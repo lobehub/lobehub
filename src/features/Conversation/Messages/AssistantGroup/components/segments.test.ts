@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { LOADING_FLAT } from '@/const/message';
 
-import { registerDeliverableTool } from '../toolRenderRules';
+import { isMcpAppTool, registerViewTool } from '../toolRenderRules';
 import {
   countAssistantLlmCalls,
   hasRenderableFinalAnswer,
-  liftMcpAppSegments,
+  liftViewSegments,
   resolveWorkflowExpandLevel,
   shouldFoldProcess,
+  splitProcessForFold,
 } from './segments';
 
 const a = (id: string, content = 'answer') => ({
@@ -53,6 +54,21 @@ describe('hasRenderableFinalAnswer', () => {
       ]),
     ).toBe(true);
   });
+
+  it('counts a reasoning-only answer whose text the list read omitted', () => {
+    expect(
+      hasRenderableFinalAnswer([
+        {
+          block: {
+            content: '',
+            id: 'reasoning-answer',
+            reasoning: { contentOmitted: true, duration: 1200 },
+          } as any,
+          kind: 'answer',
+        },
+      ]),
+    ).toBe(true);
+  });
 });
 
 describe('shouldFoldProcess', () => {
@@ -86,32 +102,27 @@ describe('shouldFoldProcess', () => {
   );
   const proc = [w('t1')];
 
-  it('keeps a registered deliverable tool visible after the turn ends', () => {
-    registerDeliverableTool('deliverable-tool');
-    const card = { apiName: 'open', id: 'card', identifier: 'deliverable-tool' };
-    const finished = {
-      enabled: true,
-      isGenerating: false,
-      operationEnded: true,
+  it('folds a turn whose registered view is lifted out instead of holding the fold open', () => {
+    registerViewTool('view-tool', ['open']);
+    const view = {
+      apiName: 'open',
+      id: 'card',
+      identifier: 'view-tool',
+      result: { content: 'ok', id: 'card-r', state: {} },
     };
+    const segment = { blocks: [{ id: 'card', tools: [view] } as any], kind: 'workflow' as const };
 
     expect(
       shouldFoldProcess({
-        ...finished,
-        processSegments: [{ blocks: [{ id: 'card', tools: [card] } as any], kind: 'workflow' }],
-      }),
-    ).toBe(false);
-    expect(
-      shouldFoldProcess({
-        ...finished,
-        processSegments: [
-          {
-            blocks: [{ id: 'other', tools: [{ ...card, identifier: 'other' }] } as any],
-            kind: 'workflow',
-          },
-        ],
+        enabled: true,
+        isGenerating: false,
+        operationEnded: true,
+        processSegments: [segment],
       }),
     ).toBe(true);
+    expect(splitProcessForFold([segment], { enableMcpApps: false }).liftedSegments).toEqual([
+      segment,
+    ]);
   });
 
   it('folds a finished turn whose process only READ an image', () => {
@@ -276,7 +287,7 @@ describe('resolveWorkflowExpandLevel', () => {
   });
 });
 
-describe('liftMcpAppSegments', () => {
+describe('liftViewSegments', () => {
   const mcpView = (id: string) => ({
     apiName: 'get_weather',
     id,
@@ -309,10 +320,77 @@ describe('liftMcpAppSegments', () => {
       kind: 'answer' as const,
     };
 
-    const { folded, lifted } = liftMcpAppSegments([steps, prose, view]);
+    const { folded, lifted } = liftViewSegments([steps, prose, view], isMcpAppTool);
 
-    expect(folded).toEqual([steps, prose]);
-    expect(lifted).toEqual([view]);
+    expect(folded).toEqual([steps, { ...prose, block: { ...prose.block, content: '' } }]);
+    expect(lifted).toEqual([
+      {
+        blocks: [{ content: 'Checking.', id: 's1-prose', renderKey: 's1-prose.lead' }],
+        kind: 'workflow',
+        standalone: true,
+      },
+      view,
+    ]);
+  });
+
+  it('lifts the sentence that introduces a view with it and leaves its step folded', () => {
+    const step = {
+      content: 'Here is your weather card.',
+      id: 's1',
+      reasoning: { content: 'Thinking.' },
+      tools: [plain('a')],
+    } as any;
+    const view = {
+      blocks: [{ id: 's2', tools: [mcpView('b')] } as any],
+      kind: 'workflow' as const,
+    };
+
+    const { folded, lifted } = liftViewSegments(
+      [{ blocks: [step], kind: 'workflow' }, view],
+      isMcpAppTool,
+    );
+
+    expect(folded).toEqual([{ blocks: [{ ...step, content: '' }], kind: 'workflow' }]);
+    expect(lifted[0]).toMatchObject({
+      blocks: [{ content: 'Here is your weather card.', reasoning: undefined, tools: undefined }],
+      standalone: true,
+    });
+    expect(lifted[1]).toBe(view);
+  });
+
+  it('takes no introduction when the view step says its own', () => {
+    const prose = { block: { content: 'Checking.', id: 'p' } as any, kind: 'answer' as const };
+    const view = {
+      blocks: [{ content: 'Here it is.', id: 's1', tools: [mcpView('a')] } as any],
+      kind: 'workflow' as const,
+    };
+
+    expect(liftViewSegments([prose, view], isMcpAppTool)).toEqual({
+      folded: [prose],
+      lifted: [view],
+    });
+  });
+
+  it('does not reach past an earlier view for the next one', () => {
+    const earlier = { block: { content: 'Earlier.', id: 'p0' } as any, kind: 'answer' as const };
+    const prose = { block: { content: 'First.', id: 'p' } as any, kind: 'answer' as const };
+    const first = {
+      blocks: [{ id: 's1', tools: [mcpView('a')] } as any],
+      kind: 'workflow' as const,
+    };
+    const steps = { blocks: [{ id: 's2', tools: [plain('b')] } as any], kind: 'workflow' as const };
+    const second = {
+      blocks: [{ id: 's3', tools: [mcpView('c')] } as any],
+      kind: 'workflow' as const,
+    };
+
+    const { lifted } = liftViewSegments([earlier, prose, first, steps, second], isMcpAppTool);
+
+    expect(lifted.map((s) => (s.kind === 'workflow' ? s.blocks[0]!.id : s.block.id))).toEqual([
+      'p',
+      's1',
+      's3',
+    ]);
   });
 
   it("lifts a lone view out of the segment it shares with the answer's reasoning", () => {
@@ -320,7 +398,7 @@ describe('liftMcpAppSegments', () => {
     const reasoning = { content: '', id: 's2', reasoning: { content: 'Thinking.' } } as any;
     const shared = { blocks: [view, reasoning], kind: 'workflow' as const };
 
-    expect(liftMcpAppSegments([shared])).toEqual({
+    expect(liftViewSegments([shared], isMcpAppTool)).toEqual({
       folded: [{ blocks: [reasoning], kind: 'workflow' }],
       lifted: [{ blocks: [view], kind: 'workflow' }],
     });
@@ -332,7 +410,7 @@ describe('liftMcpAppSegments', () => {
       kind: 'workflow' as const,
     };
 
-    expect(liftMcpAppSegments([mixed])).toEqual({ folded: [mixed], lifted: [] });
+    expect(liftViewSegments([mixed], isMcpAppTool)).toEqual({ folded: [mixed], lifted: [] });
   });
 
   it('does not lift a tool from an MCP server without a view', () => {
@@ -341,6 +419,6 @@ describe('liftMcpAppSegments', () => {
       kind: 'workflow' as const,
     };
 
-    expect(liftMcpAppSegments([noView])).toEqual({ folded: [noView], lifted: [] });
+    expect(liftViewSegments([noView], isMcpAppTool)).toEqual({ folded: [noView], lifted: [] });
   });
 });

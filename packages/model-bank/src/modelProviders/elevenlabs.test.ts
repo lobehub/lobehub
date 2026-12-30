@@ -4,8 +4,8 @@ import { LOBE_DEFAULT_MODEL_LIST } from '../aiModels';
 import { ModelProvider } from '../const/modelProvider';
 import ElevenLabsProviderCard from './elevenlabs';
 import {
-  DEFAULT_MODEL_PROVIDER_LIST,
   ElevenLabsProviderCard as ExportedCard,
+  getDefaultModelProviderList,
   getProviderDisplayName,
   isProviderDisableBrowserRequest,
 } from './index';
@@ -14,7 +14,7 @@ describe('ElevenLabs provider', () => {
   it('is registered under the elevenlabs id', () => {
     expect(ModelProvider.ElevenLabs).toBe('elevenlabs');
     expect(ExportedCard).toBe(ElevenLabsProviderCard);
-    expect(DEFAULT_MODEL_PROVIDER_LIST.filter((card) => card.id === 'elevenlabs')).toEqual([
+    expect(getDefaultModelProviderList().filter((card) => card.id === 'elevenlabs')).toEqual([
       ElevenLabsProviderCard,
     ]);
     expect(getProviderDisplayName('elevenlabs')).toBe('ElevenLabs');
@@ -43,7 +43,9 @@ describe('ElevenLabs provider', () => {
     const cards = LOBE_DEFAULT_MODEL_LIST.filter((card) => card.providerId === 'elevenlabs');
 
     expect(cards.length).toBeGreaterThanOrEqual(3);
-    expect(cards.every((card) => card.type === 'tts' && card.source === 'builtin')).toBe(true);
+    expect(
+      cards.every((card) => card.type === 'tts' && 'source' in card && card.source === 'builtin'),
+    ).toBe(true);
     expect(cards.map((card) => card.id)).toEqual(
       expect.arrayContaining(['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_turbo_v2_5']),
     );

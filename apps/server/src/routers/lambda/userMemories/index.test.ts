@@ -71,13 +71,11 @@ describe('memoryRouter.reEmbedMemories', () => {
     const updateContextVectors = vi.fn().mockResolvedValue(undefined);
     const updatePreferenceVectors = vi.fn().mockResolvedValue(undefined);
     const updateIdentityVectors = vi.fn().mockResolvedValue(undefined);
-    const updateExperienceVectors = vi.fn().mockResolvedValue(undefined);
     const updateActivityVectors = vi.fn().mockResolvedValue(undefined);
 
     vi.mocked(UserMemoryModel).mockImplementation(function () {
       return {
         updateContextVectors,
-        updateExperienceVectors,
         updateIdentityVectors,
         updateActivityVectors,
         updatePreferenceVectors,
@@ -89,14 +87,6 @@ describe('memoryRouter.reEmbedMemories', () => {
     const contextsRows = [{ id: 'context-1', description: 'context text' }];
     const preferencesRows = [{ id: 'preference-1', conclusionDirectives: 'directive text' }];
     const identitiesRows = [{ id: 'identity-1', description: 'identity text' }];
-    const experiencesRows = [
-      {
-        action: 'action text',
-        id: 'experience-1',
-        keyLearning: 'learning text',
-        situation: 'situation text',
-      },
-    ];
     const activitiesRows = [
       { feedback: 'feedback text', id: 'activity-1', narrative: 'narrative text' },
     ];
@@ -107,9 +97,6 @@ describe('memoryRouter.reEmbedMemories', () => {
       },
       userMemoriesContexts: {
         findMany: vi.fn().mockResolvedValue(contextsRows),
-      },
-      userMemoriesExperiences: {
-        findMany: vi.fn().mockResolvedValue(experiencesRows),
       },
       userMemoriesIdentities: {
         findMany: vi.fn().mockResolvedValue(identitiesRows),
@@ -129,12 +116,11 @@ describe('memoryRouter.reEmbedMemories', () => {
     const result = await caller.reEmbedMemories();
 
     expect(result.success).toBe(true);
-    expect(result.aggregate).toEqual({ failed: 0, skipped: 0, succeeded: 6, total: 6 });
+    expect(result.aggregate).toEqual({ failed: 0, skipped: 0, succeeded: 5, total: 5 });
     expect(result.results?.userMemories).toEqual({ failed: 0, skipped: 0, succeeded: 1, total: 1 });
     expect(result.results?.contexts).toEqual({ failed: 0, skipped: 0, succeeded: 1, total: 1 });
     expect(result.results?.preferences).toEqual({ failed: 0, skipped: 0, succeeded: 1, total: 1 });
     expect(result.results?.identities).toEqual({ failed: 0, skipped: 0, succeeded: 1, total: 1 });
-    expect(result.results?.experiences).toEqual({ failed: 0, skipped: 0, succeeded: 1, total: 1 });
     expect(result.results?.activities).toEqual({ failed: 0, skipped: 0, succeeded: 1, total: 1 });
 
     expect(updateUserMemoryVectors).toHaveBeenCalledWith('memory-1', {
@@ -150,17 +136,12 @@ describe('memoryRouter.reEmbedMemories', () => {
     expect(updateIdentityVectors).toHaveBeenCalledWith('identity-1', {
       descriptionVector: [1],
     });
-    expect(updateExperienceVectors).toHaveBeenCalledWith('experience-1', {
-      actionVector: [2],
-      keyLearningVector: [3],
-      situationVector: [1],
-    });
     expect(updateActivityVectors).toHaveBeenCalledWith('activity-1', {
       feedbackVector: [2],
       narrativeVector: [1],
     });
 
-    expect(embeddingsMock).toHaveBeenCalledTimes(6);
+    expect(embeddingsMock).toHaveBeenCalledTimes(5);
 
     for (const call of embeddingsMock.mock.calls) {
       expect(call[1]).toEqual(expect.objectContaining({ user: 'test-user' }));
@@ -262,7 +243,7 @@ describe('userMemories.queryMemories', () => {
 
 describe('userMemories.getMemoryDetail', () => {
   it('forwards memory id to model and returns detail', async () => {
-    const getMemoryDetail = vi.fn().mockResolvedValue({ id: 'mem-1', layer: 'experience' });
+    const getMemoryDetail = vi.fn().mockResolvedValue({ id: 'mem-1', layer: 'preference' });
 
     vi.mocked(UserMemoryModel).mockImplementation(function () {
       return {
@@ -276,14 +257,14 @@ describe('userMemories.getMemoryDetail', () => {
 
     const result = await caller.getMemoryDetail({
       id: 'mem-1',
-      layer: LayersEnum.Experience,
+      layer: LayersEnum.Preference,
     } as any);
 
     expect(getMemoryDetail).toHaveBeenCalledWith({
       id: 'mem-1',
-      layer: LayersEnum.Experience,
+      layer: LayersEnum.Preference,
     });
-    expect(result).toEqual({ id: 'mem-1', layer: 'experience' });
+    expect(result).toEqual({ id: 'mem-1', layer: 'preference' });
   });
 
   it('returns null when model throws', async () => {
@@ -301,7 +282,7 @@ describe('userMemories.getMemoryDetail', () => {
 
     const result = await caller.getMemoryDetail({
       id: 'mem-1',
-      layer: LayersEnum.Experience,
+      layer: LayersEnum.Preference,
     } as any);
 
     expect(result).toBeNull();
@@ -331,24 +312,6 @@ describe('userMemories.retrieveMemory', () => {
           userMemoryIds: ['mem-1'],
         },
       ],
-      experiences: [
-        {
-          accessedAt: new Date('2024-01-03T00:00:00.000Z'),
-          action: 'Facilitated sprint planning',
-          createdAt: new Date('2024-01-02T00:00:00.000Z'),
-          id: 'exp-1',
-          keyLearning: 'Team wants clearer milestones',
-          metadata: { feedback: 'positive' },
-          possibleOutcome: 'Improved roadmap transparency',
-          reasoning: 'Helps unblock design team',
-          scoreConfidence: 0.8,
-          situation: 'Sprint 5 planning',
-          tags: ['planning'],
-          type: 'meeting',
-          updatedAt: new Date('2024-01-02T12:00:00.000Z'),
-          userMemoryId: 'mem-2',
-        },
-      ],
       identities: [],
       meta: {
         appliedFilters: { queries: ['Project Atlas'] },
@@ -356,7 +319,6 @@ describe('userMemories.retrieveMemory', () => {
         layers: {
           activities: { hasMore: false, returned: 0, total: 0 },
           contexts: { hasMore: false, returned: 1, total: 1 },
-          experiences: { hasMore: false, returned: 1, total: 1 },
           identities: { hasMore: false, returned: 0, total: 0 },
           preferences: { hasMore: false, returned: 1, total: 1 },
         },
@@ -390,7 +352,7 @@ describe('userMemories.retrieveMemory', () => {
 
     const result = await caller.searchMemory({
       queries: ['Project Atlas'],
-      topK: { activities: 1, contexts: 1, experiences: 1, identities: 1, preferences: 1 },
+      topK: { activities: 1, contexts: 1, identities: 1, preferences: 1 },
     });
 
     expect(embeddingsMock).toHaveBeenCalledTimes(1);
@@ -401,8 +363,8 @@ describe('userMemories.retrieveMemory', () => {
     expect(searchMemory.mock.calls[0][0]).toStrictEqual({
       queries: ['Project Atlas'],
       // An explicit topK.contexts opts in to context memories even at medium
-      // effort; experience memory stays retired.
-      topK: { activities: 1, contexts: 1, experiences: 0, identities: 1, preferences: 1 },
+      // effort.
+      topK: { activities: 1, contexts: 1, identities: 1, preferences: 1 },
     });
     expect(searchMemory.mock.calls[0][1]).toStrictEqual([[1]]);
 
@@ -410,10 +372,6 @@ describe('userMemories.retrieveMemory', () => {
       id: 'ctx-1',
       title: 'Project Atlas coordination',
       currentStatus: 'active',
-    });
-    expect(result.experiences[0]).toMatchObject({
-      id: 'exp-1',
-      situation: 'Sprint 5 planning',
     });
     expect(result.preferences[0]).toMatchObject({
       id: 'pref-1',
@@ -425,7 +383,6 @@ describe('userMemories.retrieveMemory', () => {
     const searchMemory = vi.fn().mockResolvedValue({
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       meta: {
         appliedFilters: { layers: ['preference'], queries: ['meal preference tomato eggs tofu'] },
@@ -433,7 +390,6 @@ describe('userMemories.retrieveMemory', () => {
         layers: {
           activities: { hasMore: false, returned: 0, total: 0 },
           contexts: { hasMore: false, returned: 0, total: 0 },
-          experiences: { hasMore: false, returned: 0, total: 0 },
           identities: { hasMore: false, returned: 0, total: 0 },
           preferences: { hasMore: false, returned: 0, total: 0 },
         },
@@ -464,7 +420,6 @@ describe('userMemories.retrieveMemory', () => {
         topK: {
           activities: 3,
           contexts: 0,
-          experiences: 0,
           identities: 2,
           preferences: 3,
         },
@@ -480,7 +435,6 @@ describe('userMemories.retrieveMemory', () => {
     const searchMemory = vi.fn().mockResolvedValue({
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       meta: {
         appliedFilters: {
@@ -495,7 +449,6 @@ describe('userMemories.retrieveMemory', () => {
         layers: {
           activities: { hasMore: false, returned: 0, total: 0 },
           contexts: { hasMore: false, returned: 0, total: 0 },
-          experiences: { hasMore: false, returned: 0, total: 0 },
           identities: { hasMore: false, returned: 0, total: 0 },
           preferences: { hasMore: false, returned: 0, total: 0 },
         },
@@ -516,7 +469,7 @@ describe('userMemories.retrieveMemory', () => {
     await caller.searchMemory({
       queries: ['Electron ONNX Runtime debugging'],
       timeIntent: { month: 12, selector: 'month', year: 2025 },
-      topK: { activities: 5, contexts: 5, experiences: 5, identities: 3 },
+      topK: { activities: 5, contexts: 5, identities: 3 },
     });
 
     expect(searchMemory).toHaveBeenCalledWith(
@@ -531,7 +484,6 @@ describe('userMemories.retrieveMemory', () => {
         topK: {
           activities: 3,
           contexts: 2,
-          experiences: 0,
           identities: 2,
           preferences: 3,
         },
@@ -547,7 +499,6 @@ describe('userMemories.retrieveMemory', () => {
     const searchMemory = vi.fn().mockResolvedValue({
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       meta: {
         appliedFilters: {
@@ -562,7 +513,6 @@ describe('userMemories.retrieveMemory', () => {
         layers: {
           activities: { hasMore: false, returned: 0, total: 0 },
           contexts: { hasMore: false, returned: 0, total: 0 },
-          experiences: { hasMore: false, returned: 0, total: 0 },
           identities: { hasMore: false, returned: 0, total: 0 },
           preferences: { hasMore: false, returned: 0, total: 0 },
         },
@@ -598,7 +548,6 @@ describe('userMemories.retrieveMemory', () => {
         topK: {
           activities: 3,
           contexts: 0,
-          experiences: 0,
           identities: 2,
           preferences: 3,
         },

@@ -1,21 +1,41 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
-import { applyWorkingDirByDevicePatch } from '@lobechat/types';
+import {
+  type AgentHarness,
+  type AgentHarnessMode,
+  type AgentPluginEntry,
+  applyHeteroEnvRemovals,
+  applySavedHeterogeneousProvidersPatch,
+  applyWorkingDirByDevicePatch,
+  getLibrarySkillMode,
+  type HarnessChange,
+  isPlatformAgentSlug,
+  parsePluginEntry,
+} from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
-import { and, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
+import {
+  type ReasoningEffortLevel,
+  stripLegacyEffortKeys,
+  translateLegacyReasoningConfig,
+} from 'model-bank/aiModel';
 import type { PartialDeep } from 'type-fest';
 
+import { onAgentRenamed } from '@/business/server/channel/onAgentRenamed';
 import { merge } from '@/utils/merge';
 
-import { writeAgent } from '../../repositories/channel/agentRename';
 import type { AgentItem } from '../../schemas';
 import { agents, sessionGroups } from '../../schemas';
-import type { LobeChatDatabase } from '../../type';
+import type { LobeChatDatabase, Transaction } from '../../type';
+import { keepStoredHarness } from '../../utils/agentEngine';
+import { stampPrivateBuilderTopics } from '../../utils/builderTopicVisibility';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
+import { findSkillsMovedToAgent } from './plugins';
 
 /**
  * Fields the Agent Builder's own row (`slug = BUILTIN_AGENT_SLUGS.agentBuilder`) must never
@@ -75,6 +95,9 @@ const assertNoAgentBuilderProtectedFields = (data: Record<string, unknown>) => {
  */
 const IMMUTABLE_AGENT_FIELDS = [
   'createdAt',
+  // Who created the agent is recorded once, by the server.
+  'createdByAgentId',
+  'createdByOperationId',
   'id',
   // Folder placement is shared state and has its own validated path
   // (`updateSessionGroupId`), which checks the target is visible in scope and
@@ -134,10 +157,155 @@ export const update = async (ctx: AgentModelContext, agentId: string, data: Part
   const sanitizedData = stripImmutableFields(apiSafeData);
   await assertNotAgentBuilderProtectedWrite(ctx, agentId, sanitizedData);
 
-  return writeAgent(ctx.db, and(eq(agents.id, agentId), ctx.ownership()), agentId, {
-    ...sanitizedData,
-    updatedAt: new Date(),
+  const { previous, result } = await writeAgent(
+    ctx.db,
+    and(eq(agents.id, agentId), ctx.ownership()),
+    { ...sanitizedData, updatedAt: new Date() },
+  );
+  await notifyRename(ctx.db, agentId, previous, sanitizedData);
+  return result;
+};
+
+type AgentProfileFields = {
+  avatar: string | null;
+  /** The gender its character card names. */
+  gender: string | null;
+  name: string | null;
+  slug: string | null;
+  title: string | null;
+  /** The voice picked for it on a call. */
+  voice: string | null;
+};
+type AgentWrite = PgUpdateSetSource<typeof agents>;
+
+/**
+ * Write an Agent's columns, `where` selecting its row in the caller's scope. A write that sets
+ * `name`, `title`, `avatar`, `profile` or `tts` also returns the profile fields the row had before it, read under the
+ * row lock, so the caller can report the change once its transaction commits.
+ */
+const writeAgent = async (
+  db: LobeChatDatabase | Transaction,
+  where: SQL | undefined,
+  values: AgentWrite,
+): Promise<{ previous?: AgentProfileFields; result: unknown }> => {
+  const data =
+    values.chatConfig === undefined
+      ? values
+      : { ...values, chatConfig: keepStoredHarness(values.chatConfig) };
+  if (
+    data.name === undefined &&
+    data.title === undefined &&
+    data.avatar === undefined &&
+    data.profile === undefined &&
+    data.tts === undefined
+  )
+    return { result: await db.update(agents).set(data).where(where) };
+
+  return db.transaction(async (tx) => {
+    const [previous] = await tx
+      .select({
+        avatar: agents.avatar,
+        gender: sql<string | null>`${agents.profile}->>'gender'`,
+        name: agents.name,
+        slug: agents.slug,
+        title: agents.title,
+        voice: sql<string | null>`${agents.tts}->'voice'->>'live'`,
+      })
+      .from(agents)
+      .where(where)
+      .for('update');
+    const result = await tx.update(agents).set(data).where(where);
+    return { previous, result };
   });
+};
+
+/** `agentHarnessMode` of `@lobechat/const/harness` for a row of `agents`. */
+const storedHarnessMode = sql<AgentHarnessMode>`case
+  when coalesce(${agents.chatConfig}->>'newTopicHarness', '') <> 'go-v1' then 'always-old'
+  when ${agents.chatConfig}->>'harnessForAllTopics' = 'true' then 'always-new'
+  else 'new-topics' end`;
+
+/**
+ * Choose which engine the topics of an agent use, and record who did.
+ *
+ * An "always" option also counts for the topics that exist, and the latest choice wins, so choosing
+ * the same one again is a change: topics that were switched by themselves since follow it again.
+ * With `restate: false` only another engine for new topics is one: that is how somebody asks who
+ * only knows on and off.
+ * `new-topics` keeps what the agent last said about all of its topics. An agent turned off before
+ * there were three options says it with the time of that change.
+ *
+ * Returns nothing when nothing changed.
+ */
+export const setHarnessMode = async (
+  ctx: AgentModelContext,
+  agentId: string,
+  mode: AgentHarnessMode,
+  change: HarnessChange,
+  { restate = true }: { restate?: boolean } = {},
+) => {
+  const harness: AgentHarness = mode === 'always-old' ? 'legacy' : 'go-v1';
+  const next = {
+    newTopicHarness: harness,
+    newTopicHarnessChange: change,
+    ...(mode === 'always-new' && { harnessForAllTopics: true }),
+    ...(mode !== 'new-topics' && { allTopicsHarnessChange: { at: change.at, to: harness } }),
+  };
+  const stored = sql`coalesce(nullif(${agents.chatConfig}, 'null'::jsonb), '{}'::jsonb)`;
+  const kept =
+    mode === 'new-topics'
+      ? sql`case when ${stored}->>'newTopicHarness' = 'legacy'
+            and not jsonb_exists(${stored}, 'allTopicsHarnessChange')
+          then jsonb_build_object('allTopicsHarnessChange', jsonb_strip_nulls(jsonb_build_object(
+            'at', ${stored}->'newTopicHarnessChange'->'at', 'to', 'legacy')))
+          else '{}'::jsonb end`
+      : sql`'{}'::jsonb`;
+  return ctx.db
+    .update(agents)
+    .set({
+      chatConfig: sql`(${stored} - 'harnessForAllTopics') || ${kept} || ${JSON.stringify(next)}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(agents.id, agentId),
+        ctx.ownership(),
+        restate
+          ? mode === 'new-topics'
+            ? sql`${storedHarnessMode} <> ${mode}`
+            : undefined
+          : sql`coalesce(${agents.chatConfig}->>'newTopicHarness', 'legacy') <> ${harness}`,
+      ),
+    )
+    .returning();
+};
+
+/**
+ * Tells `onAgentRenamed` about a committed write that changed `name`, `title`, `avatar`, the gender
+ * on the character card or the call voice. Called after the write's transaction, so the follow-up never holds the Agent row or rolls the change back.
+ */
+const notifyRename = async (
+  db: LobeChatDatabase,
+  agentId: string,
+  previous: AgentProfileFields | undefined,
+  data: AgentWrite,
+) => {
+  if (!previous) return;
+  const changed =
+    (data.name !== undefined && data.name !== previous.name) ||
+    (data.title !== undefined && data.title !== previous.title) ||
+    (data.avatar !== undefined && data.avatar !== previous.avatar) ||
+    (data.profile !== undefined &&
+      ((data.profile as AgentItem['profile'])?.gender ?? null) !== previous.gender) ||
+    (data.tts !== undefined &&
+      ((data.tts as AgentItem['tts'])?.voice?.live ?? null) !== previous.voice);
+  if (!changed) return;
+
+  try {
+    await onAgentRenamed({ agentId, db, previous });
+  } catch (error) {
+    console.error('[AgentModel] onAgentRenamed failed:', error);
+  }
 };
 
 /**
@@ -202,21 +370,27 @@ export const setVisibility = async (
   const clearGroup = groupVisibility != null && groupVisibility !== visibility;
 
   const pinConfig = visibility === 'public' && current;
-  const [updated] = await ctx.db
-    .update(agents)
-    .set({
-      updatedAt: new Date(),
-      visibility,
-      ...(clearGroup ? { sessionGroupId: null } : {}),
-    })
-    .where(
-      and(
-        eq(agents.id, agentId),
-        ctx.ownership(),
-        pinConfig ? sameAgencyConfig(current.agencyConfig) : undefined,
-      ),
-    )
-    .returning();
+  const updated = await ctx.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(agents)
+      .set({
+        updatedAt: new Date(),
+        visibility,
+        ...(clearGroup ? { sessionGroupId: null } : {}),
+      })
+      .where(
+        and(
+          eq(agents.id, agentId),
+          ctx.ownership(),
+          pinConfig ? sameAgencyConfig(current.agencyConfig) : undefined,
+        ),
+      )
+      .returning();
+    // Its builder conversations sit under the shared builder agent and would stay readable.
+    if (row?.workspaceId && visibility === 'private')
+      await stampPrivateBuilderTopics(tx, { workspaceId: row.workspaceId });
+    return row;
+  });
   if (!updated && pinConfig) throw agentPublishedConcurrentlyError();
   return updated ?? null;
 };
@@ -291,6 +465,25 @@ export const updateConfig = async (
     delete mergedApiConfig.source;
   }
 
+  // A new sub-agent effort pick replaces the legacy per-model effort keys
+  // instead of merging next to them. Released clients still send the pick
+  // under a legacy key, which is translated so the pick is kept.
+  const mergedSubAgent = mergedValue.agencyConfig?.subagent;
+  const subAgentChatConfig = toRecord(mergedSubAgent?.chatConfig);
+  const subAgentPatch = toRecord(data.agencyConfig?.subagent?.chatConfig);
+  const subAgentEffort =
+    subAgentPatch &&
+    translateLegacyReasoningConfig(subAgentPatch, {
+      model: mergedSubAgent?.model,
+      provider: mergedSubAgent?.provider,
+    }).reasoningEffort;
+  if (subAgentChatConfig && subAgentEffort !== undefined) {
+    mergedValue.agencyConfig!.subagent!.chatConfig = stripLegacyEffortKeys({
+      ...subAgentChatConfig,
+      reasoningEffort: subAgentEffort as ReasoningEffortLevel,
+    });
+  }
+
   mergedValue.agencyConfig = sanitizeAgentApiConfig(mergedValue.agencyConfig) ?? null;
 
   // The inbox is LobeHub's built-in default cloud agent; it must never be
@@ -363,6 +556,9 @@ export const updateConfig = async (
   // Apply the processed parameters
   mergedValue.params = Object.keys(updatedParams).length > 0 ? updatedParams : undefined;
 
+  applyHeteroEnvRemovals(mergedValue.agencyConfig, data.agencyConfig);
+  applySavedHeterogeneousProvidersPatch(mergedValue.agencyConfig, data.agencyConfig);
+
   // Opt-in replacement prevents old clients' complete cached maps from
   // deleting Git metadata on devices they did not actually edit.
   applyWorkingDirByDevicePatch(
@@ -375,6 +571,7 @@ export const updateConfig = async (
     agent.workspaceId,
     mergedValue.agencyConfig,
     agent.visibility,
+    agent.agencyConfig,
   );
   // The check above trusted `agent.visibility` as read; publication may land
   // between that read and the write below. Pin the write to the still-private
@@ -396,18 +593,41 @@ export const updateConfig = async (
   if (!Object.values(updateData).some((value) => value !== undefined)) return;
 
   const where = and(eq(agents.id, agentId), ctx.ownership());
-  if (!pinPrivate) return writeAgent(ctx.db, where, agentId, updateData);
+  // What this write turns on. A client that loaded the agent earlier may name a
+  // skill that has since become another agent's own; that entry is left out.
+  const stored = (agent.plugins ?? undefined) as AgentPluginEntry[] | undefined;
+  const plugins = (updateData.plugins ?? []) as AgentPluginEntry[];
+  const turnedOn = plugins
+    .map((entry) => parsePluginEntry(entry).identifier)
+    .filter(
+      (identifier) =>
+        getLibrarySkillMode(plugins, identifier) !== 'disabled' &&
+        getLibrarySkillMode(stored, identifier) === 'disabled',
+    );
+  const written =
+    pinPrivate || turnedOn.length > 0
+      ? await ctx.db.transaction(async (tx) => {
+          // Before the agent row, in the order the move takes the same locks.
+          const moved = await findSkillsMovedToAgent(ctx, tx, turnedOn);
+          if (moved.length > 0)
+            updateData.plugins = plugins.filter(
+              (entry) => !moved.includes(parsePluginEntry(entry).identifier),
+            ) as typeof updateData.plugins;
+          if (!pinPrivate) return writeAgent(tx, where, updateData);
+          const [locked] = await tx
+            .select({ visibility: agents.visibility })
+            .from(agents)
+            .where(where)
+            .for('update');
+          if (!locked) return;
+          if (locked.visibility !== 'private') throw agentPublishedConcurrentlyError();
+          return writeAgent(tx, where, updateData);
+        })
+      : await writeAgent(ctx.db, where, updateData);
+  if (!written) return;
 
-  return ctx.db.transaction(async (tx) => {
-    const [locked] = await tx
-      .select({ visibility: agents.visibility })
-      .from(agents)
-      .where(where)
-      .for('update');
-    if (!locked) return;
-    if (locked.visibility !== 'private') throw agentPublishedConcurrentlyError();
-    return writeAgent(tx as unknown as LobeChatDatabase, where, agentId, updateData);
-  });
+  await notifyRename(ctx.db, agentId, written.previous, updateData);
+  return written.result;
 };
 
 /**
@@ -505,7 +725,9 @@ export const updateSlug = async (
   // A builtin agent IS its slug: `getBuiltinAgent` resolves it by that string,
   // so renaming one away would silently mint a second, empty inbox / page
   // agent and strand the original's history on an ordinary agent.
-  if (current.slug && RESERVED_AGENT_SLUGS.has(current.slug))
+  // Same for a platform agent: its slug is what links the row to the
+  // definition, and renaming it would strand the row with a stale snapshot.
+  if (current.slug && (RESERVED_AGENT_SLUGS.has(current.slug) || isPlatformAgentSlug(current.slug)))
     return { reason: 'builtin', success: false };
   if (RESERVED_AGENT_SLUGS.has(next)) return { reason: 'reserved', success: false };
 

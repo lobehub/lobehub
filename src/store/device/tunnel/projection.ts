@@ -8,8 +8,8 @@ import { defineReplica } from '@/libs/replica';
  * first frame and the reads only confirm them.
  *
  * Rows are partitioned by the cache scope (user + workspace). Links are keyed
- * by device; ports by device + project directory (the directory decides which
- * ports count as the project's). A stored link is the clean URL — the token
+ * by device; ports by device + project directory + topic (they decide which
+ * ports count as the project's and the topic's). A stored link is the clean URL — the token
  * that opens it is minted per click and never stored.
  */
 export interface DeviceTunnelLink {
@@ -52,12 +52,13 @@ export interface DeviceTunnelsParams {
 export interface DeviceListeningPortsParams {
   cwd?: string;
   deviceId: string;
+  topicId?: string;
 }
 
 export const deviceTunnelsKey = ({ deviceId }: DeviceTunnelsParams) => deviceId;
 
-export const deviceListeningPortsKey = ({ cwd, deviceId }: DeviceListeningPortsParams) =>
-  `${deviceId}\u0000${cwd ?? ''}`;
+export const deviceListeningPortsKey = ({ cwd, deviceId, topicId }: DeviceListeningPortsParams) =>
+  `${deviceId}\u0000${cwd ?? ''}${topicId ? `\u0000${topicId}` : ''}`;
 
 /** A dev machine listens on dozens of ports; storage keeps a bounded list. */
 export const MAX_PERSISTED_PORTS = 100;

@@ -9,7 +9,10 @@ import { lobeIconImports } from '../../plugins/vite/lobeIconImports';
 import { viteMarkdownImport } from '../../plugins/vite/markdownImport';
 import { viteNodeModuleStub } from '../../plugins/vite/nodeModuleStub';
 import { vitePlatformResolve } from '../../plugins/vite/platformResolve';
-import { sharedRendererDefine } from '../../plugins/vite/sharedRendererConfig';
+import {
+  sharedRendererClientBuild,
+  sharedRendererDefine,
+} from '../../plugins/vite/sharedRendererConfig';
 import { stylexPlugin, stylexTokenModules } from '../../plugins/vite/stylex';
 import { shikiCdnUrl } from './app/stubs/shikiCdn';
 import { isShikiSource } from './app/stubs/shikiSource';
@@ -29,10 +32,19 @@ const shikiVersion = JSON.parse(
   readFileSync(path.resolve(repoRoot, 'node_modules/shiki/package.json'), 'utf8'),
 ).version as string;
 
+// Kept out of both builds: each one alone drags the chat store, the tool store
+// and the model runtime into the graph (about half its files), and with them a
+// rebuild for nearly every PR.
+const sharedStubs: Record<string, string> = {
+  '@/services/llmRelay': path.resolve(import.meta.dirname, 'app/stubs/llmRelay.ts'),
+  '@/store/agent': path.resolve(import.meta.dirname, 'app/stubs/agentStore.ts'),
+  '@/store/electron': path.resolve(import.meta.dirname, 'app/stubs/electronStore.ts'),
+};
+
 const ssrStubs: Record<string, string> = {
+  ...sharedStubs,
   '@/libs/trpc/client': path.resolve(import.meta.dirname, 'app/stubs/trpcClient.ts'),
   '@/services/global': path.resolve(import.meta.dirname, 'app/stubs/globalService.ts'),
-  '@/store/electron': path.resolve(import.meta.dirname, 'app/stubs/electronStore.ts'),
   '@/store/file': path.resolve(import.meta.dirname, 'app/stubs/fileStore.ts'),
   '@/utils/i18n/loadI18nNamespaceModule': path.resolve(
     import.meta.dirname,
@@ -56,6 +68,7 @@ const i18nClientStub = path.resolve(
 );
 
 const clientStubs: Record<string, string> = {
+  ...sharedStubs,
   '@/libs/trpc/client': path.resolve(import.meta.dirname, 'app/stubs/trpcClient.client.ts'),
   '@/utils/i18n/loadI18nNamespaceModule': i18nClientStub,
 };
@@ -90,6 +103,8 @@ const I18N_DEAD_NS = new Set([
   'electron',
   'file',
   'modelProvider',
+  // Project conversations (the chat store's own-device notices) never start in workbench.
+  'project',
   'setting',
   'topic',
   'video',
@@ -273,7 +288,7 @@ const isDev = process.env.NODE_ENV !== 'production';
 export default defineConfig({
   base: isDev ? '/' : process.env.VITE_CDN_BASE || '/',
   environments: {
-    client: { define },
+    client: { build: sharedRendererClientBuild, define },
     ssr: { define: ssrDefine, optimizeDeps: { exclude: [...stylexTokenModules] } },
   },
   plugins: [

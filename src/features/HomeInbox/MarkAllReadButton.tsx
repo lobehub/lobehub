@@ -41,7 +41,7 @@ const MarkAllReadButton = memo<MarkAllReadButtonProps>(({ news, onResolved }) =>
       disabled={loading}
       icon={CheckCheckIcon}
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
       onClick={handleClick}
     >
       {t('inbox.news.markAllRead')}

@@ -7,14 +7,15 @@ import type {
   LobeToolManifest,
   MemoryContext,
   OperationSkillSet,
+  PipelineContextMetadata,
   ToolDiscoveryConfig,
-  UserMemoryData,
 } from '@lobechat/context-engine';
 import { mentionsTopic } from '@lobechat/context-engine';
 import { type ContextSnapshot, gatherContextFacts, runContextEngineering } from '@lobechat/mecha';
 import { historySummaryPrompt } from '@lobechat/prompts';
 import {
   agentIdentityLabel,
+  type ContextReplayInput,
   manifestBaseIdentifier,
   type OpenAIChatMessage,
   type RuntimeAdditionalContextFragment,
@@ -57,7 +58,6 @@ import {
   createBrowserContextFactProviders,
   resolveBrowserConnectorFeatures,
 } from './contextFactProviders';
-import { combineUserMemoryData, resolveTopicMemories, resolveUserPersona } from './memoryManager';
 import { resolveClientSkills } from './skillEngineering';
 
 const log = debug('context-engine:contextEngineering');
@@ -78,6 +78,7 @@ interface ContextEngineeringContext {
    * `plugins` (pinned) is left out of the client skill pool.
    */
   autoSkillIds?: string[];
+  contextReplay?: ContextReplayInput;
   /**
    * Identifiers the agent has explicitly disabled (`agents.plugins` tri-state).
    * Excluded from the client skill candidate pool entirely — not just left
@@ -122,7 +123,7 @@ interface ContextEngineeringContext {
   sessionId?: string;
   /**
    * Present only when the run answers a share visitor. The shared rules then
-   * withhold the creator's documents, onboarding profile and workspace links
+   * withhold the creator's documents and workspace links
    * and resolve topic references against the visitor's own conversations.
    */
   shareVisitor?: BrowserShareVisitor;
@@ -138,7 +139,8 @@ interface ContextEngineeringContext {
 }
 
 // REVIEW: Maybe we can constrain identity, preference, exp to reorder or trim the context instead of passing everything in
-export const contextEngineering = async ({
+export const contextEngineeringDetailed = async ({
+  contextReplay,
   additionalContexts,
   attachmentPreviewFileIds,
   messages = [],
@@ -165,7 +167,10 @@ export const contextEngineering = async ({
   stepContext,
   topicId,
   memoryContext,
-}: ContextEngineeringContext): Promise<OpenAIChatMessage[]> => {
+}: ContextEngineeringContext): Promise<{
+  messages: OpenAIChatMessage[];
+  metadata: PipelineContextMetadata;
+}> => {
   log('tools: %o', tools);
 
   // Build agent group configuration if groupId is provided
@@ -213,10 +218,10 @@ export const contextEngineering = async ({
 
   // Agent store state: chat mode, knowledge and identity of the responding agent.
   const agentStoreState = getAgentStoreState();
-  // Example: preset-task calls omit `enableAgentMode`; preserve explicit chat mode
-  // from stored config instead of letting MessagesEngine treat `undefined` as agent mode.
+  const storedChatConfig = agentChatConfigSelectors.currentChatConfig(agentStoreState);
   const effectiveEnableAgentMode =
-    enableAgentMode ?? agentChatConfigSelectors.currentChatConfig(agentStoreState).enableAgentMode;
+    enableAgentMode ??
+    (storedChatConfig.toolMode === 'custom' ? storedChatConfig.enableAgentMode : true);
 
   // Get enabled agent files with content and knowledge bases from agent store
   const agentFiles = agentSelectors.currentAgentFiles(agentStoreState);
@@ -234,23 +239,6 @@ export const contextEngineering = async ({
   const knowledgeBases = agentKnowledgeBases
     .filter((kb) => kb.enabled)
     .map((kb) => ({ description: kb.description, id: kb.id, name: kb.name }));
-
-  // Resolve user memories: topic memories and user persona are independent layers
-  // Both functions now read from cache only (no network requests) to avoid blocking sendMessage
-  let userMemoryData: UserMemoryData | undefined;
-  if (enableUserMemories) {
-    const topicMemories = resolveTopicMemories();
-    const persona = resolveUserPersona();
-    userMemoryData = combineUserMemoryData(topicMemories, persona);
-  }
-
-  const userMemoryConfig =
-    enableUserMemories && userMemoryData
-      ? {
-          enabled: enableUserMemories,
-          memories: userMemoryData,
-        }
-      : undefined;
 
   // Build tool discovery config if lobe-activator is enabled
   const enabledToolSet = new Set(tools || []);
@@ -285,7 +273,7 @@ export const contextEngineering = async ({
   }
 
   // Which facts this turn needs (plan, references, builder contexts, agent
-  // management, credentials, connectors, onboarding, workspace links) is
+  // management, credentials, connectors, workspace links) is
   // decided by the shared rules; the browser only answers the lookups they
   // ask for, from the stores first.
   const chatStoreState = getChatStoreState();
@@ -311,7 +299,7 @@ export const contextEngineering = async ({
       },
       agentId,
       disabledPluginIds,
-      discoverableTools: toolDiscoveryConfig?.availableTools,
+      toolDiscoveryConfig,
       // The Profile panel edits `activeAgentId` / `activeGroupId`, not the
       // builder agent that is answering.
       editingAgentId: tools?.includes(AgentBuilderIdentifier)
@@ -377,7 +365,12 @@ export const contextEngineering = async ({
       // The agent's identity lives on the agent row (name/title), not in the
       // prompt text — inject it so the model can answer "who are you?" with
       // the name the user gave it instead of the product/model name.
-      identity: { name: agentMeta?.name, title: agentMeta?.title },
+      identity: {
+        name: agentMeta?.name,
+        // The responding agent's own: never the current agent's as a fallback.
+        speakingStyle: agentConfig?.chatConfig?.speakingStyle,
+        title: agentMeta?.title,
+      },
       inputTemplate,
       knowledge: { fileContents, knowledgeBases },
       revokedDocumentReads: facts.revokedDocumentReads,
@@ -397,6 +390,13 @@ export const contextEngineering = async ({
       provider,
     },
     run: {
+      contextReplay: contextReplay && {
+        ...contextReplay,
+        runtimeContext: {
+          ...contextReplay.runtimeContext,
+          replyLanguage: userGeneralSettingsSelectors.responseLanguage(useUserStore.getState()),
+        },
+      },
       enableMcpAppContext:
         !!getServerConfigStoreState() &&
         serverConfigSelectors.enableMcpApps(getServerConfigStoreState()!),
@@ -419,7 +419,7 @@ export const contextEngineering = async ({
       // Selected skills/tools from user for this request
       selectedSkills: initialContext?.selectedSkills,
       selectedTools: initialContext?.selectedTools,
-      toolDiscoveryConfig,
+      toolDiscoveryConfig: facts.toolDiscoveryConfig,
     },
     // Placeholders resolved by the shared rules (credentials, connectors,
     // sandbox files, agent / topic identity) plus the browser's own lazy
@@ -431,18 +431,18 @@ export const contextEngineering = async ({
       // NOTICE(@nekomeowww): required by builtin-tool-memory/src/systemRole.ts —
       // the browser knows the effective effort (agent override, else the user
       // setting), which the agent row alone cannot tell.
-      memory_effort: () => (userMemoryConfig ? (memoryContext?.effort ?? '') : ''),
+      memory_effort: () => (enableUserMemories ? (memoryContext?.effort ?? '') : ''),
     },
     world: {
       group: agentGroup,
-      userMemory: userMemoryConfig,
       userTimezone,
     },
   };
 
   log('Input messages count: %d', messages.length);
 
-  const { messages: processed } = await runContextEngineering(snapshot);
+  const result = await runContextEngineering(snapshot);
+  const processed = result.messages;
 
   log('Output messages count: %d', processed.length);
 
@@ -453,5 +453,9 @@ export const contextEngineering = async ({
     );
   }
 
-  return processed;
+  return result;
 };
+
+export const contextEngineering = async (
+  input: ContextEngineeringContext,
+): Promise<OpenAIChatMessage[]> => (await contextEngineeringDetailed(input)).messages;

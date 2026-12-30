@@ -37,9 +37,9 @@ const PreviewReviewLink = memo<PreviewReviewLinkProps>(({ acceptanceId, rounds }
       title={t('acceptance.preview.reviewHint')}
     >
       <Flexbox horizontal align={'center'} gap={4}>
-        <Icon icon={MonitorSmartphone} size={13} />
+        <Icon icon={MonitorSmartphone} />
         {t('acceptance.preview.review')}
-        <Icon icon={ArrowUpRight} size={12} />
+        <Icon icon={ArrowUpRight} />
       </Flexbox>
     </a>
   );

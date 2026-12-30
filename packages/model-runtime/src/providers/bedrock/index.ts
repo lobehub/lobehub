@@ -14,6 +14,7 @@ import {
   emitAnthropicGenerateObjectUsage,
   parseAnthropicGenerateObjectResponse,
 } from '../../core/protocols/anthropicMessages/generateObject';
+import { withLongStepCacheTTL } from '../../core/protocols/anthropicMessages/longStepCacheTTL';
 import {
   buildAnthropicMessages,
   buildAnthropicTools,
@@ -21,6 +22,11 @@ import {
 import { resolveCacheTTL } from '../../core/protocols/anthropicMessages/resolveCacheTTL';
 import { resolveMaxTokens } from '../../core/protocols/anthropicMessages/resolveMaxTokens';
 import { resolveClaudeThinkingConfig } from '../../core/protocols/anthropicMessages/resolveThinkingConfig';
+import {
+  resolveDropMismatchedThinking,
+  THINKING_BINDING_BETA,
+} from '../../core/protocols/anthropicMessages/thinkingBinding';
+import { withAcceptedToolUseIds } from '../../core/protocols/anthropicMessages/toolUseId';
 import {
   finalizeProviderResponse,
   initializeProviderDiagnostics,
@@ -48,9 +54,14 @@ import { AgentRuntimeError } from '../../utils/createError';
 import { debugStream } from '../../utils/debugStream';
 import { getModelPricing } from '../../utils/getModelPricing';
 import { StreamingResponse } from '../../utils/response';
+import { systemPromptText as joinSystemPrompts } from '../../utils/systemPromptText';
 import { stripUnsupportedClaudeAssistantPrefill } from '../anthropic/claudePrefill';
 import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
-import { rejectsDisabledThinkingAtEffort } from '../anthropic/modelId';
+import {
+  parseClaudeModelId,
+  rejectsDisabledThinkingAtEffort,
+  resolveAnthropicEffort,
+} from '../anthropic/modelId';
 import { recordBedrockResponseEvent } from './providerDiagnostics';
 
 /**
@@ -95,6 +106,11 @@ export interface LobeBedrockAIParams {
   accessKeyId?: string;
   accessKeySecret?: string;
   apiKey?: string;
+  /**
+   * Add middleware to the AWS client. The SDK signs the request it serialized itself, so a caller
+   * that has to send other bytes must replace them before signing, which a `fetch` cannot do.
+   */
+  configureClient?: (client: BedrockRuntimeClient) => void;
   id?: string;
   modelIdMapping?: Record<string, string>;
   region?: string;
@@ -129,6 +145,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
         region: this.region,
         token: { token: apiKey },
       });
+      options.configureClient?.(this.client);
       return;
     }
 
@@ -143,6 +160,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       },
       region: this.region,
     });
+    options.configureClient?.(this.client);
   }
 
   async chat(payload: ChatStreamPayload, options?: ChatMethodOptions) {
@@ -282,7 +300,6 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     options?: ChatMethodOptions,
   ): Promise<Response> => {
     const {
-      effort,
       enabledContextCaching = true,
       max_tokens,
       messages,
@@ -292,16 +309,12 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       tools,
       thinking,
     } = payload;
+    const effort = resolveAnthropicEffort(model, payload.effort, payload.reasoning_effort);
     const inputStartAt = Date.now();
-    const system_message = messages.find((m) => m.role === 'system');
     const user_messages = normalizeClaudeThinkingHistoryMessages(
       messages.filter((m) => m.role !== 'system'),
     );
-    // Filter out empty/whitespace-only system prompts — Anthropic API rejects them
-    const systemPromptText =
-      typeof system_message?.content === 'string' && system_message.content.trim()
-        ? system_message.content
-        : undefined;
+    const systemPromptText = joinSystemPrompts(messages);
 
     const { bedrock: bedrockModels } = await import('model-bank');
 
@@ -331,10 +344,10 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     // which would otherwise skip the strip and 400 on a trailing assistant turn.
     const postMessages = stripUnsupportedClaudeAssistantPrefill(
       this.resolveModelId(model),
-      await buildAnthropicMessages(user_messages, {
-        enabledContextCaching,
-        imageBudget: BEDROCK_INLINE_IMAGE_BUDGET,
-      }),
+      await buildAnthropicMessages(
+        withAcceptedToolUseIds(user_messages, model, this.resolveModelId(model)),
+        { enabledContextCaching, imageBudget: BEDROCK_INLINE_IMAGE_BUDGET },
+      ),
     );
 
     const anthropicBase = {
@@ -384,9 +397,27 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       };
     }
 
+    // Every Claude version that takes effort `xhigh` / `max` is on Bedrock's 1h TTL list:
+    // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+    if (parseClaudeModelId(this.resolveModelId(model))) {
+      anthropicPayload = withLongStepCacheTTL(anthropicPayload);
+    }
+
+    // Bedrock takes betas in the body, not as a header.
+    const droppingThinking = payload.dropMismatchedThinking
+      ? resolveDropMismatchedThinking(resolvedThinking)
+      : undefined;
+    const requestBody = droppingThinking
+      ? {
+          ...anthropicPayload,
+          anthropic_beta: [THINKING_BINDING_BETA],
+          thinking: droppingThinking,
+        }
+      : anthropicPayload;
+
     const command = new InvokeModelWithResponseStreamCommand({
       accept: 'application/json',
-      body: JSON.stringify(anthropicPayload),
+      body: JSON.stringify(requestBody),
       contentType: 'application/json',
       modelId: this.resolveModelId(model),
     });
@@ -394,7 +425,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       apiMode: 'bedrock_claude_messages',
       diagnostics: options?.diagnostics,
       endpoint: `bedrock:${this.region}`,
-      payload: anthropicPayload,
+      payload: requestBody,
       sentAt: Date.now(),
     });
 
@@ -421,7 +452,9 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       }
 
       const pricing = await getModelPricing(payload.model, this.id, options?.pricingContext);
-      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicBase);
+      const cacheTTL = resolveCacheTTL({ ...payload, enabledContextCaching }, anthropicPayload, {
+        anthropicCache: true,
+      });
       const pricingOptions = cacheTTL ? { lookupParams: { ttl: cacheTTL } } : undefined;
 
       // Respond with the stream

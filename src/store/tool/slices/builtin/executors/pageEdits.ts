@@ -1,6 +1,6 @@
 import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
-import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { LegacySkillsIdentifier, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import type { IBuiltinToolExecutor, ToolHookContext } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
 
@@ -16,6 +16,7 @@ const PAGE_EDIT_APIS: Record<string, readonly string[]> = {
   [CloudSandboxIdentifier]: ['execScript', 'runCommand'],
   [PageAgentIdentifier]: ['initPage'],
   [SkillsIdentifier]: ['execScript', 'runCommand'],
+  [LegacySkillsIdentifier]: ['execScript', 'runCommand'],
 };
 
 /**

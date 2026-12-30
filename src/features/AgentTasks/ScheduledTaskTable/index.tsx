@@ -212,14 +212,9 @@ export const ScheduledTaskTable = ({
                   first={groupIndex === 0}
                   groupKey={group.key}
                   title={
-                    <Flexbox horizontal align={'center'} flex={'none'} gap={6}>
-                      <Icon color={visual.color} icon={visual.icon} size={16} />
-                      <Text
-                        ellipsis
-                        fontSize={fontSize}
-                        style={{ lineHeight: `${lineHeight}px` }}
-                        weight={500}
-                      >
+                    <Flexbox horizontal align={'center'} flex={'none'} gap={6} style={{ fontSize }}>
+                      <Icon color={visual.color} icon={visual.icon} />
+                      <Text ellipsis style={{ lineHeight: `${lineHeight}px` }} weight={500}>
                         {t(GROUP_LABEL_KEYS[group.key])}
                       </Text>
                     </Flexbox>

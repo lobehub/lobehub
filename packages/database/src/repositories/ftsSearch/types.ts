@@ -1,3 +1,15 @@
+import type { MessageSender } from '@lobechat/types';
+
+import type { CompactMessageSenderMetadata } from '../../utils/messageSenderMetadata';
+
+export interface FtsSearchAgentMeta {
+  avatar: string | null;
+  backgroundColor: string | null;
+  id?: string | null;
+  name?: string | null;
+  title: string | null;
+}
+
 export type FtsSearchResultType =
   | 'page'
   | 'pageContent'
@@ -51,11 +63,7 @@ export interface FtsSearchChatGroupResult extends FtsSearchBaseResult {
 }
 
 export interface FtsSearchTopicResult extends FtsSearchBaseResult {
-  agent: {
-    avatar: string | null;
-    backgroundColor: string | null;
-    title: string | null;
-  } | null;
+  agent: FtsSearchAgentMeta | null;
   agentId: string | null;
   favorite: boolean | null;
   groupId: string | null;
@@ -78,13 +86,19 @@ export interface FtsSearchFolderResult extends FtsSearchBaseResult {
   type: 'folder';
 }
 
+export type FtsSearchSort = 'recent' | 'relevance';
+
 export interface FtsSearchMessageResult extends FtsSearchBaseResult {
+  agent?: FtsSearchAgentMeta | null;
   agentId: string | null;
   content: string;
   groupId: string | null;
+  metadata?: CompactMessageSenderMetadata | null;
   model: string | null;
   role: string;
+  sender?: MessageSender | null;
   topicId: string | null;
+  topicTitle?: string | null;
   type: 'message';
 }
 
@@ -124,6 +138,8 @@ export interface FtsSearchKnowledgeBaseResult extends FtsSearchBaseResult {
 export interface FtsSearchTaskResult extends FtsSearchBaseResult {
   /** Assignee agent, when the task is agent-assigned. */
   agentId: string | null;
+  /** Set when the task runs on a schedule or heartbeat. */
+  automationMode: string | null;
   identifier: string;
   status: string;
   type: 'task';
@@ -190,6 +206,8 @@ export interface FtsSearchOptions {
   limitPerType?: number;
   offset?: number;
   query: string;
+  /** Display order for topics and messages (`recent` by default). */
+  sort?: FtsSearchSort;
   /** Narrows topic, message and page results; other types ignore it. */
   timeRange?: FtsSearchTimeRange;
   type?: FtsSearchResultType;
@@ -257,6 +275,8 @@ export interface FtsSearchBackendFilters {
     roles?: string[];
     topicId?: string;
   };
+  /** Display order for topics and messages (`recent` by default). */
+  sort?: FtsSearchSort;
   /**
    * Window for topics, messages and documents; other entities ignore it. Every
    * provider applies it during retrieval so bounded pools stay in the window.

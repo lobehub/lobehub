@@ -36,6 +36,7 @@ const styles = stylex.create({
   },
   checkFailed: { color: cssVar.colorError },
   checkPassed: { color: cssVar.colorSuccess },
+  detailsLink: { fontSize: '12px' },
   instruction: {
     paddingBlockStart: '8px',
     paddingBlockEnd: '2px',
@@ -171,21 +172,22 @@ const CheckRow = memo<{ check: ScmEventCheck; leading?: ReactNode }>(({ check, l
         ) : null}
         <span style={{ flex: 1 }} />
         {check.url ? (
-          <a {...stylex.props(styles.link)} href={check.url} rel="noreferrer" target="_blank">
+          <a
+            {...stylex.props(styles.link, styles.detailsLink)}
+            href={check.url}
+            rel="noreferrer"
+            target="_blank"
+          >
             <Text style={{ fontSize: 12 }} type="secondary">
               {t('scmEvent.details')}
             </Text>
-            <Icon icon={ExternalLinkIcon} size={12} />
+            <Icon icon={ExternalLinkIcon} />
           </a>
         ) : null}
         {check.log ? (
           <span {...stylex.props(styles.logToggle)} onClick={() => setOpen((v) => !v)}>
             {open ? t('scmEvent.hideLog') : t('scmEvent.showLog')}
-            <Icon
-              {...stylex.props(open && styles.logToggleChevronOpen)}
-              icon={ChevronRightIcon}
-              size={12}
-            />
+            <Icon {...stylex.props(open && styles.logToggleChevronOpen)} icon={ChevronRightIcon} />
           </span>
         ) : null}
       </Flexbox>
@@ -204,7 +206,7 @@ const ReviewRow = memo<{ review: ScmEventReview }>(({ review }) => {
   const author = review.url ? (
     <a {...stylex.props(styles.link)} href={review.url} rel="noreferrer" target="_blank">
       @{review.author}
-      <Icon icon={ExternalLinkIcon} size={12} />
+      <Icon icon={ExternalLinkIcon} />
     </a>
   ) : (
     `@${review.author}`

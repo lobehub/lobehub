@@ -11,7 +11,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -134,52 +133,6 @@ export const getMemoryDetail = async (
 
       return {
         activity,
-        layer,
-        memory,
-        source,
-        sourceType,
-      };
-    }
-    case LayersEnum.Experience: {
-      const [experience] = await ctx.db
-        .select({
-          capturedAt: userMemoriesExperiences.capturedAt,
-          accessedAt: userMemoriesExperiences.accessedAt,
-          action: userMemoriesExperiences.action,
-          createdAt: userMemoriesExperiences.createdAt,
-          id: userMemoriesExperiences.id,
-          keyLearning: userMemoriesExperiences.keyLearning,
-          metadata: userMemoriesExperiences.metadata,
-          possibleOutcome: userMemoriesExperiences.possibleOutcome,
-          reasoning: userMemoriesExperiences.reasoning,
-          scoreConfidence: userMemoriesExperiences.scoreConfidence,
-          situation: userMemoriesExperiences.situation,
-          tags: userMemoriesExperiences.tags,
-          type: userMemoriesExperiences.type,
-          updatedAt: userMemoriesExperiences.updatedAt,
-          userId: userMemoriesExperiences.userId,
-          userMemoryId: userMemoriesExperiences.userMemoryId,
-        })
-        .from(userMemoriesExperiences)
-        .where(and(eq(userMemoriesExperiences.id, id), ctx.memoryWhere(userMemoriesExperiences)))
-        .limit(1);
-      if (!experience?.userMemoryId) {
-        return undefined;
-      }
-
-      const memory = await ctx.findUserMemoryRawById(experience.userMemoryId);
-      if (!memory) {
-        return undefined;
-      }
-      if (memory.memoryLayer !== LayersEnum.Experience) {
-        return undefined;
-      }
-
-      const { sourceId, sourceType } = await ctx.extractSourceMetadata(experience.metadata);
-      const source = sourceId ? await ctx.topicModel.findById(sourceId) : undefined;
-
-      return {
-        experience,
         layer,
         memory,
         source,

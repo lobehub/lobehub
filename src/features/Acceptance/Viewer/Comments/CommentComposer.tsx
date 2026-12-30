@@ -99,7 +99,7 @@ const CommentComposer = memo<CommentComposerProps>(
           <AttachmentUploadButton disabled={sending} onFiles={uploadFiles} />
           <Flexbox flex={1} />
           {onCancel && (
-            <Button size={'small'} type={'text'} onClick={onCancel}>
+            <Button size={'small'} variant={'ghost'} onClick={onCancel}>
               {t('cancel', { ns: 'common' })}
             </Button>
           )}
@@ -107,7 +107,7 @@ const CommentComposer = memo<CommentComposerProps>(
             disabled={!canSend}
             loading={sending}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void submit()}
           >
             {submitLabel ?? t('acceptance.comments.send')}

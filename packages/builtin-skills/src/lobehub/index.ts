@@ -15,10 +15,13 @@ import botQQ from './references/bot-qq';
 import botSlack from './references/bot-slack';
 import botTelegram from './references/bot-telegram';
 import botWechat from './references/bot-wechat';
+import characterCard from './references/character-card';
 import config from './references/config';
 import connector from './references/connector';
 import dashboard from './references/dashboard';
+import device from './references/device';
 import doc from './references/doc';
+import emoji from './references/emoji';
 import eval_ from './references/eval';
 import file from './references/file';
 import generate from './references/generate';
@@ -27,7 +30,6 @@ import kb from './references/kb';
 import memory from './references/memory';
 import message from './references/message';
 import model from './references/model';
-import plugin from './references/plugin';
 import project from './references/project';
 import provider from './references/provider';
 import quota from './references/quota';
@@ -58,10 +60,13 @@ export const LobeHubSkill: BuiltinSkill = {
     'references/bot/slack': botSlack,
     'references/bot/telegram': botTelegram,
     'references/bot/wechat': botWechat,
+    'references/character-card': characterCard,
     'references/config': config,
     'references/connector': connector,
     'references/dashboard': dashboard,
+    'references/device': device,
     'references/doc': doc,
+    'references/emoji': emoji,
     'references/eval': eval_,
     'references/file': file,
     'references/generate': generate,
@@ -70,7 +75,6 @@ export const LobeHubSkill: BuiltinSkill = {
     'references/memory': memory,
     'references/message': message,
     'references/model': model,
-    'references/plugin': plugin,
     'references/project': project,
     'references/provider': provider,
     'references/quota': quota,

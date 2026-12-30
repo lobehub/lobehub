@@ -13,7 +13,8 @@ import {
   CopyIcon,
   EyeOffIcon,
   FileTextIcon,
-  LinkIcon,
+  HashIcon,
+  Link2Icon,
   MoreHorizontal,
   Trash,
   UsersIcon,
@@ -32,6 +33,7 @@ import { taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { getArchiveErrorKey } from '../features/archiveErrorKey';
 import { useTaskArchiveGate } from '../features/useTaskArchiveGate';
@@ -42,6 +44,7 @@ import { useTaskFavoriteTarget } from './useTaskFavoriteTarget';
 const TaskDetailHeaderActions = memo(() => {
   const { t } = useTranslation(['chat', 'common']);
   const headerActionSmallSize = useHeaderActionSize(true);
+  const mobile = isMobileSurface();
 
   const navigate = useWorkspaceAwareNavigate();
   const allTasksTarget = useTaskListCrumbTarget('/tasks');
@@ -169,31 +172,62 @@ const TaskDetailHeaderActions = memo(() => {
     });
   }, [canEditTask, taskId, t, takesOver, updateTaskVisibility]);
 
+  const archiveLabel = t(
+    isArchived ? 'taskList.contextMenu.unarchive' : 'taskList.contextMenu.archive',
+  );
+
   const menuItems = useMemo<DropdownItem[]>(() => {
     if (!taskId) return [];
 
-    const baseItems: DropdownItem[] = [
+    const copyItems: DropdownItem[] = [
       {
-        icon: <Icon icon={CopyIcon} />,
+        icon: <Icon icon={HashIcon} />,
         key: 'copyId',
-        label: t('taskList.contextMenu.copyId'),
+        label: mobile ? t('taskList.contextMenu.copyId') : t('taskList.contextMenu.copyMenu.id'),
         onClick: copyId,
       },
       {
-        icon: <Icon icon={LinkIcon} />,
+        icon: <Icon icon={Link2Icon} />,
         key: 'copyLink',
-        label: t('taskList.contextMenu.copyLink'),
+        label: mobile
+          ? t('taskList.contextMenu.copyLink')
+          : t('taskList.contextMenu.copyMenu.link'),
         onClick: copyLink,
       },
       {
         disabled: !hasContent,
         icon: <Icon icon={FileTextIcon} />,
         key: 'copyContent',
-        label: t('taskList.contextMenu.copyContent'),
+        label: mobile
+          ? t('taskList.contextMenu.copyContent')
+          : t('taskList.contextMenu.copyMenu.content'),
         onClick: copyContent,
       },
+    ];
+
+    const baseItems: DropdownItem[] = [
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              icon: <Icon icon={CopyIcon} />,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+            },
+          ]),
       { type: 'divider' },
       ...(favoriteMenuItem ? [favoriteMenuItem, { type: 'divider' as const }] : []),
+      ...(mobile
+        ? [
+            {
+              icon: <Icon icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon} />,
+              key: 'archive',
+              label: archiveLabel,
+              onClick: () => void toggleArchive(),
+            },
+          ]
+        : []),
       {
         danger: true,
         disabled: !canEditTask,
@@ -269,13 +303,14 @@ const TaskDetailHeaderActions = memo(() => {
     triggerMakePrivate,
     canEditTask,
     transferItems,
+    mobile,
+    isArchived,
+    archiveLabel,
+    toggleArchive,
   ]);
 
   if (!taskId) return null;
 
-  const archiveLabel = t(
-    isArchived ? 'taskList.contextMenu.unarchive' : 'taskList.contextMenu.archive',
-  );
   const archiveDeniedReason = archiveDeniedKey ? t(archiveDeniedKey) : undefined;
 
   return (
@@ -285,19 +320,25 @@ const TaskDetailHeaderActions = memo(() => {
           a click only repeats the reason. Never mark it `aria-disabled`: ActionIcon styles that
           with `pointer-events: none`, which hides the reason and, when the attribute
           outlives the block, leaves the button dead until a refresh. */}
-      <ActionIcon
-        aria-description={archiveDeniedReason}
-        aria-label={archiveLabel}
-        color={canArchive ? undefined : cssVar.colorTextDisabled}
-        icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon}
-        size={headerActionSmallSize}
-        style={canArchive ? undefined : { cursor: 'not-allowed' }}
-        title={archiveDeniedReason ?? archiveLabel}
-        tooltipProps={{ placement: 'bottom' }}
-        onClick={() => void toggleArchive()}
-      />
+      {!mobile && (
+        <ActionIcon
+          aria-description={archiveDeniedReason}
+          aria-label={archiveLabel}
+          color={canArchive ? undefined : cssVar.colorTextDisabled}
+          icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon}
+          size={headerActionSmallSize}
+          style={canArchive ? undefined : { cursor: 'not-allowed' }}
+          title={archiveDeniedReason ?? archiveLabel}
+          tooltipProps={{ placement: 'bottom' }}
+          onClick={() => void toggleArchive()}
+        />
+      )}
       <DropdownMenu items={menuItems}>
-        <ActionIcon icon={MoreHorizontal} size={'small'} />
+        <ActionIcon
+          aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+          icon={MoreHorizontal}
+          size={headerActionSmallSize}
+        />
       </DropdownMenu>
     </>
   );

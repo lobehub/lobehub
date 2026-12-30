@@ -131,6 +131,7 @@ export const ClaimResourcesModal = memo<ClaimResourcesModalProps>(
           style={{
             borderBlockStart: index > 0 ? `1px solid ${cssVar.colorSplit}` : undefined,
             cursor: 'pointer',
+            fontSize: 14,
             padding: '8px 12px',
             width: '100%',
           }}
@@ -189,7 +190,7 @@ export const ClaimResourcesModal = memo<ClaimResourcesModalProps>(
                   index,
                   selectedPlugins.has(String(item.id)),
                   () => togglePlugin(String(item.id)),
-                  <Package size={18} style={{ color: cssVar.colorTextSecondary }} />,
+                  <Package size="1em" style={{ color: cssVar.colorTextSecondary }} />,
                 ),
               )}
             </Flexbox>
@@ -213,7 +214,7 @@ export const ClaimResourcesModal = memo<ClaimResourcesModalProps>(
                   index,
                   selectedSkills.has(String(item.id)),
                   () => toggleSkill(String(item.id)),
-                  <Wrench size={18} style={{ color: cssVar.colorTextSecondary }} />,
+                  <Wrench size="1em" style={{ color: cssVar.colorTextSecondary }} />,
                 ),
               )}
             </Flexbox>

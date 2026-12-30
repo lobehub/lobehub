@@ -5,6 +5,7 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { outputJson, printTable } from '../utils/format';
 import { log } from '../utils/logger';
 
@@ -202,41 +203,48 @@ export function registerNotificationCommand(program: Command) {
       });
   }
 
-  // ── update ────────────────────────────────────────────
+  // ── edit ──────────────────────────────────────────────
 
-  notification
-    .command('update')
-    .description('Merge a notification settings patch (JSON); untouched switches keep their value')
-    .requiredOption(
-      '--data <json>',
-      'Patch JSON, e.g. \'{"email":{"enabled":false},"content":{"scheduledTaskSummary":false}}\'',
-    )
-    .option('--workspace [id]', WORKSPACE_OPTION_DESC)
-    .action(async (options: ScopeOptions & { data: string }) => {
-      let data: unknown;
-      try {
-        data = JSON.parse(options.data);
-      } catch {
-        log.error('Invalid notification settings JSON.');
-        process.exit(1);
-        return;
-      }
+  registerCommandWithAliases(
+    notification,
+    'edit',
+    (cmd) =>
+      cmd
+        .description(
+          'Merge a notification settings patch (JSON); untouched switches keep their value',
+        )
+        .requiredOption(
+          '--data <json>',
+          'Patch JSON, e.g. \'{"email":{"enabled":false},"content":{"scheduledTaskSummary":false}}\'',
+        )
+        .option('--workspace [id]', WORKSPACE_OPTION_DESC)
+        .action(async (options: ScopeOptions & { data: string }) => {
+          let data: unknown;
+          try {
+            data = JSON.parse(options.data);
+          } catch {
+            log.error('Invalid notification settings JSON.');
+            process.exit(1);
+            return;
+          }
 
-      // The workspace store accepts any shape, so check the patch here: a misspelled
-      // channel would otherwise be saved and silently ignored by delivery.
-      const parsed = NotificationSettingsSchema.safeParse(data);
-      if (!parsed.success) {
-        const issues = parsed.error.issues.map(
-          (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
-        );
-        log.error(`Invalid notification settings:\n  ${issues.join('\n  ')}`);
-        process.exit(1);
-        return;
-      }
-      const patch: NotificationSettings = parsed.data;
+          // The workspace store accepts any shape, so check the patch here: a misspelled
+          // channel would otherwise be saved and silently ignored by delivery.
+          const parsed = NotificationSettingsSchema.safeParse(data);
+          if (!parsed.success) {
+            const issues = parsed.error.issues.map(
+              (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
+            );
+            log.error(`Invalid notification settings:\n  ${issues.join('\n  ')}`);
+            process.exit(1);
+            return;
+          }
+          const patch: NotificationSettings = parsed.data;
 
-      const { workspaceId } = resolveScope(options);
-      await writeSettings(patch, workspaceId);
-      console.log(`${pc.green('✓')} Notification settings updated.`);
-    });
+          const { workspaceId } = resolveScope(options);
+          await writeSettings(patch, workspaceId);
+          console.log(`${pc.green('✓')} Notification settings updated.`);
+        }),
+    [{ nameAndArgs: 'update' }],
+  );
 }

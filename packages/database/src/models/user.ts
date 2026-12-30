@@ -1,5 +1,7 @@
+import { mergeDismissedCards } from '@lobechat/const/dismissedCards';
 import { mergeIslandDismissals } from '@lobechat/const/goal';
 import type {
+  FavoriteModel,
   HeteroPermissionMode,
   HeteroPermissionModeDir,
   NotificationSettings,
@@ -13,6 +15,7 @@ import type {
   WidgetDryRunGrant,
 } from '@lobechat/types';
 import {
+  applyFavoriteModel,
   applyHeteroPermissionModeDir,
   applyHeteroPlanModeDir,
   applyWorktreeModeDir,
@@ -28,9 +31,12 @@ import { today } from '@/utils/time';
 
 import type { NewUser, UserItem, UserSettingsItem } from '../schemas';
 import {
+  agentAccountPools,
   agents,
+  channelMessages,
   channels,
   chatGroups,
+  documents,
   goals,
   messages,
   nextauthAccounts,
@@ -41,10 +47,18 @@ import {
   userSettings,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../utils/documentBody';
 import { notTrashed } from '../utils/softDelete';
 import { hasLiveParentTopic } from '../utils/topicVisibility';
+import { prepareTurnDeletion } from '../utils/turnDeletion';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE, AgentTransferJobModel } from './agentTransferJob';
 import { releaseProjectEnvironments } from './utils/projectEnvironmentCleanup';
+
+/** JSON settings columns a partial patch can be merged into. */
+export type UserSettingsMergeableSection = Exclude<
+  keyof UserSettingsItem,
+  'id' | 'keyVaults' | 'createdAt' | 'updatedAt' | 'accessedAt'
+>;
 
 type DecryptUserKeyVaults = (
   encryptKeyVaultsStr: string | null,
@@ -160,7 +174,9 @@ export class UserModel {
     const result = await this.db
       .select({
         avatar: users.avatar,
+        bio: users.bio,
         agentOnboarding: users.agentOnboarding,
+        createdAt: users.createdAt,
         email: users.email,
         firstName: users.firstName,
         fullName: users.fullName,
@@ -221,7 +237,9 @@ export class UserModel {
 
     return {
       avatar: state.avatar || undefined,
+      bio: state.bio ?? null,
       agentOnboarding: state.agentOnboarding || undefined,
+      createdAt: state.createdAt,
       email: state.email || undefined,
       firstName: state.firstName || undefined,
       fullName: state.fullName || undefined,
@@ -332,6 +350,35 @@ export class UserModel {
         target: userSettings.id,
       });
   };
+
+  /**
+   * Deep-merge partial settings sections (objects merge key by key, arrays
+   * replace) into the stored ones while the row is locked, so two concurrent
+   * patches of the same section both land instead of the later whole-column
+   * write dropping the earlier change. Credential columns (`keyVaults`) are
+   * not mergeable here; they stay with `updateSetting`.
+   */
+  mergeSettings = async (
+    patch: Partial<Record<UserSettingsMergeableSection, Record<string, unknown>>>,
+  ) =>
+    this.db.transaction(async (trx) => {
+      await trx.insert(userSettings).values({ id: this.userId }).onConflictDoNothing();
+      const [row] = await trx
+        .select()
+        .from(userSettings)
+        .where(eq(userSettings.id, this.userId))
+        .for('update');
+
+      const next = Object.fromEntries(
+        Object.entries(patch).map(([key, value]) => [
+          key,
+          merge((row?.[key as UserSettingsMergeableSection] as object | null) ?? {}, value ?? {}),
+        ]),
+      );
+      if (Object.keys(next).length > 0) {
+        await trx.update(userSettings).set(next).where(eq(userSettings.id, this.userId));
+      }
+    });
 
   /**
    * Atomically merge a partial humanIntervention config into the `tool` settings
@@ -587,6 +634,31 @@ export class UserModel {
     })) ?? [];
 
   /**
+   * Add keys to `preference.dismissedCards` and return the stored list. Same row lock as every
+   * other preference writer, so neither two clients closing cards at once nor a concurrent
+   * preference save can drop a key.
+   */
+  addDismissedCards = async (keys: string[]): Promise<string[]> =>
+    (await this.mutatePreference((prev) => {
+      const current = prev.dismissedCards ?? [];
+      const next = mergeDismissedCards(current, keys);
+      return {
+        next: next === current ? prev : { ...prev, dismissedCards: next },
+        result: next,
+      };
+    })) ?? [];
+
+  /**
+   * Star or unstar a model of the model switch panel; returns the stored list. Same row lock as
+   * every other preference writer, so two clients starring at once both keep their star.
+   */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    (await this.mutatePreference((prev) => {
+      const favoriteModels = applyFavoriteModel(prev.favoriteModels, item, favorite);
+      return { next: { ...prev, favoriteModels }, result: favoriteModels };
+    })) ?? [];
+
+  /**
    * Personal-mode "New worktree" switch for one directory; returns the stored
    * list. Same row lock as every other preference writer, and the cap is
    * applied here (see `applyWorktreeModeDir`).
@@ -695,7 +767,8 @@ export class UserModel {
     if (await AgentTransferJobModel.hasPendingJobTouchingUser(db, id)) {
       throw new Error(AGENT_TRANSFER_PENDING_OWNER_DELETE);
     }
-    return db.transaction(async (tx) => {
+    let bodyDocumentIds: string[] = [];
+    const deleted = await db.transaction(async (tx) => {
       const deadline =
         options.transactionTimeoutMs === undefined
           ? undefined
@@ -718,6 +791,7 @@ export class UserModel {
       // then fails its FK — none can slip in between a cleanup and the final
       // delete, where a SET NULL FK would orphan it.
       await tx.select({ id: users.id }).from(users).where(eq(users.id, id)).for('update');
+      await prepareTurnDeletion(tx, { userId: id });
       await applyRemainingTimeout();
       // A goal decision can reference the same user that owns its parent goal.
       // Delete the graph first so its CASCADE completes before the user delete
@@ -738,6 +812,17 @@ export class UserModel {
           ),
         );
       await applyRemainingTimeout();
+      // A group's history outlives its authors, but a digest was written for this user alone.
+      await tx
+        .delete(channelMessages)
+        .where(and(eq(channelMessages.userId, id), eq(channelMessages.kind, 'digest')));
+      await applyRemainingTimeout();
+      // Personal account pools go with their owner; a workspace pool is shared
+      // capacity and stays, the user cascade only clears its `user_id`.
+      await tx
+        .delete(agentAccountPools)
+        .where(and(eq(agentAccountPools.userId, id), isNull(agentAccountPools.workspaceId)));
+      await applyRemainingTimeout();
       // Personal task labels go with their owner; workspace labels stay and the
       // user cascade only clears their `user_id`.
       await tx
@@ -748,11 +833,15 @@ export class UserModel {
       // otherwise hold it back through `environments.user_id`.
       await releaseProjectEnvironments(tx as unknown as LobeChatDatabase, { userId: id });
       await applyRemainingTimeout();
+      // The account cascade removes its documents; their stored bodies go after commit.
+      bodyDocumentIds = await listStoredBodyDocumentIds(tx, eq(documents.userId, id));
       const result = await tx.delete(users).where(eq(users.id, id));
       if (deadline !== undefined && Date.now() >= deadline)
         throw new Error('Account deletion transaction deadline exceeded');
       return result;
     });
+    await releaseDeletedDocumentBodies(bodyDocumentIds);
+    return deleted;
   };
 
   /**
@@ -861,6 +950,7 @@ export class UserModel {
         }
 
         const topicIds = currentTopics.map((topic) => topic.id);
+        await prepareTurnDeletion(tx, { topicIds });
         // A visitor's topic can contain messages owned by the host account.
         const rows = await tx
           .select({ id: messages.id })

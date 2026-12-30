@@ -4,13 +4,25 @@ import {
   buildHeterogeneousAgentAuthRequiredError,
   buildHeterogeneousAgentCliNotFoundError,
   getHeterogeneousAgentConfig,
+  isExternalAgentType,
+  getHeterogeneousAgentUpdate,
   isHeterogeneousAgentAuthRequired,
-  isRemoteHeterogeneousType,
   resolveHeterogeneousAgentCommand,
+  usesHeterogeneousAgentSystemRole,
 } from './config';
 import { getHeterogeneousTypeLabel } from './labels';
 
 describe('heterogeneous agent config', () => {
+  it('resolves how an agent CLI updates, only for agents that offer it', () => {
+    expect(getHeterogeneousAgentUpdate('claude-code')).toEqual({
+      commands: ['claude update', 'brew upgrade --cask claude-code'],
+      npmPackage: '@anthropic-ai/claude-code',
+      selfUpdateArgs: ['update'],
+    });
+    expect(getHeterogeneousAgentUpdate('codex')).toBeUndefined();
+    expect(getHeterogeneousAgentUpdate('unknown')).toBeUndefined();
+  });
+
   it('resolves Copilot descriptor metadata by type', () => {
     expect(getHeterogeneousAgentConfig('copilot')).toMatchObject({
       auth: { signInCommand: 'copilot login' },
@@ -60,7 +72,16 @@ describe('heterogeneous agent config', () => {
       command: 'devin',
       message: 'Devin could not authenticate. Run `devin auth login`, then retry.',
     });
-    expect(isHeterogeneousAgentAuthRequired('cursor', 'Authentication required')).toBe(true);
+    for (const detail of [
+      'Authentication required',
+      'Failed to open browser for login. Please visit: https://cursor.com/loginDeepControl',
+      'ACP request failed (authenticate): Invalid params',
+      'ACP request timed out: authenticate',
+    ])
+      expect(isHeterogeneousAgentAuthRequired('cursor', detail)).toBe(true);
+    expect(isHeterogeneousAgentAuthRequired('cursor', 'ACP request failed (session/new)')).toBe(
+      false,
+    );
     expect(buildHeterogeneousAgentAuthRequiredError({ agentType: 'cursor' })).toMatchObject({
       command: 'agent',
       docsUrl: 'https://cursor.com/docs/cli/installation',
@@ -96,15 +117,21 @@ describe('heterogeneous agent config', () => {
   });
 
   it('classifies local CLIs separately from remote platforms', () => {
-    expect(isRemoteHeterogeneousType('amp')).toBe(false);
-    expect(isRemoteHeterogeneousType('codebuddy')).toBe(false);
-    expect(isRemoteHeterogeneousType('droid')).toBe(false);
-    expect(isRemoteHeterogeneousType('devin')).toBe(false);
-    expect(isRemoteHeterogeneousType('opencode')).toBe(false);
-    expect(isRemoteHeterogeneousType('pi')).toBe(false);
-    expect(isRemoteHeterogeneousType('qoder')).toBe(false);
-    expect(isRemoteHeterogeneousType('trae')).toBe(false);
-    expect(isRemoteHeterogeneousType('openclaw')).toBe(true);
-    expect(isRemoteHeterogeneousType('hermes')).toBe(true);
+    expect(isExternalAgentType('amp')).toBe(false);
+    expect(isExternalAgentType('codebuddy')).toBe(false);
+    expect(isExternalAgentType('droid')).toBe(false);
+    expect(isExternalAgentType('devin')).toBe(false);
+    expect(isExternalAgentType('opencode')).toBe(false);
+    expect(isExternalAgentType('pi')).toBe(false);
+    expect(isExternalAgentType('qoder')).toBe(false);
+    expect(isExternalAgentType('trae')).toBe(false);
+    expect(isExternalAgentType('openclaw')).toBe(true);
+    expect(isExternalAgentType('hermes')).toBe(true);
+  });
+
+  it('applies the core instruction only where the agent appends it to its system prompt', () => {
+    expect(usesHeterogeneousAgentSystemRole('claude-code')).toBe(true);
+    expect(usesHeterogeneousAgentSystemRole('codex')).toBe(false);
+    expect(usesHeterogeneousAgentSystemRole(undefined)).toBe(false);
   });
 });

@@ -6,6 +6,11 @@ import {
   sourceAssetName,
 } from './desktopReleaseSources.mjs';
 
+/** Path of the OSS gitlink inside the Cloud repository. */
+const cloudSubmodulePath = 'lobehub';
+/** Cloud pages (100 commits each) searched for a paired commit before giving up. */
+const pairingPages = 3;
+
 const repositoryPath = (value) => {
   if (typeof value !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(value))
     throw new Error('A GitHub owner/repository is required');
@@ -132,6 +137,51 @@ export function createGithubStore(options) {
     return assertSha(commit.parents?.[0]?.sha, 'Actual merge parent');
   }
 
+  /**
+   * The newest Cloud default-branch commit whose `lobehub` gitlink is contained in `ossSha`.
+   * Cloud HEAD can already depend on OSS changes merged after a release was cut; pairing by
+   * gitlink keeps the overlay and the released OSS sources from the same point in history.
+   */
+  async function pairedCloud(ossSha) {
+    assertSha(ossSha, 'Pairing OSS');
+    if (!options.cloudToken) throw new Error('A Cloud read token is required');
+    const cloud = repositoryPath(options.cloudRepository);
+    const contained = new Map();
+    const isContained = async (gitlink) => {
+      if (!contained.has(gitlink)) {
+        let status;
+        try {
+          ({ status } = await (await request(`${root}/compare/${gitlink}...${ossSha}`)).json());
+        } catch (error) {
+          // A gitlink outside this repository's history (for example a deleted branch) never pairs.
+          if (error.status !== 404) throw error;
+        }
+        contained.set(gitlink, status === 'ahead' || status === 'identical');
+      }
+      return contained.get(gitlink);
+    };
+    for (let page = 1; page <= pairingPages; page++) {
+      const commits = await (
+        await request(`${cloud}/commits?per_page=100&page=${page}`, { token: options.cloudToken })
+      ).json();
+      if (!Array.isArray(commits)) throw new Error('Invalid Cloud commit list');
+      for (const commit of commits) {
+        const sha = assertSha(commit.sha, 'Cloud');
+        const submodule = await (
+          await request(`${cloud}/contents/${cloudSubmodulePath}?ref=${sha}`, {
+            token: options.cloudToken,
+          })
+        ).json();
+        if (submodule.type !== 'submodule') throw new Error('Cloud has no OSS submodule gitlink');
+        if (await isContained(assertSha(submodule.sha, 'Cloud gitlink'))) return sha;
+      }
+      if (commits.length < 100) break;
+    }
+    throw new Error(
+      `No recent Cloud commit pins OSS contained in ${ossSha}; sync the Cloud gitlink to this release first`,
+    );
+  }
+
   async function cloudCommit(ref) {
     if (!options.cloudToken) throw new Error('A Cloud read token is required');
     const cloud = repositoryPath(options.cloudRepository);
@@ -150,7 +200,13 @@ export function createGithubStore(options) {
     createSources: (version, record) => createAsset(version, sourceAssetName, record),
     readPublication: (version) => readAsset(version, publicationAssetName),
     createPublication: (version, receipt) => createAsset(version, publicationAssetName, receipt),
-    latestCloud: () => cloudCommit('HEAD'),
+    pairedCloud,
+    async releasePrHead(prNumber) {
+      const pr = await (await request(`${root}/pulls/${prNumber}`)).json();
+      if (pr.number !== prNumber || pr.merged !== true || pr.base?.ref !== 'main')
+        throw new Error('Release PR is not a PR merged into main');
+      return assertSha(pr.head?.sha, 'Release PR head');
+    },
     async assertInstallerAssets(version) {
       const target = await release(version);
       if (target.draft || target.prerelease)

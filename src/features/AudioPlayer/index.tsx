@@ -5,8 +5,13 @@ import { DownloadIcon, PauseIcon, PlayIcon, RotateCcwIcon, XIcon } from 'lucide-
 import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDelayedWhile } from '@/components/Skeleton/Delayed';
+import { SketchBlock } from '@/components/Skeleton/Sketch';
+import { sketchStyles } from '@/components/Skeleton/Sketch/styles';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { VoiceMessageUploadState } from '@/store/chat/slices/voiceMessage/initialState';
 import { densityVars } from '@/styles/densityVars';
+import { sx } from '@/styles/sx';
 
 import { useAudioElementSource } from './useAudioElementSource';
 import { useWaveform } from './useWaveform';
@@ -253,6 +258,10 @@ const AudioPlayer = memo<AudioPlayerProps>(
 
     useAudioElementSource(audioRef, url);
 
+    // Until the clip's length is known, light travels along the bars instead of a `0:00`.
+    const [failedUrl, setFailedUrl] = useState<string>();
+    const loading = useDelayedWhile(!duration && !uploadState && failedUrl !== url);
+
     const peaks = useWaveform(url, waveformEnabled);
     const progress = duration > 0 ? currentTime / duration : 0;
     const uploadProgress = Math.min(100, Math.max(0, Math.round(uploadState?.progress ?? 0)));
@@ -325,6 +334,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
           ref={audioRef}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
           onEnded={() => setIsPlaying(false)}
+          onError={() => setFailedUrl(url)}
           onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
           onPause={() => setIsPlaying(false)}
           onPlay={() => setIsPlaying(true)}
@@ -338,7 +348,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
           type={'button'}
           onClick={togglePlay}
         >
-          <Icon icon={isPlaying ? PauseIcon : PlayIcon} size={16} />
+          <Icon icon={isPlaying ? PauseIcon : PlayIcon} size={ICON_SIZE.md} />
         </button>
         <div className={styles.waveformWrap}>
           <button
@@ -348,12 +358,18 @@ const AudioPlayer = memo<AudioPlayerProps>(
             onClick={handleSeek}
           >
             {peaks.map((peak, i) => {
-              const played = peaks.length > 0 && i / peaks.length <= progress;
+              const played = !loading && i / peaks.length <= progress;
               return (
                 <div
-                  className={played ? `${styles.bar} ${styles.barPlayed}` : styles.bar}
                   key={i}
-                  style={{ height: `${Math.round(peak * 100)}%` }}
+                  {...sx(
+                    styles.bar,
+                    played && styles.barPlayed,
+                    loading && sketchStyles.glow(i / 8),
+                    {
+                      height: `${Math.round(peak * 100)}%`,
+                    },
+                  )}
                 />
               );
             })}
@@ -369,7 +385,13 @@ const AudioPlayer = memo<AudioPlayerProps>(
             </div>
           )}
         </div>
-        <span className={styles.time}>{formatTime(currentTime || duration)}</span>
+        <span className={styles.time}>
+          {loading ? (
+            <SketchBlock height={8} style={{ marginInlineStart: 'auto' }} width={28} />
+          ) : (
+            formatTime(currentTime || duration)
+          )}
+        </span>
         {downloadFileName && (
           <button
             aria-label={t('audioPlayer.download')}
@@ -378,7 +400,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
             type={'button'}
             onClick={() => void handleDownload()}
           >
-            <Icon icon={DownloadIcon} size={15} />
+            <Icon icon={DownloadIcon} size={ICON_SIZE.sm} />
           </button>
         )}
         {uploadState && (
@@ -391,7 +413,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
                 type="button"
                 onClick={() => onRetryUpload?.()}
               >
-                <Icon icon={RotateCcwIcon} size={14} />
+                <Icon icon={RotateCcwIcon} size={ICON_SIZE.sm} />
               </button>
             )}
             {(isPending || isFailed) && (
@@ -402,7 +424,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
                 type="button"
                 onClick={() => onCancelUpload?.()}
               >
-                <Icon icon={XIcon} size={14} />
+                <Icon icon={XIcon} size={ICON_SIZE.sm} />
               </button>
             )}
           </div>

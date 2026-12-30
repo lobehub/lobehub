@@ -22,11 +22,17 @@ vi.mock('@/libs/swr', async (importOriginal) => {
 
 const preferenceMemory = {
   accessedAt: new Date('2026-05-27T00:00:00.000Z'),
+  appliesToEntityId: null,
   capturedAt: new Date('2026-05-27T00:00:00.000Z'),
   conclusionDirectives: 'Prefer concise answers.',
   createdAt: new Date('2026-05-27T00:00:00.000Z'),
+  evidenceCount: 1,
+  evidenceSource: null,
+  holderEntityId: null,
   id: 'preference-1',
+  lastEvidenceAt: null,
   metadata: null,
+  scope: null,
   scorePriority: 0,
   suggestions: null,
   tags: [],
@@ -70,7 +76,6 @@ describe('userMemory base actions', () => {
     it.each([
       [LayersEnum.Activity, 'updateActivity', 'internal_updateActivityEntity', 'narrative'],
       [LayersEnum.Context, 'updateContext', 'internal_updateContextEntity', 'description'],
-      [LayersEnum.Experience, 'updateExperience', 'internal_updateExperienceEntity', 'keyLearning'],
       [LayersEnum.Identity, 'updateIdentity', 'internal_updateIdentityEntity', 'description'],
       [
         LayersEnum.Preference,
@@ -178,11 +183,9 @@ describe('userMemory base actions', () => {
 /** Every replica-backed slice's purge action (see `purgeAllMemories`). */
 const REPLICA_CLEARS = [
   'internal_clearMemoryReplicas',
-  'internal_clearTopicMemories',
   'internal_clearHomeReplicas',
   'internal_clearActivityList',
   'internal_clearContextList',
-  'internal_clearExperienceList',
   'internal_clearIdentityList',
   'internal_clearPreferenceList',
 ] as const;
@@ -292,7 +295,7 @@ describe('purgeAllMemories', () => {
       useCacheScope('user-2:personal');
       return undefined as never;
     });
-    stubReplicaClears([], { internal_clearTopicMemories: false });
+    stubReplicaClears([], { internal_clearHomeReplicas: false });
 
     await expect(useUserMemoryStore.getState().purgeAllMemories()).rejects.toThrow(
       'Failed to purge persisted memories from local storage',

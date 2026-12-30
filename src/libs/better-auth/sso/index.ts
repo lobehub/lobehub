@@ -61,6 +61,10 @@ for (const definition of providerDefinitions) {
   definition.aliases?.forEach((alias) => providerRegistry.set(alias, definition));
 }
 
+/** Map a configured SSO provider name or alias to the provider ID registered with Better Auth. */
+export const resolveSSOProviderId = (provider: string): string | undefined =>
+  providerRegistry.get(provider)?.id;
+
 export const initBetterAuthSSOProviders = () => {
   const enabledProviders = parseSSOProviders(authEnv.AUTH_SSO_PROVIDERS);
 

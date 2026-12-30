@@ -5,26 +5,46 @@ import React, { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import {
+  LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE,
+  LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
+} from '@/const/skillConnection';
+
 import { resultStyles } from '../resultStyles';
+import FailedPage from './Error';
 
 const SuccessPage = memo(() => {
   const { t } = useTranslation('oauth');
   const [searchParams] = useSearchParams();
   const [countdown, setCountdown] = useState(3);
+  // Market returns here either way, and says how it went
+  const failed = searchParams.get('oauth') === 'error';
 
   useEffect(() => {
     // Check if this is a LobeHub Skill OAuth callback
     const provider = searchParams.get('provider');
 
+    const isAccountFlow = searchParams.get('flow') === 'account';
+
+    // The failure page says so itself
+    if (failed && isAccountFlow) return;
+
     if (provider && window.opener) {
-      // Notify parent window about successful OAuth
+      // Notify parent window that the OAuth ended; a first connection reads the
+      // provider's status then, whichever way it went
       window.opener.postMessage(
         {
           provider,
-          type: 'LOBEHUB_SKILL_AUTH_SUCCESS',
+          type: isAccountFlow
+            ? LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE
+            : LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
         },
         window.location.origin,
       );
+
+      // Leave the reason on screen
+      if (failed) return;
 
       // Start countdown and close window after 3 seconds
       let timeLeft = 3;
@@ -42,14 +62,16 @@ const SuccessPage = memo(() => {
 
       return () => clearInterval(countdownTimer);
     }
-  }, [searchParams]);
+  }, [failed, searchParams]);
+
+  if (failed) return <FailedPage />;
 
   const provider = searchParams.get('provider');
 
   return (
     <Result
       className={resultStyles.fullWidthSubTitle}
-      icon={<FluentEmoji emoji={'✅'} size={96} type={'anim'} />}
+      icon={<FluentEmoji emoji={'✅'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
       status="success"
       subTitle={
         <Text align="center" as="span" fontSize={16} style={{ display: 'block' }} type="secondary">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CursorAdapter } from '../adapters/cursor';
+import { CursorAdapter } from '../adapters/cursor/adapter';
 import type { SubagentIntent } from '../subagentCoordinator';
 import { createMainAgentRunState, reduceMainAgent } from './index';
 import type { MainAgentIntent, MainAgentReduceCtx, MainAgentRunState } from './types';
@@ -194,6 +194,80 @@ describe('main agent reducer', () => {
     expect(state.accReasoning).toBe('thinking done');
     expect(state.lastReasoningSnapshotSeq).toBe(2);
     expect(state.turnMetadata.heteroReasoningSnapshotSeq).toBe(2);
+  });
+
+  it('splice text snapshots rebuild the text, and a redelivered one is a no-op', () => {
+    const splice = (content: string, snapshotOffset: number, snapshotSeq: number) =>
+      textEvent(content, { snapshotMode: 'splice', snapshotOffset, snapshotSeq });
+    const { state, steps } = run([
+      textEvent('Hello ', { snapshotMode: 'replace', snapshotSeq: 1 }),
+      splice('world', 6, 2),
+      splice('world, again', 6, 3),
+      // A batch retry on a cold replica replays seq 3 and an older one: both
+      // are stale, so neither may append again.
+      splice('world', 6, 2),
+      splice('world, again', 6, 3),
+    ]);
+
+    expect(steps[1]).toEqual([{ content: 'Hello world', kind: 'streamContent', messageId: 'A0' }]);
+    expect(steps[2]).toEqual([
+      { content: 'Hello world, again', kind: 'streamContent', messageId: 'A0' },
+    ]);
+    expect(steps[3]).toEqual([]);
+    expect(steps[4]).toEqual([]);
+    expect(state.accContent).toBe('Hello world, again');
+    expect(state.lastTextSnapshotSeq).toBe(3);
+    expect(state.turnMetadata.heteroTextSnapshotSeq).toBe(3);
+  });
+
+  it('applies a splice on a cold replica from the persisted text and seq', () => {
+    // `refreshMainStateFromDb` restores exactly these two fields from the row.
+    const cold = { ...createMainAgentRunState('A0'), accContent: 'Hello ', lastTextSnapshotSeq: 1 };
+    const event = textEvent('world', { snapshotMode: 'splice', snapshotOffset: 6, snapshotSeq: 2 });
+    const once = reduceMainAgent(cold, event, makeCtx());
+    expect(once.state.accContent).toBe('Hello world');
+    // The same batch landing on yet another cold replica restored from the
+    // already-updated row is dropped by the seq guard.
+    const again = reduceMainAgent(once.state, event, makeCtx());
+    expect(again.intents).toEqual([]);
+    expect(again.state.accContent).toBe('Hello world');
+  });
+
+  it('splice reasoning snapshots rebuild the reasoning and drop redelivered seqs', () => {
+    const splice = (reasoning: string, snapshotOffset: number, snapshotSeq: number) => ({
+      data: {
+        chunkType: 'reasoning',
+        reasoning,
+        snapshotMode: 'splice',
+        snapshotOffset,
+        snapshotSeq,
+      },
+      type: 'stream_chunk',
+    });
+    const { state } = run([
+      {
+        data: {
+          chunkType: 'reasoning',
+          reasoning: 'think ',
+          snapshotMode: 'replace',
+          snapshotSeq: 1,
+        },
+        type: 'stream_chunk',
+      },
+      splice('more', 6, 2),
+      splice('more', 6, 2),
+    ]);
+    expect(state.accReasoning).toBe('think more');
+    expect(state.lastReasoningSnapshotSeq).toBe(2);
+  });
+
+  it('treats a splice without a valid offset or seq as a plain delta', () => {
+    const { state } = run([
+      textEvent('a'),
+      textEvent('b', { snapshotMode: 'splice', snapshotSeq: 1 }),
+      textEvent('c', { snapshotMode: 'splice', snapshotOffset: -1, snapshotSeq: 2 }),
+    ]);
+    expect(state.accContent).toBe('abc');
   });
 
   it('accumulates reasoning separately', () => {

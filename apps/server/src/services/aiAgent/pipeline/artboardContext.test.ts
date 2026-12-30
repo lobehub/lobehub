@@ -24,22 +24,21 @@ describe('buildArtboardCommentsPrompt', () => {
       { id: 'art_2', threads: 1, title: '设置页' },
     ]);
 
-    const prompt = await buildArtboardCommentsPrompt(deps, 'proj-1', 'tpc-1');
+    const prompt = await buildArtboardCommentsPrompt(deps, 'tpc-1');
 
-    expect(mocks.unreadCommentNotices).toHaveBeenCalledWith('proj-1', 'tpc-1');
+    expect(mocks.unreadCommentNotices).toHaveBeenCalledWith('tpc-1');
     expect(prompt).toContain('<artboard_comments>');
     expect(prompt).toContain('art_1 "导出话题": 3 unread comment threads');
     expect(prompt).toContain('art_2 "设置页": 1 unread comment thread');
     expect(prompt).toContain('listArtboardComments');
   });
 
-  it('adds nothing when no thread is unread, outside a project, or when the read fails', async () => {
+  it('adds nothing when no thread is unread, without a conversation, or when the read fails', async () => {
     mocks.unreadCommentNotices.mockResolvedValue([]);
-    expect(await buildArtboardCommentsPrompt(deps, 'proj-1', 'tpc-1')).toBeUndefined();
-    expect(await buildArtboardCommentsPrompt(deps, undefined, 'tpc-1')).toBeUndefined();
-    expect(await buildArtboardCommentsPrompt(deps, 'proj-1', undefined)).toBeUndefined();
+    expect(await buildArtboardCommentsPrompt(deps, 'tpc-1')).toBeUndefined();
+    expect(await buildArtboardCommentsPrompt(deps, undefined)).toBeUndefined();
 
     mocks.unreadCommentNotices.mockRejectedValue(new Error('db down'));
-    expect(await buildArtboardCommentsPrompt(deps, 'proj-1', 'tpc-1')).toBeUndefined();
+    expect(await buildArtboardCommentsPrompt(deps, 'tpc-1')).toBeUndefined();
   });
 });

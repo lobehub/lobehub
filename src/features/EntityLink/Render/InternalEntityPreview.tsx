@@ -1,6 +1,7 @@
 'use client';
 
 import { ActionIcon, createStaticStyles, Flexbox, Freeze, Icon, Popover, Text } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import type { TFunction } from 'i18next';
 import {
   BadgeCheckIcon,
@@ -16,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
 import { ArticleSkeleton } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { goalStatusKey } from '@/features/AgentGoals/goalPresentation';
 import type { EntityPreview } from '@/store/entityPreview';
 import { densityVars } from '@/styles/densityVars';
@@ -163,7 +165,8 @@ export const formatPreviewMeta = (
 
 interface InternalEntityPreviewProps extends PropsWithChildren {
   fallbackTitle: string;
-  reference: Exclude<InternalLinkReference, { type: 'route' }>;
+  // Artboard links have no preview service yet: they render as a plain link.
+  reference: Exclude<InternalLinkReference, { type: 'artboard' | 'route' }>;
 }
 
 export const InternalEntityPreview = memo<InternalEntityPreviewProps>(
@@ -194,11 +197,13 @@ export const InternalEntityPreview = memo<InternalEntityPreviewProps>(
           ? BotIcon
           : reference.type === 'goal'
             ? TargetIcon
-            : reference.type === 'task'
-              ? CheckSquareIcon
-              : reference.type === 'verify'
-                ? CheckCircleIcon
-                : FileTextIcon;
+            : reference.type === 'skill'
+              ? SkillsIcon
+              : reference.type === 'task'
+                ? CheckSquareIcon
+                : reference.type === 'verify'
+                  ? CheckCircleIcon
+                  : FileTextIcon;
     const typeLabel = t(`internalLink.preview.${reference.type}`);
 
     const content = isLoading ? (
@@ -217,7 +222,7 @@ export const InternalEntityPreview = memo<InternalEntityPreviewProps>(
             />
           ) : (
             <span className={styles.icon}>
-              <Icon icon={icon} size={19} />
+              <Icon icon={icon} size={ICON_SIZE.lg} />
             </span>
           )}
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>

@@ -3,6 +3,7 @@ import { Minimize2 } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 
 import { useConversationStore } from '../store';
@@ -26,6 +27,8 @@ const COPY = {
 } as const;
 
 interface ExceededContextWindowErrorProps {
+  /** The server's sanitized budget explanation with safe token counts. */
+  budgetFeedback?: string;
   /**
    * Whether the user may write to this conversation. Supplied by the error renderer so the
    * card shares its retry gate (workspace permission plus `use` access to the agent or group);
@@ -39,7 +42,7 @@ interface ExceededContextWindowErrorProps {
 }
 
 const ExceededContextWindowError = memo<ExceededContextWindowErrorProps>(
-  ({ canCompact, id, parentId: groupParentId, reason = 'exceededContext' }) => {
+  ({ budgetFeedback, canCompact, id, parentId: groupParentId, reason = 'exceededContext' }) => {
     const { t } = useTranslation('error');
 
     const context = useConversationStore((s) => s.context);
@@ -69,14 +72,14 @@ const ExceededContextWindowError = memo<ExceededContextWindowErrorProps>(
 
     return (
       <BaseErrorForm
-        avatar={<Icon icon={Minimize2} size={24} />}
-        desc={t(COPY[reason].desc)}
+        avatar={<Icon icon={Minimize2} size={ICON_SIZE.xxl} />}
+        desc={budgetFeedback ?? t(COPY[reason].desc)}
         title={t(COPY[reason].title)}
         action={
           <Button
             disabled={!canCompact || !context.topicId || disabled}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleCompact}
           >
             {t('exceededContext.compact')}

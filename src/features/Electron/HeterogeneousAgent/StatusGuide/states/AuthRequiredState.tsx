@@ -2,6 +2,7 @@ import { isDesktop } from '@lobechat/const';
 import { Flexbox, Highlighter, Snippet, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
+import { HETEROGENEOUS_AGENT_GUIDE_CONFIG } from '../config';
 import GuideActions from '../GuideActions';
 import GuideShell from '../GuideShell';
 import type { HeterogeneousAgentGuideStateProps } from '../types';
@@ -48,7 +49,12 @@ const AuthRequiredState = ({
       )}
 
       <Text style={{ fontSize: 12 }} type="secondary">
-        {t(isDesktop ? 'cliAuthGuide.afterLogin' : 'cliAuthGuide.cloudAfterUpdate')}
+        {isDesktop
+          ? t('cliAuthGuide.afterLogin')
+          : // Only Claude Code's cloud credential is a token the user makes with its CLI.
+            config === HETEROGENEOUS_AGENT_GUIDE_CONFIG['claude-code']
+            ? t('cliAuthGuide.cloudAfterUpdate')
+            : t('cliAuthGuide.cloudAfterUpdateOther', { name: config.title })}
       </Text>
 
       {rawErrorDetails && (

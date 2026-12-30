@@ -17,6 +17,7 @@ import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_SIZE } from '@/const/iconSize';
 import { isCustomBranding } from '@/const/version';
 
 import { getLocalReport } from './localReportData';
@@ -71,7 +72,7 @@ export const LocalReviewBar = () => {
 
   return (
     <Flexbox horizontal align={'center'} gap={8} width={'100%'}>
-      <ProductLogo size={22} type={isCustomBranding ? 'text' : 'flat'} />
+      <ProductLogo size={ICON_SIZE.xl} type={isCustomBranding ? 'text' : 'flat'} />
       <div {...stylex.props(styles.divider)} />
       <Flexbox horizontal align={'center'} gap={8} {...stylex.props(styles.title)}>
         {/* A phone has room for the badge; the page heading names the delivery. */}
@@ -123,7 +124,7 @@ export const LocalReviewBar = () => {
         disabled={pending === 0}
         icon={Download}
         title={t('acceptance.local.save')}
-        type={'primary'}
+        variant={'primary'}
         onClick={save}
       >
         {md ? t('acceptance.local.save') : unsaved > 0 ? unsaved : undefined}

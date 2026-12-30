@@ -78,7 +78,7 @@ const RenameBranchContent = memo<RenameBranchContentProps>(({ currentName, onSub
         <Button
           disabled={!trimmed || trimmed === currentName}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleSubmit}
         >
           {tDevice('workingDirectory.renameBranchAction')}

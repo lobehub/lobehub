@@ -21,6 +21,7 @@ import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
  */
 /** The fields `TopicModel.update` writes. */
 type TopicUpdate = Parameters<TopicModel['update']>[1];
+type TopicUpdateOptions = Parameters<TopicModel['update']>[2];
 
 export class TopicArchiveService {
   private readonly topicModel: TopicModel;
@@ -38,10 +39,10 @@ export class TopicArchiveService {
    * status, the archive's follow-up work is scheduled after the write, with
    * the status it replaced (a run that was still live holds the cleanup).
    */
-  async updateTopic(id: string, value: TopicUpdate) {
+  async updateTopic(id: string, value: TopicUpdate, options?: TopicUpdateOptions) {
     const archiving = isRetiredTopicStatus(value.status);
     const previous = archiving ? await this.topicModel.findById(id) : undefined;
-    const updated = await this.topicModel.update(id, value);
+    const updated = await this.topicModel.update(id, value, options);
 
     if (archiving && previous && !isRetiredTopicStatus(previous.status) && updated.length > 0)
       scheduleWorktreeCleanup({

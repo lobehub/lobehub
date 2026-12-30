@@ -25,6 +25,7 @@ const styles = createStaticStyles(({ css }) => ({
 
     border-radius: ${cssVar.borderRadiusSM};
 
+    font-size: 12px;
     color: ${cssVar.colorTextTertiary};
 
     transition: color 0.15s ease;
@@ -141,7 +142,7 @@ const CaseHeader = memo<CaseHeaderProps>(
                 }
               }}
             >
-              <ArrowLeft size={12} />
+              <ArrowLeft size="1em" />
               <Text fontSize={12}>{runName}</Text>
             </Flexbox>
             <Text as="h4" style={{ fontSize: 20, margin: 0 }} weight={600}>

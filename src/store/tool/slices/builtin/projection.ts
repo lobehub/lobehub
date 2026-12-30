@@ -5,7 +5,7 @@ import {
   legacyBuiltinSkillIds,
   type SkillDiscoveryChatConfig,
 } from '@lobechat/mecha/builtinSkillGate';
-import type { AgentPluginEntry } from '@lobechat/types';
+import type { AgentPluginEntry, BuiltinSkillManifest } from '@lobechat/types';
 import { getBuiltinOverrides } from '@lobechat/types';
 
 import { defineReplica } from '@/libs/replica';
@@ -48,6 +48,16 @@ export const uninstalledBuiltinToolsResource = defineReplica<
   version: 1,
 });
 
+export const PROVIDED_SKILLS_KEY = 'provided';
+
+/** Skills the server provides on top of the bundled ones, without their content. */
+export const providedSkillsResource = defineReplica<Record<string, never>, BuiltinSkillManifest[]>({
+  key: () => PROVIDED_SKILLS_KEY,
+  name: 'providedSkills',
+  storage: 'indexedDB',
+  version: 1,
+});
+
 /** A persisted or previous scope's projection may paint the UI before this scope is confirmed. */
 export const confirmedUninstalledBuiltinTools = (state: BuiltinToolState) => {
   if (!state.isUninstalledBuiltinToolsInit) return undefined;
@@ -64,6 +74,26 @@ export const confirmedUninstalledBuiltinTools = (state: BuiltinToolState) => {
 
 export const runtimeUninstalledBuiltinTools = (state: BuiltinToolState) =>
   confirmedUninstalledBuiltinTools(state) ?? onDemandBuiltinToolIds;
+
+/**
+ * Skills the agent's list shows as on without an entry in its plugins: the bundled
+ * ones an older agent keeps, and the server's `enabledByDefault` ones, which a
+ * manual-mode agent has to select.
+ */
+export const listedImplicitSkillIds = (
+  skills: readonly BuiltinSkillManifest[],
+  createdAt: Date | string | undefined,
+  chatConfig: SkillDiscoveryChatConfig | null | undefined,
+): string[] => {
+  const bundled = getImplicitBuiltinSkillIds(createdAt, chatConfig);
+  const isManual = chatConfig?.skillActivateMode === 'manual';
+  return skills
+    .filter(
+      ({ enabledByDefault, identifier }) =>
+        bundled.includes(identifier) || (!!enabledByDefault && !isManual),
+    )
+    .map((skill) => skill.identifier);
+};
 
 /** A client run confirms the scoped uninstall list before preparing its tools. */
 export const installedImplicitBuiltinSkillIds = (

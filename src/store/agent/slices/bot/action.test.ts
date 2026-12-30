@@ -68,6 +68,10 @@ const provider = (id: string, platform = 'discord'): BotProviderItem => ({
 
 const platformDef = (id: string) => ({ id }) as never;
 
+type ServerBotProviderList = Awaited<ReturnType<typeof agentBotProviderService.getByAgentId>>;
+const asServerProviders = (items: BotProviderItem[]): ServerBotProviderList =>
+  items as unknown as ServerBotProviderList;
+
 /** Never-resolving fetch: the first frame can only come from storage. */
 const pending = () => new Promise<never>(() => {});
 
@@ -132,7 +136,9 @@ describe('bot replicas', () => {
       ...provider('bot-2', 'imessage'),
       credentials: { desktopDeviceId: 'dev-1', webhookSecret: 'shared-secret' },
     };
-    vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue([imessage]);
+    vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue(
+      asServerProviders([imessage]),
+    );
 
     renderHook(() => useAgentStore((s) => s.useFetchBotProviders)(AGENT_ID), { wrapper });
 
@@ -169,7 +175,7 @@ describe('bot replicas', () => {
       ...provider('bot-4', 'wechat'),
       credentials: { botId: 'bot-1', botToken: 'real-token', userId: 'user-1' },
     };
-    vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue([wechat]);
+    vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue(asServerProviders([wechat]));
 
     renderHook(() => useAgentStore((s) => s.useFetchBotProviders)(AGENT_ID), { wrapper });
 
@@ -242,7 +248,9 @@ describe('bot replicas', () => {
   });
 
   it('drops the previous identity’s providers before the next paints', async () => {
-    vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue([provider('bot-1')]);
+    vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue(
+      asServerProviders([provider('bot-1')]),
+    );
     const sync = renderHook(() => useAgentStore((s) => s.useFetchBotProviders)(AGENT_ID), {
       wrapper,
     });
@@ -257,10 +265,9 @@ describe('bot replicas', () => {
 
   describe('mutations', () => {
     const seed = async () => {
-      vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue([
-        provider('bot-1'),
-        provider('bot-2'),
-      ]);
+      vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue(
+        asServerProviders([provider('bot-1'), provider('bot-2')]),
+      );
       renderHook(() => useAgentStore((s) => s.useFetchBotProviders)(AGENT_ID), { wrapper });
       await waitFor(() =>
         expect(useAgentStore.getState().botProvidersMap[AGENT_ID]).toHaveLength(2),
@@ -270,7 +277,9 @@ describe('bot replicas', () => {
     it('revalidates the agent’s providers after a delete', async () => {
       await seed();
       vi.mocked(agentBotProviderService.delete).mockResolvedValue({ success: true } as never);
-      vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue([provider('bot-2')]);
+      vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue(
+        asServerProviders([provider('bot-2')]),
+      );
 
       await act(() => useAgentStore.getState().deleteBotProvider('bot-1', AGENT_ID));
 
@@ -284,7 +293,9 @@ describe('bot replicas', () => {
     it('refreshes the active agent when no agent id is given', async () => {
       await seed();
       act(() => useAgentStore.setState({ activeAgentId: AGENT_ID }));
-      vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue([provider('bot-3')]);
+      vi.mocked(agentBotProviderService.getByAgentId).mockResolvedValue(
+        asServerProviders([provider('bot-3')]),
+      );
 
       await act(() => useAgentStore.getState().internal_refreshBotProviders());
 

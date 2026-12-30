@@ -1,6 +1,8 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { WorktreeStartRun } from '@lobechat/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { dispatchWorktreeTurn } from './dispatchWorktreeTurn';
 
@@ -8,12 +10,15 @@ const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
   createCheckout: vi.fn(),
   devices: vi.fn(),
+  endRunMeter: vi.fn(),
   execAgent: vi.fn(),
   listBranches: vi.fn(),
   message: vi.fn(),
   mergeMetadata: vi.fn(),
+  nextEngine: vi.fn(),
   operation: vi.fn(),
   recordDispatchFailure: vi.fn(),
+  renameStart: vi.fn(),
   saveCheckout: vi.fn(),
   scheduleCleanup: vi.fn(),
   updateMessage: vi.fn(),
@@ -35,7 +40,11 @@ vi.mock('@/database/models/message', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
     recordFirstSendWorktreeCheckout = mocks.saveCheckout;
+    renameWorktreeStart = mocks.renameStart;
   },
+}));
+vi.mock('@/server/services/agentRuntime/runMeterReport', () => ({
+  endRunMeter: mocks.endRunMeter,
 }));
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: class {
@@ -53,6 +62,10 @@ vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { listGitBranches: mocks.listBranches },
+}));
+vi.mock('@/server/services/goAgentRuntime/nextEngine', () => ({
+  nextEngineOf: mocks.nextEngine,
+  readTopicEngine: async () => ({ setting: undefined, topic: {} }),
 }));
 vi.mock('./createFirstSendWorktree', () => ({ createFirstSendWorktree: mocks.createCheckout }));
 vi.mock('@/server/services/worktreeCleanup', () => ({
@@ -125,6 +138,51 @@ beforeEach(() => {
   mocks.listBranches.mockResolvedValue([{ name: 'lobehub' }]);
   mocks.createCheckout.mockResolvedValue(checkout);
   mocks.execAgent.mockResolvedValue({ success: true });
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('a turn submitted for the Go engine', () => {
+  const submitted = { ...run, operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef' };
+  const start = () => dispatchWorktreeTurn(submitted, { db: {} as LobeChatDatabase, topic });
+  beforeEach(() => {
+    mocks.renameStart.mockResolvedValue(true);
+    mocks.operation.mockImplementation(async (id) => ({ ...operation, id }));
+  });
+
+  it('keeps its operation while its topic is on that engine', async () => {
+    deployGo();
+    mocks.nextEngine.mockResolvedValue({ engine: 'go-v1' });
+    await expect(start()).resolves.toMatchObject({ success: true });
+
+    expect(mocks.renameStart).not.toHaveBeenCalled();
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reservedOperationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      }),
+    );
+  });
+
+  it('starts as a run of the previous engine once its topic is not on Go any more', async () => {
+    mocks.nextEngine.mockResolvedValue({ engine: 'legacy' });
+    await expect(start()).resolves.toMatchObject({ success: true });
+
+    const operationId = mocks.renameStart.mock.calls[0][2];
+    expect(mocks.renameStart).toHaveBeenCalledExactlyOnceWith(
+      topic.id,
+      'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      operationId,
+    );
+    expect(operationId).not.toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ reservedOperationId: operationId }),
+    );
+  });
+
+  it('leaves a turn of the previous engine as it is', async () => {
+    await expect(dispatch()).resolves.toMatchObject({ success: true });
+    expect(mocks.renameStart).not.toHaveBeenCalled();
+  });
 });
 
 describe('dispatchWorktreeTurn', () => {
@@ -201,6 +259,27 @@ describe('dispatchWorktreeTurn', () => {
     );
   });
 
+  it('runs with the trigger and sending agent the turn was submitted with', async () => {
+    const agentSender = { agentId: 'agt_sender', hop: 1 };
+    mocks.operation.mockResolvedValue({
+      ...operation,
+      metadata: { firstSendWorktree: { ...operation.metadata.firstSendWorktree, trigger: 'cli' } },
+    });
+    mocks.message.mockResolvedValue({
+      content: 'Use the selected branch',
+      id: run.userMessageId,
+      metadata: { agentSender, trigger: 'cli' },
+      role: 'user',
+      topicId: topic.id,
+      userId: topic.userId,
+    });
+
+    await expect(dispatch()).resolves.toMatchObject({ success: true });
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ agentSender, trigger: 'cli' }),
+    );
+  });
+
   it('keeps an offline device’s turn pending without using another device', async () => {
     mocks.devices.mockResolvedValue([{ deviceId: 'other-device', online: true }]);
     await expect(dispatch()).resolves.toEqual({ retryAt: expect.any(String), success: false });
@@ -271,6 +350,9 @@ describe('dispatchWorktreeTurn', () => {
       retryable: false,
       success: false,
     });
+    expect(mocks.endRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'op_1', reason: 'error' }),
+    );
     expect(mocks.recordDispatchFailure).toHaveBeenCalledWith(
       run.operationId,
       'Could not prepare the resume session',

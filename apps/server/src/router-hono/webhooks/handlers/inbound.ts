@@ -14,7 +14,10 @@ export const inboundWebhookBodyLimit = bodyLimit({
   onError: (c) => c.json({ error: 'Payload too large' }, 413),
 });
 
-/** `POST /inbound/:id`: signed (MCP Events) or with `Authorization: Bearer <key>` (generic). */
+/**
+ * `POST /inbound/:id`: signed (MCP Events), or with `Authorization: Bearer <key>` or `?key=<key>`
+ * (generic).
+ */
 export async function inboundWebhook(c: Context) {
   const id = c.req.param('id');
   if (!z.uuid().safeParse(id).success) return c.json({ error: 'Webhook is gone' }, 410);

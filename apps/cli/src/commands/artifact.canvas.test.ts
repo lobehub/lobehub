@@ -246,7 +246,7 @@ describe('artifact publish Canvas', () => {
     await publish('--type', 'canvas', '--slug', 'sales-report');
     expect(payload()).toMatchObject({
       publicUrl: 'https://sales-report-1234abcd.lobe.page',
-      shareUrl: 'https://app.lobehub.com/share/artifact/dep_1',
+      shareUrl: 'https://lobehub.com/share/artifact/dep_1',
       subdomainLabel: 'sales-report-1234abcd',
     });
     expect(mocks.publish.mock.calls[0][0].requestedSlug).toBe('sales-report');

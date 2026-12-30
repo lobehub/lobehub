@@ -357,7 +357,7 @@ const CaseEditor = memo<CaseEditorProps>(
           </Flexbox>
           <Flexbox horizontal gap={8} justify={'flex-end'}>
             <Button onClick={onClose}>{t('lobeBench.new.cancel')}</Button>
-            <Button disabled={!input.trim()} loading={saving} type={'primary'} onClick={save}>
+            <Button disabled={!input.trim()} loading={saving} variant={'primary'} onClick={save}>
               {t('lobeBench.case.editor.save')}
             </Button>
           </Flexbox>

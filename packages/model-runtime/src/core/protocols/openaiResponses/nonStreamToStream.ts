@@ -13,7 +13,7 @@ export const transformResponseAPIToStream = (data: OpenAI.Responses.Response) =>
             case 'message': {
               // Check if content exists and is an array
               if (output.content && Array.isArray(output.content)) {
-                output.content.forEach((content) => {
+                output.content.forEach((content, contentIndex) => {
                   switch (content.type) {
                     case 'output_text': {
                       // Only emit delta if text exists
@@ -23,6 +23,17 @@ export const transformResponseAPIToStream = (data: OpenAI.Responses.Response) =>
                           type: 'response.output_text.delta',
                         });
                       }
+                      break;
+                    }
+                    case 'refusal': {
+                      controller.enqueue({
+                        content_index: contentIndex,
+                        item_id: output.id,
+                        output_index: outputIndex,
+                        refusal: content.refusal,
+                        sequence_number: outputIndex,
+                        type: 'response.refusal.done',
+                      } as OpenAI.Responses.ResponseRefusalDoneEvent);
                       break;
                     }
                   }

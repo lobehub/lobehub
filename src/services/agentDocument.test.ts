@@ -17,6 +17,7 @@ vi.mock('@/libs/swr', () => ({
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
     agentDocument: {
+      convertDocumentToSkill: { mutate: queryMock },
       copyDocument: { mutate: queryMock },
       createDocument: { mutate: queryMock },
       getContextDocuments: { query: contextDocumentsQueryMock },
@@ -120,6 +121,39 @@ describe('AgentDocumentService', () => {
     expect(
       matchesReplica(['replica:sync', 'notebookDocuments', 1, scope, 'topic-1', 'topic-1']),
     ).toBe(true);
+  });
+
+  it('refreshes the document tree, the source editor and the agent’s own skills after a conversion', async () => {
+    queryMock.mockResolvedValueOnce({
+      bundle: { agentDocumentId: 'skl_1', documentId: 'skl_1' },
+      index: { agentDocumentId: 'skl_1', documentId: 'skl_1' },
+      name: 'weekly-report',
+      sourceDocumentId: 'docs_source',
+      store: 'registry',
+    });
+
+    await agentDocumentService.convertDocumentToSkill({
+      agentId: 'agent-1',
+      description: 'd',
+      name: 'weekly-report',
+      sourceAgentDocumentId: 'adoc-1',
+      title: 'Weekly report',
+    });
+
+    const scope = cacheScope.get();
+    expect(matchesReplica(agentDocumentListSyncKey('agent-1'))).toBe(true);
+    // The trashed source document's editor copy, not the registry id.
+    expect(matchesReplica(['replica:sync', 'documentDetail', 1, scope, 'docs_source', {}])).toBe(
+      true,
+    );
+    expect(matchesReplica(['replica:sync', 'documentDetail', 1, scope, 'skl_1', {}])).toBe(false);
+    // The agent's own registry skills: skills tab and `/` menu.
+    expect(
+      matchesReplica(['replica:sync', 'agentOwnedSkillList', 1, scope, 'agent-1', 'agent-1']),
+    ).toBe(true);
+    expect(
+      matchesReplica(['replica:sync', 'agentOwnedSkillList', 1, scope, 'other-agent', 'other']),
+    ).toBe(false);
   });
 
   it('should revalidate agent documents after updateLoadRule', async () => {

@@ -2,6 +2,7 @@ import useSWR from 'swr';
 import { type SWRHook } from 'swr';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 import { augmentKey } from './augmentKey';
 import { isAutoRetryable } from './normalizeError';
@@ -28,6 +29,7 @@ export const useClientDataSWR: SWRHook = (key, fetch, config) => {
     // we need to set it to 0.
     dedupingInterval: 0,
     focusThrottleInterval: 5 * 60 * 1000,
+    isVisible: isPageVisible,
     // Custom error retry logic: don't retry on 401 errors
     onErrorRetry: (error: any, ...args: any[]) => {
       const revalidate = args[2];

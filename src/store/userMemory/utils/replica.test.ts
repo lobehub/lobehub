@@ -1,8 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { localDatabase } from '@/libs/localDatabase';
 import { cacheScope } from '@/libs/replica';
 
-import { clearReplicas, identityScopeOf, userMemoryIdentityScope } from './replica';
+import {
+  clearReplicas,
+  clearRetiredTopicMemories,
+  identityScopeOf,
+  userMemoryIdentityScope,
+} from './replica';
 
 describe('userMemory replica scope', () => {
   it('drops the workspace from the cache scope', () => {
@@ -45,5 +51,29 @@ describe('clearReplicas', () => {
 
     await expect(clearReplicas(fine, broken)).resolves.toBe(false);
     expect(broken).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('clearRetiredTopicMemories', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('drops the topic memories an earlier version persisted and nothing else', async () => {
+    const collection = 'query-projections';
+    const retired = 'replica:userMemoryTopicMemories:v1:user-1%3A*:tpc_1';
+    const kept = 'replica:userMemoryPersona:v1:user-1%3A*:all';
+    await localDatabase.set(collection, retired, { data: {}, updatedAt: 1 });
+    await localDatabase.set(collection, kept, { data: {}, updatedAt: 1 });
+
+    await expect(clearRetiredTopicMemories()).resolves.toBe(true);
+
+    await expect(localDatabase.get(collection, retired)).resolves.toBeUndefined();
+    await expect(localDatabase.get(collection, kept)).resolves.toBeDefined();
+    await localDatabase.delete(collection, kept);
+  });
+
+  it('reports a purge that storage refused', async () => {
+    vi.spyOn(localDatabase, 'deleteByPrefix').mockRejectedValue(new Error('database closed'));
+
+    await expect(clearRetiredTopicMemories()).resolves.toBe(false);
   });
 });

@@ -37,12 +37,6 @@ exports[`UserMemoryInjector > memory types > should inject all memory types toge
 <contexts count="1">
   <context id="ctx-1" title="Context">Context desc</context>
 </contexts>
-<experiences count="1">
-  <experience id="exp-1">
-    <situation>Situation</situation>
-    <key_learning>Learning</key_learning>
-  </experience>
-</experiences>
 <preferences count="1">
   <preference id="pref-1">Preference</preference>
 </preferences>
@@ -56,22 +50,6 @@ exports[`UserMemoryInjector > memory types > should inject contexts correctly 1`
   <context id="ctx-1" title="Context 1">Context 1 description</context>
   <context id="ctx-2" title="Context 2">Context 2 description</context>
 </contexts>
-</user_memory>"
-`;
-
-exports[`UserMemoryInjector > memory types > should inject experiences correctly 1`] = `
-"<user_memory>
-<instruction>The following are memories about this user retrieved from previous conversations. Use this information to personalize your responses and maintain continuity.</instruction>
-<experiences count="2">
-  <experience id="exp-1">
-    <situation>Situation 1</situation>
-    <key_learning>Learning 1</key_learning>
-  </experience>
-  <experience id="exp-2">
-    <situation>Situation 2</situation>
-    <key_learning>Learning 2</key_learning>
-  </experience>
-</experiences>
 </user_memory>"
 `;
 
@@ -103,12 +81,6 @@ A product designer turned engineer.
 <contexts count="1">
   <context id="ctx-1" title="Context">Context desc</context>
 </contexts>
-<experiences count="1">
-  <experience id="exp-1">
-    <situation>Situation</situation>
-    <key_learning>Learning</key_learning>
-  </experience>
-</experiences>
 <preferences count="1">
   <preference id="pref-1">Preference</preference>
 </preferences>

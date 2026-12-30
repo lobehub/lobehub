@@ -4,7 +4,14 @@ import { AGENT_WORK_CLI_TOOL_IDENTIFIER } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { goalNodes, goalNodeWorkVersions, topics, works, workspaces } from '../../../schemas';
+import {
+  goalNodes,
+  goalNodeWorkVersions,
+  topics,
+  works,
+  workspaces,
+  workVersions,
+} from '../../../schemas';
 import { GoalModel } from '../../goal';
 import { TaskModel } from '../../task';
 import { AgentWorkError, WorkModel } from '..';
@@ -30,7 +37,6 @@ const run: AgentWorkRunContext = {
   threadId,
   topicId,
   userId,
-  userId2,
 };
 
 const reportFile = {
@@ -79,6 +85,25 @@ describe('WorkModel · agent-created Works', () => {
     expect(listed.map((item) => item.id)).toEqual([work.id]);
   });
 
+  it('keeps the files a link stands for with the version that named them', async () => {
+    const work = await workModel().createAgentWork(run, {
+      coveredPaths: ['/workspace/plan'],
+      linkKind: 'document',
+      title: 'Plan',
+      type: 'link',
+      url: 'https://docs.example.com/a/plan',
+    });
+
+    const [version] = await serverDB
+      .select()
+      .from(workVersions)
+      .where(eq(workVersions.workId, work.id));
+    expect(version.metadata).toEqual({
+      coveredPaths: ['/workspace/plan'],
+      linkKind: 'document',
+    });
+  });
+
   it('refuses GitHub and Linear links and non-http(s) URLs', async () => {
     for (const url of [
       'https://github.com/owner/repo/pull/1',
@@ -92,6 +117,15 @@ describe('WorkModel · agent-created Works', () => {
       );
     }
     expect(await serverDB.select().from(works)).toEqual([]);
+  });
+
+  it('keeps the raw path when it holds no file name to show', async () => {
+    const work = await workModel().createAgentWork(run, {
+      file: { ...reportFile, filePath: '/' },
+      type: 'file',
+    });
+
+    expect(work.title).toBe('/');
   });
 
   it('registers a file with the file name as the default title', async () => {

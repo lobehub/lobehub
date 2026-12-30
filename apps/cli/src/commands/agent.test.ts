@@ -200,7 +200,7 @@ describe('agent command', () => {
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'agent', 'list', '--json']);
 
-      expect(consoleSpy.mock.calls[0][0]).toContain('"url": "https://app.lobehub.com/agent/a1"');
+      expect(consoleSpy.mock.calls[0][0]).toContain('"url": "https://lobehub.com/agent/a1"');
     });
   });
 
@@ -279,6 +279,18 @@ describe('agent command', () => {
   });
 
   describe('edit', () => {
+    it('should rename an agent without touching its title', async () => {
+      mockTrpcClient.agent.updateAgentConfig.mutate.mockResolvedValue({});
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'agent', 'edit', 'a1', '--name', '阿灿']);
+
+      expect(mockTrpcClient.agent.updateAgentConfig.mutate).toHaveBeenCalledWith({
+        agentId: 'a1',
+        value: { name: '阿灿' },
+      });
+    });
+
     it('should update agent config', async () => {
       mockTrpcClient.agent.updateAgentConfig.mutate.mockResolvedValue({});
 
@@ -630,7 +642,7 @@ describe('agent command', () => {
       ]);
 
       expect(JSON.parse(consoleSpy.mock.calls[0][0])).toMatchObject({ id: 'a1', title: 'Updated' });
-      expect(consoleSpy.mock.calls[0][0]).toContain('"url": "https://app.lobehub.com/agent/a1"');
+      expect(consoleSpy.mock.calls[0][0]).toContain('"url": "https://lobehub.com/agent/a1"');
     });
   });
 
@@ -951,6 +963,125 @@ describe('agent command', () => {
       ]);
 
       expect(log.error).toHaveBeenCalledWith(expect.stringContaining('Bring it online'));
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('auto-wakes a sleeping managed cloud device before running', async () => {
+      mockTrpcClient.device.listDevices.query
+        .mockResolvedValueOnce([
+          {
+            deviceId: 'cloud-dev-1',
+            identitySource: 'managed-cloud-device',
+            managedPhase: 'suspended',
+            online: false,
+            scope: 'workspace',
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            deviceId: 'cloud-dev-1',
+            identitySource: 'managed-cloud-device',
+            managedPhase: 'running',
+            online: true,
+            scope: 'workspace',
+          },
+        ]);
+      mockTrpcClient.device.wakeManagedDevice = { mutate: vi.fn().mockResolvedValue({ ok: true }) };
+      mockTrpcClient.aiAgent.execAgent.mutate.mockResolvedValue({
+        operationId: 'op-wake',
+        success: true,
+      });
+
+      vi.useFakeTimers();
+      try {
+        const program = createProgram();
+        const runPromise = program.parseAsync([
+          'node',
+          'test',
+          'agent',
+          'run',
+          '--agent-id',
+          'a1',
+          '--prompt',
+          'Hi',
+          '--device',
+          'cloud-dev-1',
+        ]);
+        await vi.advanceTimersByTimeAsync(3500);
+        await runPromise;
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(mockTrpcClient.device.wakeManagedDevice.mutate).toHaveBeenCalledWith({
+        deviceId: 'cloud-dev-1',
+      });
+      expect(mockTrpcClient.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: 'a1',
+          deviceId: 'cloud-dev-1',
+        }),
+      );
+    });
+
+    it('passes --account in initialTopicMetadata.heteroRunAccount for a new topic', async () => {
+      mockTrpcClient.device.listDevices.query.mockResolvedValue([
+        { deviceId: 'dev-mac-1', online: true },
+      ]);
+      mockTrpcClient.aiAgent.execAgent.mutate.mockResolvedValue({
+        operationId: 'op-acct',
+        success: true,
+      });
+
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'agent',
+        'run',
+        '--agent-id',
+        'a1',
+        '--prompt',
+        'Hi',
+        '--device',
+        'dev-mac-1',
+        '--account',
+        'pur_coding_plan_1',
+      ]);
+
+      expect(mockTrpcClient.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          appContext: expect.objectContaining({
+            initialTopicMetadata: expect.objectContaining({
+              heteroRunAccount: {
+                accountId: 'pur_coding_plan_1',
+                deviceId: 'dev-mac-1',
+              },
+            }),
+          }),
+          deviceId: 'dev-mac-1',
+        }),
+      );
+    });
+
+    it('rejects --account combined with --topic-id', async () => {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'agent',
+        'run',
+        '--agent-id',
+        'a1',
+        '--prompt',
+        'Hi',
+        '--topic-id',
+        'tpc-existing',
+        '--account',
+        'pur_coding_plan_1',
+      ]);
+
+      expect(log.error).toHaveBeenCalledWith(expect.stringContaining('--account'));
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
 

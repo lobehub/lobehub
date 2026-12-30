@@ -86,8 +86,8 @@ const ActivityPanel = ({ action, activity, summary }: ActivityPanelProps) => {
         <Flexbox horizontal gap={compact ? 28 : 40} wrap={'wrap'}>
           {series.map(({ color, key, label, status }) => (
             <Flexbox gap={4} key={key}>
-              <Flexbox horizontal align={'center'} gap={6}>
-                <Icon color={color} icon={RUN_STATUS_VISUALS[status].icon} size={14} />
+              <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13 }}>
+                <Icon color={color} icon={RUN_STATUS_VISUALS[status].icon} />
                 <span {...stylex.props(styles.label)}>{label}</span>
               </Flexbox>
               <span

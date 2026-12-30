@@ -4,9 +4,10 @@ import type { App } from '@/core/App';
 
 import BinaryCtr from '../BinaryCtr';
 
-const { detectCliSpy, detectDshSpy, invalidateSpy } = vi.hoisted(() => ({
+const { detectCliSpy, detectDshSpy, detectExternalSpy, invalidateSpy } = vi.hoisted(() => ({
   detectCliSpy: vi.fn(async () => ({ available: false })),
   detectDshSpy: vi.fn(async () => ({ available: false })),
+  detectExternalSpy: vi.fn(async () => ({ available: false })),
   invalidateSpy: vi.fn(),
 }));
 
@@ -14,6 +15,9 @@ vi.mock('electron', () => ({ app: { getPath: vi.fn() }, ipcMain: { handle: vi.fn
 vi.mock('@/modules/binaries', () => ({
   detectHeterogeneousCliCommand: detectCliSpy,
   invalidateLoginShellPathCache: invalidateSpy,
+}));
+vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
+  resolveExternalAgentCommand: detectExternalSpy,
 }));
 vi.mock('@lobechat/heterogeneous-agents/spawn', async (importActual) => ({
   ...(await importActual<object>()),
@@ -38,6 +42,8 @@ describe('BinaryCtr list scans', () => {
       ctr.detectHeterogeneousAgentCommand({ agentType: 'claude-code', command: 'claude', scan }),
       ctr.detectHeterogeneousAgentCommand({ agentType: 'deepseek-harness', command: 'dsh', scan }),
       ctr.detectHeterogeneousAgentCommand({ agentType: 'codex', command: 'codex-beta', scan }),
+      ctr.detectHeterogeneousAgentCommand({ agentType: 'openclaw', command: 'openclaw', scan }),
+      ctr.detectHeterogeneousAgentCommand({ agentType: 'hermes', command: 'hermes', scan }),
     ]);
 
     expect(invalidateSpy).toHaveBeenCalledTimes(1);
@@ -46,10 +52,24 @@ describe('BinaryCtr list scans', () => {
       refreshEnvironment: false,
       wslScope: 'running',
     });
+    expect(detectExternalSpy).toHaveBeenCalledWith('openclaw', { wslScope: 'running' });
+    expect(detectExternalSpy).toHaveBeenCalledWith('hermes', { wslScope: 'running' });
     expect(detectDshSpy).toHaveBeenCalledWith('dsh', undefined, { wslScope: 'running' });
     expect(detectCliSpy).toHaveBeenCalledWith('codex', 'codex-beta', undefined, {
       wslScope: 'running',
     });
+  });
+
+  it('does not refresh an interleaved passive scan twice', async () => {
+    const ctr = controller();
+    for (const id of ['picker', 'recommendations', 'picker']) {
+      await ctr.detectHeterogeneousAgentCommand({
+        agentType: 'codex',
+        command: 'codex',
+        scan: { id },
+      });
+    }
+    expect(invalidateSpy).toHaveBeenCalledTimes(2);
   });
 
   it('lets a Rescan drop what WSL told it and start stopped distros', async () => {

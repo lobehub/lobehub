@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { ChunkModel } from '@/database/models/chunk';
@@ -7,7 +9,6 @@ import { KnowledgeRepo } from '@/database/repositories/knowledge';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
-import { AsyncTaskStatus, AsyncTaskType } from '@/types/asyncTask';
 import { type FileListItem } from '@/types/files';
 import { QueryFileListSchema } from '@/types/files';
 
@@ -15,6 +16,7 @@ import {
   assertKnowledgeBaseBrowsable,
   getRestrictedKnowledgeBaseIds,
 } from './_helpers/knowledgeBaseAccess';
+import { getKnowledgeItemStatusMap } from './file/procedures';
 
 const knowledgeProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -33,6 +35,19 @@ const knowledgeProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts
 });
 
 export const knowledgeRouter = router({
+  /**
+   * Report rows a library root cannot reach instead of quietly returning a tree
+   * with a whole subtree missing — the shape of the 2026-12-13 incident, where
+   * one self-parented folder hid 82 documents and read as "nothing imported".
+   */
+  getKnowledgeTreeHealth: knowledgeProcedure
+    .input(z.object({ knowledgeBaseId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId);
+
+      return ctx.knowledgeRepo.inspectDocumentTree(input.knowledgeBaseId);
+    }),
+
   getKnowledgeItems: knowledgeProcedure.input(QueryFileListSchema).query(async ({ ctx, input }) => {
     const excludeKnowledgeBaseIds = input.knowledgeBaseId
       ? undefined
@@ -41,42 +56,27 @@ export const knowledgeRouter = router({
 
     const knowledgeItems = await ctx.knowledgeRepo.query({ ...input, excludeKnowledgeBaseIds });
 
-    // Process files (add chunk info and async task status)
+    // Process files (add chunk info and async task status). Shares the file
+    // router's status map: a parsed file is listed under its `docs_` id while its
+    // chunks belong to the backing `file_` row (#18051).
     const fileItems = knowledgeItems.filter((item) => item.sourceType === 'file');
-    const fileIds = fileItems.map((item) => item.id);
-    const chunks = await ctx.chunkModel.countByFileIds(fileIds);
-
-    const chunkTaskIds = fileItems.map((item) => item.chunkTaskId).filter(Boolean) as string[];
-    const chunkTasks = await ctx.asyncTaskModel.findByIds(chunkTaskIds, AsyncTaskType.Chunking);
-
-    const embeddingTaskIds = fileItems
-      .map((item) => item.embeddingTaskId)
-      .filter(Boolean) as string[];
-    const embeddingTasks = await ctx.asyncTaskModel.findByIds(
-      embeddingTaskIds,
-      AsyncTaskType.Embedding,
-    );
+    const statusMap = await getKnowledgeItemStatusMap(ctx, fileItems);
 
     // Combine all items with their metadata
     const resultItems = [] as any[];
     for (const item of knowledgeItems) {
       if (item.sourceType === 'file') {
-        const chunkTask = item.chunkTaskId
-          ? chunkTasks.find((task) => task.id === item.chunkTaskId)
-          : null;
-        const embeddingTask = item.embeddingTaskId
-          ? embeddingTasks.find((task) => task.id === item.embeddingTaskId)
-          : null;
+        const status = statusMap.get(item.id)!;
 
         resultItems.push({
           ...item,
-          chunkCount: chunks.find((chunk) => chunk.id === item.id)?.count ?? null,
-          chunkingError: chunkTask?.error ?? null,
-          chunkingStatus: chunkTask?.status as AsyncTaskStatus,
+          chunkCount: status.chunkCount,
+          chunkingError: status.chunkingError,
+          chunkingStatus: status.chunkingStatus,
           editorData: null,
-          embeddingError: embeddingTask?.error ?? null,
-          embeddingStatus: embeddingTask?.status as AsyncTaskStatus,
-          finishEmbedding: embeddingTask?.status === AsyncTaskStatus.Success,
+          embeddingError: status.embeddingError,
+          embeddingStatus: status.embeddingStatus,
+          finishEmbedding: status.finishEmbedding,
           url: item.url ? await ctx.fileService.getFileAccessUrl(item) : undefined,
         } as FileListItem);
       } else {

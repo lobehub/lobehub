@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
@@ -7,6 +8,7 @@ import { MarketService } from '@/server/services/market';
 import { SkillSorts } from '@/types/discover';
 
 import { mapMarketError } from './marketError';
+import { marketPathParam } from './pathParam';
 
 const log = debug('lambda-router:market:skill');
 
@@ -49,7 +51,7 @@ export const skillRouter = router({
   getSkillComments: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         order: z.enum(['asc', 'desc']).optional(),
         page: z.number().optional(),
         pageSize: z.number().optional(),
@@ -71,9 +73,9 @@ export const skillRouter = router({
   getSkillDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
-        version: z.string().optional(),
+        version: marketPathParam.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -116,6 +118,15 @@ export const skillRouter = router({
     .query(async ({ input, ctx }) => {
       log('getSkillList input: %O', input);
 
+      // Market requires a caller identity for the skill list. With no LobeHub
+      // session and no Market token we would send an anonymous request, and
+      // Market's 401 must stay a 500 in mapMarketError (it usually means our
+      // server credentials are broken). The caller is simply not signed in, so
+      // say so before calling Market; a 401 also stops client retries.
+      if (!ctx.userId && !ctx.marketAccessToken) {
+        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign in to browse Market skills' });
+      }
+
       try {
         return await ctx.marketService.searchSkill(input ?? {});
       } catch (error) {
@@ -125,7 +136,7 @@ export const skillRouter = router({
     }),
 
   getSkillRatingDistribution: marketProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .query(async ({ input, ctx }) => {
       log('getSkillRatingDistribution input: %O', input);
 

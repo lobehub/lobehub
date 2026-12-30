@@ -3,20 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessengerRouter } from './index';
 import {
-  fakeChannelThread,
-  fakeMessage,
   loadSlackBot,
   loadTelegramBot,
   mockChatBot,
   mockFindLink,
-  mockGetAgentConfigById,
-  mockGetWorkspaceUserPreference,
-  mockIsResourceAuthorOrAdmin,
   mockOpenDM,
   mockSlackBinder,
   mockTelegramBinder,
   resetMessengerRouterMocks,
-  slackCreds,
 } from './testUtils';
 
 vi.mock('@/database/core/db-adaptor', async () => (await import('./testUtils')).dbAdaptorModule());
@@ -122,11 +116,7 @@ describe('MessengerRouter slash command dispatch', () => {
     await loadTelegramBot();
     mockFindLink.mockResolvedValue(null);
 
-    const [paths, handler] = mockChatBot.onSlashCommand.mock.calls[0] as [
-      string[],
-      (event: any) => Promise<void>,
-    ];
-    expect(paths).toContain('/start');
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
 
     await handler(fakeTelegramSlashEvent());
 
@@ -145,7 +135,7 @@ describe('MessengerRouter slash command dispatch', () => {
     mockFindLink.mockResolvedValue(null);
     const post = vi.fn();
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeTelegramSlashEvent({ channel: { id: 'telegram:-100123:42', isDM: false, post } }),
     );
@@ -166,7 +156,7 @@ describe('MessengerRouter slash command dispatch', () => {
       userId: 'user_alice',
     });
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeTelegramSlashEvent({
         channel: { id: 'telegram:-100123', isDM: false, post: vi.fn() },
@@ -189,7 +179,7 @@ describe('MessengerRouter slash command dispatch', () => {
     mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_a'));
 
     // `onSlashCommand(paths, handler)` — second arg is the handler.
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent());
 
     expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith('C_GENERAL', {
@@ -208,7 +198,7 @@ describe('MessengerRouter slash command dispatch', () => {
     const dmThread = { id: 'slack:D_DM:', isDM: true, setState: vi.fn() };
     mockOpenDM.mockResolvedValue(dmThread);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeSlashEvent({
         // `isDM: false` mirrors what chat-sdk actually delivers — we
@@ -237,278 +227,30 @@ describe('MessengerRouter slash command dispatch', () => {
     const dmThread = { id: 'slack:D_DM:', isDM: true, setState: vi.fn() };
     mockOpenDM.mockResolvedValue(dmThread);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ command: '/new' })); // default: channel = C_GENERAL
 
     expect(mockOpenDM).toHaveBeenCalledWith('U_ALICE');
     expect(dmThread.setState).toHaveBeenCalledWith({ topicId: undefined }, { replace: true });
   });
 
-  it('/mode chat writes the DM thread state and confirms', async () => {
-    await loadSlackBot();
-    mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_main'));
-    const dmThread = createStatefulSlackDmThread(null);
-    mockOpenDM.mockResolvedValue(dmThread);
-
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
-    await handler(
-      fakeSlashEvent({
-        channel: { id: 'slack:D_DM', isDM: false },
-        command: '/mode',
-        text: 'chat',
-      }),
-    );
-
-    // Merge write (NOT replace) — switching mode must not clobber topicId.
-    expect(dmThread.setState).toHaveBeenCalledWith({ toolMode: 'chat' });
-    expect(mockSlackBinder.replyPrivately).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.stringContaining('Chat Mode'),
-    );
-  });
-
-  it('/mode without args renders the tap picker with the current mode marked', async () => {
-    await loadSlackBot();
-    mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_main'));
-    const dmThread = createStatefulSlackDmThread({ toolMode: 'agent', topicId: 'topic-1' });
-    mockOpenDM.mockResolvedValue(dmThread);
-
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
-    await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/mode' }));
-
-    expect(dmThread.setState).not.toHaveBeenCalled();
-    expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith(
-      'D_DM',
-      expect.objectContaining({
-        action: 'mode',
-        entries: [
-          { id: 'agent', isActive: true, title: 'Agent Mode' },
-          { id: 'chat', isActive: false, title: 'Chat Mode' },
-        ],
-      }),
-    );
-  });
-
-  it('/mode without args marks the agent-config default when no override is set', async () => {
-    await loadSlackBot();
-    mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_main'));
-    // Active agent configured as chat-mode (enableAgentMode=false) — the
-    // picker must mark Chat Mode even though the thread has no override yet.
-    mockGetAgentConfigById.mockResolvedValue({ chatConfig: { enableAgentMode: false } });
-    const dmThread = createStatefulSlackDmThread(null);
-    mockOpenDM.mockResolvedValue(dmThread);
-
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
-    await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/mode' }));
-
-    expect(mockGetAgentConfigById).toHaveBeenCalledWith('agt_main');
-    expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith(
-      'D_DM',
-      expect.objectContaining({
-        action: 'mode',
-        entries: [
-          { id: 'agent', isActive: false, title: 'Agent Mode' },
-          { id: 'chat', isActive: true, title: 'Chat Mode' },
-        ],
-      }),
-    );
-  });
-
-  it('/mode without args applies the workspace member-mode override for non-managers', async () => {
-    await loadSlackBot();
-    mockFindLink.mockResolvedValue({
-      activeAgentId: 'agt_main',
-      id: 'link_1',
-      platformUserId: 'U_ALICE',
-      tenantId: 'T_ACME',
-      userId: 'user_alice',
-      workspaceId: 'workspace-1',
-    });
-    // Shared workspace agent defaults to Agent Mode, but this member turned it
-    // off via their per-user override — the picker must mark Chat Mode, the
-    // mode execAgent will actually run for them.
-    mockGetAgentConfigById.mockResolvedValue({
-      chatConfig: { enableAgentMode: true },
-      userId: 'user_owner',
-      visibility: 'public',
-      workspaceId: 'workspace-1',
-    });
-    mockGetWorkspaceUserPreference.mockResolvedValue({
-      agentModeOverrides: { agt_main: false },
-    });
-    mockIsResourceAuthorOrAdmin.mockResolvedValue(false);
-    const dmThread = createStatefulSlackDmThread(null);
-    mockOpenDM.mockResolvedValue(dmThread);
-
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
-    await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/mode' }));
-
-    expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith(
-      'D_DM',
-      expect.objectContaining({
-        action: 'mode',
-        entries: [
-          { id: 'agent', isActive: false, title: 'Agent Mode' },
-          { id: 'chat', isActive: true, title: 'Chat Mode' },
-        ],
-      }),
-    );
-  });
-
-  it('/mode without args ignores a manager-stale member override (shared config wins)', async () => {
-    await loadSlackBot();
-    mockFindLink.mockResolvedValue({
-      activeAgentId: 'agt_main',
-      id: 'link_1',
-      platformUserId: 'U_ALICE',
-      tenantId: 'T_ACME',
-      userId: 'user_alice',
-      workspaceId: 'workspace-1',
-    });
-    // The caller manages this agent — execAgent ignores their own stale
-    // override, so the picker must too.
-    mockGetAgentConfigById.mockResolvedValue({
-      chatConfig: { enableAgentMode: true },
-      userId: 'user_owner',
-      visibility: 'public',
-      workspaceId: 'workspace-1',
-    });
-    mockGetWorkspaceUserPreference.mockResolvedValue({
-      agentModeOverrides: { agt_main: false },
-    });
-    mockIsResourceAuthorOrAdmin.mockResolvedValue(true);
-    const dmThread = createStatefulSlackDmThread(null);
-    mockOpenDM.mockResolvedValue(dmThread);
-
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
-    await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/mode' }));
-
-    expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith(
-      'D_DM',
-      expect.objectContaining({
-        action: 'mode',
-        entries: [
-          { id: 'agent', isActive: true, title: 'Agent Mode' },
-          { id: 'chat', isActive: false, title: 'Chat Mode' },
-        ],
-      }),
-    );
-  });
-
-  it('/mode from a channel text mention replies text status instead of the picker', async () => {
-    // A channel text mention resolves the CHANNEL thread, but picker taps
-    // write the canonical DM (handleModeCallback → openDM) — the channel's
-    // next run would still read its own state. So no picker here: text
-    // status via the ephemeral reply instead.
-    await loadSlackBot();
-    mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_main'));
-    mockGetAgentConfigById.mockResolvedValue({ chatConfig: { enableAgentMode: true } });
-
-    const handler = mockChatBot.onNewMention.mock.calls[0][0] as (
-      thread: any,
-      msg: any,
-    ) => Promise<void>;
-    const channelThread = { ...fakeChannelThread(), state: Promise.resolve(null) };
-    await handler(channelThread, fakeMessage({ isMention: true, text: '/mode' }));
-
-    expect(mockSlackBinder.sendAgentPicker).not.toHaveBeenCalled();
-    expect(mockSlackBinder.replyEphemeral).toHaveBeenCalledWith(
-      expect.objectContaining({
-        channelId: 'C_GENERAL',
-        text: expect.stringContaining('Current mode'),
-        userId: 'U_ALICE',
-      }),
-    );
-  });
-
-  it('mode picker tap writes toolMode to the DM thread and re-renders the picker', async () => {
-    const router = new MessengerRouter();
-    mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_main'));
-    const dmThread = { id: 'slack:D_DM:', isDM: true, setState: vi.fn() };
-    const chatBot = { openDM: vi.fn().mockResolvedValue(dmThread) };
-    const acknowledgeCallback = vi.fn();
-    const binder = { ...mockSlackBinder, acknowledgeCallback };
-
-    await (router as any).handleCallbackAction(
-      binder,
-      slackCreds('T_ACME'),
-      { chatId: 'D_DM', data: 'messenger:mode:chat', fromUserId: 'U_ALICE', messageId: '1' },
-      chatBot,
-    );
-
-    expect(chatBot.openDM).toHaveBeenCalledWith('U_ALICE');
-    expect(dmThread.setState).toHaveBeenCalledWith({ toolMode: 'chat' });
-    expect(acknowledgeCallback).toHaveBeenCalledWith(
-      expect.objectContaining({ data: 'messenger:mode:chat' }),
-      expect.objectContaining({
-        toast: expect.stringContaining('Chat Mode'),
-        updatedPicker: expect.objectContaining({
-          action: 'mode',
-          entries: [
-            { id: 'agent', isActive: false, title: 'Agent Mode' },
-            { id: 'chat', isActive: true, title: 'Chat Mode' },
-          ],
-        }),
-      }),
-    );
-  });
-
-  it('mode picker tap from an unlinked user acks with the not-linked toast', async () => {
-    const router = new MessengerRouter();
-    mockFindLink.mockResolvedValue(null);
-    const chatBot = { openDM: vi.fn() };
-    const acknowledgeCallback = vi.fn();
-    const binder = { ...mockSlackBinder, acknowledgeCallback };
-
-    await (router as any).handleCallbackAction(
-      binder,
-      slackCreds('T_ACME'),
-      { chatId: 'D_DM', data: 'messenger:mode:agent', fromUserId: 'U_NOBODY', messageId: '1' },
-      chatBot,
-    );
-
-    expect(chatBot.openDM).not.toHaveBeenCalled();
-    expect(acknowledgeCallback).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ toast: expect.stringContaining('/start') }),
-    );
-  });
-
-  it('/mode from an unlinked user asks them to /start first', async () => {
-    await loadSlackBot();
-    mockFindLink.mockResolvedValue(null);
-
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
-    await handler(fakeSlashEvent({ command: '/mode', text: 'chat' }));
-
-    expect(mockSlackBinder.replyPrivately).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.stringContaining('/start'),
-    );
-  });
-
-  it('/new slash preserves the /mode choice while clearing topicId', async () => {
+  it('/new slash clears legacy toolMode state along with topicId', async () => {
     await loadSlackBot();
     mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_main'));
     const dmThread = createStatefulSlackDmThread({ toolMode: 'chat', topicId: 'topic-1' });
     mockOpenDM.mockResolvedValue(dmThread);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/new' }));
 
-    expect(dmThread.setState).toHaveBeenCalledWith(
-      { toolMode: 'chat', topicId: undefined },
-      { replace: true },
-    );
+    expect(dmThread.setState).toHaveBeenCalledWith({ topicId: undefined }, { replace: true });
   });
 
   it('renders the picker as a regular DM message when /agents is invoked from a DM', async () => {
     await loadSlackBot();
     mockFindLink.mockResolvedValue(createPersonalSlackLink('agt_a'));
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: true } }));
 
     expect(mockSlackBinder.sendAgentPicker).toHaveBeenCalledWith('D_DM', {
@@ -525,7 +267,7 @@ describe('MessengerRouter slash command dispatch', () => {
     await loadSlackBot();
     mockFindLink.mockResolvedValue(null);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(fakeSlashEvent({ command: '/start' }));
 
     expect(mockSlackBinder.handleUnlinkedMessage).toHaveBeenCalledTimes(1);
@@ -547,7 +289,7 @@ describe('MessengerRouter slash command dispatch', () => {
     await loadSlackBot();
     mockFindLink.mockResolvedValue(null);
 
-    const handler = mockChatBot.onSlashCommand.mock.calls[0][1] as (event: any) => Promise<void>;
+    const handler = mockChatBot.onSlashCommand.mock.calls[0][0] as (event: any) => Promise<void>;
     await handler(
       fakeSlashEvent({ channel: { id: 'slack:D_DM', isDM: false }, command: '/start' }),
     );

@@ -28,18 +28,18 @@ const InlineError = memo<InlineErrorProps>(({ summary, detail, onRetry }) => {
 
   return (
     <Flexbox gap={4} paddingBlock={4}>
-      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-        <Icon icon={TriangleAlert} size={14} />
+      <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }} wrap={'wrap'}>
+        <Icon icon={TriangleAlert} />
         <Text fontSize={13} type={'secondary'}>
           {summary}
         </Text>
         {onRetry && (
-          <Button size={'small'} type={'text'} onClick={onRetry}>
+          <Button size={'small'} variant={'ghost'} onClick={onRetry}>
             {t('identity.retry')}
           </Button>
         )}
         {detail && (
-          <Button size={'small'} type={'text'} onClick={() => setOpen(!open)}>
+          <Button size={'small'} variant={'ghost'} onClick={() => setOpen(!open)}>
             {open ? t('identity.hideDetail') : t('identity.showDetail')}
           </Button>
         )}

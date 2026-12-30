@@ -19,32 +19,23 @@ import { stripFinalStateInEventData } from './StreamEventManager';
 export type GatewayVisitorRedaction = boolean;
 
 /**
- * Whether `publishAgentRuntimeInit` is initializing a shared-agent visitor run.
- * The op EXECUTES as the creator, but `streamOwnerUserId` (set only for
- * share-visitor runs — see `AgentRuntimeService.createOperation`) registers
- * the Gateway WS channel under the *visitor's* id, so the visitor is the one
- * receiving this push over the wire.
+ * Both shared and isolated visitor runs execute as the creator, but register
+ * the Gateway channel under the visitor's id.
  */
 export const isShareVisitorInit = (initialState: any): boolean =>
   typeof initialState?.streamOwnerUserId === 'string' && initialState.streamOwnerUserId.length > 0;
 
 /**
- * Read whether a run is a shared-agent visitor run off whatever the notifier
- * was handed.
- *
- * Two shapes reach here, deliberately handled by one function so the fast path
- * never disagrees with itself:
- *  - a runtime `AgentState`, whose `principal.actor.shareVisitor` is stamped once
- *    at operation creation (`AgentRuntimeService.createOperation`) and rides the
- *    state through to the terminal event (`publishAgentRuntimeEnd`);
- *  - an `AgentOperationMetadata` record, which is what
- *    `AgentRuntimeCoordinator.createAgentOperation` passes to
- *    `publishAgentRuntimeInit` — it carries the flattened `streamOwnerUserId`
- *    instead.
+ * Init reads operation metadata. A worker publishing the terminal event may
+ * only have the runtime state, so it must recognize both visitor markers too.
  */
 export const resolveRedactionFromState = (state: any): GatewayVisitorRedaction => {
-  const share = state?.principal?.actor?.shareVisitor as { visitorUserId?: string } | undefined;
-  return !!share?.visitorUserId || isShareVisitorInit(state);
+  const actor = state?.principal?.actor;
+  return (
+    !!actor?.isolatedVisitorUserId ||
+    !!actor?.shareVisitor?.visitorUserId ||
+    isShareVisitorInit(state)
+  );
 };
 
 /**

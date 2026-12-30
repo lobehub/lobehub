@@ -9,6 +9,7 @@ export type SelfIterationSlug =
   | typeof BUILTIN_AGENT_SLUGS.nightlyReview
   | typeof BUILTIN_AGENT_SLUGS.selfFeedbackIntent
   | typeof BUILTIN_AGENT_SLUGS.selfReflection
+  | typeof BUILTIN_AGENT_SLUGS.skillCurator
   | typeof BUILTIN_AGENT_SLUGS.skillManagement;
 
 export interface EnqueueSelfIterationRunInput {
@@ -24,8 +25,15 @@ export interface EnqueueSelfIterationRunInput {
   marker: AgentSignalOperationMarker;
   /** Step budget for the run; falls back to the builtin agent's own default. */
   maxSteps?: number;
+  /**
+   * Model for the run, overriding the builtin agent row's stored one (a row keeps the model
+   * it was created with, so a changed builtin default only reaches new rows otherwise).
+   */
+  model?: string;
   /** The evidence digest rendered as the user prompt (createAgentSignalSelfIterationPrompt). */
   prompt: string;
+  /** Provider of {@link EnqueueSelfIterationRunInput.model}. */
+  provider?: string;
   slug: SelfIterationSlug;
   /** Assistant message to anchor the isolated thread under, when one exists. */
   sourceMessageId?: string;
@@ -77,9 +85,17 @@ export const enqueueSelfIterationRun = async (
       });
       threadId = thread?.id;
     } catch {
-      // Non-fatal: fall back to writing into the main topic if thread creation fails.
+      // Non-fatal: omit topicId below so execAgent creates a separate builtin
+      // topic instead of leaking the synthesized prompt into the user's topic.
     }
   }
+
+  // Only attach the run to the user's topic when an isolation thread exists.
+  // Passing `topicId` without `threadId` (e.g. self-feedback-intent /
+  // self-reflection without `sourceMessageId`, or when thread creation fails)
+  // writes the internal self-iteration prompt directly into the user's visible
+  // chat history as a `role: 'user'` message.
+  const scopedTopicId = threadId ? input.topicId : undefined;
 
   // Lazy-loaded on purpose: `AiAgentService` is the heavy agent-execution core
   // (eagerly touches server-only model-runtime env at module init). This dispatch
@@ -97,14 +113,16 @@ export const enqueueSelfIterationRun = async (
       // attribute to the reviewed agent, not the builtin one.
       agentSignal: input.marker,
       scope: 'chat',
-      ...(input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
+      ...(scopedTopicId && input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
       suppressSignal: true,
       ...(threadId ? { threadId } : {}),
-      ...(input.topicId ? { topicId: input.topicId } : {}),
+      ...(scopedTopicId ? { topicId: scopedTopicId } : {}),
     },
     autoStart: true,
     ...(input.maxSteps ? { maxSteps: input.maxSteps } : {}),
+    ...(input.model ? { model: input.model } : {}),
     prompt: input.prompt,
+    ...(input.provider ? { provider: input.provider } : {}),
     slug: input.slug,
     trigger: RequestTrigger.AgentSignal,
     userInterventionConfig: { approvalMode: 'headless' },

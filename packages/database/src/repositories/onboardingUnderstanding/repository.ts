@@ -28,6 +28,7 @@ import {
 import { messages, threads, topics } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
+import { prepareTurnDeletion } from '../../utils/turnDeletion';
 import { getUnderstandingSourceFingerprint } from './fingerprint';
 
 export { getUnderstandingSourceFingerprint } from './fingerprint';
@@ -942,11 +943,13 @@ export class OnboardingUnderstandingRepository {
             .select({ id: threads.id, metadata: threads.metadata })
             .from(threads)
             .where(and(eq(threads.topicId, topicId), threadOwnership(this.userId)))
+            .orderBy(threads.id)
             .for('update')
         )
           .filter(({ metadata }) => metadata?.onboardingUnderstanding?.kind === 'writing')
           .map(({ id }) => id);
         if (writingThreadIds.length > 0) {
+          await prepareTurnDeletion(tx, { threadIds: writingThreadIds });
           await tx
             .delete(threads)
             .where(and(inArray(threads.id, writingThreadIds), threadOwnership(this.userId)));

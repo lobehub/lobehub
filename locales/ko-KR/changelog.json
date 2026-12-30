@@ -10,5 +10,15 @@
   "readDetails": "자세히 보기",
   "title": "변경 로그",
   "versionDetails": "버전 상세 정보",
-  "welcomeBack": "다시 오신 것을 환영합니다!"
+  "welcomeBack": "다시 오신 것을 환영합니다!",
+  "whatsNew.compactDensity.desc": "목록, 메뉴, 패널의 간격이 좁아져 화면에 더 많은 내용을 담을 수 있습니다. 설정 › 모양에서 언제든지 되돌릴 수 있습니다.",
+  "whatsNew.compactDensity.setting": "컴팩트 인터페이스",
+  "whatsNew.compactDensity.settingHint": "끄면 여유로운 간격으로 돌아갑니다",
+  "whatsNew.compactDensity.title": "기본적으로 더 컴팩트해진 인터페이스",
+  "whatsNew.done": "확인",
+  "whatsNew.eyebrow": "새로운 기능",
+  "whatsNew.eyebrowStep": "새로운 기능 · {{current}} / {{total}}",
+  "whatsNew.next": "다음",
+  "whatsNew.prev": "뒤로",
+  "whatsNew.skip": "건너뛰기"
 }

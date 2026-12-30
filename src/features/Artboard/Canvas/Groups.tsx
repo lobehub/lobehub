@@ -104,7 +104,7 @@ const Groups = ({ k }: { k: number }) => {
       >
         {chip && (
           <span {...stylex.props(styles.chip)}>
-            {chip.kind === 'lock' ? <LockIcon size={11} strokeWidth={2.25} /> : chip.text}
+            {chip.kind === 'lock' ? <LockIcon size="1em" strokeWidth={2.25} /> : chip.text}
           </span>
         )}
         <span {...stylex.props(styles.title)}>{group.title}</span>

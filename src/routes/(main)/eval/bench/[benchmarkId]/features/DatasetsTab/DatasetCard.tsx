@@ -7,7 +7,6 @@ import {
   cssVar,
   DropdownMenu,
   Flexbox,
-  Spin,
   Tag,
   toast,
 } from '@lobehub/ui';
@@ -15,6 +14,8 @@ import { ArrowRight, ChevronRight, Database, Ellipsis, Pencil, Play, Trash2 } fr
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
+import { ICON_SIZE } from '@/const/iconSize';
 import { benchmarkDatasetPath } from '@/features/LobeBench/experimentNavigation';
 import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -216,7 +217,7 @@ const DatasetCard = memo<DatasetCardProps>(
           }}
         >
           <div className={styles.datasetIcon}>
-            <Database size={16} style={{ color: cssVar.colorPrimary }} />
+            <Database size={ICON_SIZE.md} style={{ color: cssVar.colorPrimary }} />
           </div>
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align="center" gap={8}>
@@ -247,7 +248,7 @@ const DatasetCard = memo<DatasetCardProps>(
             trigger={['click']}
             items={[
               {
-                icon: <Pencil size={14} />,
+                icon: <Pencil size="1em" />,
                 key: 'edit',
                 label: t('common.edit'),
                 onClick: () => onEdit(dataset),
@@ -255,7 +256,7 @@ const DatasetCard = memo<DatasetCardProps>(
               { type: 'divider' as const },
               {
                 danger: true,
-                icon: <Trash2 size={14} />,
+                icon: <Trash2 size="1em" />,
                 key: 'delete',
                 label: t('common.delete'),
                 onClick: handleDelete,
@@ -266,7 +267,7 @@ const DatasetCard = memo<DatasetCardProps>(
           </DropdownMenu>
           <ChevronRight
             className={styles.chevron}
-            size={16}
+            size={ICON_SIZE.md}
             style={{ transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)' }}
           />
         </div>
@@ -274,9 +275,7 @@ const DatasetCard = memo<DatasetCardProps>(
         {isExpanded && (
           <div className={styles.expandedSection}>
             {loading ? (
-              <Flexbox align="center" justify="center" style={{ padding: '48px 24px' }}>
-                <Spin size="large" />
-              </Flexbox>
+              <RowsSketch rows={4} style={{ padding: 24 }} />
             ) : total === 0 ? (
               <TestCaseEmptyState onAddCase={onAddCase} onImport={onImport} />
             ) : (
@@ -298,7 +297,7 @@ const DatasetCard = memo<DatasetCardProps>(
                 className={styles.footerLink}
                 to={benchmarkDatasetPath(dataset.id, lobeBench)}
               >
-                <Button icon={ArrowRight} iconPosition="end" size="small" type="text">
+                <Button icon={ArrowRight} iconPosition="end" size="small" variant="ghost">
                   {t('dataset.detail.viewDetail')}
                 </Button>
               </WorkspaceLink>

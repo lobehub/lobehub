@@ -1,6 +1,7 @@
 'use client';
 
 import { ActionIcon, Badge } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import {
   CropIcon,
   EraserIcon,
@@ -74,11 +75,11 @@ const ImageEditTools = () => {
   const hasMarkup = !isMarkupEmpty(markup);
 
   return (
-    <div className={styles.dock}>
+    <div {...stylex.props(styles.dock)}>
       <MarkupPreview comments={markup.comments} shapes={markup.shapes} />
       <div
         aria-label={t('imageViewer.editTools')}
-        className={styles.bar}
+        {...stylex.props(styles.bar)}
         data-testid={'image-edit-toolbar'}
         role={'toolbar'}
       >
@@ -87,7 +88,7 @@ const ImageEditTools = () => {
           icon={PencilLineIcon}
           label={t('imageViewer.tool.annotate')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('annotate')}
         />
         <BarButton
@@ -95,7 +96,7 @@ const ImageEditTools = () => {
           icon={MessageSquarePlusIcon}
           label={t('imageViewer.tool.comment')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           extra={
             comments.length > 0 && (
               <Badge
@@ -113,7 +114,7 @@ const ImageEditTools = () => {
           icon={WandSparklesIcon}
           label={t('imageViewer.tool.removeBackground')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('removeBackground')}
         />
         <BarButton
@@ -121,7 +122,7 @@ const ImageEditTools = () => {
           icon={EraserIcon}
           label={t('imageViewer.tool.erase')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('erase')}
         />
         <BarButton
@@ -129,12 +130,12 @@ const ImageEditTools = () => {
           icon={CropIcon}
           label={t('imageViewer.tool.resize')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('resize')}
         />
         {hasMarkup && (
           <>
-            <span className={styles.divider} />
+            <span {...stylex.props(styles.divider)} />
             <ActionIcon
               aria-label={t('imageViewer.markup.discard')}
               icon={XIcon}

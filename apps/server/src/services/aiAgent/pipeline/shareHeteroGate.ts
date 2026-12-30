@@ -1,13 +1,22 @@
 import { isAgentShareVisitorHeteroType, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { LobeAgentAgencyConfig, RequestTrigger } from '@lobechat/types';
-import { ChatErrorType } from '@lobechat/types';
+import type { DeviceClient, LobeAgentAgencyConfig, RequestTrigger } from '@lobechat/types';
+import {
+  ChatErrorType,
+  DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_BRAIN_EXEC_RUNTIME,
+  HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
+  HETERO_CALLER_TOOLS_RUNTIME,
+  HETERO_HAND_PROXY_RUNTIME,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { resolveExecutionPlan } from '@/helpers/executionTarget';
+import { findWakeableManagedDevices } from '@/server/services/deviceGateway/managedDeviceWake';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 
-import type { AgentShareGate } from '../shareGate';
+import type { AgentShareGate } from '../shareGate/types';
+import { type AgentRunSystemInfoRead, probeAgentRunRuntimes } from './codexDeviceRuntime';
 
 export interface AssertShareHeteroAllowedParams {
   agencyConfig?: LobeAgentAgencyConfig;
@@ -35,7 +44,9 @@ export interface AssertShareHeteroAllowedParams {
  * The run goes to the Agent's device or nowhere — never the cloud sandbox,
  * which would hold creator credentials in a box the visitor's prompt
  * controls. An offline or unset device is a clear refusal the visitor can
- * retry, instead of a failed turn counted against the topic.
+ * retry, instead of a failed turn counted against the topic. A sleeping managed
+ * cloud device is not a refusal: the dispatch wakes it, as it does for the
+ * creator's own runs.
  *
  * Returns the device the share run goes to, so the dispatch routes there too:
  * an `auto` Agent's single online device is found only here, because the
@@ -66,6 +77,11 @@ export const assertShareHeteroAllowed = async ({
   const onlineDeviceIds = (await getScopedOnlineDevices(db, ownerUserId, workspaceId))
     .filter((device) => device.online)
     .map((device) => device.deviceId);
+  const wakeableDevices = await findWakeableManagedDevices(
+    { db, userId: ownerUserId, workspaceId },
+    [requestedDeviceId, agencyConfig?.boundDeviceId],
+    onlineDeviceIds,
+  );
   const plan = resolveExecutionPlan({
     agencyConfig,
     canUseDevice: true,
@@ -75,12 +91,118 @@ export const assertShareHeteroAllowed = async ({
     requestedDeviceId,
     sandboxExecutionAvailable: false,
     trigger: trigger as RequestTrigger | undefined,
+    wakeableDeviceIds: wakeableDevices.map((device) => device.deviceId),
   });
-  if (plan.kind !== 'device')
+  if (plan.kind !== 'device' && plan.kind !== 'device-wakeable')
     throw new TRPCError({
       code: 'PRECONDITION_FAILED',
       message: ChatErrorType.ShareHeteroDeviceUnavailable,
     });
 
   return plan.deviceId;
+};
+
+/** Whether a run that must deny tool permissions may go to the device, and on which client. */
+export type DenyToolPermissionsSupport =
+  /** Pin the dispatch to this client: it advertised the capability. */
+  | { clientKinds: DeviceClient[]; kind: 'supported' }
+  /** No client answered: the device is offline, or its connection did not reply. */
+  | { kind: 'unreachable' }
+  /** The client the run would reach is too old to deny permission requests. */
+  | { kind: 'outdated' };
+
+/**
+ * Checks that the connection a share visitor's Claude Code run reaches honors
+ * `denyToolPermissions`. An older `lh` ignores the flag and raises permission
+ * cards the visitor could approve, on the owner's machine, so such a run must
+ * not go out.
+ *
+ * Call stack:
+ *
+ * dispatchToCliDevice
+ *   -> {@link checkDenyToolPermissionsSupport}
+ *     -> probeAgentRunRuntimes
+ */
+export const checkDenyToolPermissionsSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(DENY_TOOL_PERMISSIONS_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};
+
+/**
+ * Checks that the connection a run with caller tools reaches mounts them: an
+ * older `lh` would run the agent without the tools its caller waits on.
+ */
+export const checkCallerToolsSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(HETERO_CALLER_TOOLS_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};
+
+/**
+ * Checks that a Brain node enforces Brain-Hand lockdown (`--tools ""`,
+ * `--setting-sources ""`, empty scratch cwd) and mounts direct Hand MCP tools
+ * on `lobe_cc`. Fails closed when unreachable or outdated so an unlocked CLI
+ * can never spawn with credentials on a Brain node.
+ */
+export const checkHandProxySupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(HETERO_HAND_PROXY_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};
+
+/**
+ * Checks that a Brain node supports converged Brain-Hand `lh device exec` mode
+ * (`hetero-brain-exec-v1`): runs native CLI harness in an isolated empty scratch
+ * directory, pre-binds `sessionDevice` (deviceId + cwd + workspaceId), and
+ * refuses raw OAuth credentials on `LOBEHUB_BRAIN_ONLY=1` nodes.
+ *
+ * When `requireLocalProxy` is set, also requires `hetero-brain-local-proxy-v1`
+ * so a `claude-oauth-local-proxy` credential is never dispatched to an older
+ * client that cannot host the ephemeral loopback credential proxy.
+ */
+export const checkBrainExecSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+  options?: {
+    /** The local-proxy capability the run's credential needs (`localProxyRuntimeOf`). */
+    localProxyRuntime?: string;
+    /** @deprecated Use `localProxyRuntime`; `true` means the Claude Code proxy. */
+    requireLocalProxy?: boolean;
+  },
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  const hasBrainExec = runtimes?.includes(HETERO_BRAIN_EXEC_RUNTIME);
+  const requiredProxy =
+    options?.localProxyRuntime ??
+    (options?.requireLocalProxy ? HETERO_BRAIN_LOCAL_PROXY_RUNTIME : undefined);
+  const hasLocalProxy = !requiredProxy || runtimes?.includes(requiredProxy);
+  return hasBrainExec && hasLocalProxy ? { clientKinds, kind: 'supported' } : { kind: 'outdated' };
+};
+
+/**
+ * Checks that the connection a direct Claude Code run reaches supports the
+ * ephemeral loopback credential proxy (`hetero-brain-local-proxy-v1`), so a
+ * `claude-oauth-local-proxy` credential is never dispatched to an older client
+ * that cannot host it.
+ */
+export const checkLocalProxySupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+  runtime: string = HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(runtime) ? { clientKinds, kind: 'supported' } : { kind: 'outdated' };
 };

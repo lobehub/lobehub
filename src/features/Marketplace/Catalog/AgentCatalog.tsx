@@ -33,6 +33,7 @@ import {
   matchAgent,
   pickFeatured,
 } from '../Agents/marketAgentCatalog';
+import PlatformAgentSection from '../Agents/PlatformAgentSection';
 import { MARKETPLACE_AGENT_PATH } from '../paths';
 import { useSeenOnce } from './CatalogSection';
 import DiscoverCatalogHeader from './DiscoverCatalogHeader';
@@ -410,6 +411,7 @@ export const AgentCatalog = () => {
     <div {...stylex.props(catalogStyles.frame, (group || legacyList) && catalogStyles.groupFrame)}>
       {header}
       <div {...stylex.props(catalogStyles.sections)}>
+        {!group && !legacyList && tab === 'all' && !q && <PlatformAgentSection />}
         {group ? (
           <AgentGroupPage category={group} q={q} />
         ) : legacyList ? (

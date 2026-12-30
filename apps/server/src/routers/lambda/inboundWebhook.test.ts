@@ -413,6 +413,7 @@ describe('inboundWebhook tRPC resource contract', () => {
 
   it('renames a subscription for its creator, back to the event name when cleared', async () => {
     const row = await seed();
+    if (row.kind !== 'mcp_events') throw new Error('expected mcp_events webhook');
     const renamed = await caller().update({ id: row.id, name: 'Web bugs' });
     expect(renamed).toMatchObject({ name: 'Web bugs', source: { kind: 'mcp_events' } });
     expect((await caller().list())[0].name).toBe('Web bugs');

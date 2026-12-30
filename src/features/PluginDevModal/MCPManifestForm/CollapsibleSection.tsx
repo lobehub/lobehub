@@ -83,9 +83,9 @@ const CollapsibleSection = ({
         onClick={toggle}
       >
         {isExpanded ? (
-          <ChevronDown aria-hidden size={16} />
+          <ChevronDown aria-hidden size="1em" />
         ) : (
-          <ChevronRight aria-hidden size={16} />
+          <ChevronRight aria-hidden size="1em" />
         )}
         <span className={styles.title}>{title}</span>
       </button>

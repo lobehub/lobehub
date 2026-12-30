@@ -6,6 +6,8 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
+import { usePermission } from '@/hooks/usePermission';
 import { lambdaClient } from '@/libs/trpc/client/lambda';
 import { uploadService } from '@/services/upload';
 import { useToolStore } from '@/store/tool';
@@ -18,31 +20,39 @@ const uploadArchive = async (file: File) => {
       hash: sha256(await file.arrayBuffer()),
       metadata: {},
       name: file.name,
+      ref: { kind: 'skill', type: 'other' },
       size: file.size,
       url: data.path,
     });
     return record.id;
   } catch (error) {
+    // lobe-design-ignore DETAIL-DANGER-NO-CONFIRM: internal S3 orphan cleanup when DB metadata creation fails, not a user action
     await uploadService.releaseUpload(data.path);
     throw error;
   }
 };
 
+export type SingleSkillImportSource = 'url' | 'file';
+
 interface SingleSkillImportProps {
+  autoFocus?: boolean;
   canCreate: boolean;
   loading: boolean;
   onLoadingChange: (loading: boolean) => void;
-  source: 'url' | 'file';
+  source: SingleSkillImportSource;
 }
 
 export const SingleSkillImport = ({
+  autoFocus,
   canCreate,
   loading,
   onLoadingChange,
   source,
 }: SingleSkillImportProps) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'common']);
+  const { reason } = usePermission('create_content');
   const { close } = useModalContext();
+  const inputId = useId();
   const hintId = useId();
   const [url, setUrl] = useState('');
   const [file, setFile] = useState<File>();
@@ -103,13 +113,20 @@ export const SingleSkillImport = ({
     <Flexbox gap={20}>
       {isLink ? (
         <Flexbox gap={8}>
+          <label htmlFor={inputId}>
+            <Text as="span" weight={500}>
+              {t('agentSkillModal.url.label')}
+            </Text>
+          </label>
           <Input
             aria-describedby={hintId}
             aria-invalid={invalidUrl}
-            aria-label={t('agentSkillModal.url.label')}
+            autoFocus={autoFocus}
             disabled={loading || !canCreate}
+            id={inputId}
             placeholder={t('agentSkillModal.url.urlPlaceholder')}
             prefix={<Icon icon={Link} />}
+            type="url"
             value={url}
             onPressEnter={submit}
             onChange={(event) => {
@@ -147,7 +164,7 @@ export const SingleSkillImport = ({
             }}
           >
             <Flexbox align="center" gap={6} padding={12}>
-              <Icon icon={file ? FileArchive : FileUp} size={24} />
+              <Icon icon={file ? FileArchive : FileUp} size={ICON_SIZE.xxl} />
               <Text strong align="center" wordBreak="break-word">
                 {file?.name ?? t('agentSkillModal.upload.choose')}
               </Text>
@@ -176,8 +193,17 @@ export const SingleSkillImport = ({
           variant="inline"
         />
       )}
-      <Flexbox horizontal justify="flex-end">
-        <Button disabled={!canCreate || !ready} loading={loading} type="primary" onClick={submit}>
+      <Flexbox horizontal gap={8} justify="flex-end">
+        <Button disabled={loading} onClick={close}>
+          {t('common:cancel')}
+        </Button>
+        <Button
+          disabled={!canCreate || !ready}
+          loading={loading}
+          title={!canCreate ? reason : undefined}
+          variant="primary"
+          onClick={submit}
+        >
           {t(loading ? 'agentSkillModal.importing' : 'agentSkillModal.title')}
         </Button>
       </Flexbox>

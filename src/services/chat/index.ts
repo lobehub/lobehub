@@ -15,6 +15,8 @@ import { AgentRuntimeError } from '@lobechat/model-runtime/utils/createError';
 import {
   ChatErrorType,
   type ChatMessageError,
+  type ContextReplayInput,
+  type ContextReplaySnapshot,
   getAutoPluginIds,
   getBuiltinOverrides,
   getOptedInPluginIds,
@@ -28,6 +30,7 @@ import {
 } from '@lobechat/types';
 import { merge } from 'es-toolkit/compat';
 import { ModelProvider } from 'model-bank/modelProvider';
+import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
 import { DEFAULT_AGENT_CONFIG } from '@/const/settings';
 import { getSearchConfig } from '@/helpers/getSearchConfig';
@@ -53,7 +56,7 @@ import { API_ENDPOINTS } from '../_url';
 import { findDeploymentName, isEnableFetchOnClient, resolveRuntimeProvider } from './helper';
 import { type ResolvedAgentConfig } from './mecha';
 import {
-  contextEngineering,
+  contextEngineeringDetailed,
   getTargetAgentId,
   initializeWithClientStore,
   resolveBrowserModelParams,
@@ -77,6 +80,7 @@ export interface GetChatCompletionPayload extends Partial<Omit<ChatStreamPayload
    * budget is spent (planned by `shouldCompress`).
    */
   attachmentPreviewFileIds?: string[];
+  contextReplay?: ContextReplayInput;
   discoveryExcludedToolIds?: string[];
   discoveryManifests?: Record<string, LobeToolManifest>;
   groupId?: string;
@@ -90,6 +94,7 @@ export interface GetChatCompletionPayload extends Partial<Omit<ChatStreamPayload
 }
 
 export interface PreparedAssistantMessageContext {
+  contextReplaySnapshot?: ContextReplaySnapshot;
   options: FetchOptions;
   params: Partial<ChatStreamPayload>;
   /** Forced or configured `preserveThinking` for the payload, when the model supports it. */
@@ -156,6 +161,7 @@ class ChatService {
   buildAssistantMessageContext = async (
     {
       messages,
+      contextReplay,
       agentId,
       groupId,
       additionalContexts,
@@ -236,7 +242,8 @@ class ChatService {
 
     // Apply context engineering with preprocessing configuration
     // Note: agentConfig.systemRole is already resolved by resolveAgentConfig for builtin agents
-    const modelMessages = await contextEngineering({
+    const contextResult = await contextEngineeringDetailed({
+      contextReplay,
       agentId: targetAgentId,
       // `agentConfig.plugins` is the raw (pre-filter) field — `plugins` below
       // is already pinned-only (resolved upstream in agentConfigResolver).
@@ -288,13 +295,14 @@ class ChatService {
     });
 
     return {
+      contextReplaySnapshot: contextResult.metadata.contextReplaySnapshot,
       options: { ...options, agentId: targetAgentId, topicId },
       params: {
         ...params,
         ...modelParams.resolvedExtendParams,
         // Always present on the browser payload, even when unset.
         enabledSearch: modelParams.resolvedExtendParams?.enabledSearch,
-        messages: modelMessages,
+        messages: contextResult.messages,
         stream: modelParams.stream,
         tools,
       },
@@ -350,9 +358,10 @@ class ChatService {
     const deploymentName = providersWithDeploymentName.has(provider)
       ? findDeploymentName(model, provider)
       : undefined;
+    // On Azure only the models that need Responses keep their logical id here.
     const shouldUseDeploymentField =
-      (provider === ModelProvider.Azure && isResponsesAPIModel(model)) ||
-      provider === ModelProvider.Spark;
+      isProviderAcceptDeploymentName(provider) &&
+      (provider !== ModelProvider.Azure || isResponsesAPIModel(model));
 
     if (!shouldUseDeploymentField && deploymentName) {
       model = deploymentName;
@@ -361,11 +370,8 @@ class ChatService {
     // When user explicitly disables Responses API, set apiMode to 'chatCompletion'
     // This ensures the user's preference takes priority over provider's useResponseModels config
     // When user enables Responses API, set to 'responses' to force use Responses API
-    const apiMode: 'responses' | 'chatCompletion' = aiProviderSelectors.isProviderEnableResponseApi(
-      provider,
-    )(getAiInfraStoreState())
-      ? 'responses'
-      : 'chatCompletion';
+    // When the switch is untouched and the provider card picks the API per model, leave it unset
+    const apiMode = aiProviderSelectors.providerResponseApiMode(provider)(getAiInfraStoreState());
 
     // Get the chat config to check streaming preference
     const chatConfig = agentChatConfigSelectors.currentChatConfig(getAgentStoreState());
@@ -457,8 +463,8 @@ class ChatService {
     const { getBusinessTrpcHeaders } = await import('@/business/client/trpc-headers');
     Object.assign(headers as Record<string, string>, await getBusinessTrpcHeaders());
 
-    const { DEFAULT_MODEL_PROVIDER_LIST } = await import('model-bank/modelProviders');
-    const providerConfig = DEFAULT_MODEL_PROVIDER_LIST.find((item) => item.id === provider);
+    const { getDefaultModelProviderList } = await import('model-bank/modelProviders');
+    const providerConfig = getDefaultModelProviderList().find((item) => item.id === provider);
 
     const userPreferTransitionMode =
       userGeneralSettingsSelectors.transitionMode(getUserStoreState());

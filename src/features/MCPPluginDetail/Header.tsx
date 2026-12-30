@@ -33,6 +33,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import OfficialIcon from '@/components/OfficialIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { MARKETPLACE_MCP_PATH } from '@/features/Marketplace/paths';
 import Scores from '@/features/MCP/Scores';
 import { getLanguageColor, getRecommendedDeployment } from '@/features/MCP/utils';
@@ -193,7 +194,9 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
               </Text>
               {isOfficial && (
                 <Tooltip title={t('isOfficial')}>
-                  <OfficialIcon size={24} />
+                  <OfficialIcon
+                    size={inModal ? ICON_SIZE.xl : mobile ? ICON_SIZE.lg : ICON_SIZE.xxl}
+                  />
                 </Tooltip>
               )}
               {!mobile && scores}
@@ -251,26 +254,26 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
                 color={cssVar.colorFillTertiary}
                 fill={getLanguageColor(github?.language)}
                 icon={CircleIcon}
-                size={12}
+                size={ICON_SIZE.xs}
               />
               {github?.language}
             </Flexbox>
           )}
           {Boolean(github?.license) && (
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={ScaleIcon} size={14} />
+              <Icon icon={ScaleIcon} />
               {github?.license}
             </Flexbox>
           )}
           {Boolean(installCount) && (
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={DownloadIcon} size={14} />
+              <Icon icon={DownloadIcon} />
               {installCount}
             </Flexbox>
           )}
           {Boolean(github?.stars) && (
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={StarIcon} size={14} />
+              <Icon icon={StarIcon} />
               {github?.stars}
             </Flexbox>
           )}

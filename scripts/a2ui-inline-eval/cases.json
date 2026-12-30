@@ -1,0 +1,107 @@
+[
+  {
+    "id": "valuation",
+    "kind": "visual",
+    "prompt": "市值和估值有什么区别？"
+  },
+  {
+    "id": "fundraise",
+    "kind": "visual",
+    "prompt": "https://artideck.dev 感觉这个东西还是很有潜力的。如果我想去拿这个东西创业的话，我怎么样才能拿融资呢？商业计划书又是什么样的？"
+  },
+  {
+    "id": "invest",
+    "kind": "visual",
+    "prompt": "每个月定投 3000 元买指数基金，年化 7%，20 年后大概有多少？和存银行比呢？"
+  },
+  {
+    "id": "pgmysql",
+    "kind": "visual",
+    "prompt": "PostgreSQL 和 MySQL 现在该怎么选？"
+  },
+  {
+    "id": "tokyo",
+    "kind": "visual",
+    "prompt": "第一次去东京玩 4 天，怎么安排？"
+  },
+  {
+    "id": "fed",
+    "kind": "visual",
+    "prompt": "为什么美联储加息会让股市下跌？"
+  },
+  {
+    "id": "protein",
+    "kind": "visual",
+    "prompt": "一个人一天到底需要多少蛋白质？"
+  },
+  {
+    "id": "tcp",
+    "kind": "visual",
+    "prompt": "解释一下 TCP 三次握手"
+  },
+  {
+    "id": "sleep",
+    "kind": "text",
+    "prompt": "最近压力很大，晚上总是睡不着，怎么办？"
+  },
+  {
+    "id": "email",
+    "kind": "text",
+    "prompt": "帮我写一封给老板的请假邮件，下周三家里有事请一天假。"
+  },
+  {
+    "id": "jsbug",
+    "kind": "text",
+    "prompt": "为什么 [1,2,3].map(parseInt) 的结果是 [1, NaN, NaN]？"
+  },
+  {
+    "id": "rust",
+    "kind": "text",
+    "prompt": "你觉得现在还值得学 Rust 吗？"
+  },
+  {
+    "id": "cafes",
+    "kind": "place",
+    "prompt": "周末想在上海找几家适合带娃的咖啡馆，推荐一下。"
+  },
+  {
+    "id": "route",
+    "kind": "place",
+    "prompt": "从北京西站去颐和园怎么走最方便？"
+  },
+  {
+    "id": "tripform",
+    "kind": "form",
+    "prompt": "帮我做一个家庭旅行计划，先问清楚我需要哪些信息。"
+  },
+  {
+    "id": "laptop",
+    "kind": "form",
+    "prompt": "我想买一台笔记本电脑，先问问我的需求再推荐。"
+  },
+  {
+    "id": "viz-gdp",
+    "kind": "routing",
+    "prompt": "用可视化的方式展示一下中国近十年的 GDP 增长。"
+  },
+  {
+    "id": "genui-fx",
+    "kind": "routing",
+    "prompt": "用生成式 UI 做一个人民币兑美元、日元、欧元的汇率卡片。"
+  },
+  {
+    "id": "viz-plan",
+    "kind": "routing",
+    "prompt": "帮我把这周的学习计划可视化一下：周一数学、周二英语、周三物理、周四复习、周五测验。"
+  },
+  {
+    "id": "skytree",
+    "kind": "card",
+    "prompt": "介绍一下东京晴空塔，值得去吗？"
+  },
+  {
+    "id": "saas",
+    "kind": "floor",
+    "prompt": "给我一份我们 SaaS 产品这个月的运营概览：MRR 8.4 万美元，环比 +4%；活跃用户 1.2 万；流失率 2.1%；NPS 41；过去 6 个月 MRR 分别是 6.1、6.6、7.0、7.5、8.1、8.4 万美元。"
+  }
+]

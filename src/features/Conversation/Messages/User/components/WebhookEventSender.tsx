@@ -5,6 +5,7 @@ import { WebhookIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { WebhookEventAttributes } from '@/features/Conversation/Markdown/plugins/WebhookEvent/parseWebhookEvent';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
@@ -14,6 +15,7 @@ import { useConversationStore } from '../../../store';
 const styles = stylex.create({
   caption: {
     fontSize: '12px',
+    lineHeight: '16px',
     color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorTextSecondary },
   },
   mark: {
@@ -28,12 +30,13 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
+  title: { lineHeight: '20px', whiteSpace: 'nowrap' },
 });
 
 /** The webhook mark standing in for the avatar of a webhook-woken message. */
 export const WebhookEventAvatar = memo(() => (
   <span {...stylex.props(styles.mark)}>
-    <Icon icon={WebhookIcon} size={20} />
+    <Icon icon={WebhookIcon} size={ICON_SIZE.xl} />
   </span>
 ));
 
@@ -49,8 +52,8 @@ export const WebhookEventSenderTitle = memo<{ source: WebhookEventAttributes }>(
   const caption = t('webhookEvent.senderCaption');
 
   return (
-    <Flexbox align={'flex-end'} gap={2} style={{ minWidth: 0 }}>
-      <Text style={{ whiteSpace: 'nowrap' }} weight={500}>
+    <Flexbox align={'flex-end'} style={{ minWidth: 0 }}>
+      <Text className={stylex.props(styles.title).className} weight={500}>
         {source.name?.trim() || t('webhookEvent.defaultName')}
       </Text>
       {agentId ? (

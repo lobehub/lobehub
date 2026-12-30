@@ -12,7 +12,10 @@ import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { WorkModel } from '@/database/models/work';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { assertDocumentWriteWithinLimit } from '@/server/services/document/writeLimit';
+import {
+  assertDocumentCreateWithinCountLimit,
+  assertDocumentWriteWithinSizeLimit,
+} from '@/server/services/document/writeLimit';
 import { NotebookRuntimeService } from '@/server/services/notebook';
 import {
   assertCanEditResource,
@@ -20,6 +23,7 @@ import {
 } from '@/server/services/resourcePermission';
 
 import { isWorkspaceNonOwner } from './_helpers/assertWorkspaceRowManageable';
+import { assertCanViewTopicTargets } from './_helpers/conversationResourceGuard';
 import { resolveRootOperation } from './_helpers/runProvenance';
 
 /** Request-size backstop for document content, independent of the per-plan limit. */
@@ -121,9 +125,23 @@ export const notebookRouter = router({
       });
       if (twin) return twin;
 
+      // User-authored notebook documents always live under `'api'` or `'topic'`
+      // source types so a client-supplied `'file'`/`'web'` value cannot disguise
+      // an authored row as an upload parse or crawl cache entry.
+      const sourceType = input.sourceType === 'topic' ? 'topic' : 'api';
+
       // Refuse before any row exists so a rejected write leaves nothing behind.
-      await assertDocumentWriteWithinLimit({
-        charCount: input.content.length,
+      await assertDocumentCreateWithinCountLimit({
+        fileType: input.type,
+        getCurrentCount: () => ctx.documentModel.countPersonalAuthoredDocuments(),
+        source: 'user',
+        sourceType,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      // A notebook stores Markdown only: its body is its content.
+      await assertDocumentWriteWithinSizeLimit({
+        bodyBytes: Buffer.byteLength(input.content),
         source: 'user',
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
@@ -132,11 +150,12 @@ export const notebookRouter = router({
       // Create the document
       const document = await ctx.documentModel.create({
         content: input.content,
+        createdByAgentId: operation?.agentId,
         description: input.description,
         fileType: input.type,
         metadata: input.metadata,
         source: input.source,
-        sourceType: input.sourceType,
+        sourceType,
         title: input.title,
         totalCharCount: input.content.length,
         totalLineCount: input.content.split('\n').length,
@@ -212,6 +231,10 @@ export const notebookRouter = router({
       }),
     )
     .query(async ({ ctx, input }): Promise<{ data: NotebookDocument[]; total: number }> => {
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
       const documents = await ctx.topicDocumentModel.findByTopicId(input.topicId, {
         type: input.type,
       });
@@ -257,11 +280,11 @@ export const notebookRouter = router({
       });
 
       let contentToUpdate = input.content;
-      let previousCharCount = 0;
+      let previousBytes = 0;
 
       if (input.content !== undefined) {
         const existing = await ctx.documentModel.findById(input.id);
-        previousCharCount = existing?.content?.length ?? 0;
+        previousBytes = Buffer.byteLength(existing?.content ?? '');
 
         // Handle append mode
         if (input.append && input.content && existing?.content) {
@@ -271,9 +294,9 @@ export const notebookRouter = router({
 
       // Check the post-write total before persisting anything.
       if (contentToUpdate !== undefined) {
-        await assertDocumentWriteWithinLimit({
-          charCount: contentToUpdate.length,
-          previousCharCount,
+        await assertDocumentWriteWithinSizeLimit({
+          bodyBytes: Buffer.byteLength(contentToUpdate),
+          previousBytes,
           source: 'user',
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,

@@ -113,6 +113,10 @@ export const buildNewTopicMetadata = ({
     ...(typeof initialTopicMeta?.heteroPlanMode === 'boolean' && {
       heteroPlanMode: initialTopicMeta.heteroPlanMode,
     }),
+    // Explicit run account (e.g. Coding Plan purchase ID or `device-login`) chosen for a new topic.
+    ...(initialTopicMeta?.heteroRunAccount && {
+      heteroRunAccount: initialTopicMeta.heteroRunAccount,
+    }),
     ...(initialTopicMeta?.repos && { repos: initialTopicMeta.repos }),
     ...pickSandboxPlacement(initialTopicMeta),
     ...(initialTopicMeta?.workingDirectory && {

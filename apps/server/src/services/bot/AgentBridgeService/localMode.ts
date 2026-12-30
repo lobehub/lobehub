@@ -74,7 +74,6 @@ export async function executeWithHooksLocalMode(
       gatewayConnectionId?: string;
       progressMessage?: SentMessage;
     }>;
-    toolModeOverride?: ThreadState['toolMode'];
     topicId?: string;
     trigger?: string;
     userMessage?: Message;
@@ -97,7 +96,6 @@ export async function executeWithHooksLocalMode(
     prompt,
     reactionMode = DEFAULT_BOT_REACTION_MODE,
     replyLocale,
-    toolModeOverride,
     topicId,
     trigger,
     userMessage,
@@ -162,6 +160,14 @@ export async function executeWithHooksLocalMode(
     deps
       .runWithStartupSignal(thread.id, (signal) =>
         aiAgentService.execAgent({
+          turnSource: {
+            kind: 'bot',
+            sourceId: JSON.stringify([
+              botContext?.applicationId,
+              thread.id,
+              webhookBody.userMessageId,
+            ]),
+          },
           agentId,
           appContext: topicId ? { topicId } : undefined,
           autoStart: true,
@@ -495,7 +501,6 @@ export async function executeWithHooksLocalMode(
           prompt,
           signal,
           title: '',
-          toolModeOverride,
           trigger,
           userInterventionConfig: { approvalMode: 'headless' },
         }),

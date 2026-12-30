@@ -2,12 +2,14 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import type { AgentItem } from '../../schemas';
 import { agents, agentsToSessions } from '../../schemas';
+import { deleteAgentSpaces } from '../../utils/agentSpaceOwnership';
 import {
   isTrashed,
   restoreStamp,
   type SoftDeleteOptions,
   trashStamp,
 } from '../../utils/softDelete';
+import { deleteTurnSource } from '../../utils/turnDeletion';
 import { type AgentModelContext } from './context';
 
 /**
@@ -74,8 +76,8 @@ export const lockTrashedForPurge = async (
 };
 
 /**
- * Hard delete for the purge sweep: the agent rows and their session links,
- * still-stamped rows only. FK cascades take topics / messages / threads.
+ * Hard delete for the purge sweep: the agent rows, their session links and
+ * their dedicated knowledge spaces, still-stamped rows only. FK cascades take topics / messages / threads.
  * The legacy session shells are another aggregate — the trash handler
  * drops them through `SessionModel` in the same transaction.
  */
@@ -84,9 +86,14 @@ export const purge = async (ctx: AgentModelContext, agentIds: string[]): Promise
   await ctx.db
     .delete(agentsToSessions)
     .where(and(inArray(agentsToSessions.agentId, agentIds), ctx.agentsToSessionsOwnership()));
-  const rows = await ctx.db
-    .delete(agents)
-    .where(and(inArray(agents.id, agentIds), ctx.trashScope(), isTrashed(agents.isDeleted)))
-    .returning({ id: agents.id });
-  return rows.map((row) => row.id);
+  const rows = await deleteTurnSource(
+    ctx.db,
+    agents,
+    and(inArray(agents.id, agentIds), ctx.trashScope(), isTrashed(agents.isDeleted)),
+    (tx, filter) => tx.delete(agents).where(filter).returning({ id: agents.id }),
+  );
+  const purgedIds = rows.map((row) => row.id);
+  // The dedicated space goes with its agent; see the util.
+  await deleteAgentSpaces(ctx.db, purgedIds);
+  return purgedIds;
 };

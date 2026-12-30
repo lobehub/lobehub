@@ -17,6 +17,8 @@ import {
   users,
   workspaces,
 } from '@/database/schemas';
+import type * as WorkspaceAgentGuard from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { ForeignLiveRunError } from '@/server/services/aiAgent/topicStartReservation';
 
 import {
@@ -32,6 +34,12 @@ const { execAgentMock, execGroupAgentMock } = vi.hoisted(() => ({
   execAgentMock: vi.fn(),
   execGroupAgentMock: vi.fn(),
 }));
+
+// Real guard by default; a test may stub the check on the agent a send names.
+vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', async (importOriginal) => {
+  const actual = await importOriginal<typeof WorkspaceAgentGuard>();
+  return { ...actual, assertCanUseWorkspaceAgent: vi.fn(actual.assertCanUseWorkspaceAgent) };
+});
 
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: class {
@@ -589,6 +597,22 @@ describe('ImRestService.send', () => {
     });
   });
 
+  it('starts the run under the API key that sent the message', async () => {
+    execAgentMock.mockImplementation(async () => {
+      await insertMessage('msg_keyed0001', 'user', 'hello', '2026-10-04T10:00:01Z');
+      return { operationId: 'op_k', success: true, topicId: TOPIC, userMessageId: 'msg_keyed0001' };
+    });
+
+    await new ImRestService(db, USER, undefined, { apiKeyId: 'key_1' }).send({
+      agentId: AGENT,
+      clientMessageId: 'msg_keyed0001',
+      content: 'hello',
+      topicId: TOPIC,
+    });
+
+    expect(execAgentMock).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
+  });
+
   it('requires an agentId or a groupId', () => {
     expect(ImSendRequestSchema.safeParse({ content: 'hi' }).success).toBe(false);
     expect(ImSendRequestSchema.safeParse({ agentId: AGENT, content: 'hi' }).success).toBe(true);
@@ -894,6 +918,68 @@ describe('ImRestService.send', () => {
     // The lookup is owner-scoped, so the run is attempted (and the id clash
     // surfaces there) instead of leaking the first user's message back.
     expect(execAgentMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ImRestService in a workspace conversation the caller may not view', () => {
+  const WS = 'ws_im_guard';
+  const PRIVATE_AGENT = 'agt_im_private';
+  const HIDDEN = 'tpc_im_hidden';
+
+  beforeEach(async () => {
+    await db.insert(workspaces).values({ id: WS, name: 'Team', primaryOwnerId: USER, slug: 'g' });
+    // USER's private agent: the workspace ownership WHERE still matches its
+    // topic for every member, so only the view / use guard keeps OTHER out.
+    await db
+      .insert(agents)
+      .values({ id: PRIVATE_AGENT, userId: USER, visibility: 'private', workspaceId: WS });
+    await db.insert(topics).values({
+      agentId: PRIVATE_AGENT,
+      id: HIDDEN,
+      title: 'private',
+      userId: USER,
+      workspaceId: WS,
+    });
+    await db.insert(messages).values({
+      agentId: PRIVATE_AGENT,
+      content: 'secret plans',
+      createdAt: atUs('2026-10-04T10:00:00.000100Z') as unknown as Date,
+      id: 'msg_im_hidden',
+      role: 'assistant',
+      topicId: HIDDEN,
+      updatedAt: atUs('2026-10-04T10:00:00.000100Z') as unknown as Date,
+      userId: USER,
+      workspaceId: WS,
+    });
+  });
+
+  it('refuses to sync it', async () => {
+    await expect(new ImRestService(db, OTHER, WS).sync(HIDDEN, {})).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('refuses to mark it read, leaving the cursors untouched', async () => {
+    await expect(
+      new ImRestService(db, OTHER, WS).markRead(HIDDEN, { messageId: 'msg_im_hidden' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const [topic] = await db.select().from(topics).where(eq(topics.id, HIDDEN));
+    expect(topic.metadata?.imReadCursors).toBeUndefined();
+  });
+
+  it('refuses to post into it under another agent, without starting a run', async () => {
+    // A member holding `message:create:all` (ordinary members do), naming an
+    // agent it may use; the topic's own agent is the one it may not.
+    const other = new ImRestService(db, OTHER, WS);
+    vi.spyOn(other as any, 'resolveOperationPermission').mockResolvedValueOnce({
+      isPermitted: true,
+    });
+    vi.mocked(assertCanUseWorkspaceAgent).mockResolvedValueOnce(undefined);
+
+    await expect(
+      other.send({ agentId: AGENT, content: 'hi', topicId: HIDDEN }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(execAgentMock).not.toHaveBeenCalled();
   });
 });
 

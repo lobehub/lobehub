@@ -27,6 +27,12 @@ describe('AgentRuntimeCoordinator', () => {
   let mockStateManager: any;
   let mockStreamManager: any;
 
+  /** The status the next save replaces. */
+  const mockPreviousStatus = (previousStatus: string | null) => {
+    mockStateManager.saveAgentState.mockResolvedValue({ previousStatus });
+    mockStateManager.saveStepResult.mockResolvedValue({ previousStatus });
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -45,8 +51,8 @@ describe('AgentRuntimeCoordinator', () => {
       markInterrupted: vi.fn(),
       hasQueuedMessages: vi.fn(),
       setQueuedMessages: vi.fn(),
-      saveAgentState: vi.fn(),
-      saveStepResult: vi.fn(),
+      saveAgentState: vi.fn().mockResolvedValue({}),
+      saveStepResult: vi.fn().mockResolvedValue({}),
     };
 
     mockStreamManager = {
@@ -67,7 +73,6 @@ describe('AgentRuntimeCoordinator', () => {
     it('should create operation metadata and publish init event', async () => {
       const operationId = 'test-operation-id';
       const data = {
-        agentConfig: { test: true },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-123',
       };
@@ -126,7 +131,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'done', stepCount: 5 };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState(operationId, newState as any);
 
@@ -148,7 +153,7 @@ describe('AgentRuntimeCoordinator', () => {
       const error = new Error('redis down');
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
       mockStreamManager.publishStreamEvent.mockRejectedValueOnce(error);
 
       try {
@@ -171,7 +176,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { error: { message: 'boom' }, status: 'error', stepCount: 5 };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState(operationId, newState as any);
 
@@ -189,7 +194,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { error: { message: 'boom' }, status: 'error' };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
       mockStateManager.loadAgentState.mockResolvedValue(previousState);
 
       await coordinator.saveAgentState(operationId, newState as any);
@@ -208,7 +213,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'interrupted', stepCount: 5 };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState(operationId, newState as any);
 
@@ -226,7 +231,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'waiting_for_human', stepCount: 4 };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState(operationId, newState as any);
 
@@ -244,7 +249,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'waiting_for_async_tool', stepCount: 4 };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState(operationId, newState as any);
 
@@ -257,7 +262,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'done', stepCount: 5 };
       const newState = { status: 'error', stepCount: 5 };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState(operationId, newState as any);
 
@@ -270,7 +275,7 @@ describe('AgentRuntimeCoordinator', () => {
       const previousState = { status: 'idle', stepCount: 0 };
       const newState = { status: 'running', stepCount: 1 };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState(operationId, newState as any);
 
@@ -289,12 +294,11 @@ describe('AgentRuntimeCoordinator', () => {
       };
 
       // Mock previous state as running
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
       // Only the previous status is read; the state blob is not downloaded.
-      expect(mockStateManager.loadAgentStatus).toHaveBeenCalledWith(operationId);
       expect(mockStateManager.loadAgentState).not.toHaveBeenCalled();
       expect(mockStateManager.saveStepResult).toHaveBeenCalledWith(operationId, stepResult);
       expect(mockStreamManager.publishAgentRuntimeEnd).toHaveBeenCalledWith({
@@ -316,7 +320,7 @@ describe('AgentRuntimeCoordinator', () => {
       const error = new Error('redis down');
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
       mockStreamManager.publishStreamEvent.mockRejectedValueOnce(error);
 
       try {
@@ -346,7 +350,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 5,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -375,7 +379,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 0,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -404,7 +408,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 5,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -429,7 +433,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 5,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -450,7 +454,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 5,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -471,7 +475,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 4,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -492,7 +496,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 4,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -508,7 +512,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 5,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -529,7 +533,7 @@ describe('AgentRuntimeCoordinator', () => {
         stepIndex: 3,
       };
 
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -546,7 +550,7 @@ describe('AgentRuntimeCoordinator', () => {
       };
 
       // Mock previous state as already done
-      mockStateManager.loadAgentStatus.mockResolvedValue('done');
+      mockPreviousStatus('done');
 
       await coordinator.saveStepResult(operationId, stepResult as any);
 
@@ -633,7 +637,7 @@ describe('AgentRuntimeCoordinator', () => {
 
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'done', stepCount: 5 };
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       const savePromise = coordinatorWithResolver.saveAgentState('op-1', newState as any);
 
@@ -661,7 +665,7 @@ describe('AgentRuntimeCoordinator', () => {
 
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'done', stepCount: 5 };
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinatorWithResolver.saveAgentState('op-1', newState as any);
 
@@ -687,7 +691,7 @@ describe('AgentRuntimeCoordinator', () => {
         newState: { status: 'done', stepCount: 4 },
         stepIndex: 4,
       };
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinatorWithResolver.saveStepResult('op-2', stepResult as any);
 
@@ -713,7 +717,7 @@ describe('AgentRuntimeCoordinator', () => {
         newState: { status: 'done', stepCount: 4 },
         stepIndex: 4,
       };
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinatorWithResolver.saveStepResult('op-patch', stepResult as any);
 
@@ -736,7 +740,7 @@ describe('AgentRuntimeCoordinator', () => {
 
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'error', stepCount: 5 };
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinatorWithResolver.saveAgentState('op-3', newState as any);
 
@@ -756,7 +760,7 @@ describe('AgentRuntimeCoordinator', () => {
       // legacy call sites stay unaffected.
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'done', stepCount: 5 };
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinator.saveAgentState('op-4', newState as any);
 
@@ -782,7 +786,7 @@ describe('AgentRuntimeCoordinator', () => {
 
       const previousState = { status: 'running', stepCount: 3 };
       const newState = { status: 'interrupted', stepCount: 3 };
-      mockStateManager.loadAgentStatus.mockResolvedValue(previousState.status);
+      mockPreviousStatus(previousState.status);
 
       await coordinatorWithResolver.saveAgentState('op-int-1', newState as any);
 
@@ -809,7 +813,7 @@ describe('AgentRuntimeCoordinator', () => {
         newState: { status: 'interrupted', stepCount: 2 },
         stepIndex: 2,
       };
-      mockStateManager.loadAgentStatus.mockResolvedValue('running');
+      mockPreviousStatus('running');
 
       await coordinatorWithResolver.saveStepResult('op-int-2', stepResult as any);
 

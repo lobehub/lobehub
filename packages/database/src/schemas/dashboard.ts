@@ -71,6 +71,11 @@ export const dashboards = pgTable(
     index('dashboards_agent_idx')
       .on(t.agentId, t.sortOrder)
       .where(sql`${t.agentId} IS NOT NULL AND ${t.isDeleted} IS NOT TRUE`),
+    // Lookup for the ON DELETE CASCADE when an agent is hard-deleted (recycle-bin
+    // purge). The index above skips soft-deleted rows, which the cascade must reach.
+    index('dashboards_agent_id_idx')
+      .on(t.agentId)
+      .where(sql`${t.agentId} IS NOT NULL`),
     index('dashboards_user_id_idx').on(t.userId),
     index('dashboards_workspace_id_idx').on(t.workspaceId),
   ],

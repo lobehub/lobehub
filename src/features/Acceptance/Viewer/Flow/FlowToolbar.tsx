@@ -44,13 +44,13 @@ export const FlowToolbar = ({
   return (
     <>
       <Flexbox horizontal align="center" gap={4}>
-        <Button size="small" type="text" onClick={() => onFocus(undefined)}>
+        <Button size="small" variant="ghost" onClick={() => onFocus(undefined)}>
           {t('flow.allGroups')}
         </Button>
         {crumbs.map((crumb) => (
           <Flexbox horizontal align="center" gap={4} key={crumb.id}>
             <Text type="secondary">/</Text>
-            <Button size="small" type="text" onClick={() => onFocus(crumb.id)}>
+            <Button size="small" variant="ghost" onClick={() => onFocus(crumb.id)}>
               {crumb.title}
             </Button>
           </Flexbox>
@@ -89,7 +89,7 @@ export const FlowToolbar = ({
           <Button
             aria-pressed={showOutline}
             size="small"
-            type={showOutline ? 'fill' : 'text'}
+            variant={showOutline ? 'secondary' : 'ghost'}
             onClick={() => onDisplayChange('outline')}
           >
             {t('flow.outlineView')}
@@ -97,7 +97,7 @@ export const FlowToolbar = ({
           <Button
             aria-pressed={!showOutline}
             size="small"
-            type={showOutline ? 'text' : 'fill'}
+            variant={showOutline ? 'ghost' : 'secondary'}
             onClick={() => onDisplayChange('graph')}
           >
             {t('flow.graphView')}

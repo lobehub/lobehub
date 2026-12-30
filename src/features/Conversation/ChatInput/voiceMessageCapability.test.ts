@@ -1,3 +1,4 @@
+import { DEFAULT_SYSTEM_AGENT_CONFIG } from '@lobechat/const';
 import { act, renderHook } from '@testing-library/react';
 import { ModelProvider } from 'model-bank/modelProvider';
 import { createElement, type PropsWithChildren } from 'react';
@@ -134,7 +135,7 @@ describe('canSendVoiceMessage', () => {
     expect(canSendVoiceMessage(context)).toBe(false);
   });
 
-  it('uses a public Workspace member personal Chat/Agent mode when rechecking send', () => {
+  it('ignores legacy workspace member mode overrides when rechecking send', () => {
     const agentId = 'workspace-voice-agent';
     const primaryModel = {
       abilities: { functionCall: true },
@@ -166,23 +167,9 @@ describe('canSendVoiceMessage', () => {
     useUserStore.setState({
       settings: VOICE_MESSAGE_ENABLED,
       user: { id: 'user-member' },
-      workspaceUserPreference: { agentModeOverrides: { [agentId]: true } },
-    } as any);
-
-    // The unkeyed preference bucket may still belong to the previous Workspace.
-    // Send-time validation must not trust it before the current Workspace hydrates.
-    expect(canSendVoiceMessage({ agentId })).toBe(false);
-
-    useUserStore.setState({
       workspaceUserPreference: { agentModeOverrides: { [agentId]: false } },
       workspaceUserPreferenceWorkspaceId: 'workspace-1',
-    });
-
-    expect(canSendVoiceMessage({ agentId })).toBe(false);
-
-    useUserStore.setState({
-      workspaceUserPreference: { agentModeOverrides: { [agentId]: true } },
-    });
+    } as any);
 
     expect(canSendVoiceMessage({ agentId })).toBe(true);
   });
@@ -219,7 +206,12 @@ describe('heterogeneous agents', () => {
     } as any);
 
   const openaiProvider = { id: 'openai', name: 'OpenAI', source: 'builtin' } as const;
-  const setEnabledProviders = (providers: (typeof openaiProvider)[]) =>
+  const defaultAsrProvider = {
+    id: DEFAULT_SYSTEM_AGENT_CONFIG.asr.provider,
+    name: 'Default ASR',
+    source: 'builtin',
+  } as const;
+  const setEnabledProviders = (providers: { id: string; name: string; source: string }[]) =>
     useAiInfraStore.setState({
       enabledAiModels: [textModel],
       enabledAiProviders: providers,
@@ -245,7 +237,7 @@ describe('heterogeneous agents', () => {
     setEnabledProviders([]);
     expect(canSendVoiceMessage({ agentId })).toBe(false);
 
-    setEnabledProviders([openaiProvider]);
+    setEnabledProviders([defaultAsrProvider]);
     expect(canSendVoiceMessage({ agentId })).toBe(true);
   });
 
@@ -279,7 +271,7 @@ describe('heterogeneous agents', () => {
 });
 
 describe('useCanSendVoiceMessage', () => {
-  it('reacts to Agent mode when voice requires the multimodal fallback tool', () => {
+  it('normalizes legacy enableAgentMode=false and member overrides to Agent mode for the multimodal fallback tool while honoring custom tool mode', () => {
     const agentId = 'fallback-voice-agent';
     const primaryModel = {
       abilities: { functionCall: true },
@@ -302,60 +294,6 @@ describe('useCanSendVoiceMessage', () => {
             chatConfig: { enableAgentMode: false },
             model: primaryModel.id,
             provider: ModelProvider.LobeHub,
-          },
-        },
-      } as any);
-      useAiInfraStore.setState({ enabledAiModels: [primaryModel, fallbackModel] });
-      useUserStore.setState({
-        settings: VOICE_MESSAGE_ENABLED,
-        workspaceUserPreference: {},
-      } as any);
-    });
-
-    const { result } = renderHook(() => useCanSendVoiceMessage({ agentId }), {
-      wrapper: MultimodalServerConfigWrapper,
-    });
-
-    expect(result.current).toBe(false);
-
-    act(() => {
-      useAgentStore.setState({
-        agentMap: {
-          [agentId]: {
-            chatConfig: { enableAgentMode: true },
-            model: primaryModel.id,
-            provider: ModelProvider.LobeHub,
-          },
-        },
-      } as any);
-    });
-
-    expect(result.current).toBe(true);
-  });
-
-  it('reacts to a public Workspace member personal Chat/Agent mode', () => {
-    const agentId = 'workspace-reactive-voice-agent';
-    const primaryModel = {
-      abilities: { functionCall: true },
-      enabled: true,
-      id: 'deepseek-v4-flash',
-      providerId: ModelProvider.LobeHub,
-      type: 'chat',
-    } as const;
-    const fallbackModel = {
-      abilities: { audio: true },
-      enabled: true,
-      id: 'fallback-audio-model',
-      providerId: ModelProvider.LobeHub,
-      type: 'chat',
-    } as const;
-    act(() => {
-      useAgentStore.setState({
-        agentMap: {
-          [agentId]: {
-            chatConfig: { enableAgentMode: true },
-            model: primaryModel.id,
-            provider: ModelProvider.LobeHub,
             userId: 'user-author',
             visibility: 'public',
             workspaceId: 'workspace-1',
@@ -374,15 +312,21 @@ describe('useCanSendVoiceMessage', () => {
       wrapper: MultimodalServerConfigWrapper,
     });
 
-    expect(result.current).toBe(false);
+    expect(result.current).toBe(true);
 
     act(() => {
-      useUserStore.setState({
-        workspaceUserPreference: { agentModeOverrides: { [agentId]: true } },
-      });
+      useAgentStore.setState({
+        agentMap: {
+          [agentId]: {
+            chatConfig: { enableAgentMode: false, toolMode: 'custom' },
+            model: primaryModel.id,
+            provider: ModelProvider.LobeHub,
+          },
+        },
+      } as any);
     });
 
-    expect(result.current).toBe(true);
+    expect(result.current).toBe(false);
   });
 
   it('updates when the effective conversation model switches capability', () => {

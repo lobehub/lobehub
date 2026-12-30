@@ -7,6 +7,8 @@ import type { ChatStore } from '@/store/chat/store';
 import { canSteerClientRun, steerQueuedFollowUps } from './clientSteer';
 
 vi.mock('@/services/message', () => ({ messageService: { createMessage: vi.fn() } }));
+const mode = vi.hoisted(() => ({ value: 'steer' as 'queue' | 'steer' }));
+vi.mock('../../lifecycle/followUpMode', () => ({ getFollowUpMode: () => mode.value }));
 
 const queued = (
   id: string,
@@ -50,6 +52,7 @@ const steer = (get: () => ChatStore, step = toolResultStep) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mode.value = 'steer';
   vi.mocked(messageService.createMessage).mockResolvedValue({ id: 'x' } as any);
 });
 
@@ -128,6 +131,23 @@ describe('steerQueuedFollowUps', () => {
     expect(store.internal_confirmClientMessages).toHaveBeenCalledWith([id]);
   });
 
+  it('resets per-reply tool call budget counters when a steer message joins', async () => {
+    const { get } = createStore([queued('q1', 'new question')]);
+
+    const steered = await steer(get, {
+      ...toolResultStep,
+      state: {
+        ...toolResultStep.state,
+        toolCallRepeatGuard: {
+          apiCalls: { '["lobe-web-browsing","search"]': 7 },
+          counts: {},
+        },
+      },
+    });
+
+    expect(steered?.state.toolCallRepeatGuard).toBeUndefined();
+  });
+
   it('takes nothing while a tool of this turn waits for approval', async () => {
     const { get, queue } = createStore([queued('q1', 'first')]);
     const waiting = {
@@ -163,5 +183,42 @@ describe('steerQueuedFollowUps', () => {
       expect.objectContaining({ type: 'deleteMessage' }),
       { operationId: 'op-1' },
     );
+  });
+});
+
+describe('steerQueuedFollowUps with a message sent the other way (Cmd/Ctrl+Enter)', () => {
+  it('joins a message sent to steer while the setting is Queue', async () => {
+    mode.value = 'queue';
+    const { get, queue } = createStore([
+      queued('q1', 'look at the logs', { followUpMode: 'steer' }),
+    ]);
+
+    const steered = await steer(get);
+
+    expect(steered?.nextContext.phase).toBe('user_input');
+    expect(queue.current).toEqual([]);
+  });
+
+  it('leaves a message sent to queue, and what follows it, for the run end', async () => {
+    const { get, queue } = createStore([
+      queued('q1', 'first'),
+      queued('q2', 'after this run', { followUpMode: 'queue' }),
+      queued('q3', 'third'),
+    ]);
+
+    const steered = await steer(get);
+
+    expect(steered?.state.messages.at(-1)).toMatchObject({ content: 'first' });
+    expect(queue.current.map((m) => m.id)).toEqual(['q2', 'q3']);
+  });
+
+  it('joins nothing behind a head sent to queue', async () => {
+    const { get, queue } = createStore([
+      queued('q1', 'after this run', { followUpMode: 'queue' }),
+      queued('q2', 'second'),
+    ]);
+
+    expect(await steer(get)).toBeUndefined();
+    expect(queue.current.map((m) => m.id)).toEqual(['q1', 'q2']);
   });
 });

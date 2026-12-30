@@ -1,3 +1,4 @@
+import { omitServerOwnedMessageMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -13,6 +14,13 @@ import { createThreadSchema } from '@/types/topic/thread';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
+import {
+  assertCanUseCreateMessageTargets,
+  assertCanUseMessageTargets,
+  assertCanUseTopicTargets,
+  assertCanViewTopicTargets,
+} from './_helpers/conversationResourceGuard';
+import { assertCreatorTopicTargets } from './_helpers/shareVisitorTargetGuard';
 
 /**
  * `ThreadModel.create` uses `onConflictDoNothing()` and returns undefined when
@@ -37,6 +45,29 @@ const ensureThreadCreated = <T extends { id: string } | undefined>(
   });
 };
 
+type ThreadGuardCtx = {
+  serverDB: Parameters<typeof assertCanUseTopicTargets>[0]['db'];
+  userId: string;
+  workspaceId?: string | null;
+};
+
+/**
+ * A thread is written into an existing conversation, so creating one needs the
+ * same access to that conversation as appending a message to it: `use` on the
+ * topic (and on the message the thread branches from), and never a share
+ * visitor's topic. Mirrors `message.createMessage`.
+ */
+const assertCanCreateThreadIn = async (
+  ctx: ThreadGuardCtx,
+  input: { sourceMessageId?: string | null; topicId: string },
+) => {
+  const guardCtx = { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId };
+
+  await assertCanUseTopicTargets(guardCtx, [input.topicId]);
+  await assertCreatorTopicTargets(guardCtx, [input.topicId]);
+  if (input.sourceMessageId) await assertCanUseMessageTargets(guardCtx, [input.sourceMessageId]);
+};
+
 const threadProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const wsId = ctx.workspaceId ?? undefined;
@@ -54,6 +85,8 @@ export const threadRouter = router({
     .use(withScopedPermission('topic:create'))
     .input(createThreadSchema)
     .mutation(async ({ input, ctx }) => {
+      await assertCanCreateThreadIn(ctx, input);
+
       const thread = ensureThreadCreated(
         await ctx.threadModel.create({
           id: input.id,
@@ -77,6 +110,20 @@ export const threadRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      await assertCanCreateThreadIn(ctx, input);
+      // The first message carries its own conversation fields; check them as
+      // `message.createMessage` would.
+      await assertCanUseCreateMessageTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.message],
+      );
+      if (input.message?.topicId && input.message.topicId !== input.topicId) {
+        await assertCreatorTopicTargets(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+          [input.message.topicId],
+        );
+      }
+
       const thread = ensureThreadCreated(
         await ctx.threadModel.create({
           id: input.id,
@@ -90,7 +137,11 @@ export const threadRouter = router({
         input.id,
       );
 
-      const message = await ctx.messageModel.create({ ...input.message, threadId: thread.id });
+      const message = await ctx.messageModel.create({
+        ...input.message,
+        metadata: omitServerOwnedMessageMetadata(input.message.metadata),
+        threadId: thread.id,
+      });
 
       return { messageId: message?.id, threadId: thread.id };
     }),
@@ -101,6 +152,10 @@ export const threadRouter = router({
   getThreads: threadProcedure
     .input(z.object({ topicId: z.string() }))
     .query(async ({ input, ctx }) => {
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
       return ctx.threadModel.queryByTopicId(input.topicId);
     }),
 

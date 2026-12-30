@@ -1,20 +1,16 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { ToolActivationContext } from '@lobechat/types';
+import { stableJsonDigest } from '@lobechat/utils';
 import debug from 'debug';
 
 import { supportsClaudeInlineToolChanges } from '../../../providers/anthropic/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import type { AnthropicCompatibleRuntimeContext } from '../../anthropicCompatible/context';
+import { readBetaHeader, withAnthropicBeta } from './betaHeaders';
+import { toAnthropicToolUseId } from './toolUseId';
 
 const inlineToolsBeta = 'inline-tools-2026-09-15';
 const log = debug('lobe-model-runtime:anthropic:tools');
-
-function betaHeader(headers?: object | null) {
-  const entry = Object.entries(headers ?? {}).find(
-    ([name]) => name.toLowerCase() === 'anthropic-beta',
-  );
-  return typeof entry?.[1] === 'string' ? entry[1] : undefined;
-}
 
 type WireUpdate = {
   content: ((
@@ -27,6 +23,23 @@ type WireUpdate = {
   role: 'system';
 };
 
+const isReplayUpdate = (message: Anthropic.MessageParam | undefined) => {
+  if (message?.role !== 'user') return false;
+  const blocks =
+    typeof message.content === 'string'
+      ? [{ type: 'text', text: message.content }]
+      : message.content;
+  return (
+    blocks.length > 0 &&
+    blocks.every(
+      (block) =>
+        block.type === 'text' &&
+        'text' in block &&
+        /^<(runtime_context|context_update)\b/.test(block.text.trim()),
+    )
+  );
+};
+
 function anchorAdditions(body: Anthropic.MessageCreateParams, context: ToolActivationContext) {
   const tools = body.tools ?? [];
   if (!tools.length || tools.some((tool) => tool.type)) return;
@@ -36,17 +49,21 @@ function anchorAdditions(body: Anthropic.MessageCreateParams, context: ToolActiv
   for (const addition of context.additions) {
     // The protocol converter can repair or omit orphan results. Anchor against the
     // converted batch so we never separate a tool_use from any of its tool_results.
+    const toolUseId = toAnthropicToolUseId(addition.afterToolCallId);
     const matches = body.messages.flatMap((message, index) =>
       message.role === 'user' &&
       Array.isArray(message.content) &&
       message.content.some(
-        (block) => block.type === 'tool_result' && block.tool_use_id === addition.afterToolCallId,
+        (block) => block.type === 'tool_result' && block.tool_use_id === toolUseId,
       )
         ? [index]
         : [],
     );
     if (matches.length !== 1) return;
-    const index = matches[0];
+    let index = matches[0];
+    // Immutable replay updates follow the complete result batch. Keep that boundary
+    // before the next assistant; arbitrary user input still forces the ordinary path.
+    if (addition.definitionRevisions) while (isReplayUpdate(body.messages[index + 1])) index++;
     // Anthropic permits a content-bearing system message only at the tail or before an assistant.
     const next = body.messages[index + 1];
     if (next && next.role !== 'assistant') return;
@@ -126,7 +143,7 @@ export async function prepareAnthropicToolChanges(
     return ordinary;
 
   const actualModel = runtime.withMappedRequestModel({ model: payload.model }, payload.model).model;
-  const configured = betaHeader(runtime._options.defaultHeaders);
+  const configured = readBetaHeader(runtime._options.defaultHeaders);
   if (
     !supportsClaudeInlineToolChanges(actualModel) ||
     (runtime.baseURL.replace(/\/$/, '') !== 'https://api.anthropic.com' &&
@@ -150,6 +167,15 @@ export async function prepareAnthropicToolChanges(
       options.metadata?.operationId,
     );
     return ordinary;
+  }
+  for (const addition of context.additions) {
+    if (!addition.definitionRevisions) continue;
+    for (const name of addition.names) {
+      const tool = payload.tools.find(
+        (candidate) => candidate.type === 'function' && candidate.function.name === name,
+      );
+      if (addition.definitionRevisions[name] !== (await stableJsonDigest(tool))) return ordinary;
+    }
   }
   const projected = anchorAdditions(body, context);
   if (!projected) {
@@ -185,24 +211,12 @@ export async function prepareAnthropicToolChanges(
     actualModel,
     options.metadata?.operationId,
   );
-  const betas = new Set(
-    [
-      configured,
-      process.env.ANTHROPIC_BETA_HEADERS,
-      betaHeader(options.requestHeaders),
+  return {
+    body: projected,
+    headers: withAnthropicBeta(
       inlineToolsBeta,
-    ].flatMap(
-      (value) =>
-        value
-          ?.split(',')
-          .map((beta) => beta.trim())
-          .filter(Boolean) ?? [],
+      options.requestHeaders,
+      runtime._options.defaultHeaders,
     ),
-  );
-  const headers = Object.fromEntries(
-    Object.entries(options.requestHeaders ?? {}).filter(
-      ([key]) => key.toLowerCase() !== 'anthropic-beta',
-    ),
-  );
-  return { body: projected, headers: { ...headers, 'anthropic-beta': [...betas].join(',') } };
+  };
 }

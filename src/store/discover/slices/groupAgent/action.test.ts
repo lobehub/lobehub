@@ -7,6 +7,7 @@ import type { GroupAgentListResponse } from '@/types/discover';
 
 import { groupAgentSelectors } from '../../selectors';
 import { useDiscoverStore as useStore } from '../../store';
+import type { GroupAgentSliceState } from './initialState';
 import {
   groupAgentCategoriesQueryKey,
   groupAgentDetailQueryKey,
@@ -37,7 +38,7 @@ const makeList = (identifier = 'group-agent-1'): GroupAgentListResponse => ({
   totalPages: 1,
 });
 
-const emptyGroupAgentState = () => ({
+const emptyGroupAgentState = (): GroupAgentSliceState => ({
   groupAgentCategoriesMap: {},
   groupAgentCategoriesReplica: createReplicaState(),
   groupAgentDetailMap: {},

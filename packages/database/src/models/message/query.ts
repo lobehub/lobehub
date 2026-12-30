@@ -12,23 +12,76 @@ import {
   runTimedSinkStage as runTimedStage,
 } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
-import { and, asc, count, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 
-import { messagePlugins, messages } from '../../schemas';
+import { files, messagePlugins, messages, messagesFiles, users } from '../../schemas';
+import { notAgentShareFile } from '../../utils/fileVisibility';
+import { extractMessageSenderMetadata } from '../../utils/messageSenderMetadata';
+import { notAutomatedPromptMessageRef } from '../../utils/searchableMessage';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
+import { buildWorkspaceWhere } from '../../utils/workspace';
 import { nonNull } from '../utils/rows';
-import { resolveCursorPageWindow } from './cursorWindow';
+import {
+  createdAtIso,
+  messageStrictlyAfter,
+  messageStrictlyBefore,
+  resolveCursorPageWindow,
+} from './cursorWindow';
 import type { MessageLookupQueries } from './lookup';
 import type { MessagePageQueries } from './queryWithWhere';
+import type { MessageRowCache } from './rowCache';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
 import type {
   ModelTimingContext,
+  QueryMessagesOptions,
   QueryTopicByCursorParams,
   TopicMessagesByCursorResult,
+  TopicPreviewResult,
+  TopicTranscriptMessage,
   TopicTranscriptResult,
 } from './types';
 import { toVisitorMessage } from './visitor';
+
+const DEFAULT_TOPIC_PREVIEW_LIMIT = 15;
+const MAX_TOPIC_PREVIEW_LIMIT = 30;
+const TOPIC_PREVIEW_CONTENT_MAX_CHARS = 1500;
+
+const truncatePreviewContent = (content: string | null, highlightQuery?: string): string => {
+  const text = content ?? '';
+  if (text.length <= TOPIC_PREVIEW_CONTENT_MAX_CHARS) return text;
+
+  const trimmedQuery = highlightQuery?.trim();
+  if (trimmedQuery) {
+    const lowerText = text.toLowerCase();
+    const lowerQuery = trimmedQuery.toLowerCase();
+    let matchIndex = lowerText.indexOf(lowerQuery);
+    let matchLength = lowerQuery.length;
+
+    if (matchIndex === -1) {
+      const tokens = trimmedQuery.split(/\s+/).filter(Boolean);
+      for (const token of tokens) {
+        const idx = lowerText.indexOf(token.toLowerCase());
+        if (idx !== -1 && (matchIndex === -1 || idx < matchIndex)) {
+          matchIndex = idx;
+          matchLength = token.length;
+        }
+      }
+    }
+
+    if (matchIndex !== -1 && matchIndex + matchLength > TOPIC_PREVIEW_CONTENT_MAX_CHARS - 80) {
+      const lead = Math.floor(TOPIC_PREVIEW_CONTENT_MAX_CHARS / 3);
+      const start = Math.max(
+        0,
+        Math.min(matchIndex - lead, text.length - TOPIC_PREVIEW_CONTENT_MAX_CHARS),
+      );
+      const end = Math.min(text.length, start + TOPIC_PREVIEW_CONTENT_MAX_CHARS);
+      return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+    }
+  }
+
+  return `${text.slice(0, TOPIC_PREVIEW_CONTENT_MAX_CHARS)}…`;
+};
 
 /** Default rounds per cursor page. */
 const DEFAULT_ROUND_LIMIT = 10;
@@ -79,7 +132,8 @@ export class MessageConversationQueries extends MessageScope {
           ne(messages.content, ''),
         ),
       )
-      .orderBy(messages.topicId, desc(messages.createdAt));
+      // The id decides between equal timestamps, so every plan picks the same message.
+      .orderBy(messages.topicId, desc(messages.createdAt), desc(messages.id));
 
     const result = new Map<string, string>();
     for (const row of rows) {
@@ -103,9 +157,12 @@ export class MessageConversationQueries extends MessageScope {
       current = 0,
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       pageSize = 1000,
       sessionId,
       skipCompressedMembers,
+      stableHeadChunkSize,
       skipWorks,
       topicId,
       groupId,
@@ -122,10 +179,13 @@ export class MessageConversationQueries extends MessageScope {
        * share-scoped read path ({@link MessageModel.queryForVisitor}) sets it.
        */
       allowShareVisitor?: boolean;
+      attachmentOwner?: QueryMessagesOptions['attachmentOwner'];
       postProcessUrl?: (
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
+      /** See {@link QueryMessagesOptions.rowCache}. */
+      rowCache?: MessageRowCache;
       timing?: ModelTimingContext;
       /** See {@link QueryMessagesOptions.workAccessScope}. */
       workAccessScope?: WorkAccessScope;
@@ -137,6 +197,7 @@ export class MessageConversationQueries extends MessageScope {
     // on a default-scoped instance (its explicit param overrides), AND a
     // share-runtime instance stops needing the param at every call site.
     const includeVisitor = options.allowShareVisitor || this.includeShareVisitor;
+    const attachmentOwner = topicId && includeVisitor ? options.attachmentOwner : undefined;
     const timing = options.timing;
 
     // Topic-scope shortcut: when the caller pins a `topicId` and hasn't opted
@@ -177,9 +238,12 @@ export class MessageConversationQueries extends MessageScope {
       pageSize,
     });
 
-    // Build agent condition (handles legacy sessionId lookup)
+    // Build agent condition (handles legacy sessionId lookup). A concrete topic
+    // replaces it in every branch below, so only topic-less reads need the lookup.
     let agentCondition: SQL | undefined;
-    if (agentId) {
+    if (topicId) {
+      agentCondition = undefined;
+    } else if (agentId) {
       agentCondition = await runTimedStage(
         timing,
         'db.message.query.buildAgentCondition',
@@ -203,14 +267,19 @@ export class MessageConversationQueries extends MessageScope {
       const threadScopeCondition = topicId ? this.matchTopic(topicId) : agentCondition;
       const messageItems = await this.page.queryWithWhere({
         allowShareVisitor: effectiveIncludeVisitor,
+        attachmentOwner,
         before,
         current,
         groupMemberScope: threadCondition,
         includeArtboardWorks,
         includeFileWorks,
+        omitOversizedToolContent,
+        omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
+        stableHeadChunkSize,
         skipWorks,
         timing,
         topicId: topicId ?? undefined,
@@ -237,15 +306,20 @@ export class MessageConversationQueries extends MessageScope {
 
       const messageItems = await this.page.queryWithWhere({
         allowShareVisitor: effectiveIncludeVisitor,
+        attachmentOwner,
         before,
         current,
         // Main-conversation page: leave out the groups of the topic's threads.
         groupMemberScope: this.matchThread(threadId),
         includeArtboardWorks,
         includeFileWorks,
+        omitOversizedToolContent,
+        omitReasoningContent,
         pageSize,
         postProcessUrl: options.postProcessUrl,
+        rowCache: options.rowCache,
         skipCompressedMembers,
+        stableHeadChunkSize,
         skipWorks,
         timing,
         topicId: topicId ?? undefined,
@@ -276,15 +350,20 @@ export class MessageConversationQueries extends MessageScope {
 
     const messageItems = await this.page.queryWithWhere({
       allowShareVisitor: effectiveIncludeVisitor,
+      attachmentOwner,
       before,
       current,
       // Main-conversation page: leave out the groups of the topic's threads.
       groupMemberScope: this.matchThread(threadId),
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       pageSize,
       postProcessUrl: options.postProcessUrl,
+      rowCache: options.rowCache,
       skipCompressedMembers,
+      stableHeadChunkSize,
       skipWorks,
       timing,
       topicId: topicId ?? undefined,
@@ -341,10 +420,12 @@ export class MessageConversationQueries extends MessageScope {
    * the complete persisted transcript and exact database pagination.
    */
   queryTopicTranscript = async ({
+    includeFiles,
     limit,
     offset,
     topicId,
   }: {
+    includeFiles?: boolean;
     limit: number;
     offset: number;
     topicId: string;
@@ -387,15 +468,204 @@ export class MessageConversationQueries extends MessageScope {
         .where(where),
     ]);
 
+    const byMessage = new Map<string, NonNullable<TopicTranscriptMessage['files']>>();
+    if (includeFiles && items.length) {
+      // A workspace-visible message can outlive the viewer's access to its
+      // file. Omit even the reference if the source is no longer visible.
+      const visible = await this.db
+        .select({
+          fileType: files.fileType,
+          id: files.id,
+          messageId: messagesFiles.messageId,
+          name: files.name,
+          size: files.size,
+        })
+        .from(messagesFiles)
+        .innerJoin(files, eq(files.id, messagesFiles.fileId))
+        .where(
+          and(
+            inArray(
+              messagesFiles.messageId,
+              items.map(({ id }) => id),
+            ),
+            buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
+            // Visitor uploads can share the creator's user id but never this creator-facing grant.
+            notAgentShareFile(files.metadata),
+          ),
+        )
+        .orderBy(asc(files.id));
+      for (const { messageId, ...file } of visible) {
+        const refs = byMessage.get(messageId) ?? [];
+        refs.push(file);
+        byMessage.set(messageId, refs);
+      }
+    }
+
     return {
       items: items.map(({ tools, usage, ...message }) => ({
         ...message,
+        ...(includeFiles && { files: byMessage.get(message.id) ?? [] }),
         error: message.error as ChatMessageError | null,
         metadata: message.metadata as MessageMetadata | null,
         tools: Array.isArray(tools) ? (tools as ChatToolPayload[]) : null,
         usage: usage ?? message.metadata?.usage ?? null,
       })),
       total: totalResult[0]?.count ?? 0,
+    };
+  };
+
+  /**
+   * Return a minimal read-only window of non-empty user/assistant messages for
+   * previewing a topic in search results. Centers around `aroundMessageId`
+   * when supplied and found; otherwise returns the latest messages.
+   */
+  queryTopicPreviewMessages = async ({
+    aroundMessageId,
+    highlightQuery,
+    limit = DEFAULT_TOPIC_PREVIEW_LIMIT,
+    topicId,
+  }: {
+    aroundMessageId?: string;
+    highlightQuery?: string;
+    limit?: number;
+    topicId: string;
+  }): Promise<TopicPreviewResult> => {
+    const resolvedLimit = Math.min(MAX_TOPIC_PREVIEW_LIMIT, Math.max(1, limit));
+    const where = and(
+      this.ownership(),
+      eq(messages.topicId, topicId),
+      notShareVisitorMessage(),
+      notAutomatedPromptMessageRef(),
+      inArray(messages.role, ['user', 'assistant']),
+      sql`coalesce(btrim(${messages.content}), '') <> ''`,
+    );
+    const selectFields = {
+      agentId: messages.agentId,
+      content: messages.content,
+      createdAt: messages.createdAt,
+      id: messages.id,
+      metadata: messages.metadata,
+      role: messages.role,
+      sender: {
+        // `id` MUST be the first selected field so Drizzle does not collapse
+        // avatar-less senders to `null` on a left join.
+        id: users.id,
+        avatar: users.avatar,
+        fullName: users.fullName,
+        username: users.username,
+      },
+    };
+    const toPreviewMessage = (row: {
+      agentId: string | null;
+      content: string | null;
+      createdAt: Date;
+      id: string;
+      metadata: unknown;
+      role: string;
+      sender: {
+        avatar: string | null;
+        fullName: string | null;
+        id: string;
+        username: string | null;
+      } | null;
+    }) => ({
+      agentId: row.agentId,
+      content: truncatePreviewContent(
+        row.content,
+        aroundMessageId && row.id === aroundMessageId ? highlightQuery : undefined,
+      ),
+      createdAt: row.createdAt,
+      id: row.id,
+      metadata: row.role === 'user' ? extractMessageSenderMetadata(row.metadata) : null,
+      role: row.role,
+      sender: row.role === 'user' && row.sender?.id ? row.sender : null,
+    });
+
+    const totalPromise = this.db
+      .select({ count: count(messages.id) })
+      .from(messages)
+      .where(where);
+
+    if (aroundMessageId) {
+      const [[target], totalResult] = await Promise.all([
+        this.db
+          .select({ ...selectFields, createdAtIso })
+          .from(messages)
+          .leftJoin(users, eq(messages.userId, users.id))
+          .where(and(where, eq(messages.id, aroundMessageId)))
+          .limit(1),
+        totalPromise,
+      ]);
+      const total = totalResult[0]?.count ?? 0;
+
+      if (target) {
+        const beforeLimit = Math.floor((resolvedLimit - 1) / 3);
+        const cursor = { createdAt: target.createdAtIso, id: target.id };
+        const beforeRows = await this.db
+          .select(selectFields)
+          .from(messages)
+          .leftJoin(users, eq(messages.userId, users.id))
+          .where(and(where, messageStrictlyBefore(cursor)))
+          .orderBy(desc(messages.createdAt), desc(messages.id))
+          .limit(beforeLimit + 1);
+        const hasEarlier = beforeRows.length > beforeLimit;
+        const beforeItems = beforeRows.slice(0, beforeLimit).reverse();
+        const afterLimit = Math.max(0, resolvedLimit - 1 - beforeItems.length);
+        const afterRows = await this.db
+          .select(selectFields)
+          .from(messages)
+          .leftJoin(users, eq(messages.userId, users.id))
+          .where(and(where, messageStrictlyAfter(cursor)))
+          .orderBy(asc(messages.createdAt), asc(messages.id))
+          .limit(afterLimit + 1);
+        const hasLater = afterRows.length > afterLimit;
+        const afterItems = afterRows.slice(0, afterLimit);
+
+        return {
+          hasEarlier,
+          hasLater,
+          items: [...beforeItems, target, ...afterItems].map(toPreviewMessage),
+          matchedMessageId: target.id,
+          total,
+        };
+      }
+
+      const latestRows = await this.db
+        .select(selectFields)
+        .from(messages)
+        .leftJoin(users, eq(messages.userId, users.id))
+        .where(where)
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(resolvedLimit);
+      const items = latestRows.reverse().map(toPreviewMessage);
+      return {
+        hasEarlier: total > items.length,
+        hasLater: false,
+        items,
+        matchedMessageId: null,
+        total,
+      };
+    }
+
+    const [latestRows, totalResult] = await Promise.all([
+      this.db
+        .select(selectFields)
+        .from(messages)
+        .leftJoin(users, eq(messages.userId, users.id))
+        .where(where)
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(resolvedLimit),
+      totalPromise,
+    ]);
+    const total = totalResult[0]?.count ?? 0;
+    const items = latestRows.reverse().map(toPreviewMessage);
+
+    return {
+      hasEarlier: total > items.length,
+      hasLater: false,
+      items,
+      matchedMessageId: null,
+      total,
     };
   };
 
@@ -449,9 +719,12 @@ export class MessageConversationQueries extends MessageScope {
       groupId,
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       roundLimit = DEFAULT_ROUND_LIMIT,
       skipWorks,
       topicId,
+      viewModelPluginState,
     }: QueryTopicByCursorParams,
     options: {
       postProcessUrl?: (
@@ -463,7 +736,7 @@ export class MessageConversationQueries extends MessageScope {
   ): Promise<TopicMessagesByCursorResult> => {
     // Same visitor gate as `query`: a creator's read of an agent-share visitor
     // topic fails closed, and a verified creator topic skips the per-row check.
-    if ((await this.resolveTopicVisitorScope(topicId)) === 'visitor') {
+    if (!this.includeShareVisitor && (await this.resolveTopicVisitorScope(topicId)) === 'visitor') {
       return { hasMore: false, messages: [], nextCursor: null };
     }
 
@@ -493,11 +766,14 @@ export class MessageConversationQueries extends MessageScope {
       groupMemberScope: this.matchThread(undefined),
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
+      omitReasoningContent,
       pageSize: CURSOR_PAGE_CEILING,
       postProcessUrl: options.postProcessUrl,
       skipWorks,
       timing: options.timing,
       topicId,
+      viewModelPluginState,
       where,
       // Only assemble group nodes within this page's window (not the whole topic),
       // so scroll-up pages don't repeat groups or eagerly load compressed history.

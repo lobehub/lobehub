@@ -48,37 +48,6 @@ interface OperationUsageRollup {
   unitemizedLlmCost: UnitemizedLlmCost[];
 }
 
-/** Largest value the int4 `topics.total*_tokens` columns can hold. */
-const INT4_MAX = 2_147_483_647;
-
-/**
- * Builds the token scalar columns of the rollup. A long-lived topic can sum
- * past int4 (one real topic of ~38k messages reached 2.1B tokens); writing it
- * throws, and because callers recompute inside the message write transaction,
- * the error rolled back the assistant reply itself. A column whose total no
- * longer fits keeps its previous value instead, while `usage` / `cost` jsonb
- * still carry the true totals.
- * TODO: drop once the columns are bigint (LobeHub task T-14967).
- */
-const buildTokenColumns = (
-  topicId: string,
-  totals: { totalInputTokens: number; totalOutputTokens: number; totalTokens: number } | null,
-) => {
-  if (!totals) return { totalInputTokens: null, totalOutputTokens: null, totalTokens: null };
-
-  const columns: Partial<Record<keyof typeof totals, number>> = {};
-  const overflowed: string[] = [];
-  for (const key of ['totalInputTokens', 'totalOutputTokens', 'totalTokens'] as const) {
-    if (totals[key] > INT4_MAX) overflowed.push(key);
-    else columns[key] = totals[key];
-  }
-  if (overflowed.length > 0)
-    console.warn(
-      `[recomputeTopicUsage] topic ${topicId} token totals exceed int4, keeping previous ${overflowed.join(', ')}`,
-    );
-  return columns;
-};
-
 /**
  * ModelUsage numeric fields summed per (provider, model) to build the
  * `cost.llm.byModel[].usage` breakdown. Mirrors ModelUsageSchema in
@@ -97,6 +66,7 @@ const USAGE_FIELDS = [
   'inputCachedTokens',
   'inputCacheMissTokens',
   'inputWriteCacheTokens',
+  'inputWriteCacheTokens1h',
   'inputCachedTextTokens',
   'inputCachedImageTokens',
   'inputCachedAudioTokens',
@@ -292,19 +262,24 @@ export const recomputeTopicUsage = async (
   userId: string,
   topicId: string,
   workspaceId?: string,
+  /** The caller already owns the topic and holds its lock. These columns, if
+   * any, are settled in the rollup write. */
+  settlement?: { metadata?: SQL; status?: SQL; updatedAt?: Date },
 ): Promise<void> => {
   // Serialize concurrent recomputes for the same topic before any aggregate
   // read (see the concurrency note above). Every caller touches messages /
   // agent_operations before topics, so taking the topic lock last in that
   // order introduces no new deadlock path. Also short-circuits when the topic
   // row is missing or not owned — the final UPDATE could never match anyway.
-  const [locked] = await trx
-    .select({ id: topics.id })
-    .from(topics)
-    .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)))
-    .for('update');
+  if (!settlement) {
+    const [locked] = await trx
+      .select({ id: topics.id })
+      .from(topics)
+      .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)))
+      .for('update');
 
-  if (!locked) return;
+    if (!locked) return;
+  }
 
   // Reads prefer the dedicated `usage` column, falling back to legacy
   // `metadata->'usage'` for rows written before the migration.
@@ -358,6 +333,7 @@ export const recomputeTopicUsage = async (
         totalTokens: null,
         updatedAt: topics.updatedAt,
         usage: null,
+        ...settlement,
       })
       .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)));
     return;
@@ -458,12 +434,12 @@ export const recomputeTopicUsage = async (
       accessedAt: topics.accessedAt,
       cost,
       totalCost: hasAnyCost ? totalCost + toolCostTotal : null,
-      ...buildTokenColumns(
-        topicId,
-        hasLlmGroups ? { totalInputTokens, totalOutputTokens, totalTokens } : null,
-      ),
+      totalInputTokens: hasLlmGroups ? totalInputTokens : null,
+      totalOutputTokens: hasLlmGroups ? totalOutputTokens : null,
+      totalTokens: hasLlmGroups ? totalTokens : null,
       updatedAt: topics.updatedAt,
       usage,
+      ...settlement,
     })
     .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)));
 };

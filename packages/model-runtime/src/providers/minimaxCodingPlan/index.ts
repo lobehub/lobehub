@@ -2,11 +2,17 @@ import { ModelProvider } from 'model-bank';
 
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { processMultiProviderModelList } from '../../utils/modelParse';
+import { buildMiniMaxOpenAIPayload, isMiniMaxAlwaysThinkingModel } from '../minimax';
 
 export const LobeMinimaxCodingPlanAI = createOpenAICompatibleRuntime({
   baseURL: 'https://api.minimaxi.com/v1',
   chatCompletion: {
     handlePayload: (payload) => {
+      // The plan serves the same M4 / M3.1 Flash API as pay-as-you-go: no thinking toggle,
+      // `reasoning_effort`, and thinking history replayed as `reasoning_content`.
+      if (isMiniMaxAlwaysThinkingModel(payload.model))
+        return { ...buildMiniMaxOpenAIPayload(payload), stream: true };
+
       const { model, thinking, ...rest } = payload;
 
       return {

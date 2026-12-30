@@ -160,8 +160,8 @@ export interface ChatServiceConfig {
    * Typing this as {@link AIProvider} said a request may name any provider
    * while the default may only be one of five built-ins — a distinction with
    * nothing behind it, since both end up in the same lookup. It also made
-   * `DEFAULT_PROVIDER` unassignable: the product's own default is `deepseek`,
-   * which that list never included.
+   * `DEFAULT_PROVIDER` unassignable: the product's own default is a provider
+   * outside that list.
    */
   defaultProvider?: string;
   timeout?: number;

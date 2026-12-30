@@ -7,6 +7,7 @@ import {
   type SubscriptionProvider,
 } from '@/features/SubscriptionAccounts/accountView';
 import QuotaCalendar from '@/features/SubscriptionAccounts/QuotaCalendar';
+import { CAPACITY_TAB_SEARCH } from '@/features/SubscriptionAccounts/usePageTab';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
@@ -37,7 +38,11 @@ const QuotaCapacity = () => {
       accounts={accounts}
       extra={
         canManage && (
-          <Button size={'small'} onClick={() => navigate('/settings/subscription-accounts')}>
+          <Button
+            size={'small'}
+            // Lands on the same calendar the card shows, not the account list.
+            onClick={() => navigate(`/settings/subscription-accounts${CAPACITY_TAB_SEARCH}`)}
+          >
             {t('subscriptionAccounts.calendar.manage')}
           </Button>
         )

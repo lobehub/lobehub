@@ -63,11 +63,13 @@ const QuickImportSection = ({
       return;
     }
 
+    const existingCustomParams = form.getValue('customParams');
+
     // Check for duplicate identifier (only in create mode)
     if (!isEditMode && pluginIds.includes(identifier)) {
       // Update form fields even if duplicate, so user sees the pasted values
       form.setValues({
-        customParams: { mcp: mcpConfig },
+        customParams: { ...existingCustomParams, mcp: mcpConfig },
         identifier,
       });
       // Trigger validation to show Form.Item error
@@ -77,10 +79,10 @@ const QuickImportSection = ({
       return;
     }
 
-    // All checks passed, fill the form
+    // All checks passed, fill the form (keep existing identifier and metadata in edit mode)
     form.setValues({
-      customParams: { mcp: mcpConfig },
-      identifier,
+      customParams: { ...existingCustomParams, mcp: mcpConfig },
+      ...(!isEditMode ? { identifier } : {}),
     });
 
     // Clear potential old validation error on identifier field
@@ -98,7 +100,7 @@ const QuickImportSection = ({
         <Button
           block // Make button full width
           style={{ marginBottom: 16 }} // Add some spacing
-          type="dashed"
+          variant="dashed"
           onClick={() => {
             setImportError(null); // Clear previous errors when opening
             setIsImportModalVisible(true);
@@ -147,7 +149,7 @@ const QuickImportSection = ({
         >
           {t('common:cancel')}
         </Button>
-        <Button size={'small'} type={'primary'} onClick={handleImportConfirm}>
+        <Button size={'small'} variant={'primary'} onClick={handleImportConfirm}>
           {t('common:import')}
         </Button>
       </Flexbox>

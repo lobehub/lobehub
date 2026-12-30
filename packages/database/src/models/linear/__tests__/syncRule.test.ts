@@ -22,9 +22,10 @@ const result: LinearSyncResult = {
   closed: 1,
   created: 3,
   keptLocalEdits: 0,
-  skipped: [{ identifier: 'ACE-9', reason: 'completed' }],
+  skipped: [{ identifier: 'ACE-9', reason: 'closed' }],
   truncated: false,
   unchanged: 2,
+  updated: 0,
 };
 
 interface SeedRuleParams {

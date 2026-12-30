@@ -4,14 +4,17 @@ import { ArchiveIcon, LockIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useTaskStore } from '@/store/task';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 import { useDensityTokens } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { taskDetailPath } from '../shared/taskDetailPath';
 import { useTaskListOriginState } from '../shared/taskListOrigin';
+import { useTaskHoverPrefetch } from '../shared/useTaskHoverPrefetch';
 import { formatTaskItemDate } from './formatTaskItemDate';
 import { TaskAssigneeCell } from './TaskAssigneeCell';
 import TaskPriorityTag from './TaskPriorityTag';
@@ -61,6 +64,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
   );
   const navigate = useWorkspaceAwareNavigate();
   const taskListOriginState = useTaskListOriginState();
+  const hoverPrefetch = useTaskHoverPrefetch(task.id);
 
   const time = formatTaskItemDate(task.updatedAt || task.createdAt, {
     formatOtherYear: t('time.formatOtherYear'),
@@ -116,20 +120,30 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
   const privacyBadge =
     task.visibility === 'private' ? (
       <Tooltip title={tChat('createTask.visibility.helperPrivate', { defaultValue: 'Private' })}>
-        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={14} />
+        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={ICON_SIZE.xs} />
       </Tooltip>
     ) : null;
 
   const archivedBadge = task.archivedAt ? (
     <Tooltip title={tChat('taskList.archived')}>
-      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={14} />
+      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={ICON_SIZE.xs} />
     </Tooltip>
   ) : null;
+
+  const subtaskProgressNode = (
+    <TaskSubtaskProgressTag
+      currentIdentifier={task.identifier}
+      progress={task.subtaskProgress}
+      subtasks={taskDetail?.subtasks}
+      onRequestSubtasks={handleRequestSubtasks}
+      onSubtaskClick={handleSubtaskClick}
+    />
+  );
 
   const titleRow = (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
       <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
-      <TaskStatusTag status={status} taskIdentifier={task.id} />
+      <TaskStatusTag scheduled={!!task.automationMode} status={status} taskIdentifier={task.id} />
       {privacyBadge}
       {archivedBadge}
       {hasName ? (
@@ -147,13 +161,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
         </Text>
       )}
       {scheduledBadge}
-      <TaskSubtaskProgressTag
-        currentIdentifier={task.identifier}
-        progress={task.subtaskProgress}
-        subtasks={taskDetail?.subtasks}
-        onRequestSubtasks={handleRequestSubtasks}
-        onSubtaskClick={handleSubtaskClick}
-      />
+      {subtaskProgressNode}
       <TaskLabelChips labels={task.labels} />
     </Flexbox>
   );
@@ -192,6 +200,9 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
           padding={cardPadding}
           variant={'borderless'}
           onClick={handleClick}
+          onMouseEnter={hoverPrefetch.onMouseEnter}
+          onMouseLeave={hoverPrefetch.onMouseLeave}
+          onPointerDown={hoverPrefetch.onPointerDown}
         >
           <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
             <Flexbox horizontal align={'center'} flex={'none'} gap={6}>
@@ -203,18 +214,16 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
             {assigneeNode}
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-            <TaskStatusTag status={status} taskIdentifier={task.id} />
+            <TaskStatusTag
+              scheduled={!!task.automationMode}
+              status={status}
+              taskIdentifier={task.id}
+            />
             <Text ellipsis style={{ minWidth: 0 }} weight={500}>
               {hasName ? task.name : task.identifier}
             </Text>
             {scheduledBadge}
-            <TaskSubtaskProgressTag
-              currentIdentifier={task.identifier}
-              progress={task.subtaskProgress}
-              subtasks={taskDetail?.subtasks}
-              onRequestSubtasks={handleRequestSubtasks}
-              onSubtaskClick={handleSubtaskClick}
-            />
+            {subtaskProgressNode}
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0}>
             <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
@@ -222,6 +231,57 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
             {projectNode}
             {scheduleNode}
             {timeNode}
+          </Flexbox>
+        </Block>
+      </ContextMenuTrigger>
+    );
+  }
+
+  // A phone row has no room for the title beside every tag, so the title keeps
+  // the first line to itself and the tags move to a second one.
+  if (isMobileSurface()) {
+    return (
+      <ContextMenuTrigger items={contextMenuItems} onContextMenu={handleContextMenuOpen}>
+        <Block
+          clickable
+          className={className}
+          gap={6}
+          paddingBlock={10}
+          paddingInline={12}
+          variant={'borderless'}
+          onClick={handleClick}
+          onPointerDown={hoverPrefetch.onPointerDown}
+        >
+          <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0}>
+            <TaskPriorityTag priority={task.priority} taskIdentifier={task.id} />
+            <TaskStatusTag
+              scheduled={!!task.automationMode}
+              status={status}
+              taskIdentifier={task.id}
+            />
+            {privacyBadge}
+            {archivedBadge}
+            <Text ellipsis fontSize={rowFontSize} style={{ flex: 1, minWidth: 0 }} weight={500}>
+              {hasName ? task.name : task.identifier}
+            </Text>
+            {assigneeNode}
+          </Flexbox>
+          <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0} wrap={'wrap'}>
+            {hasName && (
+              <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+                {task.identifier}
+              </Text>
+            )}
+            {scheduledBadge}
+            {subtaskProgressNode}
+            {projectNode}
+            <TaskLabelChips labels={task.labels} max={2} />
+            {scheduleNode}
+            {time && (
+              <Text fontSize={12} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
+                {time}
+              </Text>
+            )}
           </Flexbox>
         </Block>
       </ContextMenuTrigger>
@@ -238,6 +298,9 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
         paddingInline={12}
         variant={'borderless'}
         onClick={handleClick}
+        onMouseEnter={hoverPrefetch.onMouseEnter}
+        onMouseLeave={hoverPrefetch.onMouseLeave}
+        onPointerDown={hoverPrefetch.onPointerDown}
       >
         <Flexbox horizontal align={'center'} gap={4} justify={'space-between'}>
           {titleRow}

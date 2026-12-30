@@ -1,11 +1,13 @@
 import { Flexbox, type MarkdownProps } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ChevronDown, ChevronRight, MessagesSquare, Reply } from 'lucide-react';
+import { ChevronDown, ChevronRight, MessagesSquare, Paperclip, Reply } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import CollapsibleContent from '@/components/CollapsibleContent';
 import MarkdownMessage from '@/features/Conversation/Markdown';
+import { CustomEmojiText } from '@/features/CustomEmoji';
 import type { ChannelPrompt, ChannelPromptMessage } from '@/store/chat/utils/parseChannelPrompt';
 
 import ReferencedMessage from './ReferencedMessage';
@@ -54,10 +56,16 @@ const styles = stylex.create({
     paddingBlock: '6px',
     paddingInline: '10px',
     borderWidth: 0,
+    borderRadius: '6px',
     font: 'inherit',
     color: 'inherit',
     textAlign: 'start',
     backgroundColor: 'transparent',
+    // Inset, as the box around it clips its overflow.
+    outlineWidth: { 'default': 0, ':focus-visible': '2px' },
+    outlineStyle: { 'default': 'none', ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimaryBorder },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
   },
 });
 
@@ -73,7 +81,21 @@ const ContextRow = memo<{ message: ChannelPromptMessage }>(({ message }) => {
           </span>
         )}
       </Flexbox>
-      <div {...stylex.props(styles.text)}>{message.content}</div>
+      {message.content && (
+        <div {...stylex.props(styles.text)}>
+          <CustomEmojiText>{message.content}</CustomEmojiText>
+        </div>
+      )}
+      {message.files && (
+        <Flexbox horizontal align={'center'} gap={4} wrap={'wrap'}>
+          <Paperclip size={'1em'} />
+          {message.files.map((name, index) => (
+            <span key={index} {...stylex.props(styles.tag)}>
+              {name}
+            </span>
+          ))}
+        </Flexbox>
+      )}
     </Flexbox>
   );
 });
@@ -98,13 +120,17 @@ const ChannelContext = memo<{ prompt: ChannelPrompt }>(({ prompt }) => {
   return (
     <div {...stylex.props(styles.context)} data-testid="channel-prompt-context">
       <button
+        aria-expanded={open}
         type={'button'}
         {...stylex.props(styles.toggle)}
         onClick={() => setOpen((value) => !value)}
+        // A click must not take the focus: the next key press, even a lone modifier, would turn it
+        // into a focus ring that no further click clears.
+        onMouseDown={(event) => event.preventDefault()}
       >
-        <MessagesSquare size={12} />
+        <MessagesSquare size="1em" />
         <span>{summary}</span>
-        <Chevron size={12} />
+        <Chevron size="1em" />
       </button>
       {open && (
         <Flexbox className={stylex.props(styles.rows).className} gap={10}>
@@ -136,23 +162,35 @@ const ChannelPromptContent = memo<{ markdownProps: Partial<MarkdownProps>; promp
 
     return (
       <Flexbox gap={8}>
+        {/* Outside the clamp: opened inside it, the context would show in full for one frame, then
+            be cut short along with the request below it. */}
         <ChannelContext prompt={prompt} />
-        {quote && <ReferencedMessage reference={{ sender: quote.from, text: quote.content }} />}
-        {request.content && <MarkdownMessage {...markdownProps}>{request.content}</MarkdownMessage>}
-        {reply && (
-          <ReferencedMessage
-            reference={{
-              sender: t('messages.channelPrompt.reply', { name: reply.from }),
-              text: reply.content,
-            }}
-          />
-        )}
-        {opening && (
-          <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.meta)}>
-            <Reply size={12} />
-            <span>{t('messages.channelPrompt.opening', { content: opening })}</span>
+        <CollapsibleContent>
+          <Flexbox gap={8}>
+            {quote && <ReferencedMessage reference={{ sender: quote.from, text: quote.content }} />}
+            {request.content && (
+              <MarkdownMessage {...markdownProps}>{request.content}</MarkdownMessage>
+            )}
+            {reply && (
+              <ReferencedMessage
+                reference={{
+                  sender: t('messages.channelPrompt.reply', { name: reply.from }),
+                  text: reply.content,
+                }}
+              />
+            )}
+            {opening && (
+              <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.meta)}>
+                <Reply size="1em" />
+                <span>
+                  <CustomEmojiText>
+                    {t('messages.channelPrompt.opening', { content: opening })}
+                  </CustomEmojiText>
+                </span>
+              </Flexbox>
+            )}
           </Flexbox>
-        )}
+        </CollapsibleContent>
       </Flexbox>
     );
   },

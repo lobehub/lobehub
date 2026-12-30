@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { TopicTrigger } from '@/const/topic';
 import { router } from '@/libs/trpc/lambda';
+import { followsAgentEngine } from '@/server/modules/GoAgentRuntime/admission';
 
 import { agentDocumentProcedure, agentDocumentProcedureWrite } from './procedures';
 
@@ -28,12 +29,17 @@ export const documentsRouter = router({
     }));
   }),
   /**
-   * Get all documents for an agent
+   * Get all documents for an agent, with their Markdown `content`.
+   *
+   * Only older desktop builds (2.1 and 2.2) still call this, and they never read `editorData`.
+   * The Lexical state is about 20 times the size of the Markdown: with it, one agent's list came to
+   * 10–70 MB, and serializing that held the event loop for seconds.
    */
   getDocuments: agentDocumentProcedure
     .input(z.object({ agentId: z.string() }))
     .query(async ({ ctx, input }) => {
-      return ctx.agentDocumentService.getAgentDocuments(input.agentId);
+      const documents = await ctx.agentDocumentService.getAgentDocuments(input.agentId);
+      return documents.map(({ editorData: _editorData, ...document }) => document);
     }),
   /**
    * Get documents for chat context injection.
@@ -94,6 +100,7 @@ export const documentsRouter = router({
       const title = document.title || document.filename || 'Document chat';
       const topic = await ctx.topicModel.create({
         agentId: input.agentId,
+        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
         title,
         trigger: TopicTrigger.Document,
       });

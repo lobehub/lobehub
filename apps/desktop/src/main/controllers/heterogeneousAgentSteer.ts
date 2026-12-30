@@ -5,6 +5,8 @@ import {
   buildAntigravityAcpPrompt,
   buildClaudeSdkUserMessageFromStreamJson,
   buildCodexAppServerInput,
+  buildDevinAcpPrompt,
+  cancelClaudeCodeQueuedMessage,
 } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { HeterogeneousAgentImageAttachment } from '@/modules/heterogeneousAgent/types';
@@ -51,7 +53,7 @@ const unsupported: SteerSessionResult = { status: 'unsupported' };
  * Deliver a user message into a session's running turn — the native steer of
  * each runtime: Claude Code (SDK input stream, or a live CLI's stdin, read at
  * its next tool boundary — never `priority: 'now'`, which aborts the running
- * tool), Codex app-server `turn/steer`, Pi `steer`, Antigravity another ACP
+ * tool), Codex app-server `turn/steer`, Pi `steer`, Antigravity and Devin another ACP
  * `session/prompt`. Runtimes with no such channel (other ACP agents, one-shot
  * CLIs) answer `unsupported`.
  *
@@ -84,6 +86,14 @@ export const steerAgentSession = async (
     return live.send(plan.stdin, params.messageId) ? accepted : rejected;
   }
 
+  if (session.agentType === 'devin') {
+    const acp = session.devinAcpSession;
+    if (!acp || params.imageList?.length) return rejected;
+    if (!acp.supportsSteer) return unsupported;
+    const prompt = await buildDevinAcpPrompt(promptInput, { cacheDir });
+    return acp.steer(prompt, params.messageId) ? accepted : rejected;
+  }
+
   if (session.agentType === 'antigravity') {
     const acp = session.antigravityAcpSession;
     if (!acp) return rejected;
@@ -110,4 +120,27 @@ export const steerAgentSession = async (
 
   logger.debug('No native steer for %s; the message waits for the run to end', session.agentType);
   return unsupported;
+};
+
+export interface CancelSteerParams {
+  messageId: string;
+  sessionId: string;
+}
+
+export const cancelSteeredMessage = async (
+  session: AgentSession | undefined,
+  params: CancelSteerParams,
+): Promise<{ status: 'cancelled' | 'read' | 'unsupported' }> => {
+  if (session?.sdkSession) {
+    return {
+      status: (await session.sdkSession.cancelSteer(params.messageId)) ? 'cancelled' : 'read',
+    };
+  }
+  const live = session?.agentType === 'claude-code' ? session.liveInput : undefined;
+  if (!live) return { status: 'unsupported' };
+  const cancelled = await cancelClaudeCodeQueuedMessage(
+    (request) => live.sendControlRequest(request),
+    params.messageId,
+  );
+  return { status: cancelled ? 'cancelled' : 'read' };
 };

@@ -19,22 +19,7 @@ interface RenderHomeOptions {
 }
 
 const stub = (testId: string) => ({ default: () => <div data-testid={testId} /> });
-const modeStub = (testId: string) => ({
-  default: ({ mode }: { mode?: string }) => <div data-mode={mode} data-testid={testId} />,
-});
-const inputAreaStub = {
-  default: ({
-    mode,
-    showNewModelShortcuts,
-  }: {
-    mode?: string;
-    showNewModelShortcuts?: boolean;
-  }) => (
-    <div data-mode={mode} data-testid={'home-input-area'}>
-      {mode === 'chat' && showNewModelShortcuts && <div data-testid={'new-model-shortcuts'} />}
-    </div>
-  ),
-};
+const inputAreaStub = stub('home-input-area');
 const homeHeaderStub = stub('home-header');
 const portraitBubbleStub = {
   default: ({ promo }: { promo?: ReactNode }) => <div data-testid={'portrait-bubble'}>{promo}</div>,
@@ -73,7 +58,7 @@ const renderHome = async ({
 
   vi.doMock('react-i18next', () => ({ useTranslation: translate }));
   vi.doMock('../HomeHeader', () => homeHeaderStub);
-  vi.doMock('../HomeModeContent', () => modeStub('home-mode-content'));
+  vi.doMock('../HomeModeContent', () => stub('home-mode-content'));
   vi.doMock('../HomePortrait', () => stub('home-portrait'));
   vi.doMock('../InputArea', () => inputAreaStub);
   vi.doMock('../PortraitBubble', () => portraitBubbleStub);
@@ -137,7 +122,7 @@ afterEach(() => {
 });
 
 describe('Home portrait visibility', () => {
-  it('shows the portrait and its bubble by default for a signed-in viewer', async () => {
+  it('shows the portrait by default, matching the Minimal preset', async () => {
     await renderHome();
 
     expect(screen.getByTestId('home-portrait')).toBeInTheDocument();
@@ -152,11 +137,10 @@ describe('Home portrait visibility', () => {
   }, 20000);
 
   it('lets a live model promotion speak through the portrait without changing its shortcuts', async () => {
-    await renderHome({ promo: <span>Campaign</span> });
+    await renderHome({ promo: <span>Campaign</span>, showHomePortrait: true });
 
     expect(screen.getByTestId('home-portrait')).toBeInTheDocument();
     expect(within(screen.getByTestId('portrait-bubble')).getByText('Campaign')).toBeInTheDocument();
-    expect(screen.getByTestId('new-model-shortcuts')).toBeInTheDocument();
     expect(
       within(screen.getByTestId('home-header')).queryByText('Campaign'),
     ).not.toBeInTheDocument();
@@ -170,7 +154,6 @@ describe('Home portrait visibility', () => {
 
     expect(screen.queryByTestId('portrait-bubble')).not.toBeInTheDocument();
     expect(screen.queryByText('Campaign')).not.toBeInTheDocument();
-    expect(screen.getByTestId('new-model-shortcuts')).toBeInTheDocument();
   }, 20000);
 
   it('takes the bubble down with the portrait when the preference is off', async () => {
@@ -188,39 +171,36 @@ describe('Home portrait visibility', () => {
     expect(screen.getByTestId('home-rail')).toBeInTheDocument();
   }, 20000);
 
-  it('opens the home dashboard in chat mode by default', async () => {
+  it('opens the home dashboard on the Agent composer', async () => {
     await renderHome();
 
-    expect(screen.getByTestId('home-input-area')).toHaveAttribute('data-mode', 'chat');
-    expect(screen.getByTestId('home-mode-content')).toHaveAttribute('data-mode', 'chat');
-    expect(screen.getByTestId('new-model-shortcuts')).toBeInTheDocument();
+    expect(screen.getByTestId('home-input-area')).toBeInTheDocument();
+    expect(screen.getByTestId('home-mode-content')).toBeInTheDocument();
   }, 20000);
 
-  it('opens the home dashboard in task mode for the post-onboarding entry', async () => {
-    await renderHome({ search: '?onboarding=task' });
-
-    expect(screen.getByTestId('home-input-area')).toHaveAttribute('data-mode', 'task');
-    expect(screen.getByTestId('home-mode-content')).toHaveAttribute('data-mode', 'task');
-    expect(screen.queryByTestId('new-model-shortcuts')).not.toBeInTheDocument();
-    expect(window.location.search).toBe('');
-  }, 20000);
-
-  it('keeps model shortcuts out of the minimal layout', async () => {
+  /** @example Minimal with the portrait fell back to the dashboard grid, top-aligned over an empty page. */
+  it('keeps the portrait and its bubble inside the centered Minimal block', async () => {
     await renderHome({
-      hiddenWidgets: [
-        'goals',
-        'needsYou',
-        'unread',
-        'running',
-        'news',
-        'suggestions',
-        'recents',
-        'tasks',
-      ],
-      showHomePortrait: false,
+      hiddenWidgets: ['goals', 'needsYou', 'unread', 'running', 'news', 'suggestions', 'recents'],
+      promo: <span>Campaign</span>,
+      showHomePortrait: true,
     });
 
-    expect(screen.queryByTestId('new-model-shortcuts')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-main')).not.toBeInTheDocument();
+    const speech = screen.getByTestId('home-minimal-speech');
+    expect(within(speech).getByTestId('home-portrait')).toBeInTheDocument();
+    expect(within(speech).getByText('Campaign')).toBeInTheDocument();
+  }, 20000);
+
+  it('centers an empty Minimal page for a signed-out visitor without the portrait', async () => {
+    await renderHome({
+      hiddenWidgets: ['goals', 'needsYou', 'unread', 'running', 'news', 'suggestions', 'recents'],
+      isLogin: false,
+      showHomePortrait: true,
+    });
+
+    expect(screen.queryByTestId('home-main')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-portrait')).not.toBeInTheDocument();
   }, 20000);
 
   it('shows no portrait to a signed-out visitor even with the preference on', async () => {

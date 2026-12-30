@@ -1,5 +1,6 @@
 'use client';
 
+import { ENABLE_CONTEXT_COMPRESSION_MODEL_SETTING } from '@lobechat/business-const';
 import { SERVICE_MODEL_TIER_SLOTS } from '@lobechat/const';
 import { Button, Flexbox, Icon, InputNumber, Switch, TextArea } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
@@ -15,9 +16,9 @@ import AutoSaveHint from '@/components/Editor/AutoSaveHint';
 import { ServiceModelFormSkeleton } from '@/components/Skeleton/Settings/tabs/ServiceModel';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { usePermission } from '@/hooks/usePermission';
 import { useSaveState } from '@/hooks/useSaveState';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import {
   PERSONAL_SYSTEM_AGENT_KEYS,
@@ -60,11 +61,16 @@ type RowKey = typeof DEFAULT_AGENT_ROW | DisplaySlot;
 /**
  * Each tier is a top-level picker with the tasks that follow it folded under
  * it. 新建助理 lives in `defaultAgent`, not in a tier, but reads as a main-model
+ * task, and 话题自动摘要 keeps its own recommended model but reads as a Flash
  * task. A tier with a single task needs no 「高级」: the tier is that task.
  */
 const TIERS: { key: ServiceModelTier; modelKind: ModelKind; rows: RowKey[] }[] = [
   { key: 'main', modelKind: 'chat', rows: [DEFAULT_AGENT_ROW, ...SERVICE_MODEL_TIER_SLOTS.main] },
-  { key: 'flash', modelKind: 'chat', rows: SERVICE_MODEL_TIER_SLOTS.flash },
+  {
+    key: 'flash',
+    modelKind: 'chat',
+    rows: [...SERVICE_MODEL_TIER_SLOTS.flash, 'topicAutoSummary'],
+  },
   // The verifier reads screenshot evidence; a text-only model cannot judge it.
   { key: 'verify', modelKind: 'vision', rows: SERVICE_MODEL_TIER_SLOTS.verify },
   { key: 'embedding', modelKind: 'embedding', rows: SERVICE_MODEL_TIER_SLOTS.embedding },
@@ -87,6 +93,7 @@ const sectionOf = (row: RowKey | UserServiceModelConfigKey): Section => {
   if (row === ASR_ROW) return 'voice';
   if (row === FILE_EMBEDDING_ROW) return FILE_EMBEDDING_ROW;
   if (row === 'channelRouting') return 'channelRouting';
+  if (row === 'topicAutoSummary') return 'flash';
   return tierOfSlot(row) ?? 'main';
 };
 
@@ -97,6 +104,10 @@ const MEMORY_CONTEXT_LIMIT_SLOTS = new Set<RowKey>([
 ]);
 
 const PERSONAL_SLOTS = new Set<UserServiceModelConfigKey>(PERSONAL_SYSTEM_AGENT_KEYS);
+/** Rows a distribution keeps as an operator choice; their slots still resolve and follow the tier. */
+const HIDDEN_SLOTS = new Set<UserServiceModelConfigKey>(
+  ENABLE_CONTEXT_COMPRESSION_MODEL_SETTING ? [] : ['contextCompression'],
+);
 const NO_SLOTS = new Set<UserServiceModelConfigKey>();
 
 interface ServiceModelFormProps {
@@ -105,7 +116,7 @@ interface ServiceModelFormProps {
 
 const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
   const { t } = useTranslation('setting');
-  const enableChannels = useServerConfigStore(serverConfigSelectors.enableChannels);
+  const enableChannels = useChannelsEnabled();
   const { allowed: canManage, reason } = usePermission('manage_settings');
   const [storedSystemAgent, storedDefaultAgent, defaults, defaultAgentDefaults] = useUserStore(
     (s) => [
@@ -155,7 +166,10 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
   const tiers = TIERS.map((tier) => ({
     ...tier,
     rows: tier.rows.filter(
-      (row) => row === DEFAULT_AGENT_ROW || !PERSONAL_SLOTS.has(row as UserServiceModelConfigKey),
+      (row) =>
+        row === DEFAULT_AGENT_ROW ||
+        (!PERSONAL_SLOTS.has(row as UserServiceModelConfigKey) &&
+          !HIDDEN_SLOTS.has(row as UserServiceModelConfigKey)),
     ),
   }));
 
@@ -300,7 +314,7 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
               <Button
                 disabled={!canManage}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => restoreTier(key, rows)}
               >
                 {t('serviceModel.advanced.restoreAll')}
@@ -311,7 +325,7 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
               icon={<Icon icon={open ? ChevronUp : ChevronDown} />}
               iconPosition={'end'}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={toggle}
             >
               {open ? t('serviceModel.advanced.collapse') : t('serviceModel.advanced.expand')}

@@ -8,6 +8,10 @@ import { takeWorkIntent } from '@/utils/clientWorkIntentStash';
 import type { ClientMessageTransport } from './ClientMessageTransport';
 import { ClientToolTransport } from './ClientToolTransport';
 
+vi.mock('@/services/message', () => ({
+  messageService: { assertToolDispatch: vi.fn(async () => true) },
+}));
+
 vi.mock('@/utils/clientWorkIntentStash', () => ({
   stashWorkIntent: vi.fn(),
   takeWorkIntent: vi.fn(),
@@ -129,6 +133,7 @@ describe('ClientToolTransport', () => {
         assistantMessageId: 'assistant',
         toolMessageId: 'persisted-tool',
         reuseExistingMessage: true,
+        state: {},
         toolName: 'fixture/form',
       } as ToolRunContext,
     );
@@ -136,6 +141,7 @@ describe('ClientToolTransport', () => {
       'persisted-tool',
       expect.objectContaining({ id: 'call_1' }),
       undefined,
+      expect.objectContaining({ assistantMessageId: 'assistant' }),
     );
     expect(execution.toolMessageId).toBe('persisted-tool');
   });
@@ -250,6 +256,9 @@ describe('ClientToolTransport', () => {
       } as unknown as ToolRunContext,
     );
 
-    expect(invoke).toHaveBeenCalledWith('tool-message', expect.anything(), stepContext);
+    expect(invoke).toHaveBeenCalledWith('tool-message', expect.anything(), stepContext, {
+      assistantMessageId: 'assistant-message',
+      expectedDeviceId: undefined,
+    });
   });
 });

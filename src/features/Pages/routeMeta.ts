@@ -1,5 +1,6 @@
 import { FilePenIcon } from 'lucide-react';
 
+import { createResourcePermissionSkeleton } from '@/components/Skeleton/ResourcePermission';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { usePublishDynamicRouteMeta } from '@/features/RouteMeta/usePublishDynamicRouteMeta';
 import { matchesRouteWorkspace, useRouteWorkspaceId } from '@/features/RouteMeta/workspaceScope';
@@ -33,3 +34,9 @@ export const pageRouteMeta = routeMeta({
   Skeleton: createSurfaceSkeleton('editor'),
   titleKey: 'navigation.page',
 });
+
+/** The page permission screen is a settings form, not the editor. */
+export const pagePermissionRouteMeta = {
+  ...pageRouteMeta,
+  Skeleton: createResourcePermissionSkeleton(),
+};

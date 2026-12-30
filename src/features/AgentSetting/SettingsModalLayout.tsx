@@ -60,7 +60,7 @@ const SettingsModalLayout = memo<SettingsModalLayoutProps>(
     const headerActionSize = useHeaderActionSize();
 
     const tabItems = tabs?.map(({ icon, key, label }) => ({
-      icon: icon ? <Icon icon={icon} size={16} /> : undefined,
+      icon: icon ? <Icon icon={icon} /> : undefined,
       key,
       label,
     }));

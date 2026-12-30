@@ -1,4 +1,4 @@
-// Fixture: kimiCode/sessionUsage.ts — the Node-only half of an agent directory.
+// Fixture: adapters/kimiCode/sessionUsage.ts — the Node-only half of a harness folder.
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 

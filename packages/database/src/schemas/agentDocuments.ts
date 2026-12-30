@@ -1,3 +1,4 @@
+import { isNotNull } from 'drizzle-orm';
 import {
   index,
   integer,
@@ -158,6 +159,10 @@ export const agentDocuments = pgTable(
     index('agent_documents_workspace_id_idx').on(table.workspaceId),
     index('agent_documents_user_id_idx').on(table.userId),
     index('agent_documents_deleted_by_user_id_idx').on(table.deletedByUserId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('agent_documents_deleted_by_agent_id_idx')
+      .on(table.deletedByAgentId)
+      .where(isNotNull(table.deletedByAgentId)),
     index('agent_documents_agent_id_idx').on(table.agentId),
     index('agent_documents_access_self_idx').on(table.accessSelf),
     index('agent_documents_access_shared_idx').on(table.accessShared),

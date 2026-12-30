@@ -17,9 +17,9 @@ const MetBadge = memo(() => {
       horizontal
       align={'center'}
       gap={3}
-      style={{ color: cssVar.colorSuccess, flex: 'none' }}
+      style={{ color: cssVar.colorSuccess, flex: 'none', fontSize: 12 }}
     >
-      <Icon icon={Check} size={12} />
+      <Icon icon={Check} />
       <Text fontSize={12} style={{ color: 'inherit' }}>
         {t('goalProcess.northStar.met')}
       </Text>

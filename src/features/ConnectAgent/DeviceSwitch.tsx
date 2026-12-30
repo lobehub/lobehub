@@ -1,14 +1,16 @@
 'use client';
 
-import type { DeviceListItem } from '@lobechat/types';
+import { type DeviceListItem, isManagedCloudDevice } from '@lobechat/types';
 import { Flexbox, Icon, Select, Tag, Text } from '@lobehub/ui';
-import { LaptopIcon } from 'lucide-react';
+import { CloudIcon, LaptopIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import { SelectActionRow, SelectRowIcon } from '@/features/DeviceManager/SelectRow';
 
+import { getScanDeviceOption } from './deviceListState';
 import type { ScanTarget } from './useAgentScan';
 
 /**
@@ -43,21 +45,27 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
       showOffline ||
       (target.kind === 'device' && offline.some((d) => d.deviceId === target.device.deviceId));
 
-    const deviceOption = (device: DeviceListItem) => ({
-      disabled: !device.online,
-      label: (
-        <Flexbox horizontal align={'center'} gap={8}>
-          {getDeviceIcon(device.platform, 14)}
-          <span>{deviceLabel(device)}</span>
-          {!device.online && (
-            <Text fontSize={12} type={'secondary'}>
-              {t('connectAgent.create.offline')}
-            </Text>
-          )}
-        </Flexbox>
-      ),
-      value: device.deviceId,
-    });
+    const deviceOption = (device: DeviceListItem) => {
+      const option = getScanDeviceOption(device);
+      const isCloud = isManagedCloudDevice(device);
+      return {
+        disabled: option.disabled,
+        label: (
+          <Flexbox horizontal align={'center'} gap={8}>
+            <SelectRowIcon>
+              {isCloud ? <Icon icon={CloudIcon} /> : getDeviceIcon(device.platform, '1em')}
+            </SelectRowIcon>
+            <span>{deviceLabel(device)}</span>
+            {!device.online && (
+              <Text fontSize={12} type={'secondary'}>
+                {t(option.label)}
+              </Text>
+            )}
+          </Flexbox>
+        ),
+        value: device.deviceId,
+      };
+    };
 
     return (
       <Flexbox horizontal align={'center'} gap={8}>
@@ -70,11 +78,13 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
             {
               label: (
                 <Flexbox horizontal align={'center'} gap={8}>
-                  {localRow ? (
-                    getDeviceIcon(localRow.platform, 14)
-                  ) : (
-                    <Icon icon={LaptopIcon} size={14} />
-                  )}
+                  <SelectRowIcon>
+                    {localRow ? (
+                      getDeviceIcon(localRow.platform, '1em')
+                    ) : (
+                      <Icon icon={LaptopIcon} />
+                    )}
+                  </SelectRowIcon>
                   <span>{localLabel}</span>
                   <Tag size={'small'} style={{ flex: 'none' }}>
                     {t('picker.thisDevice', { ns: 'device' })}
@@ -88,11 +98,13 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
               ? [
                   {
                     label: (
-                      <OfflineDevicesToggle
-                        count={offline.length}
-                        expanded={offlineExpanded}
-                        onToggle={() => setShowOffline((v) => !v)}
-                      />
+                      <SelectActionRow>
+                        <OfflineDevicesToggle
+                          count={offline.length}
+                          expanded={offlineExpanded}
+                          onToggle={() => setShowOffline((v) => !v)}
+                        />
+                      </SelectActionRow>
                     ),
                     options: offlineExpanded ? offline.map(deviceOption) : [],
                   },

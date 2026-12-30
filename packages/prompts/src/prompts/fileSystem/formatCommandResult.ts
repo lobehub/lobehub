@@ -1,12 +1,13 @@
-import { formatCommandOutputFileSize } from './formatCommandOutput';
+import {
+  type CommandOutputFiles,
+  formatCommandOutputFiles,
+  hasCommandOutputFile,
+} from './formatCommandOutput';
 
 export interface FormatCommandResultParams {
   error?: string;
   exitCode?: number;
-  outputFiles?: {
-    stderr?: { path: string; size?: number; truncated?: boolean };
-    stdout?: { path: string; size?: number; truncated?: boolean };
-  };
+  outputFiles?: CommandOutputFiles;
   /**
    * Whether the command was still executing when the wait window closed. The
    * authoritative signal; `exitCode === undefined` is only a fallback for
@@ -57,22 +58,7 @@ export const formatCommandResult = ({
     parts.push('Command completed successfully.');
   }
 
-  if (outputFiles?.stdout?.path) {
-    const size = formatCommandOutputFileSize(outputFiles.stdout.size);
-    parts.push(
-      outputFiles.stdout.truncated
-        ? `Stdout too large (${size}). Full stdout saved to: ${outputFiles.stdout.path}`
-        : `Full stdout saved to: ${outputFiles.stdout.path} (${size})`,
-    );
-  }
-  if (outputFiles?.stderr?.path) {
-    const size = formatCommandOutputFileSize(outputFiles.stderr.size);
-    parts.push(
-      outputFiles.stderr.truncated
-        ? `Stderr too large (${size}). Full stderr saved to: ${outputFiles.stderr.path}`
-        : `Full stderr saved to: ${outputFiles.stderr.path} (${size})`,
-    );
-  }
+  parts.push(...formatCommandOutputFiles(outputFiles));
   if (stdout) parts.push(`Stdout:\n${stdout}`);
   if (stderr) parts.push(`Stderr:\n${stderr}`);
 
@@ -81,8 +67,12 @@ export const formatCommandResult = ({
   // away" render as the same lone header line, and the caller reads that silence
   // as a clean run. Only for a command that actually finished — while it runs,
   // empty output means nothing yet.
+  // Empty logs are not output: two 0-byte logs mean the command printed nothing.
   const hasOutput =
-    !!stdout || !!stderr || !!outputFiles?.stdout?.path || !!outputFiles?.stderr?.path;
+    !!stdout ||
+    !!stderr ||
+    hasCommandOutputFile(outputFiles?.stdout) ||
+    hasCommandOutputFile(outputFiles?.stderr);
   if (!hasOutput && !stillRunning) parts.push('(no output)');
 
   return parts.join('\n\n');

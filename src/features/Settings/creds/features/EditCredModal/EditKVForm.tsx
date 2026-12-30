@@ -1,15 +1,17 @@
 'use client';
 
 import { type UserCredSummary } from '@lobechat/types';
-import { Button, Flexbox, Input, Spin, TextArea } from '@lobehub/ui';
+import { Button, Input } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import FormSketch from '@/components/Skeleton/Sketch/Form';
 import { usePermission } from '@/hooks/usePermission';
 
 import CredFormFooter from '../CredFormFooter';
+import { CredUsageField } from '../CredUsageField';
 import KVPairsField from '../KVPairsField';
 import { type CredsApi } from '../useCredsApi';
 import { buildKVUpdateInput } from './kvUpdateInput';
@@ -107,11 +109,7 @@ const EditKVForm: FC<EditKVFormProps> = ({ cred, credsApi, onCancel, onSuccess, 
   };
 
   if (isLoading) {
-    return (
-      <Flexbox align="center" justify="center" style={{ padding: 48 }}>
-        <Spin />
-      </Flexbox>
-    );
+    return <FormSketch />;
   }
 
   return (
@@ -126,23 +124,17 @@ const EditKVForm: FC<EditKVFormProps> = ({ cred, credsApi, onCancel, onSuccess, 
         type={cred.type as 'kv-env' | 'kv-header'}
       />
 
-      <Form.Field label={t('creds.form.description')} name="description">
-        <TextArea
-          disabled={!canManageCredentials}
-          placeholder={t('creds.form.descriptionPlaceholder')}
-          rows={2}
-        />
-      </Form.Field>
+      <CredUsageField disabled={!canManageCredentials} />
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={!canManageCredentials}
           htmlType="submit"
           loading={updateMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.save')}
         </Button>

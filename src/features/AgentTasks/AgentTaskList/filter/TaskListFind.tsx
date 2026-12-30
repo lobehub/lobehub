@@ -7,6 +7,7 @@ import type { KeyboardEvent } from 'react';
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useHotkeyById } from '@/hooks/useHotkeys/useHotkeyById';
 import { useUserStore } from '@/store/user';
 import { settingsSelectors } from '@/store/user/selectors';
@@ -87,7 +88,7 @@ const TaskListFind = memo<TaskListFindProps>(({ content, onChange }) => {
       aria-label={t('taskList.find.placeholder')}
       data-testid={'task-list-find'}
       placeholder={t('taskList.find.placeholder')}
-      prefix={<Icon icon={SearchIcon} size={14} />}
+      prefix={<Icon icon={SearchIcon} size={ICON_SIZE.sm} />}
       ref={inputRef}
       size={'small'}
       style={{ width: 220 }}

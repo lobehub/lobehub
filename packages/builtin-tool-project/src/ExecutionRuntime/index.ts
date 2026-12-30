@@ -4,12 +4,14 @@ import {
   type AddRunnerParams,
   type ProjectToolDevice,
   type ProjectToolEnvironment,
+  type ProjectToolPersonalDevice,
   type ProjectToolRunner,
   type ProjectToolService,
   type RemoveRunnerParams,
   type ReorderRunnersParams,
   SANDBOX_RUNNER_ID,
   type SwitchRunnerParams,
+  type SwitchToPersonalDeviceParams,
   type UpdateEnvironmentParams,
 } from '../types';
 
@@ -30,6 +32,25 @@ const formatRunner = (runner: ProjectToolRunner, index: number) => {
 const formatRunners = (runners: ProjectToolRunner[]) =>
   ['Runners, in priority order:', ...runners.map(formatRunner)].join('\n');
 
+const formatPersonalDevice = (device: ProjectToolPersonalDevice) => {
+  const mark = device.current
+    ? 'this conversation runs here'
+    : device.pending
+      ? 'this conversation moves here from its next turn'
+      : '';
+  const presence =
+    device.online === undefined ? 'presence unknown' : device.online ? 'online' : 'offline';
+  return `Personal device (this conversation only, not a project runner): ${device.deviceName || device.deviceId} · ${presence} · ${device.path}${mark ? ` ← ${mark}` : ''}`;
+};
+
+const formatDeviceOwner = (device: ProjectToolDevice) => {
+  if (device.personal)
+    return " · the user's own personal device, not shared into this workspace: switchToPersonalDevice only, not addRunner";
+  if (device.ownedByCaller === undefined) return '';
+  if (device.ownedByCaller) return " · the user's own device";
+  return ` · another member's device${device.ownerName ? ` (owner: ${device.ownerName})` : ''}`;
+};
+
 const formatDevices = (devices: ProjectToolDevice[]) =>
   devices.length === 0
     ? 'No devices are connected to this account or workspace.'
@@ -37,7 +58,7 @@ const formatDevices = (devices: ProjectToolDevice[]) =>
         'Devices that can be added as runners:',
         ...devices.map(
           (device) =>
-            `- ${device.deviceId} · ${device.name}${device.platform ? ` (${device.platform})` : ''} · ${device.online ? 'online' : 'offline'}`,
+            `- ${device.deviceId} · ${device.name}${device.platform ? ` (${device.platform})` : ''} · ${device.online ? 'online' : 'offline'}${formatDeviceOwner(device)}`,
         ),
       ].join('\n');
 
@@ -65,9 +86,15 @@ export class ProjectExecutionRuntime {
 
   async listRunners(): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const { devices, runners } = await this.service.listRunners();
+      const { devices, personalDevice, runners } = await this.service.listRunners();
       return {
-        content: `${formatRunners(runners)}\n\n${formatDevices(devices)}`,
+        content: [
+          formatRunners(runners),
+          personalDevice && formatPersonalDevice(personalDevice),
+          formatDevices(devices),
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         state: { runners },
         success: true,
       };
@@ -155,6 +182,20 @@ export class ProjectExecutionRuntime {
       return {
         content: `This conversation moves to ${where} when its next turn starts; this turn finishes where it is. Files and the CLI session on the current device do not follow.\n${formatRunners(runners)}`,
         state: { runners },
+        success: true,
+      };
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async switchToPersonalDevice(
+    params: SwitchToPersonalDeviceParams,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    try {
+      const device = await this.service.switchToPersonalDevice(params);
+      return {
+        content: `This conversation moves to ${device.deviceName || device.deviceId} (${device.path}) when its next turn starts; this turn finishes where it is. Only this conversation moves: the project's runners are unchanged. Files and the CLI session on the current device do not follow.`,
         success: true,
       };
     } catch (error) {

@@ -1,6 +1,8 @@
 import { builtinSkills } from '@lobechat/builtin-skills';
+import type { BuiltinSkill } from '@lobechat/types';
 
 import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 
 import type { SkillMountProvider, SkillMountProviderRequest } from '../SkillMount';
 import type { SkillMountNode } from '../types';
@@ -15,15 +17,22 @@ export class ProviderSkillsBuiltin implements SkillMountProvider {
   // No device gating on purpose: the VFS is a read-only file view of skill
   // content, so device-only skills (agent-browser) stay browsable here —
   // executability gating lives in the runtime entry points (SkillEngine /
-  // skills / activator).
-  private readonly skills = builtinSkills;
+  // skills / activator). Business connector skills are builtins at runtime,
+  // so their content is browsable here too.
+  private async loadSkills(): Promise<BuiltinSkill[]> {
+    // A failed business load still leaves the builtin skills browsable.
+    const business = await loadBusinessConnectorSkills().catch(() => []);
+    return [...builtinSkills, ...business];
+  }
 
   async get(input: SkillMountProviderRequest): Promise<SkillMountNode> {
     if (!input.resolvedPath.skillName) {
       return buildReadonlyNamespaceRootNode('builtin');
     }
 
-    const skill = this.skills.find((item) => item.identifier === input.resolvedPath.skillName);
+    const skill = (await this.loadSkills()).find(
+      (item) => item.identifier === input.resolvedPath.skillName,
+    );
 
     if (!skill) {
       throw new AgentDocumentVfsError(
@@ -55,10 +64,12 @@ export class ProviderSkillsBuiltin implements SkillMountProvider {
 
   async list(input: SkillMountProviderRequest): Promise<SkillMountNode[]> {
     if (!input.resolvedPath.skillName) {
-      return listReadonlySkillRootNodes('builtin', this.skills);
+      return listReadonlySkillRootNodes('builtin', await this.loadSkills());
     }
 
-    const skill = this.skills.find((item) => item.identifier === input.resolvedPath.skillName);
+    const skill = (await this.loadSkills()).find(
+      (item) => item.identifier === input.resolvedPath.skillName,
+    );
 
     if (!skill) {
       throw new AgentDocumentVfsError(

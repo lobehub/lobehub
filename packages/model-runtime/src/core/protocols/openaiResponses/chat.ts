@@ -21,6 +21,7 @@ import {
   resolveOpenAIResponseWithMetadata,
 } from '../../openaiCompatible/providerDiagnostics';
 import { resolveModelSamplingParameters } from '../../parameterResolver';
+import { withProviderEvents } from '../../providerEvents';
 import { readableFromAsyncIterable } from '../../streams/protocol';
 import type { OpenAIStreamOptions } from '../openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from './inputs';
@@ -71,7 +72,11 @@ export const chatViaResponses = async (
         options: runtime._options,
       });
   const inputMessages = toolAnchoringMode
-    ? prepareAnchoredMessages(messages as OpenAIChatMessage[], tools, options?.toolActivationPlan)
+    ? await prepareAnchoredMessages(
+        messages as OpenAIChatMessage[],
+        tools,
+        options?.toolActivationPlan,
+      )
     : (messages as OpenAIChatMessage[]);
   const { anchored, requestTools } = toolAnchoringMode
     ? splitAnchoredTools(inputMessages, tools, { strictToolPairing: true })
@@ -106,6 +111,9 @@ export const chatViaResponses = async (
         }
       : {}),
     input,
+    ...(typeof res.tool_choice === 'object' && {
+      tool_choice: { name: res.tool_choice.function.name, type: 'function' },
+    }),
     ...(max_tokens && { max_output_tokens: max_tokens }),
     store: false,
     stream: isStreaming || undefined,
@@ -147,11 +155,16 @@ export const chatViaResponses = async (
     signal: options?.signal,
   });
   const responseWithMetadata = await resolveOpenAIResponseWithMetadata(responsePromise);
-  const response = responseWithMetadata.data;
   recordOpenAIResponseMetadata(providerResponseDiagnostics, {
     requestId: responseWithMetadata.request_id,
     response: responseWithMetadata.response,
   });
+  // After the diagnostics, which clone the body.
+  const response = withProviderEvents(
+    responseWithMetadata.data,
+    responseWithMetadata.response,
+    options?.onProviderEvent,
+  );
 
   const streamOptions: OpenAIStreamOptions = {
     bizErrorTypeTransformer: factory.chatCompletion?.handleStreamBizErrorType,

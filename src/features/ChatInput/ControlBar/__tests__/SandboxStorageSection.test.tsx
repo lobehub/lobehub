@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -83,7 +84,10 @@ vi.mock('../../hooks/useTopicId', () => ({
   },
 }));
 vi.mock('../useSandboxStorageAccess', () => ({
-  useSandboxStorageAccess: () => ({ eligible: true, status: 'ready' }),
+  useSandboxStorageAccess: () => ({
+    eligible: true,
+    status: 'ready',
+  }),
 }));
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => state.workspaceId,
@@ -117,7 +121,7 @@ vi.mock('@/store/sandbox', () => {
   const useSandboxStore = (selector: (s: object) => unknown) => selector({});
   useSandboxStore.getState = () => ({});
   return {
-    sandboxActions: { useFetchEntitlement: () => undefined },
+    sandboxActions: { useFetchEntitlement: () => ({}) },
     sandboxSelectors: { entitlement: () => ({ entitled: true }) },
     useSandboxStore,
   };
@@ -182,10 +186,10 @@ const Options = () => {
 
 const renderSection = () =>
   render(
-    <>
+    <MemoryRouter>
       <SandboxStorageSection agentId={AGENT} />
       <Options />
-    </>,
+    </MemoryRouter>,
   );
 
 beforeEach(() => {

@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
 import NewModelBadge from '@/components/ModelSelect/NewModelBadge';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
 
 const POPOVER_MAX_WIDTH = 320;
@@ -153,7 +154,7 @@ const GenerationModelItem = memo<GenerationModelItemProps>(
 
     const content = (
       <Flexbox horizontal align={'center'} gap={8} style={{ overflow: 'hidden' }}>
-        <ModelIcon model={model.id} size={20} />
+        <ModelIcon model={model.id} size={ICON_SIZE.xl} />
         <Text ellipsis title={model.displayName || model.id}>
           {model.displayName || model.id}
         </Text>

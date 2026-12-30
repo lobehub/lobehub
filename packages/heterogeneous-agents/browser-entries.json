@@ -1,10 +1,11 @@
 [
   ".",
   "./claudeCodePermission/shared",
-  "./client",
   "./codexAppServerArgs",
   "./codexPlanMode",
   "./connectAgent",
   "./errors",
-  "./quota"
+  "./localSkillAgents",
+  "./quota",
+  "./textSnapshot"
 ]

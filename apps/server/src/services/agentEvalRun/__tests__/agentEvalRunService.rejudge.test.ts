@@ -138,7 +138,14 @@ describe('AgentEvalRunService.rejudgeRun', () => {
       totalCases: 1,
     });
     await new AgentEvalRunModel(serverDB, userId).update(chain.run.id, {
-      metrics: { errorCases: 1, failedCases: 0, passedCases: 0, totalCases: 1 },
+      metrics: {
+        averageScore: 0,
+        errorCases: 1,
+        failedCases: 0,
+        passRate: 0,
+        passedCases: 0,
+        totalCases: 1,
+      },
       status: 'completed',
     });
     await new AgentEvalRunTopicModel(serverDB, userId).updateByRunAndTopic(

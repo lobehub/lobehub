@@ -1,4 +1,9 @@
-import { getConnectorCatalog, getConnectorCategory, OFFICIAL_MCP_SERVERS } from '@lobechat/const';
+import {
+  CLI_CONNECTORS,
+  getConnectorCatalog,
+  getConnectorCategory,
+  OFFICIAL_MCP_SERVERS,
+} from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
 import type { MessengerPlatformItem } from '@/store/messenger/projection';
@@ -115,6 +120,31 @@ describe('marketplace apps', () => {
     expect(getInlineConnectTool(sentry, true)).toBeUndefined();
   });
 
+  it('lists Feishu once, as a CLI connector connected by its own flow', () => {
+    const build = (connected: boolean) =>
+      buildMarketplaceApps({
+        ...inputs,
+        cliConnectors: CLI_CONNECTORS,
+        isCliConnectorConnected: (id) => connected && id === 'feishu',
+        officialMcpServers: OFFICIAL_MCP_SERVERS,
+      }).filter((app) => app.id === 'feishu');
+
+    const [feishu] = build(false);
+    expect(build(false)).toHaveLength(1);
+    expect(feishu).toMatchObject({
+      category: 'productivity',
+      cliConnector: { identifier: 'feishu' },
+      name: 'Feishu',
+      toolConnected: false,
+    });
+    expect(feishu.tool).toBeUndefined();
+    expect(feishu.officialMcp).toBeUndefined();
+    expect(hasAppConnection(feishu)).toBe(false);
+    // Its `+` opens the app page and its own connect flow, not a tool OAuth.
+    expect(getInlineConnectTool(feishu, true)).toBeUndefined();
+    expect(hasAppConnection(build(true)[0])).toBe(true);
+  });
+
   it('keeps official MCP identifiers unique and clear of the existing catalogs', () => {
     const ids = OFFICIAL_MCP_SERVERS.map((server) => server.identifier);
     const taken = new Set(
@@ -145,6 +175,14 @@ describe('getAppFacts', () => {
   it('falls back to the integrator for an app without a known vendor', () => {
     expect(getAppFacts({ id: 'acme', name: 'Acme', tool: { type: 'lobehub' } as any })).toEqual({
       vendor: 'LobeHub',
+    });
+  });
+
+  it('names Feishu as the developer and LobeHub as the integrator of its CLI connector', () => {
+    expect(getAppFacts({ cliConnector: CLI_CONNECTORS[0], id: 'feishu', name: 'Feishu' })).toEqual({
+      integrator: 'LobeHub',
+      vendor: 'Feishu',
+      vendorUrl: 'https://www.feishu.cn',
     });
   });
 

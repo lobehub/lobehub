@@ -20,7 +20,8 @@ export {
   resolveEnvVarsByKey,
 } from './injectResult';
 export { CredsIdentifier, CredsManifest } from './manifest';
-export { systemPrompt } from './systemRole';
+export { resolveCredsRestrictedManifest } from './resolveRestrictedManifest';
+export { buildCredsSystemPrompt, type CredsCollectionMode, systemPrompt } from './systemRole';
 export {
   type ConnectComposioServiceParams,
   type ConnectComposioServiceState,

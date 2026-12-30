@@ -11,6 +11,7 @@ import {
   expertiseRuns,
   topics,
 } from '../../schemas';
+import type { ExpertiseHitUserDecision } from '../../schemas/expertise';
 import type { LobeChatDatabase } from '../../type';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { domainScopeWhere, type ExpertiseArgs, type ExpertiseContext } from './context';
@@ -56,7 +57,10 @@ export class ExpertiseModel {
 
   // Binding resolution
 
-  /** Lists the agent-level and workspace-level expertise available to one authorized agent. */
+  /**
+   * Lists the expertise mounted on one authorized agent. Only its own mounts: the owner's
+   * groups are not inherited, so a group reaches an Agent only when it is mounted there.
+   */
   listDomainsForAgent = async (agentId: string) => {
     const [agent] = await this.db
       .select({ id: agents.id })
@@ -70,7 +74,9 @@ export class ExpertiseModel {
       .limit(1);
     if (!agent) return [];
 
-    return this.listDomainsBoundTo(eq(expertiseBindings.agentId, agentId));
+    return this.listDomainsBoundTo(eq(expertiseBindings.agentId, agentId), {
+      includeOwner: false,
+    });
   };
 
   /**
@@ -406,9 +412,6 @@ export class ExpertiseModel {
   listLessonRevisions = (...args: ExpertiseArgs<typeof lessons.listLessonRevisions>) =>
     lessons.listLessonRevisions(this.ctx, ...args);
 
-  restoreLesson = (...args: ExpertiseArgs<typeof lessons.restoreLesson>) =>
-    lessons.restoreLesson(this.ctx, ...args);
-
   createRule = (...args: ExpertiseArgs<typeof filing.createRule>) =>
     filing.createRule(this.ctx, ...args);
 
@@ -446,6 +449,40 @@ export class ExpertiseModel {
 
   retireLesson = (...args: ExpertiseArgs<typeof lessons.retireLesson>) =>
     lessons.retireLesson(this.ctx, ...args);
+
+  listProtectedLessonIds = (...args: ExpertiseArgs<typeof lessons.listProtectedLessonIds>) =>
+    lessons.listProtectedLessonIds(this.ctx, ...args);
+
+  retireUnusedLessons = (...args: ExpertiseArgs<typeof lessons.retireUnusedLessons>) =>
+    lessons.retireUnusedLessons(this.ctx, ...args);
+
+  /**
+   * Records a person's verdict on one hit, or clears it with `null`. Scoped through the hit's
+   * domain, so a hit in a domain the caller cannot reach is simply not found.
+   */
+  setHitDecision = async (hitId: string, decision: ExpertiseHitUserDecision | null) => {
+    const [row] = await this.db
+      .update(expertiseHits)
+      .set({ userDecision: decision, userDecisionAt: decision ? new Date() : null })
+      .where(
+        and(
+          eq(expertiseHits.id, hitId),
+          inArray(
+            expertiseHits.domainId,
+            this.db
+              .select({ id: expertiseDomains.id })
+              .from(expertiseDomains)
+              .where(this.scopeWhere()),
+          ),
+        ),
+      )
+      .returning({
+        id: expertiseHits.id,
+        userDecision: expertiseHits.userDecision,
+        userDecisionAt: expertiseHits.userDecisionAt,
+      });
+    return row ?? null;
+  };
 
   // Insights
 

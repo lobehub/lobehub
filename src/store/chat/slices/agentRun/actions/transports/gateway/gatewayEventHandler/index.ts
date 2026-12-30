@@ -16,11 +16,10 @@ import type {
 import { isSessionTerminalEvent } from '@lobechat/agent-gateway-client';
 import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
 import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
-import type { BuiltinToolResult, ConversationContext, UIChatMessage } from '@lobechat/types';
+import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import { isClientLlmWaitableError } from '@lobechat/types';
 import { isRecord, pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 
-import { readConversationMessages } from '@/helpers/conversationMessageRead';
 import { llmRelayExecutor } from '@/services/llmRelay';
 import type { RelayProtocolChunk } from '@/services/llmRelay/protocolChunks';
 import { messageService } from '@/services/message';
@@ -35,6 +34,7 @@ import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { ChatStore } from '@/store/chat/store';
 import { notifyDesktopHumanApprovalRequired } from '@/store/chat/utils/desktopNotification';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { turnApplied } from '@/utils/turnBrowserTiming';
 
 import { applyMessagePatch } from '../messagePatch';
 import {
@@ -44,235 +44,23 @@ import {
 } from '../runtimeEndReason';
 import { applyStepMetrics } from '../stepMetrics';
 import { resolveStepSideEvent } from '../stepSideEvent';
-import { insertStreamStartSeeds, streamStartOperationMetadata } from '../streamStartSeed';
+import { applyStreamStartMetadata, insertStreamStartSeeds } from '../streamStartSeed';
+import { fetchAndReplaceMessages, findNextAssistantMessageId } from './messageRefresh';
+import { refreshAfterNotify } from './notifyUpdate';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
+import { createSnapshotApplier } from './streamedSnapshot';
+import {
+  dispatchOnAfterCall,
+  dispatchOnBeforeCall,
+  getToolId,
+  isToolStateChunkData,
+  preserveToolResultMessageIds,
+  unwrapToolPayload,
+} from './toolEvents';
 import { createTopicRefreshGate } from './topicRefreshGate';
 
-// Lazy-loaded to break the import cycle:
-//   gateway.ts → gatewayEventHandler/index.ts → executors/index.ts (which pulls in
-//   tool client barrels that import `@/store/chat/store`) → chat store
-//   creation → `new GatewayActionImpl(...)` while gateway.ts is still
-//   mid-evaluation, so the class binding is undefined.
-const loadGetExecutor = async () => {
-  const mod = await import('@/store/tool/slices/builtin/executors');
-  await mod.registerBuiltinToolExecutors();
-  return mod.getExecutor;
-};
-
-/**
- * Fetch messages from DB and replace them in the chat store's dbMessagesMap.
- * This updates the ConversationArea component via React subscription:
- *   dbMessagesMap → ConversationArea (messages prop) → ConversationStore → UI
- *
- * `snapshotGeneration` drops a fetch that lost the race against a newer
- * snapshot on the same handler (unqueued `step_start` vs in-flight `tool_end`).
- * Last-write-wins would otherwise paint the older list over the next step.
- *
- * A dropped fetch returns `undefined` so callers that resolve an assistant id
- * from the result (hetero / old-server `stream_start`) keep the current id
- * instead of steering later chunks onto a row the store no longer has.
- */
-const fetchAndReplaceMessages = async (
-  get: () => ChatStore,
-  context: ConversationContext,
-  options?: {
-    /**
-     * Mid-stream refetches (stream_start / tool_end / step_complete) skip the
-     * server-side Work-summary assembly — each tool round would otherwise
-     * re-run the per-type Work queries. `preserveWorks` grafts the
-     * already-rendered works back so chips don't flicker; the terminal
-     * agent_runtime_end refetch recomputes them for real.
-     */
-    skipWorks?: boolean;
-    snapshotGeneration?: { current: number };
-    /** Checked after the read: a newer operation took the conversation, so keep its list. */
-    isSuperseded?: () => boolean;
-  },
-): Promise<UIChatMessage[] | undefined> => {
-  const skipWorks = options?.skipWorks;
-  const snapshotGeneration = options?.snapshotGeneration;
-  const started = snapshotGeneration?.current;
-  const messages = await readConversationMessages(skipWorks ? { ...context, skipWorks } : context);
-  if (options?.isSuperseded?.()) return undefined;
-  if (snapshotGeneration && snapshotGeneration.current !== started) return undefined;
-  if (snapshotGeneration) snapshotGeneration.current += 1;
-  get().replaceMessages(messages, { context, preserveWorks: skipWorks });
-  return messages;
-};
-
-const getToolId = (tool: unknown): string | undefined =>
-  isRecord(tool) ? pickNonEmptyString(tool.id) : undefined;
-
-const getToolResultMessageId = (tool: unknown): string | undefined =>
-  isRecord(tool) ? pickNonEmptyString(tool.result_msg_id) : undefined;
-
-const isToolStateChunkData = (data: unknown): data is ToolStateChunkData =>
-  isRecord(data) &&
-  data.chunkType === 'tool_state' &&
-  data.snapshotMode === 'replace' &&
-  typeof data.toolCallId === 'string' &&
-  data.toolCallId.length > 0 &&
-  Number.isInteger(data.snapshotSeq) &&
-  (data.snapshotSeq as number) > 0 &&
-  isRecord(data.pluginState);
-
-const preserveToolResultMessageIds = (
-  toolsCalling: unknown[],
-  existingTools: unknown,
-): unknown[] => {
-  if (!Array.isArray(existingTools)) return toolsCalling;
-
-  const resultMsgIdByToolId = new Map<string, string>();
-  for (const tool of existingTools) {
-    const toolId = getToolId(tool);
-    const resultMsgId = getToolResultMessageId(tool);
-    if (toolId && resultMsgId) resultMsgIdByToolId.set(toolId, resultMsgId);
-  }
-
-  if (resultMsgIdByToolId.size === 0) return toolsCalling;
-
-  let changed = false;
-  const merged = toolsCalling.map((tool) => {
-    const toolId = getToolId(tool);
-    if (!toolId || getToolResultMessageId(tool)) return tool;
-
-    const resultMsgId = resultMsgIdByToolId.get(toolId);
-    if (!resultMsgId || !isRecord(tool)) return tool;
-
-    changed = true;
-    return { ...tool, result_msg_id: resultMsgId };
-  });
-
-  return changed ? merged : toolsCalling;
-};
-
-interface ChatToolPayloadLike {
-  apiName?: unknown;
-  arguments?: unknown;
-  id?: unknown;
-  identifier?: unknown;
-}
-
-interface ToolPayloadIdentity {
-  apiName: string;
-  identifier: string;
-  params: unknown;
-  toolCallId?: string;
-}
-
-/**
- * Extract `{ identifier, apiName, params, toolCallId }` from a stream event's
- * tool payload. Returns `undefined` when the payload is malformed so the
- * caller can skip dispatch without throwing.
- */
-const readToolPayload = (
-  payload: ChatToolPayloadLike | undefined,
-): ToolPayloadIdentity | undefined => {
-  const identifier = typeof payload?.identifier === 'string' ? payload.identifier : undefined;
-  const apiName = typeof payload?.apiName === 'string' ? payload.apiName : undefined;
-  if (!identifier || !apiName) return undefined;
-
-  let params: unknown = payload?.arguments;
-  if (typeof params === 'string') {
-    try {
-      params = JSON.parse(params);
-    } catch {
-      params = {};
-    }
-  } else if (params == null) {
-    params = {};
-  }
-
-  const toolCallId = typeof payload?.id === 'string' ? payload.id : undefined;
-  return { apiName, identifier, params, toolCallId };
-};
-
-/**
- * Route a `tool_start` event to the executor's optional `onBeforeCall` hook so
- * tool packages can react before their own mutations dispatch (e.g.
- * optimistic UI). Fires for both client- and server-runtime tools.
- */
-const dispatchOnBeforeCall = async (
-  data: ToolStartData | undefined,
-  topicId?: string,
-): Promise<void> => {
-  const payload = data?.toolCalling as ChatToolPayloadLike | undefined;
-  const identity = readToolPayload(payload);
-  if (!identity) return;
-
-  const getExecutor = await loadGetExecutor();
-  const executor = getExecutor(identity.identifier);
-  if (!executor?.onBeforeCall) return;
-
-  await executor.onBeforeCall({ ...identity, topicId });
-};
-
-/**
- * Real gateway `tool_end` events ship `data.payload` as the
- * `{ parentMessageId, toolCalling }` wrapper, NOT a flat `ChatToolPayload`
- * (see `apps/server/src/modules/AgentRuntime/RuntimeExecutors.ts` — both the
- * single-tool and batch publish sites). Unwrap defensively, falling back to
- * the flat shape so we tolerate test fixtures / future emission paths that
- * pass the payload directly.
- */
-const unwrapToolPayload = (raw: unknown): ChatToolPayloadLike | undefined => {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const wrapper = raw as { toolCalling?: unknown };
-  if (wrapper.toolCalling && typeof wrapper.toolCalling === 'object') {
-    return wrapper.toolCalling as ChatToolPayloadLike;
-  }
-  return raw as ChatToolPayloadLike;
-};
-
-/**
- * Route a `tool_end` event to the executor's optional `onAfterCall` hook so
- * tool packages can react to their own mutations (e.g. invalidate store
- * caches) regardless of whether the tool ran client- or server-side.
- */
-const dispatchOnAfterCall = async (
-  data: ToolEndData | undefined,
-  topicId?: string,
-): Promise<void> => {
-  const identity = readToolPayload(unwrapToolPayload(data?.payload));
-  if (!identity) return;
-
-  const getExecutor = await loadGetExecutor();
-  const executor = getExecutor(identity.identifier);
-  if (!executor?.onAfterCall) return;
-
-  const result = (data?.result ?? {}) as BuiltinToolResult;
-
-  await executor.onAfterCall({
-    ...identity,
-    // Gateway/hetero tool_end events carry the terminal outcome beside
-    // `result`, while client-tool results already include `result.success`.
-    // Normalize both shapes so hook-only heterogeneous executors do not treat
-    // a successful shell command as failed and skip git/worktree side effects.
-    result: { ...result, success: result.success ?? data?.isSuccess },
-    topicId,
-  });
-};
-
-type GatewayMessageLike = { id: string; role?: string };
 type HeteroStreamStartData = StreamStartData & { newStep?: boolean };
-
-const findNextAssistantMessageId = (
-  messages: GatewayMessageLike[] | undefined,
-  currentAssistantMessageId: string,
-) => {
-  if (!messages?.length) return;
-
-  const currentIndex = messages.findIndex((message) => message.id === currentAssistantMessageId);
-  if (currentIndex === -1) return;
-
-  for (let index = currentIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message.role === 'assistant') {
-      return message.id;
-    }
-  }
-};
 
 /**
  * Creates a handler function that processes Agent Gateway events
@@ -354,11 +142,6 @@ export const createGatewayEventHandler = (
   // Accumulated content from stream chunks (reset on each stream_start)
   let accumulatedContent = '';
   let accumulatedReasoning = '';
-  // Last applied `replace`-snapshot seqs. Operation-monotonic (the producer
-  // never resets them across messages), so unlike the accumulators they are
-  // NOT reset on stream boundaries — a seq ≤ these is a redelivered duplicate.
-  let lastTextSnapshotSeq = 0;
-  let lastReasoningSnapshotSeq = 0;
   let lastMessagePatchRevision = 0;
   // Set even when the step_start read fails, so Stop can tell which step it landed in.
   let lastStepStartRevision = 0;
@@ -424,6 +207,12 @@ export const createGatewayEventHandler = (
   const refreshMessagesFromDb = (options?: { isSuperseded?: () => boolean; skipWorks?: boolean }) =>
     fetchAndReplaceMessages(get, context, { ...options, snapshotGeneration });
 
+  const snapshots = createSnapshotApplier(() => ({
+    messageId: currentAssistantMessageId,
+    readStored: (id) => dbMessageSelectors.getDbMessageById(id)(get()),
+    refetch: () => refreshMessagesFromDb({ skipWorks: true }),
+  }));
+
   const applyPushedSnapshot = (
     messages: UIChatMessage[],
     params: { action?: string; preserveWorks?: boolean },
@@ -432,11 +221,13 @@ export const createGatewayEventHandler = (
     get().replaceMessages(messages, { context, ...params });
   };
 
+  // A queued resume write can outlive the run; `running` after the end would undo the settle.
   const writeTopicStatus = (status: 'running' | 'waitingForHuman') => {
-    if (!context.topicId) return;
+    if (!context.topicId || terminalState) return;
     const statusWrite = get().updateTopicStatus?.({
       agentId: context.agentId,
       groupId: context.groupId,
+      runOperationId: gatewayOperationId,
       ...(context.scope === 'group' || context.scope === 'group_agent'
         ? { scope: context.scope }
         : {}),
@@ -697,7 +488,7 @@ export const createGatewayEventHandler = (
               dispatchContext,
             );
           }
-          get().updateOperationMetadata(operationId, streamStartOperationMetadata(data));
+          applyStreamStartMetadata(get, { context, operationId }, data);
 
           // Native gateway streams carry `assistantMessage.id` directly on
           // stream_start and the shell-insert above guarantees a valid chunk
@@ -721,7 +512,7 @@ export const createGatewayEventHandler = (
 
             if (data?.newStep) {
               const resolvedAssistantMessageId = findNextAssistantMessageId(
-                messages as GatewayMessageLike[] | undefined,
+                messages,
                 currentAssistantMessageId,
               );
 
@@ -765,27 +556,16 @@ export const createGatewayEventHandler = (
             return;
           }
 
-          if (data.chunkType === 'text' && data.content) {
-            // `lh hetero exec` coalesces main-agent text into full-text
-            // `replace` snapshots; native gateway runs stream plain deltas.
-            const snapshotSeq =
-              data.snapshotMode === 'replace' && typeof data.snapshotSeq === 'number'
-                ? data.snapshotSeq
-                : undefined;
-
-            if (snapshotSeq !== undefined && snapshotSeq <= lastTextSnapshotSeq) {
-              // Redelivered snapshot (producer batch retry / duplicate on the
-              // stream) — already applied, appending it would duplicate text.
-            } else {
+          // `lh hetero exec` sends `replace`/`splice` text snapshots (a splice may be empty);
+          // native gateway runs stream plain deltas. Redelivered seqs are dropped.
+          if (data.chunkType === 'text' && (data.content || data.snapshotMode === 'splice')) {
+            const next = snapshots.apply(data, 'content', accumulatedContent);
+            const text = typeof next === 'string' || next === undefined ? next : await next;
+            if (text !== undefined) {
               // Text after reasoning marks the end of the thinking pass — see
               // `StreamingHandler.handleText` for the same transition.
               endReasoningIfNeeded();
-              if (snapshotSeq === undefined) {
-                accumulatedContent += data.content;
-              } else {
-                lastTextSnapshotSeq = snapshotSeq;
-                accumulatedContent = data.content;
-              }
+              accumulatedContent = text;
               hasStreamedContent = true;
               get().internal_dispatchMessage(
                 {
@@ -798,26 +578,15 @@ export const createGatewayEventHandler = (
             }
           }
 
-          if (data.chunkType === 'reasoning' && data.reasoning) {
-            // Same snapshot semantics as text above: `lh hetero exec`
-            // coalesces reasoning into `replace` snapshots; redelivered seqs
-            // are dropped instead of appended (which would duplicate the
-            // thinking text on a server-side batch retry).
-            const snapshotSeq =
-              data.snapshotMode === 'replace' && typeof data.snapshotSeq === 'number'
-                ? data.snapshotSeq
-                : undefined;
-
-            if (snapshotSeq !== undefined && snapshotSeq <= lastReasoningSnapshotSeq) {
-              // Redelivered snapshot — already applied.
-            } else {
+          if (
+            data.chunkType === 'reasoning' &&
+            (data.reasoning || data.snapshotMode === 'splice')
+          ) {
+            const next = snapshots.apply(data, 'reasoning', accumulatedReasoning);
+            const text = typeof next === 'string' || next === undefined ? next : await next;
+            if (text !== undefined) {
               startReasoningIfNeeded();
-              if (snapshotSeq === undefined) {
-                accumulatedReasoning += data.reasoning;
-              } else {
-                lastReasoningSnapshotSeq = snapshotSeq;
-                accumulatedReasoning = data.reasoning;
-              }
+              accumulatedReasoning = text;
               hasStreamedContent = true;
               get().internal_dispatchMessage(
                 {
@@ -1009,11 +778,11 @@ export const createGatewayEventHandler = (
 
         pendingInterventionToolCallIds.delete(data.toolCallId);
         enqueue(async () => {
-          // Successful Web submits, explicit cancellation, producer timeout,
-          // and session teardown all converge on the durable tool row before
-          // this refresh. Do not infer the terminal state from identifier.
+          // Submits, cancellation, producer timeout and teardown all converge on the durable tool
+          // row before this refresh; never infer the terminal state from the identifier. A run
+          // that ended meanwhile was settled by the server: `running` would pin its spinner.
           await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
-          if (pendingInterventionToolCallIds.size === 0) writeTopicStatus('running');
+          if (!terminalState && !pendingInterventionToolCallIds.size) writeTopicStatus('running');
         });
         break;
       }
@@ -1169,7 +938,7 @@ export const createGatewayEventHandler = (
 
           await Promise.all([
             maybeRefresh,
-            dispatchOnAfterCall(data, context.topicId ?? undefined).catch(console.error),
+            dispatchOnAfterCall(data, context).catch(console.error),
           ]);
           // Message-backed summaries refresh with the normal tool payload. Lazy
           // Work views settle once at runtime-end when a mutating tool was seen.
@@ -1274,6 +1043,7 @@ export const createGatewayEventHandler = (
               ...lifecycleEventBase,
               status,
             });
+            turnApplied(gatewayOperationId);
             if (status === 'failed') {
               // The failed row's content is the loading placeholder: announce the error.
               await runLifecycle.afterRunComplete({
@@ -1325,11 +1095,7 @@ export const createGatewayEventHandler = (
       }
 
       case 'notify_update': {
-        // Remote hetero agent (openclaw / hermes) wrote a message to DB via
-        // `lh notify`. DB is the source of truth — just refresh the message list.
-        enqueue(async () => {
-          await refreshMessagesFromDb().catch(console.error);
-        });
+        enqueue(() => refreshAfterNotify(event.data, context.topicId, refreshMessagesFromDb));
         break;
       }
 
@@ -1372,6 +1138,7 @@ export const createGatewayEventHandler = (
           const failedEvent = { ...lifecycleEventBase, status: 'failed' as const };
           if (runtimeType === 'gateway' && runLifecycle) {
             await runLifecycle.completeRun(failedEvent);
+            turnApplied(gatewayOperationId);
           } else {
             get().completeOperation(operationId);
           }

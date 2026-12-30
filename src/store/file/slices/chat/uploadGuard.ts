@@ -131,15 +131,24 @@ const AUDIO_EXTENSION_MIME_TYPES: Record<string, string> = {
 export const audioMimeFromExtension = (filename: string): string | undefined =>
   AUDIO_EXTENSION_MIME_TYPES[getExtension(filename)];
 
+export const isSupportedChatImageFile = (file: File) => {
+  const fileType = file.type.toLowerCase();
+  if (fileType.startsWith('image/')) {
+    return SUPPORTED_CHAT_IMAGE_TYPES.has(fileType);
+  }
+
+  return !fileType && SUPPORTED_CHAT_IMAGE_EXTENSIONS.has(getExtension(file.name));
+};
+
 export const isSupportedChatUploadFile = (file: File) => {
   const fileType = file.type.toLowerCase();
   const extension = getExtension(file.name);
 
   if (fileType.startsWith('image/')) {
-    return SUPPORTED_CHAT_IMAGE_TYPES.has(fileType);
+    return isSupportedChatImageFile(file);
   }
 
-  if (!fileType && SUPPORTED_CHAT_IMAGE_EXTENSIONS.has(extension)) return true;
+  if (!fileType && isSupportedChatImageFile(file)) return true;
 
   if (fileType.startsWith('video/')) return true;
 

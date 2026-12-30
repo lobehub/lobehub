@@ -181,7 +181,6 @@ describe('topic.getTopicTranscriptOperation', () => {
         assistantMessageId: 'op-read-assistant',
         operationId: operationClaims.operation_id,
         startedAt: new Date().toISOString(),
-        type: 'execAgent',
       },
     });
     const handler = new HeterogeneousPersistenceHandler({

@@ -15,6 +15,7 @@ import type {
   WakeAuthor,
   WakeChannelState,
   WakeMentions,
+  WakePolicyResult,
   WakeRules,
   WakeSignal,
   WakeStateSnapshot,
@@ -49,11 +50,16 @@ const snapshot = (channel?: Partial<WakeChannelState>): WakeStateSnapshot => ({
 const rulesFor = (botWake: Record<string, unknown> = {}): WakeRules =>
   parseBotWakeSettings({ botWake: { enabled: true, ...botWake } }).rules;
 
+const unwrapSync = (result: Promise<WakePolicyResult> | WakePolicyResult): WakePolicyResult => {
+  if (result instanceof Promise) throw new TypeError('Expected synchronous wake policy result');
+  return result;
+};
+
 const evaluate = (
   policy: ReturnType<typeof createInternalRulesPolicy>,
   s: WakeSignal,
   c?: Partial<WakeChannelState>,
-) => policy.evaluate({ signal: s, state: snapshot(c) });
+) => unwrapSync(policy.evaluate({ signal: s, state: snapshot(c) }));
 
 describe('internal rules policy', () => {
   const policy = createInternalRulesPolicy('enforce');
@@ -131,7 +137,7 @@ describe('internal rules policy: naming the bot', () => {
   const policy = createInternalRulesPolicy('enforce');
   const conversation = { botNames: ['Shadow Arvin'], recent: [] };
   const run = (s: WakeSignal, names = conversation) =>
-    policy.evaluate({ signal: s, state: { ...snapshot(), conversation: names } });
+    unwrapSync(policy.evaluate({ signal: s, state: { ...snapshot(), conversation: names } }));
 
   it('allows a plain message that calls the bot by name', () => {
     const result = run(signal({ message: 'Shadow Arvin 听得到吗' }));
@@ -178,8 +184,9 @@ describe('internal rules policy: naming the bot', () => {
       'abstain',
     );
     expect(
-      policy.evaluate({ signal: signal({ message: 'Shadow Arvin hi' }), state: snapshot() })
-        .verdict,
+      unwrapSync(
+        policy.evaluate({ signal: signal({ message: 'Shadow Arvin hi' }), state: snapshot() }),
+      ).verdict,
     ).toBe('abstain');
   });
 });
@@ -190,10 +197,12 @@ describe('owner rules policy', () => {
     s: Partial<WakeSignal>,
     c?: Partial<WakeChannelState>,
   ) =>
-    createOwnerRulesPolicy('enforce', rulesFor(botWake)).evaluate({
-      signal: signal(s),
-      state: snapshot(c),
-    });
+    unwrapSync(
+      createOwnerRulesPolicy('enforce', rulesFor(botWake)).evaluate({
+        signal: signal(s),
+        state: snapshot(c),
+      }),
+    );
 
   const cases: {
     botWake?: Record<string, unknown>;
@@ -390,14 +399,16 @@ describe('owner rules policy: following up on the bot itself', () => {
     recent: ReturnType<typeof botLine>[];
     threadSubscribed?: boolean;
   }) => {
-    const result = createOwnerRulesPolicy('enforce', rulesFor(botWake)).evaluate({
-      signal: signal({ applicationId: APP, author }),
-      state: {
-        ...snapshot(channel),
-        conversation: { botNames: ['Nasa'], recent },
-        threadSubscribed,
-      },
-    });
+    const result = unwrapSync(
+      createOwnerRulesPolicy('enforce', rulesFor(botWake)).evaluate({
+        signal: signal({ applicationId: APP, author }),
+        state: {
+          ...snapshot(channel),
+          conversation: { botNames: ['Nasa'], recent },
+          threadSubscribed,
+        },
+      }),
+    );
     return [result.verdict, result.reason];
   };
 
@@ -478,10 +489,12 @@ describe('owner rules policy: naming the bot', () => {
     c: Partial<WakeChannelState>,
     botWake: Record<string, unknown> = { rules: { ownerPresenceSeconds: 120 } },
   ) =>
-    createOwnerRulesPolicy('enforce', rulesFor(botWake)).evaluate({
-      signal: signal(s),
-      state: { ...snapshot(c), conversation },
-    });
+    unwrapSync(
+      createOwnerRulesPolicy('enforce', rulesFor(botWake)).evaluate({
+        signal: signal(s),
+        state: { ...snapshot(c), conversation },
+      }),
+    );
 
   it('does not let owner presence silence someone else calling the bot by name', () => {
     const result = run({ message: 'Nasa ？' }, { ownerLastSpokeAt: NOW - 10_000 });
@@ -490,10 +503,12 @@ describe('owner rules policy: naming the bot', () => {
   });
 
   it('still suppresses unnamed chatter while the owner is around', () => {
-    const result = createOwnerRulesPolicy('enforce', rules).evaluate({
-      signal: signal({ message: 'anyone know why the deploy is slow?' }),
-      state: { ...snapshot({ ownerLastSpokeAt: NOW - 10_000 }), conversation },
-    });
+    const result = unwrapSync(
+      createOwnerRulesPolicy('enforce', rules).evaluate({
+        signal: signal({ message: 'anyone know why the deploy is slow?' }),
+        state: { ...snapshot({ ownerLastSpokeAt: NOW - 10_000 }), conversation },
+      }),
+    );
 
     expect([result.verdict, result.reason]).toEqual(['deny', 'owner-present']);
   });
@@ -516,7 +531,7 @@ describe('classifier policy', () => {
     customInstructions: 'billing only',
   });
   const answer = (overrides: Partial<WakeClassification> = {}): WakeClassify =>
-    vi.fn(async () => ({
+    vi.fn<WakeClassify>(async () => ({
       addressedToBot: 0.9,
       kind: 'request',
       reason: 'asks the bot',
@@ -524,10 +539,12 @@ describe('classifier policy', () => {
     }));
 
   const evaluateWith = (classify: WakeClassify, timeoutMs?: number) =>
-    createClassifierPolicy('enforce', rules, classify, timeoutMs).evaluate({
-      signal: signal(),
-      state: snapshot(),
-    });
+    Promise.resolve(
+      createClassifierPolicy('enforce', rules, classify, timeoutMs).evaluate({
+        signal: signal(),
+        state: snapshot(),
+      }),
+    );
 
   it.each([
     { expected: 'allow', kind: 'request', score: 0.9 },

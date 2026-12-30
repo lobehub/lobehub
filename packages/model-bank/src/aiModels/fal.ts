@@ -64,6 +64,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'Nano Banana',
     enabled: true,
     id: 'fal-ai/nano-banana',
+    isOfficial: true,
     parameters: {
       imageUrls: { default: [], maxCount: 10 },
       prompt: {
@@ -82,6 +83,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'Seedream 4.0',
     enabled: true,
     id: 'fal-ai/bytedance/seedream/v4',
+    isOfficial: true,
     parameters: {
       height: { default: 1024, max: 4096, min: 1024, step: 1 },
       imageUrls: { default: [], maxCount: 10, maxFileSize: 10 * 1024 * 1024 },
@@ -102,6 +104,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'HunyuanImage 3.0',
     enabled: true,
     id: 'fal-ai/hunyuan-image/v3',
+    isOfficial: true,
     parameters: huanyuanImageParamsSchema,
     pricing: {
       units: [{ name: 'imageGeneration', rate: 0.1, strategy: 'fixed', unit: 'megapixel' }],
@@ -114,6 +117,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'FLUX.1 Kontext [dev]',
     enabled: true,
     id: 'fal-ai/flux-kontext/dev',
+    isOfficial: true,
     parameters: {
       imageUrl: { default: null },
       prompt: { default: '' },
@@ -132,6 +136,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'FLUX.1 Kontext [pro]',
     enabled: true,
     id: 'fal-ai/flux-pro/kontext',
+    isOfficial: true,
     parameters: {
       aspectRatio: {
         default: '1:1',
@@ -153,6 +158,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'FLUX.1 Schnell',
     enabled: true,
     id: 'fal-ai/flux/schnell',
+    isOfficial: true,
     parameters: fluxSchnellParamsSchema,
     pricing: {
       units: [{ name: 'imageGeneration', rate: 0.003, strategy: 'fixed', unit: 'megapixel' }],
@@ -166,6 +172,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'FLUX.1 Krea [dev]',
     enabled: true,
     id: 'fal-ai/flux/krea',
+    isOfficial: true,
     parameters: fluxKreaParamsSchema,
     pricing: {
       units: [{ name: 'imageGeneration', rate: 0.025, strategy: 'fixed', unit: 'megapixel' }],
@@ -178,6 +185,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'Imagen 4',
     enabled: true,
     id: 'fal-ai/imagen4/preview',
+    isOfficial: true,
     organization: 'Deepmind',
     parameters: {
       aspectRatio: {
@@ -195,10 +203,44 @@ const falImageModels: AIImageModelCard[] = [
   },
   {
     description:
+      'Qwen-Image-3 on fal: one card for generation and editing (1–3 reference images), 4.5k-token prompts for dense layouts, and text as small as 10px across 12 languages.',
+    displayName: 'Qwen Image 3',
+    enabled: true,
+    // One card for the fal app; the runtime picks /text-to-image or /edit from the supplied
+    // images and turns the resolution preset into an image size.
+    id: 'alibaba/qwen-image-3',
+    isOfficial: true,
+    organization: 'Qwen',
+    parameters: {
+      aspectRatio: {
+        default: '1:1',
+        enum: ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16'],
+      },
+      imageUrls: { default: [], maxCount: 3, maxFileSize: 10 * 1024 * 1024 },
+      prompt: { default: '' },
+      resolution: { default: '1K', enum: ['1K', '2K'] },
+      seed: { default: null },
+    },
+    pricing: {
+      units: [
+        {
+          lookup: { prices: { '1K': 0.04, '2K': 0.075 }, pricingParams: ['resolution'] },
+          name: 'imageGeneration',
+          strategy: 'lookup',
+          unit: 'image',
+        },
+      ],
+    },
+    releasedAt: '2026-08-05',
+    type: 'image',
+  },
+  {
+    description:
       'A professional image editing model from the Qwen team that supports semantic and appearance edits, precisely edits Chinese and English text, and enables high-quality edits such as style transfer and object rotation.',
     displayName: 'Qwen Edit',
     enabled: true,
     id: 'fal-ai/qwen-image-edit',
+    isOfficial: true,
     parameters: qwenEditParamsSchema,
     pricing: {
       units: [{ name: 'imageGeneration', rate: 0.03, strategy: 'fixed', unit: 'megapixel' }],
@@ -212,6 +254,7 @@ const falImageModels: AIImageModelCard[] = [
     displayName: 'Qwen Image',
     enabled: true,
     id: 'fal-ai/qwen-image',
+    isOfficial: true,
     parameters: qwenImageParamsSchema,
     pricing: {
       units: [{ name: 'imageGeneration', rate: 0.02, strategy: 'fixed', unit: 'megapixel' }],
@@ -230,6 +273,7 @@ const falVideoModels: AIVideoModelCard[] = [
     // One card for the fal app; the runtime picks text-to-video, image-to-video or
     // reference-to-video from the supplied images.
     id: 'bytedance/seedance-2.5',
+    isOfficial: true,
     organization: 'ByteDance',
     parameters: {
       aspectRatio: {
@@ -275,6 +319,7 @@ const falVideoModels: AIVideoModelCard[] = [
     // One card for the fal app; the runtime picks text-to-video, image-to-video or
     // reference-to-video from the supplied images.
     id: 'minimax/h3-max',
+    isOfficial: true,
     parameters: {
       aspectRatio: {
         default: '16:9',
@@ -336,6 +381,7 @@ const falMusicModels: AIText2MusicModelCard[] = [
     displayName: 'MiniMax Music 2.6',
     enabled: true,
     id: 'fal-ai/minimax-music/v2.6',
+    isOfficial: true,
     parameters: {
       autoLyrics: { default: false },
       bitrate: { default: 256_000, enum: [32_000, 64_000, 128_000, 256_000] },
@@ -356,6 +402,7 @@ const falMusicModels: AIText2MusicModelCard[] = [
     displayName: 'MiniMax Music 3',
     enabled: true,
     id: 'minimax/music-3',
+    isOfficial: true,
     parameters: {
       duration: { default: 60, max: 300, min: 1, step: 1 },
       lyrics: { default: null, required: true },
@@ -372,6 +419,7 @@ const falMusicModels: AIText2MusicModelCard[] = [
     displayName: 'MiniMax Music 01 (Reference Audio)',
     enabled: true,
     id: 'fal-ai/minimax-music',
+    isOfficial: true,
     parameters: {
       lyrics: { default: null, maxLength: 600, required: true },
       prompt: { default: '' },
@@ -388,6 +436,7 @@ const falMusicModels: AIText2MusicModelCard[] = [
     displayName: 'ACE-Step 1.5',
     enabled: true,
     id: 'fal-ai/ace-step-1.5',
+    isOfficial: true,
     parameters: {
       duration: { default: 30, max: 600, min: 10, step: 1 },
       instrumental: { default: false },

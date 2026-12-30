@@ -1,6 +1,6 @@
 'use client';
 
-import { cssVar, Flexbox, Icon, Tabs } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import {
   AudioLines,
@@ -17,6 +17,7 @@ import { memo, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import ScrollableTabs from '@/components/ScrollableTabs';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
@@ -80,55 +81,55 @@ const Content = memo<ContentProps>(({ id }) => {
     const allTabs = [
       {
         count: modelCounts.all,
-        icon: <Icon icon={Grid3x3Icon} size={16} />,
+        icon: <Icon icon={Grid3x3Icon} />,
         key: 'all',
         label: formatTabLabel(t('providerModels.tabs.all'), modelCounts.all),
       },
       {
         count: modelCounts.chat,
-        icon: <Icon icon={MessageSquareTextIcon} size={16} />,
+        icon: <Icon icon={MessageSquareTextIcon} />,
         key: 'chat',
         label: formatTabLabel(t('providerModels.tabs.chat'), modelCounts.chat),
       },
       {
         count: modelCounts.image,
-        icon: <Icon icon={ImageIcon} size={16} />,
+        icon: <Icon icon={ImageIcon} />,
         key: 'image',
         label: formatTabLabel(t('providerModels.tabs.image'), modelCounts.image),
       },
       {
         count: modelCounts.video,
-        icon: <Icon icon={VideoIcon} size={16} />,
+        icon: <Icon icon={VideoIcon} />,
         key: 'video',
         label: formatTabLabel(t('providerModels.tabs.video'), modelCounts.video),
       },
       {
         count: modelCounts.embedding,
-        icon: <Icon icon={BoltIcon} size={16} />,
+        icon: <Icon icon={BoltIcon} />,
         key: 'embedding',
         label: formatTabLabel(t('providerModels.tabs.embedding'), modelCounts.embedding),
       },
       {
         count: modelCounts.asr,
-        icon: <Icon icon={MicIcon} size={16} />,
+        icon: <Icon icon={MicIcon} />,
         key: 'asr',
         label: formatTabLabel(t('providerModels.tabs.asr'), modelCounts.asr),
       },
       {
         count: modelCounts.tts,
-        icon: <Icon icon={AudioLines} size={16} />,
+        icon: <Icon icon={AudioLines} />,
         key: 'tts',
         label: formatTabLabel(t('providerModels.tabs.tts'), modelCounts.tts),
       },
       {
         count: modelCounts.text2music,
-        icon: <Icon icon={MusicIcon} size={16} />,
+        icon: <Icon icon={MusicIcon} />,
         key: 'text2music',
         label: formatTabLabel(t('providerModels.tabs.text2music'), modelCounts.text2music),
       },
       {
         count: modelCounts.decision,
-        icon: <Icon icon={SplitIcon} size={16} />,
+        icon: <Icon icon={SplitIcon} />,
         key: 'decision',
         label: formatTabLabel(t('providerModels.tabs.decision'), modelCounts.decision),
       },
@@ -155,12 +156,12 @@ const Content = memo<ContentProps>(({ id }) => {
     <EmptyModels provider={id} />
   ) : (
     <Flexbox>
-      <Tabs
+      <ScrollableTabs
         activeKey={currentActiveTab}
         items={tabs}
         size="small"
-        style={{ marginBottom: 12, marginLeft: -6 }}
         variant="square"
+        wrapperStyle={{ marginBottom: 12, marginLeft: -6 }}
         onChange={setActiveTab}
       />
       <EnabledModelList activeTab={currentActiveTab} />

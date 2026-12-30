@@ -51,6 +51,28 @@ describe('GatewayHttpClient', () => {
     return res;
   }
 
+  it.each(['Authorization', 'authorization'])(
+    'sends extra headers on every call but never %s',
+    async (name) => {
+      client = new GatewayHttpClient({
+        gatewayUrl: 'https://gateway.test.com',
+        headers: { [name]: 'Bearer other', 'x-proxy-pass': 'pass' },
+        serviceToken: 'test-service-token',
+      });
+      mockFetch({ json: vi.fn().mockResolvedValue({}), ok: true });
+
+      await client.queryDeviceStatus('user-1');
+      await client['request']('/api/device/tunnels', 'GET');
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      for (const [, init] of vi.mocked(fetch).mock.calls) {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('x-proxy-pass')).toBe('pass');
+        expect(headers.get('authorization')).toBe('Bearer test-service-token');
+      }
+    },
+  );
+
   describe('queryDeviceStatus', () => {
     it('should return device status on success', async () => {
       mockFetch({
@@ -170,6 +192,20 @@ describe('GatewayHttpClient', () => {
         state: undefined,
         success: true,
       });
+    });
+
+    it("keeps the device's own execution time", async () => {
+      mockFetch({
+        json: vi.fn().mockResolvedValue({ content: 'ok', executionTimeMs: 42, success: true }),
+        ok: true,
+      });
+
+      const result = await client.executeToolCall(
+        { userId: 'user-1' },
+        { apiName: 'readFile', arguments: '{}', identifier: 'test' },
+      );
+
+      expect(result.deviceExecutionTime).toBe(42);
     });
 
     it('surfaces the failure text when the device fails with empty content', async () => {
@@ -555,7 +591,7 @@ describe('GatewayHttpClient', () => {
 
       const result = await client.dispatchAgentRun(createAgentRunInput());
 
-      expect(result).toEqual({ error: 'spawn failed', success: false });
+      expect(result).toEqual({ error: 'DEVICE_REJECTED: spawn failed', success: false });
     });
 
     it('should surface success false returned with HTTP 200', async () => {
@@ -579,6 +615,31 @@ describe('GatewayHttpClient', () => {
       const result = await client.dispatchAgentRun(createAgentRunInput());
 
       expect(result).toEqual({ error: 'DEVICE_OFFLINE', success: false });
+    });
+
+    it('sends the run credential in the body and never echoes it in a failure', async () => {
+      const token = 'sk-ant-oat01-run-credential';
+      const runCredential = {
+        provider: 'claude-code' as const,
+        secret: {
+          expiresAt: '2026-12-01T00:00:00.000Z',
+          token,
+          type: 'claude-oauth-token' as const,
+        },
+      };
+      mockFetch({
+        ok: false,
+        status: 400,
+        text: vi.fn().mockResolvedValue(`bad request: {"token":"${token}"}`),
+      });
+
+      const result = await client.dispatchAgentRun({ ...createAgentRunInput(), runCredential });
+
+      const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string);
+      expect(body.runCredential).toEqual(runCredential);
+      expect(result.success).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(token);
+      expect(result.error).toContain('[redacted]');
     });
 
     /** @example A pre-acceptance 404 keeps enough context for an outer agent to retry. */
@@ -874,6 +935,34 @@ describe('GatewayHttpClient', () => {
       expect(JSON.parse((init as any).body)).toMatchObject({
         channel: 'desktop',
         method: 'getAppUpdateState',
+      });
+    });
+
+    it('reports the connection that answered and addresses it in a later call', async () => {
+      const answered = { channel: 'desktop', connectionId: 'app-1' };
+      mockFetch({
+        json: vi.fn().mockResolvedValue({ client: answered, data: {}, success: true }),
+        ok: true,
+      });
+
+      const created = await client.invokeRpc(
+        { deviceId: 'device-1', userId: 'user-1' },
+        { method: 'createDeviceSecretRequest' },
+      );
+      expect(created.client).toEqual(answered);
+
+      await client.invokeRpc(
+        {
+          connectionId: created.client?.connectionId,
+          deviceId: 'device-1',
+          userId: 'user-1',
+        },
+        { method: 'deliverDeviceSecret' },
+      );
+      const [, init] = vi.mocked(fetch).mock.calls[1];
+      expect(JSON.parse((init as any).body)).toMatchObject({
+        connectionId: 'app-1',
+        method: 'deliverDeviceSecret',
       });
     });
 

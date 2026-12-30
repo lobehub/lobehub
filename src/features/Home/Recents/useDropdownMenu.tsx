@@ -1,38 +1,66 @@
-import type { RecentItem } from '@lobechat/types';
-import { type DropdownItem } from '@lobehub/ui';
-import { confirmModal, Icon } from '@lobehub/ui';
+import { GROUP_CHAT_TOPIC_URL, TOPIC_URL } from '@lobechat/const';
+import { getWorkingDirEffectivePath, type RecentItem } from '@lobechat/types';
+import { confirmModal, type DropdownItem, Icon } from '@lobehub/ui';
 import { PencilLineIcon, Trash } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDocumentTransferMenuItem } from '@/business/client/hooks/useDocumentTransferMenuItem';
-import { useTaskTransferMenuItem } from '@/business/client/hooks/useTaskTransferMenuItem';
 import { openRenameModal } from '@/components/RenameModal';
-import { confirmRemoveTopic } from '@/features/DeleteTopicConfirm';
+import { useTopicActions, useTopicMenu, useTopicOpenItems } from '@/features/TopicMenu';
 import { usePermission } from '@/hooks/usePermission';
 import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
 import { documentService } from '@/services/document';
-import { taskService } from '@/services/task';
-import { topicService } from '@/services/topic';
 import { useHomeStore } from '@/store/home';
 
-export const useRecentItemDropdownMenu = (item: RecentItem) => {
-  const { t } = useTranslation(['common', 'topic', 'components']);
-  const [renameRecent, refreshRecents] = useHomeStore((s) => [s.renameRecent, s.refreshRecents]);
+/** The group a group chat's topic belongs to; its row carries no agent. */
+const getGroupId = (item: RecentItem) => item.routePath.match(/^\/group\/([^/]+)/)?.[1];
+
+/** The shared topic menu for a conversation in Recent. */
+export const useRecentTopicMenu = (item: RecentItem): (() => DropdownItem[]) => {
+  const { id, title } = item;
+  const agentId = item.agentId ?? undefined;
+  const groupId = getGroupId(item);
+
+  const getCopyPath = useCallback(
+    (topicId: string) => (groupId ? GROUP_CHAT_TOPIC_URL(groupId, topicId) : TOPIC_URL(topicId)),
+    [groupId],
+  );
+  // Recent leaves archived conversations out, so a row is never completed.
+  const actions = useTopicActions({ agentId, getCopyPath, id, isCompleted: false, title });
+  const { newTab, newWindow } = useTopicOpenItems({ agentId, groupId, id });
+  const placeItems = useCallback(() => [...newTab, ...newWindow], [newTab, newWindow]);
+
+  return useTopicMenu({
+    actions,
+    agentId,
+    groupId,
+    id,
+    isCompleted: false,
+    isPinned: !!item.favorite,
+    placeItems,
+    title,
+    workingDirectory: getWorkingDirEffectivePath(
+      item.metadata?.workingDirectoryConfig ?? item.metadata?.workingDirectory,
+    ),
+  });
+};
+
+/** Rename, transfer and delete for a page in Recent. */
+export const useRecentDocumentMenu = (item: RecentItem): (() => DropdownItem[]) => {
+  const { t } = useTranslation(['common', 'components']);
+  const [renameRecent, refreshRecents, revalidateRecentTarget] = useHomeStore((s) => [
+    s.renameRecent,
+    s.refreshRecents,
+    s.revalidateRecentTarget,
+  ]);
 
   // Viewer can read recents but cannot rename/delete them — keep the menu
   // items visible-but-disabled so the affordance is clear (per disabled-not-
   // hidden UX rule).
   const { allowed: canEdit } = usePermission('edit_own_content');
 
-  // Cross-workspace Transfer to… / Copy to… items. Only document and task recents
-  // have a transfer flow today; topic has none. Hooks are called unconditionally and
-  // return null unless the matching id is passed (and the workspace feature is on).
-  const documentTransferItems = useDocumentTransferMenuItem(
-    item.type === 'document' ? item.id : undefined,
-  );
-  const taskTransferItems = useTaskTransferMenuItem(item.type === 'task' ? item.id : undefined);
-  const transferMenuItems = documentTransferItems ?? taskTransferItems;
+  const transferMenuItems = useDocumentTransferMenuItem(item.id);
 
   const handleRename = useCallback(
     (newTitle: string) => renameRecent({ id: item.id, title: newTitle, type: item.type }),
@@ -40,45 +68,20 @@ export const useRecentItemDropdownMenu = (item: RecentItem) => {
   );
 
   const handleDelete = useCallback(() => {
-    if (item.type === 'topic') {
-      void confirmRemoveTopic({
-        onConfirm: async (removeFiles) => {
-          // Home has no active agent/group, so chatStore.removeTopic early-returns; call the service directly.
-          await topicService.removeTopic(item.id, removeFiles);
-          await refreshRecents();
-        },
-        topicIds: [item.id],
-      });
-      return;
-    }
-
-    const confirmMessages: Record<string, string> = {
-      document: t('FileManager.actions.confirmDelete', { ns: 'components' }),
-    };
-
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
-      content: confirmMessages[item.type],
+      content: t('FileManager.actions.confirmDelete', { ns: 'components' }),
       okButtonProps: { danger: true },
       okText: t('delete', { ns: 'common' }),
       onOk: async () => {
-        switch (item.type) {
-          case 'document': {
-            await documentService.deleteDocument(item.id);
-            break;
-          }
-          case 'task': {
-            await taskService.delete(item.id);
-            break;
-          }
-        }
-        await refreshRecents();
+        await documentService.deleteDocument(item.id);
+        await Promise.all([refreshRecents(), revalidateRecentTarget('document')]);
       },
       title: t('delete', { ns: 'common' }),
     });
-  }, [item, refreshRecents, t]);
+  }, [item.id, refreshRecents, revalidateRecentTarget, t]);
 
-  const dropdownMenu = useCallback((): DropdownItem[] => {
+  return useCallback((): DropdownItem[] => {
     const items: NativeContextMenuItem[] = [
       {
         disabled: !canEdit,
@@ -102,6 +105,4 @@ export const useRecentItemDropdownMenu = (item: RecentItem) => {
     ];
     return items as DropdownItem[];
   }, [canEdit, t, item.title, handleRename, handleDelete, transferMenuItems]);
-
-  return { dropdownMenu };
 };

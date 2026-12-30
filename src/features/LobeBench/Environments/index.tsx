@@ -305,7 +305,7 @@ const LobeBenchEnvironments = memo(() => {
           </Text>
           <Text type={'secondary'}>{t('lobeBench.environments.subtitle')}</Text>
         </Flexbox>
-        <Button icon={Plus} type={'primary'} onClick={() => setEditing({})}>
+        <Button icon={Plus} variant={'primary'} onClick={() => setEditing({})}>
           {t('lobeBench.environments.new')}
         </Button>
       </Flexbox>
@@ -506,7 +506,7 @@ const LobeBenchEnvironments = memo(() => {
                   {!memoryJson.trim() && (
                     <Button
                       size={'small'}
-                      type={'text'}
+                      variant={'ghost'}
                       onClick={() => setMemoryJson(JSON.stringify(MEMORY_TEMPLATE, null, 2))}
                     >
                       {t('lobeBench.environments.editor.memory.template')}
@@ -572,7 +572,12 @@ const LobeBenchEnvironments = memo(() => {
               <Flexbox horizontal gap={8}>
                 <Button onClick={() => setEditing(undefined)}>{t('lobeBench.new.cancel')}</Button>
                 {!readOnly && (
-                  <Button disabled={!name.trim()} loading={saving} type={'primary'} onClick={save}>
+                  <Button
+                    disabled={!name.trim()}
+                    loading={saving}
+                    variant={'primary'}
+                    onClick={save}
+                  >
                     {t('lobeBench.case.editor.save')}
                   </Button>
                 )}

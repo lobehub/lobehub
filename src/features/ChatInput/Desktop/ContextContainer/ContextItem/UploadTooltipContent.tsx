@@ -19,7 +19,7 @@ const UploadTooltipContent = memo<UploadFileItem>(({ error, file, status, tasks,
     {status === 'error' && error ? (
       <Flexbox horizontal align={'flex-start'} gap={4} style={{ color: cssVar.colorError }}>
         <Flexbox align={'center'} justify={'center'} style={{ height: '1lh' }}>
-          <Icon icon={CircleAlertIcon} size={12} />
+          <Icon icon={CircleAlertIcon} />
         </Flexbox>
         <span {...stylex.props(styles.errorText)}>{error}</span>
       </Flexbox>

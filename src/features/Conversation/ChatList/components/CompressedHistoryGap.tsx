@@ -50,7 +50,7 @@ const CompressedHistoryGap = memo<CompressedHistoryGapProps>(({ anchorId, groupI
 
   return (
     <Center paddingBlock={8}>
-      <Button loading={loading} size={'small'} type={'text'} onClick={handleClick}>
+      <Button loading={loading} size={'small'} variant={'ghost'} onClick={handleClick}>
         {t('compression.loadEarlier')}
       </Button>
     </Center>

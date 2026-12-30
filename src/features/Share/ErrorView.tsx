@@ -34,7 +34,7 @@ const ShareErrorView = memo<ShareErrorViewProps>(({ error, notFound }) => {
           extra={
             <Button
               href="/signin"
-              type="primary"
+              variant="primary"
               onClick={(event) => {
                 event.preventDefault();
                 const callbackUrl = `${window.location.pathname}${window.location.search}`;

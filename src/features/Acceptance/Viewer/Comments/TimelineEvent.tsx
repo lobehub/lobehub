@@ -3,6 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useActivityTime } from '@/hooks/useActivityTime';
 
 import { timelineEntryMarker } from '../markers.stylex';
@@ -31,7 +32,7 @@ const TimelineEvent = ({
     >
       <span {...stylex.props(styles.timelineNode)}>
         <span {...stylex.props(styles.eventDot)}>
-          <Icon icon={icon} size={14} />
+          <Icon icon={icon} size={ICON_SIZE.sm} />
         </span>
       </span>
       <Flexbox flex={1} gap={6} style={{ minWidth: 0 }}>

@@ -1,8 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createLibrarySkillGate, resolveAgentSkillGates } from './librarySkillGate';
+import {
+  createLibrarySkillGate,
+  requiresLibraryOptIn,
+  resolveAgentSkillGates,
+} from './librarySkillGate';
 
-const mocks = vi.hoisted(() => ({ getAgentConfigById: vi.fn(), getUserSettings: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getAgentConfigById: vi.fn(),
+  getPlatformAgentDefinition: vi.fn(),
+  getUserSettings: vi.fn(),
+}));
+
+vi.mock('@/business/server/platformAgents', () => ({
+  getPlatformAgentDefinition: mocks.getPlatformAgentDefinition,
+  listPlatformAgents: vi.fn(),
+}));
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn(function () {
@@ -15,6 +28,25 @@ vi.mock('@/database/models/user', () => ({
     return { getUserSettings: mocks.getUserSettings };
   }),
 }));
+
+describe('requiresLibraryOptIn', () => {
+  it('asks a library skill for opt-in', () => {
+    expect(requiresLibraryOptIn({ identifier: 'excalidraw', ownerAgentId: null })).toBe(true);
+    expect(requiresLibraryOptIn({ identifier: 'excalidraw' })).toBe(true);
+  });
+
+  it('does not ask a skill an agent owns, whatever its identifier', () => {
+    expect(requiresLibraryOptIn({ identifier: 'agent-skills:review', ownerAgentId: 'agt-1' })).toBe(
+      false,
+    );
+  });
+
+  it('decides by the row, not the agent-skills prefix legacy documents share', () => {
+    expect(requiresLibraryOptIn({ identifier: 'agent-skills:review', ownerAgentId: null })).toBe(
+      true,
+    );
+  });
+});
 
 describe('createLibrarySkillGate', () => {
   it('refuses a library skill the agent never turned on', () => {
@@ -64,6 +96,26 @@ describe('resolveAgentSkillGates', () => {
     expect([...disabledSkillIds]).toEqual(['off']);
     expect(isLibrarySkillEnabled?.('on')).toBe(true);
     expect(isLibrarySkillEnabled?.('never-turned-on')).toBe(false);
+  });
+
+  it('gates a platform agent by its definition’s skills, not the row’s', async () => {
+    mocks.getAgentConfigById.mockResolvedValue({
+      plugins: [{ identifier: 'stale', mode: 'auto' }],
+      slug: 'platform:advisor',
+    });
+    mocks.getPlatformAgentDefinition.mockResolvedValue({
+      avatar: '🧭',
+      description: '',
+      skills: ['lobe-artifacts'],
+      systemRole: '',
+      title: 'Advisor',
+    });
+
+    const { isLibrarySkillEnabled } = await resolveAgentSkillGates(context);
+
+    expect(mocks.getPlatformAgentDefinition).toHaveBeenCalledWith('advisor');
+    expect(isLibrarySkillEnabled?.('lobe-artifacts')).toBe(true);
+    expect(isLibrarySkillEnabled?.('stale')).toBe(false);
   });
 
   it('lets a skill the operation pool offers through', async () => {

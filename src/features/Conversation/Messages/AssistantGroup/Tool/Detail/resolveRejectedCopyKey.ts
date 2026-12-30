@@ -1,7 +1,7 @@
 /**
  * All ask surfaces (user-interaction, lobe-agent, claude-code) share this
- * apiName; other skippable interactions (e.g. the onboarding marketplace
- * picker) get the generic skipped copy instead of the question-specific one.
+ * apiName; other skippable interactions get the generic skipped copy instead
+ * of the question-specific one.
  */
 const ASK_USER_QUESTION_API_NAME = 'askUserQuestion';
 

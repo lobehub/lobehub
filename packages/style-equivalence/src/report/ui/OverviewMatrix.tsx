@@ -125,7 +125,7 @@ export const OverviewMatrix = ({
             {!showEqual && equal.length > 0 && (
               <tr aria-label={`另外 ${equal.length} 个文件全部相等`}>
                 <th scope="row" {...stylex.props(styles.rowHead)}>
-                  <Button size="small" type="text" onClick={() => setShowEqual(true)}>
+                  <Button size="small" variant="ghost" onClick={() => setShowEqual(true)}>
                     另外 {equal.length} 个文件全部相等，展开
                   </Button>
                 </th>

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { attemptRates } from './attemptRates';
 
 const metrics = (extra: Partial<EvalRunMetrics>): EvalRunMetrics => ({
+  averageScore: 0.82,
   completedCases: 50,
   errorCases: 0,
   failedCases: 9,

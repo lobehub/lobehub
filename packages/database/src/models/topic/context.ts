@@ -6,6 +6,7 @@ import { messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
 import { notShareVisitorTopic } from '../../utils/shareVisitor';
+import { topicParentsVisibleTo } from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { TopicKeywordScope } from './types';
 
@@ -37,6 +38,8 @@ export interface TopicModelContext {
   ownership: () => SQL | undefined;
   trashScope: () => SQL | undefined;
   userId: string;
+  /** Every list, count or search across conversations must AND this in. */
+  visibleParents: () => SQL | undefined;
   workspaceId?: string;
   workspaceScope: () => SQL | undefined;
 }
@@ -114,6 +117,14 @@ export const createTopicModelContext = ({
      */
     notShareVisitor: () => (ctx.includeShareVisitor ? undefined : notShareVisitorTopic()),
 
+    /**
+     * In a workspace {@link ownership} matches every member's topics, which is not permission to
+     * read them: this leaves out the ones under another member's private agent or group. Not part
+     * of `ownership()`, because the runtime and by-id paths check access on the row themselves.
+     */
+    visibleParents: () =>
+      topicParentsVisibleTo({ userId: ctx.userId, workspaceId: ctx.workspaceId }),
+
     genId: () => idGenerator('topics'),
 
     matchSession: (sessionId?: string | null) =>
@@ -143,10 +154,20 @@ export const createTopicModelContext = ({
      * (b) leak topics owned by another agent that shares the same session mapping.
      * Legacy rows are backfilled with an agentId by the migration the list query
      * triggers, after which the agentId match finds them.
+     *
+     * A scope that names no conversation owner at all (`{}`) is not the legacy
+     * "topics with neither a session nor a group" query: it means the caller
+     * searched across every conversation it can read, and the caller applies the
+     * visibility filter itself. Returning `matchContainer(undefined)` there made
+     * an unscoped search drop every group topic, because group rows always carry
+     * a `groupId`. `containerId: null` is still the explicit legacy request —
+     * string-arg callers go through it — so only an omitted `containerId` means
+     * "unscoped".
      */
     matchKeywordScope: ({ agentId, containerId, groupId }: TopicKeywordScope): SQL | undefined => {
       if (groupId) return eq(topics.groupId, groupId);
       if (agentId) return eq(topics.agentId, agentId);
+      if (containerId === undefined) return undefined;
       return ctx.matchContainer(containerId);
     },
   };

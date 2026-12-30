@@ -140,8 +140,12 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorText};
   `,
   rowIcon: css`
+    display: inline-flex;
     flex: none;
-    margin-block-start: 3px;
+    align-items: center;
+
+    height: 1.55em;
+
     color: ${cssVar.colorTextTertiary};
   `,
   rowIconDanger: css`
@@ -209,7 +213,7 @@ const VisibilityConfirmContent = memo<VisibilityConfirmContentProps>(
           return (
             <li className={styles.row} key={item.key}>
               <span className={`${styles.rowIcon} ${rowIconClass(item.tone)}`}>
-                <Icon icon={ItemIcon} size={14} />
+                <Icon icon={ItemIcon} />
               </span>
               <span className={item.emphasis ? styles.emphasis : undefined}>
                 {t(item.key as any)}

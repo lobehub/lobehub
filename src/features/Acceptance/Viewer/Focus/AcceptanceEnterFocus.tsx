@@ -31,10 +31,10 @@ const AcceptanceEnterFocus = () => {
   return (
     <Button
       className={stylex.props(styles.button).className}
-      icon={<Icon icon={ChevronRight} size={14} />}
+      icon={<Icon icon={ChevronRight} />}
       size={'small'}
       style={{ alignSelf: 'center' }}
-      type={'text'}
+      variant={'ghost'}
       onClick={() =>
         navigate(
           acceptanceCheckPath(acceptanceId, checks[0]!.id, routeBase) +

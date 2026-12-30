@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
-import { type AgentStoreState } from '@/store/agent/initialState';
-import { initialAgentSliceState } from '@/store/agent/slices/agent/initialState';
-import { initialAgentArtworkSliceState } from '@/store/agent/slices/artwork/initialState';
-import { initialBuiltinAgentSliceState } from '@/store/agent/slices/builtin/initialState';
+import { type AgentStoreState, initialState } from '@/store/agent/initialState';
 
 import { agentByIdSelectors } from './agentByIdSelectors';
 
@@ -15,9 +12,7 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
 }));
 
 const createState = (overrides: Partial<AgentStoreState> = {}): AgentStoreState => ({
-  ...initialAgentArtworkSliceState,
-  ...initialAgentSliceState,
-  ...initialBuiltinAgentSliceState,
+  ...initialState,
   ...overrides,
 });
 
@@ -101,7 +96,7 @@ describe('agentByIdSelectors', () => {
               { enabled: true, id: null, name: null } as any,
               { enabled: false, id: 'kb-1', name: 'Handbook' } as any,
             ],
-          },
+          } as any,
         },
       });
 
@@ -147,6 +142,24 @@ describe('agentByIdSelectors', () => {
 
       expect(agentByIdSelectors.getAgentModeById('agent-1')(state)).toBe('auto');
       expect(agentByIdSelectors.getAgentEnableModeById('agent-1')(state)).toBe(true);
+    });
+
+    it('normalizes legacy enableAgentMode=false to agent mode while preserving custom system agents', () => {
+      const state = createState({
+        agentMap: {
+          'legacy-chat': {
+            chatConfig: { enableAgentMode: false },
+          },
+          'verify-custom': {
+            chatConfig: { enableAgentMode: false, toolMode: 'custom' },
+          },
+        },
+      });
+
+      expect(agentByIdSelectors.getAgentModeById('legacy-chat')(state)).toBe('auto');
+      expect(agentByIdSelectors.getAgentEnableModeById('legacy-chat')(state)).toBe(true);
+      expect(agentByIdSelectors.getAgentModeById('verify-custom')(state)).toBeUndefined();
+      expect(agentByIdSelectors.getAgentEnableModeById('verify-custom')(state)).toBe(false);
     });
   });
 

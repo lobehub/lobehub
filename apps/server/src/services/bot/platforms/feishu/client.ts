@@ -5,6 +5,7 @@ import {
   flattenLarkMessageContent,
   LarkApiClient,
   type LarkRawMessage,
+  resolveLarkWebhookToken,
   toFeishuEmojiType,
 } from '@lobechat/chat-adapter-feishu';
 import type { Chat as ChatBot, Message } from 'chat';
@@ -568,7 +569,10 @@ class FeishuWSClientImpl implements PlatformClient {
         appId: this.config.applicationId,
         appSecret: this.config.credentials.appSecret,
         domain: this.domain,
-        verificationToken: this.config.credentials.verificationToken,
+        webhookToken: resolveLarkWebhookToken({
+          appSecret: this.config.credentials.appSecret,
+          verificationToken: this.config.credentials.verificationToken,
+        }),
         webhookUrl,
       });
 
@@ -771,6 +775,18 @@ export class FeishuClientFactory extends ClientFactory {
         code: 'missing_credentials',
         field: 'appSecret',
         message: 'App Secret is required',
+      });
+
+    // HTTP push mode: Lark stamps the console Verification Token on every
+    // event, and it is the only thing tying an incoming request to this app,
+    // so events cannot be accepted without it. Long-connection mode forwards
+    // with a token derived from the App Secret instead.
+    const mode = (_settings?.connectionMode as string | undefined) || 'webhook';
+    if (mode === 'webhook' && !credentials.verificationToken?.trim())
+      errors.push({
+        code: 'missing_credentials',
+        field: 'verificationToken',
+        message: 'Verification Token is required in Webhook mode',
       });
 
     if (errors.length > 0) return { errors, valid: false };

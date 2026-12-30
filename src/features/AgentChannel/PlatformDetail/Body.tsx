@@ -29,6 +29,7 @@ import {
 import { getInlineFieldKeys } from '../quickSetup/guides';
 import QuickSetupSection from '../quickSetup/QuickSetupSection';
 import { WakeRecords } from '../WakeRecords';
+import { botWakeRecordsSource } from '../WakeRecords/source';
 import { AccessSection } from './AccessSection';
 import type { ChannelTab } from './channelTabs';
 import { extractSettingsDefaults, WAKE_MASTER_KEY } from './formState';
@@ -157,6 +158,8 @@ const Body = memo<BodyProps>(
     // then stays, so switching tabs keeps its filters and loaded pages.
     const [recordsOpened, setRecordsOpened] = useState(false);
     if (activeTab === 'records' && !recordsOpened) setRecordsOpened(true);
+    const botId = currentConfig?.id;
+    const recordsSource = useMemo(() => botId && botWakeRecordsSource(botId), [botId]);
 
     const CustomCredentialBody = platformCredentialBodyMap[platformDef.id];
     const CredentialExtras = platformCredentialExtrasMap[platformDef.id];
@@ -511,9 +514,9 @@ const Body = memo<BodyProps>(
                     <Flexbox horizontal justify={'flex-end'} style={{ paddingBlock: 8 }}>
                       <Button
                         disabled={disabled}
-                        icon={<RotateCcw size={14} />}
+                        icon={<RotateCcw size="1em" />}
                         size="small"
-                        type="text"
+                        variant="ghost"
                         onClick={() =>
                           confirmModal({
                             content: t('channel.settingsResetConfirm'),
@@ -531,12 +534,13 @@ const Body = memo<BodyProps>(
               )}
             </Panel>
           ))}
-        {recordsOpened && currentConfig?.id && (
+        {recordsOpened && recordsSource && (
           <Panel active={activeTab === 'records'} tab="records">
             <WakeRecords
               active={activeTab === 'records'}
-              botId={currentConfig.id}
               disabled={disabled}
+              key={botId}
+              source={recordsSource}
             />
           </Panel>
         )}

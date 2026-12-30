@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import type { HeteroBuiltinTools, HeteroCallerTool } from '@lobechat/types';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
-import { isInitializeRequest, McpServer } from '@modelcontextprotocol/server';
+import { fromJsonSchema, isInitializeRequest, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import type { InterventionAnswer } from '../askUser/AskUserBridge';
@@ -14,6 +15,7 @@ import {
   ASK_USER_TOOL_NAME,
   DEFAULT_ASK_USER_TIMEOUT_MS,
 } from '../askUser/constants';
+import { type CallerToolBridge, formatCallerToolResult } from './CallerToolBridge';
 
 /**
  * Mirrors CC's built-in `AskUserQuestion` schema. CC's schema:
@@ -98,6 +100,19 @@ export interface LobeBuiltinMcpServerOptions {
 
 interface RegisteredOperation {
   bridge: AskUserBridge;
+  builtinTools?: HeteroBuiltinTools;
+  callerToolBridge?: CallerToolBridge;
+  callerTools?: HeteroCallerTool[];
+  /** Operation-specific extra tools (e.g. Brain-Hand proxy tools for this run). */
+  extraTools?: McpExtraTool[];
+}
+
+export interface RegisterOperationOptions {
+  builtinTools?: HeteroBuiltinTools;
+  callerToolBridge?: CallerToolBridge;
+  callerTools?: HeteroCallerTool[];
+  /** Additional tools mounted only on this operation's MCP sessions. */
+  extraTools?: McpExtraTool[];
 }
 
 interface SessionEntry {
@@ -255,12 +270,16 @@ export class LobeBuiltinMcpServer {
    * `--mcp-config`-ready URL. The caller spawns CC pointing at this URL
    * and merges `bridge.events()` into the producer's outbound stream.
    */
-  registerOperation(operationId: string, bridge?: AskUserBridge): AskUserBridge {
+  registerOperation(
+    operationId: string,
+    bridge?: AskUserBridge,
+    options: RegisterOperationOptions = {},
+  ): AskUserBridge {
     if (this.operations.has(operationId)) {
       throw new Error(`LobeBuiltinMcpServer: operation already registered: ${operationId}`);
     }
     const created = bridge ?? new AskUserBridge(operationId);
-    this.operations.set(operationId, { bridge: created });
+    this.operations.set(operationId, { bridge: created, ...options });
     return created;
   }
 
@@ -268,6 +287,7 @@ export class LobeBuiltinMcpServer {
     const entry = this.operations.get(operationId);
     if (!entry) return;
     entry.bridge.cancelAll('session_ended');
+    entry.callerToolBridge?.cancelAll('session_ended');
     this.operations.delete(operationId);
     // Drop the reverse mapping for any sessions that were bound to this op.
     for (const [sid, oid] of this.sessionIdToOpId) {
@@ -337,8 +357,16 @@ export class LobeBuiltinMcpServer {
       { name: ASK_USER_MCP_SERVER_NAME, version: '1.0.0' },
       { capabilities: { tools: {} } },
     );
-    this.registerAskUserTool(mcp);
-    for (const tool of this.options.extraTools ?? []) this.registerExtraTool(mcp, tool);
+    const op = this.operations.get(this.opIdContext.getStore() ?? '');
+    if (op?.builtinTools !== 'none') {
+      this.registerAskUserTool(mcp);
+      for (const tool of this.options.extraTools ?? []) this.registerExtraTool(mcp, tool);
+      for (const tool of op?.extraTools ?? []) this.registerExtraTool(mcp, tool);
+    }
+    if (op?.callerToolBridge) {
+      for (const tool of op.callerTools ?? [])
+        this.registerCallerTool(mcp, op.callerToolBridge, tool);
+    }
 
     const transport: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
       onsessionclosed: (sessionId: string) => {
@@ -381,11 +409,84 @@ export class LobeBuiltinMcpServer {
             "Missing 'op' query parameter on MCP server URL — producer should append ?op=<operationId>",
           );
         }
+        const rawProgressToken = ctx.mcpReq._meta?.progressToken;
+        const progressToken =
+          typeof rawProgressToken === 'string' || typeof rawProgressToken === 'number'
+            ? rawProgressToken
+            : undefined;
+        let keepalive: ReturnType<typeof setInterval> | undefined;
+        if (progressToken !== undefined && ctx.mcpReq.notify && this.progressIntervalMs > 0) {
+          const startedAt = Date.now();
+          keepalive = setInterval(() => {
+            const elapsedMs = Date.now() - startedAt;
+            void Promise.resolve(
+              ctx.mcpReq.notify({
+                method: 'notifications/progress',
+                params: {
+                  message: `Running ${tool.name} (${Math.round(elapsedMs / 1000)}s)`,
+                  progress: elapsedMs,
+                  progressToken,
+                },
+              }),
+            ).catch(() => {});
+          }, this.progressIntervalMs);
+        }
         try {
           return { ...(await tool.handler(operationId, args)) };
         } catch (error) {
           return errorResult(String((error as Error)?.message ?? error));
+        } finally {
+          if (keepalive) clearInterval(keepalive);
         }
+      },
+    );
+  }
+
+  private registerCallerTool(mcp: McpServer, bridge: CallerToolBridge, tool: HeteroCallerTool) {
+    mcp.registerTool(
+      tool.name,
+      {
+        description: tool.description ?? tool.name,
+        inputSchema: fromJsonSchema<Record<string, unknown>>(
+          (tool.parameters ?? { properties: {}, type: 'object' }) as never,
+        ),
+        title: tool.name,
+      },
+      async (args, ctx) => {
+        const ccToolUseId = ctx.mcpReq._meta?.['claudecode/toolUseId'];
+        const rawProgressToken = ctx.mcpReq._meta?.progressToken;
+        const progressToken =
+          typeof rawProgressToken === 'string' || typeof rawProgressToken === 'number'
+            ? rawProgressToken
+            : undefined;
+        const onProgress =
+          progressToken !== undefined && ctx.mcpReq.notify
+            ? async (elapsedMs: number, totalMs: number) => {
+                try {
+                  await ctx.mcpReq.notify({
+                    method: 'notifications/progress',
+                    params: {
+                      message: `Waiting for the caller (${Math.round(elapsedMs / 1000)}s)`,
+                      progress: elapsedMs,
+                      progressToken,
+                      total: totalMs,
+                    },
+                  });
+                } catch {
+                  // The transport can close while the caller is still working.
+                }
+              }
+            : undefined;
+
+        const result = await bridge.pending(
+          {
+            arguments: args,
+            name: tool.name,
+            toolCallId: typeof ccToolUseId === 'string' ? ccToolUseId : undefined,
+          },
+          { intervalMs: this.progressIntervalMs, onProgress },
+        );
+        return formatCallerToolResult(result);
       },
     );
   }

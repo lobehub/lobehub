@@ -5,18 +5,48 @@ import { defineFixtures, single, variants } from './_helpers';
 export default defineFixtures({
   identifier: 'lobe-user-memory',
   fixtures: {
-    addExperienceMemory: single({
+    addActivityMemory: single({
       args: {
-        details: 'A reusable preview harness saved time compared with manual screenshot stitching.',
-        summary: 'Building /devtools made visual QA faster and repeatable.',
-        tags: ['devtools', 'preview', 'qa'],
-        title: 'Preview harness rollout',
-        withExperience: {
-          action: 'Built a development-only route backed by stable sample fixtures.',
-          keyLearning: 'Reusable preview pages reduce repeated manual validation work.',
-          possibleOutcome: 'Future render additions can be checked in one place.',
-          reasoning: 'A route-based harness is easier to maintain than ad hoc screenshot scripts.',
-          situation: 'We needed to verify many builtin tool cards quickly.',
+        details: 'Went through the build log together and split the slow step in two.',
+        summary: 'Cut the build from nine minutes to four.',
+        tags: ['build'],
+        title: 'Faster builds',
+        withActivity: {
+          associatedSubjects: [{ name: 'Lin', type: 'person' }],
+          feedback: 'Glad it no longer blocks reviews.',
+          narrative: 'Paired with Lin to find out why the build was slow.',
+          status: 'completed',
+          type: 'work',
+        },
+      },
+    }),
+    addContextMemory: single({
+      args: {
+        details: 'The new site replaces the docs and the blog.',
+        summary: 'Rebuilding the website before the spring launch.',
+        tags: ['website'],
+        title: 'Website rebuild',
+        withContext: {
+          currentStatus: 'ongoing',
+          description: 'Rebuilding the website before the spring launch.',
+          scoreImpact: 0.8,
+          scoreUrgency: 0.6,
+          title: 'Website rebuild',
+          type: 'project',
+        },
+      },
+    }),
+    addIdentityMemory: single({
+      args: {
+        summary: 'Leads the frontend team.',
+        tags: ['work'],
+        title: 'Frontend lead',
+        withIdentity: {
+          description: 'Leads the frontend team and reviews most interface changes.',
+          relationship: 'self',
+          role: 'Frontend lead',
+          scoreConfidence: 0.9,
+          type: 'professional',
         },
       },
     }),
@@ -59,15 +89,6 @@ export default defineFixtures({
               type: 'engineering',
             },
           ],
-          experiences: [
-            {
-              action: 'Adopted a route-based preview harness.',
-              id: 'experience_devtools',
-              keyLearning: 'Stable fixtures are cheaper than repeating manual screenshots.',
-              situation: 'Needed to verify many render components in one place.',
-              tags: ['render', 'qa'],
-            },
-          ],
           preferences: [
             {
               conclusionDirectives:
@@ -83,7 +104,6 @@ export default defineFixtures({
         label: 'No results',
         pluginState: {
           activities: [],
-          experiences: [],
           preferences: [],
         },
       },

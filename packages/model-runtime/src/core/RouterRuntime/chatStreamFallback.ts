@@ -1,3 +1,4 @@
+import { ModelOutputLimitError } from '../../errors';
 import type { ChatAttemptObservation } from './chatAttempt';
 import type { RouteAttemptFinished } from './routeAttempt';
 
@@ -80,6 +81,8 @@ export const createChatStreamFallbackResponse = async ({
     ) {
       return;
     }
+    // Any replay thinks just as long and bills the used-up output again.
+    if (result.error instanceof ModelOutputLimitError) return;
 
     if (shouldRetry) {
       let retry = false;

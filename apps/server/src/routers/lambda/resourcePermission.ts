@@ -15,6 +15,7 @@ import {
 } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import type { ResourceMeta } from '@/server/services/resourcePermission';
 import {
   buildResourcePermissionState,
@@ -54,6 +55,22 @@ const permissionProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
     },
   });
 });
+
+/**
+ * NOT_FOUND for the read-only access lookup. Clients routinely ask about
+ * resources outside the active workspace (e.g. Agents surfaced in a
+ * cross-workspace channel), so this is an expected answer rather than a
+ * server fault: keep it out of the error log. The client still gets NOT_FOUND.
+ */
+const silentResourceNotFound = () => {
+  const error = new TRPCError({
+    cause: new Error('Resource not found'),
+    code: 'NOT_FOUND',
+    message: 'Resource not found',
+  });
+  markSilentTRPCErrorLog(error.cause);
+  return error;
+};
 
 /**
  * Shared guard of every permission-management procedure: resolve the resource
@@ -169,12 +186,12 @@ export const resourcePermissionRouter = router({
     const meta = await getResourceMeta(ctx.serverDB, input.resourceType, input.resourceId);
     // Cross-workspace probing gets NOT_FOUND, same as a missing resource.
     if (!meta || meta.workspaceId !== ctx.workspaceId) {
-      throw new TRPCError({ code: 'NOT_FOUND', message: 'Resource not found' });
+      throw silentResourceNotFound();
     }
     // Private rows are creator-only (mirrors `canPerformResourceAction`):
     // don't leak existence/creator of another member's private resource.
     if (meta.visibility === 'private' && meta.userId !== ctx.userId) {
-      throw new TRPCError({ code: 'NOT_FOUND', message: 'Resource not found' });
+      throw silentResourceNotFound();
     }
 
     const [explicitAccessLevel, canManage] = await Promise.all([

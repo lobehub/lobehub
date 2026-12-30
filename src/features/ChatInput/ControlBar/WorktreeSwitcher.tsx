@@ -36,6 +36,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { gitService } from '@/services/git';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
@@ -586,7 +587,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
         {...stylex.props(styles.trigger)}
         role="button"
       >
-        <Icon icon={triggerIcon} size={13} />
+        <Icon icon={triggerIcon} size={ICON_SIZE.xs} />
       </div>
     );
 
@@ -614,7 +615,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                   <Input
                     autoFocus
                     placeholder={t('workingDirectory.worktreeSearchPlaceholder')}
-                    prefix={<Icon icon={SearchIcon} size={14} />}
+                    prefix={<Icon icon={SearchIcon} />}
                     size="small"
                     style={{ paddingInline: 0 }}
                     value={search}
@@ -636,7 +637,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                     >
                       <Icon
                         icon={RefreshCwIcon}
-                        size={12}
+                        size={ICON_SIZE.xs}
                         className={
                           isRefreshing ? stylex.props(styles.spinning).className : undefined
                         }
@@ -724,7 +725,6 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                               <Icon
                                 className={stylex.props(styles.check).className}
                                 icon={CheckIcon}
-                                size={14}
                               />
                             ) : (
                               removable && (
@@ -735,7 +735,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                                     role="button"
                                     onClick={(event) => handleRemoveWorktree(event, worktree)}
                                   >
-                                    <Icon icon={Trash2Icon} size={13} />
+                                    <Icon icon={Trash2Icon} size={ICON_SIZE.xs} />
                                   </div>
                                 </Tooltip>
                               )
@@ -756,7 +756,6 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                     <Icon
                       className={stylex.props(styles.createItemIcon).className}
                       icon={FolderPlusIcon}
-                      size={14}
                     />
                     <div>{t('workingDirectory.createWorktreeAction')}</div>
                   </DropdownMenuItem>

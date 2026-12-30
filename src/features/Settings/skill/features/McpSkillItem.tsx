@@ -8,11 +8,10 @@ import { useTranslation } from 'react-i18next';
 
 import MCPTag from '@/components/Plugins/MCPTag';
 import PluginTag from '@/components/Plugins/PluginTag';
+import { ICON_SIZE } from '@/const/iconSize';
 import McpDetail from '@/features/MCP/MCPDetail';
 import McpDetailLoading from '@/features/MCP/MCPDetail/Loading';
 import { createPluginDetailModal } from '@/features/PluginDetailModal';
-import { useToolStore } from '@/store/tool';
-import { pluginSelectors } from '@/store/tool/selectors';
 import { type LobeToolType } from '@/types/tool/tool';
 
 import Actions from './Actions';
@@ -55,8 +54,6 @@ const McpSkillItem = memo<McpSkillItemProps>(
     const isCustomPlugin = type === 'customPlugin';
     const isCommunityMCP = isMCP && !isCustomPlugin;
 
-    const plugin = useToolStore(pluginSelectors.getToolManifestById(identifier));
-
     const openDetail = () => {
       if (isCommunityMCP) {
         createModal({
@@ -73,11 +70,7 @@ const McpSkillItem = memo<McpSkillItemProps>(
       }
 
       if (isCustomPlugin) {
-        createPluginDetailModal({
-          id: identifier,
-          schema: plugin?.settings,
-          tab: 'info',
-        });
+        createPluginDetailModal({ id: identifier });
       }
     };
 
@@ -128,7 +121,7 @@ const McpSkillItem = memo<McpSkillItemProps>(
               {avatar && avatar !== 'MCP_AVATAR' ? (
                 <Avatar avatar={avatar} shape={'square'} size={16} />
               ) : (
-                <Icon icon={McpIcon} size={16} />
+                <Icon icon={McpIcon} size={ICON_SIZE.md} />
               )}
             </div>
             {/* lobe-design-ignore LOBE-DIV-CLICK: legacy compact row; its Actions menu is the keyboard path to the same detail */}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { LobeAgentChatConfig } from '../agent/chatConfig';
+import type { AgentHarness, LobeAgentChatConfig } from '../agent/chatConfig';
 import type { CreateThreadWithMessageParams } from '../aiChat';
 import type { DeviceUnavailableErrorData } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -8,11 +8,14 @@ import type { EvalToolForwardingConfig } from '../eval/agentEval';
 import type { EvalMemoryReference } from '../eval/evalMemory';
 import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
 import type { ComposerUserMessage, TaskDetail, UIChatMessage } from '../message';
-import type { ChatTopic } from '../topic';
+import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
 export * from './modelFacts';
+export * from './turn';
+export * from './turnBrowserTiming';
+export * from './turnOperationTiming';
 
 /**
  * Metadata a client resolved before the topic existed, carried by the first
@@ -34,6 +37,16 @@ export const initialTopicMetadataSchema = z.object({
    * topic's first native turn sends `plan` / `default` from it.
    */
   heteroPlanMode: z.boolean().optional(),
+  /**
+   * Explicit run account (e.g. a Coding Plan purchase ID or `device-login`) selected before
+   * the topic existed so the topic's first dispatched run routes with it.
+   */
+  heteroRunAccount: z
+    .object({
+      accountId: z.string().min(1).nullable(),
+      deviceId: z.string().min(1),
+    })
+    .optional(),
   repos: z.array(z.string()).optional(),
   /**
    * Cloud-sandbox placement the composer chose before any topic existed — an
@@ -99,6 +112,14 @@ export interface AgentSignalOperationMarker {
   sourceId?: string;
   /** Topic the run is scoped to. */
   topicId?: string;
+  /**
+   * Who started the run. `'user'` marks a run the user asked for explicitly (the
+   * conversation's "Save as skill" entry): its completion is projected even when
+   * Labs → Self-evolving is off, because the user, not a background policy,
+   * started it. `'nightly-review'` marks a Skill Curator run the nightly review started, gated
+   * by the nightly-review switch instead. Absent for background self-iteration.
+   */
+  trigger?: 'nightly-review' | 'user';
   /**
    * Causal message source for the signal. For user-feedback flows this is the
    * user message that triggered the receipt; it is not necessarily the message
@@ -340,6 +361,8 @@ export interface ExecAgentParams {
   appContext?: ExecAgentAppContext;
   /** Whether to auto-start execution after creating operation (default: true) */
   autoStart?: boolean;
+  /** Supported execution paths. The server chooses the owner; clients cannot force it. */
+  clientCapabilities?: string[];
   /** Client-minted ids for the rows this run creates (fresh sends only). */
   clientIds?: ExecAgentClientIds;
   /**
@@ -355,10 +378,19 @@ export interface ExecAgentParams {
    * pushing whole `uiMessages` snapshots to it. Absent ⇒ 1.
    */
   clientProtocol?: 1 | 2;
+  /** Identity of this send, retained across retries of the same command. */
+  commandId?: string;
   /** Explicit device ID to bind to the topic and activate for this run */
   deviceId?: string;
   /** Optional existing message IDs to include in context */
   existingMessageIds?: string[];
+  /**
+   * Deployment-specific parameters of the NEW topic this run opens
+   * (`lh topic send --new --ext key=value`), handed to the deployment's
+   * `resolveExecAgentExtensions` before the topic is written. The open-source
+   * build ignores them; so does a run that continues an existing topic.
+   */
+  extensions?: Record<string, string>;
   /**
    * File IDs of already-uploaded attachments to attach to the new user message.
    * Resolved server-side via FileModel.findByIds into imageList / videoList / fileList.
@@ -367,6 +399,8 @@ export interface ExecAgentParams {
    * use the internal `files` param instead.
    */
   fileIds?: string[];
+  /** Last committed history revision known to this client. */
+  historyRev?: number;
   /** Opt into runtime state snapshots on step_complete events. Defaults to false. */
   includeFinalState?: boolean;
   /** Additional system instructions appended after the agent's own system role */
@@ -405,6 +439,14 @@ export interface ExecAgentParams {
   replacesOperationId?: string;
   /** The agent slug to run (either agentId or slug is required) */
   slug?: string;
+  /**
+   * The device the user sent this message from: the desktop app's own gateway
+   * device id, sent with every target. Kept only when the sender owns the
+   * device, then stamped on the user message (`metadata.sourceDevice`); the
+   * `auto` target routes to it while it is online. Unlike `localDeviceId` it
+   * never changes the target or pins the run.
+   */
+  sourceDeviceId?: string;
   /**
    * The operation the launcher's run belongs to, when another agent started this
    * run. Every runtime hands its process its own `LOBEHUB_OPERATION_ID` but
@@ -447,6 +489,8 @@ export interface ExecAgentParams {
 export interface ScheduleAgentRunParams {
   /** The agent ID to run (either agentId or slug is required) */
   agentId?: string;
+  /** See {@link ExecAgentParams.clientCapabilities}. */
+  clientCapabilities?: string[];
   /** File IDs of already-uploaded attachments to attach when the run fires */
   fileIds?: string[];
   /** Group to file the topic under, when scheduling from a group conversation */
@@ -484,10 +528,14 @@ export interface ExecAgentResult {
   createdAt: string;
   /** The thread created for this run when `appContext.newThread` was supplied. */
   createdThreadId?: string;
+  /** Bound at acceptance. Missing on legacy servers. */
+  engine?: AgentHarness;
   /** Error message if operation failed to start */
   error?: string;
   /** Structured availability context when a device dispatch failed before acceptance. */
   errorData?: DeviceUnavailableErrorData;
+  /** Commands target this accepted generation, even if the topic is switched. */
+  generation?: number;
   /**
    * The run continues a group member's approved tool under the supervisor's
    * run (the supervisor keeps the topic and its stream). Explicit, because the
@@ -500,6 +548,7 @@ export interface ExecAgentResult {
    * talking to an older server that did not yet return this discriminator.
    */
   heteroType?: string | null;
+  historyRev?: number;
   /**
    * With `groupMemberContinuation`: the member's continuation operation. The
    * client-facing `operationId` then names the supervisor's run, so a client
@@ -543,6 +592,8 @@ export interface ExecAgentResult {
   token?: string;
   /** The topic ID (created or reused) */
   topicId: string;
+  /** Stable execution turn id across worker handoffs. */
+  turnId?: string;
   /** The user message ID created for this operation */
   userMessageId: string;
 }
@@ -636,6 +687,12 @@ export interface ExecGroupAgentResponse {
 export interface ExecSubAgentParams {
   /** The agent ID to execute */
   agentId: string;
+  /**
+   * The IM sender of the parent run, when a bot message started it. The child
+   * works for the same person, so it resolves device access and bot tools
+   * from the same context as its parent. Unset for first-party parents.
+   */
+  botContext?: ChatTopicBotContext;
   /** The Group ID (optional, only for Group mode) */
   groupId?: string;
   /** Instruction/prompt for the agent */
@@ -670,6 +727,8 @@ export interface ExecVirtualSubAgentParams {
    * answer is delivered to the parent as a separate message on completion.
    */
   background?: boolean;
+  /** See {@link ExecSubAgentParams.botContext}. */
+  botContext?: ChatTopicBotContext;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) for the
    * sub-agent run, from the parent agent's `agencyConfig.subagent.chatConfig`.
@@ -685,13 +744,16 @@ export interface ExecVirtualSubAgentParams {
   /**
    * What the child inherits when the parent runs inside an eval attempt: the
    * attempt's prompt context (session clock), its runtime (tool forwarding,
-   * Memory scope) and its step cap. Without these the child leaves the sandbox:
+   * Memory scope), its step cap and the contender's choice on replaying
+   * reasoning. Without these the child leaves the sandbox:
    * it reaches real services, the caller's own Memory and the wall clock, and
    * runs with no step limit.
    */
   eval?: {
     context?: { envPrompt?: string; sessionDate?: string; timezone?: string };
     maxSteps?: number;
+    /** The contender's choice on replaying reasoning; `null` sends none. */
+    preserveThinkingOverride?: boolean | null;
     runtime?: {
       /** The parent's tool allowlist; the child may not reach past it either. */
       allowedTools?: string[];
@@ -750,6 +812,8 @@ export interface ExecVirtualSubAgentParams {
 export interface ExecSubAgentResult {
   /** The assistant message ID created for this run */
   assistantMessageId: string;
+  /** The engine that runs it, absent for the previous one */
+  engine?: AgentHarness;
   /** Error message if execution failed to start */
   error?: string;
   /** Operation ID for tracking execution status */

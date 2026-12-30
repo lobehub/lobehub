@@ -2,36 +2,42 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { outputJson } from '../utils/format';
 import { log } from '../utils/logger';
 
 export function registerUserCommand(program: Command) {
   const user = program.command('user').description('Manage user account and settings');
 
-  // ── info ──────────────────────────────────────────────
+  // ── view ──────────────────────────────────────────────
 
-  user
-    .command('info')
-    .description('View user registration info')
-    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(async (options: { json?: string | boolean }) => {
-      const client = await getTrpcClient();
-      const result = await client.user.getUserRegistrationDuration.query();
+  registerCommandWithAliases(
+    user,
+    'view',
+    (cmd) =>
+      cmd
+        .description('View user registration info')
+        .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+        .action(async (options: { json?: string | boolean }) => {
+          const client = await getTrpcClient();
+          const result = await client.user.getUserRegistrationDuration.query();
 
-      if (options.json !== undefined) {
-        const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(result, fields);
-        return;
-      }
+          if (options.json !== undefined) {
+            const fields = typeof options.json === 'string' ? options.json : undefined;
+            outputJson(result, fields);
+            return;
+          }
 
-      const r = result as any;
-      if (typeof r === 'number') {
-        const days = Math.floor(r / (1000 * 60 * 60 * 24));
-        console.log(`Registered for ${pc.bold(String(days))} day(s).`);
-      } else {
-        console.log(JSON.stringify(result, null, 2));
-      }
-    });
+          const r = result as any;
+          if (typeof r === 'number') {
+            const days = Math.floor(r / (1000 * 60 * 60 * 24));
+            console.log(`Registered for ${pc.bold(String(days))} day(s).`);
+          } else {
+            console.log(JSON.stringify(result, null, 2));
+          }
+        }),
+    [{ nameAndArgs: 'info' }],
+  );
 
   // ── settings ──────────────────────────────────────────
 

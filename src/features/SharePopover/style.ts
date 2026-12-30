@@ -53,7 +53,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     width: 100%;
     min-height: ${densityVars.rowHeight};
-    margin-block-start: 6px;
+    margin-block-start: ${densityVars.spaceXs};
     padding-inline: 10px;
     border: none;
     border-radius: ${densityVars.radius};
@@ -90,7 +90,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     padding: 6px;
   `,
   section: css`
-    padding-block: 10px 12px;
+    padding-block: ${densityVars.spaceMd} ${densityVars.spaceBase};
     padding-inline: 10px;
   `,
   url: css`

@@ -6,6 +6,7 @@ import type { Stream } from 'openai/streaming';
 
 import type {
   ChatCompletionErrorPayload,
+  ChatMethodOptions,
   ChatStreamCallbacks,
   ChatStreamPayload,
   GenerateObjectPayload,
@@ -37,8 +38,10 @@ export type ChatCompletionCreateParamsWithPromptCacheKey = Omit<
   OpenAI.ChatCompletionCreateParamsNonStreaming,
   'reasoning_effort'
 > &
-  Pick<OpenAIExtraParams, 'prompt_cache_key'> &
-  Pick<GenerateObjectPayload, 'reasoning_effort'>;
+  Pick<OpenAIExtraParams, 'prompt_cache_key'> & {
+    /** `no_think` is how Hy models spell `none` (`toWireReasoningEffort`). */
+    reasoning_effort?: GenerateObjectPayload['reasoning_effort'] | 'no_think';
+  };
 export type ResponseCreateParamsWithPromptCacheKey = (
   OpenAI.Responses.ResponseCreateParamsStreaming | OpenAI.Responses.ResponseCreateParams
 ) &
@@ -65,6 +68,11 @@ export interface CustomClientOptions<T extends Record<string, any> = any> {
     client: any,
     payload: ChatStreamPayload,
     instance: any,
+    /**
+     * The client has to end its request when `signal` aborts, and to call `onProviderEvent` for
+     * everything that arrives.
+     */
+    options?: Pick<ChatMethodOptions, 'onProviderEvent' | 'signal'>,
   ) => ReadableStream<any>;
   createClient?: (options: ConstructorOptions<T>) => any;
 }
@@ -73,6 +81,12 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
   apiKey?: string;
   baseURL?: string;
   chatCompletion?: {
+    /**
+     * Id prefixes of the models that use the Responses API while the user has not touched the
+     * provider's switch. Unlike `useResponseModels`, it does not restrict which models an
+     * explicit "on" covers. Normally the provider card's `settings.responsesApiModels`.
+     */
+    defaultResponseModels?: string[];
     /**
      * When set, the factory runs a pre-flight token estimate against the
      * provided model list before dispatching to upstream. If the estimated
@@ -90,6 +104,17 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
     contextPreFlight?: AssertContextWithinWindowOptions & {
       models: AiFullModelCard[];
     };
+    /**
+     * Whether Chat Completions requests declare tools activated mid-conversation inside the
+     * activating tool result instead of the top-level `tools` list. Only for upstreams that
+     * accept calls to a function declared that way. A channel's `toolResultAnchoring` option
+     * takes precedence over this default.
+     */
+    anchorToolsInToolResults?: (context: {
+      baseURL?: string;
+      model: string;
+      options: ConstructorOptions<T>;
+    }) => boolean;
     excludeUsage?: boolean;
     forceImageBase64?: boolean;
     forceVideoBase64?: boolean;

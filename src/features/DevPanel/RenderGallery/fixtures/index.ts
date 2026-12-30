@@ -24,15 +24,20 @@ import lobeGroupManagement from './lobe-group-management';
 import lobeImageGeneration from './lobe-image-generation';
 import lobeKnowledgeBase from './lobe-knowledge-base';
 import lobeLocalSystem from './lobe-local-system';
+import lobeMcpEvents from './lobe-mcp-events';
+import lobeMessage from './lobe-message';
 import lobeNotebook from './lobe-notebook';
 import lobePageAgent from './lobe-page-agent';
+import lobeRemoteDevice from './lobe-remote-device';
 import lobeSkillStore from './lobe-skill-store';
 import lobeSkills from './lobe-skills';
 import lobeTask from './lobe-task';
+import lobeTaskManagement from './lobe-task-management';
 import lobeUserInteraction from './lobe-user-interaction';
 import lobeUserMemory from './lobe-user-memory';
+import lobeVideoGeneration from './lobe-video-generation';
 import lobeWebBrowsing from './lobe-web-browsing';
-import lobeWebOnboarding from './lobe-web-onboarding';
+import lobeWebhook from './lobe-webhook';
 import { lobeAuv } from './lobeAuv';
 
 export type { ToolRenderFixture, ToolRenderFixtureVariant } from '../lifecycleMode';
@@ -103,15 +108,20 @@ const toolsetModules: ToolsetFixtureModule[] = [
   lobeImageGeneration,
   lobeKnowledgeBase,
   lobeLocalSystem,
+  lobeMcpEvents,
+  lobeMessage,
   lobeNotebook,
   lobePageAgent,
+  lobeRemoteDevice,
   lobeSkillStore,
   lobeSkills,
   lobeTask,
+  lobeTaskManagement,
   lobeUserInteraction,
   lobeUserMemory,
+  lobeVideoGeneration,
   lobeWebBrowsing,
-  lobeWebOnboarding,
+  lobeWebhook,
 ];
 
 const fixtureRegistry = new Map<string, ToolRenderFixture>();

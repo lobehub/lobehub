@@ -78,7 +78,7 @@ describe('lh acceptance — canonical run tree', () => {
     ]);
 
     const lines = consoleSpy.mock.calls.map((call) => String(call[0]));
-    expect(lines).toContain('acceptance: https://app.lobehub.com/acceptance/acc_1');
+    expect(lines).toContain('acceptance: https://lobehub.com/acceptance/acc_1');
     expect(lines.some((line) => line.includes('/verify/'))).toBe(false);
   });
 
@@ -127,7 +127,7 @@ describe('lh acceptance — canonical run tree', () => {
 
     const output = JSON.parse(consoleSpy.mock.calls.map((call) => String(call[0])).join(''));
     expect(output).toMatchObject({
-      acceptanceUrl: 'https://app.lobehub.com/acceptance/acc_1',
+      acceptanceUrl: 'https://lobehub.com/acceptance/acc_1',
       roundIndex: 2,
     });
     expect(output).not.toHaveProperty('url');

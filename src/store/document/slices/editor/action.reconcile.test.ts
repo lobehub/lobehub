@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope } from '@/libs/replica';
 import { documentService } from '@/services/document';
@@ -76,6 +76,24 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
     });
     // Reset editor separately (store internal state)
     useDocumentStore.setState({ editor: undefined });
+  });
+
+  // Several cases here switch to fake timers. Restoring them here keeps one
+  // failing case from leaving a frozen clock behind, which turns every later
+  // `waitFor` in this file into a timeout.
+  //
+  // Cancel every debounced autosave first, while the case's clock is still
+  // installed. The store is a singleton and `beforeEach` only cleans documents
+  // still in `documents`: a save that settles after `closeDocument` re-arms an
+  // autosave for the closed document, and that debounce instance survives into
+  // the next case. Once the fake clock that held its timer is torn down, the
+  // timer never fires, and a lodash-compatible debounce (es-toolkit >= 1.54)
+  // keeps waiting on it instead of rescheduling, so the next case's autosave
+  // never runs.
+  afterEach(() => {
+    const { cancelDebouncedSave } = useDocumentStore.getState();
+    for (const id of ['doc-1', 'doc-2']) cancelDebouncedSave(id);
+    vi.useRealTimers();
   });
 
   describe('reconcileRemote', () => {
@@ -253,6 +271,74 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
         saveStatus: 'saved',
       });
       vi.useRealTimers();
+    });
+
+    // Another member saved the page: its size notice follows what the server
+    // measured for that body, not what this client last saved or was told.
+    describe('size', () => {
+      const stale = { bodyBytes: 76_150, limit: 65_536, state: 'blocked' as const };
+      const fresh = { bodyBytes: 41_157, limit: 65_536, plan: 'free', state: 'ok' as const };
+      const initWithSize = (result: { current: ReturnType<typeof useDocumentStore.getState> }) =>
+        act(() => {
+          result.current.initDocumentWithEditor({
+            content: '# Old',
+            documentId: 'doc-1',
+            editor: createValidMockEditor() as any,
+            editorData: baseEditorData,
+            sourceType: 'page',
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          });
+          result.current.setDocumentSize('doc-1', stale);
+        });
+
+      it('takes the size the server reports with a remote body it adopts', () => {
+        const { result } = renderHook(() => useDocumentStore());
+        initWithSize(result);
+
+        act(() => {
+          result.current.reconcileRemote('doc-1', {
+            content: '# Shrunk',
+            editorData: { root: { children: [], type: 'root' } },
+            size: fresh,
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          });
+        });
+
+        expect(result.current.documents['doc-1']?.size).toEqual(fresh);
+      });
+
+      it('takes the size of a newer row whose body it already holds', () => {
+        const { result } = renderHook(() => useDocumentStore());
+        initWithSize(result);
+
+        act(() => {
+          result.current.reconcileRemote('doc-1', {
+            content: '# Old',
+            editorData: structuredClone(baseEditorData),
+            size: fresh,
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          });
+        });
+
+        expect(result.current.documents['doc-1']?.size).toEqual(fresh);
+      });
+
+      // The room reports its own page's size; its projected row can lag behind it.
+      it('keeps the size a room reported for a room page', () => {
+        const { result } = renderHook(() => useDocumentStore());
+        initWithSize(result);
+        act(() => result.current.setDocumentCollab('doc-1', true));
+
+        act(() => {
+          result.current.reconcileRemote('doc-1', {
+            content: '# Old',
+            size: fresh,
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          });
+        });
+
+        expect(result.current.documents['doc-1']?.size).toEqual(stale);
+      });
     });
   });
 
@@ -646,8 +732,14 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
         saveStatus: 'idle',
       });
 
+      // The re-armed autosave is fire-and-forget behind the debounce. Flush it
+      // explicitly instead of racing the fake clock, then await the save it
+      // started, so the count below is about the re-arm and not about timers.
+      act(() => {
+        result.current.flushSave('doc-1');
+      });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(5000);
+        await result.current.getPendingSave('doc-1');
       });
       expect(documentService.updateDocument).toHaveBeenCalledTimes(3);
       expect(result.current.documents['doc-1']).toMatchObject({

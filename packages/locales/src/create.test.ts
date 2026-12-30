@@ -1,15 +1,17 @@
 import type { InitOptions } from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { addResourceBundle, emit, init, on, reloadResources, storeOn, use } = vi.hoisted(() => ({
-  addResourceBundle: vi.fn(),
-  emit: vi.fn(),
-  init: vi.fn((_options: InitOptions) => Promise.resolve()),
-  on: vi.fn(),
-  reloadResources: vi.fn(() => Promise.resolve()),
-  storeOn: vi.fn(),
-  use: vi.fn(),
-}));
+const { addResourceBundle, emit, init, loadNamespaces, on, reloadResources, storeOn, use } =
+  vi.hoisted(() => ({
+    addResourceBundle: vi.fn(),
+    emit: vi.fn(),
+    init: vi.fn((_options: InitOptions) => Promise.resolve()),
+    loadNamespaces: vi.fn(() => Promise.resolve()),
+    on: vi.fn(),
+    reloadResources: vi.fn(() => Promise.resolve()),
+    storeOn: vi.fn(),
+    use: vi.fn(),
+  }));
 
 vi.mock('i18next', () => {
   const instance: any = {
@@ -17,6 +19,7 @@ vi.mock('i18next', () => {
     emit,
     init,
     language: 'zh-CN',
+    loadNamespaces,
     on,
     reloadResources,
     store: { on: storeOn },
@@ -38,6 +41,7 @@ describe('createI18nNext', () => {
     addResourceBundle.mockClear();
     init.mockClear();
     emit.mockClear();
+    loadNamespaces.mockClear();
     reloadResources.mockClear();
   });
 
@@ -51,6 +55,14 @@ describe('createI18nNext', () => {
     // `bindI18nStore: 'added'` re-renders every `useTranslation` consumer once per
     // lazily-loaded bundle — ~30 full-tree passes during boot.
     expect(init.mock.calls[0]![0].react).not.toHaveProperty('bindI18nStore');
+  });
+
+  it('starts loading the navigation shell namespaces right after init', async () => {
+    await createI18nNext('zh-CN').init();
+    await vi.waitFor(() => expect(loadNamespaces).toHaveBeenCalled());
+
+    // The sidebars ask for these on mount; until they land they render raw keys.
+    expect(loadNamespaces).toHaveBeenCalledWith(['notification', 'project', 'topic']);
   });
 
   it('emits one languageChanged after the fallback resources are replaced', async () => {

@@ -6,6 +6,7 @@ import { Settings, Zap } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { densityTokens } from '@/styles/density.stylex';
@@ -87,7 +88,7 @@ const PopoverContent = memo<PopoverContentProps>(
         {showFooter && (
           <div {...stylex.props(styles.footer)}>
             <span {...stylex.props(styles.statsItem)}>
-              <Icon icon={Zap} size={12} />
+              <Icon icon={Zap} />
               {autoCount}
             </span>
             <Flexbox horizontal align="center" gap={2} style={{ marginInlineStart: 'auto' }}>
@@ -102,7 +103,7 @@ const PopoverContent = memo<PopoverContentProps>(
                   navigate(buildAgentProfileTabPath(agentId, 'tools'));
                 }}
               >
-                <Icon icon={Settings} size={14} />
+                <Icon icon={Settings} size={ICON_SIZE.sm} />
               </button>
             </Flexbox>
           </div>

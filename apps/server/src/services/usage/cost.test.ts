@@ -76,3 +76,18 @@ describe('computeMessageCostSplit', () => {
     expect(split.totalTokens).toBe(1600);
   });
 });
+
+describe('heterogeneous model pricing', () => {
+  it.each([
+    ['codex', 'gpt-6.1-sol', 2],
+    ['unknown-provider', 'gpt-6.1-sol', 2],
+    ['antigravity', 'gemini-4-neon-high', 3],
+    ['claude-code', 'claude-opus-5-5', 4],
+    ['opencode', 'google/gemini-4-neon-high', 3],
+  ])('prices %s / %s at the vendor rate', (provider, model, expectedCost) => {
+    const split = computeMessageCostSplit({ totalInputTokens: 1_000_000 }, provider, model);
+
+    expect(split.priced).toBe(true);
+    expect(split.totalCost).toBe(expectedCost);
+  });
+});

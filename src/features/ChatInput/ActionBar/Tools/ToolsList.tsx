@@ -6,13 +6,17 @@ import type { ReactNode } from 'react';
 import { Fragment, isValidElement, memo } from 'react';
 
 import { useDensityTokens } from '@/styles/density';
-import { sidebarRow } from '@/styles/density.stylex';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { useDetailPopoverState } from '../components/useDetailPopoverState';
 import { useScrollSignal } from './ScrollSignalContext';
 
 const styles = stylex.create({
-  groupLabel: { paddingBlockStart: '10px', paddingBlockEnd: '4px', paddingInline: '10px' },
+  groupLabel: {
+    paddingBlockStart: densityTokens['--lobe-density-space-md'],
+    paddingBlockEnd: densityTokens['--lobe-density-space2xs'],
+    paddingInline: '10px',
+  },
   item: {
     cursor: 'pointer',
     display: 'flex',

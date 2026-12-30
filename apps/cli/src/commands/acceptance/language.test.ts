@@ -11,7 +11,7 @@ import {
 } from './language';
 
 vi.mock('../../settings', () => ({
-  resolveServerUrl: () => 'https://user:secret@app.lobehub.com',
+  resolveServerUrl: () => 'https://user:secret@chat.example.com',
 }));
 
 const clientFor = (responseLanguage?: string) => ({
@@ -124,7 +124,7 @@ describe('assertReportLanguage', () => {
     expect(message).toContain('response language (settings.general.responseLanguage) is "zh-CN"');
     expect(message).toContain('cases[screen].observation: "The page showed the retry button."');
     expect(message).not.toContain('title:');
-    expect(message).toContain('https://app.lobehub.com/settings/appearance');
+    expect(message).toContain('https://chat.example.com/settings/appearance');
     expect(message).not.toContain('secret');
   });
 
@@ -136,7 +136,7 @@ describe('assertReportLanguage', () => {
     ).resolves.toEqual({ status: 'unset' });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('no response language set'));
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('https://app.lobehub.com/settings/appearance'),
+      expect.stringContaining('https://chat.example.com/settings/appearance'),
     );
   });
 });

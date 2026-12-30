@@ -96,12 +96,10 @@ const RunVerifyTag = memo<RunVerifyTagProps>(({ verify }) => {
 
   return (
     <Tag
+      icon={<Icon color={meta.color} icon={meta.icon} spin={'spin' in meta && meta.spin} />}
       size={'small'}
       style={{ cursor: verify.acceptanceId ? 'pointer' : undefined, flexShrink: 0 }}
       title={round ? `${round} · ${label}` : label}
-      icon={
-        <Icon color={meta.color} icon={meta.icon} size={12} spin={'spin' in meta && meta.spin} />
-      }
       onClick={
         verify.acceptanceId
           ? (event) => {

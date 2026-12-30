@@ -93,14 +93,20 @@ const { SERVER_CONFIG_PLACEHOLDER } = await import(
 );
 
 const assertDocument = async (html, clientDir, label) => {
-  if (!html.includes(SERVER_CONFIG_PLACEHOLDER))
+  const serverConfigPos = html.indexOf(SERVER_CONFIG_PLACEHOLDER);
+  if (serverConfigPos === -1)
     throw new Error(`${label} lost the server-config placeholder the worker replaces`);
+
+  const beaconPos = html.indexOf('app_html_received');
+  if (beaconPos === -1 || beaconPos < serverConfigPos)
+    throw new Error(`${label} lost the landing load beacon after the server-config placeholder`);
 
   const title = html.match(/<title>([^<]*)<\/title>/)?.[1];
   if (!title) throw new Error(`${label} rendered without a title`);
 
-  if (!/<meta[^>]+name="robots"/.test(html))
-    throw new Error(`${label} rendered without a robots directive`);
+  const robotsTag = html.match(/<meta[^>]+name="robots"[^>]*>/i)?.[0];
+  if (!robotsTag || !/content="noindex,\s*nofollow"/i.test(robotsTag))
+    throw new Error(`${label} rendered without a noindex, nofollow robots directive`);
 
   await assertAssetsResolve(html, clientDir, label);
 };
@@ -139,7 +145,8 @@ const main = async () => {
     const buildDir = `build-${locale}`;
     const elapsed = await buildPassAsync(locale, buildDir);
 
-    for (const route of PRERENDER_ROUTES) {
+    // '' is the SPA shell (/index.html) that param routes are served from.
+    for (const route of [...PRERENDER_ROUTES, '']) {
       const source = path.join(
         appRoot,
         buildDir,
@@ -157,7 +164,11 @@ const main = async () => {
 
       // Only the SSR environment carries the locale, so every pass emits the
       // same client assets — a stale hash here means that stopped being true.
-      await assertDocument(await readFile(source, 'utf8'), defaultClient, `${locale}${route}`);
+      await assertDocument(
+        await readFile(source, 'utf8'),
+        defaultClient,
+        `${locale}${route || '/ (spa fallback)'}`,
+      );
 
       await mkdir(path.dirname(target), { recursive: true });
       await cp(source, target);
@@ -166,7 +177,7 @@ const main = async () => {
     await rm(path.join(appRoot, buildDir), { force: true, recursive: true });
     done += 1;
     console.log(
-      `  [${String(done).padStart(2)}/${remaining.length}] ${locale.padEnd(6)} ${PRERENDER_ROUTES.length} documents in ${(elapsed / 1000).toFixed(1)}s`,
+      `  [${String(done).padStart(2)}/${remaining.length}] ${locale.padEnd(6)} ${PRERENDER_ROUTES.length + 1} documents in ${(elapsed / 1000).toFixed(1)}s`,
     );
   });
 

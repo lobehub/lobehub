@@ -49,3 +49,25 @@ describe('uploadMediaBlocks', () => {
     );
   });
 });
+
+describe('contentBlocksToMarkdown', () => {
+  it('keeps a resource link without its metadata and icons', async () => {
+    const markdown = await contentBlocksToMarkdown(
+      [
+        { text: 'Exported', type: 'text' },
+        {
+          _meta: { view: 'only' },
+          icons: [{ src: 'https://example.com/csv.svg' }],
+          name: 'report.csv',
+          type: 'resource_link',
+          uri: 'https://example.com/report.csv',
+        },
+      ],
+      async (key) => key,
+    );
+
+    expect(markdown).toBe(
+      'Exported\n\n<resource type="resource_link">{"name":"report.csv","uri":"https://example.com/report.csv"}</resource>',
+    );
+  });
+});

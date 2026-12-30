@@ -70,11 +70,21 @@ describe('sanitizeVisitorError', () => {
     expect(sanitizeVisitorError(error)).toEqual(error);
   });
 
+  // The visitor must still read that a tip lets the share reply again.
+  it("keeps a share's exhausted-funds refusal readable", () => {
+    const error = {
+      message: 'This shared Agent has run out of funds for visitor replies',
+      type: ChatErrorType.ShareFundingExhausted,
+    };
+
+    expect(sanitizeVisitorError(error)).toEqual(error);
+  });
+
   it('projects every other code down to a generic type and drops the raw payload', () => {
     const sanitized = sanitizeVisitorError({
       body: { provider: 'openai', raw: 'invalid key sk-…' },
       message: 'OpenAI rejected the creator key',
-      type: 'InvalidProviderAPIKey' as ChatErrorType,
+      type: AgentRuntimeErrorType.InvalidProviderAPIKey,
     });
 
     expect(sanitized).toEqual({ type: AgentRuntimeErrorType.AgentRuntimeError });
@@ -87,6 +97,28 @@ describe('sanitizeVisitorError', () => {
 });
 
 describe('toVisitorMessage', () => {
+  it('does not disclose the creator model route', () => {
+    const metadata = { turnRoute: 'private-route', operationId: 'turn' };
+    const visitor = toVisitorMessage(
+      message({
+        metadata,
+        pluginState: {
+          result: {
+            costMicros: 91,
+            turnRoute: 'private-route',
+            usageSummary: { inputTokens: 23 },
+            value: 3,
+          },
+        },
+      }),
+    );
+    expect(visitor.metadata).toEqual({ operationId: 'turn' });
+    expect(visitor.pluginState).toEqual({
+      result: { costMicros: 91, usageSummary: {}, value: 3 },
+    });
+    expect(metadata.turnRoute).toBe('private-route');
+  });
+
   it('drops creator identity, model choice and spend by default', () => {
     const visitor = toVisitorMessage(
       message({
@@ -219,7 +251,7 @@ describe('toVisitorMessage', () => {
   it('projects the error to a classified type', () => {
     const raw = {
       message: 'OpenAI rejected the creator key',
-      type: 'InvalidProviderAPIKey' as ChatErrorType,
+      type: AgentRuntimeErrorType.InvalidProviderAPIKey,
     };
 
     expect(toVisitorMessage(message({ error: raw })).error).toEqual({

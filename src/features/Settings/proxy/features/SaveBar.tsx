@@ -115,7 +115,7 @@ const SaveBar = memo<SaveBarProps>(({ error, isDirty, isSaving, onReset, onSave 
               className={stylex.props(styles.resetButton).className}
               disabled={isSaving}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={onReset}
             >
               {t('proxy.resetButton')}
@@ -124,7 +124,7 @@ const SaveBar = memo<SaveBarProps>(({ error, isDirty, isSaving, onReset, onSave 
               className={stylex.props(styles.saveButton).className}
               loading={isSaving}
               size="small"
-              type="primary"
+              variant="primary"
               onClick={onSave}
             >
               {t('proxy.saveButton')}

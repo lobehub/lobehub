@@ -38,7 +38,7 @@ const ShareText = memo<ShareTextProps>(({ item }) => {
         block
         icon={CopyIcon}
         size={isMobile ? undefined : 'large'}
-        type={'primary'}
+        variant={'primary'}
         onClick={async () => {
           await copyToClipboard(content);
           toast.success(t('copySuccess', { ns: 'common' }));

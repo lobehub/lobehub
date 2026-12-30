@@ -3,17 +3,22 @@ import type { Client } from '@upstash/workflow';
 
 import { appEnv } from '@/envs/app';
 import { OtelWorkflowClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 
 import type { DispatchTopicAutoSummaryPayload, ExecuteTopicAutoSummaryPayload } from './types';
 
 const DISPATCH_PATH = '/api/workflows/topic-auto-summary/dispatch';
 const EXECUTE_PATH = '/api/workflows/topic-auto-summary/execute';
+const EXECUTE_RETRIES = 2;
 
 const getClient = (): Client => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to trigger topic auto-summary workflows');
-  const config: ConstructorParameters<typeof Client>[0] = { token };
-  if (process.env.QSTASH_URL) (config as Record<string, unknown>).url = process.env.QSTASH_URL;
+  // NOTICE: `qstashEndpoint` keeps triggers on the same endpoint as the serve-side client.
+  const config: ConstructorParameters<typeof Client>[0] = {
+    token,
+    ...qstashEndpoint,
+  };
   return new OtelWorkflowClient(config);
 };
 
@@ -46,6 +51,12 @@ export class TopicAutoSummaryWorkflow {
         key: `topic-auto-summary.execute.user.${payload.userId}`,
         parallelism: 2,
       } satisfies FlowControl,
+      // Model-call failures (timeouts, 429, 5xx, provider rejections) end the
+      // step normally and are deferred to the next dispatch run, so retries
+      // only cover unexpected errors such as a database outage. Two retries
+      // (instead of Upstash's default three) keep those visible without
+      // multiplying the 5xx count.
+      retries: EXECUTE_RETRIES,
       url: getUrl(EXECUTE_PATH),
     });
   }

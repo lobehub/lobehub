@@ -6,13 +6,21 @@ import { SearchIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useHeaderActionSize } from '@/styles/density';
 
-const SearchInput = memo(() => {
+interface SearchInputProps {
+  /** Fills its row, already open: a phone header has no room to open the field in place. */
+  block?: boolean;
+  /** Called when the field opens or closes. */
+  onExpandedChange?: (expanded: boolean) => void;
+}
+
+const SearchInput = memo<SearchInputProps>(({ block, onExpandedChange }) => {
   const { t } = useTranslation('components');
   const headerActionSize = useHeaderActionSize(true);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!block);
   const [showIcon, setShowIcon] = useState(true);
   const [localQuery, setLocalQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -28,14 +36,16 @@ const SearchInput = memo(() => {
   const handleExpand = useCallback(() => {
     setShowIcon(false);
     setExpanded(true);
+    onExpandedChange?.(true);
     setTimeout(() => inputRef.current?.focus(), 0);
-  }, []);
+  }, [onExpandedChange]);
 
   const handleCollapse = useCallback(() => {
     setExpanded(false);
     setLocalQuery('');
     setSearchQuery(null);
-  }, [setSearchQuery]);
+    onExpandedChange?.(false);
+  }, [onExpandedChange, setSearchQuery]);
 
   const handleBlur = useCallback(() => {
     if (!localQuery) {
@@ -58,6 +68,28 @@ const SearchInput = memo(() => {
     [handleCollapse],
   );
 
+  const input = (
+    <Input
+      autoFocus={block}
+      placeholder={t('FileManager.search.placeholder')}
+      prefix={<SearchIcon size={ICON_SIZE.sm} />}
+      ref={inputRef}
+      size="small"
+      style={{ width: block ? '100%' : 200 }}
+      value={localQuery}
+      suffix={
+        localQuery ? (
+          <XIcon size={ICON_SIZE.sm} style={{ cursor: 'pointer' }} onClick={handleCollapse} />
+        ) : undefined
+      }
+      onBlur={handleBlur}
+      onChange={(e) => setLocalQuery(e.target.value)}
+      onKeyDown={handleKeyDown}
+    />
+  );
+
+  if (block) return input;
+
   return (
     <>
       <div
@@ -69,22 +101,7 @@ const SearchInput = memo(() => {
         }}
         onTransitionEnd={handleTransitionEnd}
       >
-        <Input
-          placeholder={t('FileManager.search.placeholder')}
-          prefix={<SearchIcon size={14} />}
-          ref={inputRef}
-          size="small"
-          style={{ width: 200 }}
-          value={localQuery}
-          suffix={
-            localQuery ? (
-              <XIcon size={14} style={{ cursor: 'pointer' }} onClick={handleCollapse} />
-            ) : undefined
-          }
-          onBlur={handleBlur}
-          onChange={(e) => setLocalQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
-        />
+        {input}
       </div>
       {showIcon && (
         <ActionIcon

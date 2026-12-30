@@ -7,8 +7,10 @@ import type {
   LLMAttemptInput,
   LLMAttemptOutput,
   LLMCallErrorInput,
+  LLMContextStreamInput,
   LLMRetryInput,
   LLMRetryPolicy,
+  LLMStreamHandlers,
   LLMStreamPayload,
   LLMStreamResult,
   LLMTrace,
@@ -22,10 +24,13 @@ import {
 } from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import {
+  type ChatMethodOptions,
   type ChatStreamPayload,
   consumeStreamUntilDone,
   ModelEmptyError,
+  ModelOutputLimitError,
   type ModelRuntime,
+  type ModelRuntimeDiagnostics,
 } from '@lobechat/model-runtime';
 import {
   context as otelContext,
@@ -39,15 +44,19 @@ import {
   chatSpanName,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
-import { type AiModelConfig, ModelProvider } from 'model-bank';
+import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
+import { type AiModelConfig } from 'model-bank';
+import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
 import { AiModelModel } from '@/database/models/aiModel';
+import { AiProviderModel } from '@/database/models/aiProvider';
 import {
   initModelRuntimeFromDB,
+  type ProviderConfigSnapshot,
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
+import { noteLlmRetry, startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -63,6 +72,12 @@ import type { LlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
 import { resolveLlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
 import { getAgentRuntimeRedisClient } from '../redis';
 import type { IStreamEventManager } from '../types';
+import {
+  chatUnderWatch,
+  isDocumentRequest,
+  isProviderResponseTimeoutError,
+  watchModelResponse,
+} from './modelResponseWatch';
 import { createServerCallLlmAttempt, isLlmStepTimeoutError } from './serverCallLlmAttempt';
 import { resolveStepMaxTokens } from './stepOutputCap';
 
@@ -80,18 +95,8 @@ const SERVER_LLM_RETRY_POLICY = {
   noRetryProviders: [BRANDING_PROVIDER],
 };
 
-/**
- * Providers that address the request model by the card's
- * `config.deploymentName` (their adapters read the field and build the final
- * request model from it). Gating the injected field to this set keeps the
- * internal mapping from leaking upstream through adapters that don't consume
- * it (OpenAI-compatible factories forward unknown payload fields).
- */
-const DEPLOYMENT_NAME_PROVIDERS = new Set<string>([
-  ModelProvider.Azure,
-  ModelProvider.Spark,
-  ModelProvider.Volcengine,
-]);
+/** The platform's own provider tries several channels in one call and times each itself. */
+const isWatchedProvider = (provider: string) => provider !== BRANDING_PROVIDER;
 
 const NETWORK_EMPTY_COMPLETION_MAX_RETRIES = 3;
 const NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS = NETWORK_EMPTY_COMPLETION_MAX_RETRIES + 1;
@@ -199,6 +204,8 @@ class ServerLLMTrace implements LLMTrace {
   private readonly chatSpan: ReturnType<typeof agentRuntimeTracer.startSpan>;
   private firstChunkAt?: number;
   private readonly llmStartTime = Date.now();
+  /** TTFT, stream and finalize time, model and tokens for the step's log line. */
+  private readonly observation: ReturnType<typeof startLlmCallObservation>;
   private readonly operationLogId: string;
 
   constructor(
@@ -206,6 +213,7 @@ class ServerLLMTrace implements LLMTrace {
     input: LLMTraceInput,
   ) {
     this.operationLogId = `${ctx.operationId}:${ctx.stepIndex}`;
+    this.observation = startLlmCallObservation({ model: input.model, provider: input.provider });
     log(
       '[%s][call_llm] Starting operation with prepared assistant message: %s',
       this.operationLogId,
@@ -235,15 +243,18 @@ class ServerLLMTrace implements LLMTrace {
       });
     }
     this.chatSpan.end();
+    this.observation?.close();
   }
 
   onFirstChunk() {
+    this.observation?.firstChunk();
     if (this.firstChunkAt === undefined) {
       this.firstChunkAt = Date.now() - this.llmStartTime;
     }
   }
 
   recordResult(output: LLMAttemptOutput) {
+    this.observation?.result(output);
     return this.run(async () => {
       log('[%s] call_llm completed', this.operationLogId);
       this.chatSpan.setAttributes(
@@ -308,6 +319,16 @@ export class ServerLLMTransport implements LLMTransport {
   >();
 
   /**
+   * One raw `ai_providers` row read per provider for this request, shared by
+   * runtime initialization and the Responses API preference lookup. The
+   * keyVaults stay encrypted until `initModelRuntimeFromDB` decrypts them.
+   */
+  private readonly providerConfigPromises = new Map<
+    string,
+    Promise<ProviderConfigSnapshot | undefined>
+  >();
+
+  /**
    * Deployment names the live catalog resolved for a run's model, per
    * provider:model. The run's attempts share one resolution (retries included)
    * instead of paying a catalog read per attempt; a resolution failure is not
@@ -342,6 +363,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   async runAttempt(input: LLMAttemptInput): Promise<LLMAttemptExecution> {
+    // Not in `onRetry`: a run can be stopped while it waits for the next attempt.
+    if (input.attempt > 1) noteLlmRetry();
     const site = await this.getExecutionSite(input.provider, input.state);
 
     if (site.site === 'unavailable') {
@@ -374,19 +397,26 @@ export class ServerLLMTransport implements LLMTransport {
     const modelRuntime = await this.getModelRuntime(input.provider);
     const execution = await this.runAttemptWithRuntime(input, modelRuntime, this.ctx, {
       enforceInvocationDeadline: true,
+      watchResponse: isWatchedProvider(input.provider),
     });
-    if (!execution.ok && isLlmStepTimeoutError(execution.error)) {
-      await this.keepPartialOnStepTimeout(input, execution);
+    if (
+      !execution.ok &&
+      (isLlmStepTimeoutError(execution.error) ||
+        isProviderResponseTimeoutError(execution.error) ||
+        execution.error instanceof ModelOutputLimitError)
+    ) {
+      await this.keepPartialOnCutOff(input, execution);
     }
     return execution;
   }
 
   /**
-   * A call stopped at the invocation deadline already streamed its reasoning
-   * and text to the user. Keep it on the message,
-   * marked as cut short, instead of replacing it with only the error.
+   * A call stopped at the invocation deadline, because its provider went silent, or
+   * by its output limit while still thinking, already streamed its reasoning and text to the user. Keep
+   * it on the message, marked as cut short, instead of replacing it with only
+   * the error.
    */
-  private async keepPartialOnStepTimeout(
+  private async keepPartialOnCutOff(
     input: LLMAttemptInput,
     execution: Extract<LLMAttemptExecution, { ok: false }>,
   ) {
@@ -402,7 +432,7 @@ export class ServerLLMTransport implements LLMTransport {
       });
     } catch (error) {
       console.error(
-        '[ServerLLMTransport] Failed to keep partial output after step timeout:',
+        '[ServerLLMTransport] Failed to keep the partial output of a cut-off call:',
         error,
       );
     }
@@ -412,7 +442,7 @@ export class ServerLLMTransport implements LLMTransport {
     payload: LLMStreamPayload,
     handlers?: Parameters<LLMTransport['stream']>[1],
   ): Promise<LLMStreamResult> {
-    const { runtime, state } = await this.createStreamRuntime(payload.provider);
+    const { runtime, state, watched } = await this.createStreamRuntime(payload.provider);
     // `stream()` only serves context compression. Deployment-catalog providers
     // (Azure, Volcengine Ark, Spark) address the request model by the card's
     // `config.deploymentName` — the same mapping `runAttemptWithRuntime`
@@ -427,7 +457,7 @@ export class ServerLLMTransport implements LLMTransport {
         card.providerId === payload.provider &&
         (card.id === payload.model || card.deploymentName === payload.model),
     );
-    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(payload.provider)
+    const deploymentName = !isProviderAcceptDeploymentName(payload.provider)
       ? undefined
       : frozenCard
         ? frozenCard.deploymentName
@@ -436,39 +466,125 @@ export class ServerLLMTransport implements LLMTransport {
     // Compression shares the run's provider, so it must share the same wire protocol:
     // the browser resolved `apiMode` from the provider switch, a server run has to as well.
     const apiMode = await this.getResponseApiMode(payload.provider);
-    let content = '';
-    let usage: LLMStreamResult['usage'];
-    let streamError: unknown;
 
-    const response = await runtime.chat(
+    return this.streamCompletion(
+      runtime,
       {
         ...runtimePayload,
         ...(deploymentName && { deploymentName }),
         ...(apiMode && { apiMode }),
-      } as any,
-      {
-        callback: {
-          onCompletion: async (data: any) => {
-            if (data.usage) usage = data.usage;
-          },
-          onError: async (errorData: unknown) => {
-            streamError = errorData;
-            handlers?.onError?.(errorData);
-          },
-          onText: async (text: string) => {
-            content += text;
-            handlers?.onText?.(text);
-          },
-        },
-        // `stream()` only serves context compression. Without a trigger, RouterRuntime
-        // rejects the call in development (skipping compression) and bills it as
-        // trigger=null in production.
-        metadata: { topicId: this.ctx.topicId, trigger: RequestTrigger.ContextCompression },
-        user: this.ctx.userId,
       },
+      handlers,
+      watched ? payload.provider : undefined,
     );
+  }
 
-    await consumeStreamUntilDone(response);
+  /**
+   * Context compression on top of a built `call_llm` context: the request is
+   * assembled exactly like the run's attempts (same messages, tools, tool choice,
+   * model parameters, output cap) with the summary instruction appended, so the
+   * provider serves the unchanged prefix from its prompt cache.
+   */
+  async streamWithContext(
+    input: LLMContextStreamInput,
+    handlers?: LLMStreamHandlers,
+  ): Promise<LLMStreamResult> {
+    const { runtime, watched } = await this.createStreamRuntime(input.provider);
+    const chatPayload = await this.buildContextChatPayload({
+      context: input.context,
+      model: input.model,
+      provider: input.provider,
+      state: input.state,
+    });
+
+    return this.streamCompletion(
+      runtime,
+      {
+        ...chatPayload,
+        messages: [
+          ...chatPayload.messages,
+          ...input.appendMessages,
+        ] as ChatStreamPayload['messages'],
+        stream: true,
+      },
+      handlers,
+      watched ? input.provider : undefined,
+    );
+  }
+
+  /** Streams a compression request to completion and aggregates its text and usage. */
+  private async streamCompletion(
+    runtime: Pick<ModelRuntime, 'chat'>,
+    payload: Record<string, unknown>,
+    handlers?: LLMStreamHandlers,
+    /** The provider to stop when it goes silent (see `watchModelResponse`). */
+    watchedProvider?: string,
+  ): Promise<LLMStreamResult> {
+    let content = '';
+    let thinkingSize = 0;
+    let usage: LLMStreamResult['usage'];
+    let streamError: unknown;
+    // A runtime can turn streaming off by itself; only the request it sent says so.
+    const diagnostics: ModelRuntimeDiagnostics = {};
+
+    const watch =
+      watchedProvider === undefined
+        ? undefined
+        : watchModelResponse({
+            isDocument: () => isDocumentRequest(payload, diagnostics),
+            outputSize: () => content.length + thinkingSize,
+            provider: watchedProvider,
+          });
+    const options: ChatMethodOptions = {
+      callback: {
+        onCompletion: async (data: any) => {
+          if (data.usage) usage = data.usage;
+        },
+        onError: async (errorData: unknown) => {
+          streamError = errorData;
+          handlers?.onError?.(errorData);
+        },
+        onText: async (text: string) => {
+          content += text;
+          handlers?.onText?.(text);
+        },
+        onThinking: async (thinking: string) => {
+          thinkingSize += thinking.length;
+        },
+      },
+      diagnostics,
+      // `stream()` only serves context compression. Without a trigger, RouterRuntime
+      // rejects the call in development (skipping compression) and bills it as
+      // trigger=null in production.
+      // A share-visitor run bills its share, like the run's own LLM calls;
+      // any other run bills its root agent.
+      metadata: {
+        topicId: this.ctx.topicId,
+        trigger: RequestTrigger.ContextCompression,
+        ...(this.ctx.agentShareVisitor
+          ? {
+              ...shareSpendOrigin(this.ctx.agentShareVisitor),
+              trigger: RequestTrigger.AgentShare,
+            }
+          : { billingAgentId: this.ctx.billingAgentId }),
+      },
+      onProviderEvent: watch?.heard,
+      signal: watch?.signal,
+      user: this.modelUserId,
+    };
+
+    try {
+      await consumeStreamUntilDone(
+        await chatUnderWatch(runtime, payload as any, options, watch),
+        watch?.heard,
+      );
+    } catch (error) {
+      throw watch?.error ?? error;
+    } finally {
+      watch?.dispose();
+    }
+    // Some streams end cleanly on abort instead of throwing.
+    if (watch?.error) throw watch.error;
 
     if (streamError) {
       throw new Error(getErrorMessage(streamError));
@@ -499,10 +615,15 @@ export class ServerLLMTransport implements LLMTransport {
           callId: `${buildLlmRelayCallId(this.ctx.operationId, this.ctx.stepIndex, this.relayGeneration, 1)}:stream${this.relayStreamCount}`,
         }),
         state,
+        watched: false,
       };
     }
 
-    return { runtime: await this.createModelRuntime(provider), state };
+    return {
+      runtime: await this.createModelRuntime(provider),
+      state,
+      watched: isWatchedProvider(provider),
+    };
   }
 
   /**
@@ -517,7 +638,7 @@ export class ServerLLMTransport implements LLMTransport {
     // behind `resolveServerModel` never sees this row, so without the read a
     // custom alias is replaced by the bundled alias or dropped, and the
     // request 404s on the user's endpoint.
-    if (this.ctx.serverDB && this.ctx.userId) {
+    if (!this.ctx.agentShareVisitor?.visitorScope && this.ctx.serverDB && this.ctx.userId) {
       try {
         const row = await new AiModelModel(
           this.ctx.serverDB,
@@ -606,6 +727,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   private getExecutionSite(provider: string, state?: LLMAttemptInput['state']) {
+    if (this.ctx.agentShareVisitor?.visitorScope)
+      return Promise.resolve<LlmExecutionSite>({ site: 'server' });
     let promise = this.executionSitePromises.get(provider);
     if (!promise) {
       promise = resolveLlmExecutionSite({
@@ -634,7 +757,8 @@ export class ServerLLMTransport implements LLMTransport {
   ) {
     const { error } = execution;
     const messageId = input.assistantMessageId;
-    if (!messageId || !isClientLlmRelayError(error)) return;
+    if (!messageId) return;
+    if (!isClientLlmRelayError(error) && !(error instanceof ModelOutputLimitError)) return;
 
     let output: Pick<LLMAttemptExecution['output'], 'content' | 'thinkingContent'> =
       execution.output;
@@ -661,12 +785,44 @@ export class ServerLLMTransport implements LLMTransport {
     }
   }
 
+  private loadProviderConfig(provider: string): Promise<ProviderConfigSnapshot | undefined> {
+    // A visitor-funded call uses only the deployment's provider. Neither party's keys may enter it.
+    if (this.ctx.agentShareVisitor?.visitorScope) return Promise.resolve(undefined);
+    let promise = this.providerConfigPromises.get(provider);
+    if (!promise) {
+      promise = new AiProviderModel(this.ctx.serverDB, this.ctx.userId!, this.ctx.workspaceId)
+        .getAiProviderById(provider, async (encryptedKeyVaults) => encryptedKeyVaults)
+        .then((providerConfig) =>
+          providerConfig
+            ? {
+                config: providerConfig.config,
+                keyVaults:
+                  typeof providerConfig.keyVaults === 'string' ? providerConfig.keyVaults : null,
+                settings: providerConfig.settings,
+              }
+            : undefined,
+        );
+      this.providerConfigPromises.set(provider, promise);
+      // A retry reads the row again instead of repeating a failed read.
+      promise.catch(() => this.providerConfigPromises.delete(provider));
+    }
+    return promise;
+  }
+
+  private get modelUserId() {
+    const visitor = this.ctx.agentShareVisitor;
+    return visitor?.visitorScope ? visitor.visitorUserId : this.ctx.userId!;
+  }
+
   private createModelRuntime(provider: string) {
+    const scope = this.ctx.agentShareVisitor?.visitorScope;
+    if (scope && scope.provider !== provider) throw new Error('Unsupported share provider');
     return initModelRuntimeFromDB(
       this.ctx.serverDB,
-      this.ctx.userId!,
+      this.modelUserId,
       provider,
-      this.ctx.workspaceId,
+      scope ? (scope.workspaceId ?? undefined) : this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 
@@ -676,6 +832,7 @@ export class ServerLLMTransport implements LLMTransport {
       this.ctx.userId!,
       provider,
       this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 
@@ -697,16 +854,17 @@ export class ServerLLMTransport implements LLMTransport {
     return promise;
   }
 
-  private async runAttemptWithRuntime(
-    input: LLMAttemptInput,
-    modelRuntime: Pick<ModelRuntime, 'chat' | 'handleChatStreamError'>,
-    ctx: RuntimeExecutorContext = this.ctx,
-    options: { enforceInvocationDeadline?: boolean } = {},
-  ): Promise<LLMAttemptExecution> {
-    const resolved = input.context.resolvedTools;
-    if (!resolved) throw new Error('Resolved tools are required for a server LLM attempt');
-
-    const tools = resolved.tools.length > 0 ? resolved.tools : undefined;
+  /**
+   * The provider request for a built context, shared by the run's attempts and
+   * warm-prefix compression so both send byte-identical prefixes. `stream` is
+   * left to the caller.
+   */
+  private async buildContextChatPayload(
+    input: Pick<LLMAttemptInput, 'context' | 'model' | 'provider' | 'state'>,
+  ) {
+    const tools = input.context.resolvedTools?.tools.length
+      ? input.context.resolvedTools.tools
+      : undefined;
     // Providers that address models by a deployment/catalog name (Azure,
     // Volcengine Ark, Spark) resolve the request model from the card's
     // `config.deploymentName`. The run froze the matching card at operation
@@ -725,7 +883,7 @@ export class ServerLLMTransport implements LLMTransport {
         card.providerId === input.provider &&
         (card.id === input.model || card.deploymentName === input.model),
     );
-    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(input.provider)
+    const deploymentName = !isProviderAcceptDeploymentName(input.provider)
       ? undefined
       : frozenCard
         ? frozenCard.deploymentName
@@ -736,13 +894,14 @@ export class ServerLLMTransport implements LLMTransport {
       cards: input.state.modelRuntimeConfig?.modelFacts?.cards,
       model: input.model,
       provider: input.provider,
+      reasoningEffort: modelParameters?.reasoning_effort,
       requested: modelParameters?.max_tokens,
     });
-    const chatPayload = {
+    return {
       messages: input.context.messages as ChatStreamPayload['messages'],
       model: input.model,
-      stream: resolveRequestStream(this.ctx, input.context),
       tools,
+      ...(tools && input.state.toolChoice && { tool_choice: input.state.toolChoice }),
       ...(apiMode && { apiMode }),
       ...modelParameters,
       // After the agent's parameters: they carry `max_tokens: undefined` when
@@ -753,9 +912,26 @@ export class ServerLLMTransport implements LLMTransport {
       }),
       ...(deploymentName && { deploymentName }),
     };
+  }
+
+  private async runAttemptWithRuntime(
+    input: LLMAttemptInput,
+    modelRuntime: Pick<ModelRuntime, 'chat' | 'handleChatStreamError'>,
+    ctx: RuntimeExecutorContext = this.ctx,
+    options: { enforceInvocationDeadline?: boolean; watchResponse?: boolean } = {},
+  ): Promise<LLMAttemptExecution> {
+    const resolved = input.context.resolvedTools;
+    if (!resolved) throw new Error('Resolved tools are required for a server LLM attempt');
+
+    const chatPayload = {
+      ...(await this.buildContextChatPayload(input)),
+      stream: resolveRequestStream(this.ctx, input.context),
+    };
     const operationLogId = `${this.ctx.operationId}:${this.ctx.stepIndex}`;
+    const visitor = ctx.agentShareVisitor ?? input.state.principal?.actor?.shareVisitor;
     const attempt = createServerCallLlmAttempt({
       attempt: input.attempt,
+      ...(visitor ? shareSpendOrigin(visitor) : { billingAgentId: ctx.billingAgentId }),
       blobStore: this.blobStore,
       chatPayload,
       getToolActivationContext: input.context.getToolActivationContext,
@@ -764,6 +940,7 @@ export class ServerLLMTransport implements LLMTransport {
       // (`fitLlmRelayDeadlines`) and keep their partials themselves.
       enforceInvocationDeadline: options.enforceInvocationDeadline,
       events: input.events,
+      executionModel: input.context.executionModel,
       maxAttempts: input.maxAttempts,
       messageCount: chatPayload.messages.length,
       model: input.model,
@@ -776,15 +953,10 @@ export class ServerLLMTransport implements LLMTransport {
       // state.metadata into the attempt so the LLM-call metadata can surface them
       // for auditing and spend attribution.
       clientIp: input.state.principal?.audit?.clientIp,
-      // Projected, not spread: `state.principal.actor.shareVisitor` also carries
-      // the run's tool/memory restrictions, which have no place in billing
-      // metadata. Only the three attribution ids travel.
-      agentShareVisitorIds: input.state.principal?.actor?.shareVisitor
-        ? toAgentShareVisitorIds(input.state.principal?.actor?.shareVisitor)
-        : undefined,
       topicId: input.state.origin?.topicId,
       trigger: input.state.origin?.trigger,
       userAgent: input.state.principal?.audit?.userAgent,
+      watchResponse: options.watchResponse,
     });
 
     try {

@@ -9,7 +9,6 @@ const {
   mockDeviceFindByDeviceId,
   mockDeviceFindWorkspaceDeviceById,
   mockGetFullFileUrl,
-  mockBuildRemoteDeviceHeteroContext,
   mockCreateOperationMetadata,
   mockDispatchAgentRun,
   mockExecuteToolCall,
@@ -24,7 +23,6 @@ const {
   mockPublishAgentRuntimeInit,
   mockPublishAgentRuntimeEnd,
 } = vi.hoisted(() => ({
-  mockBuildRemoteDeviceHeteroContext: vi.fn().mockReturnValue('device context'),
   mockCreateOperationMetadata: vi.fn().mockResolvedValue(undefined),
   mockDeviceFindByDeviceId: vi.fn(),
   mockDeviceFindWorkspaceDeviceById: vi.fn(),
@@ -251,10 +249,6 @@ vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@/server/services/heterogeneousAgent/remoteDeviceHeteroContext', () => ({
-  buildRemoteDeviceHeteroContext: mockBuildRemoteDeviceHeteroContext,
-}));
-
 /**
  * The user stops a run before the CLI records the prompt, then sends a
  * correction. The next turn resumes the native session, which never saw the
@@ -275,7 +269,6 @@ describe('AiAgentService.execAgent - hetero resume after a stopped run', () => {
     mockMessageCreate.mockResolvedValue({ id: 'msg-1' });
     mockResolveAttachmentsByFileIds.mockResolvedValue({ ...emptyResolvedAttachments });
     mockGetHeterogeneousResumeSessionId.mockResolvedValue('native-session-existing');
-    mockBuildRemoteDeviceHeteroContext.mockReturnValue('device context');
     mockDeviceFindByDeviceId.mockResolvedValue({ defaultCwd: '/Users/alice/repo' });
     mockDeviceFindWorkspaceDeviceById.mockResolvedValue(undefined);
     mockMessageQuery.mockResolvedValue([
@@ -302,13 +295,10 @@ describe('AiAgentService.execAgent - hetero resume after a stopped run', () => {
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Sorry, I meant into this directory' });
 
-    expect(mockDispatchAgentRun).toHaveBeenCalledWith(
-      expect.objectContaining({ resumeSessionId: 'native-session-existing' }),
-    );
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenNthCalledWith(1, {
-      agentSystemContext: undefined,
-      unansweredUserTurns: [{ content: 'Clone the mobile repo into this project', files: [] }],
-    });
+    const { resumeSessionId, systemContext } = mockDispatchAgentRun.mock.calls[0][0];
+    expect(resumeSessionId).toBe('native-session-existing');
+    expect(systemContext).toContain('Clone the mobile repo into this project');
+    expect(systemContext).not.toContain('Hi! What should we work on?');
   });
 
   it('re-delivers the stopped prompt to a resumed cloud sandbox session', async () => {
@@ -352,19 +342,9 @@ describe('AiAgentService.execAgent - hetero resume after a stopped run', () => {
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Only the first section' });
 
-    expect(mockBuildRemoteDeviceHeteroContext.mock.calls[0][0].unansweredUserTurns).toEqual([
-      {
-        content: 'Summarize this spec',
-        files: [
-          {
-            fileType: 'application/pdf',
-            name: 'spec.pdf',
-            size: 2048,
-            url: 'https://signed.example/files/spec.pdf',
-          },
-        ],
-      },
-    ]);
+    const { systemContext } = mockDispatchAgentRun.mock.calls[0][0];
+    expect(systemContext).toContain('Summarize this spec');
+    expect(systemContext).toContain('https://signed.example/files/spec.pdf');
   });
 
   it('adds nothing once the previous run answered', async () => {
@@ -381,6 +361,8 @@ describe('AiAgentService.execAgent - hetero resume after a stopped run', () => {
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Now install deps' });
 
-    expect(mockBuildRemoteDeviceHeteroContext.mock.calls[0][0].unansweredUserTurns).toBeUndefined();
+    expect(mockDispatchAgentRun.mock.calls[0][0].systemContext ?? '').not.toContain(
+      '<unanswered_user_messages>',
+    );
   });
 });

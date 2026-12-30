@@ -9,7 +9,6 @@ import { agentDocumentService } from '@/services/agentDocument';
 import { messageService } from '@/services/message';
 import { notebookService } from '@/services/notebook';
 import { sandboxStorageService } from '@/services/sandboxStorage';
-import { userService } from '@/services/user';
 import { getAgentStoreState } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { getChatGroupStoreState } from '@/store/agentGroup';
@@ -127,6 +126,7 @@ export const createBrowserContextFactProviders = ({
       historySummary: topic.historySummary,
       id: topic.id,
       senderId: stored.senderId ?? shareVisitor?.visitorUserId,
+      summarizedAt: topic.metadata?.autoSummary?.summarizedAt,
       title: topic.title,
     };
   },
@@ -169,9 +169,6 @@ export const createBrowserContextFactProviders = ({
       title: group.title,
     };
   },
-
-  // Single combined trpc call — the server runs state/soul/persona queries in parallel.
-  getOnboardingContext: () => userService.getOnboardingAgentContext(),
 
   getPlanDocument: async (topicId) => {
     const { data } = await notebookService.listDocuments({ topicId, type: AGENT_PLAN_FILE_TYPE });
@@ -296,6 +293,7 @@ export const createBrowserContextFactProviders = ({
     });
     return msgs.map((m) => ({
       content: typeof m.content === 'string' ? m.content : '',
+      createdAt: m.createdAt,
       role: m.role,
     }));
   },

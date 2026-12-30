@@ -5,6 +5,7 @@ import { useDebounce } from 'ahooks';
 import { useCallback, useState } from 'react';
 
 import { useHotkeyById } from '@/hooks/useHotkeys/useHotkeyById';
+import { isElementInertOrObscured } from '@/utils/findInDom';
 
 import TaskFindBar from './TaskFindBar';
 import { useTaskFind } from './useTaskFind';
@@ -35,7 +36,12 @@ export const useTaskFindBar = () => {
   // Like a browser's find bar, closing keeps the keyword for the next Mod+F.
   const closeFind = useCallback(() => setOpen(false), []);
 
-  useHotkeyById(HotkeyEnum.FindInTopic, openFind, {
+  const handleFindHotkey = useCallback(() => {
+    if (isElementInertOrObscured(root)) return;
+    openFind();
+  }, [openFind, root]);
+
+  useHotkeyById(HotkeyEnum.FindInTopic, handleFindHotkey, {
     enableOnContentEditable: true,
     enabled: true,
     scopes: [HotkeyScopeEnum.Global],

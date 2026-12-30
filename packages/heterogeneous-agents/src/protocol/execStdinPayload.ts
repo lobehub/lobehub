@@ -1,4 +1,11 @@
-import type { CodexCollaborationMode, HeteroPermissionMode } from '@lobechat/types';
+import type {
+  CodexCollaborationMode,
+  HeteroBrainExecTarget,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
+  HeteroHandToolsMode,
+  HeteroPermissionMode,
+} from '@lobechat/types';
 
 import { buildHeterogeneousPrompt } from './promptEngine';
 
@@ -38,32 +45,81 @@ export interface HeteroExecImageRef {
  * `permissionMode` (Claude Code) rides the same
  * envelope for the same reason: an `lh` that predates it unwraps `content` and
  * keeps allowing everything, rather than failing on an unknown flag. The
- * Codex Plan switch (`collaborationMode`) rides it for the same reason.
+ * Codex Plan switch (`collaborationMode`) rides it for the same reason, and
+ * so does `systemPrompt`, which an older `lh` drops: the agent then runs on
+ * its own system prompt alone, as before. `denyToolPermissions` rides it too;
+ * an older `lh` drops it and keeps raising permission cards. `runtimePrompt`
+ * leaves the `lh` guide out of the prompt here and tells `lh` to load no guide
+ * skill either; an older `lh` drops it and still loads the Claude Code skill.
  */
 export const buildHeteroExecStdinPayload = (params: {
+  /** Brain-Hand `lh device exec` mode target; keeps native harness in scratch cwd. */
+  brainExec?: HeteroBrainExecTarget;
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
   collaborationMode?: CodexCollaborationMode;
+  /** Claude Code: deny tool permission requests instead of raising cards. */
+  denyToolPermissions?: boolean;
+  /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
+  handTools?: HeteroHandToolsMode;
   imageList?: HeteroExecImageRef[];
   isNewSession?: boolean;
   permissionMode?: HeteroPermissionMode;
   prompt: string;
   resumeFallbackSystemContext?: string;
+  runtimePrompt?: 'none';
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (`SpawnAgentOptions.systemPrompt`),
+   * unlike `systemContext`, which opens the user's turn.
+   */
+  systemPrompt?: string;
 }): string => {
   const {
+    brainExec,
+    builtinTools,
+    callerTools,
     collaborationMode,
+    denyToolPermissions,
+    handTools,
     imageList = [],
     isNewSession,
     permissionMode,
     prompt,
     resumeFallbackSystemContext,
+    runtimePrompt,
     systemContext,
+    systemPrompt,
   } = params;
-  const blocks = buildHeterogeneousPrompt({ imageList, isNewSession, prompt, systemContext });
+  const lobeHubCli = builtinTools !== 'none' && !handTools && runtimePrompt !== 'none';
+  const blocks = buildHeterogeneousPrompt({
+    imageList,
+    isNewSession,
+    lobeHubCli,
+    prompt,
+    systemContext,
+  });
 
-  if (resumeFallbackSystemContext !== undefined || permissionMode || collaborationMode) {
+  if (
+    resumeFallbackSystemContext !== undefined ||
+    permissionMode ||
+    collaborationMode ||
+    systemPrompt ||
+    denyToolPermissions ||
+    brainExec ||
+    builtinTools ||
+    handTools ||
+    runtimePrompt ||
+    callerTools?.length
+  ) {
     return JSON.stringify({
+      ...(brainExec && { brainExec }),
+      ...(builtinTools && { builtinTools }),
+      ...(callerTools?.length && { callerTools }),
       ...(collaborationMode && { collaborationMode }),
       content: blocks,
+      ...(denyToolPermissions && { denyToolPermissions: true }),
+      ...(handTools && { handTools }),
       ...(permissionMode && { permissionMode }),
       resumeFallback:
         resumeFallbackSystemContext === undefined
@@ -71,9 +127,12 @@ export const buildHeteroExecStdinPayload = (params: {
           : buildHeterogeneousPrompt({
               imageList,
               isNewSession: true,
+              lobeHubCli,
               prompt,
               systemContext: resumeFallbackSystemContext,
             }),
+      ...(runtimePrompt && { runtimePrompt }),
+      ...(systemPrompt && { systemPrompt }),
     });
   }
 

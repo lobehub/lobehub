@@ -74,6 +74,7 @@ export class AgentCouncilFlattenProcessor extends BaseProcessor {
               content: member.content || '',
               createdAt: member.createdAt || message.createdAt,
               id: member.id,
+              metadata: member.metadata,
               meta: member.meta || message.meta,
               role: 'assistant',
               updatedAt: member.updatedAt || message.updatedAt,
@@ -173,6 +174,7 @@ export class AgentCouncilFlattenProcessor extends BaseProcessor {
         content: child.content || '',
         createdAt: groupMember.createdAt || parentMessage.createdAt,
         id: child.id,
+        metadata: child.metadata,
         meta: groupMember.meta || parentMessage.meta,
         role: 'assistant',
         updatedAt: groupMember.updatedAt || parentMessage.updatedAt,
@@ -180,8 +182,11 @@ export class AgentCouncilFlattenProcessor extends BaseProcessor {
 
       // Preserve agent-related fields from group member
       if (groupMember.agentId) assistantMsg.agentId = groupMember.agentId;
-      if (groupMember.model) assistantMsg.model = groupMember.model;
-      if (groupMember.provider) assistantMsg.provider = groupMember.provider;
+      // One chain can span a model switch, so each step keeps its own source.
+      const model = child.model ?? groupMember.model;
+      const provider = child.provider ?? groupMember.provider;
+      if (model) assistantMsg.model = model;
+      if (provider) assistantMsg.provider = provider;
 
       // Add tools if present (excluding result, which will be separate tool messages)
       if (child.tools && child.tools.length > 0) {

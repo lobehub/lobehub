@@ -4,6 +4,9 @@ export const fixtureOss = '483c4a343e437bf6e812b5f71a9a47ce7b5c7be4';
 export const fixtureCloud = 'bae4221819d5d3090a606610e6af3c28715749aa';
 export const fixtureNextOss = '90659e0ed1327cd9bccb065d30b8edd09a8e9064';
 export const fixtureNextCloud = '1df42564c5b35f21b24bcca164d71183b0619525';
+/** OSS commits pinned by Cloud gitlinks: one inside the release, one merged after it was cut. */
+export const fixtureGitlink = '5a1c0f3e2d4b6a8c9e0f1a2b3c4d5e6f7a8b9c0d';
+export const fixtureNextGitlink = '7e2d4b6a8c9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a';
 export const fixtureSources = {
   schemaVersion: 1,
   channel: 'stable',
@@ -29,7 +32,21 @@ export async function startGithubFixture() {
   ]);
   const parents = new Map([[fixtureNextOss, [fixtureOss]]]);
   let serial = 100;
-  const state = { cloud: fixtureNextCloud, error: null, rejectHead: false, intercept: null };
+  const state = {
+    cloud: fixtureNextCloud,
+    error: null,
+    rejectHead: false,
+    intercept: null,
+    // Newest first, like the commits API. HEAD pins an OSS commit the release does not contain.
+    cloudCommits: [
+      { sha: fixtureNextCloud, gitlink: fixtureNextGitlink },
+      { sha: fixtureCloud, gitlink: fixtureGitlink },
+    ],
+    pairing: new Map([
+      [fixtureGitlink, 'ahead'],
+      [fixtureNextGitlink, 'diverged'],
+    ]),
+  };
   const json = (response, status, value) => {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(value));
@@ -39,6 +56,24 @@ export async function startGithubFixture() {
     if (state.intercept?.(request, response, url)) return;
     if (state.error) return json(response, state.error, { message: 'GitHub test error' });
     const route = url.pathname.replace('/repos/example/lobehub', '');
+    if (url.pathname.startsWith('/repos/example/cloud/')) {
+      if (request.headers.authorization !== 'Bearer cloud-test-token')
+        return json(response, 403, { message: 'wrong Cloud token' });
+    }
+    if (url.pathname === '/repos/example/cloud/commits') {
+      const start = (Number(url.searchParams.get('page') || 1) - 1) * 100;
+      return json(
+        response,
+        200,
+        state.cloudCommits.slice(start, start + 100).map(({ sha }) => ({ sha })),
+      );
+    }
+    if (url.pathname === '/repos/example/cloud/contents/lobehub') {
+      const commit = state.cloudCommits.find(({ sha }) => sha === url.searchParams.get('ref'));
+      return commit
+        ? json(response, 200, { type: 'submodule', sha: commit.gitlink })
+        : json(response, 404, { message: 'not found' });
+    }
     if (url.pathname.startsWith('/repos/example/cloud/commits/')) {
       if (request.headers.authorization !== 'Bearer cloud-test-token')
         return json(response, 403, { message: 'wrong Cloud token' });
@@ -65,6 +100,10 @@ export async function startGithubFixture() {
         200,
         [...releases.values()].map((release) => ({ ...release, assets: undefined })),
       );
+    if (route.startsWith('/compare/')) {
+      const base = route.slice('/compare/'.length).split('...')[0];
+      if (state.pairing.has(base)) return json(response, 200, { status: state.pairing.get(base) });
+    }
     if (route.startsWith('/compare/'))
       return json(
         response,

@@ -24,9 +24,12 @@ vi.mock('@/database/models/user', () => ({ UserModel: { getEmailsByIds } }));
 vi.mock('@/database/server', () => ({ getServerDB: async () => ({}) }));
 vi.mock('@/server/services/queue/impls', () => ({ isQueueAgentRuntimeEnabled: queueMode }));
 vi.mock('@/libs/qstash', () => ({ OtelQstashClient: class {} }));
+vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
+  assertCurrentToolDispatch: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
-    getAgentVisibility = async () => 'private';
+    getRunAgentAccess = async () => ({ answersSomeoneElse: false, visibility: 'private' });
   },
 }));
 vi.mock('../executorHelpers', () => ({
@@ -946,4 +949,38 @@ describe('beforeToolCall control pipeline', () => {
     );
     expect(result.events).toContainEqual(expect.objectContaining({ type: 'tool_result' }));
   });
+
+  it.each(['server', 'client'] as const)(
+    'runs an approved %s call as part of the assistant message that made it',
+    async (executor) => {
+      const fixture = setup([control()]);
+      const { findToolMessageIdByToolCallId, getToolMessage } = fixture.host.transports.messages;
+      vi.mocked(getToolMessage).mockResolvedValue({
+        content: '',
+        id: 'pending-tool-row',
+        parentId: 'assistant',
+        pluginIntervention: { status: 'approved' },
+        role: 'tool',
+        tool_call_id: call().id,
+      });
+      await fixture.runtime.step(fixture.state, {
+        phase: 'human_approved_tool',
+        payload: {
+          approvedToolCall: { ...call(), executor },
+          parentMessageId: 'pending-tool-row',
+          skipCreateToolMessage: true,
+        },
+      });
+
+      expect(executor === 'client' ? dispatchClient : fixture.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ id: call().id }),
+        expect.objectContaining({ assistantMessageId: 'assistant' }),
+      );
+      expect(JSON.parse(fetchHook.mock.calls[0][1].body)).toMatchObject({
+        assistantMessageId: 'assistant',
+      });
+      expect(findToolMessageIdByToolCallId).not.toHaveBeenCalled();
+      expect(fixture.rows).toHaveLength(0);
+    },
+  );
 });

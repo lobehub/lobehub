@@ -421,7 +421,7 @@ describe('WeComClient on the Node message gateway', () => {
     const delays = [1, 2, 3];
 
     it('waits for the connection to come back instead of losing the reply', async () => {
-      const sleep = vi.fn(async () => {});
+      const sleep = vi.fn(async (_ms: number) => {});
       gw.sendText
         .mockRejectedValueOnce(new MessageGatewaySendError(404, 'Connection not found'))
         .mockRejectedValueOnce(

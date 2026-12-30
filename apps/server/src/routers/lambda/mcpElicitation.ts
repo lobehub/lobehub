@@ -9,8 +9,20 @@ import { z } from 'zod';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { requireWorkspaceRoleWhenScoped } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { router } from '@/libs/trpc/lambda';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
+import {
+  askFromDevice,
+  claimDeviceCall,
+} from '@/server/services/goAgentRuntime/host/deviceQuestion';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import {
+  answerQuestion,
+  isTurnQuestion,
+  listQuestions,
+} from '@/server/services/goAgentRuntime/turn/questions';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 import {
   cancelClientMcpStep,
   completeClientMcpTool,
@@ -53,9 +65,14 @@ const identitySchema = z.object({
   assistantMessageId: z.string().min(1),
   identifier: z.string().min(1),
   operationId: z.string().min(1),
+  sourceToolCallId: z.string().min(1).optional(),
   toolCallId: z.string().min(1),
   toolMessageId: z.string().optional(),
 });
+/** The Go engine waits for its own calls. A view makes one without the turn. */
+const isCallOfTurn = ({ operationId, sourceToolCallId }: z.infer<typeof identitySchema>) =>
+  isTurn(operationId) && !sourceToolCallId;
+const itemIdSchema = z.union([z.string().uuid(), z.string().max(1024).refine(isTurnQuestion)]);
 const responseSchema = z
   .object({
     action: z.enum(['accept', 'decline', 'cancel']),
@@ -121,8 +138,12 @@ export const mcpElicitationRouter = router({
     return null;
   }),
   recover: writeProcedure
-    .input(z.object({ itemId: z.string().uuid() }))
-    .mutation(({ ctx, input }) => recoverMcpElicitationResume(ctx.mcpElicitation, input.itemId)),
+    .input(z.object({ itemId: itemIdSchema }))
+    .mutation(async ({ ctx, input }) => {
+      // An answer reaches the Go engine before the user is told so.
+      if (isTurnQuestion(input.itemId)) return;
+      return recoverMcpElicitationResume(ctx.mcpElicitation, input.itemId);
+    }),
   beginProducer: writeProcedure
     .input(
       z.object({
@@ -140,6 +161,16 @@ export const mcpElicitationRouter = router({
         input.delegation,
         input.deadline,
       );
+      if (isCallOfTurn(input.identity))
+        return {
+          claimed: await claimDeviceCall(
+            turnServices(ctx.serverDB).store,
+            { ...input, userId, workspaceId: ctx.workspaceId ?? undefined },
+            input.producerId,
+            input.fingerprint,
+          ),
+          initiatorUserId: userId,
+        };
       const interactions = new McpElicitationService(
         ctx.serverDB,
         userId,
@@ -157,6 +188,7 @@ export const mcpElicitationRouter = router({
         input.producerId,
         input.fingerprint,
         input.deadline,
+        !!input.identity.sourceToolCallId,
       );
       return { claimed, initiatorUserId: userId };
     }),
@@ -182,8 +214,17 @@ export const mcpElicitationRouter = router({
               workspaceId: ctx.workspaceId ?? undefined,
             }).createMcpElicitationService();
       const { operation } = await interactions.assertIdentity(input.identity, true);
-      if (['done', 'error', 'interrupted', 'abandoned'].includes(operation.status))
+      const invocation = {
+        userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+        operationId: input.identity.operationId,
+        assistantMessageId: input.identity.assistantMessageId,
+        toolCallId: input.identity.toolCallId,
+      };
+      if (['done', 'error', 'interrupted', 'abandoned'].includes(operation.status)) {
+        await interactions.invocations.releaseProducer(invocation);
         return { success: true, ignored: true };
+      }
       const toolMessageId = await interactions.messages.findToolMessageIdByToolCallId(
         input.identity.toolCallId,
         input.identity.assistantMessageId,
@@ -200,6 +241,7 @@ export const mcpElicitationRouter = router({
               : (input.result.error ?? { message: input.result.content }),
           },
         );
+        await interactions.invocations.releaseProducer(invocation);
         return { success: true };
       }
       await redisService.agentToolResults.publishMcpResult(
@@ -210,23 +252,30 @@ export const mcpElicitationRouter = router({
           state: { ...input.result.state, mcpToolMessageId: toolMessageId },
         },
       );
+      await interactions.invocations.releaseProducer(invocation);
       return { success: true };
     }),
   pending: procedure
     .input(z.object({ topicId: z.string(), threadId: z.string().nullable().optional() }))
     .query(async ({ input, ctx }): Promise<PendingMcpElicitation[]> => {
-      return ctx.mcpElicitation.invocations.listPending(input.topicId, input.threadId);
+      const [pending, asked] = await Promise.all([
+        ctx.mcpElicitation.invocations.listPending(input.topicId, input.threadId),
+        readGoAgentRuntimeDeployment() ? listQuestions(turnServices(ctx.serverDB), ctx, input) : [],
+      ]);
+      return [...pending, ...asked];
     }),
   resolve: writeProcedure
     .input(
       z.object({
-        itemId: z.string().uuid(),
+        itemId: itemIdSchema,
         resolutionRequestId: z.string().uuid(),
         responses: z.record(z.string(), responseSchema),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       try {
+        if (isTurnQuestion(input.itemId))
+          return await answerQuestion(turnServices(ctx.serverDB), ctx, input);
         const { prior } = await ctx.mcpElicitation.claim(
           input.itemId,
           input.resolutionRequestId,
@@ -281,12 +330,25 @@ export const mcpElicitationRouter = router({
         input.delegation,
         input.deadline,
       );
+      const checkpoint = input.checkpoint as McpElicitationCheckpoint | undefined;
+      const waiting = signal ?? AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+      if (isCallOfTurn(input.identity))
+        return askFromDevice(
+          turnServices(ctx.serverDB).store,
+          {
+            deadline,
+            identity: input.identity,
+            userId,
+            workspaceId: ctx.workspaceId ?? undefined,
+          },
+          { checkpoint, request },
+          waiting,
+        );
       const interactions = new AgentRuntimeService(ctx.serverDB, userId, {
         workspaceId: ctx.workspaceId ?? undefined,
       }).createMcpElicitationService();
-      return interactions.createLegacyHost(input.identity, deadline).request(request, {
-        checkpoint: input.checkpoint as McpElicitationCheckpoint | undefined,
-        signal: signal ?? AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-      });
+      return interactions
+        .createLegacyHost(input.identity, deadline)
+        .request(request, { checkpoint, signal: waiting });
     }),
 });

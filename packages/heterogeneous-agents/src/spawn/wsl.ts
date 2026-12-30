@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { platform } from 'node:os';
 
-import { HETEROGENEOUS_AGENT_CONFIGS } from '../config';
+import { EXTERNAL_AGENT_CONFIGS, HETEROGENEOUS_AGENT_CONFIGS } from '../config';
 
 /**
  * Agents installed inside WSL, seen from Windows.
@@ -153,6 +153,11 @@ export interface WslSpawnPlan {
   env?: NodeJS.ProcessEnv;
 }
 
+export interface WslSpawnOptions {
+  additionalBinaryPath?: string;
+  translatePaths?: boolean;
+}
+
 /** A login shell's PATH, for a distro whose probe printed none. */
 const WSL_DEFAULT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
@@ -174,17 +179,21 @@ export const buildWslSpawnPlan = (
   args: string[],
   env: NodeJS.ProcessEnv | undefined,
   pathEnv: string | undefined,
+  { additionalBinaryPath, translatePaths = true }: WslSpawnOptions = {},
 ): WslSpawnPlan => {
   const forwarded = env ? collectForwardedEnvNames(env) : [];
+  const guestPath = additionalBinaryPath
+    ? withWslBinaryFolder(additionalBinaryPath, pathEnv)
+    : pathEnv;
   return {
     args: [
       '--distribution',
       distro,
       '--exec',
       'env',
-      `PATH=${withWslBinaryFolder(linuxPath, pathEnv)}`,
+      `PATH=${withWslBinaryFolder(linuxPath, guestPath)}`,
       linuxPath,
-      ...args.map(toWslArg),
+      ...(translatePaths ? args.map(toWslArg) : args),
     ],
     command: getWslExecutable(env),
     env: env && forwarded.length > 0 ? { ...env, WSLENV: mergeWslEnv(env.WSLENV, forwarded) } : env,
@@ -207,6 +216,8 @@ const WSL_LOGIN_SHELL_TIMEOUT_S = 5;
 /** `wsl.exe --list` can wait for WSL's service to start after a reboot. */
 const WSL_LIST_TIMEOUT_MS = 15_000;
 
+export const WSL_NOTIFY_COMMAND = 'lh';
+
 const PATH_MARKER = '__LOBEHUB_WSL_PATH__=';
 const COMMAND_MARKER = '__LOBEHUB_WSL_CMD__=';
 const SHELL_PATH_MARKER = '__LOBEHUB_WSL_SHELL_PATH__=';
@@ -215,9 +226,12 @@ const SHELL_PATH_MARKER = '__LOBEHUB_WSL_SHELL_PATH__=';
 const WSL_PROBED_COMMANDS = [
   ...new Set([
     ...HETEROGENEOUS_AGENT_CONFIGS.map((config) => config.defaultCommand),
+    ...EXTERNAL_AGENT_CONFIGS.map((config) => config.cli.command),
+    WSL_NOTIFY_COMMAND,
     // DeepSeek Harness, and Cursor's unambiguous alias for `agent`.
     'cursor-agent',
     'dsh',
+    'qoder',
   ]),
 ].filter((name) => /^[\w.-]+$/.test(name));
 
@@ -271,7 +285,7 @@ lh_dirs() {
   for lh_v in $(lh_vs "$HOME/.local/share/mise/installs/node"); do echo "$HOME/.local/share/mise/installs/node/$lh_v/bin"; done
   echo "$HOME/.asdf/shims"; echo "$HOME/.cargo/bin"; echo "$HOME/.deno/bin"
   echo /home/linuxbrew/.linuxbrew/bin; echo "$HOME/.linuxbrew/bin"; echo /usr/local/bin; echo /snap/bin
-  for lh_a in .opencode .amp .kimi-code .grok; do echo "$HOME/$lh_a/bin"; done
+  for lh_a in .opencode .amp .kimi-code .grok .openclaw; do echo "$HOME/$lh_a/bin"; done
 }
 lh_ds=$(lh_dirs)
 for lh_name in "$@"; do
@@ -378,8 +392,7 @@ export const parseWslProbeOutput = (output: string): WslDistroProbe => {
  *
  * - `all`: every distro, starting the ones that are stopped. A spawn needs this
  *   (the agent must run), and so does a Rescan the user asked for.
- * - `running`: only distros already running, plus any already probed. Probing
- *   a stopped distro boots WSL's VM, which takes seconds and holds its memory
+ * - `running`: only distros already running. Probing a stopped distro boots WSL's VM, which takes seconds and holds its memory
  *   afterwards; a list opening on its own must not do that to someone whose
  *   agents are all on Windows.
  */
@@ -410,7 +423,7 @@ const listRunningWslDistros = (): Promise<string[]> => {
   })
     .then((output) => parseWslDistroList(decodeWslOutput(output)))
     .catch(() => {
-      runningDistrosPromise = undefined;
+      // Cache the empty result for this scan too; next scan refreshes it.
       return [];
     });
   return runningDistrosPromise;
@@ -425,12 +438,12 @@ const probeWslDistro = (distro: string): Promise<WslDistroProbe | undefined> => 
     })
       .then((output) => {
         const result = parseWslProbeOutput(decodeWslOutput(output));
-        settledPathEnv.set(distro, result.pathEnv);
+        if (distroProbes.get(distro) === probe) settledPathEnv.set(distro, result.pathEnv);
         return result;
       })
       .catch(() => {
         // Don't pin a failure (a distro that was still booting): the next scan retries.
-        distroProbes.delete(distro);
+        if (distroProbes.get(distro) === probe) distroProbes.delete(distro);
         return undefined;
       });
     distroProbes.set(distro, probe);
@@ -438,10 +451,15 @@ const probeWslDistro = (distro: string): Promise<WslDistroProbe | undefined> => 
   return probe;
 };
 
+/** Refresh the cheap running-distro snapshot without dropping expensive probes. */
+export const invalidateWslRunningDistros = (): void => {
+  runningDistrosPromise = undefined;
+};
+
 /** Drop what was learned about WSL so a Rescan sees agents installed since. */
 export const invalidateWslCache = (): void => {
   distrosPromise = undefined;
-  runningDistrosPromise = undefined;
+  invalidateWslRunningDistros();
   distroProbes.clear();
   settledPathEnv.clear();
 };
@@ -450,8 +468,8 @@ export const invalidateWslCache = (): void => {
  * Every `wsl://` location of `command`: each distro in the order
  * `wsl.exe --list` gives (the default distro first), and within a distro the
  * probe's order (shell PATH first, then install folders).
- * Empty off Windows. With `scope: 'running'`, a stopped distro this process has
- * not probed yet is skipped rather than booted.
+ * Empty off Windows. With `scope: 'running'`, a stopped distro is skipped
+ * even if cached: validating a cached candidate would boot it.
  */
 export const findWslCommandCandidates = async (
   command: string,
@@ -459,15 +477,8 @@ export const findWslCommandCandidates = async (
 ): Promise<string[]> => {
   if (platform() !== 'win32') return [];
 
-  const distros = await listWslDistros();
-  const running = scope === 'running' ? await listRunningWslDistros() : undefined;
-  const probes = await Promise.all(
-    distros.map((distro) =>
-      !running || running.includes(distro) || distroProbes.has(distro)
-        ? probeWslDistro(distro)
-        : undefined,
-    ),
-  );
+  const distros = await (scope === 'running' ? listRunningWslDistros() : listWslDistros());
+  const probes = await Promise.all(distros.map((distro) => probeWslDistro(distro)));
 
   return distros.flatMap((distro, index) =>
     (probes[index]?.commands.get(command) ?? []).map((linuxPath) =>

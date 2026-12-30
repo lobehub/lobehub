@@ -63,28 +63,6 @@ describe('RetrievalUserMemoryContextProvider', () => {
             // similarity is appended by retrieval pipeline
           } as any,
         ],
-        experiences: [
-          {
-            action: 'Shipped feature',
-            actionVector: null,
-            accessedAt: new Date(),
-            createdAt: new Date(),
-            id: 'exp-1',
-            keyLearning: 'Ship smaller increments',
-            keyLearningVector: null,
-            metadata: {},
-            possibleOutcome: 'Faster releases',
-            reasoning: 'Better agility',
-            scoreConfidence: null,
-            situation: 'Release planning',
-            situationVector: null,
-            tags: ['release'],
-            type: 'product',
-            updatedAt: new Date(),
-            userId: 'user-1',
-            userMemoryId: 'mem-2',
-          } as any,
-        ],
         preferences: [
           {
             accessedAt: new Date(),
@@ -111,7 +89,42 @@ describe('RetrievalUserMemoryContextProvider', () => {
     expect(result.userId).toBe('user-1');
     expect(result.metadata).toEqual({});
     expect(result.context).equal(
-      '<user_memories activities="1" contexts="1" experiences="1" memory_fetched_at="2024-02-01T00:00:00.000Z" preferences="1"><user_memories_activity id="act-1" activity_type="meeting" status="completed" timezone="UTC" starts_at="2024-02-01T01:00:00.000Z" ends_at="2024-02-01T02:00:00.000Z"><activity_narrative>Weekly sync about roadmap</activity_narrative><activity_notes>Agenda: roadmap</activity_notes><activity_feedback>Felt good</activity_feedback><activity_associated_location>Zoom</activity_associated_location><activity_associated_subject>Alice | type: person</activity_associated_subject><activity_tags>meeting</activity_tags></user_memories_activity><user_memories_context id="ctx-1" type="project"><context_title>LobeHub</context_title><context_description>Weekly syncs for LobeHub</context_description><context_current_status>active</context_current_status><context_tags>project, team</context_tags></user_memories_context><user_memories_experience id="exp-1" type="product"><experience_situation>Release planning</experience_situation><experience_key_learning>Ship smaller increments</experience_key_learning><experience_action>Shipped feature</experience_action><experience_reasoning>Better agility</experience_reasoning><experience_possible_outcome>Faster releases</experience_possible_outcome><experience_tags>release</experience_tags></user_memories_experience><user_memories_preference id="pref-1" type="style"><preference_conclusion_directives>Always keep updates concise</preference_conclusion_directives><preference_suggestions>Use bullet points</preference_suggestions><preference_tags>communication</preference_tags></user_memories_preference></user_memories>',
+      '<user_memories activities="1" contexts="1" memory_fetched_at="2024-02-01T00:00:00.000Z" preferences="1"><user_memories_activity id="act-1" activity_type="meeting" status="completed" timezone="UTC" starts_at="2024-02-01T01:00:00.000Z" ends_at="2024-02-01T02:00:00.000Z"><activity_narrative>Weekly sync about roadmap</activity_narrative><activity_notes>Agenda: roadmap</activity_notes><activity_feedback>Felt good</activity_feedback><activity_associated_location>Zoom</activity_associated_location><activity_associated_subject>Alice | type: person</activity_associated_subject><activity_tags>meeting</activity_tags></user_memories_activity><user_memories_context id="ctx-1" type="project"><context_title>LobeHub</context_title><context_description>Weekly syncs for LobeHub</context_description><context_current_status>active</context_current_status><context_tags>project, team</context_tags></user_memories_context><user_memories_preference id="pref-1" type="style"><preference_conclusion_directives>Always keep updates concise</preference_conclusion_directives><preference_suggestions>Use bullet points</preference_suggestions><preference_tags>communication</preference_tags></user_memories_preference></user_memories>',
+    );
+  });
+
+  it('includes consolidated context now, nextSteps, and openQuestions when present', async () => {
+    const fetchedAt = new Date('2026-12-25T00:00:00.000Z').valueOf();
+
+    const provider = new RetrievalUserMemoryContextProvider({
+      fetchedAt,
+      retrievedMemories: {
+        activities: [],
+        contexts: [
+          {
+            description: 'Auto memory rollout',
+            id: 'ctx-consolidated',
+            nextSteps: ['Verify on Arvin account', 'Roll out to 70 users'],
+            now: 'Backing personas on canonical documents with weekly refresh',
+            openQuestions: ['Keep legacy history fallback?'],
+            title: 'Auto Memory',
+            type: 'project',
+          } as any,
+        ],
+        preferences: [],
+      },
+    });
+
+    const result = await provider.buildContext(job.userId, job.sourceId);
+
+    expect(result.context).toContain(
+      '<context_now>Backing personas on canonical documents with weekly refresh</context_now>',
+    );
+    expect(result.context).toContain(
+      '<context_next_steps>Verify on Arvin account; Roll out to 70 users</context_next_steps>',
+    );
+    expect(result.context).toContain(
+      '<context_open_questions>Keep legacy history fallback?</context_open_questions>',
     );
   });
 });
@@ -126,8 +139,10 @@ describe('RetrievalUserMemoryIdentitiesProvider', () => {
         {
           identity: {
             accessedAt: new Date(),
+            capturedAt: new Date('2023-05-19T00:00:00.000Z'),
             createdAt: new Date(),
             description: 'Worked with user on onboarding',
+            entityId: null,
             episodicDate: new Date('2023-05-20T00:00:00.000Z'),
             id: 'identity-1',
             metadata: { project: 'LobeHub' },
@@ -145,19 +160,23 @@ describe('RetrievalUserMemoryIdentitiesProvider', () => {
             accessedCount: 1,
             capturedAt: new Date('2023-05-19T00:00:00.000Z'),
             createdAt: new Date(),
+            deletedAt: null,
             details: 'Detailed onboarding collaboration',
             id: 'mem-identity-1',
+            isDeleted: false,
             lastAccessedAt: new Date(),
             memoryCategory: 'people',
             memoryLayer: 'identity',
             memoryType: 'people',
             metadata: { topic: 'onboarding' },
+            state: 'active',
             status: 'active',
             summary: 'Supported onboarding as developer advocate',
             tags: ['onboarding', 'support'],
             title: 'Developer advocate for onboarding',
             updatedAt: new Date(),
             userId: 'user-1',
+            userLocked: false,
           },
         },
       ],

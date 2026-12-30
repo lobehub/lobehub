@@ -1,30 +1,43 @@
 import { ENABLE_TOOL_CHANNEL_SETTINGS } from '@lobechat/business-const';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   AppWindowIcon,
+  BellIcon,
   Brain,
   BrainCircuit,
+  Cable,
   ChartColumnBigIcon,
   ChartPieIcon,
   CodeXmlIcon,
+  ContainerIcon,
   CreditCard,
   Database,
-  EllipsisIcon,
+  FlaskConical,
+  GaugeIcon,
   Gift,
   Info,
   KeyIcon,
-  KeyRound,
   Map,
+  MessagesSquareIcon,
+  MonitorSmartphoneIcon,
   PaletteIcon,
   Sparkles,
   TagIcon,
+  Trash2,
   UserCircle,
+  WebhookIcon,
   Wrench,
+  ZapIcon,
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
 import { type CellProps } from '@/components/Cell';
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { SettingsTabs } from '@/store/global/initialState';
 import {
@@ -32,8 +45,6 @@ import {
   serverConfigSelectors,
   useServerConfigStore,
 } from '@/store/serverConfig';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 export enum SettingsGroupKey {
   Agent = 'agent',
@@ -56,13 +67,11 @@ export interface CategoryGroup {
 
 export const useCategory = (): CategoryGroup[] => {
   const navigate = useWorkspaceAwareNavigate();
-  const { t } = useTranslation(['setting', 'auth', 'subscription']);
+  const { t } = useTranslation(['setting', 'auth', 'discover', 'labs', 'subscription']);
   const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
+  const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const codingPlansTab = useCodingPlansTab();
-  // Advanced only holds gateway mode on mobile; without it the page is empty.
-  const enableGatewayMode = useServerConfigStore(serverConfigSelectors.enableGatewayMode);
-  const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
 
   return useMemo(() => {
     const navigateTo = (key: SettingsTabs) =>
@@ -81,11 +90,31 @@ export const useCategory = (): CategoryGroup[] => {
         key: SettingsTabs.Appearance,
         label: t('setting:tab.appearance'),
       }),
-    ];
+      makeItem({
+        icon: MessagesSquareIcon,
+        key: SettingsTabs.Conversation,
+        label: t('setting:tab.conversation'),
+      }),
+      // The page has rows only where the deployment sends notifications.
+      enableBusinessFeatures &&
+        makeItem({
+          icon: BellIcon,
+          key: SettingsTabs.Notification,
+          label: t('setting:tab.notification'),
+        }),
+    ].filter((item): item is CategoryItem => Boolean(item));
 
     const subscription: CategoryItem[] = enableBusinessFeatures
       ? [
           makeItem({ icon: Map, key: SettingsTabs.Plans, label: t('subscription:tab.plans') }),
+          // An optional business tab, sold alongside the subscription: listed
+          // only where its slot supplies a label.
+          codingPlansTab &&
+            makeItem({
+              icon: CodeXmlIcon,
+              key: SettingsTabs.CodingPlans,
+              label: codingPlansTab.label,
+            }),
           makeItem({
             icon: ChartPieIcon,
             key: SettingsTabs.Usage,
@@ -114,45 +143,70 @@ export const useCategory = (): CategoryGroup[] => {
         key: SettingsTabs.ServiceModel,
         label: t('setting:tab.serviceModel'),
       }),
+      {
+        icon: SkillsIcon,
+        key: SettingsTabs.Skill,
+        label: t('setting:tab.skill'),
+        onClick: () => navigate(MARKETPLACE_INSTALLED_SKILLS_PATH),
+      },
       makeItem({ icon: TagIcon, key: SettingsTabs.Labels, label: t('setting:tab.labels') }),
       makeItem({ icon: BrainCircuit, key: SettingsTabs.Memory, label: t('setting:tab.memory') }),
       ENABLE_TOOL_CHANNEL_SETTINGS &&
         makeItem({ icon: Wrench, key: SettingsTabs.Tools, label: t('setting:tab.tools') }),
     ].filter((item): item is CategoryItem => Boolean(item));
 
-    // Runtime, as on desktop: the optional business tab, listed only where its
-    // slot supplies a label (the other Runtime pages have no mobile version).
-    const resource: CategoryItem[] =
-      enableBusinessFeatures && codingPlansTab
-        ? [
-            makeItem({
-              icon: CodeXmlIcon,
-              key: SettingsTabs.CodingPlans,
-              label: codingPlansTab.label,
-            }),
-          ]
-        : [];
+    // Where agents run: machines, the subscriptions signed in on them, and the
+    // environments and vault a run starts from.
+    const resource: CategoryItem[] = [
+      makeItem({
+        icon: MonitorSmartphoneIcon,
+        key: SettingsTabs.Devices,
+        label: t('setting:tab.devices'),
+      }),
+      makeItem({
+        icon: GaugeIcon,
+        key: SettingsTabs.SubscriptionAccounts,
+        label: t('setting:tab.subscriptionAccounts'),
+      }),
+      makeItem({
+        icon: ContainerIcon,
+        key: SettingsTabs.Environments,
+        label: t('setting:tab.environmentsAndCreds'),
+      }),
+    ];
 
     const connection: CategoryItem[] = [
-      makeItem({ icon: KeyRound, key: SettingsTabs.Creds, label: t('setting:tab.creds') }),
-    ];
+      {
+        icon: Cable,
+        key: SettingsTabs.Mcp,
+        label: t('discover:tab.mcp'),
+        onClick: () => navigate(MARKETPLACE_INSTALLED_MCP_PATH),
+      },
+      enableWebhook &&
+        makeItem({
+          icon: ZapIcon,
+          key: SettingsTabs.Automations,
+          label: t('setting:tab.automations'),
+        }),
+      enableWebhook &&
+        makeItem({
+          icon: WebhookIcon,
+          key: SettingsTabs.Webhooks,
+          label: t('setting:tab.webhooks'),
+        }),
+    ].filter((item): item is CategoryItem => Boolean(item));
 
     const system: CategoryItem[] = [
       makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
-      enableGatewayMode &&
-        makeItem({
-          icon: EllipsisIcon,
-          key: SettingsTabs.Advanced,
-          label: t('setting:tab.advanced'),
-        }),
+      makeItem({ icon: Trash2, key: SettingsTabs.Trash, label: t('setting:tab.trash') }),
       showApiKeyManage &&
         makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
-      enableOAuthApps &&
-        makeItem({
-          icon: AppWindowIcon,
-          key: SettingsTabs.OAuthApps,
-          label: t('auth:tab.oauthApps'),
-        }),
+      makeItem({
+        icon: AppWindowIcon,
+        key: SettingsTabs.OAuthApps,
+        label: t('auth:tab.oauthApps'),
+      }),
+      makeItem({ icon: FlaskConical, key: SettingsTabs.Labs, label: t('labs:title') }),
       !hideDocs && makeItem({ icon: Info, key: SettingsTabs.About, label: t('setting:tab.about') }),
     ].filter((item): item is CategoryItem => Boolean(item));
 
@@ -171,12 +225,11 @@ export const useCategory = (): CategoryGroup[] => {
   }, [
     t,
     enableBusinessFeatures,
+    enableWebhook,
     codingPlansTab,
     hideDocs,
     showApiKeyManage,
     showProvider,
-    enableOAuthApps,
-    enableGatewayMode,
     navigate,
   ]);
 };

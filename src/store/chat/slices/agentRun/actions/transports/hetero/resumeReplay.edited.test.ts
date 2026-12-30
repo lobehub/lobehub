@@ -1,7 +1,7 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { buildEditedTopicPreviousConversation } from './resumeReplay';
+import { buildEditedTopicPreviousConversation, hasHistoryElsewhere } from './resumeReplay';
 
 const msg = (over: Partial<UIChatMessage>): UIChatMessage =>
   ({ content: '', createdAt: 0, id: 'm', role: 'user', ...over }) as UIChatMessage;
@@ -65,5 +65,41 @@ describe('buildEditedTopicPreviousConversation', () => {
         'run',
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('hasHistoryElsewhere', () => {
+  it('hands history to an edited copy and to a topic moved from another machine', () => {
+    expect(hasHistoryElsewhere({ editedFrom: { messageId: 'm', topicId: 't' } }, '/repo')).toBe(
+      true,
+    );
+    expect(
+      hasHistoryElsewhere({ heteroSessionCarryover: { fromDeviceId: 'device-a' } }, '/repo'),
+    ).toBe(true);
+  });
+
+  it('hands history to a topic switched to a directory it never ran in', () => {
+    // The directory picker keeps the per-cwd map and clears the live session id.
+    expect(
+      hasHistoryElsewhere(
+        { heteroSessionIdByWorkingDirectory: { '/repo': 's-repo' }, workingDirectory: '/other' },
+        '/other',
+      ),
+    ).toBe(true);
+    // A legacy topic whose single session is pinned to another directory.
+    expect(
+      hasHistoryElsewhere({ heteroSessionId: 's-repo', workingDirectory: '/repo' }, '/other'),
+    ).toBe(true);
+  });
+
+  it('leaves a directory with its own session, or a fresh topic, without copied history', () => {
+    expect(
+      hasHistoryElsewhere(
+        { heteroSessionIdByWorkingDirectory: { '/other': 's-other', '/repo': 's-repo' } },
+        '/other',
+      ),
+    ).toBe(false);
+    expect(hasHistoryElsewhere({ workingDirectory: '/repo' }, '/repo')).toBe(false);
+    expect(hasHistoryElsewhere(undefined, '/repo')).toBe(false);
   });
 });

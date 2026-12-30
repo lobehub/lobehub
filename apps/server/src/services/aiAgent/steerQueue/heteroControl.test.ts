@@ -44,7 +44,10 @@ describe('enqueueHeteroControl', () => {
   });
 
   it('expires after the default ttl when nobody claims it', async () => {
+    // Freeze the clock before queueing: the expiry counts from the enqueue, so a slow
+    // machine that ticks in between would still read `pending` just past the ttl.
     const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
     const id = await enqueueHeteroControl('op-1', 'test_command');
 
     vi.spyOn(Date, 'now').mockReturnValue(now + HETERO_CONTROL_DEFAULT_TTL_MS - 1);
@@ -103,6 +106,18 @@ describe('sendHeteroControl', () => {
     // Gone for a poller that shows up late, too.
     expect(await takeHeteroControl('op-1')).toBeUndefined();
     expect(await readHeteroControlResult('op-1', id)).toEqual({ status: 'expired' });
+  });
+
+  it('settles as expired before the wait deadline, not at it', async () => {
+    const { state } = await sendHeteroControl('op-1', 'test_command', null, {
+      pollMs: 10,
+      timeoutMs: 400,
+    });
+
+    // The message expires an interval before the caller gives up, so the wait
+    // answers the settled `expired` instead of timing out on a `pending` it
+    // happened to read before the expiry.
+    expect(state).toEqual({ status: 'expired' });
   });
 
   it('returns what the run reported', async () => {

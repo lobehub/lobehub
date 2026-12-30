@@ -15,7 +15,7 @@ import { createStaticStyles, cx } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import Fuse from 'fuse.js';
 import { KEY_ESCAPE_COMMAND } from 'lexical';
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePasteFile, useUploadFiles } from '@/components/DragUploadZone';
@@ -38,6 +38,7 @@ import {
   userGeneralSettingsSelectors,
   userProfileSelectors,
 } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useAgentId } from '../hooks/useAgentId';
 import { useChatInputDraft } from '../hooks/useChatInputDraft';
@@ -46,6 +47,7 @@ import { useChatInputResourceAccess } from '../hooks/useChatInputResourceAccess'
 import { useChatInputUploadKey } from '../hooks/useChatInputUpload';
 import { useEffectiveModel } from '../hooks/useEffectiveModel';
 import { useLargeFileLocalPath } from '../hooks/useLargeFileLocalPath';
+import { useNextMessageGhost } from '../hooks/useNextMessageGhost';
 import { useChatInputStore, useStoreApi } from '../store';
 import {
   INSERT_ACTION_TAG_COMMAND,
@@ -66,11 +68,12 @@ import {
   SKILL_PRECEDING_IDS,
 } from './mentionMenuSections';
 import { mentionPlainClassName } from './mentionStyle';
+import NextMessageGhost from './NextMessageGhost';
 import Placeholder, { type PlaceholderVariant } from './Placeholder';
 import { createChatInputRichPlugins } from './plugins';
 import { INSERT_REFER_TOPIC_COMMAND } from './ReferTopic';
 import { useLocalFileTag } from './useLocalFileTag';
-import { useMentionCategories } from './useMentionCategories';
+import { MentionSourceSync, useMentionCategories } from './useMentionCategories';
 
 const fallback = createStaticStyles(({ css }) => ({
   editor: css`
@@ -149,8 +152,13 @@ const InputEditor = memo<{
     scope: inputHistoryScope,
   });
 
+  const nextMessage = useNextMessageGhost({ editor, isComposingRef, isEmpty: state.isEmpty });
+
   // --- Category-based mention system ---
   const { categories, market } = useMentionCategories();
+  // Mentions are rare, so their source lists load on the first menu open
+  // instead of with every conversation (see `MentionSourceSync`).
+  const [mentionSourcesRequested, setMentionSourcesRequested] = useState(false);
 
   // Get agent's model info for vision support check and handle paste upload
   const { model, provider } = useEffectiveModel(agentId);
@@ -189,6 +197,7 @@ const InputEditor = memo<{
     async (
       search: { leadOffset: number; matchingString: string; replaceableString: string } | null,
     ) => {
+      setMentionSourcesRequested(true);
       if (search?.matchingString) {
         const [localFileItems, mentionItems, marketResult] = await Promise.all([
           searchLocalFiles(search.matchingString),
@@ -519,7 +528,7 @@ const InputEditor = memo<{
       });
     } else if (option.metadata?.type === 'skill' || option.metadata?.type === 'tool') {
       const payload: InsertActionTagPayload = {
-        category: option.metadata.actionCategory as 'skill' | 'tool',
+        category: option.metadata.actionCategory as 'skill' | 'agentSkill' | 'tool',
         label: String(option.label),
         type: String(option.metadata.actionType),
       };
@@ -568,7 +577,7 @@ const InputEditor = memo<{
   );
 
   const plugins = useMemo(() => {
-    const basePlugins = createChatInputRichPlugins({ linkPlugin: false });
+    const basePlugins = createChatInputRichPlugins({ inputSlots: true, linkPlugin: false });
 
     return autoCompletePlugin ? [...basePlugins, autoCompletePlugin] : basePlugins;
   }, [autoCompletePlugin]);
@@ -594,10 +603,25 @@ const InputEditor = memo<{
     [restoreDraft, storeApi],
   );
 
+  // Focus once on mount, like the editor's `autoFocus`, but without scrolling to
+  // the input. `autoFocus` calls a plain `focus()`, so the browser brings the input
+  // back into view. On Home this editor replaces a loading placeholder once its
+  // chunk arrives, and a page the user had already scrolled jumped back to the top.
+  // A phone never focuses it: the keyboard would open over the chat.
+  const autoFocusedRef = useRef(false);
+  useEffect(() => {
+    if (autoFocusedRef.current || isMobileSurface()) return;
+    const root = editor?.getRootElement();
+    if (!root) return;
+    autoFocusedRef.current = true;
+    root.focus({ preventScroll: true });
+  }, [editor]);
+
   const ghostMarkdown = inputHistory.ghostMarkdown;
 
   return (
     <>
+      <MentionSourceSync enabled={mentionSourcesRequested} />
       <InputHistoryPopup
         activeIndex={inputHistory.popup.activeIndex}
         container={(slashMenuRef as any)?.current ?? null}
@@ -608,7 +632,6 @@ const InputEditor = memo<{
         onSelect={inputHistory.confirm}
       />
       <Editor
-        autoFocus
         pasteAsPlainText
         className={className}
         content={initialContent}
@@ -623,7 +646,11 @@ const InputEditor = memo<{
         type={'text'}
         variant={'chat'}
         placeholder={
-          ghostMarkdown === undefined ? (
+          ghostMarkdown !== undefined ? (
+            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
+          ) : nextMessage.text ? (
+            <NextMessageGhost text={nextMessage.text} />
+          ) : (
             (placeholder ?? (
               <Placeholder
                 heterogeneousName={heterogeneousName}
@@ -631,8 +658,6 @@ const InputEditor = memo<{
                 variant={placeholderVariant}
               />
             ))
-          ) : (
-            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
           )
         }
         style={{
@@ -651,6 +676,7 @@ const InputEditor = memo<{
         }}
         onCompositionStart={({ event }) => {
           compositionProps.onCompositionStart(event);
+          nextMessage.handleCompositionStart();
           // Clear autocomplete placeholder nodes before IME composition starts —
           // composing next to placeholder inline nodes freezes the editor.
           if (isAutoCompleteEnabled) {
@@ -674,6 +700,7 @@ const InputEditor = memo<{
         }}
         onKeyDown={({ event }) => {
           if (inputHistory.handleKeyDown(event)) return true;
+          if (nextMessage.handleKeyDown(event)) return true;
         }}
         onPressEnter={({ event: e }) => {
           // While the history popup is open, Enter confirms the highlighted entry
@@ -694,6 +721,12 @@ const InputEditor = memo<{
           }
           if (shouldSendOnEnter(e)) {
             send();
+            return true;
+          }
+          // Where Enter sends, Cmd/Ctrl+Enter breaks the line — unless the host
+          // offers the alternate send now (a conversation with a run going).
+          if (isCommandPressed(e) && storeApi.getState().resolveAlternateSend?.()) {
+            send({ alternate: true });
             return true;
           }
         }}

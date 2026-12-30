@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createReplicaState } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 
 import { useTaskStore } from '../../store';
 import { taskGroupListQueryKey, taskListQueryKey } from './projection';
@@ -39,7 +40,11 @@ const syncCalls = async (name: 'taskGroupList' | 'taskList') => {
     .mock.calls.filter(
       ([key]) => Array.isArray(key) && key[0] === 'replica:sync' && key[1] === name,
     )
-    .map(([key, fetcher]) => ({ fetcher: fetcher as () => Promise<any>, key: key as unknown[] }));
+    .map(([key, fetcher, config]) => ({
+      config: config as { dedupingInterval?: number; revalidateOnFocus?: boolean } | undefined,
+      fetcher: fetcher as () => Promise<any>,
+      key: key as unknown[],
+    }));
 };
 
 describe('TaskListSliceAction', () => {
@@ -253,6 +258,32 @@ describe('TaskListSliceAction', () => {
           statuses: ['backlog', 'running'],
         }),
       );
+    });
+
+    it('tells a refresh behind a painted list from a first load', async () => {
+      const { useClientDataSWR } = await import('@/libs/swr');
+      vi.mocked(useClientDataSWR).mockImplementation((() => ({
+        isValidating: true,
+        mutate: vi.fn(),
+      })) as never);
+      const read = () =>
+        renderHook(() => useTaskStore.getState().useFetchTaskList({ allAgents: true })).result
+          .current;
+
+      const first = read();
+      expect(first.isLoading).toBe(true);
+      expect(first.isRevalidating).toBe(false);
+
+      useTaskStore.setState({
+        taskListMap: { [first.queryKey!]: { items: [], total: 0 } as never },
+      });
+      const painted = read();
+      expect(painted.isLoading).toBe(false);
+      expect(painted.isRevalidating).toBe(true);
+      vi.mocked(useClientDataSWR).mockImplementation((() => ({
+        isValidating: false,
+        mutate: vi.fn(),
+      })) as never);
     });
 
     it('has no query key while disabled, so it claims no rows', () => {
@@ -737,5 +768,23 @@ describe('internal_beginCollectionTasksOptimistic query shape', () => {
         expect.objectContaining({ includeArchived: false, scope: 'assigned' }),
       ]),
     );
+  });
+
+  it('dedupes task list, board, and collection syncs with the active workflow tier', async () => {
+    renderHook(() => {
+      useTaskStore.getState().useFetchTaskList({ allAgents: true, automated: false });
+      useTaskStore.getState().useFetchTaskGroupList({ allAgents: true, automated: false });
+      useTaskStore.getState().useFetchScheduledTaskList({ limit: 5, offset: 0 });
+    });
+
+    const listCalls = await syncCalls('taskList');
+    const groupCalls = await syncCalls('taskGroupList');
+
+    expect(listCalls).toHaveLength(2);
+    expect(groupCalls).toHaveLength(1);
+    for (const call of [...listCalls, ...groupCalls]) {
+      expect(call.config?.dedupingInterval).toBe(SYNC_DEDUPE_MS.activeWorkflow);
+      expect(call.config?.revalidateOnFocus).toBe(false);
+    }
   });
 });

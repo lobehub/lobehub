@@ -1,4 +1,5 @@
 import type {
+  AgentRunCredential,
   CodexCollaborationMode,
   DeviceClient,
   DeviceMetricSample,
@@ -22,6 +23,10 @@ import type {
 } from './types';
 
 const DEFAULT_GATEWAY_TOOL_CALL_TIMEOUT_MS = 30_000;
+
+/** Replace every occurrence of `secret` in `text`. */
+const withoutSecret = (text: string, secret: string | undefined) =>
+  secret ? text.split(secret).join('[redacted]') : text;
 /**
  * Device *reads* are on the critical path of every routing decision, and `post`
  * has no deadline of its own — an unanswered read would otherwise hang for as
@@ -52,6 +57,12 @@ export interface DeviceStatusResult {
 /** Result envelope returned by a tunneled device tool call. */
 export interface DeviceToolCallResult {
   content: string;
+  /**
+   * Wall time the tool took on the device, by the device's own clock (its
+   * `executionTimeMs`). Absent when the device is too old to report it or the
+   * call never reached one.
+   */
+  deviceExecutionTime?: number;
   error?: string;
   /** Structured availability context for callers that can choose whether to retry. */
   errorData?: DeviceUnavailableErrorData;
@@ -74,6 +85,12 @@ export interface DeviceMessageApiResult {
  * @param T Successful RPC payload type.
  */
 export interface DeviceRpcResult<T = unknown> {
+  /**
+   * The connection that answered. Pass its `connectionId` to a later call that
+   * only the same client can serve. Absent when the call never reached a client
+   * or the gateway predates the field.
+   */
+  client?: { channel?: string; connectionId: string };
   data?: T;
   error?: string;
   /** Structured availability context for callers that can choose whether to retry. */
@@ -98,6 +115,11 @@ export type GatewayDispatchTarget =
 export interface GatewayHttpClientOptions {
   gatewayUrl: string;
   /**
+   * Extra headers for every request, e.g. one a proxy in front of the gateway looks for.
+   * `Authorization` and `Content-Type` are the client's own and ignored here.
+   */
+  headers?: Record<string, string>;
+  /**
    * Which device clients can serve a request, sent to the gateway as
    * `clientKinds` so it skips connections of other clients (one device can
    * hold the desktop app and `lh connect` at once). Return `undefined` when
@@ -109,11 +131,18 @@ export interface GatewayHttpClientOptions {
 
 export class GatewayHttpClient {
   private gatewayUrl: string;
+  private headers: Record<string, string>;
   private resolveClientKinds?: GatewayHttpClientOptions['resolveClientKinds'];
   private serviceToken: string;
 
   constructor(options: GatewayHttpClientOptions) {
     this.gatewayUrl = options.gatewayUrl;
+    // Header names are case-insensitive: `fetch` would join a second spelling with ours.
+    this.headers = Object.fromEntries(
+      Object.entries(options.headers ?? {}).filter(
+        ([name]) => !['authorization', 'content-type'].includes(name.toLowerCase()),
+      ),
+    );
     this.resolveClientKinds = options.resolveClientKinds;
     this.serviceToken = options.serviceToken;
   }
@@ -289,6 +318,9 @@ export class GatewayHttpClient {
       // against a device with no browser handler and reading nothing back each
       // time. Every other failure path here puts the failure text in `content`.
       content: deviceContent || (typeof data.error === 'string' ? data.error : ''),
+      ...(typeof data.executionTimeMs === 'number' && {
+        deviceExecutionTime: data.executionTimeMs,
+      }),
       error: data.error,
       state: data.state,
       success: data.success ?? true,
@@ -329,19 +361,31 @@ export class GatewayHttpClient {
   }
 
   async dispatchAgentRun(params: {
+    agentEnv?: Record<string, string>;
     agentId?: string;
     agentType: string;
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.brainExec`. */
+    brainExec?: AgentRunRequestMessage['brainExec'];
+    builtinTools?: AgentRunRequestMessage['builtinTools'];
+    callerTools?: AgentRunRequestMessage['callerTools'];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
     claudeCodeEntrypoint?: string;
+    codexAccountRouting?: AgentRunRequestMessage['codexAccountRouting'];
     /** Restricts the run to connections of these clients; omitted means any client. */
     clientKinds?: DeviceClient[];
     /** Codex Plan switch; see `AgentRunRequestMessage.collaborationMode`. */
     collaborationMode?: CodexCollaborationMode;
+    /** Redeemed by the device for the run's credentials; see the request message. */
+    credentialTicket?: string;
     cwd?: string;
+    /** See `AgentRunRequestMessage.denyToolPermissions`. */
+    denyToolPermissions?: boolean;
     deviceId?: string;
+    /** See `AgentRunRequestMessage.handTools`. */
+    handTools?: AgentRunRequestMessage['handTools'];
     /** Image attachments forwarded into the `agent_run_request` message. */
     imageList?: Array<{ id?: string; url: string }>;
     jwt: string;
@@ -351,7 +395,15 @@ export class GatewayHttpClient {
     prompt: string;
     resumeFallbackSystemContext?: string;
     resumeSessionId?: string;
+    /**
+     * Per-run credential; see `AgentRunRequestMessage.runCredential`. A secret:
+     * it travels only in the request body, which no failure path here echoes.
+     */
+    runCredential?: AgentRunCredential;
+    runtimePrompt?: AgentRunRequestMessage['runtimePrompt'];
     systemContext?: string;
+    /** See `AgentRunRequestMessage.systemPrompt`. */
+    systemPrompt?: string;
     timeout?: number;
     topicId: string;
     userId: string;
@@ -366,7 +418,12 @@ export class GatewayHttpClient {
   }): Promise<{ success: boolean; error?: string; errorData?: DeviceUnavailableErrorData }> {
     const res = await this.post('/api/device/agent/run', params);
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
+      // A gateway that echoes the request in its error must not carry the
+      // run credential into the error this returns (and the logs it reaches).
+      const text = withoutSecret(
+        await res.text().catch(() => ''),
+        params.runCredential?.secret.token,
+      );
       const failure = describeGatewayResponseFailure(res.status, text, 'agent run', params);
       return {
         error: failure.error,
@@ -376,8 +433,14 @@ export class GatewayHttpClient {
     }
     const data = await res.json().catch(() => null);
     if (data && (data.success === false || data.status === 'rejected')) {
+      // A device's own refusal (`status: 'rejected'` + free-text reason) is tagged
+      // so callers can show its reason; a gateway code in `error` stays verbatim.
+      const rejection =
+        data.status === 'rejected' && typeof data.reason === 'string' && data.reason.trim()
+          ? `DEVICE_REJECTED: ${data.reason.trim()}`
+          : undefined;
       return {
-        error: data.error ?? data.reason ?? 'DEVICE_REJECTED',
+        error: rejection ?? data.error ?? data.reason ?? 'DEVICE_REJECTED',
         success: false,
       };
     }
@@ -400,11 +463,17 @@ export class GatewayHttpClient {
    * `clientKinds`, when given, replaces the per-method answer of
    * `resolveClientKinds` — e.g. to keep a terminal session's calls on the
    * client that created it.
+   *
+   * `connectionId`, taken from an earlier result's `client`, sends the call to
+   * that connection only, for state one client holds in memory. When it is not
+   * connected the gateway answers `CONNECTION_OFFLINE` instead of trying another
+   * client of the device; a gateway that predates the field ignores it.
    */
   async invokeRpc<T = unknown>(
     params: {
       channel?: string;
       clientKinds?: DeviceClient[];
+      connectionId?: string;
       deviceId?: string;
       timeout?: number;
       userId: string;
@@ -423,6 +492,7 @@ export class GatewayHttpClient {
         clientKinds: params.clientKinds?.length
           ? params.clientKinds
           : this.clientKindsFor({ kind: 'rpc', method: rpc.method }),
+        connectionId: params.connectionId,
         deviceId: params.deviceId,
         method: rpc.method,
         params: rpc.params,
@@ -444,7 +514,12 @@ export class GatewayHttpClient {
     }
 
     const data = await res.json();
-    return { data: data.data, error: data.error, success: data.success ?? false };
+    return {
+      ...(typeof data.client?.connectionId === 'string' && { client: data.client }),
+      data: data.data,
+      error: data.error,
+      success: data.success ?? false,
+    };
   }
 
   /**
@@ -569,6 +644,7 @@ export class GatewayHttpClient {
     return fetch(`${this.gatewayUrl}${path}`, {
       body: JSON.stringify(body),
       headers: {
+        ...this.headers,
         'Authorization': `Bearer ${this.serviceToken}`,
         'Content-Type': 'application/json',
       },
@@ -580,7 +656,7 @@ export class GatewayHttpClient {
   /** Bodyless service-authenticated call, for the registry's GET/DELETE routes. */
   private request(path: string, method: 'DELETE' | 'GET'): Promise<Response> {
     return fetch(`${this.gatewayUrl}${path}`, {
-      headers: { Authorization: `Bearer ${this.serviceToken}` },
+      headers: { ...this.headers, Authorization: `Bearer ${this.serviceToken}` },
       method,
       signal: AbortSignal.timeout(DEVICE_QUERY_TIMEOUT_MS),
     });

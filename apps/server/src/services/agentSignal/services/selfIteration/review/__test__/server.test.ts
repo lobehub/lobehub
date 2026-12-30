@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import type { SkillManagementService } from '@/server/services/skillManagement';
 
 import { createReviewRuntimePrimitives, createServerSelfReviewPolicyOptions } from '../server';
 
@@ -65,7 +65,7 @@ describe('createServerSelfReviewPolicyOptions', () => {
 });
 
 describe('createReviewRuntimePrimitives', () => {
-  it('builds the live review tool surface (skill/memory writes + proposal lifecycle) for the serverRuntime', () => {
+  it('builds the live review tool surface (memory writes, curation requests, proposals; no skill writes) for the serverRuntime', () => {
     const service = createReviewRuntimePrimitives({
       agentId: 'agent-1',
       briefModel: {} as never,
@@ -82,81 +82,13 @@ describe('createReviewRuntimePrimitives', () => {
     // Pure construction (no DB / receipt / operation side channel) — just the
     // advertised api surface the package runtime echoes.
     expect(service.createSelfReviewProposal).toEqual(expect.any(Function));
-    expect(service.createSkillIfAbsent).toEqual(expect.any(Function));
-    expect(service.replaceSkillContentCAS).toEqual(expect.any(Function));
+    expect(service.requestSkillCuration).toEqual(expect.any(Function));
+    // The review only sees a digest of the night: skills are written by the Skill Curator.
+    expect(service.createSkillIfAbsent).toBeUndefined();
+    expect(service.replaceSkillContentCAS).toBeUndefined();
     expect(service.writeMemory).toEqual(expect.any(Function));
     expect(service.listManagedSkills).toEqual(expect.any(Function));
     expect(service.listSelfReviewProposals).toEqual(expect.any(Function));
-  });
-
-  /**
-   * @example
-   * A nightly review refines a managed skill and exposes every receipt rollback reference.
-   */
-  it('returns skill rollback refs from the nightly review runtime', async () => {
-    const currentSnapshot = {
-      agentDocumentId: 'adoc-1',
-      contentHash: 'sha256:before',
-      documentId: 'doc-bundle-1',
-      managed: true,
-      targetType: 'skill' as const,
-      writable: true,
-    };
-    const service = createReviewRuntimePrimitives({
-      agentId: 'agent-1',
-      briefModel: {} as never,
-      db: {} as unknown as LobeChatDatabase,
-      localDate: '2026-05-04',
-      proposalBriefWriter: {} as never,
-      reviewWindowEnd: '2026-05-04T14:00:00.000Z',
-      reviewWindowStart: '2026-05-03T14:00:00.000Z',
-      skillDocumentService: {
-        listSkills: vi.fn().mockResolvedValue([]),
-        readSkillTargetSnapshot: vi.fn().mockResolvedValue(currentSnapshot),
-        replaceSkillIndex: vi.fn().mockResolvedValue({
-          bundle: {
-            agentDocumentId: 'adoc-1',
-            documentId: 'doc-bundle-1',
-          },
-          expectedCurrentDocumentUpdatedAt: '2026-06-29T00:00:00.000Z',
-          index: {
-            agentDocumentId: 'adoc-index-1',
-            documentId: 'doc-index-1',
-          },
-          name: 'support-skill',
-          preMutationHistoryId: 'history-1',
-          title: 'Support Skill',
-        }),
-      } as unknown as SkillManagementDocumentService,
-      sourceId: 'nightly-review:user-1:agent-1:2026-05-04',
-      userId: 'user-1',
-    });
-
-    const result = await service.replaceSkillContentCAS?.(
-      {
-        baseSnapshot: currentSnapshot,
-        bodyMarkdown: 'Updated skill body.',
-        idempotencyKey: 'skill-replace-1',
-        skillDocumentId: 'adoc-1',
-        userId: 'user-1',
-      },
-      {},
-    );
-
-    expect(result).toMatchObject({
-      agentDocumentId: 'adoc-1',
-      documentId: 'doc-index-1',
-      expectedCurrentDocumentUpdatedAt: '2026-06-29T00:00:00.000Z',
-      historyId: 'history-1',
-      resourceId: 'adoc-1',
-      target: {
-        agentDocumentId: 'adoc-1',
-        documentId: 'doc-bundle-1',
-        id: 'adoc-1',
-        title: 'Support Skill',
-        type: 'skill',
-      },
-    });
   });
 
   /**
@@ -176,7 +108,7 @@ describe('createReviewRuntimePrimitives', () => {
       reviewWindowStart: '2026-10-09T14:00:00.000Z',
       skillDocumentService: {
         listSkills: vi.fn().mockResolvedValue([]),
-      } as unknown as SkillManagementDocumentService,
+      } as unknown as SkillManagementService,
       sourceId: 'nightly-review:user-1:agent-1:2026-10-10',
       userId: 'user-1',
     });
@@ -261,7 +193,7 @@ describe('createReviewRuntimePrimitives', () => {
             targetType: 'skill',
             writable: true,
           }),
-        } as unknown as SkillManagementDocumentService,
+        } as unknown as SkillManagementService,
         sourceId: 'nightly-review:user-1:agent-1:2026-11-17',
         userId: 'user-1',
       });

@@ -126,6 +126,11 @@
   "responseLanguage.title": "In quale lingua preferisci comunicare?",
   "responseLanguage.title2": "Partiamo dalla lingua, per costruire una vera comprensione.",
   "responseLanguage.title3": "Lascia che parli chiaramente e ti capisca meglio~",
+  "scenario.personal.desc": "Solo per me — configura il mio assistente",
+  "scenario.personal.title": "Personale",
+  "scenario.team.desc": "Crea uno spazio di lavoro e configura il mio team insieme",
+  "scenario.team.title": "Team o azienda",
+  "scenario.title": "Come lo utilizzerai principalmente?",
   "telemetry.agreement": "Tutti i dati raccolti sono anonimi e utilizzati esclusivamente per migliorare l'esperienza del prodotto. Continuando, confermi di aver compreso e accettato i <terms>Termini e Condizioni</terms> e l'<privacy>Informativa sulla Privacy</privacy>.",
   "telemetry.desc": "Sono il tuo concierge virtuale—qui per aiutarti a pensare, creare e gestire Agenti e Gruppi.",
   "telemetry.next": "Iniziamo",
@@ -146,5 +151,13 @@
   "username.placeholder": "Inserisci il tuo nome...",
   "username.title": "A proposito, come dovrei chiamarti?",
   "username.title2": "Conosciamoci un po' meglio!",
-  "username.title3": "Così potremo chiacchierare in modo più naturale da ora in poi~"
+  "username.title3": "Così potremo chiacchierare in modo più naturale da ora in poi~",
+  "workspaceCreate.addDescription": "Aggiungi una descrizione",
+  "workspaceCreate.customized.description": "Descrizione",
+  "workspaceCreate.desc": "Uno spazio di lavoro è il luogo in cui il tuo team condivide agenti, file e conoscenze. Puoi cambiare il nome in seguito.",
+  "workspaceCreate.hint": "Iniziare è gratis. Puoi invitare colleghi e scegliere un piano nei passaggi successivi.",
+  "workspaceCreate.limitReached": "Hai raggiunto il limite di spazi di lavoro gratuiti. Esegui l'upgrade di uno esistente o rimuovine uno per crearne un altro.",
+  "workspaceCreate.placeholder": "es. Acme Design Team",
+  "workspaceCreate.submit": "Crea spazio di lavoro",
+  "workspaceCreate.title": "Come dovremmo chiamare il tuo team?"
 }

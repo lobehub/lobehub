@@ -49,6 +49,31 @@ describe('TopicModel - Update', () => {
   });
 
   describe('update', () => {
+    it.each([
+      ['the time of the write to a topic of the previous engine', undefined],
+      ['no earlier time to a topic of the Go engine', 'go-v1' as const],
+    ])('gives %s whose timestamp is ahead', async (_, harness) => {
+      const topic = await topicModel.create({ title: 'clock skew' });
+      const ahead = new Date(topic.updatedAt.getTime() + 30_000);
+      await serverDB
+        .update(topics)
+        .set({ metadata: { harness }, status: 'running', updatedAt: ahead })
+        .where(eq(topics.id, topic.id));
+      const before = Date.now();
+      await topicModel.settleRunningStatus(topic.id);
+      const [settled] = await serverDB
+        .select({ status: topics.status, updatedAt: topics.updatedAt })
+        .from(topics)
+        .where(eq(topics.id, topic.id));
+
+      expect(settled.status).toBe('unread');
+      if (harness) expect(settled.updatedAt.getTime()).toBeGreaterThanOrEqual(ahead.getTime());
+      else {
+        expect(settled.updatedAt.getTime()).toBeGreaterThanOrEqual(before);
+        expect(settled.updatedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      }
+    });
+
     it('should update a topic', async () => {
       const topicId = '123';
       await serverDB.insert(topics).values({ userId, id: topicId, title: 'Test', favorite: true });
@@ -87,7 +112,12 @@ describe('TopicModel - Update', () => {
           const transactionalModel = new TopicModel(tx as unknown as LobeChatDatabase, userId);
           await transactionalModel.updateMetadata(
             topicId,
-            { runningOperation: { operationId: 'rolled-back' } },
+            {
+              runningOperation: {
+                assistantMessageId: 'assistant-rolled-back',
+                operationId: 'rolled-back',
+              },
+            },
             { status: 'running' },
           );
           throw new Error('rollback startup');
@@ -97,7 +127,12 @@ describe('TopicModel - Update', () => {
       expect((await topicModel.findById(topicId))?.metadata?.runningOperation).toBeUndefined();
       await topicModel.updateMetadata(
         topicId,
-        { runningOperation: { operationId: 'committed' } },
+        {
+          runningOperation: {
+            assistantMessageId: 'assistant-committed',
+            operationId: 'committed',
+          },
+        },
         { status: 'running' },
       );
       expect(await topicModel.findById(topicId)).toMatchObject({
@@ -117,14 +152,24 @@ describe('TopicModel - Update', () => {
       expect(
         await topicModel.updateMetadata(
           ownId,
-          { runningOperation: { operationId: 'rejected' } },
+          {
+            runningOperation: {
+              assistantMessageId: 'assistant-rejected',
+              operationId: 'rejected',
+            },
+          },
           { status: 'running', onlyIf: () => false },
         ),
       ).toEqual([]);
       expect(
         await topicModel.updateMetadata(
           foreignId,
-          { runningOperation: { operationId: 'foreign' } },
+          {
+            runningOperation: {
+              assistantMessageId: 'assistant-foreign',
+              operationId: 'foreign',
+            },
+          },
           { status: 'running' },
         ),
       ).toEqual([]);

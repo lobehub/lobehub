@@ -6,14 +6,18 @@ import type {
   CompressionGroupRollbackInput,
   CompressionGroupRollbackResult,
   CompressionGroupUpdateInput,
+  CompressionModelConfig,
   CompressionPromptInput,
   CompressionPromptResult,
   CompressionTransport,
 } from '@lobechat/agent-runtime';
+import { resolveContextCompressionModel } from '@lobechat/const';
 import { chainCompressContext } from '@lobechat/prompts';
 
 import { messageService } from '@/services/message';
 import type { ChatStore } from '@/store/chat/store';
+import { withPendingCompressedGroup } from '@/store/chat/utils/compression';
+import { getUserStoreState } from '@/store/user/store';
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : String(error);
@@ -41,8 +45,27 @@ export class ClientCompressionTransport implements CompressionTransport {
   ) {}
 
   async buildPrompt(input: CompressionPromptInput): Promise<CompressionPromptResult> {
-    const payload = chainCompressContext(input.messages, input.existingSummary);
+    const payload = chainCompressContext(input.messages, input.existingSummary, {
+      hasKeptRecentHistory: input.hasKeptRecentHistory,
+    });
     return { messages: payload.messages! };
+  }
+
+  /**
+   * Same choice as the server runtime: a cold-cache compression rewrites the
+   * whole history as fresh input, so it runs on the user's 上下文压缩 service
+   * model. Reads the stored settings rather than `currentSettings`: the merged
+   * defaults always fill the slot and would hide a Flash tier picked before the
+   * slot existed.
+   */
+  async resolveModel(): Promise<CompressionModelConfig> {
+    const { settings, defaultSettings } = getUserStoreState();
+    const { model, provider } = resolveContextCompressionModel(
+      settings.systemAgent,
+      defaultSettings.systemAgent?.contextCompression,
+    );
+
+    return { model, provider };
   }
 
   async createGroup(input: CompressionGroupCreateInput): Promise<CompressionGroupCreateResult> {
@@ -82,12 +105,19 @@ export class ClientCompressionTransport implements CompressionTransport {
         agentId,
         groupId: operationContext.groupId,
         messageIds: input.messageIds,
+        sourceGroupIds: input.sourceGroupIds,
         threadId: operationContext.threadId,
         topicId: input.topicId,
       });
 
       this.activeCompression.messageGroupId = result.messageGroupId;
-      store.replaceMessages(result.messages, { context: operationContext });
+      store.replaceMessages(
+        withPendingCompressedGroup(result.messages, {
+          ...operationContext,
+          id: result.messageGroupId,
+        }),
+        { context: operationContext },
+      );
 
       const summaryOperation = store.startOperation({
         context: { ...operationContext, messageId: result.messageGroupId },
@@ -101,6 +131,7 @@ export class ClientCompressionTransport implements CompressionTransport {
       }
 
       return {
+        existingSummary: result.existingSummary,
         messageGroupId: result.messageGroupId,
         messages: result.messages,
         messagesToSummarize: result.messagesToSummarize,

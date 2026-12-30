@@ -99,7 +99,7 @@ const InfoRow = ({
 }) => (
   <Flexbox horizontal align={'center'} className={styles.row} gap={16} justify={'space-between'}>
     <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
-      <Icon icon={icon} size={13} />
+      <Icon icon={icon} />
       <span>{label}</span>
     </Flexbox>
     <Flexbox horizontal align={'center'} className={styles.value} gap={6} justify={'flex-end'}>
@@ -207,7 +207,7 @@ const DeviceHoverPanel = ({ device }: DeviceHoverPanelProps) => {
         {summary.platformLabel ? (
           <>
             <span style={{ display: 'flex', flex: 'none' }}>
-              {getDeviceIcon(device.platform, 13)}
+              {getDeviceIcon(device.platform, '1em')}
             </span>
             <span>{summary.platformLabel}</span>
           </>

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   taskResolve: vi.fn(),
   taskWithdrawCompletionRequest: vi.fn(),
   taskServiceUpdateStatus: vi.fn(),
+  taskTopicFindRunningByTaskIds: vi.fn(),
   taskUpdateStatusIfCurrent: vi.fn(),
   updatePolicyStatus: vi.fn(),
   updateStatus: vi.fn(),
@@ -60,6 +61,11 @@ vi.mock('@/database/models/task', () => ({
       withdrawCompletionRequest: mocks.taskWithdrawCompletionRequest,
       updateStatusIfCurrent: mocks.taskUpdateStatusIfCurrent,
     };
+  }),
+}));
+vi.mock('@/database/models/taskTopic', () => ({
+  TaskTopicModel: vi.fn(function () {
+    return { findRunningByTaskIds: mocks.taskTopicFindRunningByTaskIds };
   }),
 }));
 vi.mock('@/database/models/goal', () => ({
@@ -112,6 +118,8 @@ describe('AcceptanceService task lifecycle', () => {
     // The row read back after the completion write.
     mocks.taskFindById.mockResolvedValue({ id: 'task_1', status: 'completed' });
     mocks.taskServiceUpdateStatus.mockResolvedValue({});
+    // No run of the task is going unless a test says so.
+    mocks.taskTopicFindRunningByTaskIds.mockResolvedValue([]);
     mocks.taskWithdrawCompletionRequest.mockResolvedValue(true);
   });
 
@@ -159,6 +167,73 @@ describe('AcceptanceService task lifecycle', () => {
         id: 'task_1',
         operationId: 'op-self',
         status: 'completed',
+      });
+    });
+
+    describe('a round that does not name the run the task is executing', () => {
+      // The task's agent published with its session variables unset, a person
+      // published from a terminal, or another Agent published it. Completing
+      // then interrupted the task's run mid-publish: the agent read a refused
+      // command, stopped, and published the same round again.
+      beforeEach(() => {
+        mocks.taskTopicFindRunningByTaskIds.mockResolvedValue([
+          { operationId: 'op-task', status: 'running', topicId: 'tpc-task' },
+        ]);
+        mocks.taskServiceUpdateStatus.mockResolvedValue({ completionDeferred: true });
+        mocks.taskFindById.mockResolvedValue({
+          context: { completion: { requestedByOperationId: 'op-task' } },
+          id: 'task_1',
+          status: 'running',
+        });
+      });
+
+      it('waits for the task run when the round names no publishing run', async () => {
+        await expect(service().recomputeStatus('acc-1')).resolves.toBe('delivered');
+        expect(mocks.taskServiceUpdateStatus).toHaveBeenCalledWith({
+          id: 'task_1',
+          operationId: 'op-task',
+          status: 'completed',
+        });
+      });
+
+      it('waits for the task run when another run published the round', async () => {
+        mocks.listByAcceptance.mockResolvedValue([
+          {
+            id: 'run-1',
+            metadata: { origin: { operationId: 'op-other' } },
+            roundIndex: 1,
+            status: null,
+          },
+        ]);
+
+        await service().recomputeStatus('acc-1');
+        expect(mocks.taskServiceUpdateStatus).toHaveBeenCalledWith({
+          id: 'task_1',
+          operationId: 'op-task',
+          status: 'completed',
+        });
+      });
+
+      it('withdraws that deferred completion when a reject lands meanwhile', async () => {
+        stored.status = 'delivered';
+        mocks.taskResolve
+          .mockResolvedValueOnce({ automationMode: null, id: 'task_1', status: 'running' })
+          .mockResolvedValueOnce({ automationMode: null, id: 'task_1', status: 'running' })
+          .mockResolvedValue({
+            automationMode: null,
+            context: { completion: { requestedByOperationId: 'op-task' } },
+            id: 'task_1',
+            status: 'running',
+          });
+        mocks.taskServiceUpdateStatus.mockImplementationOnce(async () => {
+          stored.status = 'rejected';
+          return { completionDeferred: true };
+        });
+
+        await expect(service().completeTaskForDelivery('acc-1', 'task_1')).resolves.toBe(
+          'rejected',
+        );
+        expect(mocks.taskWithdrawCompletionRequest).toHaveBeenCalledWith('task_1', 'op-task');
       });
     });
 

@@ -20,6 +20,7 @@ import { lambdaClient } from '@/libs/trpc/client';
  */
 class AgentQuotaService {
   ingestCodexSnapshot = async (params: {
+    deviceId?: string;
     identity: QuotaAccountIdentity;
     readings: QuotaLimitReading[];
   }) => lambdaClient.agentQuota.ingestSnapshot.mutate({ ...params, provider: 'codex' });
@@ -47,11 +48,13 @@ class AgentQuotaService {
 
   /** Persist a live Claude snapshot (identity + readings) captured over IPC. */
   ingestClaudeSnapshot = async (params: {
+    configDir?: string | null;
     deviceId?: string;
     identity: ClaudeCodeAccountIdentity;
     readings: ClaudeCodeQuotaReading[];
   }) =>
     lambdaClient.agentQuota.ingestSnapshot.mutate({
+      ...(params.configDir !== undefined && { configDir: params.configDir }),
       deviceId: params.deviceId,
       identity: params.identity,
       provider: 'claude-code',

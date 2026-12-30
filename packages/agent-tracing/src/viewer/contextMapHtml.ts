@@ -235,10 +235,18 @@ export function renderContextMapHtml(
           : call.breakMessageIndex === undefined
             ? `<span class="new">${call.reprocessedTokens > 0 ? `+${fmtTokens(call.reprocessedTokens)} new` : 'identical payload — nothing re-processed'}</span>`
             : `<span class="miss">▲ cache broke at msg[${call.breakMessageIndex}] — ${escapeHtml(call.breakReason ?? '')}</span>${sep}<span class="miss">✂ ${fmtTokens(call.reprocessedTokens)} re-processed${call.wastedTokens > 0 ? `, ${fmtTokens(call.wastedTokens)} of it unchanged` : ''}</span>`;
+      const toolsText = call.toolsChanged
+        ? `<span class="miss">⚙ tools changed${[
+            ...call.toolsAdded.map((id) => ` +${escapeHtml(id)}`),
+            ...call.toolsRemoved.map((id) => ` −${escapeHtml(id)}`),
+            ...call.toolsModified.map((id) => ` ~${escapeHtml(id)}`),
+          ].join('')}</span>`
+        : '';
+      const restWithTools = toolsText ? `${restText}${sep}${toolsText}` : restText;
       const laneText =
         call.breakMessageIndex === undefined
-          ? [hitText, restText].filter(Boolean).join(sep)
-          : `${hitText}<span class="at-boundary" style="left:${pct(call.cachedTokens).toFixed(3)}%">${restText}</span>`;
+          ? [hitText, restWithTools].filter(Boolean).join(sep)
+          : `${hitText}<span class="at-boundary" style="left:${pct(call.cachedTokens).toFixed(3)}%">${restWithTools}</span>`;
 
       const share = map.contextWindowTokens
         ? ` · ${Math.round((call.totalTokens / map.contextWindowTokens) * 100)}% of window`

@@ -10,6 +10,7 @@ import { ProviderIcon } from '@/components/LobeIcons';
 import SpendType, { type SpendTypeValue } from '@/components/SpendType';
 import TablePagination from '@/components/TablePagination';
 import TotalToken from '@/components/TotalToken';
+import { ICON_SIZE } from '@/const/iconSize';
 import { parseAsInteger, useQueryStates } from '@/hooks/useQueryParam';
 import { statsActions, statsSelectors, useStatsStore } from '@/store/stats';
 import { formatNumber, formatSpendTime } from '@/utils/format';
@@ -109,7 +110,7 @@ const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
         <Flexbox horizontal align={'center'} gap={16}>
           <ProviderIcon
             provider={record.provider}
-            size={18}
+            size={ICON_SIZE.lg}
             style={{
               border: `2px solid ${cssVar.colorBgContainer}`,
               boxSizing: 'content-box',

@@ -338,7 +338,7 @@ const CredentialExtras = memo(() => {
         <Flexbox horizontal align="center" gap={12} justify="flex-end">
           <Button
             disabled={!canTest}
-            icon={<Wrench size={14} />}
+            icon={<Wrench size="1em" />}
             loading={testing}
             onClick={handleTest}
           >

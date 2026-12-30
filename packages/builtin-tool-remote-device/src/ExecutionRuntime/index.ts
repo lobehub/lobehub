@@ -85,7 +85,13 @@ export class RemoteDeviceExecutionRuntime {
           : `Device "${name}" (${target.platform}) activated successfully. Local System tools are now available.`,
         state: {
           activatedDevice: target,
-          metadata: { activeDeviceId: args.deviceId },
+          // `activeDeviceScope` tells the run which gateway pool the device
+          // lives in: a workspace run may activate the caller's PERSONAL
+          // device, whose follow-up calls must not go to the workspace pool.
+          metadata: {
+            activeDeviceId: args.deviceId,
+            ...(target.scope && { activeDeviceScope: target.scope }),
+          },
         },
         success: true,
       };

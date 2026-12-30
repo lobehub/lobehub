@@ -24,7 +24,7 @@ describe('imageToBase64', () => {
       toDataURL: vi.fn().mockReturnValue('data:image/webp;base64,mockBase64Data'),
     } as unknown as HTMLCanvasElement;
 
-    vi.spyOn(document, 'createElement').mockReturnValue(mockCanvas);
+    vi.spyOn(document, 'createElement').mockReturnValue(mockCanvas as never);
   });
 
   afterEach(() => {
@@ -72,6 +72,7 @@ describe('imageUrlToBase64', () => {
   it('should convert image URL to base64 string', async () => {
     mockFetch.mockResolvedValue({
       arrayBuffer: () => Promise.resolve(mockArrayBuffer),
+      headers: { get: () => null },
       blob: () => Promise.resolve(new Blob([mockArrayBuffer], { type: 'image/jpg' })),
     });
 
@@ -90,6 +91,7 @@ describe('imageUrlToBase64', () => {
     ]);
 
     mockFetch.mockResolvedValue({
+      headers: { get: () => null },
       blob: () => Promise.resolve(new Blob([pngBytes], { type: 'image/jpeg' })),
     });
 
@@ -102,6 +104,7 @@ describe('imageUrlToBase64', () => {
     const pdfBytes = new TextEncoder().encode('%PDF-1.7\n');
 
     mockFetch.mockResolvedValue({
+      headers: { get: () => null },
       blob: () => Promise.resolve(new Blob([pdfBytes], { type: '' })),
     });
 

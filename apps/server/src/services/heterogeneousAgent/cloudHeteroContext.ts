@@ -45,6 +45,12 @@ export function buildCloudHeteroContext(params: {
    * what happened in prior turns even without a native session file.
    */
   conversationHistory?: ConversationHistoryEntry[];
+  /**
+   * The agent's learned expertise (`buildHeteroExpertiseContext`). Only for a
+   * session that starts fresh: a resumed CLI session already carries it from
+   * its first turn, and repeating it would add a copy every turn.
+   */
+  expertiseContext?: string;
   /** GitHub OAuth token injected as GITHUB_TOKEN env var in the sandbox. */
   githubToken?: string;
   sandbox?: CloudHeteroSandboxPlacement;
@@ -55,6 +61,7 @@ export function buildCloudHeteroContext(params: {
     repos,
     agentSystemContext,
     conversationHistory,
+    expertiseContext,
     githubToken,
     sandbox,
     unansweredUserTurns,
@@ -67,6 +74,9 @@ export function buildCloudHeteroContext(params: {
   if (agentSystemContext?.trim()) {
     parts.push(agentSystemContext.trim());
   }
+
+  // --- Learned expertise (fresh sessions only) ---
+  if (expertiseContext?.trim()) parts.push(expertiseContext.trim());
 
   // --- Cloud workspace context ---
   // A persistent run is told what survives and what its neighbours are; the

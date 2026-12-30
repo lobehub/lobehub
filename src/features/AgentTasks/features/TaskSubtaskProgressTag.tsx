@@ -5,6 +5,8 @@ import type { MouseEvent } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import TaskStatusIcon from './TaskStatusIcon';
 
 type TaskStatus = 'backlog' | 'canceled' | 'completed' | 'failed' | 'paused' | 'running';
@@ -133,7 +135,7 @@ const TaskSubtaskProgressTag = memo<TaskSubtaskProgressTagProps>(
         label: (
           <Flexbox horizontal align="center" gap={8}>
             {subtask.depth > 0 && <div style={{ flex: 'none', width: subtask.depth * 16 }} />}
-            <TaskStatusIcon size={16} status={itemStatus} />
+            <TaskStatusIcon size={ICON_SIZE.sm} status={itemStatus} />
             <Text ellipsis weight={isActive ? 'bold' : undefined}>
               {subtask.task.name || subtask.task.identifier}
             </Text>

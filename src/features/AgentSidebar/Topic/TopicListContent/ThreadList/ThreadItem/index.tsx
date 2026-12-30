@@ -3,6 +3,7 @@ import { CornerDownRight } from 'lucide-react';
 import type { DragEvent } from 'react';
 import { memo, useCallback } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { startThreadDrag } from '@/features/ChatInput/InputEditor/ReferTopic/threadDragData';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useNavItemMetrics } from '@/features/NavPanel/density';
@@ -57,7 +58,7 @@ const ThreadItem = memo<ThreadItemProps>(({ title, id, isSubagent, sourceMessage
       contextMenuItems={dropdownMenu}
       data-thread-id={id}
       icon={isSubagent ? GroupBotIcon : CornerDownRight}
-      iconSize={16}
+      iconSize={ICON_SIZE.md}
       // The capped ThreadList is a flex column, so rows shrink to fit its
       // max-height instead of overflowing — the scroll never engages. Pin the
       // row min-height to the NavItem height to force overflow → scroll.

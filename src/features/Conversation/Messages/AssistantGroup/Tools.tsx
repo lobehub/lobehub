@@ -5,7 +5,6 @@ import { useDensity } from '@/styles/density';
 
 import { dataSelectors, useConversationStore } from '../../store';
 import Tool from './Tool';
-import { shouldRenderToolCall } from './toolRenderRules';
 
 interface ToolsRendererProps {
   disableEditing?: boolean;
@@ -22,9 +21,7 @@ export const Tools = memo<ToolsRendererProps>(({ disableEditing, messageId, tool
   const visibleToolCallIds = useConversationStore((s) => {
     const tools = dataSelectors.getToolsInBlock(messageId)(s);
     if (!tools || tools.length === 0) return [];
-    return tools
-      .filter((t) => shouldRenderToolCall(t) && (!toolIds || toolIds.includes(t.id)))
-      .map((t) => t.id);
+    return tools.filter((t) => !toolIds || toolIds.includes(t.id)).map((t) => t.id);
   });
 
   if (visibleToolCallIds.length === 0) return null;

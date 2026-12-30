@@ -1,7 +1,8 @@
 /**
  * Provider credentials installed on a device for its heterogeneous agent runs
- * (Claude Code, Codex). Server-internal: the install params carry a secret, so
- * these relays never log params and are not reachable from LLM-facing tools.
+ * (Claude Code, Codex, Antigravity). Server-internal: the install params carry
+ * a secret, so these relays never log params and are not reachable from
+ * LLM-facing tools.
  */
 import {
   AGENT_CREDENTIAL_ERROR_PREFIX,
@@ -117,7 +118,10 @@ export function removeAgentCredential(
   );
 }
 
-/** Ask the device to prove its installed credential works, spending no model quota. */
+/**
+ * Ask the device to prove a credential works, spending no model quota: its
+ * installed one, or `params.secret` without installing it.
+ */
 export function checkAgentCredential(
   getClient: DeviceClientGetter,
   address: AgentCredentialRpcAddress,
@@ -127,7 +131,7 @@ export function checkAgentCredential(
     getClient,
     'checkAgentCredential',
     address,
-    { provider: params.provider },
+    { provider: params.provider, ...(params.secret && { secret: params.secret }) },
     // The device makes one provider call with its own 15s budget.
     30_000,
   );

@@ -44,6 +44,20 @@ describe('GroupAgentBuilderContextInjector', () => {
       expect(result.messages[2].content).toBe('Hello');
     });
 
+    it('should name the tools the group agent builder really has', async () => {
+      const injector = new GroupAgentBuilderContextInjector({
+        enabled: true,
+        groupContext: { groupId: 'grp_123' },
+      });
+
+      const result = await injector.process(createContext([{ role: 'user', content: 'Hello' }]));
+      const injected = result.messages[0].content;
+
+      expect(injected).toContain('updateGroupPrompt');
+      expect(injected).toMatch(/\bupdateGroup\b/);
+      expect(injected).not.toMatch(/\b(updatePrompt|updateGroupConfig)\b/);
+    });
+
     it('should skip injection when not enabled', async () => {
       const injector = new GroupAgentBuilderContextInjector({
         enabled: false,

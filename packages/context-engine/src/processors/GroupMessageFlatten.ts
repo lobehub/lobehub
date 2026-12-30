@@ -62,8 +62,11 @@ export class GroupMessageFlattenProcessor extends BaseProcessor {
           // 1. Create assistant message from child
           const assistantMsg: any = {
             content: child.content || '',
-            createdAt: message.createdAt,
+            // Each step keeps its own row's time; only rows built before blocks
+            // carried one fall back to the group's start.
+            createdAt: child.createdAt ?? message.createdAt,
             id: child.id,
+            metadata: child.metadata,
             meta: message.meta,
             role: 'assistant',
             updatedAt: message.updatedAt,
@@ -84,6 +87,13 @@ export class GroupMessageFlattenProcessor extends BaseProcessor {
           if (child.reasoning) {
             assistantMsg.reasoning = child.reasoning;
           }
+
+          // Keep the block's own source. Provider runtimes replay signed
+          // reasoning only for history they know they produced (Claude checks
+          // the model), and one chain can span a model switch, so the group's
+          // first-row model is not a safe stand-in.
+          if (child.model) assistantMsg.model = child.model;
+          if (child.provider) assistantMsg.provider = child.provider;
 
           // Add error if present
           if (child.error) {
@@ -114,7 +124,7 @@ export class GroupMessageFlattenProcessor extends BaseProcessor {
               if (tool.result) {
                 const toolMsg: any = {
                   content: tool.result.content,
-                  createdAt: message.createdAt,
+                  createdAt: tool.result.createdAt ?? message.createdAt,
                   id: tool.result.id,
                   meta: message.meta,
                   plugin: {

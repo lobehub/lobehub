@@ -4,6 +4,7 @@
   "actions.retry": "Iniciar sesión de nuevo",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "Esta cuenta ya está vinculada a otro usuario",
   "codes.ACCOUNT_NOT_FOUND": "Cuenta no encontrada",
+  "codes.BANNED_USER": "Esta cuenta ha sido suspendida. Contacta con soporte si crees que se trata de un error",
   "codes.BLOCKED_DOMAIN": "No se admiten registros con este dominio de correo electrónico. Utiliza un proveedor de correo electrónico convencional, como Gmail u Outlook.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "No se admiten registros con este dominio de correo electrónico. Utiliza un proveedor de correo electrónico convencional, como Gmail u Outlook.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "La cuenta de credenciales no existe",

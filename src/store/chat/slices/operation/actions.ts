@@ -5,6 +5,7 @@ import { t } from 'i18next';
 import { produce } from 'immer';
 
 import { topicService } from '@/services/topic';
+import { queuedMessagesFlagOf } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUpMode';
 import { type ChatStore } from '@/store/chat/store';
 import { type MessageMapKeyInput } from '@/store/chat/utils/messageMapKey';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -861,11 +862,10 @@ export class OperationActionsImpl {
       agentId: agentId ?? this.#get().activeAgentId,
       groupId: groupId ?? this.#get().activeGroupId,
     });
-    const knownStatus =
-      status === undefined
-        ? this.#get().topicDataMap[key]?.items?.find((t) => t.id === topicId)?.status
-        : status;
-    if (knownStatus !== 'unread') return;
+    const topic = this.#get().topicDataMap[key]?.items?.find((t) => t.id === topicId);
+    const knownStatus = status === undefined ? topic?.status : status;
+    // A guest's Channel run is unread for the guest; the server refuses the viewer's write.
+    if (knownStatus !== 'unread' || topic?.channelRun?.forGuest) return;
 
     const cleared = await this.#clearUnread(topicId);
     if (cleared === undefined) return;
@@ -1044,6 +1044,7 @@ export class OperationActionsImpl {
         QueuedMessage,
         | 'heldBehindOperationId'
         | 'localSteer'
+        | 'localSteerWithdrawable'
         | 'serverDelivering'
         | 'serverDelivery'
         | 'serverRequest'
@@ -1062,6 +1063,8 @@ export class OperationActionsImpl {
   };
 
   removeQueuedMessage = (contextKey: string, messageId: string): void => {
+    const flag = () => queuedMessagesFlagOf(this.#get().queuedMessages[contextKey]);
+    const flagBefore = flag();
     this.#set(
       produce((state: ChatStore) => {
         const queue = state.queuedMessages[contextKey];
@@ -1074,8 +1077,12 @@ export class OperationActionsImpl {
     );
 
     // The last message only this client holds is gone: let the run finish its
-    // turn normally.
-    if (!this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage))
+    // turn normally. A new head sent the other way (Cmd/Ctrl+Enter) changes
+    // whether the run hands its turn back.
+    if (
+      !this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage) ||
+      flag() !== flagBefore
+    )
       this.#get().internal_syncQueuedMessagesFlag(contextKey);
   };
 

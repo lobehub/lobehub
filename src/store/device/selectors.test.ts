@@ -1,8 +1,12 @@
-import { DEVICE_TERMINAL_METADATA_KEY, type DeviceListItem } from '@lobechat/types';
+import {
+  DEVICE_STREAMING_METADATA_KEY,
+  DEVICE_TERMINAL_METADATA_KEY,
+  type DeviceListItem,
+} from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import type { DeviceState } from './initialState';
-import { canHostTerminal, deviceSelectors } from './selectors';
+import { canHostStream, canHostTerminal, deviceSelectors } from './selectors';
 
 const device = (overrides: Partial<DeviceListItem>): DeviceListItem =>
   ({ channels: [], deviceId: 'dev-1', lastSeen: '', online: true, ...overrides }) as DeviceListItem;
@@ -14,7 +18,8 @@ const channel = (name: string | null) => ({
   platform: null,
 });
 
-const state = (devices: DeviceListItem[]) => ({ deviceListMap: { all: devices } }) as DeviceState;
+const state = (devices: DeviceListItem[]) =>
+  ({ deviceListMap: { all: devices } }) as unknown as DeviceState;
 
 describe('canHostTerminal', () => {
   it('accepts a live CLI connection, including its suffixed variants', () => {
@@ -52,6 +57,30 @@ describe('canHostTerminal', () => {
   });
 });
 
+describe('canHostStream', () => {
+  const metadata = { [DEVICE_STREAMING_METADATA_KEY]: '1' };
+  const mac = (overrides: Partial<DeviceListItem> = {}) =>
+    device({ channels: [channel('desktop')], metadata, scope: 'personal', ...overrides });
+
+  it('accepts a personal device online through a desktop that publishes streams', () => {
+    expect(canHostStream(mac())).toBe(true);
+    expect(canHostStream(mac({ channels: [channel('cli'), channel('desktop-dev')] }))).toBe(true);
+  });
+
+  it('rejects a desktop that did not report streaming, such as Windows or an older app', () => {
+    expect(canHostStream(mac({ metadata: { appVersion: '2.4.0' } }))).toBe(false);
+    expect(canHostStream(mac({ metadata: null }))).toBe(false);
+  });
+
+  it('rejects an offline device, one reached only by the CLI, and a workspace device', () => {
+    expect(canHostStream(mac({ online: false }))).toBe(false);
+    expect(canHostStream(mac({ channels: [channel('cli')] }))).toBe(false);
+    // A live row without connections is unknown for the terminal, but a stream needs the desktop.
+    expect(canHostStream(mac({ channels: [] }))).toBe(false);
+    expect(canHostStream(mac({ scope: 'workspace' }))).toBe(false);
+  });
+});
+
 describe('deviceSelectors.hasTerminalTarget', () => {
   it('is true when any device can host a shell', () => {
     const devices = [
@@ -68,5 +97,43 @@ describe('deviceSelectors.hasTerminalTarget', () => {
     ];
     expect(deviceSelectors.hasTerminalTarget(state(devices))).toBe(false);
     expect(deviceSelectors.hasTerminalTarget(state([]))).toBe(false);
+  });
+});
+
+describe('deviceSelectors.isDeviceKnownOffline', () => {
+  it('returns false when deviceId is undefined or missing from store', () => {
+    expect(deviceSelectors.isDeviceKnownOffline(undefined)(state([]))).toBe(false);
+    expect(
+      deviceSelectors.isDeviceKnownOffline('missing')(state([device({ deviceId: 'dev-1' })])),
+    ).toBe(false);
+  });
+
+  it('returns false when presence is unknown (hydrated from persistence)', () => {
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: false, onlineUnknown: true })]),
+      ),
+    ).toBe(false);
+  });
+
+  it('returns false when device is online', () => {
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: true })]),
+      ),
+    ).toBe(false);
+  });
+
+  it('returns true only when device is confirmed offline', () => {
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: false, onlineUnknown: false })]),
+      ),
+    ).toBe(true);
+    expect(
+      deviceSelectors.isDeviceKnownOffline('dev-1')(
+        state([device({ deviceId: 'dev-1', online: false })]),
+      ),
+    ).toBe(true);
   });
 });

@@ -12,11 +12,12 @@ import type {
   RunCommandParams,
   WriteLocalFileParams,
 } from '@lobechat/electron-client-ipc';
-import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
+import { LocalSystemExecutionRuntime, withShellBackgroundTask } from '@lobechat/tool-runtime';
 import type { BuiltinToolContext, BuiltinToolResult } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
 
 import { localFileService } from '@/services/electron/localFileService';
+import { getElectronStoreState } from '@/store/electron';
 
 import { LocalSystemIdentifier } from '../../types';
 
@@ -75,6 +76,15 @@ class LocalSystemExecutor extends BaseExecutor<typeof LocalSystemApiEnum> {
       // apiEnum and the runtime dispatch cover the same tool set, so a null
       // (unknown tool) here is a programming error, not a user-facing state.
       if (!output) return this.errorResult(new Error(`Unknown local-system API: ${apiName}`));
+      if (apiName === 'runCommand' && typeof params.command === 'string')
+        return this.toResult({
+          ...output,
+          state: withShellBackgroundTask(output.state, {
+            command: params.command,
+            description: params.description,
+            host: { deviceId: getElectronStoreState().gatewayDeviceInfo?.deviceId, kind: 'local' },
+          }),
+        });
       return this.toResult(output);
     } catch (error) {
       return this.errorResult(error);

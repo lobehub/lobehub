@@ -1,4 +1,8 @@
-import { normalizePathForScope, resolvePathWithScope } from '@lobechat/tool-runtime';
+import {
+  isHomeRelativePath,
+  normalizePathForScope,
+  resolvePathWithScope,
+} from '@lobechat/tool-runtime';
 import { type DynamicInterventionResolver } from '@lobechat/types';
 
 const SAFE_PATH_PREFIXES = ['/tmp', '/var/tmp'] as const;
@@ -21,6 +25,9 @@ const isPathWithinWorkingDirectory = (
   resolveAgainstScope: string,
 ): boolean => {
   const resolvedTarget = resolvePathWithScope(targetPath, resolveAgainstScope) ?? targetPath;
+  // `~/…` is expanded to the home directory at execution time, which this
+  // check cannot see — never count it as inside the working directory.
+  if (isHomeRelativePath(resolvedTarget)) return false;
   const normalizedTarget = normalizePathForScope(resolvedTarget);
   const normalizedWorkingDir = normalizePathForScope(workingDirectory);
 
@@ -62,6 +69,7 @@ const areAllPathsSafeCandidates = (paths: string[], resolveAgainstScope: string)
 
   return paths.every((currentPath) => {
     const resolvedPath = resolvePathWithScope(currentPath, resolveAgainstScope) ?? currentPath;
+    if (isHomeRelativePath(resolvedPath)) return false;
     const normalizedPath = normalizePathForScope(resolvedPath);
 
     return isWithinPathPrefixes(normalizedPath, SAFE_PATH_PREFIXES);

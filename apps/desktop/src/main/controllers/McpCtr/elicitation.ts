@@ -1,5 +1,10 @@
+import {
+  createProducerElicitationHost,
+  type McpInvocationRegistry,
+  type McpProducerServer,
+  runProducedMcpCall,
+} from '@lobechat/device-mcp';
 import type { McpElicitationHost } from '@lobechat/mcp-elicitation';
-import { mcpInvocationKey } from '@lobechat/mcp-elicitation/transport';
 import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
 import { toRecord } from '@lobechat/utils/object';
 import type { ElicitResult } from '@modelcontextprotocol/client';
@@ -7,7 +12,6 @@ import type { ElicitResult } from '@modelcontextprotocol/client';
 import { createLogger } from '@/utils/logger';
 
 import type { McpCompletionDelivery } from '../mcpCompletionDelivery';
-import type { McpInvocationRegistry } from '../mcpInvocation';
 import type RemoteServerConfigCtr from '../RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:McpCtr');
@@ -82,6 +86,61 @@ export async function relayNativeMcpResult(
   return true;
 }
 
+/**
+ * The server's `mcpElicitation` procedures, reached with this desktop's login.
+ * Every request first checks that the login the invocation began under is
+ * still the one signed in.
+ */
+function createNativeMcpProducerServer(
+  config: NativeMcpConfig,
+  elicitation: McpElicitationCall,
+  owner?: NativeMcpOwner,
+): McpProducerServer {
+  const post = async (procedure: string, json: unknown, signal: AbortSignal) => {
+    const [serverUrl, token] = await Promise.all([
+      config.getRemoteServerUrl(),
+      config.getAccessToken(),
+    ]);
+    if (!serverUrl || !token)
+      throw new Error('MCP elicitation requires an authenticated LobeHub server');
+    if (
+      owner &&
+      (serverUrl !== owner.serverUrl ||
+        config.getDesktopBootstrapIdentity().userId !== owner.userId)
+    )
+      throw new Error('MCP producer login changed');
+    return fetch(`${serverUrl}/trpc/lambda/mcpElicitation.${procedure}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Oidc-Auth': token,
+        ...(elicitation.workspaceId && { 'X-Workspace-Id': elicitation.workspaceId }),
+      },
+      body: JSON.stringify({ json }),
+      signal,
+    });
+  };
+  return {
+    beginProducer: async (input, signal) => {
+      const response = await post('beginProducer', input, signal);
+      const body = (await response.json()) as {
+        result?: { data?: { json?: { claimed?: boolean; initiatorUserId?: string } } };
+      };
+      return response.ok ? (body.result?.data?.json ?? {}) : {};
+    },
+    requestInput: async (input, signal) => {
+      const response = await post('legacyRequest', input, signal);
+      const body = (await response.json()) as {
+        error?: unknown;
+        result?: { data?: { json?: ElicitResult } };
+      };
+      if (!response.ok || !body.result?.data?.json)
+        throw new Error('MCP elicitation could not be delivered to this conversation');
+      return body.result.data.json;
+    },
+  };
+}
+
 /** Uses controller-owned invocation and delivery registries, never module-global state. */
 export async function runNativeMcpElicitation({
   config,
@@ -109,115 +168,34 @@ export async function runNativeMcpElicitation({
   const owner = { userId, serverUrl };
   const token = await config.getAccessToken();
   if (!token) throw new Error('MCP invocation has no authenticated server');
-  if (
-    (await config.getRemoteServerUrl()) !== owner.serverUrl ||
-    config.getDesktopBootstrapIdentity().userId !== owner.userId
-  )
-    throw new Error('MCP producer login changed');
-  const response = await fetch(`${serverUrl}/trpc/lambda/mcpElicitation.beginProducer`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Oidc-Auth': token,
-      ...(elicitation.workspaceId && { 'X-Workspace-Id': elicitation.workspaceId }),
+  return runProducedMcpCall({
+    call: elicitation,
+    execute: () => execute(owner),
+    fingerprint,
+    invocations,
+    onSettled: (result, key) => {
+      if (!elicitation.relayResult) return;
+      void completions
+        .deliver(key, elicitation.deadline + 60_000, () => relay(result, owner))
+        .catch((error) => logger.warn('MCP completion delivery stopped', error));
     },
-    body: JSON.stringify({
-      json: {
-        identity: elicitation.identity,
-        delegation: elicitation.delegation,
-        deadline: elicitation.deadline,
-        fingerprint,
-        producerId,
-      },
-    }),
-    signal: AbortSignal.timeout(Math.max(1, Math.min(15000, elicitation.deadline - Date.now()))),
+    producerId,
+    scope: serverUrl,
+    server: createNativeMcpProducerServer(config, elicitation, owner),
   });
-  const body = (await response.json()) as {
-    result?: { data?: { json?: { claimed?: boolean; initiatorUserId?: string } } };
-  };
-  if (!response.ok || !body.result?.data?.json?.claimed || !body.result.data.json.initiatorUserId)
-    throw new Error(
-      'The original MCP invocation is already owned by another producer. Its outcome is unknown; it was not repeated.',
-    );
-  const initiatorUserId = body.result.data.json.initiatorUserId;
-  const key = JSON.stringify([
-    serverUrl,
-    mcpInvocationKey({
-      ...elicitation.identity,
-      userId: initiatorUserId,
-      workspaceId: elicitation.workspaceId,
-    }),
-  ]);
-  const deliver = (result: { content: string; state: unknown; success: boolean }) => {
-    if (!elicitation.relayResult) return;
-    void completions
-      .deliver(key, elicitation.deadline + 60_000, () => relay(result, owner))
-      .catch((error) => logger.warn('MCP completion delivery stopped', error));
-  };
-  const result = await invocations.run(key, fingerprint, elicitation.deadline, async () => {
-    try {
-      return await execute(owner);
-    } catch (error) {
-      deliver({
-        content: error instanceof Error ? error.message : 'MCP tool failed',
-        success: false,
-        state: {},
-      });
-      throw error;
-    }
-  });
-  deliver(result);
-  return result;
 }
 
 export function createNativeMcpElicitationHost(
   config: NativeMcpConfig,
   elicitation: McpElicitationCall | undefined,
   owner?: NativeMcpOwner,
+  cancelOn?: AbortSignal,
 ): McpElicitationHost | undefined {
   return elicitation
-    ? {
-        request: async (request, { signal, checkpoint }) => {
-          const [serverUrl, token] = await Promise.all([
-            config.getRemoteServerUrl(),
-            config.getAccessToken(),
-          ]);
-          if (!serverUrl || !token)
-            throw new Error('MCP elicitation requires an authenticated LobeHub server');
-          if (
-            owner &&
-            (serverUrl !== owner.serverUrl ||
-              config.getDesktopBootstrapIdentity().userId !== owner.userId)
-          )
-            throw new Error('MCP producer login changed');
-          const response = await fetch(`${serverUrl}/trpc/lambda/mcpElicitation.legacyRequest`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Oidc-Auth': token,
-              ...(elicitation.workspaceId && {
-                'X-Workspace-Id': elicitation.workspaceId,
-              }),
-            },
-            body: JSON.stringify({
-              json: {
-                identity: elicitation.identity,
-                delegation: elicitation.delegation,
-                request,
-                checkpoint,
-                deadline: elicitation.deadline,
-              },
-            }),
-            signal,
-          });
-          const body = (await response.json()) as {
-            error?: unknown;
-            result?: { data?: { json?: ElicitResult } };
-          };
-          if (!response.ok || !body.result?.data?.json)
-            throw new Error('MCP elicitation could not be delivered to this conversation');
-          return body.result.data.json;
-        },
-      }
+    ? createProducerElicitationHost(
+        elicitation,
+        createNativeMcpProducerServer(config, elicitation, owner),
+        { cancelOn },
+      )
     : undefined;
 }

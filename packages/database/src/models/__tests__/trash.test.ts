@@ -236,6 +236,29 @@ describe('TrashModel', () => {
       expect(await otherModel.countByType()).toEqual({ agent: 1 });
     });
 
+    it('limits list, counts, empty-trash ids and the expiry sweep to the given kinds', async () => {
+      const deletedAt = at('2020-08-01T00:00:00Z');
+      const agent = await model.register({
+        deletedAt,
+        root: { projectId: null, resourceId: 'agt_kind', resourceType: 'agent' },
+      });
+      await model.register({
+        deletedAt,
+        root: { projectId: null, resourceId: 'msg_kind', resourceType: 'message' },
+      });
+      const scope = { resourceTypes: ['agent'] as const };
+
+      expect((await model.list(scope)).items.map((i) => i.resourceId)).toEqual(['agt_kind']);
+      expect(await model.countByType(scope)).toEqual({ agent: 1 });
+      expect(await model.listAllRootIds(scope)).toEqual([agent.id]);
+      const due = await TrashModel.listExpiredRoots(serverDB, { limit: 10, ...scope });
+      expect(due.map((r) => r.resourceId)).toEqual(['agt_kind']);
+
+      expect((await model.list({ resourceTypes: [] })).items).toEqual([]);
+      expect(await model.countByType({ resourceTypes: [] })).toEqual({});
+      expect(await model.listAllRootIds()).toHaveLength(2);
+    });
+
     it('scopes workspace listings to the workspace, not the caller', async () => {
       const wsModel = new TrashModel(serverDB, userId, workspaceId);
       const wsOther = new TrashModel(serverDB, otherUserId, workspaceId);
@@ -739,6 +762,74 @@ describe('TrashModel', () => {
       await model.removeRootsUnderAgents({ agentIds: ['agt_x'] });
 
       expect(await model.findById(root.id)).toBeDefined();
+    });
+
+    it('matches messages by agent or by the topic they sit in, and only in the caller bin', async () => {
+      await serverDB.insert(agents).values([
+        { id: 'agt_gone', userId },
+        { id: 'agt_kept', userId },
+      ]);
+      await serverDB.insert(sessions).values({ id: 'sess_4', slug: 'sess-4', userId });
+      await serverDB.insert(topics).values([
+        { agentId: 'agt_gone', id: 'tpc_gone', userId },
+        { agentId: 'agt_kept', id: 'tpc_kept', userId },
+        { id: 'tpc_listed', sessionId: 'sess_4', userId },
+        { agentId: 'agt_gone', id: 'tpc_other_bin', userId },
+      ]);
+      await serverDB.insert(messages).values(
+        [
+          // agent arm: no topic, owned through `agent_id`
+          { agentId: 'agt_gone', id: 'msg_by_agent' },
+          // topic arm: no `agent_id`, owned through a topic of the purged agent
+          { id: 'msg_by_agent_topic', topicId: 'tpc_gone' },
+          // topic arm: no `agent_id`, owned through a topic listed by id
+          { id: 'msg_by_listed_topic', topicId: 'tpc_listed' },
+          { agentId: 'agt_kept', id: 'msg_kept_agent' },
+          { id: 'msg_kept_topic', topicId: 'tpc_kept' },
+          { id: 'msg_loose' },
+        ].map((row) => ({ ...row, content: 'hi', role: 'user', userId })),
+      );
+
+      const register = (trash: TrashModel, resourceId: string, resourceType: 'message' | 'topic') =>
+        trash.register({
+          deletedAt: at('2026-08-01T00:00:00Z'),
+          root: { projectId: null, resourceId, resourceType },
+        });
+      const removed = await Promise.all([
+        register(model, 'tpc_gone', 'topic'),
+        register(model, 'tpc_listed', 'topic'),
+        register(model, 'msg_by_agent', 'message'),
+        register(model, 'msg_by_agent_topic', 'message'),
+        register(model, 'msg_by_listed_topic', 'message'),
+      ]);
+      const kept = await Promise.all([
+        register(model, 'tpc_kept', 'topic'),
+        register(model, 'msg_kept_agent', 'message'),
+        register(model, 'msg_kept_topic', 'message'),
+        register(model, 'msg_loose', 'message'),
+        // Same agent, but another user's bin.
+        register(otherModel, 'tpc_other_bin', 'topic'),
+      ]);
+      // A child of another root is purged with that root, never on its own.
+      const parent = await model.register({
+        children: [{ projectId: null, resourceId: 'msg_child', resourceType: 'message' }],
+        deletedAt: at('2026-08-01T00:00:00Z'),
+        root: { projectId: null, resourceId: 'tpc_parent', resourceType: 'topic' },
+      });
+      await serverDB.insert(messages).values({
+        agentId: 'agt_gone',
+        content: 'hi',
+        id: 'msg_child',
+        role: 'user',
+        userId,
+      });
+
+      await model.removeRootsUnderAgents({ agentIds: ['agt_gone'], topicIds: ['tpc_listed'] });
+
+      for (const row of removed) expect(await model.findById(row.id)).toBeUndefined();
+      for (const row of kept.slice(0, -1)) expect(await model.findById(row.id)).toBeDefined();
+      expect(await otherModel.findById(kept.at(-1)!.id)).toBeDefined();
+      expect(await model.findChildren(parent.id)).toHaveLength(1);
     });
   });
 

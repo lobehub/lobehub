@@ -243,68 +243,114 @@ export class StreamEventManager {
   }
 
   /**
+   * Fields of one stream entry, in the order XADD takes them. The chokepoint
+   * strip removes `data.finalState` from `step_complete` (and trims it
+   * elsewhere) before serialization, so a single xadd cannot blow past
+   * Upstash's 10 MB request limit on long topics.
+   */
+  private buildEntry(
+    operationId: string,
+    event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
+  ): string[] {
+    return [
+      'type',
+      event.type,
+      'stepIndex',
+      event.stepIndex.toString(),
+      'operationId',
+      operationId,
+      'data',
+      JSON.stringify(stripFinalStateInEventData(event.data, event.type)),
+      'timestamp',
+      Date.now().toString(),
+    ];
+  }
+
+  /**
+   * Rethrows with the message only. An ioredis `ReplyError` carries
+   * `command.args`, which holds the event payload (user conversation content),
+   * and a caller that logs the thrown error or its `cause` would write it out.
+   */
+  private scrubPublishError(error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('[StreamEventManager] Failed to publish stream event:', message);
+    return new Error(message);
+  }
+
+  /**
    * Publish stream event to Redis Stream
    */
   async publishStreamEvent(
     operationId: string,
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
   ): Promise<string> {
+    const [eventId] = await this.publishStreamEvents(operationId, [event]);
+    return eventId;
+  }
+
+  /**
+   * Publish several events of one operation in one round trip: every XADD in
+   * order, then a single EXPIRE. Every event is retained until the stream's
+   * inactivity TTL expires: count trimming would make a reconnect silently lose
+   * earlier output.
+   *
+   * A plain pipeline, not MULTI: nothing here needs the batch to be atomic. An
+   * ingest batch has one writer per operation, and a stream entry that landed
+   * is valid on its own. Without MULTI a failing command does not abort the
+   * rest, and the reply says per command which XADD was stored. `onStored` is
+   * called with the index of each event of the contiguous successful prefix
+   * (stopping at the first failed XADD), before this rejects, so the caller
+   * latches exactly those as published. Entries stored after the failure are
+   * not reported: a retry republishes them after the failed event, keeping the
+   * stream in batch order (a chunk never lands before its stream_start). That
+   * may duplicate those entries, which is cheaper than reordering.
+   *
+   * Resolves once every XADD succeeded. A failed EXPIRE only logs: the stream's
+   * TTL was set by an earlier publish and the next one sets it again.
+   *
+   * @returns the stream ids, in the order of `events`
+   */
+  async publishStreamEvents(
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ): Promise<string[]> {
+    if (events.length === 0) return [];
     const streamKey = `${this.STREAM_PREFIX}:${operationId}`;
 
-    const eventData: StreamEvent = {
-      ...event,
-      // Chokepoint strip — every event passing through here gets its
-      // `data.finalState` removed for step_complete, otherwise trimmed, before
-      // serialization so a single xadd can't blow past Upstash's 10 MB
-      // request limit on long topics.
-      data: stripFinalStateInEventData(event.data, event.type),
-      operationId,
-      timestamp: Date.now(),
-    };
-
     try {
-      const xaddStart = Date.now();
-      const eventId = await this.redis.xadd(
-        streamKey,
-        // Retain every event until the stream's inactivity TTL expires.
-        // Count trimming makes a reconnect silently lose earlier output.
-        '*', // Auto-generate ID
-        'type',
-        eventData.type,
-        'stepIndex',
-        eventData.stepIndex.toString(),
-        'operationId',
-        eventData.operationId,
-        'data',
-        JSON.stringify(eventData.data),
-        'timestamp',
-        eventData.timestamp.toString(),
-      );
-      const xaddEnd = Date.now();
+      const pipeline = this.redis.pipeline();
+      for (const event of events) {
+        pipeline.xadd(streamKey, '*', ...this.buildEntry(operationId, event));
+      }
+      pipeline.expire(streamKey, this.STREAM_RETENTION);
 
-      // Set expiration time
-      await this.redis.expire(streamKey, this.STREAM_RETENTION);
+      // Per-command failures are in the reply, not a rejection.
+      const results = await pipeline.exec();
+      if (!results) throw new Error('Stream publish pipeline returned no reply');
 
-      log(
-        'Published event %s for operation %s:%d',
-        eventData.type,
-        operationId,
-        eventData.stepIndex,
-      );
+      const ids: string[] = [];
+      let firstFailure: Error | undefined;
+      for (let index = 0; index < events.length; index += 1) {
+        const [err, id] = results[index] ?? [new Error('Stream publish reply missing'), undefined];
+        if (err) {
+          firstFailure ??= err;
+          continue;
+        }
+        ids[index] = id as string;
+        // Only the contiguous prefix is reported: past a failure, a retry
+        // republishes the failed event, which must not land after later ones.
+        if (!firstFailure) onStored?.(index);
+      }
+      if (firstFailure) throw firstFailure;
 
-      timing(
-        '[%s:%d] Redis XADD %s at %d, took %dms',
-        operationId,
-        eventData.stepIndex,
-        eventData.type,
-        xaddStart,
-        xaddEnd - xaddStart,
-      );
+      const expireError = results[events.length]?.[0];
+      if (expireError) log('Failed to refresh stream retention: %s', expireError.message);
 
-      return eventId as string;
+      log('Published %d events for operation %s', events.length, operationId);
+      return ids;
     } catch (error) {
-      console.error('[StreamEventManager] Failed to publish stream event:', error);
-      throw error;
+      throw this.scrubPublishError(error);
     }
   }
 

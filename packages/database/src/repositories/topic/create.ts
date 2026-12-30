@@ -13,27 +13,29 @@ const BATCH_CREATE_MESSAGE_UPDATE_CONCURRENCY = 5;
 const topicModelFor = (scope: TopicRepositoryScope, db: LobeChatDatabase = scope.db) =>
   new TopicModel(db, scope.userId, scope.workspaceId);
 
-const reparentMessages = (
+/**
+ * The one rule for binding existing messages to a topic being created: a new topic
+ * adopts the blank conversation it was started from, and a message already living
+ * in another topic is never moved out of it. A caller's id list can be stale (a
+ * client bucket still rendering an earlier turn), so ownership of the topic is
+ * decided here, not by the caller.
+ */
+const adoptUntopicedMessages = (
   db: LobeChatDatabase,
   scope: TopicRepositoryScope,
   topicId: string,
   messageIds: string[],
-  { onlyUntopiced = false }: { onlyUntopiced?: boolean } = {},
 ) =>
   db
     .update(messages)
     .set({ topicId })
     .where(
-      and(
-        messageOwnership(scope),
-        inArray(messages.id, messageIds),
-        onlyUntopiced ? isNull(messages.topicId) : undefined,
-      ),
+      and(messageOwnership(scope), inArray(messages.id, messageIds), isNull(messages.topicId)),
     );
 
 /**
- * Creates a topic and, when `messages` is given, re-parents those existing
- * messages onto it in the same transaction.
+ * Creates a topic and, when `messages` is given, binds the untopiced ones to it
+ * in the same transaction ({@link adoptUntopicedMessages}).
  *
  * Without messages this is a single-table insert ({@link TopicModel.create}) and
  * opens no transaction.
@@ -59,9 +61,7 @@ export const createTopic = async (
         await runTimedStage(
           timing,
           'db.topic.create.messages.updateTopic',
-          // A new topic adopts the blank conversation it was started from; a
-          // message already living in another topic is never moved out of it.
-          () => reparentMessages(trx, scope, topic.id, messageIds, { onlyUntopiced: true }),
+          () => adoptUntopicedMessages(trx, scope, topic.id, messageIds),
           { messageCount: messageIds.length },
         );
 
@@ -77,7 +77,7 @@ export const createTopic = async (
 };
 
 /**
- * Batch-creates topics and re-parents each topic's `messages` onto it, all in
+ * Batch-creates topics and binds each topic's untopiced `messages` to it, all in
  * one transaction.
  */
 export const batchCreateTopics = async (
@@ -95,7 +95,7 @@ export const batchCreateTopics = async (
       async (topic, index) => {
         const messageIds = topicParams[index].messages;
         if (messageIds && messageIds.length > 0) {
-          await reparentMessages(trx, scope, topic.id, messageIds);
+          await adoptUntopicedMessages(trx, scope, topic.id, messageIds);
         }
       },
       { concurrency: BATCH_CREATE_MESSAGE_UPDATE_CONCURRENCY },

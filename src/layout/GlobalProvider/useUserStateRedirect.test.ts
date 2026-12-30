@@ -59,6 +59,18 @@ describe('useUserStateRedirect on Web', () => {
     expect(window.location.href).toBe(`/onboarding?callbackUrl=${encodeURIComponent(bindingLink)}`);
   });
 
+  it.each(['/marketplace/mcp/github?install=1', '/agent/inbox?model=gpt-5&provider=openai'])(
+    'sends an un-onboarded user who opens the website deep link %s to onboarding and back',
+    (deepLink) => {
+      openPage(deepLink);
+
+      const { result } = renderHook(() => useUserStateRedirect());
+      result.current(notOnboarded);
+
+      expect(window.location.href).toBe(`/onboarding?callbackUrl=${encodeURIComponent(deepLink)}`);
+    },
+  );
+
   it('lets an onboarded user stay on the IM binding page', () => {
     const bindingLink = '/verify-im?random_id=abcdefgh&im_type=telegram';
     openPage(bindingLink);

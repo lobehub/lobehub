@@ -407,6 +407,32 @@ describe('acceptanceEvidenceRuntime', () => {
     expect(mocks.evidenceCreateMany).not.toHaveBeenCalled();
   });
 
+  // ROOT CAUSE:
+  //
+  // A builder cited a document without a `type`. Nothing checked the field, so
+  // the insert hit the NOT NULL `verify_evidence.type` column and the tool call
+  // failed as a server error the agent could not act on.
+  //
+  // Before: the item reached createMany with `type: undefined`.
+  // After: it is rejected as INVALID_EVIDENCE with the received fields echoed.
+  it.each([
+    { label: 'missing', type: undefined },
+    { label: 'blank', type: '  ' },
+  ])('rejects an item whose type is $label instead of inserting it', async ({ type }) => {
+    mocks.documentFindByIds.mockResolvedValue([{ id: 'docs_1' }]);
+    const runtime = createRuntime('evidence-op');
+
+    const result = await runtime.submitEvidence({
+      checkItemId: 'criterion-1',
+      evidence: [{ documentId: 'docs_1', type } as never],
+    });
+
+    expect(result).toEqual(expect.objectContaining({ error: 'INVALID_EVIDENCE', success: false }));
+    expect(result.content).toContain('needs a `type`');
+    expect(result.content).toContain('The server received only [documentId] for the rejected item');
+    expect(mocks.evidenceCreateMany).not.toHaveBeenCalled();
+  });
+
   it('echoes "no fields" when an item arrives with nothing recognizable', async () => {
     const runtime = createRuntime('evidence-op');
 

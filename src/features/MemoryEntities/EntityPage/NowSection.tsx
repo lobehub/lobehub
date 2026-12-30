@@ -86,7 +86,7 @@ const NowSection = memo<NowSectionProps>(({ entity }) => {
             <Button size={'small'} onClick={() => setDraft(undefined)}>
               {t('entity.now.cancel')}
             </Button>
-            <Button loading={saving} size={'small'} type={'primary'} onClick={save}>
+            <Button loading={saving} size={'small'} variant={'primary'} onClick={save}>
               {t('entity.now.save')}
             </Button>
           </div>

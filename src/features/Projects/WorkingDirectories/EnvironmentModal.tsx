@@ -97,7 +97,7 @@ function EnvironmentContent(options: EnvironmentOptions) {
         <Button disabled={pending} onClick={close}>
           {t('cancel', { ns: 'common' })}
         </Button>
-        <Button disabled={!name.trim()} loading={pending} type="primary" onClick={save}>
+        <Button disabled={!name.trim()} loading={pending} variant="primary" onClick={save}>
           {t('save', { ns: 'common' })}
         </Button>
       </ModalFooter>

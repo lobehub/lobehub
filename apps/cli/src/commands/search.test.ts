@@ -104,8 +104,8 @@ describe('search command', () => {
     expect(consoleSpy).toHaveBeenCalledWith(
       JSON.stringify(
         [
-          { ...results[0], url: 'https://app.lobehub.com/agent/agt_1' },
-          { ...results[1], url: 'https://app.lobehub.com/agent/agt_1/tpc_1' },
+          { ...results[0], url: 'https://lobehub.com/agent/agt_1' },
+          { ...results[1], url: 'https://lobehub.com/agent/agt_1/tpc_1' },
           results[2],
         ],
         null,

@@ -6,6 +6,10 @@ import * as stylex from '@stylexjs/stylex';
 import { Check } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 
+import SketchOverlay from '@/components/Skeleton/Sketch/Overlay';
+import PictureSketch from '@/components/Skeleton/Sketch/Picture';
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { comparisonMedia } from '../../Report/EvidenceComparisonCard';
 import { useOptionalAcceptanceScope } from '../AcceptanceScope';
 import { commentAnchorId } from '../Comments/anchor';
@@ -19,6 +23,7 @@ import {
   screenshotSlices,
   screenshotTileWidth,
 } from './screenshotSlices';
+import { useImagePending } from './useImagePending';
 import { useImageThreads } from './useImageThreads';
 
 const styles = stylex.create({
@@ -84,6 +89,7 @@ interface ScreenshotTilesProps {
 
 export const ScreenshotTiles = memo<ScreenshotTilesProps>(
   ({ action, alt, annotations, caption, fileHeight, fileWidth, flat = false, src }) => {
+    const { pending, settle } = useImagePending(src);
     const [natural, setNatural] = useState(
       fileWidth && fileHeight ? { height: fileHeight, width: fileWidth } : undefined,
     );
@@ -96,12 +102,19 @@ export const ScreenshotTiles = memo<ScreenshotTilesProps>(
     const opened = openedNote === undefined ? undefined : annotations?.[openedNote];
 
     const rememberSize = (event: { currentTarget: HTMLImageElement }) => {
+      settle();
       if (natural) return;
       setNatural({
         height: event.currentTarget.naturalHeight,
         width: event.currentTarget.naturalWidth,
       });
     };
+
+    const placeholder = pending && (
+      <SketchOverlay>
+        <PictureSketch bare />
+      </SketchOverlay>
+    );
 
     // Pinned near the region it belongs to, but never so low that the panel
     // hangs off the bottom of the image.
@@ -135,7 +148,7 @@ export const ScreenshotTiles = memo<ScreenshotTilesProps>(
             onClick={() => toggleNote(index)}
           >
             {annotation.resolved ? (
-              <Icon icon={Check} size={12} />
+              <Icon icon={Check} size={ICON_SIZE.xs} />
             ) : (
               <AnnotationFace name={annotation.authorName} src={annotation.authorAvatar} />
             )}
@@ -160,8 +173,14 @@ export const ScreenshotTiles = memo<ScreenshotTilesProps>(
         '100%',
         <div
           className={stylex.props(styles.frame, flat && styles.frameFlat).className}
-          style={{ maxWidth: '100%', width: '100%' }}
+          style={{
+            // The picture's own height is not known yet; this keeps its place open.
+            aspectRatio: pending ? '16 / 10' : undefined,
+            maxWidth: '100%',
+            width: '100%',
+          }}
         >
+          {placeholder}
           <Image
             alt={alt}
             {...(flat ? comparisonMedia.image : undefined)}
@@ -170,6 +189,7 @@ export const ScreenshotTiles = memo<ScreenshotTilesProps>(
             style={flat ? { borderRadius: 0 } : undefined}
             variant={'borderless'}
             width={'100%'}
+            onError={settle}
             onLoad={rememberSize}
           />
         </div>,
@@ -218,7 +238,10 @@ export const ScreenshotTiles = memo<ScreenshotTilesProps>(
                     },
                     wrapper: { height: '100%', width: '100%' },
                   }}
+                  onError={settle}
+                  onLoad={settle}
                 />
+                {placeholder}
                 {local?.map((item) => (
                   <OverlayRect
                     annotation={item.annotation}
@@ -260,7 +283,10 @@ export const ScreenshotTiles = memo<ScreenshotTilesProps>(
           style={{ borderRadius: flat ? 0 : undefined, width: '100%' }}
           variant={'borderless'}
           width={'100%'}
+          onError={settle}
+          onLoad={settle}
         />
+        {placeholder}
         {annotations?.map((annotation, index) => (
           <OverlayRect
             annotation={annotation}

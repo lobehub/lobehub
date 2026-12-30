@@ -1,18 +1,25 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { type LobeChatDatabase } from '@lobechat/database';
-import type { McpElicitationContinuation } from '@lobechat/mcp-elicitation';
+import type {
+  McpElicitationCheckpoint,
+  McpElicitationContinuation,
+  McpElicitationHost,
+} from '@lobechat/mcp-elicitation';
+import type { McpElicitationCall, McpElicitationRequest } from '@lobechat/mcp-elicitation/types';
 import {
   type AgentShareVisitorContext,
   type CancelVirtualSubAgentResult,
   type ChatToolPayload,
   type ChatTopicBotContext,
   type ClientSecretPayload,
+  type ContextReplayExecutionBinding,
   type DeviceUnavailableErrorData,
   type EvalMemoryReference,
   type ExecSubAgentParams,
   type ExecutionPlan,
   type StepActivatedSkill,
   type StepContextTodoItem,
+  type UserInterventionConfig,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
 
@@ -179,8 +186,34 @@ export interface RunAgentFiles {
   skillNames: string[];
 }
 
+/** What an MCP call needs to go on once the user has answered. */
+export interface McpQuestion {
+  checkpoint: McpElicitationCheckpoint;
+  /** Fingerprint of the connection. The answer only goes to the same one. */
+  connectionBinding: string;
+  deadline: number;
+  requests: Record<string, McpElicitationRequest>;
+}
+
+export interface McpInteraction {
+  /** Answers a server that asks while its own call is still open. */
+  host: (deadline: number) => McpElicitationHost;
+  /** Runs `work`, a call on a device, and shows what its server asks meanwhile. */
+  onDevice: <T>(
+    call: Pick<McpElicitationCall, 'deadline' | 'identity' | 'workspaceId'>,
+    work: () => Promise<T>,
+  ) => Promise<T>;
+  /** The call ended with a question. It is made again with the answer. */
+  suspend: (question: McpQuestion) => void;
+}
+
 export interface ToolExecutionContext {
   abortSignal?: AbortSignal;
+  /**
+   * Whether the calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   */
+  acceptsImageToolErrorCard?: boolean;
   /**
    * Skills activated so far in the conversation (activateSkill /
    * activateTools tool results), extracted by the runtime executors from the
@@ -211,7 +244,7 @@ export interface ToolExecutionContext {
   agentId?: string;
   /**
    * Server-side "call agent member" runner, injected per tool call by the agent
-   * runtime for group orchestration. The `lobe-group-management` server tool
+   * runtime for group orchestration. The `builtin-group-management` server tool
    * calls `agentMember.run(...)` to fork member op(s) and returns a `deferred`
    * result; the member barrier backfills + resumes/finishes the parked supervisor.
    */
@@ -246,6 +279,11 @@ export interface ToolExecutionContext {
    */
   agentVisibility?: 'private' | 'public' | null;
   /**
+   * A private agent runs as its owner for a colleague who asked it in a Channel. Shell commands
+   * then get none of the owner's sign-ins (`lh`, `lark-cli`), which reach their whole account.
+   */
+  answersSomeoneElse?: boolean;
+  /**
    * The assistant message that carries this tool call (the runtime's
    * `payload.parentMessageId`). Distinct from `messageId`, which is the source
    * *user* message. Tools that need to anchor back to the exact tool-call turn
@@ -253,6 +291,11 @@ export interface ToolExecutionContext {
    * `messageId`.
    */
   assistantMessageId?: string;
+  /**
+   * See `RuntimeExecutorContext.billingAgentId`. Tool runtimes that trigger
+   * their own billed work stamp it on `spendOrigin.billingAgentId`.
+   */
+  billingAgentId?: string;
   /**
    * Who started this run from an IM conversation (`state.principal.actor.bot`): the platform
    * sender of the message the run answers and whether they are the bot's owner. Built per inbound
@@ -314,6 +357,12 @@ export interface ToolExecutionContext {
    */
   execSubAgent?: (params: ExecSubAgentParams) => Promise<unknown>;
   /**
+   * The persisted execution binding this run started under
+   * (`state.binding.executionBinding`). Dispatch compares it with the current
+   * binding to refuse calls only after a real mid-run device/target change.
+   */
+  executionBinding?: ContextReplayExecutionBinding;
+  /**
    * The run's resolved execution plan. Lets a runtime explain a gate the plan
    * imposes (e.g. a device-locked run has no device picker) instead of the
    * gated tool just looking missing.
@@ -321,10 +370,14 @@ export interface ToolExecutionContext {
   executionPlan?: ExecutionPlan;
   /** Per-call execution timeout resolved by the agent runtime. */
   executionTimeoutMs?: number;
+  /** Tools the run granted itself beyond the agent's plugins; see `OperationToolSet.grantedToolIds`. */
+  grantedToolIds?: string[];
   /** Current group ID for group chat context */
   groupId?: string | null;
   /** Eval trials must run on isolated Memory; set even when the scope is missing. */
   isEval?: boolean;
+  /** Bind this dispatch to the same isolated visitor topic as the parent run. */
+  isolatedVisitorUserId?: string;
   /** Whether this tool call is executing inside an isolated sub-agent run. */
   isSubAgent?: boolean;
   /**
@@ -344,12 +397,22 @@ export interface ToolExecutionContext {
    */
   localSandboxNetwork?: boolean;
   mcpContinuation?: McpElicitationContinuation;
+  /**
+   * Set when the caller keeps a waiting MCP call itself. Nothing about the
+   * question is then written to the tool message or the interventions.
+   */
+  mcpInteraction?: McpInteraction;
   memoryEffort?: string;
   memoryEmbeddingRuntime?: ToolExecutionMemoryEmbeddingRuntime;
   /** Memory tool permission from agent chat config */
   memoryToolPermission?: 'read-only' | 'read-write';
   /** Source user message ID used by Agent Signal procedure suppression. */
   messageId?: string;
+  /**
+   * Model driving this run (`state.modelRuntimeConfig.model`). Device commands
+   * export it as `LOBEHUB_MODEL`.
+   */
+  model?: string;
   /**
    * Sink for a Work-registration intent produced as a side-effect inside a tool
    * runtime (e.g. the agentDocuments runtime, whose registration is decoupled
@@ -375,6 +438,11 @@ export interface ToolExecutionContext {
     name: string;
     source?: 'device' | 'project';
   }[];
+  /**
+   * Provider of {@link model} (`state.modelRuntimeConfig.provider`). Device
+   * commands export it as `LOBEHUB_PROVIDER`.
+   */
+  provider?: string;
   /** Root AI runtime operation ID used to aggregate artifacts produced by one run. */
   rootOperationId?: string;
   /**
@@ -420,6 +488,13 @@ export interface ToolExecutionContext {
   topicId?: string;
   userId?: string;
   /**
+   * The run's approval policy, as the runtime gate read it for this call. A
+   * tool whose effect is itself a grant (`authorizeDeviceCredential`) reads it
+   * to tell a call the policy let through from one a person approved. Absent
+   * outside an agent run, which such a tool must treat as "ask a person".
+   */
+  userInterventionConfig?: UserInterventionConfig;
+  /**
    * Device-bound working directory resolved when the operation was created
    * (`resolveDeviceWorkingDirectory`: topic override > workingDirByDevice >
    * device default). Injected by device-proxy runtimes as the tool call's
@@ -448,10 +523,22 @@ export interface ToolExecutionResult {
    * tool_result. Mirrors the client-tool pause path.
    */
   deferred?: boolean;
+  /**
+   * Wall time the tool took on the DEVICE, by the device's own clock, when the
+   * call was dispatched to one. Paired with the server-observed
+   * `executionTime`, the difference is pure dispatch overhead — the number that
+   * decides whether moving the agent loop onto the device is worth it.
+   */
+  deviceExecutionTime?: number;
   error?: any;
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
   state?: Record<string, any>;
+  /**
+   * Whether to stop the agent loop after this tool result instead of scheduling
+   * a follow-up LLM step.
+   */
+  stop?: boolean;
   success: boolean;
   /**
    * The tool message this call already created for itself; the agent runtime
@@ -471,13 +558,6 @@ export interface ToolExecutionResult {
 }
 
 export interface ToolExecutionResultResponse extends ToolExecutionResult {
-  /**
-   * Wall time the tool took on the DEVICE, by the device's own clock, when the
-   * call was dispatched to one. Paired with the server-observed
-   * `executionTime`, the difference is pure dispatch overhead — the number that
-   * decides whether moving the agent loop onto the device is worth it.
-   */
-  deviceExecutionTime?: number;
   executionTime: number;
 }
 

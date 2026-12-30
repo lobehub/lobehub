@@ -15,10 +15,7 @@ export interface FormatCommandOutputParams {
    */
   filter?: string;
   output?: string;
-  outputFiles?: {
-    stderr?: { path: string; size?: number; truncated?: boolean };
-    stdout?: { path: string; size?: number; truncated?: boolean };
-  };
+  outputFiles?: CommandOutputFiles;
   /**
    * Whether the command was still executing at observation time. Resolved by the
    * caller (which knows the service's own lifecycle reporting) rather than
@@ -49,6 +46,39 @@ export const formatCommandOutputFileSize = (size?: number): string => {
   const gb = mb / 1024;
   return `${gb.toFixed(1).replace(/\.0$/, '')}GB`;
 };
+
+interface CommandOutputFile {
+  path: string;
+  size?: number;
+  truncated?: boolean;
+}
+
+export interface CommandOutputFiles {
+  stderr?: CommandOutputFile;
+  stdout?: CommandOutputFile;
+}
+
+/**
+ * Whether a saved log is worth pointing at. A 0-byte log holds nothing to
+ * read, and its line ("… stdout.log (0 bytes)") only buries the real result
+ * under a path; an unknown size is kept, since it may hold output.
+ */
+export const hasCommandOutputFile = (file?: CommandOutputFile): file is CommandOutputFile =>
+  !!file?.path && (file.truncated || file.size !== 0);
+
+/** One line per non-empty saved log, stdout first. */
+export const formatCommandOutputFiles = (outputFiles?: CommandOutputFiles): string[] =>
+  (['stdout', 'stderr'] as const).flatMap((stream) => {
+    const file = outputFiles?.[stream];
+    if (!hasCommandOutputFile(file)) return [];
+    const size = formatCommandOutputFileSize(file.size);
+    const label = stream === 'stdout' ? 'Stdout' : 'Stderr';
+    return [
+      file.truncated
+        ? `${label} too large (${size}). Full ${stream} saved to: ${file.path}`
+        : `Full ${stream} saved to: ${file.path} (${size})`,
+    ];
+  });
 
 /**
  * Render one observation of a shell session for the model.
@@ -112,22 +142,7 @@ export const formatCommandOutput = ({
     const elapsed = formatDuration(durationMs);
     parts.push(running ? `Elapsed: ${elapsed}` : `Duration: ${elapsed}`);
   }
-  if (outputFiles?.stdout?.path) {
-    const size = formatCommandOutputFileSize(outputFiles.stdout.size);
-    parts.push(
-      outputFiles.stdout.truncated
-        ? `Stdout too large (${size}). Full stdout saved to: ${outputFiles.stdout.path}`
-        : `Full stdout saved to: ${outputFiles.stdout.path} (${size})`,
-    );
-  }
-  if (outputFiles?.stderr?.path) {
-    const size = formatCommandOutputFileSize(outputFiles.stderr.size);
-    parts.push(
-      outputFiles.stderr.truncated
-        ? `Stderr too large (${size}). Full stderr saved to: ${outputFiles.stderr.path}`
-        : `Full stderr saved to: ${outputFiles.stderr.path} (${size})`,
-    );
-  }
+  parts.push(...formatCommandOutputFiles(outputFiles));
   if (output) parts.push(`Output:\n${output}`);
   if (stdout) parts.push(`Stdout:\n${stdout}`);
   if (stderr) parts.push(`Stderr:\n${stderr}`);

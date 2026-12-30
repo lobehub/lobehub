@@ -47,19 +47,17 @@ const seedConversation = async (
       workspaceId: options.workspaceId,
     })
     .returning();
-  const [message] = await db
-    .insert(messages)
-    .values({
-      agentId: agent.id,
-      content: 'hello',
-      id: `msg_${key}`,
-      role: 'user',
-      topicId: topic.id,
-      userId: owner,
-      workspaceId: options.workspaceId,
-    })
-    .returning();
-  return { agentId: agent.id, messageId: message.id, topicId: topic.id };
+  const messageId = `msg_${key}`;
+  await db.insert(messages).values({
+    agentId: agent.id,
+    content: 'hello',
+    id: messageId,
+    role: 'user',
+    topicId: topic.id,
+    userId: owner,
+    workspaceId: options.workspaceId,
+  });
+  return { agentId: agent.id, messageId, topicId: topic.id };
 };
 
 const cleanup = async () => {

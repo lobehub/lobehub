@@ -42,6 +42,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { gitService } from '@/services/git';
 import { useFetchGitWorkingTreeStatus } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';
@@ -477,7 +478,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                   <Input
                     autoFocus
                     placeholder={t('workingDirectory.branchSearchPlaceholder')}
-                    prefix={<Icon icon={SearchIcon} size={14} />}
+                    prefix={<Icon icon={SearchIcon} size={ICON_SIZE.sm} />}
                     size="small"
                     style={{ paddingInline: 0 }}
                     value={search}
@@ -498,7 +499,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                     <Icon
                       className={isRefreshing ? stylex.props(styles.spinning).className : undefined}
                       icon={RefreshCwIcon}
-                      size={12}
+                      size={ICON_SIZE.xs}
                     />
                   </div>
                 </div>
@@ -555,7 +556,6 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                       >
                         <Icon
                           icon={isBusy ? LoaderIcon : owner ? GitForkIcon : GitBranchIcon}
-                          size={14}
                           className={
                             stylex.props(styles.itemIcon, isBusy && styles.spinning).className
                           }
@@ -586,7 +586,6 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                           <Icon
                             className={stylex.props(styles.itemCheck).className}
                             icon={CheckIcon}
-                            size={14}
                           />
                         )}
                         <div {...stylex.props(styles.rowActions)}>
@@ -597,7 +596,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                               role="button"
                               onClick={(e) => void handleCopy(e, branch.name)}
                             >
-                              <Icon icon={CopyIcon} size={13} />
+                              <Icon icon={CopyIcon} size={ICON_SIZE.xs} />
                             </div>
                           </Tooltip>
                           {!selection && (
@@ -607,7 +606,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                                 role="button"
                                 onClick={(e) => handleRename(e, branch.name)}
                               >
-                                <Icon icon={PencilIcon} size={13} />
+                                <Icon icon={PencilIcon} size={ICON_SIZE.xs} />
                               </div>
                             </Tooltip>
                           )}
@@ -618,7 +617,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                                 role="button"
                                 onClick={(e) => handleDelete(e, branch.name)}
                               >
-                                <Icon icon={Trash2Icon} size={13} />
+                                <Icon icon={Trash2Icon} size={ICON_SIZE.xs} />
                               </div>
                             </Tooltip>
                           )}
@@ -638,7 +637,6 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                     <Icon
                       className={stylex.props(styles.itemIcon).className}
                       icon={GitBranchPlusIcon}
-                      size={14}
                     />
                     <div {...stylex.props(styles.itemMain)}>
                       {t('workingDirectory.createBranchAction')}

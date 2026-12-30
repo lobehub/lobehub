@@ -2,6 +2,7 @@ import type { StoreApi } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn, type UseBoundStoreWithEqualityFn } from 'zustand/traditional';
 
+import type { RealtimeTopic } from '@/libs/realtime';
 import {
   createReplicaSlice,
   createReplicaState,
@@ -35,6 +36,7 @@ export type {
 
 /** Poll cadence for the project topic list while a conversation is in flight. */
 export const PROJECT_TOPICS_POLL_INTERVAL = 5000;
+const ANY_RUN: RealtimeTopic = { kind: 'operation' };
 
 /** Statuses the server can still move on its own. */
 const IN_FLIGHT_STATUSES = new Set(['running', 'waitingForHuman']);
@@ -184,6 +186,12 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
     actionPrefix: 'projectWorkingDirectory/projectTopics',
     fetcher: (projectId) => projectWorkingDirectoryService.listProjectTopics(projectId),
     get,
+    // While a listed topic runs, its run ending is what changes the row: re-read on it.
+    live: {
+      activeWhile: hasInFlightTopic,
+      fallbackMs: PROJECT_TOPICS_POLL_INTERVAL,
+      topics: (_projectId, topics) => (hasInFlightTopic(topics) ? [ANY_RUN] : []),
+    },
     merge: (response) => response.data,
     set,
     stateKey: 'projectTopicsReplica',
@@ -318,15 +326,7 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
     },
 
     useFetchProjectTopics: (projectId) => {
-      // Poll from a reactive boolean derived from the folded rows: SWR's
-      // function-form `refreshInterval` is only re-evaluated after a timer
-      // fires, so a first call that returns 0 never schedules one at all.
-      const shouldPoll = useProjectDirectoryStore((state) =>
-        projectId ? hasInFlightTopic(state.projectTopicsMap[projectId]) : false,
-      );
-      const sync = projectTopics.useSync(projectId, {
-        refreshInterval: shouldPoll ? PROJECT_TOPICS_POLL_INTERVAL : 0,
-      });
+      const sync = projectTopics.useSync(projectId);
       const hasData = useProjectDirectoryStore((state) =>
         projectId ? state.projectTopicsMap[projectId] !== undefined : false,
       );

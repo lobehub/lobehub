@@ -77,7 +77,7 @@ describe('useAgentSelectionPolicies', () => {
 });
 
 describe('useAgentSelectionPolicies with a non-device target', () => {
-  it('fixes a cloud / no-environment target without waiting for the device list', () => {
+  it('fixes a stored none as auto without waiting for the device list', () => {
     state.agent = {
       ...state.agent,
       agencyConfig: { executionTarget: 'none', executionTargetSelectionPolicy: 'member' },
@@ -91,7 +91,7 @@ describe('useAgentSelectionPolicies with a non-device target', () => {
     result.current.setExecutionTargetPolicy('fixed');
     expect(state.updateAgentConfigById).toHaveBeenCalledWith('agent-1', {
       agencyConfig: expect.objectContaining({
-        executionTarget: 'none',
+        executionTarget: 'auto',
         executionTargetSelectionPolicy: 'fixed',
       }),
     });

@@ -203,6 +203,25 @@ describe('AgentDocumentsExecutionRuntime', () => {
     });
   });
 
+  it('takes every spelling of the root as no parent', async () => {
+    const createDocument = vi.fn().mockResolvedValue({ id: 'row-1', title: 'A' });
+    const createFolder = vi
+      .fn()
+      .mockResolvedValue({ created: true, folder: { id: 'row-2', title: 'F' } });
+    const listDocuments = vi.fn().mockResolvedValue([]);
+    const runtime = createRuntime({ createDocument, createFolder, listDocuments });
+    const context = { agentId: 'agent-1' };
+
+    for (const parentId of ['', 'root', '/', 'null']) {
+      await runtime.createDocument({ content: 'x', parentId, title: 'A' }, context);
+      await runtime.createFolder({ parentId, title: 'F' }, context);
+      await runtime.listDocuments({ parentId }, context);
+    }
+
+    for (const call of [createDocument, createFolder, listDocuments])
+      for (const [params] of call.mock.calls) expect(params.parentId).toBeUndefined();
+  });
+
   describe('moveDocuments', () => {
     it('moves every id in one service call and summarizes the outcome', async () => {
       const moveDocuments = vi.fn().mockResolvedValue([
@@ -336,6 +355,62 @@ describe('AgentDocumentsExecutionRuntime', () => {
       });
       expect(result.success).toBe(true);
       expect(result.content).toContain('Working notes');
+    });
+
+    it('preserves the raw reference as requestedId when normalizing a readDocument id', async () => {
+      const doc = {
+        content: 'Working notes',
+        documentId: 'docs_ABC',
+        id: '905d1809-b765-48bc-890e-84e82d9986e7',
+        title: 'Notes',
+      };
+      const readDocument = vi
+        .fn()
+        .mockImplementation(async ({ id }) =>
+          id === 'docs_ABC' || id === doc.id ? doc : undefined,
+        );
+      const explainMissingDocument = vi
+        .fn()
+        .mockResolvedValue({ documents: [{ id: doc.id, title: doc.title }], kind: 'similar' });
+      const runtime = new AgentDocumentsExecutionRuntime(
+        {
+          copyDocument: vi.fn(),
+          createDocument: vi.fn(),
+          createFolder: vi.fn(),
+          createTopicDocument: vi.fn(),
+          listDocuments: vi.fn(),
+          listTopicDocuments: vi.fn(),
+          modifyNodes: vi.fn(),
+          moveDocuments: vi.fn(),
+          readDocument,
+          removeDocument: vi.fn(),
+          renameDocument: vi.fn(),
+          replaceDocumentContent: vi.fn(),
+          updateLoadRule: vi.fn(),
+        },
+        { explainMissingDocument },
+      );
+
+      const normalized = await runtime.readDocument({ id: 'docs_ABC,' }, { agentId: 'agent-1' });
+      expect(readDocument).toHaveBeenCalledWith({ agentId: 'agent-1', id: 'docs_ABC' });
+      expect(normalized.state).toEqual({
+        id: doc.id,
+        requestedId: 'docs_ABC,',
+        title: 'Notes',
+      });
+
+      const clean = await runtime.readDocument({ id: 'docs_ABC' }, { agentId: 'agent-1' });
+      expect(clean.state).toEqual({ id: doc.id, title: 'Notes' });
+
+      const fuzzyWithPunctuation = await runtime.readDocument(
+        { id: 'docs_ABX,' },
+        { agentId: 'agent-1' },
+      );
+      expect(fuzzyWithPunctuation.state).toEqual({
+        id: doc.id,
+        requestedId: 'docs_ABX,',
+        title: 'Notes',
+      });
     });
 
     it('mutates by the binding id when given a backing `docs_` id', async () => {
@@ -474,7 +549,8 @@ describe('AgentDocumentsExecutionRuntime', () => {
     const result = await runtime.removeDocument({ id: 'missing' }, { agentId: 'agent-1' });
 
     expect(result.success).toBe(false);
-    expect(result.content).toBe('Document not found: missing');
+    expect(result.content).toContain('Document not found: missing.');
+    expect(result.content).toContain('listDocuments');
     expect(removeDocument).not.toHaveBeenCalled();
   });
 
@@ -488,10 +564,12 @@ describe('AgentDocumentsExecutionRuntime', () => {
       {
         copyDocument: vi.fn(),
         createDocument,
+        createFolder: vi.fn(),
         createTopicDocument: vi.fn(),
         listDocuments: vi.fn(),
         listTopicDocuments: vi.fn(),
         modifyNodes: vi.fn(),
+        moveDocuments: vi.fn(),
         readDocument: vi.fn(),
         removeDocument: vi.fn(),
         renameDocument: vi.fn(),
@@ -781,6 +859,68 @@ describe('AgentDocumentsExecutionRuntime', () => {
       );
       expect(result.content).toContain('{"action":"remove","id":"<node id>"}');
       expect(modifyNodes).not.toHaveBeenCalled();
+    });
+  });
+
+  // maxTokens/priority were accepted on a progressive document and the
+  // result read as plain success, yet nothing was ever injected. The result now
+  // reports the stored mode, and `mode` reaches the service.
+  describe('updateLoadRule', () => {
+    const DOC_ID = '6740f044-b58b-47eb-bdc0-21ade6c85eb2';
+
+    it('reports that a progressive document stays out of context', async () => {
+      const updateLoadRule = vi.fn().mockResolvedValue({
+        documentId: 'docs_1',
+        id: DOC_ID,
+        policy: { context: { maxTokens: 900, priority: 2 } },
+        policyLoad: 'progressive',
+        title: 'Style guide',
+      });
+      const runtime = createRuntime({ updateLoadRule });
+
+      const result = await runtime.updateLoadRule(
+        { id: DOC_ID, rule: { maxTokens: 900, priority: 2 } },
+        { agentId: 'agent-1' },
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.content).toContain('Load mode is "progressive"');
+      expect(result.content).toContain('its content is not injected automatically');
+      expect(result.content).toContain(
+        'maxTokens and priority take effect only after setting rule.mode to "always".',
+      );
+      expect(result.state).toEqual({
+        applied: true,
+        audience: 'all',
+        policyLoad: 'progressive',
+        rule: { maxTokens: 900, priority: 2 },
+      });
+    });
+
+    it('forwards mode and reports the stored cap of an always-loaded document', async () => {
+      const updateLoadRule = vi.fn().mockResolvedValue({
+        documentId: 'docs_1',
+        id: DOC_ID,
+        policy: { context: { maxTokens: 900, priority: 2 } },
+        policyLoad: 'always',
+        title: 'Style guide',
+      });
+      const runtime = createRuntime({ updateLoadRule });
+
+      const result = await runtime.updateLoadRule(
+        { id: DOC_ID, rule: { mode: 'always' } },
+        { agentId: 'agent-1' },
+      );
+
+      expect(updateLoadRule).toHaveBeenCalledWith({
+        agentId: 'agent-1',
+        id: DOC_ID,
+        rule: { mode: 'always' },
+      });
+      expect(result.content).toContain(
+        'Load mode is now "always": its full content is injected into this agent\'s context on every later model call, truncated to about 900 tokens, priority 2 (lower loads first).',
+      );
+      expect(result.state?.policyLoad).toBe('always');
     });
   });
 });

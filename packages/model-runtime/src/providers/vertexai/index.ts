@@ -11,12 +11,14 @@ type VertexAIInitOptions = GoogleGenAIOptions &
   ModelIdMappingOptions & {
     /** Provider id the runtime reports and prices with; defaults to `vertexai`. */
     id?: string;
+    /** Optional Google HarmBlockThreshold override applied to the standard safety categories. */
+    safetyBlockThreshold?: string;
   };
 
 export class LobeVertexAI extends LobeGoogleAI {
   static initFromVertexAI(params?: VertexAIInitOptions) {
     try {
-      const { id, modelIdMapping, ...googleOptions } = params ?? {};
+      const { id, modelIdMapping, safetyBlockThreshold, ...googleOptions } = params ?? {};
       const client = new GoogleGenAI({
         ...googleOptions,
         location: googleOptions.location ?? DEFAULT_VERTEXAI_LOCATION, // @google/genai throws an error if location is not provided
@@ -29,6 +31,7 @@ export class LobeVertexAI extends LobeGoogleAI {
         id,
         isVertexAi: true,
         modelIdMapping,
+        safetyBlockThreshold,
       });
     } catch (e) {
       const err = e as Error;

@@ -14,6 +14,7 @@ import {
   useActiveWorkspaceId,
 } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createReplicaSlice, type ReplicaLens, revalidateReplica } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { userService } from '@/services/user';
 import { workspaceUserSettingsService } from '@/services/workspaceUserSettings';
 import { refreshAgentDeviceBindings } from '@/store/device/agentDeviceBinding';
@@ -28,6 +29,13 @@ import {
 } from './projection';
 
 const n = setNamespace('workspaceUserSettings');
+
+/**
+ * Collapse repeated mounts within this window (e.g. revealing Home inside
+ * `<Activity>`). Writes call `revalidate` (and `refreshWorkspaceUserPreference`
+ * bypasses SWR's deduping window).
+ */
+const WORKSPACE_PREFERENCE_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 /** Per-directory habits stored the same way in both preference buckets. */
 type DirectoryPreference = Pick<
@@ -178,6 +186,7 @@ export class WorkspaceUserSettingsActionImpl {
   useFetchWorkspaceUserPreference = () => {
     const workspaceId = useActiveWorkspaceId();
     const sync = this.#replica().useSync(workspaceId ? { workspaceId } : null, {
+      dedupingInterval: WORKSPACE_PREFERENCE_DEDUPING_INTERVAL,
       enabled: !!workspaceId,
     });
 

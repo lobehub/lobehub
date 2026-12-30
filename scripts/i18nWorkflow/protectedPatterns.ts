@@ -11,7 +11,7 @@
  * Files to ignore at file level (won't be scanned at all)
  */
 export const IGNORED_FILES = [
-  'providers.ts', // Dynamically generated from DEFAULT_MODEL_PROVIDER_LIST
+  'providers.ts', // Dynamically generated from getDefaultModelProviderList
   'models.ts', // Dynamically generated from LOBE_DEFAULT_MODEL_LIST
   'auth.ts', // Auth-related dynamic keys
   'authError.ts', // Auth error dynamic keys

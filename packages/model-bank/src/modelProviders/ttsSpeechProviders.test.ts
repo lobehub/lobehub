@@ -5,9 +5,9 @@ import { ModelProvider } from '../const/modelProvider';
 import DoubaoSpeechProviderCard from './doubaospeech';
 import FishAudioProviderCard from './fishaudio';
 import {
-  DEFAULT_MODEL_PROVIDER_LIST,
   DoubaoSpeechProviderCard as ExportedDoubaoCard,
   FishAudioProviderCard as ExportedFishCard,
+  getDefaultModelProviderList,
   getProviderDisplayName,
   isProviderDisableBrowserRequest,
 } from './index';
@@ -37,7 +37,7 @@ describe.each([
   it(`is registered under the ${id} id`, () => {
     expect(enumValue).toBe(id);
     expect(exported).toBe(card);
-    expect(DEFAULT_MODEL_PROVIDER_LIST.filter((item) => item.id === id)).toEqual([card]);
+    expect(getDefaultModelProviderList().filter((item) => item.id === id)).toEqual([card]);
     expect(getProviderDisplayName(id)).toBe(name);
   });
 
@@ -59,7 +59,9 @@ describe.each([
     const cards = LOBE_DEFAULT_MODEL_LIST.filter((item) => item.providerId === id);
 
     expect(cards.map((item) => item.id)).toEqual(models);
-    expect(cards.every((item) => item.type === 'tts' && item.source === 'builtin')).toBe(true);
+    expect(
+      cards.every((item) => item.type === 'tts' && 'source' in item && item.source === 'builtin'),
+    ).toBe(true);
   });
 });
 

@@ -2,7 +2,7 @@ import type { ModelPricingContext, RouterRuntimeRequestContext } from '@lobechat
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import debug from 'debug';
 
-import type { VideoPollingRoute } from '../../types';
+import type { ChatMethodOptions, ChatStreamPayload, VideoPollingRoute } from '../../types';
 import { AgentRuntimeError } from '../../utils/createError';
 import { getDurationMs } from '../../utils/timing';
 import type { ApiType } from './apiTypes';
@@ -38,6 +38,27 @@ export interface RouteAttemptContext {
   toolsCount?: number;
   user?: string;
 }
+
+const RAW_AUDIO_API_TYPES = new Set<ApiType>(['google', 'openai', 'vertexai', 'xiaomimimo']);
+
+const hasRawAudioInput = (payload: ChatStreamPayload) =>
+  payload.messages.some(
+    (message) =>
+      Array.isArray(message.content) && message.content.some((part) => part.type === 'audio_url'),
+  );
+
+/** What decides the router and channels of one chat request. */
+export const createChatRouteContext = (
+  payload: ChatStreamPayload,
+  options?: ChatMethodOptions,
+): RouteAttemptContext => ({
+  allowedApiTypes: hasRawAudioInput(payload) ? RAW_AUDIO_API_TYPES : undefined,
+  metadata: options?.metadata,
+  method: 'chat',
+  pricingContext: options?.pricingContext,
+  toolsCount: payload.tools?.length ?? 0,
+  user: options?.user,
+});
 
 /**
  * Resolve routers configuration and validate
@@ -81,10 +102,12 @@ export const resolveMatchedRouter = async (
   deps: RouterRuntimeDeps,
   model: string,
   pricingContext?: ModelPricingContext,
+  metadata?: Record<string, unknown>,
 ): Promise<RouterInstance> => {
   const startedAt = Date.now();
   const resolvedRouters = await resolveRouters(deps, {
     model,
+    ...(metadata ? { metadata } : {}),
     ...(pricingContext ? { pricingContext } : {}),
   });
   const baseURL = deps.options.baseURL;
@@ -258,14 +281,25 @@ export const selectRouteOptions = async (
   model: string,
   routeContext: RouteAttemptContext,
 ) => {
-  const { allowedApiTypes, pinnedRoute, pricingContext } = routeContext;
+  const { allowedApiTypes, metadata, method, pinnedRoute, pricingContext } = routeContext;
   const pinned = await resolvePinnedRoute(deps, model, pinnedRoute);
-  const matchedRouter = pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext));
-  const eligibleRouterOptions = normalizeRouterOptions(deps, matchedRouter).filter(
+  const matchedRouter =
+    pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext, metadata));
+  const eligibleByApiType = normalizeRouterOptions(deps, matchedRouter).filter(
     (option) => !allowedApiTypes || allowedApiTypes.has(option.apiType ?? matchedRouter.apiType),
   );
-  if (eligibleRouterOptions.length === 0) {
+  if (eligibleByApiType.length === 0) {
     throw new TypeError(`No provider route supports raw audio input for model ${model}`);
+  }
+  const eligibleRouterOptions = pinned
+    ? eligibleByApiType
+    : eligibleByApiType.filter((option) => !option.unsupportedMethods?.includes(method));
+  if (eligibleRouterOptions.length === 0) {
+    throw AgentRuntimeError.chat({
+      error: new Error(`No provider route supports ${method} for model ${model}`),
+      errorType: AgentRuntimeErrorType.CapabilityNotSupported,
+      provider: deps.id,
+    });
   }
   const routerOptions = pinned
     ? [pinned.option]

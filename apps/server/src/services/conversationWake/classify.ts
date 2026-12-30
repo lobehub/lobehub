@@ -138,7 +138,7 @@ export const toPromptInput = ({
  *
  * Returns:
  * - A `WakeClassify`. With a decision model (the default) it goes through `ModelRuntime.decide`
- *   and the score is the probability the model gives to "addressed to the bot"; with a chat model
+ *   under the `bot_wake_decision` tracing scenario, and the score is the probability the model gives to "addressed to the bot"; with a chat model
  *   it goes through `generateObject` under the `bot_wake_classifier` tracing scenario. Rejects on
  *   a malformed or refused answer; the policy turns a rejection into a pass.
  *
@@ -170,7 +170,7 @@ export const createWakeClassify = ({
         tracing: {
           agentId,
           promptVersion: BOT_WAKE_DECISION_PROMPT_VERSION,
-          scenario: TRACING_SCENARIOS.BotWakeClassifier,
+          scenario: TRACING_SCENARIOS.BotWakeDecision,
           schemaName: 'bot_wake_decision',
         } satisfies TracingOptions,
       },

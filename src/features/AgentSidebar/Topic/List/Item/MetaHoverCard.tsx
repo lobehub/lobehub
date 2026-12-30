@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
 import { densityVars } from '@/styles/densityVars';
 
@@ -72,7 +73,7 @@ interface DetailRowProps {
 
 const DetailRow = memo<DetailRowProps>(({ icon, title, children }) => (
   <div className={styles.row}>
-    <Icon className={styles.rowIcon} icon={icon} size={15} />
+    <Icon className={styles.rowIcon} icon={icon} />
     <span className={styles.rowText} title={title}>
       {children}
     </span>
@@ -108,7 +109,7 @@ const MetaHoverCard = memo<MetaHoverCardProps>(({ metadata, title, time }) => {
 
       {repoName && (
         <div className={styles.row}>
-          <DirIcon repoType={repoType} size={15} />
+          <DirIcon repoType={repoType} size={ICON_SIZE.xs} />
           <span className={styles.rowText} title={repoName}>
             {repoName}
           </span>

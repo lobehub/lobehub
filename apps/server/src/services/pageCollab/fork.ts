@@ -1,5 +1,5 @@
 import type { HeadlessEditor } from '@lobehub/editor/headless';
-import type { SerializedEditorState, SerializedLexicalNode } from 'lexical';
+import type { SerializedEditorState } from 'lexical';
 import * as Y from 'yjs';
 
 import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/headlessEditor';
@@ -7,7 +7,7 @@ import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/h
 import { IYjsService, YjsPlugin } from './editorYjs';
 import type { PageDraft } from './session';
 
-type SerializedEditor = SerializedEditorState<SerializedLexicalNode>;
+type SerializedEditor = SerializedEditorState;
 
 type Listener = (...args: any[]) => void;
 
@@ -85,6 +85,12 @@ export const openPageFork = async (
       ],
     ],
   });
+  // An editable editor gives a page that ends in a code block, table or image an
+  // empty paragraph after it, in an update @lexical/yjs never syncs. The fork's
+  // editor would then hold a block the room does not, and the next write that
+  // touches it throws inside the Yjs sync (Lexical #94) or drops the edit.
+  // Nobody types into a fork, so it needs no such paragraph.
+  editor.kernel.setEditable(false);
 
   // Upstream double-writes the bootstrap when `initialEditorState` is passed;
   // hydrating first lets the plugin bootstrap exactly once on sync.
@@ -103,7 +109,7 @@ export const openPageFork = async (
 };
 
 // Mirrors the unexported `idToChar` in @lobehub/editor's LiteXML plugin.
-const liteXMLIdOf = (nodeKey: string) =>
+export const liteXMLIdOf = (nodeKey: string) =>
   ((Number(nodeKey) * 7211 + 1e6) % 1_679_616).toString(36).padStart(4, '0');
 
 // LiteXML id → an id from the node's Yjs item, identical in every fork of the room.

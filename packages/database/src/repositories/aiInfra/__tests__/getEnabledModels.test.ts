@@ -734,7 +734,7 @@ describe('AiInfraRepos', () => {
         providerId: 'openai',
         enabled: true,
         type: 'chat',
-        settings: { extendParams: ['reasoningEffort'] as ExtendParamsType[] },
+        settings: { extendParams: ['enableReasoning'] as ExtendParamsType[] },
       };
 
       const builtinModel = {
@@ -753,7 +753,7 @@ describe('AiInfraRepos', () => {
       const merged = result.find((m) => m.id === 'gpt-4');
       expect(merged).toBeDefined();
       expect(merged?.settings).toEqual({
-        extendParams: ['reasoningEffort'],
+        extendParams: ['enableReasoning'],
         searchImpl: 'params',
         searchProvider: 'builtin-provider',
       });

@@ -17,7 +17,8 @@ export type AgentAccessState = 'denied' | 'grant_pending' | 'needs_grant' | 'ok'
  * - `share`: its share does not admit them (none, paused, or a card share they were not given).
  * - `device`: it runs a local CLI (Claude Code, Codex, …) on its owner's device, and the share does
  *   not grant them that device.
- * - `channel`: in a group, its owner has not allowed them to use it in this Channel.
+ * - `channel`: in a group, its owner has not allowed them to use it in this Channel (nor in every
+ *   Channel).
  */
 export type AgentAccessMissing = 'channel' | 'device' | 'share';
 
@@ -67,8 +68,12 @@ export interface ChannelAgentAccessRequest {
   requesterUserId: string | null;
 }
 
-/** A request card as its owner reads it: `expired` once the request was replaced or removed. */
+/**
+ * A request card as its owner reads it: `expired` once the request was replaced or removed.
+ * `allChannels` is set while its approval lets the requester use the Agent in every Channel.
+ */
 export type ChannelAgentAccessCard = ChannelAgentAccessRequest & {
+  allChannels?: boolean;
   status: ChannelAgentGrantStatus | 'expired';
 };
 

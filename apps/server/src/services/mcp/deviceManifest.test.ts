@@ -76,7 +76,7 @@ describe('getDeviceMcpManifest', () => {
 
     expect(mcpService.listRawTools).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'nas', url: connection.url }),
-      { mcpApps: true },
+      { mcpApps: true, owner: { userId: 'u1', workspaceId: undefined } },
     );
     expect(listMcpToolsOnDevice).not.toHaveBeenCalled();
   });

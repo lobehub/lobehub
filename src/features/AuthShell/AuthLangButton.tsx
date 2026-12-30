@@ -56,7 +56,7 @@ const AuthLangButton = memo(() => {
         icon={GlobeIcon}
         iconPosition="end"
         size="small"
-        type="text"
+        variant="ghost"
         style={{
           height: 32,
           paddingInline: 8,

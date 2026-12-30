@@ -8,44 +8,54 @@ import {
   COMPUTER_USE_IDENTIFIER as AuvIdentifier,
   toAuvToolOutput,
 } from '@lobechat/device-control/computer-use';
-import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
 import { deviceGatewayServerKey } from '@lobechat/device-gateway-client/endpoint';
 import type {
   GatewayConnectionState,
   GatewayConnectResult,
   GatewayEndpointInfo,
 } from '@lobechat/electron-client-ipc';
+import { readExternalAgentRegistration } from '@lobechat/heterogeneous-agents/externalAgentRegistry';
+import { findHeteroExecProcesses } from '@lobechat/heterogeneous-agents/heteroExecProcess';
 import type { HeterogeneousAgentCancellationSignal } from '@lobechat/heterogeneous-agents/protocol';
 import { stripInheritedRunIdentity } from '@lobechat/heterogeneous-agents/protocol';
-import type { RemotePlatformCommandRuntime } from '@lobechat/heterogeneous-agents/scanHost';
+import type { ExternalAgentCommandRuntime } from '@lobechat/heterogeneous-agents/scanHost';
 import {
-  resolveRemotePlatformCommand,
-  resolveRemotePlatformRuntime,
+  buildExternalAgentCommandLine,
+  captureExternalAgentSessionId,
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  isExternalAgentType,
+  readExternalAgentReply,
+  resolveExternalAgent,
+  resolveExternalAgentCommand,
+  resolveExternalAgentPresetRuntime,
 } from '@lobechat/heterogeneous-agents/scanHost';
+import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
-import AuvService, { type AuvRunCommandParams } from '@/services/auvSrv';
+import type { AuvRunCommandParams } from '@/services/auvSrv';
 import { backfillDeviceArchitecture } from '@/services/deviceArchitectureBackfill';
+import DeviceSecretSrv from '@/services/deviceSecretSrv';
+import type { RpcConnectionScope } from '@/services/gatewayConnectionHandlers';
 import GatewayConnectionService, {
   type WorkspaceDeviceRegistration,
 } from '@/services/gatewayConnectionSrv';
 import ImessageBridgeService from '@/services/imessageBridgeSrv';
-import { findHeteroExecProcesses } from '@/utils/heteroExecProcess';
 import { createLogger } from '@/utils/logger';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
+import AuvCtr from './AuvCtr';
 import BrowserControlCtr from './BrowserControlCtr';
 import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
+import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
-import {
-  type AgentNotifyParams,
-  postAgentNotify,
-  postDeviceRegistration,
-  requestWorktreeCleanupDrain,
-} from './gatewayDeviceServerCalls';
+import { createDesktopDeviceRegistrar } from './gatewayDeviceRegistrar';
+import { withDeviceSecretExecutor } from './gatewayDeviceSecret';
+import { type AgentNotifyParams, postAgentNotify } from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
+import { buildNotifyProtocol } from './gatewayNotifyProtocol';
+import { GatewayRunSettlement } from './gatewayRunSettlement';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import { ControllerModule, createProtocolHandler, IpcMethod } from './index';
 import LocalFileCtr from './LocalFileCtr';
@@ -64,53 +74,12 @@ const ORPHAN_EXIT_TIMEOUT_MS = 5000;
 const logger = createLogger('controllers:GatewayConnectionCtr');
 const deviceProtocolHandler = createProtocolHandler('device');
 
-type AvailableRemotePlatformRuntime = Extract<RemotePlatformCommandRuntime, { available: true }>;
+type AvailableExternalAgentRuntime = Extract<ExternalAgentCommandRuntime, { available: true }>;
 
 // Mirror of `BrowserManifest.identifier` from `@lobechat/builtin-tool-browser`.
 // Hardcoded (not imported) so the desktop main process keeps zero builtin-tool
 // package deps — importing one risks the @lobechat/types stub runtime leak.
 const BrowserIdentifier = 'lobe-browser';
-
-function parseHermesSessionId(stderr: string): string | undefined {
-  for (const line of stderr.split(/\r?\n/).reverse()) {
-    const match = line.match(/^session_id:\s*(\S+)\s*$/);
-    if (match) return match[1];
-  }
-
-  return undefined;
-}
-
-/**
- * Inject the lh-notify protocol into the first turn of a new hetero-agent session.
- * Tells the agent binary how to push results back to the LobeHub chat UI via `lh notify`.
- * Ported directly from apps/cli/src/tools/heteroTask.ts so desktop and CLI stay in sync.
- */
-function buildNotifyProtocol(lhPath: string, topicId: string): string {
-  return (
-    `## Context: This task was dispatched by LobeHub\n\n` +
-    `This conversation / task was sent to you by the **LobeHub platform** on behalf of a user. You are running as a background agent; the user is waiting for your response inside the LobeHub chat interface.\n\n` +
-    `**When to call notify**: any time you have something meaningful to tell the user — a key finding, a decision you made, a result, a question, or your final answer.\n\n` +
-    `**What to hide**: internal work details such as tool call sequences, file reads, intermediate command output, retries, or low-level reasoning steps.\n\n` +
-    `## Sending messages back to the user\n\n` +
-    `Use the \`${lhPath} notify\` command. All your updates appear as a **single message bubble** in the UI — create it once and update it in place.\n\n` +
-    `**Step 1 — Open the bubble on your first meaningful update** (captures the messageId):\n` +
-    `\`\`\`\n` +
-    `MSG_ID=$(${lhPath} notify --topic ${topicId} --role assistant --content "Starting..." --json | grep -o '"messageId":"[^"]*"' | cut -d'"' -f4)\n` +
-    `\`\`\`\n\n` +
-    `**Step 2 — Update the same bubble as you make progress**:\n` +
-    `\`\`\`\n` +
-    `${lhPath} notify --topic ${topicId} --role assistant --message-id "$MSG_ID" --content "Still working..."\n` +
-    `\`\`\`\n\n` +
-    `**Step 3 — Replace with your complete, final response when done**:\n` +
-    `\`\`\`\n` +
-    `${lhPath} notify --topic ${topicId} --role assistant --message-id "$MSG_ID" --content "<your full response here>"\n` +
-    `\`\`\`\n\n` +
-    `Rules:\n` +
-    `- Always use \`--json\` on the first call and capture \`messageId\` from the output.\n` +
-    `- Always pass \`--message-id\` on every subsequent call so updates overwrite the same bubble.\n` +
-    `- Call notify at least once when the task is done, even if there were no intermediate updates.`
-  );
-}
 
 /**
  * Local mirror of `@lobechat/types`' `BuiltinServerRuntimeOutput`. Inlined
@@ -148,9 +117,16 @@ export default class GatewayConnectionCtr extends ControllerModule {
   /** In-memory registry for running hetero agent tasks (openclaw / hermes / local-cli dispatch). */
   private readonly platformTasks = new Map<string, PlatformTaskEntry>();
   private readonly platformTaskKillTimers = new Map<number, NodeJS.Timeout>();
+  /** Gateway runs a quit or crash ended unsettled; stopped on the server at reconnect. */
+  private readonly gatewayRuns = new GatewayRunSettlement({
+    getServerAuth: () => this.getServerAuth(),
+    getStorageDir: () => this.app.appStoragePath,
+    platformTasks: this.platformTasks,
+  });
 
   /** Maps topicId → hermes session_id for multi-turn conversation continuity. */
-  private readonly hermesSessionMap = new Map<string, string>();
+  /** `<type>[:<externalAgentId>]:<sessionKey>` → the session id an external agent printed. */
+  private readonly externalSessionMap = new Map<string, string>();
 
   private localSystemRuntime: LocalSystemExecutionRuntime | null = null;
   private resolveGatewayReady: (() => void) | undefined;
@@ -164,8 +140,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
     return this.app.getService(GatewayConnectionService);
   }
 
-  private get auvService() {
-    return this.app.getService(AuvService);
+  private get auvCtr() {
+    return this.app.getController(AuvCtr);
   }
 
   private get remoteServerConfigCtr() {
@@ -209,17 +185,19 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.executeToolCall(identifier, apiName, args),
     );
 
-    // Wire up MCP call handler (tunneled stdio MCP calls from the cloud server)
-    srv.setMcpCallHandler((mcpCall) => this.executeMcpCall(mcpCall));
+    // Wire up MCP call handler: tunneled calls from the cloud server run on the
+    // local MCP client, for stdio binaries and localhost / LAN HTTP endpoints
+    srv.setMcpCallHandler((call, context) => executeMcpGatewayCall(this.mcpCtr, call, context));
 
     // Wire up message API handler
     srv.setMessageApiHandler((platform, apiName, payload) =>
       this.executeMessageApi(platform, apiName, payload),
     );
 
-    // Wire up agent run handler
     srv.setAgentRunHandler((request) =>
       executeGatewayAgentRun(request, {
+        getAccessToken: () => this.remoteServerConfigCtr.getAccessToken(),
+        gatewayRuns: this.gatewayRuns,
         getServerUrl: () => this.remoteServerConfigCtr.getRemoteServerUrl(),
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
         platformTasks: this.platformTasks,
@@ -228,15 +206,23 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
     // Wire up generic device RPC handler (server-internal method forwarding,
     // e.g. workspace-init scans — never surfaced to the agent)
-    srv.setRpcHandler((method, params) => this.executeDeviceRpc(method, params));
+    srv.setRpcHandler((method, params, scope) => this.executeDeviceRpc(method, params, scope));
 
     // Wire up device registrar (persists this device to the server registry)
-    srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
+    srv.setDeviceRegistrar(createDesktopDeviceRegistrar(this.app));
 
-    // Back online: the server runs the worktree cleanups that waited for this
-    // device (topics archived or trashed while it was offline).
-    srv.setConnectedHandler(({ deviceId, workspaceId }) =>
-      this.drainWorktreeCleanups(deviceId, workspaceId),
+    // Back online: drain the worktree cleanups that waited for this device and
+    // report its Codex and Claude logins.
+    srv.setConnectedHandler(
+      createGatewayConnectedHandler({
+        gateway: srv,
+        getServerAuth: () => this.getServerAuth(),
+        logger,
+        heterogeneousAgentCtr: this.heterogeneousAgentCtr,
+        registerWorkspaceSecretIdentity: (auth, workspace) =>
+          this.app.getService(DeviceSecretSrv)?.registerIdentity(auth, workspace),
+        sweepOrphanRuns: () => this.gatewayRuns.sweep(),
+      }),
     );
 
     // Wire up the workspace-share hooks: connect-token minting (startup restore
@@ -407,9 +393,17 @@ export default class GatewayConnectionCtr extends ControllerModule {
    * Dispatch a server-internal device RPC by method name, via the dispatcher
    * the desktop and the CLI daemon share (`@lobechat/device-control`).
    */
-  private async executeDeviceRpc(method: string, params: unknown): Promise<unknown> {
+  private async executeDeviceRpc(
+    method: string,
+    params: unknown,
+    scope?: RpcConnectionScope,
+  ): Promise<unknown> {
     const { executeDeviceRpc: runDeviceRpc } = await import('@lobechat/device-control');
-    return runDeviceRpc(method, params, this.deviceControlDeps);
+    return runDeviceRpc(
+      method,
+      withDeviceSecretExecutor(method, params, scope),
+      this.deviceControlDeps,
+    );
   }
 
   /**
@@ -480,10 +474,13 @@ export default class GatewayConnectionCtr extends ControllerModule {
       }
 
       case 'scanHeterogeneousAgents': {
-        const { scanHeterogeneousAgentsOnHost } =
+        const { scanHeterogeneousAgentsOnHost, scanRegisteredExternalAgents } =
           await import('@lobechat/heterogeneous-agents/scanHost');
-        const agents = await scanHeterogeneousAgentsOnHost();
-        const result = { agents };
+        const [agents, externalAgents] = await Promise.all([
+          scanHeterogeneousAgentsOnHost(),
+          scanRegisteredExternalAgents(),
+        ]);
+        const result = { agents, externalAgents };
         return { content: JSON.stringify(result), state: result, success: true };
       }
 
@@ -491,18 +488,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
         // runHeteroTask returns a pre-stringified JSON payload — pass it through
         // as `content` and surface the parsed shape as `state`.
         const json = await this.runHeteroTask(
-          args as {
-            agentId?: string;
-            agentType: string;
-            cwd?: string;
-            operationId: string;
-            parentOperationId?: string;
-            platformAgentId?: string;
-            prompt: string;
-            taskId: string;
-            topicId: string;
-            workspaceId?: string;
-          },
+          args as Parameters<GatewayConnectionCtr['runHeteroTask']>[0],
         );
         return { content: json, state: safeJsonParse(json), success: true };
       }
@@ -526,14 +512,14 @@ export default class GatewayConnectionCtr extends ControllerModule {
    * Triggering workflow:
    *
    * {@link GatewayConnectionCtr.executeToolCall}
-   *   -> `lobe-computer-use/runCommand`
+   *   -> `builtin-computer-use/runCommand`
    *     -> {@link GatewayConnectionCtr.executeAuvToolCall}
    *
    * Upstream:
    * - {@link GatewayConnectionCtr.executeToolCall}
    *
    * Downstream:
-   * - {@link AuvService.runCommand}
+   * - {@link AuvCtr.runCommand}
    */
   private async executeAuvToolCall(
     apiName: string,
@@ -543,20 +529,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
       throw new Error(`AUV tool "${apiName}" is not available on this device`);
     }
 
-    return toAuvToolOutput(await this.auvService.runCommand(args as AuvRunCommandParams));
-  }
-
-  /**
-   * Run a tunneled MCP call through the local MCP client, for servers only this
-   * machine can reach: stdio binaries and localhost / LAN HTTP endpoints.
-   */
-  private async executeMcpCall(mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<BuiltinServerRuntimeOutput> {
-    return executeMcpGatewayCall(this.mcpCtr, mcpCall);
+    return toAuvToolOutput(await this.auvCtr.runCommand(args as AuvRunCommandParams));
   }
 
   private async executeMessageApi(
@@ -579,7 +552,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     platform: string;
   }): Promise<{ available: boolean; reason?: string; version?: string }> {
     const { platform } = args;
-    const status = await resolveRemotePlatformCommand(platform);
+    const status = await resolveExternalAgentCommand(platform);
     if (!status.available) {
       return {
         available: false,
@@ -596,9 +569,20 @@ export default class GatewayConnectionCtr extends ControllerModule {
     title?: string;
   }> {
     const { platform, agentId } = args;
+    if (platform === CUSTOM_EXTERNAL_AGENT_TYPE) {
+      // A registered agent's identity is what its owner registered it with.
+      const registration = agentId ? readExternalAgentRegistration(agentId) : undefined;
+      return registration
+        ? {
+            avatar: registration.avatar,
+            description: registration.description,
+            title: registration.title,
+          }
+        : {};
+    }
     if (platform !== 'openclaw' && platform !== 'hermes') return {};
 
-    const runtime = await resolveRemotePlatformRuntime(platform);
+    const runtime = await resolveExternalAgentPresetRuntime(platform);
     if (!runtime.available) return {};
 
     if (platform === 'openclaw') {
@@ -609,7 +593,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
   }
 
   private async getHermesProfile(
-    runtime: AvailableRemotePlatformRuntime,
+    runtime: AvailableExternalAgentRuntime,
   ): Promise<{ avatar?: string; description?: string; title?: string }> {
     // Find the active profile (marked with ◆ in `hermes profile list`).
     let profileName: string | undefined;
@@ -667,7 +651,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
   }
 
   private async getOpenClawProfile(
-    runtime: AvailableRemotePlatformRuntime,
+    runtime: AvailableExternalAgentRuntime,
     agentId?: string,
   ): Promise<{ avatar?: string; description?: string; title?: string }> {
     let output: string;
@@ -723,10 +707,10 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
   }
 
-  // ─── Platform Agent Task Execution ───
+  // ─── External Agent Task Execution ───
   //
-  // Ported from apps/cli/src/tools/heteroTask.ts so that devices connected via
-  // the desktop gateway can execute openclaw/hermes tasks without requiring `lh connect`.
+  // Mirrors apps/cli/src/tools/heteroTask.ts so that devices connected via
+  // the desktop gateway can execute external agent tasks without requiring `lh connect`.
 
   private async runHeteroTask(args: {
     agentId?: string;
@@ -734,8 +718,12 @@ export default class GatewayConnectionCtr extends ControllerModule {
     cwd?: string;
     operationId: string;
     parentOperationId?: string;
+    externalAgentId?: string;
+    /** @deprecated Sent by older servers; read as `externalAgentId`. */
     platformAgentId?: string;
     prompt: string;
+    /** The run's own credential for the agent; older servers send none and the login stands in. */
+    runToken?: string;
     taskId: string;
     topicId: string;
     workspaceId?: string;
@@ -748,6 +736,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
       parentOperationId,
       platformAgentId,
       prompt,
+      runToken,
       taskId,
       topicId,
       workspaceId,
@@ -768,7 +757,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     const childEnv: NodeJS.ProcessEnv = {
       ...withEmbeddedCliEnv(inheritedEnv),
       ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
-      ...(accessToken && { LOBEHUB_JWT: accessToken }),
+      ...((runToken || accessToken) && { LOBEHUB_JWT: runToken || accessToken }),
       LOBEHUB_OPERATION_ID: operationId,
       ...(serverUrl && { LOBEHUB_SERVER: serverUrl }),
       LOBEHUB_TOPIC_ID: topicId,
@@ -776,247 +765,141 @@ export default class GatewayConnectionCtr extends ControllerModule {
     };
     const sessionKey = parentOperationId ? operationId : topicId;
 
-    if (agentType === 'openclaw') {
-      const runtime = await resolveRemotePlatformRuntime('openclaw', childEnv);
-      if (!runtime.available) {
-        throw new Error('OpenClaw executable not found');
-      }
-      const lhPath = this.resolveLhPath();
-      const openclawAgent = platformAgentId?.trim() || process.env['OPENCLAW_AGENT_ID'] || 'main';
-
-      // Always inject the notify protocol so openclaw knows how to report results
-      // back to the LobeHub UI — even if the previous turn failed and the session
-      // history was not cleanly committed.
-      const enrichedPrompt = `${prompt}\n\n${buildNotifyProtocol(lhPath, topicId)}`;
-
-      // Kill any existing openclaw process for this topicId before spawning a new one.
-      // openclaw serialises session writes; a concurrent process holding the session
-      // lock will cause the new one to exit with code 1.
-      for (const [existingTaskId, entry] of this.platformTasks) {
-        if (
-          entry.agentType === 'openclaw' &&
-          (existingTaskId === taskId ||
-            (!parentOperationId && !entry.parentOperationId && entry.topicId === topicId))
-        ) {
-          this.killPlatformProcessTree(entry.pid, 'SIGTERM');
-          this.platformTasks.delete(existingTaskId);
-        }
-      }
-
-      const openclawArgs = [
-        'agent',
-        '--agent',
-        openclawAgent,
-        '--session-id',
-        sessionKey,
-        '--message',
-        enrichedPrompt,
-        '--local',
-      ];
-      const spawnPlan = await runtime.prepareSpawn(openclawArgs);
-      const child = spawnManaged(spawnPlan.command, spawnPlan.args, {
-        cwd: workDir,
-        detached: true,
-        env: { ...spawnPlan.env, ...managedProcessEnvironment({ topicId, agentId }) },
-        stdio: 'ignore',
-      });
-
-      const pid = child.pid;
-      if (pid === undefined) throw new Error('Failed to get PID for openclaw process');
-      child.unref();
-
-      this.platformTasks.set(taskId, {
-        agentId,
-        agentType,
-        operationId,
-        parentOperationId,
-        pid,
-        topicId,
-        workspaceId,
-      });
-
-      child.on('close', (code, signal) => {
-        // Do not clear the process-group kill timer here: the group leader can
-        // exit while detached tool children keep running. Escalation only stops
-        // once the whole group is confirmed gone (see killPlatformProcessTree).
-        if (this.platformTasks.get(taskId)?.pid !== pid) return;
-
-        this.platformTasks.delete(taskId);
-        if (code !== 0 || signal !== null) {
-          const text = signal
-            ? `Task cancelled (signal: ${signal})`
-            : `Task failed (exit code: ${code})`;
-          const terminalError = signal ? undefined : { message: text, type: 'HeteroProcessError' };
-          void this.sendNotify({
-            agentId,
-            content: text,
-            operationId,
-            role: 'assistant',
-            topicId,
-            workspaceId,
-          }).finally(() =>
-            this.sendNotify({
-              agentId,
-              cancelled: !!signal,
-              content: '',
-              done: true,
-              error: terminalError,
-              operationId,
-              role: 'assistant',
-              topicId,
-              workspaceId,
-            }),
-          );
-        } else {
-          void this.sendNotify({
-            agentId,
-            content: '',
-            done: true,
-            operationId,
-            role: 'assistant',
-            topicId,
-            workspaceId,
-          });
-        }
-      });
-
-      return JSON.stringify({ pid, taskId });
+    if (!isExternalAgentType(agentType)) {
+      throw new Error(`Unsupported agentType: ${agentType}`);
     }
 
-    if (agentType === 'hermes') {
-      const runtime = await resolveRemotePlatformRuntime('hermes', childEnv);
-      if (!runtime.available) {
-        throw new Error('Hermes executable not found');
+    // Every external agent — OpenClaw, Hermes, or one registered on this machine — runs from its
+    // invocation description; a registered agent's command comes from this machine's registry only.
+    const requestedAgentId =
+      args.externalAgentId?.trim() ||
+      platformAgentId?.trim() ||
+      (agentType === 'openclaw' ? process.env['OPENCLAW_AGENT_ID'] : undefined);
+    const resolved = await resolveExternalAgent(
+      { externalAgentId: requestedAgentId, type: agentType },
+      childEnv,
+    );
+    // Compared, not negated: the desktop build narrows unions only by equality.
+    if (resolved.available === false) throw new Error(resolved.error);
+    const { invocation, runtime } = resolved;
+    const sessionMapKey = [agentType, requestedAgentId, sessionKey].filter(Boolean).join(':');
+
+    // An agent that reports back itself always gets the notify protocol — even if the previous
+    // turn failed and its session history was not cleanly committed.
+    const turnPrompt =
+      invocation.reply === 'notify'
+        ? `${prompt}\n\n${buildNotifyProtocol(runtime.notifyCommand ?? this.resolveLhPath(), topicId)}`
+        : prompt;
+    const commandLine = buildExternalAgentCommandLine(invocation, {
+      agentId: resolved.agentId,
+      prompt: turnPrompt,
+      resumeId: invocation.session ? this.externalSessionMap.get(sessionMapKey) : undefined,
+      sessionId: sessionKey,
+    });
+
+    // Kill any existing process of this agent for the topic before spawning a new one (OpenClaw
+    // serialises session writes; a concurrent process holding the lock makes the new one exit
+    // with 1). Group members share a topic and are isolated by operation instead.
+    for (const [existingTaskId, entry] of this.platformTasks) {
+      if (
+        entry.agentType === agentType &&
+        (existingTaskId === taskId ||
+          (!parentOperationId && !entry.parentOperationId && entry.topicId === topicId))
+      ) {
+        this.killPlatformProcessTree(entry.pid, 'SIGTERM');
+        this.platformTasks.delete(existingTaskId);
       }
-      // Kill any existing hermes process for this topicId before spawning a new one.
-      for (const [existingTaskId, entry] of this.platformTasks) {
-        if (
-          entry.agentType === 'hermes' &&
-          (existingTaskId === taskId ||
-            (!parentOperationId && !entry.parentOperationId && entry.topicId === topicId))
-        ) {
-          this.killPlatformProcessTree(entry.pid, 'SIGTERM');
-          this.platformTasks.delete(existingTaskId);
-        }
-      }
-
-      // Resume the previous session for this topic if one exists.
-      const existingSessionId = this.hermesSessionMap.get(sessionKey);
-      const hermesArgs: string[] = ['chat', '--query', prompt, '--quiet', '--accept-hooks'];
-      if (existingSessionId) {
-        hermesArgs.push('--resume', existingSessionId);
-      }
-
-      // Hermes keeps stdout response-only in --quiet mode and prints the final
-      // session_id to stderr so callers can resume the session on the next turn.
-      const spawnPlan = await runtime.prepareSpawn(hermesArgs);
-      const child = spawnManaged(spawnPlan.command, spawnPlan.args, {
-        cwd: workDir,
-        detached: true,
-        env: { ...spawnPlan.env, ...managedProcessEnvironment({ topicId, agentId }) },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-
-      const pid = child.pid;
-      if (pid === undefined) throw new Error('Failed to get PID for hermes process');
-      child.unref();
-
-      this.platformTasks.set(taskId, {
-        agentId,
-        agentType,
-        operationId,
-        parentOperationId,
-        pid,
-        topicId,
-        workspaceId,
-      });
-
-      let stderr = '';
-      let stdout = '';
-      child.stdout.on('data', (chunk: Buffer) => {
-        stdout += chunk.toString();
-      });
-      child.stderr.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString();
-      });
-
-      child.on('close', (code, signal) => {
-        // Keep any pending process-group escalation; see openclaw close handler.
-        if (this.platformTasks.get(taskId)?.pid !== pid) return;
-
-        this.platformTasks.delete(taskId);
-
-        if (code !== 0 || signal !== null) {
-          const text = signal
-            ? `Task cancelled (signal: ${signal})`
-            : `Task failed (exit code: ${code})`;
-          const terminalError = signal ? undefined : { message: text, type: 'HeteroProcessError' };
-          void this.sendNotify({
-            agentId,
-            content: text,
-            operationId,
-            role: 'assistant',
-            topicId,
-            workspaceId,
-          }).finally(() =>
-            this.sendNotify({
-              agentId,
-              cancelled: !!signal,
-              content: '',
-              done: true,
-              error: terminalError,
-              operationId,
-              role: 'assistant',
-              topicId,
-              workspaceId,
-            }),
-          );
-          return;
-        }
-
-        // Diagnostics may precede the final ID, and context compaction can rotate
-        // it, so persist the last complete session_id line emitted this turn.
-        const sessionId = parseHermesSessionId(stderr);
-        const response = stdout.trim();
-
-        if (sessionId) this.hermesSessionMap.set(sessionKey, sessionId);
-
-        if (response) {
-          void this.sendNotify({
-            agentId,
-            content: response,
-            operationId,
-            role: 'assistant',
-            topicId,
-            workspaceId,
-          }).finally(() =>
-            this.sendNotify({
-              agentId,
-              content: '',
-              done: true,
-              operationId,
-              role: 'assistant',
-              topicId,
-              workspaceId,
-            }),
-          );
-        } else {
-          void this.sendNotify({
-            agentId,
-            content: '',
-            done: true,
-            operationId,
-            role: 'assistant',
-            topicId,
-            workspaceId,
-          });
-        }
-      });
-
-      return JSON.stringify({ pid, taskId });
     }
 
-    throw new Error(`Unsupported agentType: ${agentType}`);
+    const spawnPlan = await runtime.prepareSpawn(commandLine.args);
+    const capturesOutput = invocation.reply === 'stdout' || !!invocation.session;
+    const child = spawnManaged(spawnPlan.command, spawnPlan.args, {
+      cwd: workDir,
+      detached: true,
+      env: { ...spawnPlan.env, ...managedProcessEnvironment({ topicId, agentId }) },
+      stdio: [
+        commandLine.stdin === undefined ? 'ignore' : 'pipe',
+        capturesOutput ? 'pipe' : 'ignore',
+        capturesOutput ? 'pipe' : 'ignore',
+      ],
+    });
+
+    const pid = await waitForExternalAgentPid(child, agentType, (e) => logger.warn(e.message));
+    child.unref();
+
+    if (commandLine.stdin !== undefined && child.stdin) {
+      // An agent that exits without reading its prompt must not crash the main process.
+      child.stdin.on('error', () => {});
+      child.stdin.end(commandLine.stdin);
+    }
+
+    this.platformTasks.set(taskId, {
+      agentId,
+      agentType,
+      operationId,
+      parentOperationId,
+      pid,
+      topicId,
+      workspaceId,
+    });
+
+    let stderr = '';
+    let stdout = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+
+    const notifyDone = (extra?: {
+      cancelled?: boolean;
+      error?: { message: string; type: string };
+    }) =>
+      this.sendNotify({
+        agentId,
+        content: '',
+        done: true,
+        operationId,
+        role: 'assistant',
+        topicId,
+        workspaceId,
+        ...extra,
+      });
+    const notifyText = (content: string) =>
+      this.sendNotify({ agentId, content, operationId, role: 'assistant', topicId, workspaceId });
+
+    child.on('close', (code, signal) => {
+      // Do not clear the process-group kill timer here: the group leader can exit while detached
+      // tool children keep running. Escalation only stops once the whole group is confirmed gone
+      // (see killPlatformProcessTree).
+      if (this.platformTasks.get(taskId)?.pid !== pid) return;
+      this.platformTasks.delete(taskId);
+
+      if (code !== 0 || signal !== null) {
+        const text = signal
+          ? `Task cancelled (signal: ${signal})`
+          : `Task failed (exit code: ${code})`;
+        void notifyText(text).finally(() =>
+          notifyDone({
+            cancelled: !!signal,
+            error: signal ? undefined : { message: text, type: 'HeteroProcessError' },
+          }),
+        );
+        return;
+      }
+
+      const sessionId = captureExternalAgentSessionId(invocation, { stderr, stdout });
+      if (sessionId) this.externalSessionMap.set(sessionMapKey, sessionId);
+
+      // A `notify` agent already sent its answer; a `stdout` agent's output is posted now.
+      const response =
+        invocation.reply === 'stdout' ? readExternalAgentReply(invocation, stdout) : '';
+      if (response) void notifyText(response).finally(() => notifyDone());
+      else void notifyDone();
+    });
+
+    return JSON.stringify({ pid, taskId });
   }
 
   /** Kill the complete detached platform-agent process tree. */
@@ -1083,6 +966,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   private async cancelHeteroTask(args: { signal?: string; taskId: string }): Promise<string> {
     const { signal = 'SIGINT', taskId } = args;
+    this.gatewayRuns.stopRequested(taskId);
     const localExec = await this.heterogeneousAgentCtr.cancelLhHeteroExec({
       operationId: taskId,
       signal: signal as HeterogeneousAgentCancellationSignal,
@@ -1171,29 +1055,20 @@ export default class GatewayConnectionCtr extends ControllerModule {
    */
   private async sendNotify(params: AgentNotifyParams): Promise<void> {
     try {
-      const [serverUrl, token] = await Promise.all([
-        this.remoteServerConfigCtr.getRemoteServerUrl(),
-        this.remoteServerConfigCtr.getAccessToken(),
-      ]);
-      if (!serverUrl || !token) return;
-      await postAgentNotify(params, { serverUrl, token });
+      const auth = await this.getServerAuth();
+      if (!auth) return;
+      await postAgentNotify(params, auth);
     } catch {
       // Fire-and-forget: openclaw's own `lh notify` calls are the primary channel.
     }
   }
 
-  /**
-   * Ask the server to run the worktree cleanups waiting on this device (topics
-   * archived or trashed while it was offline). Best-effort: anything missed
-   * waits for the next connect, or for the renderer's drain on startup.
-   */
-  private async drainWorktreeCleanups(deviceId: string, workspaceId?: string): Promise<void> {
+  private async getServerAuth(): Promise<{ serverUrl: string; token: string } | null> {
     const [serverUrl, token] = await Promise.all([
       this.remoteServerConfigCtr.getRemoteServerUrl(),
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
-    if (serverUrl && token)
-      await requestWorktreeCleanupDrain({ deviceId, workspaceId }, { serverUrl, token });
+    return serverUrl && token ? { serverUrl, token } : null;
   }
 
   /**

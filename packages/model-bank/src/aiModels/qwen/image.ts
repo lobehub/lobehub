@@ -26,6 +26,68 @@ export const qwenImageModels: AIImageModelCard[] = [
   },
   {
     description:
+      'The Qwen-Image-3.0 flagship unifies image generation and editing (1–3 reference images). It follows prompts of up to 4.5k tokens to compose dense layouts such as newspapers, storyboards and infographics in one pass, and renders text as small as 10px across 12 languages.',
+    displayName: 'Qwen Image 3.0 Pro',
+    enabled: true,
+    id: 'qwen-image-3.0-pro',
+    isOfficial: true,
+    organization: 'Qwen',
+    parameters: {
+      // Output area must stay between 512×512 and 2048×2048 pixels
+      height: { default: 1024, max: 2048, min: 512, step: 1 },
+      imageUrls: { default: [], maxCount: 3, maxFileSize: 10 * 1024 * 1024 },
+      prompt: { default: '' },
+      seed: { default: null },
+      width: { default: 1024, max: 2048, min: 512, step: 1 },
+      promptExtend: { default: false },
+      watermark: { default: false },
+    },
+    pricing: {
+      currency: 'USD',
+      units: [
+        /**
+         * Output priced at the 1K tier. Alibaba bills $0.075 per image once the output area
+         * exceeds 2,250,000 pixels (2K tier); a lookup cannot key on the width × height
+         * sliders, so the 2K tier is not modeled here.
+         * @see https://www.alibabacloud.com/help/en/model-studio/qwen-image-3-0
+         */
+        { name: 'imageGeneration', rate: 0.04, strategy: 'fixed', unit: 'image' },
+        { name: 'imageInput', rate: 0.003, strategy: 'fixed', unit: 'image' },
+      ],
+    },
+    releasedAt: '2026-08-04',
+    type: 'image',
+  },
+  {
+    description:
+      'The Qwen-Image-3.0 standard model keeps the flagship’s 4.5k-token prompts, 10px multilingual text and 1–3 image editing at a flat per-image price for faster, high-volume production.',
+    displayName: 'Qwen Image 3.0',
+    enabled: true,
+    id: 'qwen-image-3.0',
+    isOfficial: true,
+    organization: 'Qwen',
+    parameters: {
+      // Output area must stay between 512×512 and 2048×2048 pixels
+      height: { default: 1024, max: 2048, min: 512, step: 1 },
+      imageUrls: { default: [], maxCount: 3, maxFileSize: 10 * 1024 * 1024 },
+      prompt: { default: '' },
+      seed: { default: null },
+      width: { default: 1024, max: 2048, min: 512, step: 1 },
+      promptExtend: { default: false },
+      watermark: { default: false },
+    },
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'imageGeneration', rate: 0.03, strategy: 'fixed', unit: 'image' },
+        { name: 'imageInput', rate: 0.003, strategy: 'fixed', unit: 'image' },
+      ],
+    },
+    releasedAt: '2026-08-04',
+    type: 'image',
+  },
+  {
+    description:
       'The Qwen-Image-2.0 series full-version model integrates image generation and image editing into a unified capability. It supports more professional text rendering with up to 1k token instruction capacity, delivers more delicate and realistic visual textures, enables fine-grained depiction of realistic scenes, and demonstrates stronger semantic alignment with prompts. The full-version model provides the strongest text rendering capability and the highest level of realism within the 2.0 series.',
     displayName: 'Qwen Image 2.0 Pro 2026-04-22',
     id: 'qwen-image-2.0-pro-2026-04-22',

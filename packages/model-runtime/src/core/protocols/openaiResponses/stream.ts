@@ -4,11 +4,8 @@ import type { Stream } from 'openai/streaming';
 
 import { AgentRuntimeErrorType } from '../../../types/error';
 import { serializeScopedSignature } from '../../../utils/signatureScope';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from '../../streams/events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../../streams/events';
+import { fuseStages } from '../../streams/fuse';
 import type {
   ChatPayloadForTransformStream,
   StreamContext,
@@ -18,9 +15,9 @@ import type {
 } from '../../streams/protocol';
 import {
   convertIterableToStream,
-  createFirstErrorHandleTransformer,
-  createTokenSpeedCalculator,
   FIRST_CHUNK_ERROR_KEY,
+  firstErrorStage,
+  tokenSpeedStage,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
 import { convertOpenAIResponseUsage } from '../../usageConverters';
@@ -34,6 +31,7 @@ const toResponsesError = (error: { code?: string | null; message?: string | null
   }) satisfies ChatMessageError;
 
 type ResponsesStreamContext = StreamContext & {
+  emittedRefusalParts?: Set<string>;
   responseTools?: Map<number, { id: string; index: number; name: string; namespace?: string }>;
 };
 
@@ -114,10 +112,11 @@ const transformOpenAIStream = (
               data: [
                 {
                   function: {
+                    // Volcengine Ark leaves the field out here and only streams deltas.
                     arguments:
-                      chunk.item.type === 'custom_tool_call'
+                      (chunk.item.type === 'custom_tool_call'
                         ? chunk.item.input
-                        : chunk.item.arguments,
+                        : chunk.item.arguments) ?? '',
                     name: chunk.item.name,
                   },
                   ...namespace,
@@ -153,6 +152,21 @@ const transformOpenAIStream = (
       }
       case 'response.output_text.delta': {
         return { data: chunk.delta, id: chunk.item_id, type: 'text' };
+      }
+
+      case 'response.refusal.delta':
+      case 'response.refusal.done': {
+        const text = chunk.type === 'response.refusal.delta' ? chunk.delta : chunk.refusal;
+        if (!text) return [];
+
+        // The done event repeats the full refusal. Use it only for parts without deltas.
+        const part = `${chunk.item_id}:${chunk.content_index}`;
+        streamContext.emittedRefusalParts ??= new Set();
+        if (chunk.type === 'response.refusal.done' && streamContext.emittedRefusalParts.has(part))
+          return [];
+
+        streamContext.emittedRefusalParts.add(part);
+        return { data: text, id: chunk.item_id, type: 'text' };
       }
 
       case 'response.reasoning_summary_part.added': {
@@ -365,16 +379,18 @@ export const OpenAIResponsesStream = (
       // 1. handle the first error if exist
       // provider like huggingface or minimax will return error in the stream,
       // so in the first Transformer, we need to handle the error
-      .pipeThrough(createFirstErrorHandleTransformer(bizErrorTypeTransformer, payload?.provider))
       .pipeThrough(
-        createTokenSpeedCalculator(transformWithPayload, {
-          enableStreaming,
-          inputStartAt,
-          streamStack,
-        }),
+        fuseStages<any, Uint8Array>([
+          firstErrorStage(bizErrorTypeTransformer, payload?.provider),
+          tokenSpeedStage(transformWithPayload, {
+            enableStreaming,
+            inputStartAt,
+            streamStack,
+          }),
+          modelEventStage((c) => c, streamStack),
+          eventCallbacksStage(callbacks, { streamStack }),
+          sseEncoderStage(),
+        ]),
       )
-      .pipeThrough(createModelEventTransformer((c) => c, streamStack))
-      .pipeThrough(createEventCallbacksTransformer(callbacks, { streamStack }))
-      .pipeThrough(createSSEEncoder())
   );
 };

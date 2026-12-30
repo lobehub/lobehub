@@ -133,7 +133,7 @@ export const ArtboardManifest: BuiltinToolManifest = {
   api: [
     {
       description:
-        "Create the artboard for a requirement task: the HTML pages and images it shows (files), groups of boards, edges for the user journey, and rounds of options for the user to choose from. Without taskId it uses this run's task, or creates a task titled `title` in the current project. One task has at most one artboard.",
+        'Create an artboard for a requirement: the HTML pages and images it shows (files), groups of boards, edges for the user journey, and rounds of options for the user to choose from. It belongs to this conversation, and to the current project when there is one. Pass taskId only to link an existing task (one task has at most one artboard); otherwise no task is created until the artboard is finalized.',
       name: ArtboardApiName.createArtboard,
       parameters: {
         additionalProperties: false,
@@ -145,7 +145,10 @@ export const ArtboardManifest: BuiltinToolManifest = {
             items: opSchema,
             type: 'array',
           },
-          taskId: { description: 'Task id or identifier such as PRJ-12.', type: 'string' },
+          taskId: {
+            description: 'Existing task to link, by id or identifier such as PRJ-12.',
+            type: 'string',
+          },
           title: { description: 'Board title, usually the requirement.', type: 'string' },
         },
         required: ['title'],
@@ -193,7 +196,8 @@ export const ArtboardManifest: BuiltinToolManifest = {
       serializeBy: 'id',
     },
     {
-      description: 'Read one file of an artboard, to edit it with exact text.',
+      description:
+        'Read one file of an artboard: the text of a page, stylesheet or SVG, to edit it with exact text; an image is shown to you, with a file id and a link to download it.',
       name: ArtboardApiName.readArtboardFile,
       parameters: {
         additionalProperties: false,
@@ -206,7 +210,8 @@ export const ArtboardManifest: BuiltinToolManifest = {
       },
     },
     {
-      description: 'List the artboards in the current project.',
+      description:
+        'List the artboards of the current project, or of this conversation outside a project.',
       name: ArtboardApiName.listArtboards,
       parameters: { additionalProperties: false, properties: {}, type: 'object' },
     },
@@ -272,7 +277,12 @@ export const ArtboardManifest: BuiltinToolManifest = {
     },
   ],
   identifier: ArtboardIdentifier,
-  meta: { avatar: '🎨', title: 'Artboard' },
+  meta: {
+    avatar: '🎨',
+    description:
+      'Default for showing rendered work: designs, screens and page flows, visual options to pick from, galleries, and reports, comparisons or dashboards laid out as pages. The user sees every page side by side, comments on it and picks between options. Prefer it over inline HTML or Artifacts for these',
+    title: 'Artboard',
+  },
   systemRole: systemPrompt,
   type: 'builtin',
 };

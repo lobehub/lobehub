@@ -19,6 +19,7 @@ import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { usePermission } from '@/hooks/usePermission';
 import { EMPTY_EDITOR_STATE } from '@/libs/editor/constants';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
+import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTeardown';
 import { useAgentStore } from '@/store/agent';
 
 import { useMentionOptions } from '../ProfileEditor/MentionList';
@@ -57,6 +58,8 @@ interface ProgrammaticDocument {
 }
 
 type PromptEditorMode = 'source' | 'visual';
+
+installTableObserverTeardownFix();
 
 const PROMPT_EDITOR_MODE_STORAGE_KEY = 'agent-profile-prompt-editor-mode';
 

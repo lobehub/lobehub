@@ -9,19 +9,25 @@
 
 import { LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
+
+import { businessServerRuntimes } from '@/business/server/tool-runtimes';
 
 import type { ToolExecutionContext } from '../types';
 import { a2uiRuntime } from './a2ui';
 import { acceptanceEvidenceRuntime } from './acceptanceEvidence';
 import { activatorRuntime } from './activator';
-import { agentAccountRuntime } from './agentAccount';
 import { agentBuilderRuntime } from './agentBuilder';
 import { agentDocumentsRuntime } from './agentDocuments';
+import { agentEmailRuntime } from './agentEmail';
 import { agentManagementRuntime } from './agentManagement';
 import { agentSignalFeedbackIntentRuntime } from './agentSignalFeedbackIntent';
 import { agentSignalReflectionRuntime } from './agentSignalReflection';
 import { agentSignalReviewRuntime } from './agentSignalReview';
-import { agentSignalSkillManagementRuntime } from './agentSignalSkillManagement';
+import {
+  agentSignalSkillCuratorRuntime,
+  agentSignalSkillManagementRuntime,
+} from './agentSignalSkillManagement';
 import { artboardRuntime } from './artboard';
 import { attachmentsRuntime } from './attachments';
 import { auvRuntime } from './auv';
@@ -29,7 +35,6 @@ import { briefRuntime } from './brief';
 import { browserRuntime } from './browser';
 import { calculatorRuntime } from './calculator';
 import { canvasRuntime } from './canvas';
-import { channelRuntime } from './channel';
 import { cloudSandboxRuntime } from './cloudSandbox';
 import { credsRuntime } from './creds';
 import { dashboardRuntime } from './dashboard';
@@ -60,7 +65,7 @@ import { verifyResultRuntime } from './verifyResult';
 import { videoGenerationRuntime } from './videoGeneration';
 import { webBrowsingRuntime } from './webBrowsing';
 import { webhookRuntime } from './webhook';
-import { webOnboardingRuntime } from './webOnboarding';
+import { webhookDeliveryRuntime } from './webhookDelivery';
 import { workRuntime } from './work';
 
 /**
@@ -81,11 +86,11 @@ const registerRuntimes = (runtimes: ServerRuntimeRegistration[]) => {
 registerRuntimes([
   mcpEventsRuntime,
   webhookRuntime,
+  webhookDeliveryRuntime,
   workRuntime,
-  channelRuntime,
   acceptanceEvidenceRuntime,
   auvRuntime,
-  agentAccountRuntime,
+  agentEmailRuntime,
   agentBuilderRuntime,
   webBrowsingRuntime,
   cloudSandboxRuntime,
@@ -120,10 +125,10 @@ registerRuntimes([
   videoGenerationRuntime,
   knowledgeBaseRuntime,
   attachmentsRuntime,
-  webOnboardingRuntime,
   lobeAgentRuntime,
   selfFeedbackIntentRuntime,
   agentSignalSkillManagementRuntime,
+  agentSignalSkillCuratorRuntime,
   agentSignalReviewRuntime,
   agentSignalReflectionRuntime,
   agentSignalFeedbackIntentRuntime,
@@ -131,10 +136,18 @@ registerRuntimes([
   verifyResultRuntime,
 ]);
 
+// Builtin tools that ship outside the core set.
+registerRuntimes(businessServerRuntimes);
+
 // Goal calls approved after the rename still name the tool `lobe-goal`.
 serverRuntimeFactories.set(LegacyGoalIdentifier, goalRuntime.factory);
 // Same for dashboard calls approved after the rename from `lobe-dashboard`.
 serverRuntimeFactories.set(LegacyDashboardIdentifier, dashboardRuntime.factory);
+
+/** Other renamed tools (`lobe-skills`, `lobe-calculator`, …) resolve through the shared rename map. */
+const findServerRuntimeFactory = (identifier: string) =>
+  serverRuntimeFactories.get(identifier) ??
+  serverRuntimeFactories.get(normalizeBuiltinToolIdentifier(identifier));
 
 // ==================== Registry API ====================
 
@@ -148,7 +161,7 @@ export const getServerRuntime = (
   identifier: string,
   context: ToolExecutionContext,
 ): any | Promise<any> => {
-  const factory = serverRuntimeFactories.get(identifier);
+  const factory = findServerRuntimeFactory(identifier);
   return factory?.(context);
 };
 
@@ -156,7 +169,7 @@ export const getServerRuntime = (
  * Check if a server runtime exists for the given identifier
  */
 export const hasServerRuntime = (identifier: string): boolean => {
-  return serverRuntimeFactories.has(identifier);
+  return !!findServerRuntimeFactory(identifier);
 };
 
 /**

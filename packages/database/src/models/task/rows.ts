@@ -6,7 +6,12 @@ import type { LobeChatDatabase } from '../../type';
 import { isUniqueViolation } from '../../utils/uniqueViolation';
 import { countOf } from '../utils/rows';
 import { seqOwnership, type TaskModelContext, taskOwnership } from './context';
-import { normalizeTaskRefs } from './utils';
+import { normalizeTaskRefs, type TaskProtectedColumn } from './utils';
+
+const withoutProtectedColumns = <T extends Record<string, unknown>>(data: T) => {
+  const { credentialAllowance: _, ...rest } = data as T & { credentialAllowance?: unknown };
+  return rest;
+};
 
 /**
  * Insert a task under the next free `seq` in scope, retrying when a concurrent
@@ -14,7 +19,7 @@ import { normalizeTaskRefs } from './utils';
  */
 export const insertWithNextSeq = async (
   ctx: TaskModelContext,
-  createData: Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>,
+  createData: Omit<NewTask, TaskProtectedColumn>,
   identifierPrefix: string,
   maxRetries: number,
 ): Promise<TaskItem> => {
@@ -42,7 +47,7 @@ export const insertWithNextSeq = async (
       const [task] = await ctx.db
         .insert(tasks)
         .values({
-          ...createData,
+          ...withoutProtectedColumns(createData),
           createdByUserId: ctx.userId,
           identifier,
           seq: nextSeq,
@@ -103,11 +108,11 @@ export const writeRow = async (
   ctx: TaskModelContext,
   db: LobeChatDatabase,
   id: string,
-  data: Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>>,
+  data: Partial<Omit<NewTask, TaskProtectedColumn>>,
 ): Promise<TaskItem | null> => {
   const updated = await db
     .update(tasks)
-    .set({ ...normalizeTaskRefs(data), updatedAt: new Date() })
+    .set({ ...normalizeTaskRefs(withoutProtectedColumns(data)), updatedAt: new Date() })
     .where(and(eq(tasks.id, id), taskOwnership(ctx)))
     .returning();
   return updated[0] || null;
@@ -339,6 +344,41 @@ export const completeIfCompletionRequested = async (
         eq(tasks.id, id),
         eq(tasks.status, 'running'),
         sql`${completionRequest} = ${operationId}`,
+        taskOwnership(ctx),
+      ),
+    )
+    .returning();
+
+  return task ?? null;
+};
+
+/** `context.cancellation.requestedByOperationId` — the run a deferred cancellation waits for. */
+const cancellationRequest = sql`${tasks.context} -> 'cancellation' ->> 'requestedByOperationId'`;
+const withoutCancellationRequest = sql`${tasks.context} #- '{cancellation}'`;
+
+/**
+ * Cancels a running task whose deferred cancellation `operationId` still
+ * holds, consuming the request in the same write. Returns null when the
+ * request is not (or no longer) this run's, or the task left `running`.
+ */
+export const cancelIfCancellationRequested = async (
+  ctx: TaskModelContext,
+  id: string,
+  operationId: string,
+): Promise<TaskItem | null> => {
+  const [task] = await ctx.db
+    .update(tasks)
+    .set({
+      completedAt: new Date(),
+      context: withoutCancellationRequest,
+      status: 'canceled',
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(tasks.id, id),
+        eq(tasks.status, 'running'),
+        sql`${cancellationRequest} = ${operationId}`,
         taskOwnership(ctx),
       ),
     )

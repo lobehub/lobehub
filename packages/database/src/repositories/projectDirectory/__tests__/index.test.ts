@@ -747,6 +747,74 @@ describe('ProjectDirectoryRepository pending topic move', () => {
     expect(topic?.projectWorkingDirectoryId).toBe(first.id);
     expect(topic?.metadata?.pendingProjectWorkingDirectoryId).toBeUndefined();
   });
+
+  it('records a personal-device move for the owner, replacing a pending folder move', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, { pendingProjectWorkingDirectoryId: target.id });
+
+    await repo.requestTopicPersonalDeviceMove('switching', {
+      deviceId: 'my-mbp',
+      path: '/Users/me',
+    });
+
+    const topic = await read();
+    expect(topic.projectWorkingDirectoryId).toBe(first.id);
+    expect(topic.metadata?.pendingProjectWorkingDirectoryId).toBeUndefined();
+    expect(topic.metadata?.pendingPersonalDeviceMove).toEqual({
+      deviceId: 'my-mbp',
+      path: '/Users/me',
+      userId,
+    });
+  });
+
+  it('moves to the personal device as a pinned binding without a project folder', async () => {
+    const first = await repo.bind(base);
+    await topicIn(first.id, {
+      pendingPersonalDeviceMove: { deviceId: 'my-mbp', path: '/Users/me', userId },
+    });
+    await db.update(topics).set({ status: 'active' }).where(eq(topics.id, 'switching'));
+
+    const moved = await repo.applyPendingTopicMove('switching');
+
+    expect(moved?.projectWorkingDirectoryId).toBeNull();
+    expect(moved?.metadata).toMatchObject({
+      boundDeviceId: 'my-mbp',
+      deviceBindingPinned: true,
+      workingDirectory: '/Users/me',
+    });
+    expect(moved?.metadata?.pendingPersonalDeviceMove).toBeUndefined();
+    expect(moved?.metadata?.heteroSessionId).toBeUndefined();
+    // The folder is no project runner.
+    expect(await directoryModel.list(base.projectId)).toHaveLength(1);
+  });
+
+  it("leaves a personal-device move for its owner's own turn", async () => {
+    const first = await repo.bind(base);
+    await topicIn(first.id, {
+      pendingPersonalDeviceMove: { deviceId: 'my-mbp', path: '/Users/me', userId: 'someone-else' },
+    });
+    await db.update(topics).set({ status: 'active' }).where(eq(topics.id, 'switching'));
+
+    const topic = await repo.applyPendingTopicMove('switching');
+
+    expect(topic?.projectWorkingDirectoryId).toBe(first.id);
+    expect(topic?.metadata?.pendingPersonalDeviceMove).toMatchObject({ userId: 'someone-else' });
+  });
+
+  it('a later switchRunner replaces a pending personal-device move', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, {
+      pendingPersonalDeviceMove: { deviceId: 'my-mbp', path: '/Users/me', userId },
+    });
+
+    await repo.requestTopicMove('switching', target.id);
+
+    const topic = await read();
+    expect(topic.metadata?.pendingPersonalDeviceMove).toBeUndefined();
+    expect(topic.metadata?.pendingProjectWorkingDirectoryId).toBe(target.id);
+  });
 });
 
 describe('ProjectDirectoryRepository.remove', () => {

@@ -17,7 +17,9 @@ import {
   userInstalledPlugins,
   users,
 } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
+import { AgentRuntimeService } from '@/server/services/agentRuntime';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import {
@@ -35,6 +37,7 @@ import {
   recoverMcpElicitationResume,
   scheduleMcpElicitationResume,
 } from './queue';
+import type { McpRecoveryRuntimeFactory } from './recoveryWorker';
 import { recoverPersistedMcpWork } from './recoveryWorker';
 import { resumeMcpElicitation as resumeSavedMcpElicitation } from './resume';
 
@@ -60,7 +63,7 @@ vi.mock('./localCallback', () => ({ postLocalMcpCallback: probes.localCallback }
 vi.mock('@/server/services/agentRuntime', () => ({
   AgentRuntimeService: class {
     constructor(
-      private db: typeof db,
+      private db: LobeChatDatabase,
       private userId: string,
       private options: { workspaceId?: string },
     ) {}
@@ -104,6 +107,8 @@ const db = await getTestDB();
 const owner = 'mcp-test-owner';
 const other = 'mcp-test-other';
 const service = new McpElicitationService(db, owner);
+const createRecoveryRuntime: McpRecoveryRuntimeFactory = (runtimeDb, userId, options) =>
+  new AgentRuntimeService(runtimeDb, userId, options);
 const messageModel = new MessageModel(db, owner);
 const identity = {
   apiName: 'form',
@@ -146,7 +151,7 @@ beforeEach(async () => {
     manifest: {
       identifier: 'fixture',
       api: [{ name: 'form', description: 'Form', parameters: { type: 'object', properties: {} } }],
-      meta: {},
+      meta: { title: 'Fixture' },
       version: '1',
     },
     customParams: { mcp: { type: 'http', url: 'https://example.com/mcp' } },
@@ -337,7 +342,7 @@ describe('durable MCP elicitation', () => {
         round: 1,
         inputRequired: {
           resultType: 'input_required',
-          requestState: { cursor: 'next' },
+          requestState: 'cursor:next',
           inputRequests: {
             input: { method: 'elicitation/create', params: request },
           },
@@ -568,7 +573,7 @@ describe('durable MCP elicitation', () => {
       .update(agentInterventions)
       .set({ deadline: new Date(Date.now() - 10) })
       .where(eq(agentInterventions.id, pending.item.id));
-    await recoverPersistedMcpWork(db);
+    await recoverPersistedMcpWork(db, createRecoveryRuntime);
     expect((await messageModel.findById(pending.toolMessageId))?.content).toContain('timed out');
     expect(probes.resume).toHaveBeenCalledOnce();
     expect(probes.execute).not.toHaveBeenCalled();
@@ -722,31 +727,28 @@ it('keeps two assistants in the same operation independent when the provider reu
 it.each(['bearer', 'header', 'oauth-config'])(
   'refuses a changed %s credential before executing the saved answer',
   async (kind) => {
-    const original = {
-      type: 'http' as const,
-      url: 'https://example.com/mcp',
-      ...(kind === 'header'
-        ? { headers: { Authorization: 'fixture-old' } }
+    const base = { type: 'http' as const, url: 'https://example.com/mcp' };
+    const originalAuth =
+      kind === 'bearer'
+        ? { type: 'bearer' as const, token: 'fixture-old' }
         : {
-            auth:
-              kind === 'bearer'
-                ? { type: 'bearer', token: 'fixture-old' }
-                : {
-                    type: 'oauth2',
-                    accessToken: 'old',
-                    refreshToken: 'r',
-                    clientId: 'client',
-                    serverMetadata: { issuer: 'https://issuer.example' },
-                  },
-          }),
-    };
+            type: 'oauth2' as const,
+            accessToken: 'old',
+            refreshToken: 'r',
+            clientId: 'client',
+            serverMetadata: { issuer: 'https://issuer.example' },
+          };
+    const original =
+      kind === 'header'
+        ? { ...base, headers: { Authorization: 'fixture-old' } }
+        : { ...base, auth: originalAuth };
     const changed =
       kind === 'header'
-        ? { ...original, headers: { Authorization: 'fixture-new' } }
+        ? { ...base, headers: { Authorization: 'fixture-new' } }
         : {
-            ...original,
+            ...base,
             auth: {
-              ...original.auth,
+              ...originalAuth,
               ...(kind === 'bearer' ? { token: 'fixture-new' } : { clientId: 'different-client' }),
             },
           };
@@ -903,6 +905,50 @@ it('authorizes a client-to-durable approval continuation only for its server-per
   await expect(
     service.ensureToolMessage({ ...replacement, toolMessageId: 'wrong-row' }),
   ).rejects.toThrow('conversation');
+});
+
+it('anchors a view-initiated elicitation to its source tool after the model operation ended', async () => {
+  const sourceMessageId = await service.ensureToolMessage(identity);
+  await db
+    .update(agentOperations)
+    .set({ status: 'done' })
+    .where(eq(agentOperations.id, identity.operationId));
+  const viewIdentity = {
+    ...identity,
+    apiName: 'refresh',
+    sourceToolCallId: identity.toolCallId,
+    toolCallId: `${identity.toolCallId}:refresh:view-call`,
+  };
+
+  await expect(service.assertIdentity(viewIdentity)).resolves.toMatchObject({
+    tool: { apiName: 'refresh', id: viewIdentity.toolCallId },
+  });
+  const pending = await service.open(viewIdentity, {
+    deadline: Date.now() + 60_000,
+    legacy: true,
+    requests: { input: request },
+  });
+  expect(pending.toolMessageId).not.toBe(sourceMessageId);
+  expect(await messageModel.findMessagePlugin(pending.toolMessageId)).toMatchObject({
+    apiName: 'refresh',
+    identifier: identity.identifier,
+    toolCallId: viewIdentity.toolCallId,
+  });
+  await expect(service.loadContinuation(pending.toolMessageId)).resolves.toMatchObject({
+    identity: { sourceToolCallId: identity.toolCallId, toolCallId: viewIdentity.toolCallId },
+  });
+  expect(await service.invocations.listPending('mcp-topic')).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        apiName: 'refresh',
+        toolCallId: viewIdentity.toolCallId,
+        toolMessageId: pending.toolMessageId,
+      }),
+    ]),
+  );
+  await expect(
+    service.assertIdentity({ ...viewIdentity, toolCallId: 'unrelated-view-call' }),
+  ).rejects.toThrow('view tool call identity');
 });
 
 it('settles a stopped queued continuation without sending tools/call', async () => {
@@ -1072,7 +1118,7 @@ it('retains a timed-out receipt and its recovery projection after parent dispatc
   const recoverable = await McpInvocationModel.recoveryQueries(db).interactions;
   expect(recoverable.map((row) => row.itemId)).toContain(item.id);
   const fresh = new McpElicitationService(db, owner);
-  await recoverPersistedMcpWork(db);
+  await recoverPersistedMcpWork(db, createRecoveryRuntime);
   expect((await messageModel.findById(toolMessageId))?.content).toBe(receipt);
   expect((await messageModel.findMessagePlugin(toolMessageId))?.state?.mcpElicitation).toBeNull();
   expect((await messageModel.findMessagePlugin(toolMessageId))?.intervention?.status).toBe('none');

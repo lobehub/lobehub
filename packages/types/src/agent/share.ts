@@ -1,5 +1,6 @@
 import type { ShareVisibility } from '../topic';
 import type { CollectionWorkVersionMetadata, WorkItem } from '../work';
+import { normalizeBuiltinToolIdentifier } from './pluginConfig';
 
 /**
  * An Agent share's reach. `private` pauses it for everyone but the owner. `card` admits only the
@@ -8,6 +9,10 @@ import type { CollectionWorkVersionMetadata, WorkItem } from '../work';
  */
 export type AgentShareVisibility = ShareVisibility | 'card';
 
+/** Who funds visitor runs of a shared Agent: its owning account/workspace (`owner`) or the visitor (`visitor`). */
+export const AGENT_SHARE_BILLING_MODES = ['owner', 'visitor'] as const;
+export type AgentShareBillingMode = (typeof AGENT_SHARE_BILLING_MODES)[number];
+
 /** A share that admits someone besides its owner: by link, or by an owner's card. */
 export const isLiveAgentShareVisibility = (visibility: string | null | undefined) =>
   visibility === 'link' || visibility === 'card';
@@ -15,14 +20,28 @@ export const isLiveAgentShareVisibility = (visibility: string | null | undefined
 /**
  * Where an Agent share grant came from: the owner's card message the grantee added it from, or
  * the owner approving the grantee's request to use the Agent (`channel_agent_grants` row).
+ * `allChannels` marks an approval the owner gave for every Channel: the grantee may then use the
+ * Agent in any group they share with it without asking again, until the owner revokes it. `card`
+ * keeps the card grant a request took over, so revoking the request gives it back. `direct` is
+ * the owner granting the person by hand from the share settings (`grantedBy` is the userId who
+ * granted it).
  */
+export type AgentShareCardGrantSource = { channelId: string; messageId: string; type: 'card' };
 export type AgentShareGrantSource =
-  | { channelId: string; messageId: string; type: 'card' }
-  | { channelId: string; grantId: string; type: 'request' };
+  | AgentShareCardGrantSource
+  | {
+      allChannels?: true;
+      card?: AgentShareCardGrantSource;
+      channelId: string;
+      grantId: string;
+      type: 'request';
+    }
+  | { grantedBy: string; type: 'direct' };
 
-/** A person the owner granted a `card` share to, for the owner's share settings. */
+/** A person the owner granted the share to (by card, request or directly), for the owner's share settings. */
 export interface AgentShareGrantItem {
   createdAt: Date;
+  source: AgentShareGrantSource;
   user: {
     avatar: string | null;
     fullName: string | null;
@@ -119,7 +138,7 @@ export interface SharedAgentData {
     tags: string[];
     title: string | null;
   };
-  /** Who funds visitor execution, without exposing the owning Workspace id. */
+  /** The creator's billing scope, without exposing the owning Workspace id. */
   billingScope: 'personal' | 'workspace';
   /**
    * Who published this share. In a market of user-made agents the creator is
@@ -161,6 +180,8 @@ export interface SharedAgentData {
    */
   uploadAbility: SharedAgentUploadAbility;
   visibility: AgentShareVisibility;
+  /** The share whose usage notice must be shown before the visitor sends a request. */
+  visitorPaysShareId?: string;
 }
 
 /**
@@ -180,3 +201,29 @@ export interface AgentShareToolGrant {
   apis?: string[];
   identifier: string;
 }
+
+/**
+ * Tool grants under each tool's current identifier. A grant saved before a
+ * rename and one saved after it are the same grant, so they merge; without
+ * that, revoking the tool would leave the legacy entry behind.
+ */
+export const normalizeShareToolGrants = (
+  toolGrants: readonly AgentShareToolGrant[],
+): AgentShareToolGrant[] => {
+  const merged = new Map<string, AgentShareToolGrant>();
+  for (const grant of toolGrants) {
+    const identifier = normalizeBuiltinToolIdentifier(grant.identifier);
+    const existing = merged.get(identifier);
+    if (!existing) {
+      merged.set(identifier, { ...grant, identifier });
+      continue;
+    }
+    merged.set(
+      identifier,
+      existing.apis && grant.apis
+        ? { apis: [...new Set([...existing.apis, ...grant.apis])], identifier }
+        : { identifier },
+    );
+  }
+  return [...merged.values()];
+};

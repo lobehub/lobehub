@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 export const root = resolve(__dirname, '../..');
 
@@ -23,11 +23,11 @@ export const AGENT_SPLIT = '<!-- AGENT LIST -->';
 export const PLUGIN_SPLIT = '<!-- PLUGIN LIST -->';
 export const PROVIDER_SPLIT = '<!-- PROVIDER LIST -->';
 
-export const PROVIDER_LIST = DEFAULT_MODEL_PROVIDER_LIST.filter(
-  (item) => item.chatModels.length > 0 && item.id !== 'lobehub',
-).map((item) => {
-  return {
-    id: item.id,
-    name: item.name,
-  };
-});
+export const PROVIDER_LIST = getDefaultModelProviderList()
+  .filter((item) => item.chatModels.length > 0 && item.id !== 'lobehub')
+  .map((item) => {
+    return {
+      id: item.id,
+      name: item.name,
+    };
+  });

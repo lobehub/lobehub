@@ -16,7 +16,6 @@ import type {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -27,14 +26,12 @@ import { buildCandidateFilters, fetchFtsSearchCandidates } from './ftsCandidates
 import {
   searchHybridActivities,
   searchHybridContexts,
-  searchHybridExperiences,
   searchHybridIdentities,
   searchHybridPreferences,
 } from './hybrid';
 import {
   searchActivitiesLexical,
   searchContextsLexical,
-  searchExperiencesLexical,
   searchIdentitiesLexical,
   searchPreferencesLexical,
 } from './lexical';
@@ -53,7 +50,6 @@ import { searchMemory } from './searchMemory';
 import {
   searchActivitiesSemantic,
   searchContextsSemantic,
-  searchExperiencesSemantic,
   searchIdentitiesSemantic,
   searchPreferencesSemantic,
 } from './semantic';
@@ -143,11 +139,8 @@ export class UserMemoryQueryModel {
       searchActivitiesSemantic: (...args) => this.searchActivitiesSemantic(...args),
       searchContextsLexical: (...args) => this.searchContextsLexical(...args),
       searchContextsSemantic: (...args) => this.searchContextsSemantic(...args),
-      searchExperiencesLexical: (...args) => this.searchExperiencesLexical(...args),
-      searchExperiencesSemantic: (...args) => this.searchExperiencesSemantic(...args),
       searchHybridActivities: (...args) => this.searchHybridActivities(...args),
       searchHybridContexts: (...args) => this.searchHybridContexts(...args),
-      searchHybridExperiences: (...args) => this.searchHybridExperiences(...args),
       searchHybridIdentities: (...args) => this.searchHybridIdentities(...args),
       searchHybridPreferences: (...args) => this.searchHybridPreferences(...args),
       searchIdentitiesLexical: (...args) => this.searchIdentitiesLexical(...args),
@@ -292,7 +285,6 @@ export class UserMemoryQueryModel {
     table:
       | typeof userMemoriesActivities
       | typeof userMemoriesContexts
-      | typeof userMemoriesExperiences
       | typeof userMemoriesIdentities
       | typeof userMemoriesPreferences;
     timeRange?: SearchMemoryParams['timeRange'];
@@ -362,15 +354,6 @@ export class UserMemoryQueryModel {
     return searchHybridContexts(this.context, params);
   }
 
-  private async searchHybridExperiences(params: {
-    embeddings: number[][];
-    lexicalSearch: boolean;
-    params: SearchMemoryParams;
-    queries: string[];
-  }) {
-    return searchHybridExperiences(this.context, params);
-  }
-
   private async searchHybridIdentities(params: {
     embeddings: number[][];
     lexicalSearch: boolean;
@@ -405,14 +388,6 @@ export class UserMemoryQueryModel {
     return searchContextsSemantic(this.context, embedding, limit, params);
   }
 
-  private async searchExperiencesSemantic(
-    embedding: number[],
-    limit: number,
-    params: SearchMemoryParams,
-  ) {
-    return searchExperiencesSemantic(this.context, embedding, limit, params);
-  }
-
   private async searchPreferencesSemantic(
     embedding: number[],
     limit: number,
@@ -443,14 +418,6 @@ export class UserMemoryQueryModel {
     params: SearchMemoryParams,
   ) {
     return searchContextsLexical(this.context, query, limit, params);
-  }
-
-  private async searchExperiencesLexical(
-    query: string | undefined,
-    limit: number,
-    params: SearchMemoryParams,
-  ) {
-    return searchExperiencesLexical(this.context, query, limit, params);
   }
 
   private async searchPreferencesLexical(

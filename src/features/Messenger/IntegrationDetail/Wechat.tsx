@@ -8,7 +8,6 @@ import {
   Flexbox,
   Icon,
   QRCode,
-  Spin,
   Text,
   toast,
 } from '@lobehub/ui';
@@ -17,6 +16,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { messengerService } from '@/services/messenger';
@@ -180,13 +180,13 @@ const WechatQrSetup = memo<WechatQrSetupProps>(({ autoStart, disabled, onCancel,
             <Button
               disabled={disabled}
               icon={<Icon icon={QrCodeIcon} />}
-              type="primary"
+              variant="primary"
               onClick={start}
             >
               {t('messenger.wechat.connectCta')}
             </Button>
           )}
-          {state.stage === 'loading' && <Spin size="large" />}
+          {state.stage === 'loading' && <QrCodeSketch size={QR_SIZE} />}
           {state.stage === 'ready' && (
             <QRCode
               aria-label={t('messenger.wechat.setupTitle')}
@@ -203,7 +203,7 @@ const WechatQrSetup = memo<WechatQrSetupProps>(({ autoStart, disabled, onCancel,
               <Button
                 disabled={disabled}
                 icon={<Icon icon={RefreshCwIcon} />}
-                type="primary"
+                variant="primary"
                 onClick={start}
               >
                 {t('messenger.wechat.retry')}
@@ -224,7 +224,7 @@ const WechatQrSetup = memo<WechatQrSetupProps>(({ autoStart, disabled, onCancel,
         </Text>
 
         {onCancel && state.stage !== 'idle' && (
-          <Button icon={<Icon icon={XIcon} />} type="text" onClick={onCancel}>
+          <Button icon={<Icon icon={XIcon} />} variant="ghost" onClick={onCancel}>
             {t('messenger.wechat.cancelRescan')}
           </Button>
         )}
@@ -316,7 +316,7 @@ const WechatDetail = memo<WechatDetailProps>(({ access, name, onBack }) => {
                 <Button
                   icon={<Icon icon={ExternalLinkIcon} />}
                   size="small"
-                  type="primary"
+                  variant="primary"
                   onClick={() => navigate('/settings/plans')}
                 >
                   {t('messenger.wechat.upgradeCta')}

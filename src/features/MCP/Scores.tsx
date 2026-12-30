@@ -199,7 +199,7 @@ const Scores = memo<ScoresProps>(
             paddingLeft: 4,
           }}
         >
-          <Icon color={cssVar.colorTextQuaternary} icon={CircleDashedIcon} size={22} />
+          <Icon color={cssVar.colorTextQuaternary} icon={CircleDashedIcon} />
           {t('mcp.unvalidated.title')}
         </Flexbox>
       </Tooltip>
@@ -237,7 +237,7 @@ const Scores = memo<ScoresProps>(
                   ].join(': ')}
                 >
                   <Flexbox horizontal align={'center'} className={styles.extraTagActive} gap={8}>
-                    <Icon icon={HammerIcon} size={14} />
+                    <Icon icon={HammerIcon} />
                     {toolsCount}
                   </Flexbox>
                 </Tooltip>
@@ -250,7 +250,7 @@ const Scores = memo<ScoresProps>(
                   ].join(': ')}
                 >
                   <Flexbox horizontal align={'center'} className={styles.extraTagActive} gap={8}>
-                    <Icon icon={MessageSquareQuoteIcon} size={14} />
+                    <Icon icon={MessageSquareQuoteIcon} />
                     {promptsCount}
                   </Flexbox>
                 </Tooltip>
@@ -263,7 +263,7 @@ const Scores = memo<ScoresProps>(
                   ].join(': ')}
                 >
                   <Flexbox horizontal align={'center'} className={styles.extraTagActive} gap={8}>
-                    <Icon icon={LayersIcon} size={14} />
+                    <Icon icon={LayersIcon} />
                     {resourcesCount}
                   </Flexbox>
                 </Tooltip>

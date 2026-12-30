@@ -22,7 +22,7 @@ describe('checkDecision', () => {
   });
 
   it('reads a check with no result as not run instead of awaiting review', () => {
-    expect(checkDecision(check({ result: null, state: 'not_executed' }))).toBe('notRun');
+    expect(checkDecision(check({ result: undefined, state: 'not_executed' }))).toBe('notRun');
   });
 
   it('keeps the reviewer decision apart from the verifier verdict', () => {
@@ -48,7 +48,7 @@ describe('decisionSegments', () => {
         check({ userReview: review('reject') }),
         check({ userReview: review('accept') }),
         check({ userReview: review('ignore') }),
-        check({ result: null, state: 'not_executed' }),
+        check({ result: undefined, state: 'not_executed' }),
       ]),
     ).toEqual(['accepted', 'needsFix', 'ignored', 'pending', 'pending']);
   });
@@ -58,7 +58,7 @@ describe('decisionSections', () => {
   it('puts what still needs a decision first and keeps each section in list order', () => {
     const a = check({ id: 'a', userReview: review('accept') });
     const b = check({ id: 'b' });
-    const c = check({ id: 'c', result: null, state: 'not_executed' });
+    const c = check({ id: 'c', result: undefined, state: 'not_executed' });
     const d = check({ id: 'd', userReview: review('reject') });
 
     expect(

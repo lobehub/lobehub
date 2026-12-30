@@ -2,6 +2,7 @@ import { createStaticStyles, Flexbox, Icon } from '@lobehub/ui';
 import { PlayIcon } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 import { formatSize } from '@/utils/format';
 
@@ -79,7 +80,7 @@ const VideoFileItem = memo<VideoFileItemProps>(({ isInView, name, size, url }) =
         <video muted playsInline preload={'metadata'} src={`${url}#t=0.001`} />
       )}
       <div className={styles.playBadge}>
-        <Icon icon={PlayIcon} size={20} />
+        <Icon icon={PlayIcon} size={ICON_SIZE.xl} />
       </div>
     </div>
     <Flexbox className={styles.info} gap={4}>

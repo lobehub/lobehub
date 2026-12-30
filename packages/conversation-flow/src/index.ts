@@ -1,5 +1,9 @@
 // Main parse function
-export { parse } from './parse';
+export { getActiveUserMessageIds, parse } from './parse';
+
+// The conversation as a run reads it, independent of the branch the UI shows
+export type { RunPosition } from './runHistory';
+export { hasDetachedBranch, parseRunHistory } from './runHistory';
 
 // Assistant group authored-content semantics
 export type {
@@ -22,6 +26,9 @@ export {
 // Topic Doctor - detect and repair message trees the reader cannot fully render
 export type { RepairOp, TopicDiagnosis, TopicIssue, TopicIssueKind } from './doctor';
 export { diagnoseTopic } from './doctor';
+
+// Which `messages` row a node of a query list stands for when a `parentId` is written
+export { isMessageGroupNode, toMessageRowId } from './messageRowId';
 
 // Context Tree Types - for navigation and context understanding
 export type {

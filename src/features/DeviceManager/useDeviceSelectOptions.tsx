@@ -1,6 +1,7 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
+import { labelDevices } from '@lobechat/utils/deviceLabel';
 import type { SelectOptions } from '@lobehub/ui';
 import { Flexbox, Tag, Text } from '@lobehub/ui';
 import { useState } from 'react';
@@ -11,6 +12,7 @@ import { ExecutionTargetDeviceStatus } from '@/features/ExecutionTargetPicker';
 import { isCurrentMachineDevice, splitPickerDevices, useCurrentMachine } from './devicePicker';
 import { getDeviceIcon } from './getDeviceIcon';
 import { OfflineDevicesToggle } from './OfflineDevicesToggle';
+import { SelectActionRow, SelectRowIcon } from './SelectRow';
 
 /**
  * Select options for a plain device field, laid out like every other device
@@ -25,6 +27,7 @@ export const useDeviceSelectOptions = (
   const currentMachine = useCurrentMachine();
   const [showOffline, setShowOffline] = useState(false);
 
+  const labels = labelDevices(devices);
   const { available, offline } = splitPickerDevices(devices, currentMachine);
   const folded = offline.filter((device) => device.deviceId !== selectedId);
   const visible = [...available, ...offline.filter((device) => device.deviceId === selectedId)];
@@ -32,8 +35,8 @@ export const useDeviceSelectOptions = (
   const option = (device: DeviceListItem) => ({
     label: (
       <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-        {getDeviceIcon(device.platform, 14)}
-        <Text ellipsis>{device.friendlyName || device.hostname || device.deviceId}</Text>
+        <SelectRowIcon>{getDeviceIcon(device.platform, '1em')}</SelectRowIcon>
+        <Text ellipsis>{labels.get(device.deviceId)}</Text>
         {isCurrentMachineDevice(device, currentMachine) && (
           <Tag size={'small'} style={{ flex: 'none' }}>
             {t('picker.thisDevice')}
@@ -61,11 +64,13 @@ export const useDeviceSelectOptions = (
       ? [
           {
             label: (
-              <OfflineDevicesToggle
-                count={folded.length}
-                expanded={showOffline}
-                onToggle={() => setShowOffline((v) => !v)}
-              />
+              <SelectActionRow>
+                <OfflineDevicesToggle
+                  count={folded.length}
+                  expanded={showOffline}
+                  onToggle={() => setShowOffline((v) => !v)}
+                />
+              </SelectActionRow>
             ),
             options: showOffline ? folded.map(option) : [],
           },

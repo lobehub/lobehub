@@ -3,47 +3,48 @@
 import { Flexbox } from '@lobehub/ui';
 import {
   ClipboardListIcon,
+  FrameIcon,
   HardDriveIcon,
   HouseIcon,
   LibraryBigIcon,
   type LucideIcon,
-  ServerIcon,
+  PaperclipIcon,
 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { useBusinessResourceCategories } from '@/business/client/features/ResourceCategories';
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { useArtboardFeature } from '@/features/Artboard/useArtboardFeature';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import {
-  type DocsSection,
+  ARTBOARDS_PATH,
+  ATTACHMENTS_PATH,
   DRIVE_PATH,
+  isDocsPath,
   LIBRARY_INDEX_PATH,
   resolveDocsSection,
   RESOURCE_HOME_PATH,
-  SANDBOX_STORAGE_PATH,
   WORKS_PATH,
 } from '../../paths';
 
 interface SectionItem {
   icon: LucideIcon;
-  key: DocsSection;
+  key: string;
   title: string;
   url: string;
 }
 
 /**
  * The Docs sections. Each owns a clearly separate pool — recent activity,
- * every uploaded file, the cloud sandbox's drives, libraries, Agent output —
- * instead of one mixed list of file types, libraries and business entities.
+ * every uploaded file, libraries, artboards, Agent output — instead of one
+ * mixed list of file types, libraries and business entities.
  */
 const CategoryMenu = memo(() => {
   const { t } = useTranslation('file');
@@ -53,42 +54,57 @@ const CategoryMenu = memo(() => {
   // The real href carries the workspace prefix too, so a middle-click or
   // "open in new tab" stays in the same workspace as a plain click.
   const workspaceSlug = useActiveWorkspaceSlug();
-  // Business Works types keep their own routes but belong to Works.
+  // Business categories keep their own routes. Each is a type of Works or a section of its own.
   const businessCategories = useBusinessResourceCategories();
   const activeSection = resolveDocsSection(
     location.pathname,
-    businessCategories.map((category) => category.url),
+    businessCategories.filter((category) => !category.section).map((category) => category.url),
   );
-
-  // A workspace always has sandbox drives; a personal account has one only
-  // where the drive service runs — a self-hosted deployment has none.
-  const workspaceId = useActiveWorkspaceId();
-  const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const showSandboxStorage = !!workspaceId || enableBusinessFeatures;
+  const businessSections = useMemo(
+    () => businessCategories.filter((category) => category.section),
+    [businessCategories],
+  );
+  const activeKey =
+    activeSection ??
+    businessSections.find((category) => isDocsPath(location.pathname, category.url))?.key;
+  const { enabled: showArtboards } = useArtboardFeature();
 
   const items = useMemo<SectionItem[]>(
     () => [
       { icon: HouseIcon, key: 'home', title: t('docs.section.home'), url: RESOURCE_HOME_PATH },
       { icon: HardDriveIcon, key: 'drive', title: t('docs.section.drive'), url: DRIVE_PATH },
-      ...(showSandboxStorage
-        ? [
-            {
-              icon: ServerIcon,
-              key: 'sandboxStorage' as const,
-              title: t('docs.section.sandboxStorage'),
-              url: SANDBOX_STORAGE_PATH,
-            },
-          ]
-        : []),
       {
         icon: LibraryBigIcon,
         key: 'library',
         title: t('docs.section.library'),
         url: LIBRARY_INDEX_PATH,
       },
+      ...(showArtboards
+        ? [
+            {
+              icon: FrameIcon,
+              key: 'artboards' as const,
+              title: t('docs.section.artboards'),
+              url: ARTBOARDS_PATH,
+            },
+          ]
+        : []),
+      ...businessSections.map(({ icon, key, titleKey, url }) => ({
+        icon,
+        key,
+        // Business categories carry a `file` key typed as a plain string.
+        title: t(titleKey as never) as string,
+        url,
+      })),
       { icon: ClipboardListIcon, key: 'works', title: t('docs.section.works'), url: WORKS_PATH },
+      {
+        icon: PaperclipIcon,
+        key: 'attachments',
+        title: t('docs.section.attachments'),
+        url: ATTACHMENTS_PATH,
+      },
     ],
-    [showSandboxStorage, t],
+    [businessSections, showArtboards, t],
   );
 
   return (
@@ -103,7 +119,7 @@ const CategoryMenu = memo(() => {
             navigate(item.url);
           }}
         >
-          <NavItem active={activeSection === item.key} icon={item.icon} title={item.title} />
+          <NavItem active={activeKey === item.key} icon={item.icon} title={item.title} />
         </Link>
       ))}
     </Flexbox>

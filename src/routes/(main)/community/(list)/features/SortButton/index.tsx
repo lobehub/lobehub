@@ -211,7 +211,11 @@ const SortButton = memo<{ resetPage?: boolean }>(({ resetPage }) => {
 
   return (
     <DropdownMenu items={menuItems} trigger="both">
-      <Button data-testid="sort-dropdown" icon={<Icon icon={ArrowDownWideNarrow} />} type={'text'}>
+      <Button
+        data-testid="sort-dropdown"
+        icon={<Icon icon={ArrowDownWideNarrow} />}
+        variant={'ghost'}
+      >
         {activeItem?.label ?? menuItems[0]?.label}
         <Icon icon={ChevronDown} />
       </Button>

@@ -126,7 +126,7 @@ export const FolderPaper = ({ project, sheet }: FolderPaperProps) => {
         <div {...stylex.props(styles.eyebrow)}>
           <span>{t('list.folder.recentTask')}</span>
           <span {...stylex.props(styles.headlineStatus)}>
-            <Icon color={latestVisual.color} icon={latestVisual.icon} size={10} />
+            <Icon color={latestVisual.color} icon={latestVisual.icon} />
             {tChat(`taskDetail.status.${latest.status}` as 'taskDetail.status.backlog', {
               defaultValue: latest.status,
             })}
@@ -141,7 +141,7 @@ export const FolderPaper = ({ project, sheet }: FolderPaperProps) => {
               const visual = statusVisual(task.status);
               return (
                 <div key={task.id} {...stylex.props(styles.row)}>
-                  <Icon color={visual.color} icon={visual.icon} size={12} />
+                  <Icon color={visual.color} icon={visual.icon} />
                   <span {...stylex.props(styles.rowTitle)}>{task.name || task.identifier}</span>
                   <span {...stylex.props(styles.rowTime)}>
                     {dayjs(task.updatedAt).fromNow(true)}

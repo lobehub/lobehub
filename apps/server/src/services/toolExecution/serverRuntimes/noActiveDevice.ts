@@ -25,8 +25,9 @@ import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
  *   `activateDevice`. Note the NEXT call takes effect: the activated device id
  *   folds back into run metadata at the next step boundary.
  * - When the picker is NOT reachable (device-locked run whose device went
- *   offline — the picker is physically stripped), the only path is the user
- *   reconnecting the desktop application or cli, so the message says to tell the user.
+ *   offline — the picker is physically stripped), the run cannot attach a
+ *   device mid-way: the message tells the user to reconnect it (or switch the
+ *   conversation's device) and send a new message, whose run is routed there.
  */
 export const NO_ACTIVE_DEVICE_ERROR_CODE = 'NO_ACTIVE_DEVICE';
 
@@ -40,7 +41,7 @@ export const buildNoActiveDeviceResult = (
 ): { content: string; error: { code: string; message: string }; success: false } => {
   const recovery = remoteDeviceToolAvailable
     ? `Call lobe-remote-device.listOnlineDevices to refresh the device list, then activateDevice with an online device id. The activation takes effect on the NEXT step — after it succeeds, retry this call. If no device is online, tell the user to connect the desktop application or cli.`
-    : `This conversation is locked to a specific device that is currently offline — the device picker is not available. Tell the user to reconnect the desktop application or cli, then retry.`;
+    : `This conversation is locked to a specific device that is currently offline — the device picker is not available, and this run continues in the cloud sandbox without it. Do not retry device tools in this run. Tell the user to reconnect that device (open the desktop application, or run \`lh connect\`) and send a new message — the next run attaches it — or to pick another device or the cloud sandbox in the composer's device switcher.`;
 
   const message = `No active device for ${toolLabel} execution. ${recovery}`;
 

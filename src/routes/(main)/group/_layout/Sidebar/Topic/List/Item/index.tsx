@@ -21,6 +21,7 @@ import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspa
 import DotsLoading from '@/components/DotsLoading';
 import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import RingLoadingIcon from '@/components/RingLoading';
+import { ICON_SIZE } from '@/const/iconSize';
 import { TopicMigrationIndicator } from '@/features/AgentTransferMigration';
 import { useHasDraft } from '@/features/ChatInput/draftStorage';
 import NavItem from '@/features/NavPanel/components/NavItem';
@@ -210,7 +211,7 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
           isLoading ? (
             <RingLoadingIcon
               ringColor={loadingRingColor}
-              size={14}
+              size={ICON_SIZE.sm}
               style={{ color: cssVar.colorWarning }}
             />
           ) : (
@@ -247,7 +248,7 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
       return (
         <RingLoadingIcon
           ringColor={loadingRingColor}
-          size={14}
+          size={ICON_SIZE.sm}
           style={{ color: cssVar.colorWarning }}
         />
       );

@@ -73,7 +73,7 @@ const RenameFolderContent = memo<RenameFolderContentProps>(({ currentName, onSub
         <Button
           disabled={!trimmed || trimmed === currentName}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void submit()}
         >
           {tCommon('rename')}

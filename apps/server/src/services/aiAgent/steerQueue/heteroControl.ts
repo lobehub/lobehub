@@ -28,6 +28,14 @@ export const HETERO_CONTROL_DEFAULT_TTL_MS = 30 * 1000;
 
 const WAIT_POLL_MS = 300;
 
+/**
+ * How much earlier a control message expires than the caller's wait ends. The
+ * wait's last read has to land after the expiry: with the two on the same
+ * instant, a busy machine reads `pending` one poll before the deadline and the
+ * caller gets `pending` back instead of `expired`.
+ */
+const EXPIRY_LEAD_MS = WAIT_POLL_MS;
+
 /** The message reached an end: the run reported, or nobody claimed it in time. */
 export const isHeteroControlSettled = (state: HeteroControlState | undefined): boolean =>
   !!state && state.status !== 'pending' && state.status !== 'claimed';
@@ -107,8 +115,9 @@ export const waitHeteroControlResult = async (
 
 /**
  * {@link enqueueHeteroControl} and wait for its result in one call. The
- * message expires when the wait ends, so an unclaimed one settles as
- * `expired` rather than running after the caller gave up.
+ * message expires just before the wait ends (see {@link EXPIRY_LEAD_MS}), so
+ * an unclaimed one settles as `expired` rather than running after the caller
+ * gave up.
  */
 export const sendHeteroControl = async (
   operationId: string,
@@ -116,8 +125,11 @@ export const sendHeteroControl = async (
   params: unknown,
   options: { pollMs?: number; timeoutMs: number },
 ): Promise<{ id: string; state: HeteroControlState | undefined }> => {
+  // Expire a poll interval before the wait ends: the last read then sees a
+  // settled `expired` instead of whatever state a timer race left behind.
+  const lead = Math.min(EXPIRY_LEAD_MS, Math.floor(options.timeoutMs / 2));
   const id = await enqueueHeteroControl(operationId, command, params, {
-    ttlMs: options.timeoutMs,
+    ttlMs: options.timeoutMs - lead,
   });
   const state = await waitHeteroControlResult(operationId, id, options);
   return { id, state };

@@ -28,8 +28,6 @@
   "features.imessage.title": "Canal de iMessage",
   "features.inAppBrowser.desc": "Mostrar la pestaña del navegador en el panel lateral de la conversación: un navegador integrado que abre los resultados de búsqueda en el lugar y permite a los agentes navegar de forma visible.",
   "features.inAppBrowser.title": "Navegador Integrado",
-  "features.messageTextSelectionActions.desc": "Mostrar una acción rápida al seleccionar texto en mensajes de chat para que el texto seleccionado se pueda agregar al contexto de la próxima conversación.",
-  "features.messageTextSelectionActions.title": "Acciones de Selección de Texto en Mensajes",
   "features.oauthApps.desc": "Mostrar la gestión de aplicaciones OAuth en la configuración personal y del espacio de trabajo. Esta función está oculta por defecto.",
   "features.oauthApps.title": "Aplicaciones OAuth",
   "features.pageCollab.desc": "Edita las páginas del espacio de trabajo junto con otras personas en tiempo real y consulta quién más está en la página. Cuando se desactiva, las páginas se siguen guardando con normalidad y muestran los cambios de tus compañeros tras actualizar.",

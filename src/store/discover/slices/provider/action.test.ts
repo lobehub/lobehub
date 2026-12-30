@@ -7,6 +7,7 @@ import type { ProviderListResponse } from '@/types/discover';
 
 import { providerSelectors } from '../../selectors';
 import { useDiscoverStore as useStore } from '../../store';
+import type { ProviderSliceState } from './initialState';
 import {
   providerDetailQueryKey,
   providerIdentifiersQueryKey,
@@ -36,7 +37,7 @@ const makeList = (identifier = 'openai'): ProviderListResponse => ({
   totalPages: 1,
 });
 
-const emptyProviderState = () => ({
+const emptyProviderState = (): ProviderSliceState => ({
   providerDetailMap: {},
   providerDetailReplica: createReplicaState(),
   providerIdentifiersMap: {},

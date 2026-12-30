@@ -76,7 +76,15 @@ describe('composioToolsRouter.executeAction — agent visibility (real models)',
       .values({
         agentId,
         identifier: 'gmail',
-        metadata: { composio: { connectedAccountId: 'acc-agent', linkedByUserId: owner } },
+        metadata: {
+          composio: {
+            appSlug: 'gmail',
+            authConfigId: 'ac-gmail',
+            connectedAccountId: 'acc-agent',
+            linkedByUserId: owner,
+            status: 'ACTIVE',
+          },
+        },
         name: 'Gmail',
         sourceType: 'marketplace',
         status: 'connected',

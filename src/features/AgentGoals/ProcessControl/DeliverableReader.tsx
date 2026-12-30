@@ -21,6 +21,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { EntityLinkHostProvider, useEntityMarkdown } from '@/features/EntityLink';
 import { isSafeExternalUrl } from '@/features/Work/descriptors';
 import { useActivityTime } from '@/hooks/useActivityTime';
@@ -154,7 +155,11 @@ const SidebarItem = ({
       type={'button'}
       onClick={onClick}
     >
-      <Icon color={cssVar.colorTextSecondary} icon={deliverableIconOf(item.artifact)} size={16} />
+      <Icon
+        color={cssVar.colorTextSecondary}
+        icon={deliverableIconOf(item.artifact)}
+        size={ICON_SIZE.xs}
+      />
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis fontSize={13} weight={500}>
           {deliverableTitleOf(item.artifact, t('goalProcess.deliverables.untitled'))}
@@ -217,7 +222,7 @@ const Body = ({ item }: { item: DeliverableItem }) => {
           gap={12}
           padding={32}
         >
-          <Icon icon={deliverableIconOf(artifact)} size={28} />
+          <Icon icon={deliverableIconOf(artifact)} size={ICON_DISPLAY_SIZE.xs} />
           <Text fontSize={15} weight={600}>
             {title}
           </Text>
@@ -251,7 +256,7 @@ const Body = ({ item }: { item: DeliverableItem }) => {
         {url && isImageArtifact(artifact) ? (
           <img alt={title} className={styles.image} src={url} />
         ) : (
-          <Icon icon={deliverableIconOf(artifact)} size={28} />
+          <Icon icon={deliverableIconOf(artifact)} size={ICON_DISPLAY_SIZE.xs} />
         )}
         <Text fontSize={15} weight={600}>
           {title}

@@ -1,6 +1,7 @@
 import type { AgentStreamClientFeature } from '@lobechat/agent-gateway-client';
 import { CLIENT_PROTOCOL_VERSION } from '@lobechat/agent-gateway-client';
 import type {
+  AgentHarness,
   ClientLlmWaitItem,
   CodexCollaborationMode,
   ComposerUserMessage,
@@ -9,6 +10,7 @@ import type {
   ExecAgentClientIds,
   ExecAgentLlmExecutor,
   ExecAgentResult,
+  FollowUpBehavior,
   HeteroPermissionMode,
   PageSelection,
   ResumeClientLlmWaitResult,
@@ -18,7 +20,9 @@ import type {
   UserInterventionConfig,
 } from '@lobechat/types';
 
+import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
+import { goCommand } from '@/helpers/topicHarness';
 import { createWorkspaceLambdaClient, lambdaClient } from '@/libs/trpc/client';
 import { buildLlmExecutorDeclaration } from '@/services/llmRelay';
 
@@ -29,6 +33,7 @@ export type { ExecAgentResult, ScheduleAgentRunParams, ScheduleAgentRunResult };
 /** Gateway stream features every run started from this client handles. */
 const streamFeatures = (): AgentStreamClientFeature[] => [
   'file_works',
+  'image_tool_error_card',
   'member_runtime_end',
   ...(workTypeOptIn().includeArtboardWorks ? ['artboard_works' as const] : []),
 ];
@@ -101,10 +106,6 @@ export type AgentInterventionSourceAction =
   | { reason?: string; type: 'reject_continue' }
   | { scope: 'operation'; type: 'stop' }
   | { result: Record<string, string | string[]>; type: 'submit_answers' }
-  | {
-      result: { kind: 'agent_marketplace'; selectedTemplateIds: string[] };
-      type: 'submit_custom';
-    }
   | { type: 'skip_interaction' }
   | { type: 'cancel_interaction' };
 
@@ -157,6 +158,8 @@ export interface ExecAgentTaskParams {
    * live, to tell whether the client never saw it or its stop never landed.
    */
   clientOperations?: ClientOperationSnapshot[];
+  /** Stable across retries of a command without a fresh user message. */
+  commandId?: string;
   /** @deprecated Mirror of `userMessage.metadata.contextSelections` for servers that predate it. */
   contextSelections?: ContextSelection[];
   deviceId?: string;
@@ -170,11 +173,15 @@ export interface ExecAgentTaskParams {
    * context so the supervisor run delegates to them instead of answering itself.
    */
   mentionedAgents?: RuntimeMentionedAgent[];
+  /** Model for a send that creates a topic, which pins it; see `pendingNewTopicModel`. */
+  model?: string;
   /** @deprecated Mirror of `userMessage.metadata.pageSelections` for servers that predate it. */
   pageSelections?: PageSelection[];
   /** Parent message ID for regeneration/continue (skip user message creation, branch from this message) */
   parentMessageId?: string;
   prompt: string;
+  /** Provider of {@link ExecAgentTaskParams.model}. */
+  provider?: string;
   /** Existing gateway operation this fresh turn atomically supersedes. */
   replacesOperationId?: string;
   /** Resume a previous op paused on `human_approve_required` instead of starting from a fresh user prompt. */
@@ -192,6 +199,8 @@ export interface ExecAgentTaskParams {
   /** Tool identifiers the user @-mentioned in this message; the server enables them for this run. */
   selectedToolIds?: string[];
   slug?: string;
+  /** The device the user sends from (desktop gateway id), for any target; see the server schema. */
+  sourceDeviceId?: string;
   /** The prompt was queued behind a running turn and renders as its continuation. */
   steer?: boolean;
   /**
@@ -215,7 +224,9 @@ export type QueuedFollowUpRequest = Omit<
   | 'clientIds'
   | 'clientOperations'
   | 'existingMessageIds'
+  | 'model'
   | 'parentMessageId'
+  | 'provider'
   | 'replacesOperationId'
   | 'resumeApproval'
   | 'resumeApprovals'
@@ -321,12 +332,32 @@ class AiAgentService {
 
   /** Holds the run fee of an external agent this desktop spawns itself. */
   async beginLocalHeteroRunFee(
-    params: { topicId?: string },
+    params: { agentId?: string; agentType?: string; topicId?: string },
     options: { signal?: AbortSignal; workspaceId: string | null },
   ) {
     return await createWorkspaceLambdaClient(
       options.workspaceId,
     ).aiAgent.beginLocalHeteroRunFee.mutate(params, { signal: options.signal });
+  }
+
+  /** Has the server measure such a run that continues one which already held a fee. */
+  async measureLocalHeteroRun(
+    params: { agentId?: string; agentType?: string; topicId?: string },
+    options: { signal?: AbortSignal; workspaceId: string | null },
+  ) {
+    return await createWorkspaceLambdaClient(
+      options.workspaceId,
+    ).aiAgent.measureLocalHeteroRun.mutate(params, { signal: options.signal });
+  }
+
+  /** Says such a run is still going, or that it waits for an answer from the user. */
+  async heartbeatLocalHeteroRun(
+    params: { feeId: string; waiting?: boolean },
+    options: { signal?: AbortSignal; workspaceId: string | null },
+  ) {
+    return await createWorkspaceLambdaClient(
+      options.workspaceId,
+    ).aiAgent.heartbeatLocalHeteroRun.mutate(params, { signal: options.signal });
   }
 
   /** Charges or gives back that fee once the run ends, in the scope it was held in. */
@@ -357,12 +388,19 @@ class AiAgentService {
     // of providers only this device can reach (a local Ollama, a private
     // endpoint); the server hands them over as `llm_execute`.
     const llmExecutor = buildLlmExecutorDeclaration();
+    // Build once before the mutation so transport retries reuse the command.
+    // Native sends also keep their identity across a repeated call from the UI.
+    const command = goCommand(
+      getGatewayServerConfig(),
+      params.commandId ?? params.clientIds?.userMessageId,
+    );
 
     return await lambdaClient.aiAgent.execAgent.mutate(
       {
         clientProtocol,
         ...(llmExecutor && { llmExecutor }),
         ...params,
+        ...command,
         streamFeatures: streamFeatures(),
       },
       options,
@@ -378,6 +416,8 @@ class AiAgentService {
   async appendQueuedFollowUp(params: {
     /** Composer state to keep with it, so a reloaded page can show and resend it as typed. */
     composer?: { editorData?: Record<string, any>; filesPreview?: Record<string, any>[] };
+    /** The Follow-up behavior it was sent with, when not the user's setting. */
+    followUpMode?: FollowUpBehavior;
     id: string;
     request: QueuedFollowUpRequest;
   }) {
@@ -386,6 +426,7 @@ class AiAgentService {
 
     return await lambdaClient.agentSteerQueue.append.mutate({
       ...(params.composer && { composer: params.composer }),
+      ...(params.followUpMode && { followUpMode: params.followUpMode }),
       id: params.id,
       request: {
         clientProtocol,
@@ -402,7 +443,9 @@ class AiAgentService {
   }
 
   /** `removed: false` means the follow-up already left the queue to be delivered. */
-  async removeQueuedFollowUp(params: QueuedFollowUpSurface & { id: string }) {
+  async removeQueuedFollowUp(
+    params: QueuedFollowUpSurface & { cancelDelivery?: boolean; id: string },
+  ) {
     return await lambdaClient.agentSteerQueue.remove.mutate(params);
   }
 
@@ -436,17 +479,14 @@ class AiAgentService {
   /**
    * Get a fresh JWT token for Gateway WebSocket reconnection.
    */
-  async refreshGatewayToken(topicId: string): Promise<{ token: string }> {
-    return await lambdaClient.aiAgent.refreshGatewayToken.query({ topicId });
-  }
-
-  /**
-   * Mint the per-user JWT for the multiplexed Gateway WebSocket (v2, one
-   * socket per user). Not bound to any operation — the mux client calls this
-   * before every connect attempt.
-   */
-  async issueGatewayUserToken(): Promise<{ token: string }> {
-    return await lambdaClient.aiAgent.issueGatewayUserToken.query();
+  async refreshGatewayToken(
+    topicId: string,
+    thread?: { threadId: string; operationId: string },
+  ): Promise<{ engine?: AgentHarness; operationId?: string; scope?: string; token: string }> {
+    return await lambdaClient.aiAgent.refreshGatewayToken.query({
+      topicId,
+      ...(thread && { thread }),
+    });
   }
 
   async execSubAgentTask(params: ExecSubAgentTaskParams) {
@@ -513,10 +553,11 @@ class AiAgentService {
 
   /** Runs parked in `waiting_for_client`, waiting for a client to run their LLM call. */
   /** Runs parked for a client, narrowed to `providers` (the ones this client can run). */
-  async listClientLlmWaits(providers?: string[]): Promise<ClientLlmWaitItem[]> {
-    return await lambdaClient.aiAgent.listClientLlmWaits.query(
-      providers ? { providers } : undefined,
-    );
+  async listClientLlmWaits(
+    client: Partial<Pick<ExecAgentLlmExecutor, 'capabilities' | 'providers'>> = {},
+  ): Promise<ClientLlmWaitItem[]> {
+    const { capabilities, providers } = client;
+    return await lambdaClient.aiAgent.listClientLlmWaits.query({ capabilities, providers });
   }
 
   /** Continue a run parked in `waiting_for_client`, with this client as its executor. */
@@ -531,7 +572,12 @@ class AiAgentService {
    * Tell a running server operation whether user messages are queued behind it,
    * so it hands the turn back at its next step boundary.
    */
-  async setQueuedMessages(params: { operationId: string; pending: boolean }) {
+  async setQueuedMessages(params: {
+    /** The Follow-up behavior the first queued message was sent with, if not the setting. */
+    followUpMode?: FollowUpBehavior;
+    operationId: string;
+    pending: boolean;
+  }) {
     return await lambdaClient.aiAgent.setQueuedMessages.mutate(params);
   }
 

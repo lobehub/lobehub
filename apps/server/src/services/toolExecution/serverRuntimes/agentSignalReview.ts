@@ -9,7 +9,7 @@ import { BriefModel } from '@/database/models/brief';
 import { readAgentSignalMarker } from '@/server/services/agentSignal/operationMarker';
 import { createServerSelfReviewBriefWriter } from '@/server/services/agentSignal/services/selfIteration/review/brief';
 import { createReviewRuntimePrimitives } from '@/server/services/agentSignal/services/selfIteration/review/server';
-import { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import { SkillManagementService } from '@/server/services/skillManagement';
 
 import type { ServerRuntimeRegistration } from './types';
 
@@ -48,7 +48,7 @@ export const agentSignalReviewRuntime: ServerRuntimeRegistration = {
       proposalBriefWriter: createServerSelfReviewBriefWriter(serverDB, userId, workspaceId),
       reviewWindowEnd,
       reviewWindowStart,
-      skillDocumentService: new SkillManagementDocumentService(serverDB, userId, workspaceId),
+      skillDocumentService: new SkillManagementService(serverDB, userId, workspaceId),
       sourceId,
       userId,
       workspaceId,

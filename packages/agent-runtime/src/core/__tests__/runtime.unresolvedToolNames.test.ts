@@ -28,14 +28,14 @@ const runCommandCall = (id: string): ChatToolPayload => ({
   apiName: 'runCommand',
   arguments: '{"command":"ls"}',
   id,
-  identifier: 'lobe-skills',
+  identifier: 'builtin-skills',
   type: 'builtin',
 });
 
 const toolManifestMap = {
-  'lobe-skills': {
+  'builtin-skills': {
     api: [{ description: '', humanIntervention: 'never', name: 'runCommand', parameters: {} }],
-    identifier: 'lobe-skills',
+    identifier: 'builtin-skills',
     meta: {},
     type: 'builtin',
   },
@@ -129,7 +129,7 @@ describe('AgentRuntime with unresolvable tool names', () => {
       { kind: 'unresolved', name: 'lobe-cloud-sandbox____writeFile' },
       { kind: 'unresolved', name: 'lobe-cloud-sandbox____runCommand' },
       { kind: 'tools', calls: [runCommandCall('call-ok')] },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
       { kind: 'text' },
     ]);
 
@@ -140,14 +140,15 @@ describe('AgentRuntime with unresolvable tool names', () => {
     expect(llmTurns).toBe(5);
     expect(fixture.runTool).toHaveBeenCalledTimes(1);
     expect(state.unresolvedToolFeedbackRounds).toBe(1);
+    expect(state.stoppedByUnresolvedToolNames).toBeUndefined();
   });
 
   it('ends as done with a tool_name_unresolved reason after three consecutive misses', async () => {
     const { events, fixture, llmTurns, state } = await replay([
       { kind: 'tools', calls: [runCommandCall('call-ok')] },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
-      { kind: 'unresolved', name: 'lobe-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
+      { kind: 'unresolved', name: 'builtin-skills____executeCode' },
     ]);
 
     expect(state.status).toBe('done');
@@ -155,10 +156,19 @@ describe('AgentRuntime with unresolvable tool names', () => {
     expect(events.at(-1)).toMatchObject({
       reason: 'tool_name_unresolved',
       reasonDetail:
-        'LLM returned 1 unresolvable tool_calls after 2 consecutive rejected rounds: lobe-skills____executeCode',
+        'LLM returned 1 unresolvable tool_calls after 2 consecutive rejected rounds: builtin-skills____executeCode',
       type: 'done',
     });
     expect(llmTurns).toBe(4);
+    // T-14103: the stop survives on the state, where the server reads the
+    // operation's completion reason from.
+    expect(state.stoppedByUnresolvedToolNames).toBe(true);
+    // Four LLM turns, one tool run and three rejection rounds, but the last
+    // round shares its step with `finish`, which the runtime does not count.
+    // Kept on purpose: the server ACKs a redelivered step once
+    // `stepCount > stepIndex`, so counting the terminal step would stop a
+    // retried terminal step from re-sending its completion hooks.
+    expect(state.stepCount).toBe(7);
     // The final turn's call is still answered with a rejected row, so the
     // persisted history stays well-formed for the next operation.
     const rejectedRows = fixture.createToolMessage.mock.calls.filter(

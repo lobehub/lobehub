@@ -237,3 +237,16 @@ test('the real workspace: every listed package exists, the database and exclusio
     assert.ok(names.includes(name), name);
   }
 });
+
+test('the real workspace: an openapi.yml-only change reruns the SDK drift check', () => {
+  // packages/sdk/scripts/generate-sdk.test.ts fails when src/generated drifts
+  // from packages/openapi/openapi.yml, so the SDK must be selected whenever the
+  // spec changes. lobehub#24063 changed only the spec and passed its PR CI
+  // because @lobehub/sdk did not declare @lobechat/openapi.
+  const scope = computeScope({
+    ...pr('packages/openapi/openapi.yml'),
+    workspace: readWorkspace(repoRoot),
+  });
+  assert.equal(scope.mode, 'affected');
+  assert.ok(scope.packageNames.includes('@lobehub/sdk'), scope.packageNames.join(', '));
+});

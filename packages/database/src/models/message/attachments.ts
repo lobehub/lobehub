@@ -61,6 +61,10 @@ export const createChatImageItem = ({
   const height = toPositiveNumber(imageMetadata.height);
   const ratio = toPositiveNumber(imageMetadata.ratio);
   const width = toPositiveNumber(imageMetadata.width);
+  const thumbhash =
+    typeof imageMetadata.thumbhash === 'string' && imageMetadata.thumbhash
+      ? imageMetadata.thumbhash
+      : undefined;
 
   return {
     alt: name,
@@ -68,6 +72,7 @@ export const createChatImageItem = ({
     id,
     ...(fileType && { mimeType: fileType }),
     ...(ratio && { ratio }),
+    ...(thumbhash && { thumbhash }),
     url,
     ...(width && { width }),
   };

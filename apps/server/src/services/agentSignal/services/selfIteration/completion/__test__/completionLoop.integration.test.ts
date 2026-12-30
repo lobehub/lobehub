@@ -331,4 +331,47 @@ describe('S2 completion loop (policy → handler → projection → persist)', (
       consoleError.mockRestore();
     });
   });
+
+  it('prefers marker.topicId over the internal builtin execution topicId when projecting receipts', async () => {
+    const { appended, store } = makeInMemoryReceiptStore();
+    const [handler] = installAndCapture(
+      createCompletionPolicy({
+        onSelfIterationCompleted: createSelfIterationCompletionHandler({ receiptStore: store }),
+      }),
+    );
+
+    await handler.handle({
+      payload: {
+        agentId: 'agent_user_1',
+        operationId: 'op_feedback_1',
+        selfIteration: {
+          artifacts: [],
+          marker: {
+            agentId: 'agent_user_1',
+            kind: 'self-feedback-intent',
+            sourceId: 'self-feedback-intent:user_1:agent_user_1:operation:op_0:call_1',
+            topicId: 'tpc_user_chat_1',
+          },
+          mutations: [
+            {
+              apiName: 'updateSkillDocument',
+              data: {
+                documentId: 'doc_1',
+                status: 'applied',
+                summary: 'Updated cli skill',
+              },
+              kind: 'mutation',
+            },
+          ],
+          userId: 'user_1',
+        },
+        topicId: 'tpc_builtin_internal_99',
+      },
+    });
+
+    expect(appended.length).toBeGreaterThan(0);
+    for (const receipt of appended) {
+      expect(receipt.topicId).toBe('tpc_user_chat_1');
+    }
+  });
 });

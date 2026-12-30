@@ -1,8 +1,17 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { type ConversationContext } from '@lobechat/types';
 import debug from 'debug';
 import { useEffect, useRef } from 'react';
 import { type StoreApi, useStore } from 'zustand';
 
+import {
+  getTopicsStatus,
+  liveRefreshInterval,
+  type RealtimeTopic,
+  RUN_LIVE_REFRESH_MS,
+  subscribeRealtimeTopic,
+  subscribeTopicsStatus,
+} from '@/libs/realtime';
 import { messageService } from '@/services/message';
 import {
   getMessageListCacheIdentity,
@@ -22,6 +31,7 @@ import {
 } from '@/store/chat/utils/interventionSync';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type StoreSetter } from '@/store/types';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 import { getMessageTranscript } from '../transcript';
 
@@ -267,10 +277,24 @@ export class MessageTranscriptActionImpl {
     validatingRef.current = result.isValidating;
     useEffect(() => {
       if (!shouldFetch) return;
-      const intervalOf = () =>
-        syncContinuation && pendingInterventions.has(syncKey)
-          ? INTERVENTION_REFRESH_INTERVAL
-          : refreshInterval;
+      // A pending card settles by an answer (the `interventions` notice) or by its run going on
+      // (a run notice in this topic). While both are live the card's poll is only a safety net.
+      const settleTopics: RealtimeTopic[] =
+        syncContinuation && context.topicId
+          ? [
+              { kind: 'operation', topicId: context.topicId },
+              { kind: 'user', topic: REALTIME_USER_TOPICS.interventions },
+            ]
+          : [];
+      const intervalOf = () => {
+        const base =
+          syncContinuation && pendingInterventions.has(syncKey)
+            ? INTERVENTION_REFRESH_INTERVAL
+            : refreshInterval;
+        return settleTopics.length > 0 && base > 0
+          ? liveRefreshInterval(getTopicsStatus(settleTopics), base, RUN_LIVE_REFRESH_MS)
+          : base;
+      };
       let timer: ReturnType<typeof setTimeout> | undefined;
       let cancelled = false;
       /** A tick is reading; its `finally` schedules the next one. */
@@ -336,7 +360,7 @@ export class MessageTranscriptActionImpl {
       };
       const tick = () => {
         if (cancelled || inFlight) return;
-        const visible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+        const visible = isPageVisible();
         const online = typeof navigator === 'undefined' || navigator.onLine !== false;
         if (visible && online && !validatingRef.current) {
           inFlight = true;
@@ -366,7 +390,7 @@ export class MessageTranscriptActionImpl {
       // Returning to the window answers "was it answered elsewhere?" at once,
       // even while SWR throttles focus revalidation.
       const onReturn = () => {
-        if (document.visibilityState === 'hidden' || !pendingInterventions.has(syncKey)) return;
+        if (!isPageVisible() || !pendingInterventions.has(syncKey)) return;
         clearTimeout(timer);
         tick();
       };
@@ -375,11 +399,27 @@ export class MessageTranscriptActionImpl {
         window.addEventListener('focus', onReturn);
         document.addEventListener('visibilitychange', onReturn);
       }
+      // A notice answers "was it settled?" at once; push going up or down re-times the wait.
+      // Gate on the rows too: a card that came in over the run stream is on screen before any
+      // head read has registered it as pending.
+      const onNotice = () => {
+        if (!pendingInterventions.has(syncKey) && pendingCardIds().length === 0) return;
+        clearTimeout(timer);
+        tick();
+      };
+      const unsubscribeNotices =
+        settleTopics.length > 0
+          ? [
+              ...settleTopics.map((topic) => subscribeRealtimeTopic(topic, onNotice)),
+              subscribeTopicsStatus(settleTopics, next),
+            ]
+          : [];
       next();
       return () => {
         cancelled = true;
         clearTimeout(timer);
         unsubscribe();
+        unsubscribeNotices.forEach((off) => off());
         if (hasDom) {
           window.removeEventListener('focus', onReturn);
           document.removeEventListener('visibilitychange', onReturn);

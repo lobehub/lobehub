@@ -3,8 +3,14 @@ import {
   QUOTA_LIMITED_RUN_STATUS,
   TRANSIENT_FAILED_RUN_STATUS,
 } from '@lobechat/const/goal';
-import type { BriefDecision, TaskRecentRun, TaskTopicHandoff } from '@lobechat/types';
-import { and, count, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import type {
+  BriefDecision,
+  TaskCalendarRun,
+  TaskRecentRun,
+  TaskTopicHandoff,
+} from '@lobechat/types';
+import { TASK_RUN_SKIPPED_STATUS } from '@lobechat/types';
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { agentOperations } from '../schemas/agentOperations';
@@ -29,6 +35,26 @@ const notSupersededBy = (operationId: string) => sql`not exists (
     and row_operation.created_at > reported_operation.created_at
 )`;
 
+/** Longest note a calendar card shows; the full summary stays on the run. */
+const RUN_NOTE_MAX_LENGTH = 80;
+
+/**
+ * The one-line note a run leaves on the calendar: its handoff title, else the
+ * first sentence of its summary, trimmed to a card's width.
+ */
+export const resolveRunNote = (handoff: TaskTopicHandoff | null | undefined): string | null => {
+  const source =
+    handoff?.title?.trim() ||
+    handoff?.summary
+      ?.trim()
+      .split(/(?<=[.!?。！？])\s*|\n/)[0]
+      ?.trim();
+  if (!source) return null;
+  return source.length > RUN_NOTE_MAX_LENGTH
+    ? `${source.slice(0, RUN_NOTE_MAX_LENGTH - 1)}…`
+    : source;
+};
+
 /** The operation a run row names, and the one reporting on it. */
 const current = alias(agentOperations, 'current_operation');
 const reported = alias(agentOperations, 'reported_operation');
@@ -39,6 +65,7 @@ export const TERMINAL_TOPIC_STATUSES = new Set([
   DEVICE_OFFLINE_RUN_STATUS,
   'failed',
   QUOTA_LIMITED_RUN_STATUS,
+  TASK_RUN_SKIPPED_STATUS,
   'timeout',
   TRANSIENT_FAILED_RUN_STATUS,
 ]);
@@ -72,11 +99,13 @@ export class TaskTopicModel {
   /**
    * Mirror a terminal taskTopic transition onto the underlying topic record:
    * stamp `topics.completedAt` so duration can be computed at read time, and
-   * promote `topics.status` to 'completed' on a clean finish.
+   * promote `topics.status` to 'completed' on a clean finish (a skipped tick
+   * finished cleanly too — it just had nothing to do).
    */
   async markTopicEnded(topicId: string, status: string): Promise<void> {
     const setClause: { completedAt: Date; status?: 'completed' } = { completedAt: new Date() };
-    if (status === 'completed') setClause.status = 'completed';
+    if (status === 'completed' || status === TASK_RUN_SKIPPED_STATUS)
+      setClause.status = 'completed';
 
     await this.db
       .update(topics)
@@ -484,20 +513,58 @@ export class TaskTopicModel {
    * count only automation ticks and ignore ad-hoc manual runs.
    * Legacy rows have a NULL trigger; they are excluded whenever `triggers` is
    * passed (they predate the column and can't be attributed to a schedule).
+   *
+   * `excludeSkipped` leaves out runs that settled as `skipped` (the tick had
+   * nothing to do), which the quota does not charge for.
    */
   async countByTask(
     taskId: string,
-    options?: { since?: Date; triggers?: Array<'manual' | 'schedule' | 'heartbeat' | 'goal'> },
+    options?: {
+      excludeSkipped?: boolean;
+      since?: Date;
+      triggers?: Array<'manual' | 'schedule' | 'heartbeat' | 'goal'>;
+    },
   ): Promise<number> {
     const conditions = [eq(taskTopics.taskId, taskId), this.ownership()];
     if (options?.since) conditions.push(gte(taskTopics.createdAt, options.since));
     if (options?.triggers?.length) conditions.push(inArray(taskTopics.trigger, options.triggers));
+    if (options?.excludeSkipped) conditions.push(ne(taskTopics.status, TASK_RUN_SKIPPED_STATUS));
 
     const rows = await this.db
       .select({ count: count() })
       .from(taskTopics)
       .where(and(...conditions));
     return countOf(rows, 'the task topic count');
+  }
+
+  /**
+   * `schedule`-triggered runs of each task since its own start time, in one
+   * grouped query: the `maxExecutions` count of a whole page of schedules.
+   * Skipped runs (nothing to do that tick) are not charged to the quota.
+   * Tasks without such runs are left out of the map.
+   */
+  async countScheduleRunsSince(
+    windows: ReadonlyArray<{ since: Date; taskId: string }>,
+  ): Promise<Map<string, number>> {
+    if (windows.length === 0) return new Map();
+
+    const rows = await this.db
+      .select({ count: count(), taskId: taskTopics.taskId })
+      .from(taskTopics)
+      .where(
+        and(
+          eq(taskTopics.trigger, 'schedule'),
+          ne(taskTopics.status, TASK_RUN_SKIPPED_STATUS),
+          or(
+            ...windows.map(({ since, taskId }) =>
+              and(eq(taskTopics.taskId, taskId), gte(taskTopics.createdAt, since)),
+            ),
+          ),
+          this.ownership(),
+        ),
+      )
+      .groupBy(taskTopics.taskId);
+    return new Map(rows.map(({ count: runs, taskId }) => [taskId, Number(runs)]));
   }
 
   async findByTaskId(taskId: string): Promise<TaskTopicItem[]> {
@@ -571,6 +638,63 @@ export class TaskTopicModel {
       runsByTaskId.set(taskId, runs);
     }
     return runsByTaskId;
+  }
+
+  /**
+   * Runs of the given tasks that started in `[from, to)`, oldest first per
+   * task, each with the short note its handoff left. Capped at `limit` rows
+   * across all tasks (earliest first), so a dense heartbeat cannot blow up a
+   * month view's payload; `truncated` says the cap cut the window short, so
+   * the caller can tell the reader the later runs are missing.
+   */
+  async findRunsInRange(
+    taskIds: string[],
+    { from, limit, to }: { from: Date; limit: number; to: Date },
+  ): Promise<{ runsByTaskId: Map<string, TaskCalendarRun[]>; truncated: boolean }> {
+    const runsByTaskId = new Map<string, TaskCalendarRun[]>();
+    if (taskIds.length === 0 || limit <= 0 || from >= to) {
+      return { runsByTaskId, truncated: false };
+    }
+
+    const rows = await this.db
+      .select({
+        agentId: topics.agentId,
+        completedAt: topics.completedAt,
+        createdAt: taskTopics.createdAt,
+        // Only the two keys the note reads: `content` can hold a run's whole output.
+        handoffSummary: sql<string | null>`${taskTopics.handoff} ->> 'summary'`,
+        handoffTitle: sql<string | null>`${taskTopics.handoff} ->> 'title'`,
+        seq: taskTopics.seq,
+        status: taskTopics.status,
+        taskId: taskTopics.taskId,
+        topicId: taskTopics.topicId,
+        trigger: taskTopics.trigger,
+      })
+      .from(taskTopics)
+      .leftJoin(topics, eq(taskTopics.topicId, topics.id))
+      .where(
+        and(
+          inArray(taskTopics.taskId, taskIds),
+          gte(taskTopics.createdAt, from),
+          lt(taskTopics.createdAt, to),
+          this.ownership(),
+        ),
+      )
+      .orderBy(asc(taskTopics.createdAt), asc(taskTopics.seq))
+      // One row past the cap tells a full window from a cut one.
+      .limit(limit + 1);
+    const truncated = rows.length > limit;
+
+    for (const { handoffSummary, handoffTitle, taskId, ...run } of rows.slice(0, limit)) {
+      const runs = runsByTaskId.get(taskId) ?? [];
+      const note = resolveRunNote({
+        summary: handoffSummary ?? undefined,
+        title: handoffTitle ?? undefined,
+      });
+      runs.push({ ...run, note });
+      runsByTaskId.set(taskId, runs);
+    }
+    return { runsByTaskId, truncated };
   }
 
   async findRunningByTaskIds(taskIds: string[]): Promise<TaskTopicItem[]> {

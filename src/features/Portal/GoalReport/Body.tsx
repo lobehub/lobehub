@@ -1,14 +1,17 @@
-import { createStaticStyles, cssVar, Flexbox, Markdown, Skeleton, Tag, Text } from '@lobehub/ui';
+import { Flexbox, Markdown, Tag, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import Graph from '@/features/AgentGoals/ProcessControl/Graph';
 import { chapterMap } from '@/features/AgentGoals/ProcessControl/Graph/chapterMap';
 import { useEntityMarkdown } from '@/features/EntityLink';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useReportChapter, useReportGraph } from './useReportGraph';
 
@@ -18,37 +21,22 @@ import { useReportChapter, useReportGraph } from './useReportGraph';
  * the panel shows instead of leaving a stale copy open.
  */
 
-const styles = createStaticStyles(({ css }) => ({
-  /**
-   * Review: an outline is enough — no tinted fill, so the detour reads as a
-   * callout beside the map rather than a filled warning block.
-   */
-  detour: css`
-    padding-block: 10px;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px dashed ${cssVar.colorWarningBorder};
-    border-radius: ${cssVar.borderRadius};
-  `,
-  scroll: css`
-    overflow-y: auto;
-    flex: 1;
-    min-height: 0;
-  `,
-}));
+const styles = stylex.create({
+  detour: {
+    paddingBlock: '10px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: cssVar.colorWarningBorder,
+    borderRadius: cssVar.borderRadius,
+  },
+  scroll: { overflowY: 'auto', flex: '1', minHeight: '0' },
+});
 
 const Frame = ({ children }: { children: ReactNode }) => (
-  <Flexbox className={styles.scroll} gap={16} padding={16}>
+  <Flexbox className={stylex.props(styles.scroll).className} gap={16} padding={16}>
     {children}
   </Flexbox>
-);
-
-const Loading = () => (
-  <Frame>
-    <Skeleton height={20} radius={4} width={'48%'} />
-    <Skeleton height={14} radius={4} />
-    <Skeleton height={14} radius={4} />
-    <Skeleton height={14} radius={4} width={'64%'} />
-  </Frame>
 );
 
 const Unavailable = ({ children }: { children: string }) => (
@@ -64,7 +52,7 @@ export const ReportBody = memo(() => {
   const { error, isLoading, mutate, story } = useReportGraph(view?.goalId);
 
   if (!view) return null;
-  if (isLoading) return <Loading />;
+  if (isLoading) return <ArticleSketch style={{ padding: 16 }} />;
   if (error && !story) return <AsyncError error={error} onRetry={() => void mutate()} />;
   if (!story) return <Unavailable>{t('goalProcess.result.story.unavailable')}</Unavailable>;
 
@@ -105,7 +93,7 @@ export const ChapterBody = memo(() => {
   const highlightedIds = useMemo(() => new Set(chapter?.detourNodeIds ?? []), [chapter]);
 
   if (!view) return null;
-  if (isLoading) return <Loading />;
+  if (isLoading) return <ArticleSketch style={{ padding: 16 }} />;
   if (error && !story) return <AsyncError error={error} onRetry={() => void mutate()} />;
   if (!chapter || !map)
     return <Unavailable>{t('goalProcess.result.story.chapterMissing')}</Unavailable>;
@@ -114,7 +102,7 @@ export const ChapterBody = memo(() => {
     <Frame>
       <Flexbox gap={8}>
         {chapter.chapter.detours.map((detour, index) => (
-          <Flexbox className={styles.detour} gap={4} key={index}>
+          <Flexbox className={stylex.props(styles.detour).className} gap={4} key={index}>
             <Flexbox horizontal align={'center'} gap={8}>
               <Tag color={'warning'} size={'small'}>
                 {t(`goalProcess.result.story.detourKind.${detour.kind}`)}

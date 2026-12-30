@@ -25,6 +25,22 @@ export interface SettleRunningOperationOptions {
    * triggered by an early or mirrored terminal event.
    */
   rejectInFlightOperation?: boolean;
+  /**
+   * Also settle a root topic left `waitingForHuman`. Only for the producer's
+   * own end of the run: a client settles a run parked for approval and must
+   * keep that status, while a run that ended has nothing left to answer.
+   */
+  settleWaitingForHuman?: boolean;
+}
+
+export interface TopicUpdateOptions {
+  /**
+   * The run this write belongs to. The write is dropped once that run has
+   * settled the topic (`metadata.lastSettledOperationId`), so a run-status
+   * write that lands after the settle cannot put a finished run back to
+   * `running` / `waitingForHuman`.
+   */
+  runOperationId?: string;
 }
 
 export interface TopicListItem extends TopicItem {
@@ -84,6 +100,12 @@ export interface VisitorTopicItem {
 export interface CreateTopicParams {
   agentId?: string | null;
   favorite?: boolean;
+  /**
+   * Bind the topic to the engine its agent is set to. Only for callers whose turns can run
+   * there; for any other the topic stays on the previous engine. A caller that has chosen
+   * the engine of its turn passes `metadata.harness` instead.
+   */
+  followAgentEngine?: boolean;
   groupId?: string | null;
   messages?: string[];
   metadata?: ChatTopicMetadata;
@@ -103,7 +125,7 @@ export interface CreateTopicParams {
    *
    * Topic reads always exclude senderId rows. When a share enables
    * `allowCreatorViewSessions`, the creator reads the visitor's Channel instead
-   * (`repositories/channel/shareVisitors.ts`), never these run topics.
+   * (the channel repository's share visitors, in Cloud), never these run topics.
    */
   senderId?: string | null;
   sessionId?: string | null;
@@ -152,6 +174,12 @@ export interface QueryTopicParams {
    */
   groupId?: string | null;
   /**
+   * With `agentId`: also list the Agent's Channel run topics the caller may read
+   * (`readableChannelTopic`), paged, ordered and counted with the rest. Left out
+   * by default, since they hold other members' Channel content.
+   */
+  includeChannelTopics?: boolean;
+  /**
    * Include only topics whose trigger matches one of these values.
    * Takes precedence over excludeTriggers when provided.
    */
@@ -183,7 +211,7 @@ export interface QueryTopicParams {
   pageSize?: number;
   /**
    * Server-side ordering. Defaults to `updatedAt`. `status` orders by status
-   * priority (see `STATUS_SORT_RANK`) so the sidebar "group by status" mode
+   * priority (see `statusSortRank`) so the sidebar "group by status" mode
    * keeps high-priority topics on the first page.
    */
   sortBy?: TopicQuerySortBy;
@@ -195,9 +223,9 @@ export interface QueryTopicParams {
   /**
    * When true, the SELECT also returns the heavier card-detail columns used
    * by the per-agent Topics management page: `firstUserMessage` (subquery),
-   * `messageCount` (subquery), `description`, `trigger`, and the topic's
-   * `cost` / `tokenUsage` totals. Defaults to false so sidebar paths stay
-   * cheap.
+   * `messageCount` (subquery), `description`, and the topic's `cost` /
+   * `tokenUsage` totals. Defaults to false so sidebar paths stay cheap.
+   * `trigger` is always returned: the sidebar marks webhook topics with it.
    */
   withDetails?: boolean;
 }

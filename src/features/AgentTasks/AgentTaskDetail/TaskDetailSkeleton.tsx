@@ -22,41 +22,23 @@ const styles = createStaticStyles(({ css }) => ({
     height: 1px;
     background: ${cssVar.colorBorderSecondary};
   `,
-  control: css`
-    height: 32px;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-  `,
 }));
 
 const TaskDetailBodySkeleton = () => (
   <Flexbox aria-busy className={layout.root} flex={1}>
     <div className={layout.grid}>
       <Flexbox className={layout.main} gap={12}>
-        <Flexbox style={{ paddingBottom: 5, paddingTop: 5 }}>
+        <Flexbox style={{ paddingBlock: 4 }}>
           <SkeletonBar height={24} width={'min(520px, 56%)'} />
         </Flexbox>
-        <Flexbox horizontal gap={8} wrap={'wrap'}>
-          <Flexbox horizontal align={'center'} className={styles.control} gap={8} width={76}>
-            <SkeletonBar height={12} radius={3} width={12} />
-            <SkeletonBar height={10} width={36} />
-          </Flexbox>
-          <Flexbox horizontal align={'center'} className={styles.control} gap={8} width={96}>
-            <SkeletonBar height={16} radius={'50%'} width={16} />
-            <SkeletonBar height={10} width={48} />
-          </Flexbox>
-          <Flexbox horizontal align={'center'} className={styles.control} gap={8} width={176}>
-            <SkeletonBar height={16} radius={'50%'} width={16} />
-            <SkeletonBar height={10} width={116} />
-          </Flexbox>
+        <Flexbox horizontal align={'center'} gap={10}>
+          <SkeletonBar height={32} radius={6} width={88} />
+          <SkeletonBar height={14} width={64} />
         </Flexbox>
       </Flexbox>
       <div className={layout.side}>
         <div className={layout.properties}>
-          {Array.from({ length: 3 }).map((_, index) => (
+          {Array.from({ length: 4 }).map((_, index) => (
             <Flexbox
               horizontal
               align={'center'}
@@ -65,12 +47,12 @@ const TaskDetailBodySkeleton = () => (
               key={index}
             >
               <SkeletonBar height={16} radius={4} width={16} />
-              <SkeletonBar height={14} width={index === 1 ? 80 : 68} />
+              <SkeletonBar height={14} width={index % 2 === 1 ? 84 : 68} />
             </Flexbox>
           ))}
         </div>
       </div>
-      <Flexbox className={layout.body} gap={24}>
+      <Flexbox className={layout.body} gap={densityVars.space4xl}>
         <Flexbox gap={12}>
           <SkeletonBar height={14} width={'94%'} />
           <SkeletonBar height={14} width={'88%'} />

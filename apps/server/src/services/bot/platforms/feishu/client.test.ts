@@ -285,7 +285,10 @@ describe('FeishuWebhookClient.extractFiles', () => {
           message: raw,
           sender: { sender_id: { open_id: 'ou_user' }, sender_type: 'user' },
         },
-        header: { event_type: 'im.message.receive_v1' },
+        header: {
+          event_type: 'im.message.receive_v1',
+          token: actualAdapter.deriveLarkForwardToken('sec'),
+        },
       }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
@@ -679,7 +682,40 @@ describe('FeishuClientFactory.validateCredentials', () => {
     mockGetTenantAccessToken.mockResolvedValueOnce('tok');
 
     await expect(
-      new FeishuClientFactory().validateCredentials({ appSecret: 's' }, {}, 'cli_x', 'feishu'),
+      new FeishuClientFactory().validateCredentials(
+        { appSecret: 's' },
+        { connectionMode: 'websocket' },
+        'cli_x',
+        'feishu',
+      ),
+    ).resolves.toEqual({ valid: true });
+  });
+
+  it('requires the verification token in webhook mode', async () => {
+    const result = await new FeishuClientFactory().validateCredentials(
+      { appSecret: 's' },
+      { connectionMode: 'webhook' },
+      'cli_x',
+      'feishu',
+    );
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toEqual([
+      expect.objectContaining({ code: 'missing_credentials', field: 'verificationToken' }),
+    ]);
+    expect(mockGetTenantAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('accepts webhook mode once the verification token is set', async () => {
+    mockGetTenantAccessToken.mockResolvedValueOnce('tok');
+
+    await expect(
+      new FeishuClientFactory().validateCredentials(
+        { appSecret: 's', verificationToken: 'vt' },
+        { connectionMode: 'webhook' },
+        'cli_x',
+        'feishu',
+      ),
     ).resolves.toEqual({ valid: true });
   });
 
@@ -690,7 +726,7 @@ describe('FeishuClientFactory.validateCredentials', () => {
 
     const result = await new FeishuClientFactory().validateCredentials(
       { appSecret: 'wrong' },
-      {},
+      { connectionMode: 'websocket' },
       'cli_x',
       'feishu',
     );
@@ -711,7 +747,7 @@ describe('FeishuClientFactory.validateCredentials', () => {
 
     const result = await new FeishuClientFactory().validateCredentials(
       { appSecret: 's' },
-      {},
+      { connectionMode: 'websocket' },
       'cli_x',
       'feishu',
     );
@@ -724,7 +760,12 @@ describe('FeishuClientFactory.validateCredentials', () => {
   });
 
   it('reports missing fields before calling the API', async () => {
-    const result = await new FeishuClientFactory().validateCredentials({}, {}, undefined, 'feishu');
+    const result = await new FeishuClientFactory().validateCredentials(
+      {},
+      { connectionMode: 'websocket' },
+      undefined,
+      'feishu',
+    );
 
     expect(result.valid).toBe(false);
     expect(result.errors?.map((e) => e.field)).toEqual(['applicationId', 'appSecret']);

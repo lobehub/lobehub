@@ -24,7 +24,9 @@ const saveStatus = (id: string) => (s: DocumentStore) => s.documents[id]?.saveSt
 const saveBlockedByLock = (id: string) => (s: DocumentStore) =>
   s.documents[id]?.saveBlockedByLock ?? false;
 
-const charLimitError = (id: string) => (s: DocumentStore) => s.documents[id]?.charLimitError;
+const size = (id: string) => (s: DocumentStore) => s.documents[id]?.size;
+
+const sizeLimitError = (id: string) => (s: DocumentStore) => s.documents[id]?.sizeLimitError;
 
 const content = (id: string) => (s: DocumentStore) => s.documents[id]?.content ?? '';
 
@@ -91,6 +93,13 @@ const hasDocument = (id: string) => (s: DocumentStore) => id in s.documents;
  */
 const isDocumentLoading = (id: string | undefined) => (s: DocumentStore) => !id || !s.documents[id];
 
+/**
+ * The server answered that the document does not exist (deleted or a bad id):
+ * its detail entry resolved to `null`, so it will never finish loading.
+ */
+const isDocumentMissing = (id: string | undefined) => (s: DocumentStore) =>
+  !!id && s.documentDetailMap[id]?.document === null;
+
 export const editorSelectors = {
   // Active document
   activeContent,
@@ -109,11 +118,13 @@ export const editorSelectors = {
   hasDocument,
   isAgentEditing,
   isDocumentLoading,
+  isDocumentMissing,
   isDirty,
   lastUpdatedTime,
-  charLimitError,
   saveBlockedByLock,
   saveStatus,
+  size,
+  sizeLimitError,
   sourceType,
 
   // Editor

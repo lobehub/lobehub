@@ -1,5 +1,8 @@
 import type { AgentSignalSource, BaseAction, ExecutorResult } from '@lobechat/agent-signal';
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { LayersEnum } from '@lobechat/types';
+
+import { emitChange } from '@/server/services/realtime';
 
 import { AGENT_SIGNAL_DEFAULTS } from '../constants';
 import { redisReceiptStore } from '../store/adapters/redis/receiptStore';
@@ -64,6 +67,10 @@ export interface AgentSignalReceiptMetadata {
     /** Evidence window used by the run when available. */
     window?: { end: string; start: string };
   };
+  /** Registry skill a refine published a version of; undo republishes the version before it. */
+  skillId?: string;
+  /** Registry version the refine published; undo requires it to still be the latest. */
+  skillVersion?: number;
   /** Source type that produced the receipt. */
   sourceType?: string;
   /** IANA timezone used for nightly receipt projection. */
@@ -619,8 +626,12 @@ export const persistAgentSignalReceipts = async (
     ),
   );
 
+  const owners = new Set<string>();
   for (const [index, result] of results.entries()) {
-    if (result.status === 'fulfilled') continue;
+    if (result.status === 'fulfilled') {
+      owners.add(receipts[index].userId);
+      continue;
+    }
 
     const receipt = receipts[index];
     console.error('[AgentSignal] Failed to persist receipt:', {
@@ -631,6 +642,10 @@ export const persistAgentSignalReceipts = async (
       topicId: receipt?.topicId,
     });
   }
+
+  // Receipts land after the turn that caused them, often minutes later: tell the owners' open
+  // topics to re-read instead of having them poll for it.
+  if (owners.size > 0) emitChange(REALTIME_USER_TOPICS.agentSignal, { userIds: [...owners] });
 };
 
 /**

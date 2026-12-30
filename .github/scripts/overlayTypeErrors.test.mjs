@@ -39,6 +39,12 @@ test('ignores an error that only moved to another line', () => {
   assert.deepEqual(newErrors(missingKey, missingKey.replace('(98,33)', '(120,7)')), []);
 });
 
+test('ignores a truncated union whose member count changed', () => {
+  const unknownKey = (count) =>
+    `src/features/AgentDeliveries/Page.tsx(78,18): error TS2345: Argument of type '["agentDeliveries.visibility.requested"]' is not assignable to parameter of type '[key: "active" | "addAgent" | ... ${count} more ... | TemplateStringsArray]'.`;
+  assert.deepEqual(newErrors(unknownKey(4457), unknownKey(4456)), []);
+});
+
 test('reports a repeat of an error the base has once', () => {
   const repeated = [missingKey, missingKey.replace('(98,33)', '(140,9)')].join('\n');
 

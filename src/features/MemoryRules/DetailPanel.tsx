@@ -2,6 +2,7 @@
 
 import {
   EXPERTISE_RULE_DIRECTIONS,
+  EXPERTISE_UNUSED_DAYS,
   type ExpertiseEnforcement,
   type ExpertiseReasonKind,
 } from '@lobechat/types';
@@ -53,6 +54,7 @@ import Field from './Field';
 import { useRuleRevisions, useRuleSources } from './hooks';
 import {
   appendException,
+  archivedReasonKey,
   mergedIntoId,
   revisionAuthorKey,
   ruleOrigin,
@@ -217,7 +219,7 @@ const Property = ({ children, icon, label, menu }: PropertyProps) => {
       variant={'borderless'}
     >
       <span className={styles.propertyLabel}>{label}</span>
-      <Icon color={cssVar.colorTextSecondary} icon={icon} size={14} />
+      <Icon color={cssVar.colorTextSecondary} icon={icon} />
       <Flexbox flex={1} style={{ minWidth: 0 }}>
         {children}
       </Flexbox>
@@ -494,7 +496,7 @@ const RuleDocument = ({
                 {' · '}
                 {mergedInto
                   ? t('rules.archived.mergedInto', { title: titleOf(mergedInto) })
-                  : t('rules.archived.byYou')}
+                  : t(archivedReasonKey(rule), { days: EXPERTISE_UNUSED_DAYS })}
               </span>
             )}
           </Property>
@@ -540,7 +542,7 @@ const RuleDocument = ({
         ) : sourcesError && !sources?.length ? (
           <Flexbox horizontal align={'center'} gap={8}>
             <span className={styles.muted}>{t('rules.sources.loadFailed')}</span>
-            <Button size={'small'} type={'link'} onClick={() => void retrySources()}>
+            <Button size={'small'} variant={'link'} onClick={() => void retrySources()}>
               {t('rules.sources.retry')}
             </Button>
           </Flexbox>
@@ -576,7 +578,7 @@ const RuleDocument = ({
                       navigate(e.currentTarget.getAttribute('href')!);
                     }}
                   >
-                    <Icon icon={MessageSquareTextIcon} size={12} />
+                    <Icon icon={MessageSquareTextIcon} />
                     {t(source.messageId ? 'rules.sources.openMessage' : 'rules.sources.openTopic')}
                   </a>
                 )}
@@ -595,7 +597,7 @@ const RuleDocument = ({
                       navigate(e.currentTarget.getAttribute('href')!);
                     }}
                   >
-                    <Icon icon={FileTextIcon} size={12} />
+                    <Icon icon={FileTextIcon} />
                     {t('rules.sources.openMaterial')}
                   </a>
                 )}
@@ -606,7 +608,7 @@ const RuleDocument = ({
                     rel={'noreferrer'}
                     target={'_blank'}
                   >
-                    <Icon icon={ClipboardCheckIcon} size={12} />
+                    <Icon icon={ClipboardCheckIcon} />
                     {t('rules.sources.open')}
                   </a>
                 )}
@@ -645,9 +647,10 @@ const RuleDocument = ({
             {revisions!.map((revision) => (
               <div key={revision.id} style={{ marginBottom: 10 }}>
                 <Text fontSize={13}>
-                  {revision.kind === 'generalize'
-                    ? t('rules.revisions.generalize', { title: revision.feedback ?? '' })
-                    : revision.feedback}
+                  {revision.kind === 'generalize' &&
+                    t('rules.revisions.generalize', { title: revision.feedback ?? '' })}
+                  {revision.kind === 'restored' && t('rules.revisions.restored')}
+                  {revision.kind === 'user-feedback' && revision.feedback}
                 </Text>
                 {revision.prevTitle && (
                   <div className={styles.muted}>
@@ -681,7 +684,7 @@ const RuleDocument = ({
           <Button
             disabled={!exception.trim()}
             loading={busy}
-            type={'primary'}
+            variant={'primary'}
             onClick={addException}
           >
             {t('rules.exception.submit')}

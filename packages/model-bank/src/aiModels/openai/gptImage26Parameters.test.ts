@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { gptImage2Schema } from '../../const/imageParameters';
+import { gptImage1Schema, gptImage2Schema } from '../../const/imageParameters';
 import { ModelParamsMetaSchema } from '../../standard-parameters';
-
 import { gptImage26Schema } from './gptImage26Parameters';
 
 describe('gptImage26Schema', () => {
@@ -21,5 +20,11 @@ describe('gptImage26Schema', () => {
   it('keeps GIF output off GPT Image 2', () => {
     for (const key of ['outputFormat', 'frameCount', 'frameDurationMs'])
       expect(gptImage2Schema).not.toHaveProperty(key);
+  });
+
+  it('allows up to 16 reference images on GPT Image 1, 2, and 2.6 schemas', () => {
+    expect(gptImage1Schema.imageUrls).toMatchObject({ maxCount: 16 });
+    expect(gptImage2Schema.imageUrls).toMatchObject({ maxCount: 16 });
+    expect(gptImage26Schema.imageUrls).toMatchObject({ maxCount: 16 });
   });
 });

@@ -86,7 +86,7 @@ describe('TaskRunnerService.runTask Channel delivery', () => {
     mocks.getAgentAgencyConfig.mockResolvedValue({ heterogeneousProvider: { type: 'codex' } });
   });
 
-  it('tells a run whose results post to a Channel so, and gives it the card tool', async () => {
+  it('gives a run of a stored Channel delivery the card tool and no Channel instruction', async () => {
     setupTask({
       delivery: { channelId: 'chn_1', threadId: null },
       model: 'codex',
@@ -97,10 +97,11 @@ describe('TaskRunnerService.runTask Channel delivery', () => {
 
     const [params] = mocks.execAgent.mock.calls[0];
     expect(params.additionalPluginIds).toContain('lobe-a2ui');
-    expect(params.instructions).toContain('posted as your message in the Channel');
+    // Without collaboration channels the delivery instruction is empty.
+    expect(params.instructions ?? '').toBe('');
   });
 
-  it('adds nothing for a task without a Channel delivery', async () => {
+  it('adds nothing for an external agent without a Channel delivery', async () => {
     setupTask({ model: 'codex', provider: 'openai' });
 
     await new TaskRunnerService(db, 'user-1').runTask({ taskId: 'T-1' });
@@ -108,5 +109,41 @@ describe('TaskRunnerService.runTask Channel delivery', () => {
     const [params] = mocks.execAgent.mock.calls[0];
     expect(params.additionalPluginIds).not.toContain('lobe-a2ui');
     expect(params).not.toHaveProperty('instructions');
+  });
+
+  describe('card of the brief', () => {
+    const runWith = async (
+      config: Record<string, unknown> = {},
+      { review, trigger }: { review?: boolean; trigger?: 'goal' | 'schedule' } = {},
+    ) => {
+      mocks.getAgentAgencyConfig.mockResolvedValue({});
+      setupTask({ model: 'm', provider: 'p', ...config });
+      if (review) taskModel.getReviewConfig.mockReturnValue({ enabled: true });
+      await new TaskRunnerService(db, 'user-1').runTask({ taskId: 'T-1', trigger });
+      return mocks.execAgent.mock.calls[0][0];
+    };
+
+    it('lets a run draw the card its brief will carry', async () => {
+      const params = await runWith({}, { trigger: 'schedule' });
+      expect(params.additionalPluginIds).toContain('lobe-a2ui');
+      expect(params.instructions).toContain('Do not repeat the title of the brief');
+    });
+
+    it.each([
+      ['a Goal round', {}, { trigger: 'goal' as const }],
+      ['a reviewed task', {}, { review: true }],
+    ])('adds nothing for %s, which gets no such brief', async (_name, config, options) => {
+      const params = await runWith(config, options);
+      expect(params.additionalPluginIds).not.toContain('lobe-a2ui');
+      expect(params).not.toHaveProperty('instructions');
+    });
+
+    it('gives a run that writes its own briefs both tools', async () => {
+      const params = await runWith({ brief: { mode: 'agent' } });
+      expect(params.additionalPluginIds).toEqual(
+        expect.arrayContaining(['builtin-brief', 'lobe-a2ui']),
+      );
+      expect(params).not.toHaveProperty('instructions');
+    });
   });
 });

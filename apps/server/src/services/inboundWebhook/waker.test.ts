@@ -74,6 +74,9 @@ const success: ExecAgentResult = {
   message: 'started',
   status: 'running',
   success: true,
+  timestamp: '2026-11-13T08:00:00Z',
+  topicId,
+  userMessageId: 'user-1',
 };
 const execute = vi.fn<NonNullable<WebhookWakeDeps['execute']>>();
 const intervention = vi.fn<NonNullable<WebhookWakeDeps['intervention']>>();

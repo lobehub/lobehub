@@ -2,10 +2,11 @@ import { verifyRunStatuses } from '@lobechat/const/verify';
 import type {
   AgentOperationCompletionReason,
   AgentOperationStatus,
+  ChannelExecutionBinding,
   VerifyCheckItem,
 } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 
 import { amountNumeric, timestamps, timestamptz } from './_helpers';
 import { agents } from './agent';
@@ -28,6 +29,8 @@ export interface AgentOperationError {
 }
 
 export interface AgentOperationAppContext {
+  /** Server-bound identity including explicit nulls. Survives ON DELETE SET NULL. */
+  channelBinding?: ChannelExecutionBinding;
   defaultTaskAssigneeAgentId?: string;
   documentId?: string | null;
   /** The agent a builder run edits (scope `agent_builder`); the run itself is owned by the builder. */
@@ -37,6 +40,7 @@ export interface AgentOperationAppContext {
   groupId?: string | null;
   scope?: string | null;
   sessionId?: string;
+  sourceBinding?: (string | number | null)[];
   sourceMessageId?: string;
 }
 
@@ -98,9 +102,9 @@ export const agentOperations = pgTable(
     totalCost: amountNumeric('total_cost'),
     currency: text('currency').default('USD').notNull(),
 
-    totalInputTokens: integer('total_input_tokens'),
-    totalOutputTokens: integer('total_output_tokens'),
-    totalTokens: integer('total_tokens'),
+    totalInputTokens: bigint('total_input_tokens', { mode: 'number' }),
+    totalOutputTokens: bigint('total_output_tokens', { mode: 'number' }),
+    totalTokens: bigint('total_tokens', { mode: 'number' }),
 
     llmCalls: integer('llm_calls'),
     toolCalls: integer('tool_calls'),

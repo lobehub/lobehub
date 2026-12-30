@@ -274,6 +274,27 @@ describe('lambdaClient transport lanes', () => {
     expect(detailUrl).not.toContain('agent.getAgentConfigById');
   });
 
+  // The drive asks for its unlinked files beside its list. That scan takes
+  // minutes on a busy account; batched, the list waited for it on a skeleton.
+  it('never holds the drive list on the unlinked files scan or a sidebar read', async () => {
+    fetchMock.mockImplementation(respondByLane);
+
+    await Promise.all([
+      lambdaClient.file.listOrphanedFiles.query(),
+      lambdaClient.file.getKnowledgeItems.query({ filesOnly: true }),
+      lambdaClient.agent.getAgentConfigById.query({ agentId: 'agt_test' }),
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const listUrl = requestedUrls().find((url) => url.includes('file.getKnowledgeItems'));
+    expect(listUrl).toBeDefined();
+    expect(listUrl).not.toContain('batch=1');
+    expect(listUrl).not.toContain('listOrphanedFiles');
+    expect(listUrl).not.toContain('getAgentConfigById');
+    const scanUrl = requestedUrls().find((url) => url.includes('file.listOrphanedFiles'));
+    expect(scanUrl).not.toContain('batch=1');
+  });
+
   // One-shot relay: the server reads the channel this tab subscribed from the
   // request headers, so the call carries its own headers and never shares a
   // batch with calls that must not be relayed.
@@ -326,7 +347,7 @@ describe('lambdaClient unreadable response handling', () => {
           body: { detail: 'net::ERR_CONNECTION_REFUSED' },
           errorType: 'RemoteServerConnectionRefused',
         }),
-        { headers: { 'content-type': 'application/json' }, status: 502 },
+        { headers: { 'content-type': 'application/json' }, status: 500 },
       ),
     );
 

@@ -22,6 +22,10 @@ import { type ConnectorActionError, toConnectorActionError } from '@/utils/conne
 
 import ConnectorActionErrorText from '../ConnectorActionErrorText';
 import CustomConnectorModal from '../CustomConnectorModal';
+import FeishuCliDisconnectButton from '../FeishuCliConnect/DisconnectButton';
+import { isCliConnectorRow } from '../FeishuCliConnect/flow';
+import { useFeishuCliConnect } from '../FeishuCliConnect/useFeishuCliConnect';
+import { useFeishuCliConnection } from '../FeishuCliConnect/useFeishuCliConnection';
 import { formatConnectorActionErrorToast } from '../formatConnectorActionError';
 import ConnectorAccounts from './ConnectorAccounts';
 import ConnectorDetailIcon from './ConnectorDetailIcon';
@@ -147,6 +151,11 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
       (connector?.mcpConnectionType === 'http' || connector?.mcpConnectionType === 'stdio');
     const isBuiltin = connector?.sourceType === ConnectorSourceType.builtin;
     const isMarketplace = connector?.sourceType === ConnectorSourceType.marketplace;
+    // Feishu connects through its own QR flow: no MCP tools to sync, no MCP
+    // OAuth accounts to add or re-authorize.
+    const isCliConnector = !!connector && isCliConnectorRow(connector);
+    const feishuConnection = useFeishuCliConnection(isCliConnector);
+    const feishuConnect = useFeishuCliConnect(feishuConnection);
 
     // Members co-maintain shared connectors unless the workspace restricted it;
     // editing the stored credentials stays with the creator or a workspace
@@ -315,13 +324,25 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
       }
     };
 
-    const actions = (
+    const actions = isCliConnector ? (
+      <ManageTooltip title={manageTooltip}>
+        <Button
+          disabled={!canManage}
+          icon={<RefreshCwIcon size="1em" />}
+          size="small"
+          variant={connector.status === 'error' ? 'primary' : undefined}
+          onClick={feishuConnect.start}
+        >
+          {t('connector.feishuCli.reconnect')}
+        </Button>
+      </ManageTooltip>
+    ) : (
       <>
         {/* Sync/Refresh: re-sync tool list from manifest */}
         <ManageTooltip title={canSync ? undefined : credentialsTooltip}>
           <Button
             disabled={!canSync}
-            icon={<RefreshCwIcon size={14} />}
+            icon={<RefreshCwIcon size="1em" />}
             loading={syncing}
             size="small"
             onClick={handleSync}
@@ -334,7 +355,7 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
           <ManageTooltip title={credentialsTooltip}>
             <Button
               disabled={!canManageCredentials}
-              icon={<PencilIcon size={14} />}
+              icon={<PencilIcon size="1em" />}
               size="small"
               onClick={() => setCustomModalOpen(true)}
             >
@@ -346,7 +367,9 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
     );
 
     const hasDangerActions =
-      lifecycleActions !== undefined ? !!lifecycleActions : isMcpConnector || isMarketplace;
+      lifecycleActions !== undefined
+        ? !!lifecycleActions
+        : isMcpConnector || isMarketplace || isCliConnector;
 
     // Disconnect / delete / uninstall sit apart at the bottom, in their own card.
     const dangerActions = (
@@ -379,7 +402,7 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
                   <Button
                     danger
                     disabled={!canManage}
-                    icon={<Trash2 size={14} />}
+                    icon={<Trash2 size="1em" />}
                     size="small"
                     onClick={() => {
                       confirmModal({
@@ -404,12 +427,22 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
                 </ManageTooltip>
               </>
             )}
+            {isCliConnector && (
+              <ManageTooltip title={manageTooltip}>
+                <FeishuCliDisconnectButton
+                  disabled={!canManage}
+                  name={connectorName}
+                  onDisconnect={feishuConnection.disconnect}
+                  onDisconnected={onDelete}
+                />
+              </ManageTooltip>
+            )}
             {isMarketplace && (
               <ManageTooltip title={credentialsTooltip}>
                 <Button
                   danger
                   disabled={!canManageCredentials}
-                  icon={<Trash2 size={14} />}
+                  icon={<Trash2 size="1em" />}
                   size="small"
                   onClick={handleUninstall}
                 >
@@ -448,9 +481,13 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
           <ConnectorOverviewInfo connector={connector} />
         </Section>
 
+        {isCliConnector && connector.status === 'error' && (
+          <Text type={'warning'}>{t('connector.feishuCli.state.expired')}</Text>
+        )}
+
         {/* Accounts are their own section: removing one account is not the
             connector-level Disconnect / Delete above. */}
-        {connector.authKind === 'oauth2' && (
+        {connector.authKind === 'oauth2' && !isCliConnector && (
           <ConnectorAccounts
             canManage={canManage}
             connector={connector}
@@ -601,6 +638,8 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
               </Section>
             )}
           </Flexbox>
+
+          {isCliConnector && feishuConnect.modal}
 
           {/* Edit modal for an http or stdio custom connector */}
           {isEditable && (

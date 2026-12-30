@@ -9,6 +9,7 @@
     "@lobechat/agent-gateway-client": "workspace:*",
     "@lobechat/const": "workspace:*",
     "@lobechat/database": "workspace:*",
+    "@lobechat/heterogeneous-agents": "workspace:*",
     "@lobechat/model-runtime": "workspace:*",
     "@lobechat/trpc": "workspace:*",
     "@lobechat/types": "workspace:*"

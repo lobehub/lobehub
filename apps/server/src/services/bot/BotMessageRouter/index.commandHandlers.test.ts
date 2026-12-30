@@ -3,15 +3,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 import { AgentBridgeService } from '../AgentBridgeService';
-import { renderCommandReply, renderFeedbackSubmitted } from '../replyTemplate';
+import {
+  renderCommandReply,
+  renderFeedbackSubmitted,
+  renderUnknownCommand,
+} from '../replyTemplate';
 import { BotMessageRouter } from './index';
 import {
   FAKE_DB,
   makeProvider,
   mockFindEnabledByPlatform,
   mockGetPlatform,
+  mockHandleMention,
+  mockHandleSubscribedMessage,
+  mockOnNewMention,
   mockOnNewMessage,
   mockOnSlashCommand,
+  mockOnSubscribedMessage,
   resetBotMessageRouterMocks,
 } from './testUtils';
 
@@ -243,14 +251,110 @@ describe('BotMessageRouter command handlers', () => {
   });
 
   describe('native slash-command context', () => {
-    it('passes the slash text as args and wires channel state to the handler', async () => {
+    it('wires channel state and post to the handler', async () => {
       const { slash } = await loadCommandHandlers();
-      const { channel, event } = makeSlashEvent('chat');
+      const { channel, event } = makeSlashEvent('');
 
-      await slash('mode')(event);
+      await slash('new')(event);
 
-      expect(channel.setState).toHaveBeenCalledWith({ toolMode: 'chat' }, undefined);
-      expect(channel.post).toHaveBeenCalledWith(renderCommandReply('cmdModeSetChat', EN));
+      expect(channel.setState).toHaveBeenCalledWith({ topicId: undefined }, { replace: true });
+      expect(channel.post).toHaveBeenCalledWith(renderCommandReply('cmdNewReset', EN));
+    });
+
+    it('settles retired /mode and unknown commands across native slash, unsubscribed text, catch-all, subscribed threads, and group @mentions without triggering LLM runs', async () => {
+      const { slash, text } = await loadCommandHandlers();
+
+      // 1. Native slash `/mode` (via shared command table) & unknown `/bogus` (via catch-all)
+      const { channel: modeSlashChannel, event: modeSlashEvent } = makeSlashEvent('chat');
+      await slash('mode')({ ...modeSlashEvent, command: '/mode' });
+      expect(modeSlashChannel.post).toHaveBeenCalledWith(renderUnknownCommand('mode', EN));
+
+      const catchAllCall = mockOnSlashCommand.mock.calls.find((c) => typeof c[0] === 'function');
+      expect(catchAllCall).toBeDefined();
+      const catchAllSlash = catchAllCall![0] as (event: any) => Promise<void>;
+      const { channel: bogusChannel, event: bogusEvent } = makeSlashEvent('');
+      await catchAllSlash({ ...bogusEvent, command: '/bogus' });
+      expect(bogusChannel.post).toHaveBeenCalledWith(renderUnknownCommand('bogus', EN));
+
+      // Catch-all ignores registered `/mode` so it does not double-post
+      modeSlashChannel.post.mockClear();
+      await catchAllSlash({ ...modeSlashEvent, command: '/mode' });
+      expect(modeSlashChannel.post).not.toHaveBeenCalled();
+
+      // 2. Unsubscribed DM text `/mode chat` + DM catch-all (`onNewMessage(/./)`)
+      const dmCatchAllCall = mockOnNewMessage.mock.calls.find(
+        (c) => c[0] instanceof RegExp && c[0].source === '.',
+      );
+      expect(dmCatchAllCall).toBeDefined();
+      const dmCatchAll = dmCatchAllCall![1] as (thread: any, message: any) => Promise<void>;
+
+      const unsubscribedThread = makeThread();
+      const modeMsg = makeMessage('/mode chat');
+      await text(unsubscribedThread, modeMsg);
+      await dmCatchAll(unsubscribedThread, modeMsg);
+      expect(unsubscribedThread.post).toHaveBeenCalledTimes(1);
+      expect(unsubscribedThread.post).toHaveBeenCalledWith(renderUnknownCommand('mode', EN));
+
+      // 3. Subscribed thread `/mode chat`
+      const onSubscribed = mockOnSubscribedMessage.mock.calls[0][0] as (
+        thread: any,
+        message: any,
+      ) => Promise<void>;
+      const subscribedThread = makeThread();
+      await onSubscribed(subscribedThread, makeMessage('/mode chat'));
+      expect(subscribedThread.post).toHaveBeenCalledTimes(1);
+      expect(subscribedThread.post).toHaveBeenCalledWith(renderUnknownCommand('mode', EN));
+
+      // 4. Group `@Bot /mode agent` (`onNewMention` + `onSubscribedMessage`) — both
+      // Telegram `/mode@botname` and Slack/Discord `<@U_BOT> /mode` (after sanitizeUserInput).
+      const baseGetPlatform = mockGetPlatform.getMockImplementation()!;
+      mockGetPlatform.mockImplementation(function (platform: string) {
+        const entry = baseGetPlatform(platform);
+        if (!entry) return entry;
+        const createClient = entry.clientFactory.createClient;
+        return {
+          ...entry,
+          clientFactory: {
+            createClient: (...args: unknown[]) => ({
+              ...createClient(...args),
+              sanitizeUserInput: (raw: string) => raw.replace(/^<@[^>]+>\s*/, ''),
+            }),
+          },
+        };
+      });
+      try {
+        vi.clearAllMocks();
+        resetBotMessageRouterMocks();
+        await loadCommandHandlers({ groupPolicy: 'open' });
+
+        const onMention = mockOnNewMention.mock.calls[0][0] as (
+          thread: any,
+          message: any,
+        ) => Promise<void>;
+        const onSubscribedGroup = mockOnSubscribedMessage.mock.calls[0][0] as (
+          thread: any,
+          message: any,
+        ) => Promise<void>;
+
+        for (const rawText of ['/mode@my_bot agent', '<@U_BOT> /mode agent']) {
+          const groupThread = { ...makeThread(), id: 'telegram:-100123', isDM: false };
+          const groupMentionMsg = { ...makeMessage(rawText), isMention: true };
+          await onMention(groupThread, groupMentionMsg);
+          expect(groupThread.post).toHaveBeenCalledTimes(1);
+          expect(groupThread.post).toHaveBeenCalledWith(renderUnknownCommand('mode', EN));
+
+          const subscribedGroupThread = { ...makeThread(), id: 'telegram:-100123', isDM: false };
+          await onSubscribedGroup(subscribedGroupThread, groupMentionMsg);
+          expect(subscribedGroupThread.post).toHaveBeenCalledTimes(1);
+          expect(subscribedGroupThread.post).toHaveBeenCalledWith(renderUnknownCommand('mode', EN));
+        }
+
+        // None of the above may trigger an Agent runtime execution.
+        expect(mockHandleMention).not.toHaveBeenCalled();
+        expect(mockHandleSubscribedMessage).not.toHaveBeenCalled();
+      } finally {
+        mockGetPlatform.mockImplementation(baseGetPlatform);
+      }
     });
   });
 
@@ -285,14 +389,7 @@ describe('BotMessageRouter command handlers', () => {
 
       expect(registerBotCommands).toHaveBeenCalledTimes(1);
       const list = registerBotCommands.mock.calls[0][0] as Array<Record<string, unknown>>;
-      expect(list.map((c) => c.command)).toEqual([
-        'new',
-        'mode',
-        'stop',
-        'approve',
-        'feedback',
-        'whoami',
-      ]);
+      expect(list.map((c) => c.command)).toEqual(['new', 'stop', 'approve', 'feedback', 'whoami']);
       expect(list.find((c) => c.command === 'approve')).toEqual({
         command: 'approve',
         description: 'Approve a pairing request: /approve <code>',

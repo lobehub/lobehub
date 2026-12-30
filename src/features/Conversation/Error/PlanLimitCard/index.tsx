@@ -165,7 +165,7 @@ const PlanLimitCard = memo<PlanLimitCardProps>(({ errorBody, errorType, onRetry 
               rel={'noopener noreferrer'}
               size={'large'}
               target={'_blank'}
-              type={'primary'}
+              variant={'primary'}
             >
               {upgradeLabel}
             </Button>

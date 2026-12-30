@@ -41,17 +41,15 @@ describe('serverConfigSelectors', () => {
     });
   });
 
-  describe('enableManagedCloudDevice', () => {
-    it('is off by default and on only when the flag resolves to true', () => {
-      expect(
-        serverConfigSelectors.enableManagedCloudDevice(initServerConfigStore({}).getState()),
-      ).toBe(false);
+  describe('enableLargeDocument', () => {
+    it('is off by default and on only when the large_document flag resolves to true', () => {
+      expect(serverConfigSelectors.enableLargeDocument(initServerConfigStore({}).getState())).toBe(
+        false,
+      );
       const on = initServerConfigStore({
-        featureFlags: {
-          ...mapFeatureFlagsEnvToState({ ...DEFAULT_FEATURE_FLAGS, managed_cloud_device: true }),
-        },
+        featureFlags: mapFeatureFlagsEnvToState({ ...DEFAULT_FEATURE_FLAGS, large_document: true }),
       });
-      expect(serverConfigSelectors.enableManagedCloudDevice(on.getState())).toBe(true);
+      expect(serverConfigSelectors.enableLargeDocument(on.getState())).toBe(true);
     });
   });
 

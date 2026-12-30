@@ -211,10 +211,11 @@ export async function startElicitationServers(port = 0) {
           if (tool === 'legacy_url' && !ctx.mcpReq.envelope && !completed.has(tool))
             throw new UrlElicitationRequiredError([urlRequest]);
           const isUrl = tool === 'url' || tool === 'legacy_url';
-          let answer;
+          let answer: { action?: string; content?: Record<string, unknown> } | undefined;
           if (ctx.mcpReq.envelope) {
             const round = ctx.mcpReq.requestState() === 'round-two' ? 2 : 1;
-            answer = ctx.mcpReq.inputResponses?.answer;
+            answer = ctx.mcpReq.inputResponses?.answer as
+              { action?: string; content?: Record<string, unknown> } | undefined;
             if (!answer || (isUrl && answer.action === 'accept' && !completed.has(tool)))
               return inputRequired({
                 inputRequests: {

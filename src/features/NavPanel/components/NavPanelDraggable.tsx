@@ -12,6 +12,7 @@ import { USER_DROPDOWN_ICON_ID } from '@/features/NavPanel/constants';
 import { TOGGLE_BUTTON_ID } from '@/features/NavPanel/ToggleLeftPanelButton';
 import { useGlobalStore } from '@/store/global';
 import {
+  NAV_PANEL_COLLAPSE_THRESHOLD,
   NAV_PANEL_MAX_WIDTH,
   NAV_PANEL_MIN_WIDTH,
   systemStatusSelectors,
@@ -22,6 +23,7 @@ import { isMacOS } from '@/utils/platform';
 
 import { NavPanelDensityContext } from '../density';
 import { useNavPanelSizeChangeHandler } from '../hooks/useNavPanel';
+import { useShowLeftPanel } from '../useShowLeftPanel';
 import { BACK_BUTTON_ID } from './BackButton';
 
 const draggableStyles = createStaticStyles(({ css, cssVar }) => ({
@@ -117,11 +119,11 @@ const classNames = {
 const hiddenLayerStyle = { display: 'none' };
 
 export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, homeContent }) => {
-  const [expand, togglePanel, isStatusInit] = useGlobalStore((s) => [
-    systemStatusSelectors.showLeftPanel(s),
+  const [togglePanel, isStatusInit] = useGlobalStore((s) => [
     s.toggleLeftPanel,
     systemStatusSelectors.isStatusInit(s),
   ]);
+  const expand = useShowLeftPanel();
   const handleSizeChange = useNavPanelSizeChangeHandler();
   const interfaceDensity = useInterfaceDensity();
 
@@ -152,6 +154,7 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
     <DraggablePanel
       className={draggableStyles.panel}
       classNames={classNames}
+      collapseThreshold={NAV_PANEL_COLLAPSE_THRESHOLD}
       defaultSize={defaultSize}
       expand={expand}
       expandable={false}

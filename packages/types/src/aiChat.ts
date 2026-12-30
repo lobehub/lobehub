@@ -61,6 +61,8 @@ export interface CreateThreadWithMessageParams {
 
 export interface SendMessageServerParams {
   agentId?: string;
+  /** Explicit first-turn intent; required by current local-runtime clients. */
+  conversationMode?: 'agent' | 'chat';
   /**
    * Group ID for group chat scenarios
    * Used to associate the topic with a specific group
@@ -124,6 +126,7 @@ export interface SendMessageServerParams {
   topicFilter?: {
     excludeStatuses?: string[];
     excludeTriggers?: string[];
+    includeChannelTopics?: boolean;
     includeTriggers?: string[];
     onlyMine?: boolean;
   };
@@ -174,6 +177,7 @@ const clientEntityId = (entity: ClientAllocatableEntity) =>
   z.string().regex(entityIdPattern(entity)).optional();
 
 export const AiSendMessageServerSchema = z.object({
+  conversationMode: z.enum(['agent', 'chat']).optional(),
   agentId: z.string().optional(),
   groupId: z.string().optional(),
   newAssistantMessage: z.object({
@@ -190,7 +194,14 @@ export const AiSendMessageServerSchema = z.object({
   newTopic: z
     .object({
       id: clientEntityId('topics'),
-      metadata: z.custom<ChatTopicMetadata>().optional(),
+      metadata: z
+        .custom<ChatTopicMetadata>()
+        .optional()
+        .transform((metadata) => {
+          if (!metadata) return metadata;
+          const { conversationMode: _conversationMode, ...writable } = metadata;
+          return writable;
+        }),
       model: z.string().optional(),
       projectId: z.string().optional(),
       provider: z.string().optional(),
@@ -216,6 +227,7 @@ export const AiSendMessageServerSchema = z.object({
     .object({
       excludeStatuses: z.array(z.string()).optional(),
       excludeTriggers: z.array(z.string()).optional(),
+      includeChannelTopics: z.boolean().optional(),
       includeTriggers: z.array(z.string()).optional(),
       onlyMine: z.boolean().optional(),
     })
@@ -224,8 +236,20 @@ export const AiSendMessageServerSchema = z.object({
   topicId: z.string().optional(),
 });
 
+/** A legacy transport was refused before creating a topic, thread or message.
+ * Reuse the minted IDs only when all three match the pending composer send. */
+export interface SendMessageGatewayHandoff {
+  agentId: string;
+  code: 'GATEWAY_REQUIRED';
+  engine: 'go-v1';
+  topicId: string;
+  userMessageId: string;
+  writeAccepted: false;
+}
+
 export interface SendMessageServerResponse {
   assistantMessageId: string;
+  conversationMode: 'agent' | 'chat';
   /**
    * If a new thread was created, this will be the thread ID
    */

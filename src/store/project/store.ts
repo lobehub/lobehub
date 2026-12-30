@@ -1,6 +1,7 @@
 import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn } from 'zustand/traditional';
 
+import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   arrayEntity,
@@ -12,12 +13,13 @@ import {
   type ReplicaSyncResult,
   singleEntity,
 } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import {
   type ProjectAgentBindingPatch,
   type ProjectKnowledgeBaseBindingPatch,
   projectService,
 } from '@/services/project';
-import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
+import { projectReviewService } from '@/services/projectReview';
 import { createDevtools } from '@/store/middleware/createDevtools';
 import { expose } from '@/store/middleware/expose';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
@@ -81,6 +83,8 @@ interface ProjectStore extends ProjectStoreState {
   removeProjectKnowledgeBase: (projectId: string, knowledgeBaseId: string) => Promise<void>;
   /** Make another agent the main agent; a dedicated coordinator hands over its history and goes. */
   replaceProjectCoordinator: (projectId: string, agentId: string) => Promise<void>;
+  /** Hand a workspace project to another active member; every loaded page shows the new creator. */
+  transferProject: (projectId: string, userId: string) => Promise<void>;
   updateProject: (
     id: string,
     input: Parameters<typeof projectService.update>[1],
@@ -113,6 +117,14 @@ export const initialProjectState: ProjectStoreState = {
 };
 
 const LIST_PARAMS = {} as Record<string, never>;
+
+/**
+ * Switching back to Home reveals `<Activity>` and re-runs mount effects.
+ * Dedupe identical mounts within the low-frequency nav window so cached rows do
+ * not refetch on every tab switch; mutations go through `revalidate`, which
+ * bypasses SWR's deduping window.
+ */
+const PROJECT_LIST_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 const devtools = createDevtools('project');
 
@@ -231,9 +243,16 @@ export const useProjectStore = createWithEqualityFn<ProjectStore>()(
         await projectService.delete(id);
         projectEntity.remove(id);
         void refreshList();
+        // Its Channels stay, now standalone and named after it: show them in the home sidebar.
+        refreshChannelListIfEnabled();
       },
       refreshProjectList: async () => {
         await refreshList();
+      },
+      transferProject: async (projectId, userId) => {
+        await projectReviewService.transferProject(projectId, userId);
+        await refreshDetail(projectId);
+        void refreshList();
       },
       moveProject: (id, ids) => {
         // After a failed move the visible order is stale until the refetch
@@ -354,7 +373,8 @@ export const useProjectStore = createWithEqualityFn<ProjectStore>()(
         return response.data;
       },
       useFetchProjectDetail: (idOrSlug) => detail.useSync(idOrSlug || null),
-      useFetchProjectList: (enabled = true) => list.useSync(LIST_PARAMS, { enabled }),
+      useFetchProjectList: (enabled = true) =>
+        list.useSync(LIST_PARAMS, { dedupingInterval: PROJECT_LIST_DEDUPING_INTERVAL, enabled }),
       useFetchProjectOverviews: (enabled = true) => overviews.useSync(LIST_PARAMS, { enabled }),
     };
   }),

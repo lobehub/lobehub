@@ -32,6 +32,7 @@ const Render = memo<MarkdownElementProps>(({ children, id }) => {
 
   return (
     <Thinking
+      showLatestLine
       citations={citations}
       content={children as string}
       thinking={isGenerating}

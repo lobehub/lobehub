@@ -36,6 +36,9 @@ const renderAdvance = (advance: GoalAdvanceSnapshot): string => {
     pad(clock(advance.startedAt), 9),
     pad(duration(advance.durationMs), 7),
     `${advance.ticks.length} tick${advance.ticks.length === 1 ? '' : 's'}`,
+    advance.repeats
+      ? `×${advance.repeats + 1}${advance.lastCompletedAt ? ` (last ${clock(advance.lastCompletedAt)})` : ''}`
+      : '',
     advance.childOperationIds?.length ? `→ ${advance.childOperationIds.join(', ')}` : '',
     advance.error ? `!! ${advance.error.message}` : '',
   ]

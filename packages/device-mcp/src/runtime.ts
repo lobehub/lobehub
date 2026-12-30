@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   getMcpServerFingerprint,
   isMcpThreadEntrypoint,
@@ -5,12 +7,18 @@ import {
   withListingUiMeta,
 } from '@lobechat/const/mcpApp';
 import type { McpElicitationContinuation, McpElicitationHost } from '@lobechat/mcp-elicitation';
+import {
+  isDeclaredMcpReadOnly,
+  modelMcpResult,
+  withMcpStructuredContent,
+} from '@lobechat/utils/mcpModelResult';
 
 import type { MCPClient } from './client';
 import {
   contentBlocksToMarkdown,
   type McpMediaUploader,
   type McpMediaUrlResolver,
+  uploadedImagesOf,
   uploadMediaBlocks,
 } from './content';
 import {
@@ -18,7 +26,7 @@ import {
   isStaleSessionError,
   serializeMcpClientParams,
 } from './sessionGuards';
-import type { MCPClientParams, ToolCallContent, ToolCallResult } from './types';
+import type { DeviceMcpGrant, MCPClientParams, ToolCallContent, ToolCallResult } from './types';
 
 const loadMcpClient = () => import('./client');
 
@@ -58,8 +66,24 @@ export interface McpCallOptions extends McpSessionOptions {
     signal: AbortSignal;
     continuation?: McpElicitationContinuation;
   };
+  /** A durable device grant belongs to one dispatch only. */
+  singleDispatch?: DeviceMcpGrant & {
+    /** Use the issuing principal for this result even during concurrent calls. */
+    uploadMedia?: McpMediaUploader;
+  };
   /** This call's deadline, e.g. the one a tunneled call carries. */
   timeoutMs?: number;
+}
+
+/** A verified refusal before tools/call. Network or tool failures never
+ * constitute proof that the device did not execute the request. */
+export class DeviceMcpPreflightError extends Error {
+  readonly reason: 'readOnly' | 'schema' | 'unavailable';
+
+  constructor(reason: DeviceMcpPreflightError['reason']) {
+    super('MCP tool unavailable for this device.');
+    this.reason = reason;
+  }
 }
 
 export interface McpToolOutput {
@@ -149,16 +173,24 @@ export class DeviceMcpRuntime {
   async createClient(
     params: MCPClientParams,
     { mcpApps = false, elicitationEnabled = false }: McpSessionOptions = {},
+    singleDispatch?: DeviceMcpGrant,
   ) {
     const { MCPClient } = await loadMcpClient();
     const client = new MCPClient(params, {
       clientName: this.options.clientName,
       mcpApps,
       ...(elicitationEnabled && { elicitationEnabled }),
+      ...(singleDispatch && { singleDispatch }),
       toolTimeoutMs: this.options.toolTimeoutMs,
     });
-    await client.initialize();
-    return client;
+    try {
+      singleDispatch?.signal?.throwIfAborted();
+      await client.initialize();
+      return client;
+    } catch (error) {
+      if (singleDispatch) await client.disconnect().catch(() => {});
+      throw error;
+    }
   }
 
   /**
@@ -202,6 +234,53 @@ export class DeviceMcpRuntime {
     }
   }
 
+  /** Sessions that announce MCP Apps, or elicitation, and ones that don't are pooled apart. */
+  private poolKey(
+    params: MCPClientParams,
+    { mcpApps = false, elicitationEnabled = false }: McpSessionOptions,
+  ) {
+    return `${elicitationEnabled ? 'elicitation:' : ''}${serializeMcpClientParams(params)}${mcpApps ? '#mcp-apps' : ''}`;
+  }
+
+  /**
+   * The pooled session under `key`, unless it has closed since its last use (a
+   * stdio process can exit at any time): that one is dropped, so the caller
+   * starts a new one instead of failing on it. Synchronous, so concurrent
+   * callers still share one replacement.
+   */
+  private takePooled(params: MCPClientParams, key: string): MCPClient | undefined {
+    const client = this.pool.get(key);
+    if (!client?.isClosed()) return client;
+
+    this.logger.warn('Pooled MCP session has closed, starting a new one:', { name: params.name });
+    void this.evictClient(params, client);
+    return undefined;
+  }
+
+  /**
+   * Whether `client` can no longer serve calls. Says nothing about whether the
+   * failed call reached the server, so it never authorizes a replay.
+   */
+  private isDeadSession(client: MCPClient | undefined, error: unknown): boolean {
+    return isDeadTransportError(error) || !!client?.isClosed();
+  }
+
+  /**
+   * The session an MCP App view's reads and calls run on: the one its tool
+   * ran on, so the view sees the state that call established. An agent run's
+   * call carries an interaction host and runs on the session that announces
+   * elicitation; a view's never does, so it reuses that session while it is
+   * pooled instead of starting a second process. Otherwise the MCP Apps one.
+   */
+  private async acquireViewClient(params: MCPClientParams): Promise<MCPClient> {
+    const interactiveKey = this.poolKey(params, { elicitationEnabled: true, mcpApps: true });
+    const interactive = this.takePooled(params, interactiveKey);
+    if (!interactive) return this.acquireClient(params, { mcpApps: true });
+
+    this.lastUsedAt.set(interactiveKey, Date.now());
+    return interactive;
+  }
+
   /**
    * Return a pooled client for the given params, creating (and caching) a new
    * one when the pool has no healthy entry. Callers must NOT disconnect the
@@ -211,15 +290,14 @@ export class DeviceMcpRuntime {
     params: MCPClientParams,
     { mcpApps = false, elicitationEnabled = false }: McpSessionOptions = {},
   ): Promise<MCPClient> {
-    // Sessions that announce MCP Apps and ones that don't are pooled apart
-    const key = `${elicitationEnabled ? 'elicitation:' : ''}${serializeMcpClientParams(params)}${mcpApps ? '#mcp-apps' : ''}`;
+    const key = this.poolKey(params, { elicitationEnabled, mcpApps });
 
     // Every acquire refreshes the session's idle clock (fire-and-forget —
     // reaping must never delay or fail the tool call it runs alongside).
     this.lastUsedAt.set(key, Date.now());
     void this.reapIdleClients().catch(() => {});
 
-    const cached = this.pool.get(key);
+    const cached = this.takePooled(params, key);
     if (cached) return cached;
 
     // Single-flight per key: concurrent manifest discovery + tool call on the
@@ -363,15 +441,15 @@ export class DeviceMcpRuntime {
         });
         return withListingUiMeta(result, uri, listed, true);
       });
-    const isSessionFailure = (error: unknown) =>
-      isStaleSessionError(error) || isDeadTransportError(error);
+    const isSessionFailure = (client: MCPClient, error: unknown) =>
+      isStaleSessionError(error) || this.isDeadSession(client, error);
 
     // Views are read only while MCP Apps are on, on a session that announces them
-    const client = await this.acquireClient(params, { mcpApps: true });
+    const client = await this.acquireViewClient(params);
     try {
       return await read(client);
     } catch (error) {
-      if (!isSessionFailure(error)) throw error;
+      if (!isSessionFailure(client, error)) throw error;
 
       this.logger.warn(
         'MCP App resource read failed on pooled session, retrying with a fresh one:',
@@ -380,11 +458,11 @@ export class DeviceMcpRuntime {
         },
       );
       await this.evictClient(params, client);
-      const retryClient = await this.acquireClient(params, { mcpApps: true });
+      const retryClient = await this.acquireViewClient(params);
       try {
         return await read(retryClient);
       } catch (retryError) {
-        if (isSessionFailure(retryError)) await this.evictClient(params, retryClient);
+        if (isSessionFailure(retryClient, retryError)) await this.evictClient(params, retryClient);
         throw retryError;
       }
     }
@@ -397,7 +475,10 @@ export class DeviceMcpRuntime {
     } catch (error) {
       // A broken session is the call's own failure: let runTool evict and
       // recover it, or every later view call would reuse the dead session
-      if (isStaleSessionError(error, client.getProtocolEra()) || isDeadTransportError(error)) {
+      if (
+        isStaleSessionError(error, client.getProtocolEra()) ||
+        this.isDeadSession(client, error)
+      ) {
         throw error;
       }
       this.logger.warn('Failed to resolve MCP App visibility for tool:', { error, toolName });
@@ -414,7 +495,10 @@ export class DeviceMcpRuntime {
       return await client.isToolHiddenFromModel(toolName);
     } catch (error) {
       // A broken session is the call's own failure, recovered by runTool
-      if (isStaleSessionError(error, client.getProtocolEra()) || isDeadTransportError(error)) {
+      if (
+        isStaleSessionError(error, client.getProtocolEra()) ||
+        this.isDeadSession(client, error)
+      ) {
         throw error;
       }
       this.logger.warn('Failed to resolve MCP App visibility for tool:', { error, toolName });
@@ -443,6 +527,7 @@ export class DeviceMcpRuntime {
       mcpApps = false,
       timeoutMs,
       interaction,
+      singleDispatch,
     }: McpCallOptions,
   ): Promise<McpToolOutput> {
     if (
@@ -491,24 +576,39 @@ export class DeviceMcpRuntime {
     const preferredModelDisplayMode = uiResourceUri
       ? (await client.getToolUiMeta(toolName))?.preferredModelDisplayMode
       : undefined;
-    const raw = (
-      timeoutMs === undefined && !interaction
+    const response = (
+      timeoutMs === undefined && !interaction && !singleDispatch
         ? await client.callTool(toolName, args)
-        : await client.callTool(toolName, args, { timeoutMs, ...interaction })
+        : await client.callTool(toolName, args, {
+            timeoutMs,
+            ...(singleDispatch && { signal: singleDispatch.signal }),
+            ...interaction,
+          })
     ) as ToolCallResult;
+    // Bound and sanitize a model-only receipt before side-effectful uploads.
+    const raw = singleDispatch ? modelMcpResult(response) : response;
+    if (!raw) throw new Error('Device MCP result exceeded the authorized budget.');
     // A view gets the tool's own MCP result: its media stays base64
     // `data`, not the uploaded keys the chat stores and renders
-    const processed: ToolCallContent[] =
-      raw.isError || fromApp || fromEntrypoint
-        ? raw.content
-        : await uploadMediaBlocks(raw.content, this.options.uploadMedia);
-    const content =
+    const uploads = !(raw.isError || fromApp || fromEntrypoint);
+    const processed: ToolCallContent[] = uploads
+      ? await uploadMediaBlocks(
+          raw.content,
+          singleDispatch?.uploadMedia ?? this.options.uploadMedia,
+        )
+      : raw.content;
+    const rendered =
       fromApp || fromEntrypoint
         ? processed.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
         : await contentBlocksToMarkdown(processed, this.options.getMediaUrl);
+    const content = singleDispatch
+      ? withMcpStructuredContent(rendered, raw.structuredContent)
+      : rendered;
+    const images = uploads ? await uploadedImagesOf(processed, this.options.getMediaUrl) : [];
     const state = {
       ...raw,
       content: processed,
+      ...(images.length > 0 && { images }),
       // MCP Apps: the `ui://` resource the chat renders this result with,
       // and the server it may be read back from
       ...(uiResourceUri &&
@@ -548,6 +648,29 @@ export class DeviceMcpRuntime {
     try {
       const args = options.fromEntrypoint ? {} : safeParseToRecord(rawArgs);
 
+      if (options.singleDispatch) {
+        options.singleDispatch.signal?.throwIfAborted();
+        const client = await this.createClient(params, { mcpApps: true }, options.singleDispatch);
+        try {
+          const listed = await client.listTools();
+          const matches = listed.filter((item) => item.name === toolName);
+          const [tool] = matches;
+          if (!tool || matches.length !== 1 || (await client.isToolHiddenFromModel(toolName)))
+            throw new DeviceMcpPreflightError('unavailable');
+          if (
+            !options.singleDispatch.expectedSchema ||
+            !isDeepStrictEqual(tool.inputSchema, options.singleDispatch.expectedSchema)
+          )
+            throw new DeviceMcpPreflightError('schema');
+          if (options.singleDispatch.requireReadOnly && !isDeclaredMcpReadOnly(tool.annotations))
+            throw new DeviceMcpPreflightError('readOnly');
+          options.singleDispatch.signal?.throwIfAborted();
+          return await this.callOnClient(client, params, toolName, args, options);
+        } finally {
+          await client.disconnect().catch(() => {});
+        }
+      }
+
       // The failing client is tagged onto the error so eviction carries an
       // identity guard.
       const runOn = (client: MCPClient) =>
@@ -561,13 +684,16 @@ export class DeviceMcpRuntime {
           }
         });
 
+      // A view's call runs where its tool did (see acquireViewClient)
+      const acquire = () =>
+        mcpApps && !options.interaction && (options.fromApp || options.fromEntrypoint)
+          ? this.acquireViewClient(params)
+          : this.acquireClient(params, {
+              mcpApps,
+              ...(options.interaction && { elicitationEnabled: true }),
+            });
       try {
-        return await runOn(
-          await this.acquireClient(params, {
-            mcpApps,
-            ...(options.interaction && { elicitationEnabled: true }),
-          }),
-        );
+        return await runOn(await acquire());
       } catch (firstError) {
         const failedClient = (firstError as { ranOnClient?: MCPClient })?.ranOnClient;
         if (!isStaleSessionError(firstError, failedClient?.getProtocolEra())) {
@@ -577,7 +703,7 @@ export class DeviceMcpRuntime {
           // could apply its side effect twice. Without eviction the dead
           // client stays pooled and every later same-key acquisition
           // returns the same unusable session until restart.
-          if (isDeadTransportError(firstError)) {
+          if (this.isDeadSession(failedClient, firstError)) {
             this.logger.warn('MCP tool call failed on a dead transport, evicting pooled session:', {
               message: (firstError as Error).message,
               toolName,
@@ -599,10 +725,7 @@ export class DeviceMcpRuntime {
         // Route replacement creation through acquireClient: it single-flights
         // per key, so two concurrent calls that shared the same stale client
         // and both failed build ONE replacement process.
-        const retryClient = await this.acquireClient(params, {
-          mcpApps,
-          ...(options.interaction && { elicitationEnabled: true }),
-        });
+        const retryClient = await acquire();
         try {
           return await runOn(retryClient);
         } catch (retryError) {
@@ -612,7 +735,7 @@ export class DeviceMcpRuntime {
           // replacement stays pooled.
           if (
             isStaleSessionError(retryError, retryClient.getProtocolEra()) ||
-            isDeadTransportError(retryError)
+            this.isDeadSession(retryClient, retryError)
           ) {
             await this.evictClient(params, retryClient);
           }
@@ -621,7 +744,7 @@ export class DeviceMcpRuntime {
       }
     } catch (error) {
       const enhanced = await withStdioOutput(error);
-      this.logger.error('callTool failed:', enhanced);
+      if (!options.singleDispatch) this.logger.error('callTool failed:', enhanced);
       throw enhanced;
     }
   }

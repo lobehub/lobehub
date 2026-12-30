@@ -10,5 +10,15 @@
   "readDetails": "Прочетете подробности",
   "title": "Дневник на промените",
   "versionDetails": "Детайли за версията",
-  "welcomeBack": "Добре дошли отново!"
+  "welcomeBack": "Добре дошли отново!",
+  "whatsNew.compactDensity.desc": "Списъците, менютата и панелите вече използват по-малки отстояния, така че на екрана се побира повече. Можете да се върнете към предишния изглед по всяко време от Настройки › Външен вид.",
+  "whatsNew.compactDensity.setting": "Компактен интерфейс",
+  "whatsNew.compactDensity.settingHint": "Изключете, за да се върнете към по-просторните отстояния",
+  "whatsNew.compactDensity.title": "По-компактен интерфейс по подразбиране",
+  "whatsNew.done": "Разбрах",
+  "whatsNew.eyebrow": "Какво ново",
+  "whatsNew.eyebrowStep": "Какво ново · {{current}} / {{total}}",
+  "whatsNew.next": "Напред",
+  "whatsNew.prev": "Назад",
+  "whatsNew.skip": "Пропусни"
 }

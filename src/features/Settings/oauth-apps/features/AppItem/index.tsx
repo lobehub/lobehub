@@ -8,6 +8,7 @@ import { MoreVerticalIcon, PowerIcon, PowerOffIcon, Trash2Icon } from 'lucide-re
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useOAuthAppStore } from '@/store/oauthApp';
 import { densityTokens } from '@/styles/density.stylex';
 import { type OAuthAppItem } from '@/types/oauthApp';
@@ -76,7 +77,7 @@ const AppItem = memo<AppItemProps>(({ app, canEdit, onOpen }) => {
         }
       }}
     >
-      <AppLogo logoUri={app.logoUri} name={app.name} size={36} />
+      <AppLogo logoUri={app.logoUri} name={app.name} size={ICON_DISPLAY_SIZE.sm} />
 
       {/* The client ID lives on the app page; the row only identifies the app. */}
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>

@@ -112,29 +112,6 @@ describe('ResolveAgentInterventionSchema', () => {
     expect(parse({ content: 'x'.repeat(65 * 1024) })).toBe(false);
     expect(parse({ content: 'bounded' })).toBe(true);
   });
-
-  it('keeps the marketplace external result discriminator exact', () => {
-    expect(
-      ResolveAgentInterventionSchema.safeParse({
-        ...wrapper,
-        action: {
-          itemId: 'item-1',
-          result: { kind: 'agent_marketplace', selectedIds: ['agent-1'] },
-          type: 'submit_custom',
-        },
-      }).success,
-    ).toBe(false);
-    expect(
-      ResolveAgentInterventionSchema.safeParse({
-        ...wrapper,
-        action: {
-          itemId: 'item-1',
-          result: { kind: 'agent_marketplace', selectedTemplateIds: ['agent-1'] },
-          type: 'submit_custom',
-        },
-      }).success,
-    ).toBe(true);
-  });
 });
 
 describe('ResolveAgentInterventionBySourceSchema', () => {
@@ -162,15 +139,6 @@ describe('ResolveAgentInterventionBySourceSchema', () => {
         action: { scope: 'once', type: 'approve_tool' },
       }),
     ).toMatchObject(source);
-    expect(
-      ResolveAgentInterventionBySourceSchema.safeParse({
-        ...source,
-        action: {
-          result: { kind: 'agent_marketplace', selectedTemplateIds: ['template-1'] },
-          type: 'submit_custom',
-        },
-      }).success,
-    ).toBe(true);
   });
 
   it('accepts only operation-scoped source Stop', () => {

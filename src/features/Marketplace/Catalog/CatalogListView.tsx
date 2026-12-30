@@ -7,6 +7,7 @@ import { memo, type ReactNode } from 'react';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { CatalogRowsSkeleton } from '@/components/Skeleton/MarketplaceCatalog';
 import { SkillListVariantProvider } from '@/features/Settings/skill/features/SkillListRow';
+import { densityVars } from '@/styles/densityVars';
 
 import { catalogStyles } from './styles';
 
@@ -38,7 +39,7 @@ const CatalogListView = memo<CatalogListViewProps>(
         loading={<CatalogRowsSkeleton count={12} />}
         onRetry={onRetry}
       >
-        <Flexbox gap={32} width={'100%'}>
+        <Flexbox gap={densityVars.space4xl} width={'100%'}>
           <SkillListVariantProvider value={'catalog'}>
             <div {...stylex.props(catalogStyles.grid)}>{children}</div>
           </SkillListVariantProvider>

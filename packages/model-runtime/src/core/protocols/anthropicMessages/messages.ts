@@ -342,7 +342,12 @@ export const buildAnthropicMessages = async (
   } = {},
 ): Promise<Anthropic.Messages.MessageParam[]> => {
   // Every image is inlined as base64, so keep the request under the body limit first.
-  const oaiMessages = await inlineImagesWithinBudget(inputMessages, options.imageBudget);
+  // One dead link must not fail the request: the image stays in the history, so every later
+  // turn would fail as well.
+  const oaiMessages = await inlineImagesWithinBudget(inputMessages, {
+    ...options.imageBudget,
+    omitUnavailable: true,
+  });
   const messages: Anthropic.Messages.MessageParam[] = [];
 
   // === Two-pass strategy to guarantee tool_use / tool_result pairing ===
@@ -439,6 +444,17 @@ export const buildAnthropicMessages = async (
     const anthropicMessage = await buildAnthropicMessage(message);
     if (anthropicMessage) {
       messages.push(anthropicMessage);
+    }
+  }
+
+  if (options.enabledContextCaching) {
+    // The last message is wrapped in a block to carry cache_control. Anthropic merges a run of
+    // consecutive user strings into different tokens than blocks, so a message whose form flips
+    // once it is no longer last breaks the prefix cached up to it on the next turn.
+    for (const message of messages.slice(0, -1)) {
+      if (message.role === 'user' && typeof message.content === 'string') {
+        message.content = [{ text: message.content, type: 'text' }];
+      }
     }
   }
 

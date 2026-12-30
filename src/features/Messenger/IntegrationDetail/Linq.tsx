@@ -17,6 +17,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { usePermission } from '@/hooks/usePermission';
 import { messengerService } from '@/services/messenger';
 import { messengerActions } from '@/store/messenger';
@@ -193,13 +194,18 @@ const LinqLinkSetup = memo<LinqLinkSetupProps>(({ disabled, onLinked }) => {
           <Button
             disabled={disabled}
             icon={<Icon icon={MessageCircleIcon} />}
-            type="primary"
+            variant="primary"
             onClick={start}
           >
             {t('messenger.linq.connectCta')}
           </Button>
         )}
-        {(state.stage === 'loading' || state.stage === 'linked') && <Spin size="large" />}
+        {state.stage === 'loading' && (
+          <div className={styles.qrSlot}>
+            <QrCodeSketch size={QR_SIZE} />
+          </div>
+        )}
+        {state.stage === 'linked' && <Spin size="large" variant="network" />}
         {state.stage === 'waiting' && (
           <>
             <div className={styles.qrSlot}>
@@ -222,7 +228,7 @@ const LinqLinkSetup = memo<LinqLinkSetupProps>(({ disabled, onLinked }) => {
             <Button
               href={state.session.deepLink.sms}
               icon={<Icon icon={MessageCircleIcon} />}
-              type="primary"
+              variant="primary"
             >
               {t('messenger.linq.openMessages')}
             </Button>
@@ -243,7 +249,7 @@ const LinqLinkSetup = memo<LinqLinkSetupProps>(({ disabled, onLinked }) => {
             <Button
               disabled={disabled}
               icon={<Icon icon={RefreshCwIcon} />}
-              type="primary"
+              variant="primary"
               onClick={start}
             >
               {t('messenger.linq.retry')}
@@ -254,7 +260,7 @@ const LinqLinkSetup = memo<LinqLinkSetupProps>(({ disabled, onLinked }) => {
         {state.stage === 'refreshError' && (
           <Flexbox align="center" gap={12} width="100%">
             <Alert showIcon message={state.message} type="warning" />
-            <Button icon={<Icon icon={RefreshCwIcon} />} type="primary" onClick={finishLinked}>
+            <Button icon={<Icon icon={RefreshCwIcon} />} variant="primary" onClick={finishLinked}>
               {t('messenger.linq.refresh')}
             </Button>
           </Flexbox>

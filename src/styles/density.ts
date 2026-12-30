@@ -13,11 +13,14 @@ export interface ActionSize {
 }
 
 export interface DensityTokens {
+  avatarSize: number;
   badgeHeight: number;
   badgeMinWidth: number;
+  cardIconSize: number;
   cardPadding: number;
   contentGap: number;
   controlHeight: number;
+  displayFontSize: number;
   fontSize: number;
   gap: number;
   headerActionSize: ActionSize;
@@ -25,10 +28,13 @@ export interface DensityTokens {
   headerAvatarSize: number;
   headerChevronSize: number;
   headerHeight: number;
+  headingFontSize: number;
+  heroIconSize: number;
   iconBox: number;
   iconSize: number;
   largeIconSize: number;
   lineHeight: number;
+  listIconSize: number;
   listRowHeight: number;
   modalPadding: number;
   paddingInline: number;
@@ -41,6 +47,20 @@ export interface DensityTokens {
   rowHeight: number;
   sectionGap: number;
   sectionHeaderHeight: number;
+  smallIconSize: number;
+  space2xl: number;
+  space2xs: number;
+  space3xl: number;
+  space4xl: number;
+  space5xl: number;
+  spaceBase: number;
+  spaceLg: number;
+  spaceMd: number;
+  spaceSm: number;
+  spaceXl: number;
+  spaceXs: number;
+  thumbnailSize: number;
+  titleFontSize: number;
   toolbarHeight: number;
   treeItemHeight: number;
 }
@@ -59,6 +79,7 @@ const withDerivedTokens = ({
   headerActionSmallSize: { blockSize: scale.iconBox, size: headerSmallIconSize },
   headerChevronSize: headerSmallIconSize,
   sectionHeaderHeight: scale.controlHeight,
+  smallIconSize: headerSmallIconSize,
   treeItemHeight: scale.controlHeight,
 });
 

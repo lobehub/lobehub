@@ -1,4 +1,5 @@
 import type {
+  CliConnectorType,
   ConnectorCatalogItem,
   ConnectorCategory,
   OfficialMcpServerType,
@@ -18,6 +19,8 @@ export interface MarketplaceApp {
   channel?: MessengerPlatformItem;
   channelLinked: boolean;
   channelPending: boolean;
+  /** Connected through the vendor's CLI in the sandbox, with its own QR connect flow. */
+  cliConnector?: CliConnectorType;
   id: string;
   integrationConnected: boolean;
   name: string;
@@ -52,6 +55,7 @@ const VENDOR_BY_ID: Record<string, { name: string; url: string }> = {
   'confluence': { name: 'Atlassian', url: 'https://www.atlassian.com/software/confluence' },
   'discord': { name: 'Discord', url: 'https://discord.com' },
   'dropbox': { name: 'Dropbox', url: 'https://www.dropbox.com' },
+  'feishu': { name: 'Feishu', url: 'https://www.feishu.cn' },
   'figma': { name: 'Figma', url: 'https://www.figma.com' },
   'github': { name: 'GitHub', url: 'https://github.com' },
   'gmail': { name: 'Google', url: 'https://mail.google.com' },
@@ -87,11 +91,13 @@ export interface AppFacts {
 }
 
 /** The "Information" card's maker rows: the app's vendor, then who integrated it. */
-export const getAppFacts = (app: Pick<MarketplaceApp, 'id' | 'name' | 'tool'>): AppFacts => {
+export const getAppFacts = (
+  app: Pick<MarketplaceApp, 'cliConnector' | 'id' | 'name' | 'tool'>,
+): AppFacts => {
   const integrator =
     app.tool?.type === 'composio'
       ? 'Composio'
-      : app.tool?.type === 'lobehub'
+      : app.tool?.type === 'lobehub' || app.cliConnector
         ? 'LobeHub'
         : undefined;
   const vendor = VENDOR_BY_ID[app.id];
@@ -120,6 +126,8 @@ export const getAppHome = (app: MarketplaceApp) => {
 
 export const buildMarketplaceApps = ({
   channels,
+  cliConnectors = [],
+  isCliConnectorConnected = () => false,
   isToolConnected,
   integrationConnected,
   installedChannels,
@@ -129,6 +137,8 @@ export const buildMarketplaceApps = ({
   tools,
 }: {
   channels: readonly MessengerPlatformItem[];
+  cliConnectors?: readonly CliConnectorType[];
+  isCliConnectorConnected?: (identifier: string) => boolean;
   isToolConnected: (tool: ConnectorCatalogItem) => boolean;
   integrationConnected: (id: string) => boolean;
   installedChannels: ReadonlySet<string>;
@@ -165,6 +175,20 @@ export const buildMarketplaceApps = ({
       name: server.label,
       officialMcp: server,
       toolConnected: isOfficialMcpConnected(server.identifier),
+    });
+  }
+
+  // A CLI connector is the only way its app connects, so it takes the id over.
+  for (const connector of cliConnectors) {
+    apps.set(connector.identifier, {
+      category: connector.category,
+      channelLinked: false,
+      channelPending: false,
+      cliConnector: connector,
+      id: connector.identifier,
+      integrationConnected: false,
+      name: connector.label,
+      toolConnected: isCliConnectorConnected(connector.identifier),
     });
   }
 

@@ -8,6 +8,8 @@ import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime';
 import { createRouterRuntime } from '../../core/RouterRuntime';
+import { resolveToolResultAnchoring } from '../../core/toolResultAnchoring';
+import { rewriteBaseURLPath, stripBaseURLPath } from '../../utils/baseURL';
 import { buildDeepSeekAnthropicPayload, buildDeepSeekOpenAIPayload } from './chatPayload';
 import {
   buildDeepSeekGenerateObjectPayload,
@@ -22,17 +24,28 @@ const DEEPSEEK_ANTHROPIC_BASE_URL_PATTERN = /\/anthropic\/?$/;
 const DEEPSEEK_ANTHROPIC_MODEL_BASE_URL_PATTERN = /\/anthropic(?:\/v1\/messages)?\/?$/;
 const DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN = /\/v1\/messages\/?$/;
 
+// The official endpoint anchors by default; DEEPSEEK_TOOL_ANCHORING decides for every relay at
+// once. A router channel's own `toolResultAnchoring` is applied before this gate is consulted.
+const anchorDeepSeekToolsInToolResults = ({ baseURL }: { baseURL?: string }) =>
+  resolveToolResultAnchoring({
+    baseURL,
+    officialHosts: ['api.deepseek.com'],
+    override: process.env.DEEPSEEK_TOOL_ANCHORING,
+  });
+
 type DeepSeekSDKType = 'anthropic' | 'openai';
 
 const normalizeDeepSeekAnthropicBaseURL = (baseURL?: string | null) =>
-  baseURL?.replace(DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN, '');
+  baseURL ? stripBaseURLPath(baseURL, DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN) : undefined;
 
 const normalizeDeepSeekOpenAIModelBaseURL = (baseURL?: string | null) => {
   if (!baseURL) return DEFAULT_DEEPSEEK_BASE_URL;
 
-  return baseURL
-    .replace(DEEPSEEK_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
-    .replace(DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1');
+  return rewriteBaseURLPath(baseURL, (path) =>
+    path
+      .replace(DEEPSEEK_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
+      .replace(DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1'),
+  );
 };
 
 /**
@@ -49,6 +62,7 @@ const resolveDeepSeekSDKType = (sdkType: unknown): DeepSeekSDKType | undefined =
 export const anthropicParams = createAnthropicCompatibleParams({
   baseURL: DEFAULT_DEEPSEEK_ANTHROPIC_BASE_URL,
   chatCompletion: {
+    anchorToolsInToolResults: anchorDeepSeekToolsInToolResults,
     handlePayload: buildDeepSeekAnthropicPayload,
   },
   customClient: {},
@@ -64,6 +78,7 @@ export const LobeDeepSeekAnthropicAI = createAnthropicCompatibleRuntime(anthropi
 export const openAIParams = {
   baseURL: DEFAULT_DEEPSEEK_BASE_URL,
   chatCompletion: {
+    anchorToolsInToolResults: anchorDeepSeekToolsInToolResults,
     // DeepSeek upstream rejects requests where input alone exceeds the
     // model context window with a 400 carrying `max_completion=0` in the
     // message. Fail fast before round-tripping. See .

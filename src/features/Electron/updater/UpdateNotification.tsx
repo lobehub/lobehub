@@ -18,12 +18,15 @@ import { useTranslation } from 'react-i18next';
 
 import { autoUpdateService } from '@/services/electron/autoUpdate';
 import { rendererOtaService } from '@/services/electron/rendererOta';
-import { densityVars } from '@/styles/densityVars';
 
 import { applyCoreUpdate } from './applyCoreUpdate';
 import { formatCoreVersion } from './coreVersion';
 import { selectUpdateInfo } from './selectUpdateInfo';
 import { useAppliedNotice } from './useAppliedNotice';
+import { SwapText, useSwapPulse } from './VersionSwap';
+
+/** Stands in for {{version}} so a translated sentence can be split around the version. */
+const VERSION_SLOT = '\uE000';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   installLaterCloseButton: css`
@@ -64,7 +67,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     max-inline-size: calc(100vw - 32px);
     padding-block: 8px;
-    padding-inline: ${densityVars.contentGap} 8px;
+    /* Start the text past the corner arc so no glyph sits under the curve */
+    padding-inline: calc(${cssVar.borderRadiusLG} + 4px) 8px;
     border-radius: ${cssVar.borderRadiusLG};
 
     font-size: ${cssVar.fontSizeSM};
@@ -121,7 +125,7 @@ const UpdateDetailContent = memo<UpdateDetailContentProps>(({ updateInfo }) => {
         </BaseButton>
         <BaseButton
           loading={isInstalling}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();
@@ -160,6 +164,13 @@ export const UpdateNotification: React.FC = () => {
     setAppliedVersion,
   } = useAppliedNotice(!!updateInfo);
   const receivedUpdateEvent = useRef(false);
+  const pulse = useSwapPulse(updateInfo?.version);
+  const toastProps = {
+    className: pulse.className
+      ? `${styles.installLaterToast} ${pulse.className}`
+      : styles.installLaterToast,
+    onAnimationEnd: pulse.onAnimationEnd,
+  };
   useEffect(() => {
     let active = true;
     rendererOtaService
@@ -216,18 +227,23 @@ export const UpdateNotification: React.FC = () => {
   };
 
   if (updateInfo?.kind === 'renderer' || updateInfo?.kind === 'core-reload') {
+    const [readyBefore, readyAfter = ''] = tElectron('updater.rendererReady', {
+      version: VERSION_SLOT,
+    }).split(VERSION_SLOT);
     return (
-      <div className={styles.installLaterToast}>
+      <div {...toastProps}>
         <span>
-          {tElectron('updater.rendererReady', { version: formatCoreVersion(updateInfo.version) })}
+          {readyBefore}
+          <SwapText text={formatCoreVersion(updateInfo.version)} />
+          {readyAfter}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.ignore')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(false)}
         >
           {tElectron('updater.upgradeNow')}
@@ -238,18 +254,19 @@ export const UpdateNotification: React.FC = () => {
 
   if (updateInfo?.kind === 'core-relaunch') {
     return (
-      <div className={styles.installLaterToast}>
+      <div {...toastProps}>
         <span>
           {tElectron('updater.updateReady')}
-          {` · ${formatCoreVersion(updateInfo.version)}`}
+          {' · '}
+          <SwapText text={formatCoreVersion(updateInfo.version)} />
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(true)}
         >
           {tElectron('updater.upgradeNow')}
@@ -264,7 +281,7 @@ export const UpdateNotification: React.FC = () => {
         <span>
           {tElectron('updater.rendererUpdated', { version: formatCoreVersion(appliedVersion) })}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={dismissAppliedNotice}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={dismissAppliedNotice}>
           {tElectron('updater.ignore')}
         </BaseButton>
       </div>
@@ -288,18 +305,23 @@ export const UpdateNotification: React.FC = () => {
 
   if (installConfirmMode === 'unconfirm')
     return (
-      <div className={styles.installLaterToast}>
+      <div {...toastProps}>
         <span style={{ cursor: 'pointer' }} onClick={() => openUpdateDetailModal(updateInfo)}>
           {tElectron('updater.updateReady')}
-          {updateInfo?.version ? ` · ${updateInfo.version}` : ''}
+          {updateInfo?.version ? ' · ' : ''}
+          {updateInfo?.version ? <SwapText text={updateInfo.version} /> : null}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => autoUpdateService.installLater()}>
+        <BaseButton
+          size={'small'}
+          variant={'ghost'}
+          onClick={() => autoUpdateService.installLater()}
+        >
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();

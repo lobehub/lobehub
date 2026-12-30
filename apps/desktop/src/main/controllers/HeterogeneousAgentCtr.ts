@@ -1,8 +1,12 @@
+import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
+
 import type { ClaudeCodeAccountProfiles } from '@/modules/heterogeneousAgent/claudeCodeAccounts';
 import type { RemoteServerAuth } from '@/modules/heterogeneousAgent/fileStorePort';
+import { buildProxyEnv } from '@/modules/networkProxy/envBuilder';
 
 import type HeterogeneousAgentImplementation from './HeterogeneousAgentImpl';
 import type { LhHeteroExecCancellationResult } from './HeterogeneousAgentImpl';
+import type { CancelSteerParams, SteerSessionParams } from './heterogeneousAgentSteer';
 import { ControllerModule, IpcMethod } from './index';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
@@ -104,6 +108,22 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
   }
 
   @IpcMethod()
+  async getAntigravityQuota(params: AntigravityQuotaParams = {}) {
+    const [{ getAntigravityQuota }, { buildInheritedSpawnEnv }] = await Promise.all([
+      import('@lobechat/device-control'),
+      import('./HeterogeneousAgentImpl'),
+    ]);
+    return getAntigravityQuota({
+      ...params,
+      env: {
+        ...buildInheritedSpawnEnv(),
+        ...buildProxyEnv(this.app.storeManager.get('networkProxy')),
+        ...params.env,
+      },
+    });
+  }
+
+  @IpcMethod()
   async getCodexQuota(...args: Parameters<Implementation['getCodexQuota']>) {
     return (await this.getImplementation()).getCodexQuota(...args);
   }
@@ -174,9 +194,27 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
     return (await this.getImplementation()).getKimiCodeQuota(...args);
   }
 
+  /** Deliver a message into the session's running turn (Follow-up behavior: Steer). */
   @IpcMethod()
-  async steerSession(...args: Parameters<Implementation['steerSession']>) {
-    return (await this.getImplementation()).steerSession(...args);
+  async steerSession(params: SteerSessionParams) {
+    const [implementation, { steerAgentSession }] = await Promise.all([
+      this.getImplementation(),
+      import('./heterogeneousAgentSteer'),
+    ]);
+    return steerAgentSession(
+      implementation.getSession(params.sessionId),
+      params,
+      implementation.fileCacheDir,
+    );
+  }
+
+  @IpcMethod()
+  async cancelSteer(params: CancelSteerParams) {
+    const [implementation, { cancelSteeredMessage }] = await Promise.all([
+      this.getImplementation(),
+      import('./heterogeneousAgentSteer'),
+    ]);
+    return cancelSteeredMessage(implementation.getSession(params.sessionId), params);
   }
 
   @IpcMethod()

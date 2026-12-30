@@ -305,10 +305,18 @@ describe('connector visibility — agent configuration', () => {
       .set({ isEnabled: false })
       .where(eq(userConnectors.id, privateRow.id));
     const model = new ConnectorModel(serverDB, owner, workspaceId);
+    const configurable = (row: typeof sharedRow) => ({
+      agentId: null,
+      createdAt: row.createdAt,
+      id: row.id,
+      identifier: 'notion',
+      sourceType: row.sourceType,
+      status: 'connected',
+    });
 
     expect(await model.queryAvailableForAgent(privateAgent)).toEqual([
-      { id: privateRow.id, identifier: 'notion', isEnabled: false, status: 'connected' },
-      { id: sharedRow.id, identifier: 'notion', isEnabled: true, status: 'connected' },
+      { ...configurable(privateRow), isEnabled: false },
+      { ...configurable(sharedRow), isEnabled: true },
     ]);
   });
 });

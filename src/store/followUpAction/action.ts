@@ -1,4 +1,4 @@
-import type { FollowUpChip, FollowUpHint, FollowUpModelConfig } from '@lobechat/types';
+import type { FollowUpChip, FollowUpModelConfig } from '@lobechat/types';
 
 import { cacheScope, createReplicaSlice, recordLens } from '@/libs/replica';
 import { aiChatService } from '@/services/aiChat';
@@ -18,7 +18,6 @@ const IDLE_SLOT: FollowUpActionSlot = { chips: [], status: 'idle' };
 type Setter = StoreSetter<FollowUpActionStore>;
 
 interface FetchForParams {
-  hint?: FollowUpHint;
   modelConfig: FollowUpModelConfig;
   threadId?: string;
   topicId: string;
@@ -106,7 +105,6 @@ export class FollowUpActionImpl {
 
     const result = await followUpActionService.extract(
       {
-        hint: params.hint,
         modelConfig: params.modelConfig,
         threadId: params.threadId,
         topicId: params.topicId,

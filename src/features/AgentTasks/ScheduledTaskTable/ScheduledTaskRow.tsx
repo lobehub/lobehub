@@ -135,10 +135,10 @@ export const ScheduledTaskRow = ({
       >
         <div {...stylex.props(scheduleTableStyles.taskCell)}>
           <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0}>
-            <Icon color={visual.color} icon={visual.icon} size={16} style={{ flex: 'none' }} />
+            <Icon color={visual.color} icon={visual.icon} style={{ flex: 'none' }} />
             {task.visibility === 'private' && (
               <Tooltip title={t('createTask.visibility.helperPrivate')}>
-                <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={14} />
+                <Icon color={cssVar.colorTextDescription} icon={LockIcon} />
               </Tooltip>
             )}
             {name && (

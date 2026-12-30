@@ -1,3 +1,5 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+import { normalizeBriefActions, normalizeBriefDecisionMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -10,7 +12,13 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentSignalSelfReviewBriefService } from '@/server/services/agentSignal/services/briefs/selfReview';
 import { NIGHTLY_REVIEW_BRIEF_TRIGGER } from '@/server/services/agentSignal/services/selfIteration/review/brief';
 import { BriefService } from '@/server/services/brief';
+import {
+  briefSurfaceMetadata,
+  isNoChangeBrief,
+  validateBriefSurface,
+} from '@/server/services/brief/surface';
 import { resolveTaskOrThrow } from '@/server/services/task/utils';
+import { notifyUsers } from '@/server/services/user/notify';
 
 import { applyGoalBriefAction } from './_helpers/goalBriefAction';
 
@@ -32,8 +40,17 @@ const briefProcedure = wsCompatProcedure.use(serverDatabase);
  * (`:all` for Owner, `:owner` for Admin/Member) and Viewer does not. It is NOT
  * `task:update` — that is not an RBAC action at all and is rejected for every
  * role including Owner, which is what broke this router before (lobehub#17507).
+ *
+ * Every write also tells the user's open clients: `lh brief` and other devices
+ * change briefs that a sidebar or Home already shows.
  */
-const briefWriteProcedure = briefProcedure.use(withScopedPermission('agent:update'));
+const briefWriteProcedure = briefProcedure
+  .use(withScopedPermission('agent:update'))
+  .use(async (opts) => {
+    const result = await opts.next();
+    if (result.ok) await notifyUsers(REALTIME_USER_TOPICS.briefs, [opts.ctx.userId]);
+    return result;
+  });
 
 const idInput = z.object({ id: z.string() });
 
@@ -42,8 +59,14 @@ const createSchema = z.object({
   agentId: z.string().optional(),
   artifacts: z.array(z.string()).optional(),
   cronJobId: z.string().optional(),
+  /** `metadata.decision`, cleaned by `normalizeBriefDecisionMetadata`; ignored on other types. */
+  decision: z.record(z.string(), z.unknown()).optional(),
+  /** A report with nothing new; ignored on other types. */
+  noChange: z.boolean().optional(),
   priority: z.enum(['urgent', 'normal', 'info']).default('info'),
   summary: z.string().min(1),
+  /** The brief's card: the A2UI messages of one surface, checked by `validateBriefSurface`. */
+  surface: z.object({ operations: z.array(z.record(z.string(), z.unknown())).min(1) }).optional(),
   taskId: z.string().optional(),
   title: z.string().min(1),
   topicId: z.string().optional(),
@@ -59,14 +82,37 @@ const listSchema = z.object({
 export const briefRouter = router({
   create: briefWriteProcedure.input(createSchema).mutation(async ({ input, ctx }) => {
     try {
-      const { artifacts, ...rest } = input;
+      const { artifacts, decision: details, noChange: unchanged, surface, ...rest } = input;
+      const noChange = isNoChangeBrief(rest.type, unchanged);
+      const card =
+        surface && !noChange ? await validateBriefSurface(surface.operations) : undefined;
+      if (card && !card.ok)
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `The card cannot go on a brief:\n${card.errors.map((line) => `- ${line}`).join('\n')}`,
+        });
+      const actions = rest.actions && normalizeBriefActions(rest.actions);
+      const decision =
+        rest.type === 'decision'
+          ? normalizeBriefDecisionMetadata(
+              details,
+              (actions ?? []).map(({ key }) => String(key)),
+            )
+          : undefined;
+      const metadata = {
+        ...(decision && { decision }),
+        ...briefSurfaceMetadata(noChange, card?.surface),
+      };
       // Legacy clients pass artifacts as a flat doc-id list; the storage shape
       // is the structured `BriefArtifacts` object. Adapt at the boundary.
       const createData: Parameters<BriefModel['create']>[0] = {
         ...rest,
+        ...(actions && { actions }),
         artifacts: artifacts?.length
           ? { documents: artifacts.map((id) => ({ id, kind: null, title: null })) }
           : undefined,
+        ...(Object.keys(metadata).length > 0 && { metadata }),
+        ...(noChange && { priority: 'info' }),
       };
 
       // Resolve taskId if it's an identifier
@@ -163,8 +209,15 @@ export const briefRouter = router({
   // Day-scoped news digest for the home inbox. The client computes the local
   // [startAt, endAt) day boundaries — the server has no per-user timezone on
   // this path, and absolute instants keep the query timezone-agnostic.
+  // `excludeNoChange` is opt-in: the mobile app folds those reports itself.
   listNewsByDay: briefProcedure
-    .input(z.object({ endAt: z.coerce.date(), startAt: z.coerce.date() }))
+    .input(
+      z.object({
+        endAt: z.coerce.date(),
+        excludeNoChange: z.boolean().optional(),
+        startAt: z.coerce.date(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       try {
         const service = new BriefService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);

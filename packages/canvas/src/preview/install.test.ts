@@ -43,7 +43,7 @@ it.each(['lowercase', 'uppercase'])(
       return `blob:null/${blobs.length}`;
     });
     const write = vi.spyOn(document, 'write').mockImplementation(() => {});
-    vi.spyOn(document, 'open').mockImplementation(() => document);
+    vi.spyOn(document, 'open').mockImplementation(() => document as unknown as Window);
     vi.spyOn(document, 'close').mockImplementation(() => {});
     installCanvasProject(
       prepareCanvasProject({

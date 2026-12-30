@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '@/const/iconSize';
 import Image from '@/libs/next/Image';
 
 interface WebFaviconProps {
@@ -7,7 +8,7 @@ interface WebFaviconProps {
   url: string;
 }
 
-const WebFavicon = ({ url, title, alt, size = 14 }: WebFaviconProps) => {
+const WebFavicon = ({ url, title, alt, size = ICON_SIZE.sm }: WebFaviconProps) => {
   const urlObj = new URL(url);
   const host = urlObj.hostname;
 

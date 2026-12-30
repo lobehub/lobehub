@@ -7,6 +7,11 @@ import { LOBE_FILE_LINK_TAG } from './parse';
 import { rehypeFileLink } from './rehypePlugin';
 
 const mockConstEnv = vi.hoisted(() => ({ isDesktop: false }));
+const mockServerConfig = vi.hoisted(() => ({ fileLinkOrigin: undefined as string | undefined }));
+
+vi.mock('@/store/serverConfig', () => ({
+  getServerConfigStoreState: () => ({ serverConfig: { ...mockServerConfig } }),
+}));
 
 vi.mock('@lobechat/const', async (importOriginal) => {
   const actual = await importOriginal<typeof LobechatConstModule>();
@@ -24,6 +29,7 @@ const ORIGIN = () => window.location.origin;
 
 beforeEach(() => {
   mockConstEnv.isDesktop = false;
+  mockServerConfig.fileLinkOrigin = undefined;
   useElectronStore.setState({ dataSyncConfig: { storageMode: 'cloud' } });
 });
 
@@ -105,6 +111,29 @@ describe('rehypeFileLink', () => {
     run(tree);
 
     expect((tree as any).children[0].tagName).toBe('a');
+  });
+
+  it('retags a link on the configured file-link host (LOBEHUB_URL)', () => {
+    mockServerConfig.fileLinkOrigin = 'https://files.example.com';
+    const href = 'https://files.example.com/f/file_abc123';
+    const tree = {
+      type: 'root',
+      children: [
+        {
+          type: 'element',
+          tagName: 'a',
+          properties: { href },
+          children: [{ type: 'text', value: 'report.pdf' }],
+        },
+      ],
+    };
+
+    run(tree);
+
+    const node = (tree as any).children[0];
+    expect(node.tagName).toBe(LOBE_FILE_LINK_TAG);
+    expect(node.properties.fileId).toBe('file_abc123');
+    expect(node.properties.proxyHref).toBe('/f/file_abc123');
   });
 
   it('leaves a normal external link untouched', () => {

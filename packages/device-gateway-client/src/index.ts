@@ -1,5 +1,5 @@
 export type { GatewayClientLogger, GatewayClientOptions } from './client';
-export { GatewayClient } from './client';
+export { GatewayClient, isJwtExpired, networkInterfaceFingerprint, parseJwtExpMs } from './client';
 export type { CompletionReporter, WatchToolCallCompletionOptions } from './completionWatch';
 export {
   DEFAULT_COMPLETION_MAX_AGE_MS,
@@ -7,6 +7,8 @@ export {
   watchToolCallCompletion,
   withCompletionWatch,
 } from './completionWatch';
+export type { ConnectionStatusSource } from './connectionLoss';
+export { watchConnectionLoss } from './connectionLoss';
 export type {
   DeviceTransportFailure,
   DeviceTransportOperation,
@@ -18,6 +20,8 @@ export {
   DeviceTransportErrorCode,
 } from './deviceTransportError';
 export * from './endpoint';
+export type { GoGatewayCredential, GoGatewayTicketRequest } from './goTicket';
+export { requestGoGatewayTicket } from './goTicket';
 export type {
   DeviceMessageApiResult,
   DeviceRpcResult,
@@ -30,5 +34,6 @@ export { GatewayHttpClient } from './http';
 export type { DeviceTunnelHostOptions } from './tunnel';
 export { DeviceTunnelHost } from './tunnel';
 export * from './types';
+export { createWebSocketProxyAgent, resolveWebSocketProxyUrl } from './wsProxyAgent';
 export type { TunnelUpstreamFactory, TunnelUpstreamSocket } from './wsTunnel';
 export type { DeviceMetricSample } from '@lobechat/types';

@@ -1,4 +1,4 @@
-import { buildGraphShape, computeGraphDelta, reconstructFinalGraph } from './delta';
+import { buildGraphShape, computeGraphDelta, reconstructFinalGraph, sameJsonValue } from './delta';
 import { partialToTrajectory } from './store/file-store';
 import type { IGoalTraceStore } from './store/types';
 import type {
@@ -29,6 +29,43 @@ export interface RecordAdvanceInput {
   ticks: RecordTickInput[];
   trigger: GoalAdvanceTrigger;
 }
+
+/**
+ * A tick's decision content, without the clock and position that differ on
+ * every run, or the delta that only says how it got to the state it read.
+ */
+const tickDecision = ({
+  at: _at,
+  graphDelta: _graphDelta,
+  index: _index,
+  ...rest
+}: GoalTickSnapshot) => rest;
+
+/**
+ * Whether an advance only repeated the previous one: same trigger, no error, no
+ * operation put in flight, no graph change and no effect, and every tick
+ * decided exactly what the previous advance's matching tick decided.
+ *
+ * Such an advance carries no information the trajectory does not already
+ * hold — replaying it reproduces the previous advance — so it is counted on
+ * that advance instead of being stored again.
+ */
+const repeatsAdvance = (
+  previous: GoalAdvanceSnapshot,
+  input: RecordAdvanceInput,
+  ticks: GoalTickSnapshot[],
+): boolean => {
+  if (previous.error || input.error) return false;
+  if (previous.trigger !== input.trigger) return false;
+  if (previous.childOperationIds?.length || input.childOperationIds?.length) return false;
+  if (previous.ticks.length !== ticks.length) return false;
+
+  return ticks.every((tick, index) => {
+    if (tick.graphDelta || tick.effects.length > 0) return false;
+    const before = previous.ticks[index];
+    return sameJsonValue(tickDecision(before), tickDecision(tick));
+  });
+};
 
 /**
  * Append one advance to a goal's in-progress trajectory.
@@ -68,6 +105,22 @@ export const appendAdvanceToPartial = async (
   });
 
   const completedAt = input.completedAt ?? Date.now();
+  const previous = advances.at(-1);
+
+  if (previous && repeatsAdvance(previous, input, ticks)) {
+    const folded: GoalAdvanceSnapshot = {
+      ...previous,
+      lastCompletedAt: completedAt,
+      repeats: (previous.repeats ?? 0) + 1,
+    };
+    const updated: Partial<GoalTrajectory> = {
+      ...partial,
+      advances: [...advances.slice(0, -1), folded],
+    };
+    await store.savePartial(goalId, updated);
+    return partialToTrajectory(goalId, updated);
+  }
+
   const advance: GoalAdvanceSnapshot = {
     childOperationIds: input.childOperationIds?.length ? input.childOperationIds : undefined,
     completedAt,

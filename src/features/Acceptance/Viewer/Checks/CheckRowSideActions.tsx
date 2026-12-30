@@ -26,10 +26,9 @@ export const CheckRowSideActions = memo<CheckRowSideActionsProps>(
 
     const commentButton = onCommentEvidence ? (
       <Button
-        outdent
         icon={<Icon icon={MessageSquare} />}
         style={{ alignSelf: inline ? undefined : 'flex-start' }}
-        type={'text'}
+        variant={'text'}
         onClick={(event) => {
           event.stopPropagation();
           onCommentEvidence();
@@ -55,7 +54,7 @@ export const CheckRowSideActions = memo<CheckRowSideActionsProps>(
               disabled={reviewPending && !accepting}
               icon={<Icon icon={Check} />}
               loading={accepting}
-              type={'primary'}
+              variant={'primary'}
               onClick={handleAccept}
             >
               {t('acceptance.review.accept')}
@@ -73,7 +72,7 @@ export const CheckRowSideActions = memo<CheckRowSideActionsProps>(
             <Button
               disabled={reviewPending && !ignoring}
               loading={ignoring}
-              type={'text'}
+              variant={'ghost'}
               onClick={handleIgnore}
             >
               {t('acceptance.review.ignore')}

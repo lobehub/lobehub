@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { describe, expect, it } from 'vitest';
 
 import { renderThrownAgentError } from '../renderThrownError';
@@ -23,7 +24,10 @@ describe('renderThrownAgentError', () => {
 
     expect(out).not.toBe('**Agent Execution Failed**');
     expect(out).toContain('Something went wrong on our side');
-    expect(out).not.toContain('Operation ID: `');
+    expect(out).not.toContain('Operation ID');
+    expect(renderThrownAgentError(new Error('boom'), undefined, 'zh-CN')).not.toContain(
+      'Operation ID',
+    );
   });
 
   it('keeps the precise copy for a classified runtime payload', () => {
@@ -53,6 +57,25 @@ describe('renderThrownAgentError', () => {
     expect(out).toContain('Member budget in this workspace is used up');
     expect(out).not.toContain('7.24M');
     expect(out).not.toContain('7242747');
+  });
+
+  it('explains a run refused before it started because its fee cannot be paid', () => {
+    const out = renderThrownAgentError(
+      new TRPCError({ code: 'PAYMENT_REQUIRED', message: 'InsufficientBudgetForAgentRunFee' }),
+      undefined,
+    );
+
+    expect(out).toContain("can't pay the fee for an agent run");
+    expect(out).toContain('Error code: `C2004`');
+  });
+
+  it('does not read a code out of a longer message', () => {
+    const out = renderThrownAgentError(
+      new Error('wrapped: InsufficientBudgetForAgentRunFee'),
+      undefined,
+    );
+
+    expect(out).toContain('Something went wrong on our side');
   });
 
   it('never leaks the raw error message into the reply', () => {

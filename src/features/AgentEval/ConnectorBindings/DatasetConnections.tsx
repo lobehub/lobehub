@@ -4,11 +4,12 @@ import type {
   AgentEvalDatasetConnectorRequirement,
   AgentEvalDatasetPackageBindings,
 } from '@lobechat/types';
-import { Block, Button, Flexbox, Modal, Spin, Text, toast } from '@lobehub/ui';
+import { Block, Button, Flexbox, Modal, Text, toast } from '@lobehub/ui';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { agentEvalService } from '@/services/agentEval';
 import { useEvalStore } from '@/store/eval';
 
@@ -74,7 +75,7 @@ const DatasetConnectionsEditor = ({
           <Button disabled={saving} onClick={onClose}>
             {t('connections.cancel')}
           </Button>
-          <Button disabled={partial} loading={saving} type="primary" onClick={() => void save()}>
+          <Button disabled={partial} loading={saving} variant="primary" onClick={() => void save()}>
             {t('connections.save')}
           </Button>
         </Flexbox>
@@ -118,7 +119,7 @@ export const DatasetConnections = ({
     error: connectorError,
     mutate: refreshConnectors,
   } = fetchConnectors(datasetId);
-  if (isLoading) return <Spin />;
+  if (isLoading) return <RowsSketch rows={1} style={{ padding: 16 }} />;
   if (error) return <AsyncError error={error} variant="inline" onRetry={() => void mutate()} />;
   if (!data) return null;
   // An older server may omit the field; treat it as a Dataset with no connector needs.

@@ -35,7 +35,7 @@ it('reuses App dependencies for injected runtime and excludes the publication bu
           load(id) {
             if (id.endsWith('/canvas-runtime/src/index.tsx'))
               return 'import {shared} from "/shared.js"; import "/canvas.css"; globalThis.canvasValue = shared;';
-            if (/canvas-runtime\/src\/addons\/(?:highlight|mermaid)\.ts$/.test(id))
+            if (/canvas-runtime\/src\/addons\/(?:highlight|math|mermaid)\.ts$/.test(id))
               return 'import {shared} from "/shared.js"; globalThis.addonValue = shared;';
           },
         },
@@ -96,7 +96,7 @@ it('serves an in-memory development runtime without writing a publication build'
     const response = await fetch(`http://127.0.0.1:${address.port}/@lobe-canvas/runtime.json`);
     expect(response.status).toBe(200);
     const { bundle } = await response.json();
-    expect(bundle.modules).toHaveLength(3);
+    expect(bundle.modules).toHaveLength(4);
     expect(bundle.styles.length).toBeGreaterThan(0);
     for (const entry of Object.values(bundle.entries))
       expect(

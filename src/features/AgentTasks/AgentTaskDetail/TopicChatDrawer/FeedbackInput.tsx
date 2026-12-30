@@ -135,7 +135,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
       return (
         <Flexbox gap={8}>
           <OpStatusTray seamless />
-          <Button block icon={MessageCirclePlus} type={'fill'} onClick={expand}>
+          <Button block icon={MessageCirclePlus} variant={'secondary'} onClick={expand}>
             {t('taskDetail.sendFollowUp')}
           </Button>
         </Flexbox>
@@ -163,7 +163,12 @@ const FeedbackInput = memo<FeedbackInputProps>(
               left={
                 <Flexbox horizontal align={'center'} gap={2}>
                   {!disableCollapse && !hasQueuedMessages && (
-                    <Button icon={ChevronDownIcon} size={'small'} type={'text'} onClick={collapse}>
+                    <Button
+                      icon={ChevronDownIcon}
+                      size={'small'}
+                      variant={'ghost'}
+                      onClick={collapse}
+                    >
                       {t('taskDetail.collapseReply')}
                     </Button>
                   )}
@@ -219,6 +224,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
             // what is being typed is a follow-up to the working run, not a fresh
             // reply into an idle thread.
             style={{ paddingBlock: 0 }}
+            variant={'chat'}
             placeholder={
               placeholderVariant === 'followUp'
                 ? t('followUpPlaceholder')

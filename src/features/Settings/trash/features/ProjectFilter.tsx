@@ -8,6 +8,7 @@ import { FolderKanbanIcon, LockIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { ProjectListItem } from '@/store/project';
 import { densityVars } from '@/styles/densityVars';
 
@@ -69,7 +70,7 @@ export const ProjectFilter = ({
           {project.identifier}
         </Text>
         {project.visibility === 'private' && (
-          <Icon color={cssVar.colorTextTertiary} icon={LockIcon} size={12} />
+          <Icon color={cssVar.colorTextTertiary} icon={LockIcon} size={ICON_SIZE.xs} />
         )}
       </Flexbox>
     ),

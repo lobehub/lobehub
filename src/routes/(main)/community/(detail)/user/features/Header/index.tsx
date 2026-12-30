@@ -17,6 +17,8 @@ import { Globe } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { useUserDetailContext } from '../DetailProvider';
 import FollowButton from '../FollowButton';
 import FollowStats from '../FollowStats';
@@ -101,7 +103,11 @@ const UserHeader = memo(() => {
                   rel="noopener noreferrer"
                   target="_blank"
                 >
-                  <ActionIcon icon={<SiGithub size={16} />} size={20} variant={'outlined'} />
+                  <ActionIcon
+                    icon={<SiGithub size={ICON_SIZE.md} />}
+                    size={20}
+                    variant={'outlined'}
+                  />
                 </a>
               </Tooltip>
             )}
@@ -112,7 +118,7 @@ const UserHeader = memo(() => {
                   rel="noopener noreferrer"
                   target="_blank"
                 >
-                  <ActionIcon icon={<SiX size={16} />} size={20} variant={'outlined'} />
+                  <ActionIcon icon={<SiX size={ICON_SIZE.md} />} size={20} variant={'outlined'} />
                 </a>
               </Tooltip>
             )}

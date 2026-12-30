@@ -79,6 +79,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             SHA=${{ steps.pr_meta.outputs.commit_sha }}
+          # Reuse the release build's cache (release-docker.yml) so unchanged layers are not pushed
+          # again. PR builds only read it: a PR must not write the cache that releases use.
+          cache-from: type=registry,ref=${{ env.REGISTRY_IMAGE }}:buildcache-${{ env.PLATFORM_PAIR }}
           outputs: type=image,name=${{ env.REGISTRY_IMAGE }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digest

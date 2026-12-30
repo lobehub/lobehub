@@ -21,7 +21,7 @@ const styles = stylex.create({
   imageDomain: {
     overflow: 'hidden',
     fontSize: '0.8em',
-    lineHeight: 1,
+    lineHeight: 1.3,
     color: cssVar.colorTextQuaternary,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',

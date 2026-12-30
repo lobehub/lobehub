@@ -193,7 +193,10 @@ export const createOctokitTransport = (accessToken: string): GitHubConnectorTran
   });
   const getAuthenticatedUser = createRecoverableMemo(async () => {
     const response = await octokit.rest.users.getAuthenticated();
-    return { id: response.data.id, login: response.data.login };
+    const { id, login } = response.data;
+    // Newer GitHub API typings declare int64 ids as `number | bigint`; the wire value is a plain
+    // JSON number, so this only keeps the type honest for either version.
+    return { id: typeof id === 'bigint' ? String(id) : id, login };
   });
 
   return {

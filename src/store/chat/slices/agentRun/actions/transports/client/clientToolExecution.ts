@@ -72,7 +72,12 @@ export class ClientToolExecutionActionImpl {
 
   internal_executeClientTool = async (
     data: ToolExecuteData,
-    context: { localOperationId?: string; operationId: string },
+    context: {
+      localOperationId?: string;
+      /** A claimed Go action posts a receipt on its original authenticated request scope. */
+      onResult?: (payload: Omit<ToolResultMessage, 'type'>) => void;
+      operationId: string;
+    },
   ): Promise<void> => {
     const {
       apiName,
@@ -112,6 +117,7 @@ export class ClientToolExecutionActionImpl {
         return;
       }
       sent = true;
+      if (context.onResult) return context.onResult(payload);
 
       // Look up the gateway connection at send-time, not at action-entry time.
       // Reconnects between dispatch and result land a new entry in

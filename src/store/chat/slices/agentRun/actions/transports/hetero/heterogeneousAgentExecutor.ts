@@ -59,7 +59,6 @@ import {
   type MessageQueryContext,
   messageService,
 } from '@/services/message';
-import { hydrateProjectedToolMessages } from '@/services/message/hydrateProjectedTools';
 import { threadService } from '@/services/thread';
 import { workService } from '@/services/work';
 import { resolveRunPermissionMode } from '@/store/chat/heteroPermissionMode';
@@ -88,19 +87,21 @@ import {
 } from './heteroMessageError';
 import { getNativeHeteroSessionBindingKey, isRecoverableResumeError } from './heteroResume';
 import { preserveSkippedIntervention } from './interventionAck';
+import { buildLocalResumeReplay } from './localResumeReplay';
 import { applyLocalModeReport, registerLocalRunControls } from './localRunControls';
 import { claimLocalRunFee, type LocalRunFeeClaim, settleLocalRunFee } from './localRunFee';
+import { trackLocalRunWaiting } from './localRunHeartbeat';
 import { type LocalSteer, startLocalSteer } from './localSteer';
-import { buildLocalHeterogeneousSystemContext } from './localSystemContext';
+import {
+  buildLocalHeterogeneousSystemContext,
+  localSystemPrompt,
+  readUncommitted,
+} from './localSystemContext';
 import { createMessageWriteBatcher, type ToolMessageUpdateOperation } from './messageWriteBatcher';
 import { createPendingCreateLedger } from './pendingCreateLedger';
 import { waitForPersistQueue } from './persistQueue';
 import { resolveQuotaAccountSpawnPlan } from './resolveQuotaAccountEnv';
-import {
-  buildEditedTopicPreviousConversation,
-  buildResumeReplayMessages,
-  shouldHydrateResumeReplay,
-} from './resumeReplay';
+import { buildEditedTopicPreviousConversation, hasHistoryElsewhere } from './resumeReplay';
 import { buildLobeHubSessionEnv } from './sessionEnv';
 import { createShellWorkScan } from './shellWorkScan';
 import {
@@ -169,7 +170,7 @@ export interface HeterogeneousAgentExecutionOutcome {
 
 const getTopicMetadataById = (
   store: ChatStore,
-  topicId: string | undefined,
+  topicId: string | null | undefined,
 ): ChatTopicMetadata | undefined => {
   if (!topicId) return;
 
@@ -448,16 +449,11 @@ export const executeHeterogeneousAgent = async (
     get().internal_toggleToolCallingStreaming(mainState.currentAssistantId, undefined);
     get().completeOperation(operationId);
 
+    // Queued writes (the run stamp at least) must land before the snapshot below replaces the list.
+    await messageWriteBatcher.flush('terminal-error');
     if (options?.clearContent) {
       await messageService
-        .updateMessage(
-          mainState.currentAssistantId,
-          { content: '' },
-          {
-            agentId: context.agentId,
-            topicId: context.topicId,
-          },
-        )
+        .updateMessage(mainState.currentAssistantId, { content: '' }, messageWriteCtx)
         .catch(console.error);
     }
 
@@ -520,16 +516,16 @@ export const executeHeterogeneousAgent = async (
   let heteroSessionId: string | undefined;
 
   /**
-   * Per-message provenance stamped on every row this run persists: the CC
-   * session id (`heteroSessionId`) and, when known, the turn's CC `message.id`
-   * (`heteroMessageId`). Returns `{}` when neither is known so callers can
-   * spread it without minting empty metadata. Mirrors the server handler's
-   * `heteroProvenance`.
+   * Provenance stamped on every row this run persists: the `operationId` (usage stats
+   * attribute relay charges through it), the CC session id and, when known, the turn's
+   * CC `message.id`. Mirrors the server handler's `heteroProvenance`.
    */
   const heteroProvenance = (
     heteroMessageId?: string,
-  ): { heteroMessageId?: string; heteroSessionId?: string } => {
-    const out: { heteroMessageId?: string; heteroSessionId?: string } = {};
+  ): { heteroMessageId?: string; heteroSessionId?: string; operationId: string } => {
+    const out: { heteroMessageId?: string; heteroSessionId?: string; operationId: string } = {
+      operationId,
+    };
     if (heteroSessionId) out.heteroSessionId = heteroSessionId;
     if (heteroMessageId) out.heteroMessageId = heteroMessageId;
     return out;
@@ -754,6 +750,7 @@ export const executeHeterogeneousAgent = async (
             workingDirectory,
             activeSessionBindingKey,
           ),
+          heteroSessionCarryover: undefined, // this machine's own session replaces a move's
           heteroSessionId: sessionId,
           heteroSessionIdByWorkingDirectory: setHeteroSessionIdForWorkingDirectory(
             topicMetadata,
@@ -806,6 +803,9 @@ export const executeHeterogeneousAgent = async (
     updateMessage: messageService.updateMessage,
     updateToolMessage: messageService.updateToolMessage,
   });
+  // The seeded reply predates the run: stamp it now, so one that fails before any output keeps its id.
+  const runStamp = { metadata: { operationId } };
+  messageWriteBatcher.enqueueUpdateMessage(assistantMessageId, runStamp, messageWriteCtx);
   /** Failed-create retry ledger + the FK-parent barrier for straight-through writes. */
   const pendingCreateLedger = createPendingCreateLedger({
     createMessage: messageService.createMessage,
@@ -1401,7 +1401,7 @@ export const executeHeterogeneousAgent = async (
         if (intent.reasoning !== undefined) update.reasoning = { content: intent.reasoning };
         if (intent.model) update.model = intent.model;
         if (intent.provider) update.provider = intent.provider;
-        if (intent.metadata) update.metadata = intent.metadata;
+        if (intent.metadata) update.metadata = { ...intent.metadata, operationId };
         if (Object.keys(update).length === 0) return;
         messageWriteBatcher.enqueueUpdateMessage(
           intent.messageId,
@@ -1895,6 +1895,8 @@ export const executeHeterogeneousAgent = async (
         get().updateOperationMetadata?.(operationId, { streamRetry: undefined });
       }
 
+      trackLocalRunWaiting(runFee, event);
+
       // Requests, ACKs and tool/runtime completion share one state machine so a missing
       // bridge response cannot leave a completed question pending. A settled one frees steers.
       if (
@@ -2299,8 +2301,7 @@ export const executeHeterogeneousAgent = async (
       },
     });
 
-    // Raw rows first: the display map collapses history into virtual
-    // `assistantGroup` rows, which carry no replayable turn.
+    // Raw rows: the display map's virtual `assistantGroup` rows carry no replayable turn.
     const replaySource = (get().dbMessagesMap?.[messageMapKey(context)] ??
       get().messagesMap?.[messageMapKey(context)]) as UIChatMessage[] | undefined;
 
@@ -2309,45 +2310,20 @@ export const executeHeterogeneousAgent = async (
       agentSystemContext: withHeteroContext(heterogeneousProvider.systemContext, message, context),
       contextSelections,
       pageSelections,
-      // Only a topic created by Codex edit-and-resend starts with copied
-      // history but no native session. Every other fresh session (a new
-      // topic, a cwd-change reset) keeps starting without replay.
+      // Only a topic whose history has no native session here (a Codex edit copy, a machine
+      // move, a directory it never ran in) starts with copied history; a new topic starts without.
       previousConversation:
         !resumeSessionId &&
         !replayTranscript &&
-        getTopicMetadataById(get(), context.topicId ?? undefined)?.editedFrom
+        hasHistoryElsewhere(getTopicMetadataById(get(), context.topicId), workingDirectory)
           ? buildEditedTopicPreviousConversation(replaySource, assistantMessageId)
           : undefined,
+      uncommittedChanges: await readUncommitted(get(), params),
     });
 
-    // When resuming, hand main the prior turns so it can rebuild a Claude Code
-    // transcript the CLI already garbage-collected (default 30 days) — without
-    // it, `--resume <staleId>` dies with "No conversation found with session ID".
-
-    // Tool bodies the read path projected away are restored first: this
-    // transcript is written to disk and resumed from, so an emptied tool result
-    // would persist as "this tool returned nothing" for every later turn.
-    //
-    // Only for Claude Code. Main consumes `resumeReplayMessages` in exactly one
-    // place (`HeterogeneousAgentImpl`'s `ensureClaudeCodeResumeTranscript`),
-    // which is gated on `agentType === 'claude-code'` and no-ops when the
-    // transcript is still on disk. Restoring for the other adapters would spend
-    // one authenticated round trip per historical tool, every turn, on a
-    // payload nothing reads.
+    // When resuming, the prior turns rebuild a garbage-collected Claude Code transcript.
     const resumeReplayMessages = resumeSessionId
-      ? buildResumeReplayMessages(
-          shouldHydrateResumeReplay(heterogeneousProvider.type)
-            ? // A degraded transcript still resumes; a thrown error would lose
-              // the prompt, so `missing` is deliberately not acted on here.
-              (
-                await hydrateProjectedToolMessages(
-                  replaySource,
-                  messageService.getToolResultPayloads,
-                )
-              ).messages
-            : replaySource,
-          message,
-        )
+      ? await buildLocalResumeReplay(heterogeneousProvider.type, replaySource, message)
       : undefined;
 
     localSteer = startLocalSteer({
@@ -2394,6 +2370,7 @@ export const executeHeterogeneousAgent = async (
       ...(resumeReplayMessages?.length ? { resumeReplayMessages } : {}),
       sessionId: ipcRunSessionId,
       systemContext: systemContext || undefined,
+      systemPrompt: localSystemPrompt(heterogeneousProvider.type, context.agentId),
       topicId: context.topicId ?? undefined,
     });
     const replayOutcome = (sendResult as HeterogeneousAgentExecutionOutcome | undefined)?.replay;

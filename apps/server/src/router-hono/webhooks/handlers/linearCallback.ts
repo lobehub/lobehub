@@ -13,16 +13,17 @@ import {
 } from '@/server/services/linear/client';
 import { redisService } from '@/server/services/redis';
 import { canWriteScmScope, sanitizeReturnTo } from '@/server/services/scm/scope';
+import { redirectToPath } from '@/server/utils/redirectToPath';
 
 const log = debug('lobe-server:linear:callback');
 
 /** Where the user lands after connecting; the page reads `installed=…` or `error=…`. */
 export const LINEAR_SETTINGS_PATH = '/settings/integrations/linear';
 
-const redirectToSettings = (origin: string, params: Record<string, string>, returnTo?: string) => {
-  const target = new URL(sanitizeReturnTo(returnTo) ?? LINEAR_SETTINGS_PATH, origin);
+const redirectToSettings = (params: Record<string, string>, returnTo?: string) => {
+  const target = new URL(sanitizeReturnTo(returnTo) ?? LINEAR_SETTINGS_PATH, 'http://localhost');
   for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value);
-  return Response.redirect(target, 302);
+  return redirectToPath(target);
 };
 
 /**
@@ -44,7 +45,7 @@ export const linearCallback = async (c: Context): Promise<Response> => {
   }
 
   const statePayload = state ? await redisService.linear.consumeOAuthState(state) : null;
-  if (!statePayload) return redirectToSettings(url.origin, { error: 'invalid_state' });
+  if (!statePayload) return redirectToSettings({ error: 'invalid_state' });
 
   const { lobeUserId: userId, returnTo } = statePayload;
   const workspaceId = statePayload.workspaceId ?? null;
@@ -55,17 +56,17 @@ export const linearCallback = async (c: Context): Promise<Response> => {
   });
   if (session?.user?.id !== userId) {
     log('state for user=%s finished by another session', userId);
-    return redirectToSettings(url.origin, { error: 'invalid_state' });
+    return redirectToSettings({ error: 'invalid_state' });
   }
 
   // The user declined on Linear's consent screen.
-  if (providerError) return redirectToSettings(url.origin, { error: 'access_denied' }, returnTo);
-  if (!code) return redirectToSettings(url.origin, { error: 'missing_code' }, returnTo);
+  if (providerError) return redirectToSettings({ error: 'access_denied' }, returnTo);
+  if (!code) return redirectToSettings({ error: 'missing_code' }, returnTo);
 
   const db = await getServerDB();
   // Membership can change between the click and the callback; recheck.
   if (!(await canWriteScmScope(db, userId, workspaceId))) {
-    return redirectToSettings(url.origin, { error: 'workspace_forbidden' }, returnTo);
+    return redirectToSettings({ error: 'workspace_forbidden' }, returnTo);
   }
 
   let tokens: Awaited<ReturnType<typeof exchangeLinearCode>>;
@@ -73,13 +74,13 @@ export const linearCallback = async (c: Context): Promise<Response> => {
     tokens = await exchangeLinearCode(code);
   } catch (error) {
     log('code exchange failed: %O', error);
-    return redirectToSettings(url.origin, { error: 'exchange_failed' }, returnTo);
+    return redirectToSettings({ error: 'exchange_failed' }, returnTo);
   }
 
   // From here on Linear has issued a token; any failure hands it back.
   const abandon = async (error: string) => {
     await revokeLinearToken(tokens, tokens.expiresAt);
-    return redirectToSettings(url.origin, { error }, returnTo);
+    return redirectToSettings({ error }, returnTo);
   };
 
   let viewer: Awaited<ReturnType<typeof fetchLinearViewer>>;
@@ -118,9 +119,5 @@ export const linearCallback = async (c: Context): Promise<Response> => {
   }
 
   log('connected organization %s for user=%s', viewer.organization.urlKey, userId);
-  return redirectToSettings(
-    url.origin,
-    { account: viewer.organization.name, installed: 'ok' },
-    returnTo,
-  );
+  return redirectToSettings({ account: viewer.organization.name, installed: 'ok' }, returnTo);
 };

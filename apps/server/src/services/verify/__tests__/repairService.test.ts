@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { carriedRunPolicy, VerifyRepairService } from '../repairService';
 
 const m = vi.hoisted(() => ({
+  findOperation: vi.fn(),
   findVerifyMessage: vi.fn(),
   listResults: vi.fn(),
   markRepairing: vi.fn(),
@@ -17,6 +18,11 @@ const m = vi.hoisted(() => ({
 vi.mock('@/database/models/message', () => ({
   MessageModel: vi.fn(function () {
     return { findVerifyMessageByOperationId: m.findVerifyMessage, update: m.updateMessage };
+  }),
+}));
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: vi.fn(function () {
+    return { findById: m.findOperation };
   }),
 }));
 vi.mock('@/database/models/verifyRun', () => ({
@@ -70,6 +76,7 @@ describe('VerifyRepairService.triggerAutoRepair', () => {
     vi.clearAllMocks();
     m.run.mockResolvedValue(round);
     m.rounds.mockResolvedValue([round]);
+    m.findOperation.mockResolvedValue({ topicId: 'topic' });
     m.findVerifyMessage.mockResolvedValue(undefined);
   });
 

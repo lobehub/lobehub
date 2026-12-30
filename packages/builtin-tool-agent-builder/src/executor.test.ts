@@ -8,12 +8,14 @@ const {
   mockAppendStreamingSystemRole,
   mockFinishStreamingSystemRole,
   mockRefreshAgentConfig,
+  mockRefreshAgentList,
   mockStartStreamingSystemRole,
   mockUpdateAgentConfig,
 } = vi.hoisted(() => ({
   mockAppendStreamingSystemRole: vi.fn(),
   mockFinishStreamingSystemRole: vi.fn(),
   mockRefreshAgentConfig: vi.fn().mockResolvedValue(undefined),
+  mockRefreshAgentList: vi.fn().mockResolvedValue(undefined),
   mockStartStreamingSystemRole: vi.fn(),
   mockUpdateAgentConfig: vi.fn(),
 }));
@@ -33,6 +35,9 @@ vi.mock('@/store/agent', () => ({
     internal_refreshAgentConfig: mockRefreshAgentConfig,
     startStreamingSystemRole: mockStartStreamingSystemRole,
   }),
+}));
+vi.mock('@/store/home', () => ({
+  getHomeStoreState: () => ({ refreshAgentList: mockRefreshAgentList }),
 }));
 
 const createContext = (
@@ -98,6 +103,18 @@ describe('AgentBuilderExecutor.onAfterCall', () => {
     expect(mockStartStreamingSystemRole).not.toHaveBeenCalled();
     expect(mockAppendStreamingSystemRole).not.toHaveBeenCalled();
     expect(mockFinishStreamingSystemRole).not.toHaveBeenCalled();
+  });
+
+  it('re-reads the agent lists only for a write that can rename the agent', async () => {
+    await agentBuilderExecutor.onAfterCall(
+      createContext(AgentBuilderApiName.updatePrompt, { agentId: 'target-agent' }),
+    );
+    expect(mockRefreshAgentList).not.toHaveBeenCalled();
+
+    await agentBuilderExecutor.onAfterCall(
+      createContext(AgentBuilderApiName.updateAgentConfig, { agentId: 'target-agent' }),
+    );
+    expect(mockRefreshAgentList).toHaveBeenCalledOnce();
   });
 
   it('does not fall back to mutable UI state when the result has no target', async () => {

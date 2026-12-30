@@ -1,10 +1,23 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { Command } from 'commander';
+import { runsExternalAgent } from '@lobechat/const';
+import { chooseTopicHarness } from '@lobechat/const/harness';
+import { isGoOperation } from '@lobechat/const/operationId';
+import {
+  type ChatTopicMetadata,
+  type ExecAgentResult,
+  isManagedCloudDevice,
+  type ManagedDevicePhase,
+} from '@lobechat/types';
+import { generateEntityId } from '@lobechat/utils/entityId';
+import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
+import { readGoGatewayUrl, startCliTurn } from '../../api/goAgentRuntime';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
@@ -21,9 +34,24 @@ export interface ConversationSendResult {
    * running turn (`queued`).
    */
   delivery: 'created' | 'queued' | 'started';
+  /**
+   * The new conversation's cloud device was asleep: the server wakes it when it
+   * routes the run there, and the agent starts once it is online.
+   */
+  deviceAsleep?: string;
   operationId?: string;
   threadId?: string;
   topicId: string;
+  /**
+   * The new conversation runs in a new git worktree of this repository, which
+   * the device creates before the agent starts.
+   */
+  worktree?: {
+    baseBranch?: string;
+    repository: string;
+    /** The device is offline: the worktree is created once it is back. */
+    waitingForDevice?: boolean;
+  };
 }
 
 /**
@@ -39,7 +67,7 @@ export interface ConversationSendResult {
  */
 export const sendToConversation = async (
   client: TrpcClient,
-  params: { content: string; threadId?: string; topicId: string },
+  params: { content: string; threadId?: string; topicId: string; workspaceId?: string },
 ): Promise<ConversationSendResult> => {
   const { content, threadId, topicId } = params;
 
@@ -52,6 +80,7 @@ export const sendToConversation = async (
   const topic = (await client.topic.getTopicDetail.query({ id: topicId })) as {
     agentId?: null | string;
     groupId?: null | string;
+    metadata?: ChatTopicMetadata | null;
   } | null;
   if (!topic) throw new Error(`Topic ${topicId} not found in this workspace.`);
   if (topic.groupId) {
@@ -78,12 +107,28 @@ export const sendToConversation = async (
   // then the message goes back to the queue. One entry id across attempts, so a
   // retried append is stored at most once.
   const entryId = randomUUID();
-  let started: { error?: string; operationId?: string; success?: boolean } | undefined;
+  // Only the queue of the Go engine knows an entry again that a run has taken already.
+  const runningId = topic.metadata?.runningOperation?.operationId;
+  const canRepeatAppend = runningId
+    ? isGoOperation(runningId)
+    : chooseTopicHarness(undefined, topic).harness === 'go-v1';
+  let started: ExecAgentResult | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
-    const queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
-    if (queued.queued) {
-      return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
+    let queued;
+    try {
+      queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
+    } catch (error) {
+      const code = (error as { data?: { code?: string } })?.data?.code;
+      if (
+        !canRepeatAppend ||
+        attempt + 1 >= MAX_DELIVERY_ATTEMPTS ||
+        (code && !['SERVICE_UNAVAILABLE', 'BAD_GATEWAY', 'TIMEOUT'].includes(code))
+      )
+        throw error;
+      // An uncertain append may have landed. The same entry ID stores it once.
+      continue;
     }
+    if (queued.queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
     if (queued.reason !== 'idle') {
       throw new Error(
         queued.reason === 'full'
@@ -93,10 +138,12 @@ export const sendToConversation = async (
     }
 
     try {
-      started = (await client.aiAgent.execAgent.mutate({
+      // The server decides which engine runs it, by the topic and by its agent.
+      started = (await startCliTurn(client, {
         ...request,
+        commandId: entryId,
         supersedeLiveRun: false,
-      } as any)) as typeof started;
+      })) as ExecAgentResult;
     } catch (error) {
       if ((error as { data?: { code?: string } })?.data?.code !== 'CONFLICT') throw error;
     }
@@ -117,14 +164,23 @@ export const sendToConversation = async (
   };
 };
 
+/** Phases from which the provider cannot bring a cloud device online. */
+const UNWAKEABLE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
+
 /**
  * The device a new conversation runs on: an id from `lh device list`, or
  * `local` for the device this CLI is connected as. It has to be online — a run
- * is never moved to another machine behind the caller's back.
+ * is never moved to another machine behind the caller's back — unless it is a
+ * sleeping cloud device, which the server wakes when it routes the run there,
+ * holding the run until the device is online.
  *
  * @throws with a message fit for the user when the device cannot be used
  */
-const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<string> => {
+const resolveTargetDevice = async (
+  client: TrpcClient,
+  device: string,
+  { allowOffline = false, agentId }: { allowOffline?: boolean; agentId?: string } = {},
+): Promise<{ asleep: boolean; deviceId: string; online: boolean }> => {
   const deviceId = device === 'local' ? resolveLocalDeviceId() : device;
   if (!deviceId) {
     throw new Error(
@@ -134,20 +190,121 @@ const resolveTargetDevice = async (client: TrpcClient, device: string): Promise<
 
   const devices = (await client.device.listDevices.query()) as {
     deviceId?: string;
+    identitySource?: string | null;
+    managedPhase?: ManagedDevicePhase;
     online?: boolean;
+    registered?: boolean;
   }[];
   const matched = devices.find((candidate) => candidate.deviceId === deviceId);
   if (!matched) {
     throw new Error(`Device "${deviceId}" was not found. Check 'lh device list' and try again.`);
   }
-  if (!matched.online) {
+  if (matched.online) return { asleep: false, deviceId, online: true };
+
+  // A sleeping cloud device is not woken here: the server wakes it only once it
+  // has routed the run to it, after refusing what it would not run there (an
+  // agent fixed to another target), and with the run owner's own access.
+  if (isManagedCloudDevice(matched)) {
+    if (matched.managedPhase && UNWAKEABLE_PHASES.includes(matched.managedPhase)) {
+      throw new Error(`Cloud device "${deviceId}" is ${matched.managedPhase} and cannot be woken.`);
+    }
+    return { asleep: true, deviceId, online: false };
+  }
+  // A worktree turn is queued by the server and waits for its device.
+  if (allowOffline) return { asleep: false, deviceId, online: false };
+  // The legacy gateway does not see a device connected only to Go. A
+  // registered device is still checked for ownership and availability by
+  // the selected gateway. Never reroute to a replacement device. An external
+  // agent is dispatched over the legacy gateway, so its device has to be there.
+  if (matched.registered && agentId) {
+    const config = await client.agent.getAgentConfigById.query({ agentId }).catch(() => undefined);
+    if (
+      config?.chatConfig?.newTopicHarness === 'go-v1' &&
+      !runsExternalAgent(config) &&
+      (await readGoGatewayUrl(client).catch(() => undefined))
+    )
+      return { asleep: false, deviceId, online: false };
+  }
+  throw new Error(
+    device === 'local'
+      ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
+      : `Device "${deviceId}" is not online. Bring it online and try again.`,
+  );
+};
+
+/**
+ * The working directory a new conversation starts in, checked before anything
+ * is sent. It is a path on the device the conversation runs on, which may not
+ * be this machine, so it is neither resolved against this shell's directory
+ * nor checked for existence here — only for being absolute, POSIX or Windows.
+ *
+ * @throws with a message fit for the user when the path is not absolute
+ */
+export const parseNewConversationCwd = (cwd: string): string => {
+  const trimmed = cwd.trim();
+  if (!trimmed || !(path.posix.isAbsolute(trimmed) || path.win32.isAbsolute(trimmed))) {
     throw new Error(
-      device === 'local'
-        ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
-        : `Device "${deviceId}" is not online. Bring it online and try again.`,
+      `--cwd must be an absolute path on the device the conversation runs on (got "${cwd}").`,
     );
   }
-  return deviceId;
+  return trimmed;
+};
+
+/**
+ * Whether the device knows `cwd` as a GitHub repository, from its recent
+ * working directories (the composer's picker records the kind). A directory it
+ * has not seen yet counts as a plain git repository; the kind only decides
+ * whether pull requests are looked up for the topic's branch.
+ */
+const resolveWorktreeRepoType = async (
+  client: TrpcClient,
+  deviceId: string,
+  cwd: string,
+): Promise<'git' | 'github'> => {
+  const devices = (await client.device.listDevices.query()) as {
+    deviceId?: string;
+    workingDirs?: { path?: string; repoType?: string }[];
+  }[];
+  const known = devices
+    .find((candidate) => candidate.deviceId === deviceId)
+    ?.workingDirs?.find((dir) => dir.path === cwd);
+  return known?.repoType === 'github' ? 'github' : 'git';
+};
+
+/** Tries of a worktree submit whose answer never arrived. */
+const WORKTREE_SUBMIT_ATTEMPTS = 3;
+/** Backoff step between those tries. */
+const WORKTREE_SUBMIT_RETRY_MS = 1000;
+
+/**
+ * Submit a worktree turn, retrying with the SAME ids when no answer arrives:
+ * the server keys the submit by them, so a retry of one that committed
+ * returns that conversation instead of opening a second one (and worktree).
+ * An answer from the server (a refusal) is final.
+ *
+ * @throws with a message fit for the user, naming the topic to check when the
+ * outcome stays unknown
+ */
+const submitWorktreeTurnOnce = async (
+  client: TrpcClient,
+  input: Record<string, any> & { topicId: string },
+): Promise<{ topic?: { id?: string } }> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await client.aiAgent.submitWorktreeTurn.mutate(input as any)) as {
+        topic?: { id?: string };
+      };
+    } catch (error) {
+      if ((error as { data?: { code?: string } }).data?.code) throw error;
+      if (attempt >= WORKTREE_SUBMIT_ATTEMPTS) {
+        throw new Error(
+          `No answer from the server for the new worktree conversation ${input.topicId} (${(error as Error).message}). It may have been opened: check 'lh topic view ${input.topicId}' before sending again.`,
+          { cause: error },
+        );
+      }
+      await sleep(WORKTREE_SUBMIT_RETRY_MS * attempt);
+    }
+  }
 };
 
 /**
@@ -164,12 +321,20 @@ export const sendToNewConversation = async (
   params: {
     agentId?: string;
     content: string;
+    /** The working directory on the device; recorded on the new topic, so later turns keep it. */
+    cwd?: string;
     /** Open a topic linked to no parent, even from inside a conversation. */
     detach?: boolean;
     device?: string;
+    /** With `worktree`: the branch the new worktree starts from (default: the checkout's HEAD). */
+    baseBranch?: string;
+    /** Deployment-specific parameters (`--ext key=value`); see `parseExtension`. */
+    ext?: Record<string, string>;
     /** The parent topic; overrides `LOBEHUB_TOPIC_ID`. */
     parentTopicId?: string;
     title?: string;
+    /** Run in a new git worktree of `cwd`, created on `device` before the agent starts. */
+    worktree?: boolean;
   },
 ): Promise<ConversationSendResult> => {
   const agentId = params.agentId ?? process.env.LOBEHUB_AGENT_ID;
@@ -186,6 +351,19 @@ export const sendToNewConversation = async (
       'No agent to start the new conversation with: pass --agent-id (LOBEHUB_AGENT_ID is not set).',
     );
   }
+  const cwd = params.cwd === undefined ? undefined : parseNewConversationCwd(params.cwd);
+  const baseBranch = params.baseBranch?.trim();
+  if (params.baseBranch !== undefined && !params.worktree) {
+    throw new Error('--base-branch only applies with --worktree.');
+  }
+  if (params.baseBranch !== undefined && !baseBranch) {
+    throw new Error('--base-branch needs a branch name.');
+  }
+  if (params.worktree && (!cwd || !params.device)) {
+    throw new Error(
+      '--worktree needs --cwd, the repository checkout to branch from, and --device, the device that holds it.',
+    );
+  }
 
   const request: Record<string, any> = {
     agentId,
@@ -194,20 +372,77 @@ export const sendToNewConversation = async (
     // Nobody is at the new conversation's composer to approve tool calls.
     userInterventionConfig: { approvalMode: 'headless' },
   };
+  let deviceAsleep: string | undefined;
+  let target: { asleep: boolean; deviceId: string; online: boolean } | undefined;
   if (params.device) {
-    request.deviceId = await resolveTargetDevice(client, params.device);
+    // A worktree turn is queued by the server and waits for its device, so an
+    // offline one is accepted there; any other run needs the device now.
+    target = await resolveTargetDevice(client, params.device, {
+      agentId,
+      allowOffline: params.worktree,
+    });
+    request.deviceId = target.deviceId;
+    if (target.asleep) deviceAsleep = target.deviceId;
     // The server refuses (nothing written) when the agent's effective execution
     // target would drop the device, instead of running the work elsewhere.
     request.requireDevice = true;
   }
   if (params.title) request.title = params.title;
+  if (params.ext && Object.keys(params.ext).length > 0) request.extensions = params.ext;
+  // The topic is born with the directory, the same metadata the composer sends
+  // for a folder picked before the first message; the server starts the run
+  // there and keeps it for the topic's later turns.
+  if (cwd) {
+    request.appContext = {
+      initialTopicMetadata: { workingDirectory: cwd, workingDirectoryConfig: { path: cwd } },
+    };
+  }
   // Recorded as the new topic's `metadata.openedBy`: it lists under its parent
   // (`lh topic list --parent-topic-id`).
   if (parentTopicId) request.openedByTopicId = parentTopicId;
   const sourceOperationId = process.env.LOBEHUB_OPERATION_ID;
   if (sourceOperationId) request.sourceOperationId = sourceOperationId;
 
-  const started = (await client.aiAgent.execAgent.mutate(request as any)) as {
+  if (params.worktree && cwd) {
+    // The worktree turn is its own request: the server creates the topic and
+    // message under the ids minted here, then has the device add the worktree
+    // (on a branch it names) and starts the agent in it — once the device is
+    // online, if it is not yet. A fixed execution target on another device is
+    // refused with nothing written, as `requireDevice` does for `execAgent`.
+    const { appContext: _cwd, deviceId, requireDevice: _require, ...fields } = request;
+    const repoType = await resolveWorktreeRepoType(client, deviceId, cwd);
+    const input = {
+      ...fields,
+      assistantMessageId: generateEntityId('messages'),
+      topicId: generateEntityId('topics'),
+      userMessageId: generateEntityId('messages'),
+      worktree: {
+        ...(baseBranch && { baseBranch }),
+        deviceId,
+        path: cwd,
+        repoType,
+        sourcePath: cwd,
+      },
+    };
+    const submitted = await submitWorktreeTurnOnce(client, input);
+    const topicId = submitted.topic?.id;
+    if (!topicId) throw new Error(`Failed to open a new worktree conversation of ${agentId}.`);
+
+    return {
+      agentId,
+      delivery: 'created',
+      topicId,
+      worktree: {
+        ...(baseBranch && { baseBranch }),
+        repository: cwd,
+        ...(target && !target.online && { waitingForDevice: true }),
+      },
+      // The worktree dispatch waits for a device but does not wake one.
+      ...(deviceAsleep && { deviceAsleep }),
+    };
+  }
+
+  const started = (await startCliTurn(client, request)) as {
     error?: string;
     operationId?: string;
     success?: boolean;
@@ -222,23 +457,49 @@ export const sendToNewConversation = async (
   return {
     agentId,
     delivery: 'created',
+    ...(deviceAsleep && { deviceAsleep }),
     operationId: started.operationId,
     topicId: started.topicId,
   };
 };
 
+/**
+ * Collect one `--ext key=value` into the map of a new conversation's
+ * deployment-specific parameters. The value is everything after the first
+ * `=`, so it may contain `=` itself; a repeated key keeps the last value.
+ */
+export const parseExtension = (
+  value: string,
+  previous: Record<string, string> = {},
+): Record<string, string> => {
+  const separator = value.indexOf('=');
+  const key = separator === -1 ? '' : value.slice(0, separator).trim();
+  if (!key) throw new InvalidArgumentError('Expected key=value, e.g. runAccount=<id>.');
+  return { ...previous, [key]: value.slice(separator + 1) };
+};
+
 /** Options shared by the commands that send into a new conversation. */
 export interface NewConversationOptions {
   agentId?: string;
+  baseBranch?: string;
+  cwd?: string;
   device?: string;
+  ext?: Record<string, string>;
   title?: string;
+  worktree?: boolean;
 }
 
 export const NEW_CONVERSATION_OPTIONS_HELP = {
   agentId:
     'Agent of the new conversation (default: the agent running this command, LOBEHUB_AGENT_ID)',
+  baseBranch:
+    "With --worktree: the branch the new worktree starts from (default: the checkout's current HEAD)",
+  cwd: 'Working directory of the new conversation — an absolute path on the device it runs on, e.g. a repo checkout; later turns keep it',
+  worktree:
+    'Run the new conversation in a new git worktree of --cwd (on its own branch), created on --device before the agent starts',
   device:
-    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it',
+    'Device the new conversation runs on — an id from `lh device list`, or "local" for this machine; later turns stay on it. A sleeping cloud device is woken',
+  ext: 'Deployment-specific parameter for the new conversation, e.g. --ext runAccount=<id> on LobeHub Cloud; ignored by deployments that do not define it. Repeatable',
   title: 'Title of the new conversation (default: taken from the message)',
 };
 
@@ -261,6 +522,28 @@ export const reportConversationSend = async (
     return;
   }
 
+  if (result.worktree) {
+    const from = result.worktree.baseBranch ? ` from ${pc.bold(result.worktree.baseBranch)}` : '';
+    console.log(
+      `${pc.green('✓')} Opened ${pc.bold(result.topicId)}. The device creates a new git worktree of ${result.worktree.repository}${from} on its own branch; the agent starts in it once that is done.`,
+    );
+    if (result.deviceAsleep) {
+      console.log(
+        pc.dim(
+          `Cloud device ${result.deviceAsleep} is asleep: this waits until it is woken ('lh device wake ${result.deviceAsleep}').`,
+        ),
+      );
+    } else if (result.worktree.waitingForDevice) {
+      console.log(pc.dim('The device is offline: this waits until it comes back online.'));
+    }
+    console.log(
+      pc.dim(
+        'The answer arrives in that conversation. If it replies to you, the reply wakes this one.',
+      ),
+    );
+    return;
+  }
+
   console.log(
     result.delivery === 'created'
       ? `${pc.green('✓')} Opened ${pc.bold(result.topicId)}; its agent is working on it (operation ${pc.dim(result.operationId ?? 'n/a')}).`
@@ -268,6 +551,13 @@ export const reportConversationSend = async (
         ? `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; its agent is working on it (operation ${pc.dim(result.operationId ?? 'n/a')}).`
         : `${pc.green('✓')} Sent to ${pc.bold(result.topicId)}; it is busy, so its agent takes the message right after the current turn.`,
   );
+  if (result.deviceAsleep) {
+    console.log(
+      pc.dim(
+        `Cloud device ${result.deviceAsleep} is asleep; it is woken when the run is routed to it, and the agent begins once it is online.`,
+      ),
+    );
+  }
   console.log(
     pc.dim(
       'The answer arrives in that conversation. If it replies to you, the reply wakes this one.',
@@ -285,7 +575,11 @@ export function registerTopicSendCommand(topic: Command) {
     .option('--new', 'Open a new conversation for the message instead of sending to <topicId>')
     .option('--agent-id <id>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.agentId}`)
     .option('--device <target>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.device}`)
+    .option('--cwd <path>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.cwd}`)
+    .option('--worktree', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.worktree}`)
+    .option('--base-branch <branch>', NEW_CONVERSATION_OPTIONS_HELP.baseBranch)
     .option('--title <title>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.title}`)
+    .option('--ext <key=value>', `With --new: ${NEW_CONVERSATION_OPTIONS_HELP.ext}`, parseExtension)
     .option(
       '--parent-topic-id <tpc_id>',
       'With --new: the parent topic the new one lists under (default: the conversation running this command, LOBEHUB_TOPIC_ID)',
@@ -305,7 +599,10 @@ export function registerTopicSendCommand(topic: Command) {
 Examples:
   lh topic send tpc_xxx -c "Iterate the verifier with these notes"
   lh topic send --new -c "Draft the release notes" --device local --title "Release notes"
+  lh topic send --new -c "Fix the failing test" --device local --cwd /Users/me/code/app
+  lh topic send --new -c "Try the new parser" --device local --cwd /Users/me/code/app --worktree --base-branch main
   lh topic send --new -c "Check the flaky test" --parent-topic-id tpc_xxx
+  lh topic send --new -c "Fix the build" --device "<cloud-device-id>" --ext "runAccount=<plan-id>"
 
 Run from inside a conversation, --new opens a topic linked to it as its parent
 ('lh topic list --parent-topic-id <id>' lists them); --detach opens one that
@@ -328,7 +625,8 @@ after a few rounds, so a person can step in.`,
           workspace?: string;
         },
       ) => {
-        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        const workspaceId = await resolveWorkspaceRef(options.workspace);
+        const client = await getTrpcClient(workspaceId);
         await reportConversationSend(() => {
           if (options.new) {
             if (topicId) throw new Error('Pass either <topicId> or --new, not both.');
@@ -339,16 +637,20 @@ after a few rounds, so a person can step in.`,
           }
           if (
             options.agentId ||
+            options.baseBranch !== undefined ||
+            options.cwd !== undefined ||
             options.device ||
             options.title ||
+            options.ext ||
             options.parentTopicId ||
-            options.detach
+            options.detach ||
+            options.worktree
           ) {
             throw new Error(
-              '--agent-id, --device, --title, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
+              '--agent-id, --device, --cwd, --worktree, --base-branch, --title, --ext, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
             );
           }
-          return sendToConversation(client, { content: options.content, topicId });
+          return sendToConversation(client, { content: options.content, workspaceId, topicId });
         }, options);
       },
     );

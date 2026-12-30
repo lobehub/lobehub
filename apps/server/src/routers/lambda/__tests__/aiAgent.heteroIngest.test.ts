@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { randomBytes } from 'node:crypto';
+
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { type LobeChatDatabase } from '@lobechat/database';
 import { agentOperations, topics, workspaceMembers, workspaces } from '@lobechat/database/schemas';
@@ -6,6 +8,8 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { LOCAL_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MessageModel } from '@/database/models/message';
 
 import { aiAgentRouter } from '../aiAgent';
 import { cleanupTestUser, createTestUser } from './integration/setup';
@@ -45,10 +49,9 @@ vi.mock('@/server/services/aiChat', () => ({
   }),
 }));
 
-// Server-only wire types a producer never emits: the v2 message delta and the
-// relayed terminal of a mirrored (group member) operation.
+// Server-only wire types a producer never emits include authorized Go views.
 type HeterogeneousAgentStreamEvent = Omit<AgentStreamEvent, 'type'> & {
-  type: Exclude<AgentStreamEvent['type'], 'member_runtime_end' | 'message_patch'>;
+  type: Exclude<AgentStreamEvent['type'], 'turn_view' | 'member_runtime_end' | 'message_patch'>;
 };
 
 const buildEvent = (
@@ -101,6 +104,19 @@ describe('aiAgentRouter.heteroIngest / heteroFinish', () => {
   };
 
   describe('heteroIngest', () => {
+    it('rejects forged Go view frames on the legacy ingestion route', async () => {
+      const forged = { ...buildEvent('stream_start', 0), type: 'turn_view' };
+      await expect(
+        createCaller().heteroIngest({
+          agentType: 'claude-code',
+          events: [forged as HeterogeneousAgentStreamEvent],
+          operationId: 'op-1',
+          topicId: 'topic-1',
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(mockHeteroIngest).not.toHaveBeenCalled();
+    });
+
     it('delegates the batch to HeterogeneousAgentService and acks', async () => {
       const events = [
         buildEvent('stream_start', 0),
@@ -159,6 +175,57 @@ describe('aiAgentRouter.heteroIngest / heteroFinish', () => {
           topicId: 'topic-1',
         }),
       ).rejects.toThrow(/redis down/);
+    });
+
+    describe('a tool call id too long to store', () => {
+      // Persist the way the real handler does, so the failure is the database's own.
+      const ingestToolCall = async (toolCallId: string) => {
+        mockHeteroIngest.mockImplementationOnce(() =>
+          new MessageModel(serverDB, userId).create({
+            content: '',
+            plugin: {
+              apiName: 'Bash',
+              arguments: '{}',
+              identifier: 'claude-code',
+              type: 'default',
+            },
+            role: 'tool',
+            tool_call_id: toolCallId,
+            topicId: 'topic-1',
+          }),
+        );
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          return await createCaller()
+            .heteroIngest({
+              agentType: 'claude-code',
+              events: [buildEvent('tool_start', 0)],
+              operationId: 'op-1',
+              topicId: 'topic-1',
+            })
+            .catch((error: unknown) => error);
+        } finally {
+          warned.mockRestore();
+        }
+      };
+      // High-entropy, so Postgres cannot compress it under the btree entry limit.
+      const signature = randomBytes(6000).toString('base64');
+
+      it('answers 400 with gateway advice for an embedded Gemini thought signature', async () => {
+        const error = await ingestToolCall(`call_1765432100__thought__${signature}`);
+
+        expect(error).toMatchObject({ code: 'BAD_REQUEST' });
+        expect((error as Error).message).toContain('Gemini thought signature');
+        expect((error as Error).message).toContain('thought_signature_in_tool_call_id: false');
+      });
+
+      it('answers 400 with a neutral explanation for an id that is only too long', async () => {
+        const error = await ingestToolCall(`call_${signature.replaceAll(/[+/=]/g, 'x')}`);
+
+        expect(error).toMatchObject({ code: 'BAD_REQUEST' });
+        expect((error as Error).message).toContain('too long to store');
+        expect((error as Error).message).not.toMatch(/Gemini|LiteLLM/);
+      });
     });
 
     it('rejects empty batches at the schema layer', async () => {

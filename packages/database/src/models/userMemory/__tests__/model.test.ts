@@ -84,43 +84,17 @@ async function createIdentityPair(opts: {
   return { identity: id, memory: mem };
 }
 
-// Helper to create a base memory + experience pair
-async function createExperiencePair(opts?: {
-  action?: string;
-  possibleOutcome?: string;
-  reasoning?: string;
-  tags?: string[];
-  type?: string;
-  user?: string;
-}) {
-  const uid = opts?.user ?? userId;
+// Experience is a retired layer: no model writes it, but legacy rows still exist and must go
+// with their base memory when the user clears their memories.
+async function insertLegacyExperienceRow() {
   const [mem] = await serverDB
     .insert(userMemories)
-    .values({
-      details: 'exp details',
-      lastAccessedAt: new Date(),
-      memoryLayer: 'experience',
-      memoryType: 'experience',
-      summary: 'exp summary',
-      tags: opts?.tags,
-      title: 'Experience memory',
-      userId: uid,
-    })
+    .values({ lastAccessedAt: new Date(), memoryLayer: 'experience', userId })
     .returning();
 
   const [exp] = await serverDB
     .insert(userMemoriesExperiences)
-    .values({
-      action: opts?.action ?? 'did something',
-      keyLearning: 'learned stuff',
-      possibleOutcome: opts?.possibleOutcome ?? 'better outcomes',
-      reasoning: opts?.reasoning ?? 'careful reasoning',
-      situation: 'a situation',
-      tags: opts?.tags,
-      type: opts?.type ?? 'learning',
-      userId: uid,
-      userMemoryId: mem.id,
-    })
+    .values({ situation: 'legacy', userId, userMemoryId: mem.id })
     .returning();
 
   return { experience: exp, memory: mem };
@@ -398,8 +372,8 @@ describe('UserMemoryModel', () => {
         },
         {
           lastAccessedAt: new Date(),
-          memoryLayer: 'experience',
-          tags: ['exp-tag'],
+          memoryLayer: 'preference',
+          tags: ['pref-tag'],
           title: 'M2',
           userId,
         },
@@ -408,7 +382,7 @@ describe('UserMemoryModel', () => {
       const result = await memoryModel.queryTags({ layers: [LayersEnum.Context] });
       const tags = result.map((r) => r.tag);
       expect(tags).toContain('ctx-tag');
-      expect(tags).not.toContain('exp-tag');
+      expect(tags).not.toContain('pref-tag');
     });
 
     it('should respect pagination', async () => {
@@ -646,17 +620,6 @@ describe('UserMemoryModel', () => {
       });
     });
 
-    describe('experience layer', () => {
-      it('should return experience memories', async () => {
-        await createExperiencePair({});
-
-        const result = await memoryModel.queryMemories({ layer: LayersEnum.Experience });
-
-        expect(result.items.length).toBe(1);
-        expect(result.total).toBe(1);
-      });
-    });
-
     describe('identity layer', () => {
       it('should return identity memories', async () => {
         await createIdentityPair({});
@@ -715,13 +678,11 @@ describe('UserMemoryModel', () => {
     it('routes each hybrid lexical layer through external candidates', async () => {
       const { activity } = await createActivityPair({ title: 'Candidate activity' });
       const { context } = await createContextPair({ title: 'Candidate context' });
-      const { experience } = await createExperiencePair({});
       const { identity } = await createIdentityPair({});
       const { preference } = await createPreferencePair({});
       const candidateIds = {
         memoryActivities: activity.id,
         memoryContexts: context.id,
-        memoryExperiences: experience.id,
         memoryIdentities: identity.id,
         memoryPreferences: preference.id,
       };
@@ -742,24 +703,18 @@ describe('UserMemoryModel', () => {
         layers: [
           LayersEnum.Activity,
           LayersEnum.Context,
-          LayersEnum.Experience,
           LayersEnum.Identity,
           LayersEnum.Preference,
         ],
         queries: ['candidate'],
-        topK: { activities: 1, contexts: 1, experiences: 1, identities: 1, preferences: 1 },
+        topK: { activities: 1, contexts: 1, identities: 1, preferences: 1 },
       });
 
       expect(result.activities.map(({ id }) => id)).toEqual([activity.id]);
       expect(result.contexts.map(({ id }) => id)).toEqual([context.id]);
-      // Experience memory is retired: the layer is never searched, even when asked for.
-      expect(result.experiences).toEqual([]);
       expect(result.identities.map(({ id }) => id)).toEqual([identity.id]);
       expect(result.preferences.map(({ id }) => id)).toEqual([preference.id]);
       expect(ftsSearchCandidates).toHaveBeenCalledTimes(4);
-      expect(ftsSearchCandidates).not.toHaveBeenCalledWith(
-        expect.objectContaining({ entity: 'memoryExperiences' }),
-      );
     });
 
     it('boosts short-term related memories with matching tags and category during hybrid ranking', async () => {
@@ -803,7 +758,7 @@ describe('UserMemoryModel', () => {
         {
           layers: [LayersEnum.Activity],
           queries: ['project atlas roadmap'],
-          topK: { activities: 3, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+          topK: { activities: 3, contexts: 0, identities: 0, preferences: 0 },
         },
         [[0.1, 0.2, 0.3]],
       );
@@ -842,7 +797,7 @@ describe('UserMemoryModel', () => {
             field: 'createdAt',
             start: new Date('2024-01-01T00:00:00.000Z'),
           },
-          topK: { activities: 3, contexts: 0, experiences: 0, identities: 0, preferences: 0 },
+          topK: { activities: 3, contexts: 0, identities: 0, preferences: 0 },
         },
         [[0.1, 0.2, 0.3]],
       );
@@ -865,12 +820,6 @@ describe('UserMemoryModel', () => {
         tags: [tag],
         title: 'Atlas context',
       });
-      await createExperiencePair({
-        action: 'Investigated incident',
-        possibleOutcome: 'Resolved faster next time',
-        reasoning: 'Compared multiple logs',
-        tags: [tag],
-      });
       const { preference } = await createPreferencePair({
         suggestions: 'Summarize with bullets',
         tags: [tag],
@@ -878,14 +827,9 @@ describe('UserMemoryModel', () => {
 
       const result = await memoryModel.searchMemory({
         categories: undefined,
-        layers: [
-          LayersEnum.Activity,
-          LayersEnum.Context,
-          LayersEnum.Experience,
-          LayersEnum.Preference,
-        ],
+        layers: [LayersEnum.Activity, LayersEnum.Context, LayersEnum.Preference],
         tags: [tag],
-        topK: { activities: 1, contexts: 1, experiences: 1, identities: 0, preferences: 1 },
+        topK: { activities: 1, contexts: 1, identities: 0, preferences: 1 },
       });
 
       expect(result.activities).toHaveLength(1);
@@ -899,9 +843,6 @@ describe('UserMemoryModel', () => {
       ]);
       expect(result.contexts[0].associatedSubjects).toEqual([{ name: 'Alice', type: 'person' }]);
 
-      // Experience memory is retired: the row exists but the search never returns it.
-      expect(result.experiences).toEqual([]);
-
       expect(result.preferences).toHaveLength(1);
       expect(result.preferences[0].id).toBe(preference.id);
       expect(result.preferences[0].suggestions).toBe('Summarize with bullets');
@@ -910,14 +851,6 @@ describe('UserMemoryModel', () => {
 
   // ========== listMemories ==========
   describe('listMemories', () => {
-    it('should list experience memories', async () => {
-      await createExperiencePair({});
-
-      const result = await memoryModel.listMemories({ layer: LayersEnum.Experience });
-
-      expect(result).toHaveLength(1);
-    });
-
     it('should list identity memories', async () => {
       await createIdentityPair({});
 
@@ -944,11 +877,11 @@ describe('UserMemoryModel', () => {
 
     it('should respect pagination parameters', async () => {
       for (let i = 0; i < 5; i++) {
-        await createExperiencePair({});
+        await createPreferencePair({});
       }
 
       const result = await memoryModel.listMemories({
-        layer: LayersEnum.Experience,
+        layer: LayersEnum.Preference,
         pageSize: 2,
       });
 
@@ -956,22 +889,22 @@ describe('UserMemoryModel', () => {
     });
 
     it('should not return other user memories', async () => {
-      await createExperiencePair({});
-      await createExperiencePair({ user: otherUserId });
+      await createPreferencePair({});
+      await createPreferencePair({ user: otherUserId });
 
-      const result = await memoryModel.listMemories({ layer: LayersEnum.Experience });
+      const result = await memoryModel.listMemories({ layer: LayersEnum.Preference });
 
       expect(result).toHaveLength(1);
     });
 
     it('should not return memories in the recycle bin', async () => {
-      const { memory } = await createExperiencePair({});
+      const { memory } = await createPreferencePair({});
       await serverDB
         .update(userMemories)
         .set({ deletedAt: new Date(), isDeleted: true })
         .where(eq(userMemories.id, memory.id));
 
-      expect(await memoryModel.listMemories({ layer: LayersEnum.Experience })).toEqual([]);
+      expect(await memoryModel.listMemories({ layer: LayersEnum.Preference })).toEqual([]);
     });
   });
 
@@ -1006,21 +939,6 @@ describe('UserMemoryModel', () => {
         throw new Error('Expected activity detail');
       expect(result.activity).toBeDefined();
       expect(result?.layer).toBe(LayersEnum.Activity);
-    });
-
-    it('should get experience detail', async () => {
-      const { experience } = await createExperiencePair({});
-
-      const result = await memoryModel.getMemoryDetail({
-        id: experience.id,
-        layer: LayersEnum.Experience,
-      });
-
-      expect(result).toBeDefined();
-      if (!result || result.layer !== LayersEnum.Experience)
-        throw new Error('Expected experience detail');
-      expect(result.experience).toBeDefined();
-      expect(result?.layer).toBe(LayersEnum.Experience);
     });
 
     it('should get identity detail', async () => {
@@ -1144,31 +1062,6 @@ describe('UserMemoryModel', () => {
     it('should return empty for limit <= 0', async () => {
       await createContextPair({});
       expect(await memoryModel.searchContexts({ limit: 0 })).toEqual([]);
-    });
-  });
-
-  // ========== searchExperiences ==========
-  describe('searchExperiences', () => {
-    it('should return experiences for current user', async () => {
-      await createExperiencePair({});
-
-      const result = await memoryModel.searchExperiences({});
-
-      expect(result).toHaveLength(1);
-    });
-
-    it('should filter by type', async () => {
-      await createExperiencePair({ type: 'learning' });
-      await createExperiencePair({ type: 'failure' });
-
-      const result = await memoryModel.searchExperiences({ type: 'learning' });
-
-      expect(result).toHaveLength(1);
-    });
-
-    it('should return empty for limit <= 0', async () => {
-      await createExperiencePair({});
-      expect(await memoryModel.searchExperiences({ limit: 0 })).toEqual([]);
     });
   });
 
@@ -1308,32 +1201,6 @@ describe('UserMemoryModel', () => {
     it('should skip when no vectors provided', async () => {
       const { identity } = await createIdentityPair({});
       await memoryModel.updateIdentityVectors(identity.id, {});
-    });
-  });
-
-  // ========== updateExperienceVectors ==========
-  describe('updateExperienceVectors', () => {
-    it('should update multiple vectors', async () => {
-      const { experience } = await createExperiencePair({});
-      const vector1024 = Array.from({ length: 1024 }, () => Math.random());
-
-      await memoryModel.updateExperienceVectors(experience.id, {
-        actionVector: vector1024,
-        keyLearningVector: vector1024,
-        situationVector: vector1024,
-      });
-
-      const updated = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.id, experience.id),
-      });
-      expect(updated?.actionVector).toBeDefined();
-      expect(updated?.keyLearningVector).toBeDefined();
-      expect(updated?.situationVector).toBeDefined();
-    });
-
-    it('should skip when no vectors provided', async () => {
-      const { experience } = await createExperiencePair({});
-      await memoryModel.updateExperienceVectors(experience.id, {});
     });
   });
 
@@ -1807,27 +1674,6 @@ describe('UserMemoryModel', () => {
     });
   });
 
-  // ========== removeExperienceEntry ==========
-  describe('removeExperienceEntry', () => {
-    it('should delete experience and associated base memory', async () => {
-      const { experience, memory: _memory } = await createExperiencePair({});
-
-      const success = await memoryModel.removeExperienceEntry(experience.id);
-
-      expect(success).toBe(true);
-
-      const exp = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.id, experience.id),
-      });
-      expect(exp).toBeUndefined();
-    });
-
-    it('should return false for non-existent experience', async () => {
-      const success = await memoryModel.removeExperienceEntry('non-existent');
-      expect(success).toBe(false);
-    });
-  });
-
   // ========== removePreferenceEntry ==========
   describe('removePreferenceEntry', () => {
     it('should delete preference and associated base memory', async () => {
@@ -1882,38 +1728,6 @@ describe('UserMemoryModel', () => {
       expect(result.activity).toBeDefined();
       expect(result.activity.narrative).toBe('Did a thing');
       expect(result.activity.userMemoryId).toBe(result.memory.id);
-    });
-  });
-
-  describe('createExperienceMemory', () => {
-    it('should create experience memory via model', async () => {
-      const result = await memoryModel.createExperienceMemory({
-        details: 'Experience details',
-        memoryLayer: LayersEnum.Experience,
-        memoryType: TypesEnum.Other,
-        summary: 'Experience summary',
-        title: 'Experience test',
-        experience: {
-          action: 'learned something',
-          actionVector: null,
-          keyLearning: 'important lesson',
-          keyLearningVector: null,
-          metadata: null,
-          possibleOutcome: 'better outcomes',
-          reasoning: 'because reasons',
-          scoreConfidence: null,
-          situation: 'at work',
-          situationVector: null,
-          tags: ['learn'],
-          type: 'learning',
-        },
-      });
-
-      expect(result.memory).toBeDefined();
-      expect(result.memory.memoryLayer).toBe(LayersEnum.Experience);
-      expect(result.experience).toBeDefined();
-      expect(result.experience.action).toBe('learned something');
-      expect(result.experience.userMemoryId).toBe(result.memory.id);
     });
   });
 
@@ -1982,15 +1796,12 @@ describe('UserMemoryModel', () => {
   });
 
   describe('search access metrics', () => {
-    it('should update access metrics for returned activities, contexts, experiences, and preferences', async () => {
+    it('should update access metrics for returned activities, contexts, and preferences', async () => {
       const now = new Date('2025-01-04T00:00:00.000Z');
       const { activity, memory: activityMemory } = await createActivityPair({
         tags: ['activity-tag'],
       });
       const { context } = await createContextPair({ tags: ['context-tag'] });
-      const { experience, memory: experienceMemory } = await createExperiencePair({
-        tags: ['experience-tag'],
-      });
       const { memory: preferenceMemory, preference } = await createPreferencePair({
         tags: ['preference-tag'],
       });
@@ -1999,21 +1810,16 @@ describe('UserMemoryModel', () => {
         limits: {
           activities: 1,
           contexts: 1,
-          experiences: 1,
           preferences: 1,
         },
       });
 
       expect(result.activities).toHaveLength(1);
       expect(result.contexts).toHaveLength(1);
-      expect(result.experiences).toHaveLength(1);
       expect(result.preferences).toHaveLength(1);
 
       const updatedActivityMemory = await serverDB.query.userMemories.findFirst({
         where: eq(userMemories.id, activityMemory.id),
-      });
-      const updatedExperienceMemory = await serverDB.query.userMemories.findFirst({
-        where: eq(userMemories.id, experienceMemory.id),
       });
       const updatedPreferenceMemory = await serverDB.query.userMemories.findFirst({
         where: eq(userMemories.id, preferenceMemory.id),
@@ -2024,20 +1830,15 @@ describe('UserMemoryModel', () => {
       const updatedContext = await serverDB.query.userMemoriesContexts.findFirst({
         where: eq(userMemoriesContexts.id, context.id),
       });
-      const updatedExperience = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.id, experience.id),
-      });
       const updatedPreference = await serverDB.query.userMemoriesPreferences.findFirst({
         where: eq(userMemoriesPreferences.id, preference.id),
       });
 
       expect(updatedActivityMemory?.accessedCount).toBe(1);
       expect(updatedActivityMemory?.lastAccessedAt).toBeInstanceOf(Date);
-      expect(updatedExperienceMemory?.accessedCount).toBe(1);
       expect(updatedPreferenceMemory?.accessedCount).toBe(1);
       expect(updatedActivity?.accessedAt).toBeInstanceOf(Date);
       expect(updatedContext?.accessedAt).toBeInstanceOf(Date);
-      expect(updatedExperience?.accessedAt).toBeInstanceOf(Date);
       expect(updatedPreference?.accessedAt).toBeInstanceOf(Date);
       expect(updatedActivity?.accessedAt?.getTime()).toBeGreaterThanOrEqual(now.getTime() - 60_000);
     });
@@ -2111,7 +1912,7 @@ describe('UserMemoryModel', () => {
 
   describe('base memory CRUD methods', () => {
     it('should update a base memory for the current user', async () => {
-      const { memory } = await createExperiencePair();
+      const { memory } = await createPreferencePair();
 
       await memoryModel.update(memory.id, {
         details: 'updated details',
@@ -2129,8 +1930,8 @@ describe('UserMemoryModel', () => {
     });
 
     it('should delete only the current user memory', async () => {
-      const { memory } = await createExperiencePair();
-      const { memory: otherMemory } = await createExperiencePair({ user: otherUserId });
+      const { memory } = await createPreferencePair();
+      const { memory: otherMemory } = await createPreferencePair({ user: otherUserId });
 
       await memoryModel.delete(memory.id);
 
@@ -2148,7 +1949,7 @@ describe('UserMemoryModel', () => {
     it('should delete all memories for the current user only', async () => {
       await createActivityPair();
       await createContextPair();
-      await createExperiencePair();
+      const { experience: legacyExperience } = await insertLegacyExperienceRow();
       await createPreferencePair();
       await createIdentityPair({ user: otherUserId });
 
@@ -2163,6 +1964,11 @@ describe('UserMemoryModel', () => {
 
       expect(currentUserMemories).toHaveLength(0);
       expect(otherUserMemories).toHaveLength(1);
+      expect(
+        await serverDB.query.userMemoriesExperiences.findFirst({
+          where: eq(userMemoriesExperiences.id, legacyExperience.id),
+        }),
+      ).toBeUndefined();
     });
   });
 
@@ -2292,25 +2098,6 @@ describe('UserMemoryModel', () => {
       const result = await memoryModel.getMemoryDetail({
         id: act.id,
         layer: LayersEnum.Activity,
-      });
-
-      expect(result).toBeUndefined();
-    });
-
-    it('should return undefined for experience with no userMemoryId', async () => {
-      const [exp] = await serverDB
-        .insert(userMemoriesExperiences)
-        .values({
-          action: 'orphan',
-          situation: 'test',
-          type: 'learning',
-          userId,
-        })
-        .returning();
-
-      const result = await memoryModel.getMemoryDetail({
-        id: exp.id,
-        layer: LayersEnum.Experience,
       });
 
       expect(result).toBeUndefined();

@@ -8,6 +8,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import FileViewer from '@/features/FileViewer';
 import { type FileListItem } from '@/types/files';
 
@@ -69,7 +70,7 @@ const DownloadCard = ({ file }: { file: SharedFile }) => {
 
   return (
     <Center {...stylex.props(styles.download)} gap={16}>
-      <FileIcon fileName={file.name} size={64} variant={'raw'} />
+      <FileIcon fileName={file.name} size={ICON_DISPLAY_SIZE.xl} variant={'raw'} />
       <Flexbox align={'center'} gap={4}>
         <Text weight={600}>{t('sharePage.file.noPreview.title')}</Text>
         <Text type={'secondary'}>{t('sharePage.file.noPreview.desc')}</Text>

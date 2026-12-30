@@ -74,7 +74,7 @@ export const GithubImportRecovery = ({ recovery, onConnected }: GithubImportReco
             >
               <Flexbox horizontal align="center" as="span" gap={4}>
                 {t('agentSkillModal.github.connectionSettings')}
-                <Icon icon={ArrowUpRight} size={14} />
+                <Icon icon={ArrowUpRight} />
               </Flexbox>
             </WorkspaceLink>
           ) : (

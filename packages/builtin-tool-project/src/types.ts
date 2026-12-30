@@ -7,6 +7,7 @@ export const ProjectApiName = {
   removeRunner: 'removeRunner',
   reorderRunners: 'reorderRunners',
   switchRunner: 'switchRunner',
+  switchToPersonalDevice: 'switchToPersonalDevice',
   updateEnvironment: 'updateEnvironment',
 } as const;
 
@@ -37,7 +38,30 @@ export interface ProjectToolDevice {
   deviceId: string;
   name: string;
   online: boolean;
+  /** True for the user's own device, false for another member's; unset when unresolved. */
+  ownedByCaller?: boolean;
+  /** The owning member's display name when `ownedByCaller` is false. */
+  ownerName?: string | null;
+  /**
+   * The user's own personal device, not shared into this workspace. It cannot
+   * become a project runner; `switchToPersonalDevice` moves only this
+   * conversation there.
+   */
+  personal?: boolean;
   platform?: string | null;
+}
+
+/** This conversation's temporary place on the user's own personal device. */
+export interface ProjectToolPersonalDevice {
+  /** This conversation runs here. */
+  current?: boolean;
+  deviceId: string;
+  deviceName?: string | null;
+  /** Absent when presence could not be read. */
+  online?: boolean;
+  path: string;
+  /** This conversation moves here when its next turn starts. */
+  pending?: boolean;
 }
 
 export interface ProjectToolRepository {
@@ -72,6 +96,11 @@ export interface SwitchRunnerParams {
   runnerId: string;
 }
 
+export interface SwitchToPersonalDeviceParams {
+  deviceId: string;
+  path: string;
+}
+
 export interface UpdateEnvironmentParams {
   addRepositories?: { ref?: string; url: string }[];
   notes?: string;
@@ -83,11 +112,23 @@ export interface UpdateEnvironmentParams {
 export interface ProjectToolService {
   addRunner: (params: AddRunnerParams) => Promise<ProjectToolRunner>;
   getEnvironment: () => Promise<ProjectToolEnvironment>;
-  listRunners: () => Promise<{ devices: ProjectToolDevice[]; runners: ProjectToolRunner[] }>;
+  listRunners: () => Promise<{
+    devices: ProjectToolDevice[];
+    /** Set while this conversation runs on, or is moving to, a personal device. */
+    personalDevice?: ProjectToolPersonalDevice;
+    runners: ProjectToolRunner[];
+  }>;
   removeRunner: (params: RemoveRunnerParams) => Promise<void>;
   reorderRunners: (params: ReorderRunnersParams) => Promise<ProjectToolRunner[]>;
   /** Moves this conversation from its next turn; returns the runners with the target marked pending. */
   switchRunner: (params: SwitchRunnerParams) => Promise<ProjectToolRunner[]>;
+  /**
+   * Moves only this conversation, from its next turn, to a folder on the
+   * user's own personal device. The project's runners do not change.
+   */
+  switchToPersonalDevice: (
+    params: SwitchToPersonalDeviceParams,
+  ) => Promise<ProjectToolPersonalDevice>;
   updateEnvironment: (params: UpdateEnvironmentParams) => Promise<ProjectToolEnvironment>;
 }
 

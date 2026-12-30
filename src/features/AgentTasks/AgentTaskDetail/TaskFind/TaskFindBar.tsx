@@ -8,6 +8,8 @@ import type { KeyboardEvent } from 'react';
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { resolveFindKey } from './findKeys';
 import { TASK_FIND_HIGHLIGHT } from './useTaskFind';
 
@@ -88,7 +90,7 @@ const TaskFindBar = memo<TaskFindBarProps>(
         <Input
           aria-label={t('taskDetail.find.placeholder')}
           placeholder={t('taskDetail.find.placeholder')}
-          prefix={<Icon icon={SearchIcon} size={13} />}
+          prefix={<Icon icon={SearchIcon} size={ICON_SIZE.xs} />}
           ref={inputRef}
           size={'small'}
           value={value}

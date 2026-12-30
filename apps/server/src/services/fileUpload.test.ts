@@ -64,15 +64,49 @@ describe('sweepFileUploads', () => {
   });
 });
 
-describe('FileUploadService', () => {
-  it("does not treat another owner's reserved pathname as a legacy upload", async () => {
+describe('FileUploadService.assertActive', () => {
+  it("returns the caller's active session", async () => {
+    const service = new FileUploadService({} as any, 'user-1');
+    const active = { ...upload, status: 'active' as const };
+    vi.spyOn(service.model, 'touchActive').mockResolvedValue(active);
+
+    await expect(service.assertActive(active.pathname)).resolves.toBe(active);
+  });
+
+  it("refuses another owner's reserved pathname", async () => {
     const service = new FileUploadService({} as any, 'user-1');
     vi.spyOn(service.model, 'touchActive').mockResolvedValue(undefined);
     vi.spyOn(service.model, 'findLatestByPathname').mockResolvedValue(undefined);
     vi.spyOn(FileUploadModel, 'hasLivePathname').mockResolvedValue(true);
 
-    await expect(service.assertActiveOrLegacy('files/owned-by-user-2')).rejects.toMatchObject({
+    await expect(service.assertActive('files/owned-by-user-2')).rejects.toMatchObject({
       code: 'CONFLICT',
+      message: 'Upload pathname belongs to another session',
     });
+  });
+
+  it("refuses the caller's own finished session", async () => {
+    const service = new FileUploadService({} as any, 'user-1');
+    vi.spyOn(service.model, 'touchActive').mockResolvedValue(undefined);
+    vi.spyOn(service.model, 'findLatestByPathname').mockResolvedValue({
+      ...upload,
+      status: 'released',
+    });
+
+    await expect(service.assertActive(upload.pathname)).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'Upload session is no longer active',
+    });
+  });
+
+  it('refuses a pathname no upload session ever covered', async () => {
+    const service = new FileUploadService({} as any, 'user-1');
+    vi.spyOn(service.model, 'touchActive').mockResolvedValue(undefined);
+    vi.spyOn(service.model, 'findLatestByPathname').mockResolvedValue(undefined);
+    vi.spyOn(FileUploadModel, 'hasLivePathname').mockResolvedValue(false);
+
+    await expect(
+      service.assertActive('files/2026-01-01/existing-object.csv'),
+    ).rejects.toMatchObject({ code: 'CONFLICT', message: 'Upload session is not active' });
   });
 });

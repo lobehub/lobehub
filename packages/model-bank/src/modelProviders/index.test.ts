@@ -2,15 +2,35 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type ModelProviderCard } from '../types';
 import {
-  DEFAULT_MODEL_PROVIDER_LIST,
+  getDefaultModelProviderList,
   getProviderDisplayName,
+  isProviderAcceptDeploymentName,
   isProviderDisableBrowserRequest,
   isProviderFetchOnClient,
   isProviderOAuthDeviceFlow,
+  isProviderResponsesApiPerModel,
 } from './index';
 
+describe('declared request capabilities', () => {
+  const idsWhere = (predicate: (id: string) => boolean) =>
+    getDefaultModelProviderList()
+      .map(({ id }) => id)
+      .filter(predicate)
+      .sort();
+
+  it('lists exactly the providers whose adapter reads deploymentName', () => {
+    expect(idsWhere(isProviderAcceptDeploymentName)).toEqual(['azure', 'spark', 'volcengine']);
+  });
+
+  it('lists exactly the providers that pick the API per model', () => {
+    expect(idsWhere(isProviderResponsesApiPerModel)).toEqual(['volcengine']);
+    expect(isProviderResponsesApiPerModel('unknown')).toBe(false);
+  });
+});
+
 describe('model provider predicates', () => {
-  const originalProviders = [...DEFAULT_MODEL_PROVIDER_LIST];
+  const providers = getDefaultModelProviderList();
+  const originalProviders = [...providers];
 
   const createProvider = (overrides: Partial<ModelProviderCard>): ModelProviderCard => ({
     chatModels: [],
@@ -22,8 +42,8 @@ describe('model provider predicates', () => {
   });
 
   beforeEach(() => {
-    DEFAULT_MODEL_PROVIDER_LIST.length = 0;
-    DEFAULT_MODEL_PROVIDER_LIST.push(
+    providers.length = 0;
+    providers.push(
       createProvider({ id: 'root-disabled', disableBrowserRequest: true }),
       createProvider({ id: 'settings-disabled', settings: { disableBrowserRequest: true } }),
       createProvider({ id: 'oauth-provider', settings: { authType: 'oauthDeviceFlow' } }),
@@ -32,8 +52,8 @@ describe('model provider predicates', () => {
   });
 
   afterEach(() => {
-    DEFAULT_MODEL_PROVIDER_LIST.length = 0;
-    DEFAULT_MODEL_PROVIDER_LIST.push(...originalProviders);
+    providers.length = 0;
+    providers.push(...originalProviders);
   });
 
   it('returns true for providers with root-level disableBrowserRequest', () => {

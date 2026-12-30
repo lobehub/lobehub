@@ -9,9 +9,23 @@ import { SettingsTabs } from '@/store/global/initialState';
 export const OWN_FRAME_TABS = new Set<string>([SettingsTabs.Provider]);
 
 /**
+ * Tabs whose content has no side spacing of its own. Settings forms bring theirs
+ * on a phone (`Form.Group` pads its body); these pages are plain lists and cards
+ * that touched both screen edges.
+ */
+export const MOBILE_PADDED_TABS = new Set<string>([
+  SettingsTabs.Automations,
+  SettingsTabs.Devices,
+  SettingsTabs.Environments,
+  SettingsTabs.Labels,
+  SettingsTabs.Tools,
+  SettingsTabs.Trash,
+  SettingsTabs.Webhooks,
+]);
+
+/**
  * Width of the content column every in-frame tab shares, so switching tabs
- * keeps the content edges in place. Card grids such as Devices fit their
- * columns to this width instead of spanning the pane.
+ * keeps the content edges in place.
  */
 export const SETTINGS_CONTAINER_MAX_WIDTH = 1024;
 
@@ -24,9 +38,13 @@ export const SETTINGS_PLANS_MAX_WIDTH = 1280;
 
 /**
  * Tabs whose content spans the full pane, as on the workspace settings page:
- * the subscription account list, whose usage columns need the room.
+ * the device card grid, which adds columns as the pane widens, and the
+ * subscription account list, whose usage columns need the room.
  */
-const FULL_WIDTH_SETTINGS_TABS = new Set<string>([SettingsTabs.SubscriptionAccounts]);
+const FULL_WIDTH_SETTINGS_TABS = new Set<string>([
+  SettingsTabs.Devices,
+  SettingsTabs.SubscriptionAccounts,
+]);
 
 /**
  * Content column width for a tab. Every tab shares

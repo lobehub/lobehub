@@ -222,9 +222,12 @@ describe('stateHasEntityFileEdits', () => {
     ).toBe(false);
   });
 
-  it('detects an entity lobe-skills exportFile call (raw and grouped shapes)', () => {
+  it('detects an entity builtin-skills exportFile call (raw and grouped shapes)', () => {
     const skillsCall = (id: string, args: unknown) => ({
-      function: { arguments: JSON.stringify(args), name: 'lobe-skills____exportFile____builtin' },
+      function: {
+        arguments: JSON.stringify(args),
+        name: 'builtin-skills____exportFile____builtin',
+      },
       id,
       type: 'function',
     });
@@ -243,7 +246,7 @@ describe('stateHasEntityFileEdits', () => {
               apiName: 'exportFile',
               arguments: JSON.stringify({ filename: 'report.pdf', path: '/workspace/report.pdf' }),
               id: 't1',
-              identifier: 'lobe-skills',
+              identifier: 'builtin-skills',
             },
           ],
         },

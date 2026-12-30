@@ -20,12 +20,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
 const CLI_NAMES = new Set(['lh', 'lobe', 'lobehub']);
-const CLI_VARIABLE = /^\$\{?LOBEHUB_CLI\b/;
+// Agents keep the CLI in a variable of their own choosing (`$LOBEHUB_CLI`,
+// `LH=${LOBEHUB_CLI:-lh}; $LH …`); any variable followed by `artboard
+// create|update` is taken as the CLI.
+const SHELL_VARIABLE = /^\$(?:\{[A-Za-z_]\w*|[A-Za-z_]\w*)/;
 
 const isCli = (token: string) =>
-  CLI_VARIABLE.test(token) || CLI_NAMES.has(token.split('/').at(-1)!);
+  SHELL_VARIABLE.test(token) || CLI_NAMES.has(token.split('/').at(-1)!);
 
-type ArtboardShellChange = Pick<RegisterArtboardWorkParams, 'artboardId' | 'changeType'>;
+/** A create whose output lost the board id carries no `artboardId`; the caller looks it up. */
+type ArtboardShellChange = Pick<RegisterArtboardWorkParams, 'changeType'> & {
+  artboardId?: string;
+};
 
 const artboardCallOf = (segment: string[]) => {
   const index = segment.findIndex((token, at) => isCli(token) && segment[at + 1] === 'artboard');
@@ -35,14 +41,19 @@ const artboardCallOf = (segment: string[]) => {
   if (verb === 'update' && target) return { artboardId: target, changeType: 'updated' as const };
 };
 
+// `--json` output is often cut by `| head`, so read the first artboard id by
+// pattern rather than parsing the whole document.
+const JSON_ARTBOARD_ID = /"id"\s*:\s*"(art_[\w-]+)"/;
+
 const idFromJson = (output: string) => {
   try {
     const parsed: unknown = JSON.parse(output);
     const artboard = isRecord(parsed) ? parsed.artboard : undefined;
-    return isRecord(artboard) && typeof artboard.id === 'string' ? artboard.id : undefined;
+    if (isRecord(artboard) && typeof artboard.id === 'string') return artboard.id;
   } catch {
-    return undefined;
+    // Cut short: fall through to the pattern.
   }
+  return JSON_ARTBOARD_ID.exec(output)?.[1];
 };
 
 export const parseArtboardShellChange = (record: ShellRecord): ArtboardShellChange | null => {
@@ -50,14 +61,17 @@ export const parseArtboardShellChange = (record: ShellRecord): ArtboardShellChan
   const call = parseShellCommandSegments(record.command)
     ?.map(artboardCallOf)
     .find((found) => !!found);
-  if (!call || !record.output) return null;
+  if (!call) return null;
 
+  const output = record.output ?? '';
   const artboardId =
-    call.artboardId ??
-    parseArtboardResultLine(record.output)?.artboardId ??
-    idFromJson(record.output.trim());
-  return artboardId ? { artboardId, changeType: call.changeType } : null;
+    call.artboardId ?? parseArtboardResultLine(output)?.artboardId ?? idFromJson(output.trim());
+  if (artboardId) return { artboardId, changeType: call.changeType };
+  return call.changeType === 'created' ? { changeType: 'created' } : null;
 };
+
+/** How long after a create its board still counts as the one the command made. */
+const CREATED_LOOKUP_WINDOW_MS = 10 * 60 * 1000;
 
 const asShellRecord = (data: unknown): ShellRecord | undefined =>
   isRecord(data) && typeof data.command === 'string'
@@ -68,6 +82,16 @@ const asShellRecord = (data: unknown): ShellRecord | undefined =>
       }
     : undefined;
 
+/** A create whose output lost the id: the board this conversation made just now. */
+const newestBoardOfConversation = async (artboards: ArtboardModel, topicId?: string | null) => {
+  if (!topicId) return undefined;
+  // By creation, not update: a later edit of an older board must not hide the new one.
+  const newest = await artboards.findNewestCreatedInTopic(topicId);
+  if (!newest) return undefined;
+  const age = Date.now() - newest.createdAt.getTime();
+  return age <= CREATED_LOOKUP_WINDOW_MS ? newest : undefined;
+};
+
 export const registerShellArtboardResult = async (
   ctx: WorkContext,
   params: SkillToolResultWorkInput & { toolIdentifier: string },
@@ -76,9 +100,10 @@ export const registerShellArtboardResult = async (
   const parsed = record && parseArtboardShellChange(record);
   if (!parsed) return null;
 
-  const board = await new ArtboardModel(ctx.db, ctx.userId, ctx.workspaceId).findById(
-    parsed.artboardId,
-  );
+  const artboards = new ArtboardModel(ctx.db, ctx.userId, ctx.workspaceId);
+  const board = parsed.artboardId
+    ? await artboards.findById(parsed.artboardId)
+    : await newestBoardOfConversation(artboards, params.topicId);
   if (!board) return null;
 
   const work: RegisterArtboardWorkParams = {

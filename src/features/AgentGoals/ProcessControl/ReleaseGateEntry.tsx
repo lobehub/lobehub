@@ -29,7 +29,10 @@ const ReleaseGateEntry = memo<{
         {localizedCoordinatorReason(coordinatorGateReason(decision.question), t as any)}
       </Text>
       <Flexbox horizontal justify={'flex-end'}>
-        <Button type={'primary'} onClick={() => openGateReportModal({ acceptanceId, onDecided })}>
+        <Button
+          variant={'primary'}
+          onClick={() => openGateReportModal({ acceptanceId, onDecided })}
+        >
           {t('goalProcess.gate.openReview')}
         </Button>
       </Flexbox>

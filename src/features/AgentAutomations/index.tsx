@@ -7,6 +7,7 @@ import urlJoin from 'url-join';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
 import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/AgentProfileTabs';
 import AutomationList from '@/features/Automations/AutomationList';
+import ExecutionReadinessBanner from '@/features/ExecutionTargetPicker/ExecutionReadinessBanner';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -44,7 +45,8 @@ const AgentAutomations = ({ agentId }: { agentId: string }) => {
       </NavHeader>
       <Flexbox flex={1} style={{ overflowY: 'auto' }} width={'100%'}>
         <WideScreenContainer>
-          <Flexbox paddingBlock={16}>
+          <Flexbox gap={16} paddingBlock={16}>
+            <ExecutionReadinessBanner agentId={agentId} />
             <AutomationList agentId={agentId} key={agentId} />
           </Flexbox>
         </WideScreenContainer>

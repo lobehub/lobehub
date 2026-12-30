@@ -4,6 +4,7 @@ import {
   type McpConnectVia,
 } from '@lobechat/types';
 import { connectorConnectVia, connectorDeviceBinding } from '@lobechat/utils/mcpEndpoint';
+import isEqual from 'fast-deep-equal';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -28,6 +29,7 @@ import {
   type OAuthBaseline,
   requiresOAuth,
 } from './oauthPlan';
+import { useConnectorRedirectUri } from './useConnectorRedirectUri';
 
 interface CustomConnectorModalProps {
   connectorId?: string;
@@ -59,6 +61,48 @@ const cleanRecord = (record?: Record<string, string>): Record<string, string> | 
     Object.entries(record).filter(([k, v]) => k.trim() && (v ?? '').trim()),
   );
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+};
+
+/**
+ * Normalize an MCP transport/auth form payload so we can tell whether an edit
+ * actually changed how the server connects (which must re-sync tools) versus
+ * only updating presentation fields (`name`, `description`, `avatar`).
+ */
+const normalizeComparableMcp = (mcp?: {
+  args?: string[];
+  auth?: { clientId?: string; clientSecret?: string; token?: string; type?: string };
+  boundDeviceId?: string;
+  command?: string;
+  connectVia?: McpConnectVia;
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+  type?: 'cloud' | 'http' | 'stdio';
+  url?: string;
+}) => {
+  if (!mcp) return undefined;
+  if (mcp.type === 'stdio') {
+    return {
+      args: mcp.args ?? [],
+      boundDeviceId: mcp.boundDeviceId || undefined,
+      command: (mcp.command ?? '').trim(),
+      env: cleanRecord(mcp.env),
+      type: 'stdio' as const,
+    };
+  }
+  const authType = mcp.auth?.type && mcp.auth.type !== 'header' ? mcp.auth.type : 'none';
+  return {
+    auth: {
+      clientId: authType === 'oauth2' ? mcp.auth?.clientId?.trim() || undefined : undefined,
+      clientSecret: authType === 'oauth2' ? mcp.auth?.clientSecret?.trim() || undefined : undefined,
+      token: authType === 'bearer' ? mcp.auth?.token?.trim() || undefined : undefined,
+      type: authType,
+    },
+    boundDeviceId: mcp.boundDeviceId || undefined,
+    connectVia: mcp.connectVia === 'device' ? ('device' as const) : ('auto' as const),
+    headers: cleanRecord(mcp.headers),
+    type: 'http' as const,
+    url: mcp.url?.trim() || undefined,
+  };
 };
 
 /**
@@ -101,6 +145,7 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
     const syncConnectorTools = useToolStore((s) => s.syncConnectorTools);
     const fetchConnectors = useToolStore((s) => s.fetchConnectors);
     const uninstallCustomPlugin = useToolStore((s) => s.uninstallCustomPlugin);
+    const updateConnector = useToolStore((s) => s.updateConnector);
 
     const connector = useToolStore(
       connectorId ? connectorSelectors.connectorById(connectorId) : () => undefined,
@@ -108,6 +153,11 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
 
     const isEditMode = Boolean(connectorId);
     const isMigrationMode = !isEditMode && Boolean(legacyPlugin);
+    const redirectUri = useConnectorRedirectUri({
+      connectorId,
+      enabled: open,
+      legacy: isMigrationMode,
+    });
 
     // Full connector data (with decrypted credentials) fetched for the edit form.
     // null = not yet loaded; object = loaded (credentials may still be null if none set).
@@ -161,8 +211,17 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
     // Migration mode skips the fetch — the legacy `customParams.mcp` blob is
     // already in the shape DevModal expects, so we hand it through unchanged.
     const editValue = useMemo((): LobeToolCustomPlugin | undefined => {
-      if (isMigrationMode)
-        return legacyPlugin ? { ...legacyPlugin, type: 'customPlugin' as const } : undefined;
+      if (isMigrationMode) {
+        if (!legacyPlugin) return undefined;
+        const legacyTitle = legacyPlugin.customParams?.name ?? legacyPlugin.manifest?.meta?.title;
+        return {
+          ...legacyPlugin,
+          ...(legacyTitle
+            ? { customParams: { ...legacyPlugin.customParams, name: legacyTitle } }
+            : {}),
+          type: 'customPlugin' as const,
+        };
+      }
       if (!isEditMode || !connector || editFetchedData === null) return undefined;
 
       const c = connector as typeof connector & {
@@ -204,7 +263,8 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
 
       return {
         customParams: {
-          description: metadata?.description as string | undefined,
+          avatar: (metadata?.avatar as string | undefined) || undefined,
+          description: (metadata?.description as string | undefined) || undefined,
           mcp: {
             args: mcpStdioConfig?.args,
             auth: {
@@ -227,6 +287,7 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
             type: (connector.mcpConnectionType ?? 'http') as 'http' | 'stdio',
             url: connector.mcpServerUrl ?? undefined,
           },
+          name: connector.name || connector.identifier,
         },
         identifier: connector.identifier,
         type: 'customPlugin' as const,
@@ -385,6 +446,10 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
 
         const patch: Record<string, any> = {};
 
+        if (value.customParams && 'name' in value.customParams) {
+          patch.name = value.customParams.name?.trim() || connector?.identifier || identifier;
+        }
+
         if (newUrl !== undefined) patch.mcpServerUrl = newUrl;
 
         // The transport and a stdio command are edited here too, not only the URL.
@@ -409,7 +474,19 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
         // submitted before `connector` resolves, but this keeps it safe.
         const headers = cleanRecord(mcp.headers);
         if (connector) {
-          const nextMetadata: Record<string, unknown> = { ...connector.metadata };
+          const currentMetadata =
+            editFetchedData?.metadata === undefined ? connector.metadata : editFetchedData.metadata;
+          const nextMetadata: Record<string, unknown> = { ...currentMetadata };
+          if (value.customParams && 'description' in value.customParams) {
+            const description = value.customParams.description?.trim();
+            if (description) nextMetadata.description = description;
+            else delete nextMetadata.description;
+          }
+          if (value.customParams && 'avatar' in value.customParams) {
+            const avatar = value.customParams.avatar?.trim();
+            if (avatar) nextMetadata.avatar = avatar;
+            else delete nextMetadata.avatar;
+          }
           if (headers) nextMetadata.customHeaders = headers;
           else delete nextMetadata.customHeaders;
           if (connectViaDevice) nextMetadata.connectVia = 'device';
@@ -444,9 +521,14 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
           patch.oidcConfig = {
             clientId: clientId || undefined,
             clientSecret: mcp.auth?.clientSecret?.trim() || undefined,
+            redirectUri: clientId ? redirectUri : undefined,
             scheme: clientId ? 'pre_registration' : 'dcr',
           };
         }
+
+        const connectionChanged =
+          !editValue?.customParams?.mcp ||
+          !isEqual(normalizeComparableMcp(editValue.customParams.mcp), normalizeComparableMcp(mcp));
 
         // Same rule DevModal used to decide whether to open the popup.
         if (isHttp && authType === 'oauth2' && requiresOAuth(oauthBaseline, oauthFields)) {
@@ -458,9 +540,14 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
             popup?.close();
             await fetchConnectors();
           }
-        } else {
+        } else if (connectionChanged) {
           // Re-lists the tools; an unreadable list undoes the edit
           await saveConnectorEdit(connectorId, patch, useToolStore.getState);
+        } else {
+          // Presentation-only edits (`name`, `description`, `avatar`) do not
+          // touch how the server connects, so save in place without spawning or
+          // probing the MCP server.
+          await updateConnector(connectorId, patch);
         }
 
         onEditSuccess?.();
@@ -468,6 +555,15 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
       }
 
       // ── Create mode ───────────────────────────────────────────────────────
+      const displayName = value.customParams?.name?.trim() || identifier;
+      const description = value.customParams?.description?.trim();
+      const avatar = value.customParams?.avatar?.trim();
+      const baseMetadata = {
+        ...(avatar && { avatar }),
+        ...(boundDeviceId && { boundDeviceId }),
+        ...(connectViaDevice && { connectVia: 'device' as const }),
+        ...(description && { description }),
+      };
       const base = {
         identifier,
         mcpConnectionType: (mcp.type ?? 'http') as 'http' | 'stdio',
@@ -480,13 +576,10 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
               env: cleanRecord(mcp.env),
             },
         // The OAuth create keeps the choices too; the other path rebuilds metadata below
-        ...((connectViaDevice || boundDeviceId) && {
-          metadata: {
-            ...(boundDeviceId && { boundDeviceId }),
-            ...(connectViaDevice && { connectVia: 'device' as const }),
-          },
+        ...(Object.keys(baseMetadata).length > 0 && {
+          metadata: baseMetadata,
         }),
-        name: identifier,
+        name: displayName,
         sourceType: ConnectorSourceType.custom,
         ...(visibility === 'private' && { visibility }),
       };
@@ -504,6 +597,7 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
               oidcConfig: {
                 clientId: clientId || undefined,
                 clientSecret: mcp.auth?.clientSecret?.trim() || undefined,
+                redirectUri: clientId ? redirectUri : undefined,
                 // client_id present → pre-registration; absent → dynamic registration.
                 scheme: clientId ? 'pre_registration' : 'dcr',
               },
@@ -547,9 +641,8 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
       // server already has, and the rollback below must never delete a
       // connector the user already had.
       const metadata = {
-        ...(boundDeviceId && { boundDeviceId }),
+        ...baseMetadata,
         ...(headers && { customHeaders: headers }),
-        ...(connectViaDevice && { connectVia: 'device' as const }),
       };
       const { id: newConnectorId, isNew } = await createConnector({
         ...base,
@@ -586,6 +679,7 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
         enableOAuth
         getOAuthPlan={getOAuthPlan}
         mode={isEditMode || isMigrationMode ? 'edit' : 'create'}
+        oauthRedirectUri={redirectUri}
         open={open}
         value={editValue}
         privateConnector={

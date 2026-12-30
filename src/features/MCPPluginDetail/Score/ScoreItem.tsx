@@ -3,6 +3,7 @@ import { BanIcon, CircleCheckBigIcon, CircleDashedIcon } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import Title from '@/routes/(main)/community/features/Title';
 
 export interface ScoreItemProps {
@@ -18,7 +19,7 @@ const ScoreItem = memo<ScoreItemProps>(({ required, check, desc, title }) => {
     <Flexbox horizontal align={'center'} gap={16} paddingInline={16}>
       <Icon
         icon={check ? CircleCheckBigIcon : required ? BanIcon : CircleDashedIcon}
-        size={24}
+        size={ICON_SIZE.xxl}
         color={
           check ? cssVar.colorSuccess : required ? cssVar.colorError : cssVar.colorTextQuaternary
         }

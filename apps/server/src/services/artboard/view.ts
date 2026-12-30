@@ -1,5 +1,6 @@
 import type {
   ArtboardBoardSource,
+  ArtboardCommentAuthor,
   ArtboardCommentThreadView,
   ArtboardCommentView,
   ArtboardContent,
@@ -30,7 +31,18 @@ export const toArtboardItem = (row: ArtboardRow, content: ArtboardContent): Artb
   updatedAt: row.updatedAt,
 });
 
-export const toCommentView = (row: ArtboardCommentRow): ArtboardCommentView => ({
+export type CommentAuthors = ReadonlyMap<string, ArtboardCommentAuthor>;
+
+const authorOf = (row: ArtboardCommentRow, authors?: CommentAuthors) => {
+  const key = row.authorAgentId ?? row.authorUserId;
+  return (key && authors?.get(key)) || null;
+};
+
+export const toCommentView = (
+  row: ArtboardCommentRow,
+  authors?: CommentAuthors,
+): ArtboardCommentView => ({
+  author: authorOf(row, authors),
   authorAgentId: row.authorAgentId,
   authorUserId: row.authorUserId,
   content: row.content,
@@ -52,13 +64,14 @@ const anchorOf = ({ anchor, boardId, groupId, metadata }: ArtboardCommentThread[
 export const toCommentThreadView = (
   thread: ArtboardCommentThread,
   stale: boolean,
+  authors?: CommentAuthors,
 ): ArtboardCommentThreadView => ({
-  ...toCommentView(thread.root),
+  ...toCommentView(thread.root, authors),
   anchor: anchorOf(thread.root),
   boardId: thread.root.boardId,
   groupId: thread.root.groupId,
   pageId: thread.root.pageId,
-  replies: thread.replies.map(toCommentView),
+  replies: thread.replies.map((reply) => toCommentView(reply, authors)),
   resolvedAt: thread.root.resolvedAt,
   stale,
   unread: isThreadUnread(thread),

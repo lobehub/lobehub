@@ -17,8 +17,8 @@ import { preferenceSelectors } from '@/store/user/selectors';
 
 import { useScrollActiveTopicIntoView } from '../../hooks/useScrollActiveTopicIntoView';
 import { useNavigateToAgentTopics } from '../../hooks/useTopicNavigation';
-import TopicItem from '../../List/Item';
 import { useScopedSidebarTopics } from '../../useScopedTopics';
+import TopicRow from '../TopicRow';
 
 const FlatMode = memo(() => {
   const { t } = useTranslation('chat');
@@ -50,17 +50,7 @@ const FlatMode = memo(() => {
   return (
     <Flexbox gap={1} ref={listRef}>
       {activeTopicList?.map((topic) => (
-        <TopicItem
-          fav={topic.favorite}
-          hasGoal={topic.hasGoal}
-          id={topic.id}
-          key={topic.id}
-          metadata={topic.metadata}
-          runStartedAt={topic.runStartedAt}
-          status={topic.status}
-          title={topic.title}
-          userId={topic.userId}
-        />
+        <TopicRow key={topic.id} topic={topic} />
       ))}
       {scoped.scope && scoped.hasMore && (
         <NavItem icon={MoreHorizontal} title={t('topic.viewAll')} onClick={scoped.loadMore} />

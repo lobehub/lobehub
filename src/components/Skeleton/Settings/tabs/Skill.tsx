@@ -79,7 +79,7 @@ export const SkillNavListSkeleton = ({
                 paddingBlock: '12px 4px',
               }}
             >
-              <ChevronDownIcon size={10} />
+              <ChevronDownIcon size="1em" />
               {t(key as any)}
             </Flexbox>
             {Array.from({ length: rows }, (_, index) => (

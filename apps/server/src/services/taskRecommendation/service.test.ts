@@ -95,6 +95,58 @@ describe('TaskRecommendationService', () => {
     });
   });
 
+  /** @example Sources already marked failed in Understanding do not steal recommendation budget or degrade status. */
+  it('excludes Understanding sources that have already failed when initializing recommendations', async () => {
+    let persisted: OnboardingTaskRecommendationSession | undefined;
+    const service = new TaskRecommendationService({
+      configurator: new TaskRecommendationConfigurator(),
+      connectorData: {},
+      onboarding: {},
+      providers: new Map([
+        ['github', { collect: vi.fn(), guide: providerGuide, id: 'github' }],
+        ['gmail', { collect: vi.fn(), guide: providerGuide, id: 'gmail' }],
+      ]),
+      task: {},
+      topic: {
+        findById: vi.fn(async () => ({
+          metadata: {
+            onboardingSession: {
+              taskRecommendations: persisted,
+              understanding: {
+                id: 'session-1',
+                sources: {
+                  github: {
+                    errors: [],
+                    failedCount: 0,
+                    revision: 1,
+                    status: 'completed',
+                    succeededCount: 1,
+                  },
+                  gmail: {
+                    errors: [],
+                    failedCount: 1,
+                    revision: 1,
+                    status: 'failed',
+                    succeededCount: 0,
+                  },
+                },
+              },
+            },
+          },
+        })),
+        updateMetadata: vi.fn(async (_topicId, patch) => {
+          persisted = patch.onboardingSession!.taskRecommendations!;
+        }),
+      },
+      writer: {},
+    } as never);
+
+    await expect(service.begin('topic-1', 'session-1', 'github@1')).resolves.toMatchObject({
+      providerIds: ['github'],
+      ready: true,
+    });
+  });
+
   /** @example Invented links are discarded while multiple exact connector links survive. */
   it('keeps multiple source URLs supplied by connector evidence', async () => {
     const service = new TaskRecommendationService({

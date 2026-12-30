@@ -81,6 +81,7 @@ export const createEphemeralResetState = (): Partial<State> => ({
   isLoadingLaterMessages: false,
   laterMessagesError: undefined,
   refreshingRowId: undefined,
+  revealTarget: undefined,
   isScrolling: false,
   messageEditingIds: [],
   messageLoadingIds: [],

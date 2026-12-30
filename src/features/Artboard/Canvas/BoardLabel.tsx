@@ -13,6 +13,7 @@ import { artboardTokens } from '../tokens.stylex';
 import { type FlowNodeState, isFlagged } from '../Verify/flow';
 import {
   BOARD_LABEL_FONT,
+  BOARD_LABEL_ICON,
   boardLabelLayout,
   boardLabelScale,
   tagWidth,
@@ -21,7 +22,6 @@ import {
 import ChoiceRadio, { type BoardChoice, RADIO_WIDTH } from './ChoiceRadio';
 import RecommendBadge from './RecommendBadge';
 
-const ICON_WIDTH = 16;
 const LOCK_WIDTH = 18;
 const STATUS_TAG_WIDTH = 84;
 const STATUS_TAG_MIN_ROW = 260;
@@ -83,13 +83,15 @@ const styles = stylex.create({
     paddingInline: 4,
   },
   title: {
+    // A line that has no way around a long title passes behind it.
+    backgroundColor: cssVar.colorBgLayout,
     flexGrow: '0',
     flexShrink: '1',
     flexBasis: 'auto',
     lineHeight: '16px',
     minWidth: 0,
+    marginBlockStart: 3,
     overflow: 'hidden',
-    paddingBlockStart: 3,
     textOverflow: 'ellipsis',
   },
   titleSelected: {
@@ -130,10 +132,10 @@ const BoardLabel = ({
   const layout = boardLabelLayout({
     boardWidth: board.rect.w,
     k,
-    lead: (choice ? RADIO_WIDTH : 0) + (flagged && !statusTag ? ICON_WIDTH : 0),
+    lead: (choice ? RADIO_WIDTH : 0) + (flagged && !statusTag ? BOARD_LABEL_ICON : 0),
     recommended,
     tag: tagWidth(recommendedText),
-    title: textWidth(board.title, BOARD_LABEL_FONT) + (image ? ICON_WIDTH : 0),
+    title: textWidth(board.title, BOARD_LABEL_FONT) + (image ? BOARD_LABEL_ICON : 0),
     trail: (locked ? LOCK_WIDTH : 0) + (statusTag ? STATUS_TAG_WIDTH : 0),
   });
   const badge = layout.badge && (
@@ -154,12 +156,11 @@ const BoardLabel = ({
           <Icon
             color={flowStateColor(state)}
             icon={stateIcon(state)}
-            size={12}
             {...stylex.props(styles.state)}
           />
         )}
         {choice && <ChoiceRadio {...choice} />}
-        {image && <ImageIcon size={12} {...stylex.props(styles.icon, styles.kind)} />}
+        {image && <ImageIcon size="1em" {...stylex.props(styles.icon, styles.kind)} />}
         <span title={board.title} {...stylex.props(styles.title, selected && styles.titleSelected)}>
           {board.title}
         </span>
@@ -168,7 +169,7 @@ const BoardLabel = ({
           <span aria-label={recommendedText} role="img" title={recommendedText}>
             <StarIcon
               fill="currentColor"
-              size={12}
+              size="1em"
               strokeWidth={1.5}
               {...stylex.props(styles.star)}
             />
@@ -177,7 +178,7 @@ const BoardLabel = ({
         <span {...stylex.props(styles.spacer)} />
         {locked && (
           <span title={t('artboard.board.locked')}>
-            <LockIcon size={12} {...stylex.props(styles.icon, styles.lock)} />
+            <LockIcon size="1em" {...stylex.props(styles.icon, styles.lock)} />
           </span>
         )}
         {statusTag && (

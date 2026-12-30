@@ -38,13 +38,21 @@ export default {
   'github.info.notConfigured': 'Not configured on this deployment',
   'github.info.notConnected': 'Not connected',
   'github.info.status': 'Status',
+  'github.installResult.error.authorization_required':
+    'Connecting needs your GitHub authorization, so we can check that you can access this installation. Please try Connect account again.',
   'github.installResult.error.exchange_failed':
     'GitHub did not accept the authorization code. Please try connecting again.',
   'github.installResult.error.identity_taken':
     'This GitHub account is already linked to another LobeHub user.',
   'github.installResult.error.installation_fetch_failed':
     'Could not read the installation from GitHub. Please try again.',
+  'github.installResult.error.installation_not_yours':
+    'The GitHub account you authorized cannot access this installation.',
+  'github.installResult.error.installation_taken':
+    'This installation is already connected to another LobeHub account or workspace.',
   'github.installResult.error.missing_installation': 'GitHub did not report an installation.',
+  'github.installResult.error.session_mismatch':
+    'This connection was started by a different LobeHub account. Sign in with that account, or start again from Connect account.',
   'github.installResult.error.unknown': 'Connecting GitHub failed ({{code}}).',
   'github.installResult.error.workspace_forbidden':
     'Only workspace members can connect GitHub here.',
@@ -98,7 +106,7 @@ export default {
   'linear.sync.filter.noProject': 'No project',
   'linear.sync.filter.project': 'Linear project',
   'linear.sync.filter.projectHint':
-    'Keep All projects to include every issue in the team, or pick No project for issues not in any project.',
+    'Keep all projects to include every issue in the team, or pick No project for issues not in any project.',
   'linear.sync.filter.states': 'Issue states to sync',
   'linear.sync.filter.statesHint': 'Canceled issues are left out by default.',
   'linear.sync.filter.statesSummary': '{{count}} states',

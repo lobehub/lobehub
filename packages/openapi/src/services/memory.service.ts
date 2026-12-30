@@ -4,7 +4,6 @@ import { TopicModel } from '@/database/models/topic';
 import {
   UserMemoryActivityModel,
   UserMemoryContextModel,
-  UserMemoryExperienceModel,
   UserMemoryModel,
   UserMemoryPreferenceModel,
 } from '@/database/models/userMemory';
@@ -30,7 +29,6 @@ import type { MemoryCategory } from '../types/memory.type';
 export class MemoryRestService extends BaseService {
   private readonly activityModel: UserMemoryActivityModel;
   private readonly contextModel: UserMemoryContextModel;
-  private readonly experienceModel: UserMemoryExperienceModel;
   private readonly personaModel: UserPersonaModel;
   private readonly preferenceModel: UserMemoryPreferenceModel;
   private readonly topicModel: TopicModel;
@@ -41,7 +39,6 @@ export class MemoryRestService extends BaseService {
     const owner = userId ?? '';
     this.activityModel = new UserMemoryActivityModel(db, owner);
     this.contextModel = new UserMemoryContextModel(db, owner);
-    this.experienceModel = new UserMemoryExperienceModel(db, owner);
     this.personaModel = new UserPersonaModel(db, owner);
     this.preferenceModel = new UserMemoryPreferenceModel(db, owner);
     this.topicModel = new TopicModel(db, owner, workspaceId);
@@ -73,9 +70,6 @@ export class MemoryRestService extends BaseService {
       case 'activities': {
         return this.userMemoryModel.searchActivities({});
       }
-      case 'experiences': {
-        return this.userMemoryModel.searchExperiences({});
-      }
     }
   }
 
@@ -100,9 +94,6 @@ export class MemoryRestService extends BaseService {
       }
       case 'activities': {
         return (await this.activityModel.delete(id)).success;
-      }
-      case 'experiences': {
-        return (await this.experienceModel.delete(id)).success;
       }
     }
   }

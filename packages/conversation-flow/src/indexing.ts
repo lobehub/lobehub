@@ -8,7 +8,7 @@ interface CompressedDisplayNode {
   tools?: Array<{ result_msg_id?: string }>;
 }
 
-const getLastMessageIdFromCompressedDisplay = (
+export const getLastMessageIdFromCompressedDisplay = (
   message: CompressedDisplayNode | undefined,
 ): string | undefined => {
   if (!message) return;

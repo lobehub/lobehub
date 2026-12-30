@@ -1,9 +1,11 @@
 import { Button, TextArea, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ArrowUp } from 'lucide-react';
+import { CornerDownLeft } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 const styles = stylex.create({
   actions: {
@@ -95,7 +97,7 @@ const Composer = ({ action, autoFocus, hint, nowAction, onSend, placeholder }: C
               disabled={empty || !!sending}
               loading={sending === 'now'}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={() => send(true)}
               {...stylex.props(styles.now)}
             >
@@ -105,12 +107,12 @@ const Composer = ({ action, autoFocus, hint, nowAction, onSend, placeholder }: C
           <Button
             aria-label={action}
             disabled={empty || !!sending}
-            icon={<ArrowUp size={15} strokeWidth={2.4} />}
+            icon={<CornerDownLeft size={ICON_SIZE.sm} strokeWidth={2.4} />}
             loading={sending === 'add'}
             shape="circle"
             size="small"
             title={action}
-            type="primary"
+            variant="primary"
             onClick={() => send(false)}
           />
         </div>

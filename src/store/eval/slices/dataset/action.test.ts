@@ -145,11 +145,13 @@ describe('DatasetAction replica wiring', () => {
       const fromB = (await syncCalls('evalDatasetDetail')).find((call) =>
         call.key.includes('user:ws-b'),
       );
-      fromB.options.onSuccess?.({ id: 'd1', name: 'In B' });
+      expect(fromA).toBeDefined();
+      expect(fromB).toBeDefined();
+      fromB!.options.onSuccess?.({ id: 'd1', name: 'In B' });
       expect(useEvalStore.getState().datasetDetailMap.d1?.name).toBe('In B');
 
       // A's request finally answers NOT_FOUND: it belongs to A, so B's entry stays.
-      fromA.options.onError?.({ data: { code: 'NOT_FOUND' } });
+      fromA!.options.onError?.({ data: { code: 'NOT_FOUND' } });
 
       expect(useEvalStore.getState().datasetDetailMap.d1?.name).toBe('In B');
     });

@@ -3,6 +3,7 @@ import type {
   NewTask,
   TaskActivityLogPayload,
   TaskActivityLogType,
+  TaskCredentialAllowance,
   TaskItem,
   TaskVerifyConfig,
   WorkspaceData,
@@ -42,6 +43,7 @@ import {
   normalizeTaskRefs,
   snapshotAutomation,
   taskActivityActor,
+  type TaskProtectedColumn,
   TRACKED_TASK_COLUMNS,
   withStaleReposCleared,
 } from './utils';
@@ -67,7 +69,7 @@ export class TaskModel {
   // ========== CRUD ==========
 
   async create(
-    data: Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>,
+    data: Omit<NewTask, TaskProtectedColumn>,
     options: { maxRetries?: number } = {},
   ): Promise<TaskItem> {
     const createData = normalizeTaskRefs(data);
@@ -142,7 +144,7 @@ export class TaskModel {
 
   async update(
     id: string,
-    data: Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>>,
+    data: Partial<Omit<NewTask, TaskProtectedColumn>>,
   ): Promise<TaskItem | null> {
     if (Object.keys(data).length === 0) return this.findById(id);
 
@@ -354,6 +356,10 @@ export class TaskModel {
     return rows.completeIfCompletionRequested(this.ctx, id, operationId);
   }
 
+  async cancelIfCancellationRequested(id: string, operationId: string): Promise<TaskItem | null> {
+    return rows.cancelIfCancellationRequested(this.ctx, id, operationId);
+  }
+
   async withdrawCompletionRequest(id: string, operationId: string): Promise<boolean> {
     return rows.withdrawCompletionRequest(this.ctx, id, operationId);
   }
@@ -395,6 +401,22 @@ export class TaskModel {
    */
   async updateTaskConfig(id: string, partial: Record<string, unknown>): Promise<TaskItem | null> {
     return config.rewriteConfig(this.ctx, id, (current) => merge(current, partial));
+  }
+
+  /**
+   * The only writer of `credential_allowance` (`null` clears it). Callers are
+   * responsible for the person check: see `task.setCredentialAllowance`.
+   */
+  async setCredentialAllowance(
+    id: string,
+    allowance: TaskCredentialAllowance | null,
+  ): Promise<TaskItem | null> {
+    const [task] = await this.db
+      .update(tasks)
+      .set({ credentialAllowance: allowance, updatedAt: new Date() })
+      .where(and(eq(tasks.id, id), taskOwnership(this.ctx)))
+      .returning();
+    return task ?? null;
   }
 
   // ========== Context (runtime state) ==========
@@ -501,6 +523,14 @@ export class TaskModel {
 
   async updateHeartbeat(id: string): Promise<void> {
     return rows.updateHeartbeat(this.ctx, id);
+  }
+
+  /**
+   * Heartbeat-timed-out `running` Tasks the caller can see. The scoped twin of
+   * the static {@link TaskModel.findStuckTasks}, for user-triggered sweeps.
+   */
+  async findOwnStuckTasks(): Promise<TaskItem[]> {
+    return scheduling.findStuckTasks(this.db, taskOwnership(this.ctx));
   }
 
   static async getScheduledTasks(db: LobeChatDatabase): Promise<TaskItem[]> {
@@ -705,7 +735,7 @@ export class TaskModel {
    */
   async updateWithLog(
     id: string,
-    data: Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>>,
+    data: Partial<Omit<NewTask, TaskProtectedColumn>>,
     actor: { agentId?: string | null; userId?: string | null },
     options: {
       /**

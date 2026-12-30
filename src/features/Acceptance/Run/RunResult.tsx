@@ -144,11 +144,10 @@ const RunResult = memo<RunResultProps>(({ operationId, round = 1, embedded }) =>
   const header = (
     <div {...stylex.props(styles.head)}>
       <Flexbox>
-        <Flexbox horizontal align="center" gap={7}>
+        <Flexbox horizontal align="center" gap={7} style={{ fontSize: 15 }}>
           <Icon
             color={meta.badge.color === 'default' ? undefined : badgeColorMap[meta.badge.color]}
             icon={meta.badge.icon}
-            size={16}
           />
           <span {...stylex.props(styles.title)}>{t('result.title', { round })}</span>
           <span
@@ -193,7 +192,7 @@ const RunResult = memo<RunResultProps>(({ operationId, round = 1, embedded }) =>
         </Flexbox>
       </div>
       <div {...stylex.props(styles.foot)}>
-        <Icon icon={Info} size={14} />
+        <Icon icon={Info} />
         <span>{t('result.foot')}</span>
       </div>
     </div>

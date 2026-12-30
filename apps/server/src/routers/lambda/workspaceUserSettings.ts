@@ -12,6 +12,7 @@ import { HomeRepository } from '@/database/repositories/home';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { EditLockService } from '@/server/services/editLock';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermission';
@@ -27,10 +28,15 @@ import { TEAM_PINS_RETIRED_AT } from './_helpers/sidebarPin';
 const workspaceUserSettingsProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   if (!ctx.workspaceId) {
-    throw new TRPCError({
+    // Expected when a client still holds a workspace the request was downgraded
+    // from (left, removed or deleted): keep it out of the error log.
+    const error = new TRPCError({
+      cause: new Error('workspace_user_settings is workspace-scoped; no workspace on this request'),
       code: 'BAD_REQUEST',
       message: 'workspace_user_settings is workspace-scoped; no workspace on this request',
     });
+    markSilentTRPCErrorLog(error.cause);
+    throw error;
   }
   return opts.next({
     ctx: {

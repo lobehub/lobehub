@@ -1,8 +1,8 @@
 'use client';
 
-import { Avatar } from '@lobehub/ui';
 import { memo } from 'react';
 
+import Avatar from '@/components/Avatar';
 import GroupAvatar from '@/features/GroupAvatar';
 
 export interface AgentGroupAvatarProps {
@@ -26,20 +26,25 @@ export interface AgentGroupAvatarProps {
 
 const AgentGroupAvatar = memo<AgentGroupAvatarProps>(
   ({ avatar, backgroundColor, memberAvatars = [], size = 28 }) => {
-    // If group has custom avatar, show it; otherwise show member avatars composition
+    const fallback = (
+      <GroupAvatar avatars={memberAvatars} background={backgroundColor} size={size} />
+    );
+
+    // If group has custom avatar, show it; fall back to member avatars composition when broken
     if (avatar) {
       return (
         <Avatar
           emojiScaleWithBackground
           avatar={avatar}
           background={backgroundColor}
+          brokenFallback={fallback}
           shape="square"
           size={size}
         />
       );
     }
 
-    return <GroupAvatar avatars={memberAvatars} background={backgroundColor} size={size} />;
+    return fallback;
   },
 );
 

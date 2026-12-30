@@ -6,6 +6,7 @@ import type {
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { AgentShareVisitorContext } from '@lobechat/types';
 
+import type { VisitorFileOwner } from '@/database/utils/visitorFile';
 import type { FileService } from '@/server/services/file';
 import type { MarketService } from '@/server/services/market';
 
@@ -90,16 +91,28 @@ export interface SandboxSessionContext {
 }
 
 export interface SandboxServiceOptions extends SandboxSessionContext {
+  /**
+   * Who is using a temporary sandbox: the agent's run (`agent`, the default),
+   * whose files are what the Files panel shows, or someone reading what it left
+   * (`viewer` — a preview, the panel's own listing). A viewer's call that finds
+   * the session recreated means the agent's files are gone; an agent's call
+   * that does means the agent is working in the new one.
+   */
+  activity?: 'agent' | 'viewer';
   /** Set for Agent Share visitor runs; image previews get the same `metadata.agentShare` provenance as other visitor file writes. */
   agentShareVisitor?: Pick<AgentShareVisitorContext, 'shareId' | 'visitorUserId'>;
   fileService?: FileService;
   marketService: MarketService;
   /** Used to look up topic/session files when bootstrapping the sandbox. */
   serverDB?: LobeChatDatabase;
+  /** Visitor-funded runs keep their own files; the sandbox session still follows the topic. */
+  visitorFileOwner?: VisitorFileOwner;
 }
 
 export interface SandboxProviderCapabilities {
   backgroundCommands: boolean;
+  // A status check must not consume output the agent has not read yet.
+  commandOutputPeek?: boolean;
   exportFile: boolean;
   files: boolean;
   languages: string[];
@@ -147,10 +160,13 @@ export interface SandboxProviderFileExportResult {
 }
 
 export interface SandboxCommandResult {
-  exitCode: number;
+  /** Undefined while the command is still running. */
+  exitCode?: number;
   output: string;
   /** The provider recreated the workspace before executing this command. */
   sessionExpiredAndRecreated?: boolean;
+  /** Handle for polling a still-running command with `getCommandOutput`. */
+  shellId?: string;
   stderr?: string;
   success: boolean;
 }

@@ -5,6 +5,7 @@ import { useSize } from 'ahooks';
 import { type ReactNode, useRef } from 'react';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
+import { densityVars } from '@/styles/densityVars';
 
 import { formatPercent, usageLevel, type UsageThresholds } from './format';
 import { USAGE_COLOR, usageTextColor } from './shared';
@@ -38,7 +39,7 @@ const styles = createStaticStyles(({ css }) => ({
   group: css`
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr) 36px;
-    gap: 8px 12px;
+    gap: ${densityVars.spaceSm} ${densityVars.spaceBase};
     align-items: center;
   `,
   segment: css`

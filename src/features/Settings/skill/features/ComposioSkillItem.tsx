@@ -17,6 +17,7 @@ import { MoreHorizontalIcon, RotateCcw, SquareArrowOutUpRight, Trash2, Unplug } 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
 import { type ComposioServer } from '@/store/tool/slices/composioStore';
@@ -35,6 +36,7 @@ import SkillListRow, {
   useSkillListVariant,
 } from './SkillListRow';
 import { styles } from './style';
+import { useDisconnectAccountsNote } from './useDisconnectAccountsNote';
 
 const POLL_INTERVAL_MS = 1000;
 const POLL_TIMEOUT_MS = 15_000;
@@ -66,6 +68,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
     const createComposioConnection = useToolStore((s) => s.createComposioConnection);
     const refreshComposioConnectionStatus = useToolStore((s) => s.refreshComposioConnectionStatus);
     const removeComposioConnection = useToolStore((s) => s.removeComposioConnection);
+    const accountsNote = useDisconnectAccountsNote(serverType.identifier);
     const reauthorizeComposioConnection = useToolStore((s) => s.reauthorizeComposioConnection);
     const setServerError = useToolStore((s) => s.setComposioServerError);
     const actionError = useToolStore(composioStoreSelectors.getServerError(serverType.identifier));
@@ -227,7 +230,12 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
       if (!server) return;
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
-        content: t('tools.lobehubSkill.disconnectConfirm.desc', { name: serverType.label }),
+        content: [
+          accountsNote,
+          t('tools.lobehubSkill.disconnectConfirm.desc', { name: serverType.label }),
+        ]
+          .filter(Boolean)
+          .join(' '),
         okButtonProps: { danger: true },
         okText: t('tools.lobehubSkill.disconnect'),
         onOk: async () => {
@@ -242,7 +250,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
       if (typeof icon === 'string') {
         return <Avatar alt={label} avatar={icon} size={16} />;
       }
-      return <Icon fill={cssVar.colorText} icon={icon} size={16} />;
+      return <Icon fill={cssVar.colorText} icon={icon} size={ICON_SIZE.md} />;
     };
 
     const renderStatus = () => {
@@ -277,7 +285,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
     const renderAction = () => {
       if (isConnecting || isWaitingAuth) {
         return (
-          <Button disabled loading type="default">
+          <Button disabled loading>
             {t('tools.composio.connect', { defaultValue: 'Connect' })}
           </Button>
         );
@@ -298,7 +306,6 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
             <Button
               disabled={!canCreate || !canEdit || !canManage}
               icon={<Icon icon={SquareArrowOutUpRight} />}
-              type="default"
               onClick={handleConnect}
             >
               {t('tools.composio.connect', { defaultValue: 'Connect' })}
@@ -436,7 +443,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
     const renderNavExtra = () => {
       if (isPage) return renderPageExtra();
       if (isConnecting || isWaitingAuth) {
-        return <Button disabled loading size="small" type="text" />;
+        return <Button disabled loading size="small" variant="ghost" />;
       }
       if (isConnected) {
         if (hideConnectedStatus) return null;
@@ -452,7 +459,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
               disabled={!canCreate || !canEdit || !canManage}
               icon={<Icon icon={SquareArrowOutUpRight} />}
               size="small"
-              type={'text'}
+              variant={'ghost'}
               onClick={handleReauthorize}
             >
               {t('tools.composio.reauthorize', { defaultValue: 'Re-authorize' })}
@@ -466,7 +473,7 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
             disabled={!canCreate || !canEdit || !canManage}
             icon={<Icon icon={SquareArrowOutUpRight} />}
             size="small"
-            type={'text'}
+            variant={'ghost'}
             onClick={handleConnect}
           >
             {t('tools.composio.connect', { defaultValue: 'Connect' })}
@@ -483,7 +490,9 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
         const { icon, label } = serverType;
         if (typeof icon === 'string')
           return <Avatar alt={label} avatar={icon} size={isPage ? 20 : 18} />;
-        return <Icon fill={cssVar.colorText} icon={icon} size={isPage ? 20 : 18} />;
+        return (
+          <Icon fill={cssVar.colorText} icon={icon} size={isPage ? ICON_SIZE.xl : ICON_SIZE.lg} />
+        );
       };
       return (
         <SkillListRow

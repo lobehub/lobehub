@@ -38,7 +38,7 @@ const ConnectionTypeTag = memo<ConnectionTypeTagProps>(({ type }) => {
           fontSize: 12,
         }}
       >
-        <Icon color={icons[type].color} icon={icons[type].icon} size={14} />
+        <Icon color={icons[type].color} icon={icons[type].icon} />
         {t(`mcp.details.connectionType.${type}.title`)}
       </Flexbox>
     </Tooltip>

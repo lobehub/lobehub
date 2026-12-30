@@ -4,7 +4,8 @@ export const clipGmailText = (value: string | undefined, limit: number) => {
   if (!value) return undefined;
   const overflowed = value.length > limit;
   const clean = value.slice(0, limit).replaceAll('\u0000', '').trim();
-  if (!clean || !overflowed) return clean;
+  if (!clean) return undefined;
+  if (!overflowed) return clean;
   return `${clean.trimEnd()}...`;
 };
 

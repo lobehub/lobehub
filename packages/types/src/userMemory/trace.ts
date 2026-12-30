@@ -2,12 +2,7 @@ import type { MemorySourceType } from './list';
 import type { LayersEnum } from './shared';
 
 export type MemoryExtractionAgent =
-  | 'gatekeeper'
-  | 'layer-activity'
-  | 'layer-context'
-  | 'layer-experience'
-  | 'layer-identity'
-  | 'layer-preference';
+  'gatekeeper' | 'layer-activity' | 'layer-context' | 'layer-identity' | 'layer-preference';
 
 export interface MemoryExtractionTraceError {
   message: string;

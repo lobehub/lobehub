@@ -184,7 +184,6 @@ export const EventRow = memo<{
             {open ? t('mcpEvent.hideData') : t('mcpEvent.showData')}
             <Icon
               icon={ChevronRightIcon}
-              size={12}
               style={{ transform: open ? 'rotate(90deg)' : undefined }}
             />
           </button>

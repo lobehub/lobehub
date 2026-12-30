@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderIcon } from '@/components/LobeIcons';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 import { type DiscoverModelDetailProviderItem } from '@/types/discover';
 
@@ -27,7 +28,12 @@ const RelatedItem = memo<DiscoverModelDetailProviderItem>(({ description, id, na
   const { t } = useTranslation('providers');
   return (
     <Block horizontal gap={12} key={id} padding={12} variant={'outlined'}>
-      <ProviderIcon provider={id} size={40} style={{ flex: 'none' }} type={'avatar'} />
+      <ProviderIcon
+        provider={id}
+        size={ICON_DISPLAY_SIZE.md}
+        style={{ flex: 'none' }}
+        type={'avatar'}
+      />
       <Flexbox
         flex={1}
         gap={6}

@@ -91,12 +91,12 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   filterBar: css`
     padding-block: ${densityVars.contentGap};
-    padding-inline: 20px;
+    padding-inline: ${densityVars.space2xl};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   summaryBar: css`
     padding-block: ${densityVars.cardPadding};
-    padding-inline: 20px;
+    padding-inline: ${densityVars.space2xl};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   summaryLabel: css`
@@ -450,8 +450,8 @@ const CaseResultsTable = memo<CaseResultsTableProps>(
             const hasDetail = llmCalls !== undefined || toolCalls !== undefined;
             return (
               <Flexbox gap={2}>
-                <Flexbox horizontal align="center" gap={4}>
-                  <Icon icon={Footprints} size={12} style={{ opacity: 0.5 }} />
+                <Flexbox horizontal align="center" gap={4} style={{ fontSize: cssVar.fontSizeSM }}>
+                  <Icon icon={Footprints} style={{ opacity: 0.5 }} />
                   <span className={styles.monoCell}>{steps}</span>
                 </Flexbox>
                 {hasDetail && (
@@ -624,7 +624,7 @@ const CaseResultsTable = memo<CaseResultsTableProps>(
           <Input
             allowClear
             placeholder={t('table.search.placeholder')}
-            prefix={<Icon icon={SearchIcon} size={14} />}
+            prefix={<Icon icon={SearchIcon} />}
             style={{ width: 240 }}
             onChange={(e) => setSearchText(e.target.value)}
           />

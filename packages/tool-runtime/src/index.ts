@@ -8,9 +8,20 @@ export {
   LocalSystemExecutionRuntime,
 } from './LocalSystemExecutionRuntime';
 export {
+  isHomeRelativePath,
   isPathWithinScope,
   normalizePathForScope,
   resolveArgsWithScope,
   resolvePathWithScope,
 } from './pathScope';
+export {
+  createShellBackgroundTask,
+  observeCommandOutput,
+  settleShellBackgroundTask,
+  type ShellBackgroundTask,
+  type ShellBackgroundTaskHost,
+  type ShellBackgroundTaskStatus,
+  type ShellCommandObservation,
+  withShellBackgroundTask,
+} from './shellBackgroundTask';
 export type * from './types';

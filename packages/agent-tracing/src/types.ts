@@ -1,5 +1,15 @@
+export interface ClientToolTiming {
+  callId: string;
+  clientReceivedAt?: string;
+  computeFinishedAt?: string;
+  computeStartedAt?: string;
+  submittedAt: string;
+}
+
 export interface ExecutionSnapshot {
   agentId?: string;
+  /** Times the caller reported for the results of its own tools, by call id. */
+  clientToolTimings?: ClientToolTiming[];
   completedAt?: number;
   completionReason?:
     | 'done'
@@ -8,6 +18,7 @@ export interface ExecutionSnapshot {
     | 'max_steps'
     | 'cost_limit'
     | 'tool_call_repeat_limit'
+    | 'tool_name_unresolved'
     | 'waiting_for_human';
   error?: { type: string; message: string };
   externalRetryCount?: number;
@@ -27,7 +38,26 @@ export interface ExecutionSnapshot {
   totalSteps: number;
   totalTokens: number;
   traceId: string;
+  /** What the Go engine recorded. Step ranges are inclusive and count from 0. */
+  turn?: {
+    covered: number;
+    engine: 'go-v1';
+    missingReason?: string;
+    /** Steps that are not part of this file. */
+    missingSteps?: [first: number, last: number][];
+    received?: number;
+    state: string;
+    /** Steps that refer to messages or parameters this file does not have. */
+    unresolvedSteps?: [first: number, last: number][];
+    version: number;
+  };
   userId?: string;
+}
+
+/** Reference to a sealed chunk of a partial snapshot: `steps` is its step count. */
+export interface PartialChunkRef {
+  id: string;
+  steps: number;
 }
 
 export interface StepSnapshot {
@@ -81,18 +111,17 @@ export interface StepSnapshot {
   externalRetryCount?: number;
 
   inputTokens?: number;
-
   /**
    * Whether this step triggered context compression.
    * When true, `messagesBaseline` contains the compressed messages as a new baseline.
    */
   isCompressionReset?: boolean;
+
   /**
    * @deprecated Use `messagesBaseline` + `messagesDelta` for incremental format.
    * Kept for backward compatibility with old snapshots.
    */
   messages?: any[];
-
   /**
    * @deprecated Use `messagesBaseline` + `messagesDelta` for incremental format.
    * Kept for backward compatibility with old snapshots.
@@ -116,17 +145,19 @@ export interface StepSnapshot {
   outputTokens?: number;
 
   reasoning?: string;
+
   startedAt: number;
-
   stepIndex: number;
-  stepType: 'call_llm' | 'call_tool';
 
+  stepType: 'call_llm' | 'call_tool';
   // Tool data
   toolsCalling?: Array<{
     apiName: string;
     identifier: string;
     arguments?: string;
+    id?: string;
   }>;
+
   /**
    * Operation-level tool set baseline. Only present at `stepIndex === 0`.
    * Immutable after operation creation — stored once to avoid per-step duplication.
@@ -150,9 +181,11 @@ export interface StepSnapshot {
   }>;
   // Cost incurred by this step, not the whole operation.
   totalCost: number;
-
   // Total tokens consumed by this step, not the whole operation.
   totalTokens: number;
+
+  /** Per-attempt evidence on a Go model or tool step. */
+  turn?: Record<string, unknown>;
 }
 
 export interface SnapshotSummary {

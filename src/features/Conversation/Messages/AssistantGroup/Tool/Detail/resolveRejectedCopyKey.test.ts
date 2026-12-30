@@ -9,10 +9,10 @@ describe('resolveRejectedCopyKey', () => {
     );
   });
 
-  // Regression: the skip path is shared by all custom interactions (e.g. the
-  // onboarding marketplace picker) — those must not be labeled as questions.
+  // Regression: the skip path is shared by all custom interactions — those
+  // that are not questions must not be labeled as questions.
   it('picks generic skipped copy for a skipped non-question interaction', () => {
-    expect(resolveRejectedCopyKey({ apiName: 'showAgentMarketplace', skipped: true })).toBe(
+    expect(resolveRejectedCopyKey({ apiName: 'requestPermission', skipped: true })).toBe(
       'tool.intervention.toolSkipped',
     );
   });

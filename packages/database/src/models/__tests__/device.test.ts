@@ -321,6 +321,136 @@ describe('DeviceModel', () => {
       expect(await deviceModel.hasFixedAgentBinding('fixed-device')).toBe(false);
     });
 
+    it('ignores a private agent that still carries a fixed device binding', async () => {
+      await serverDB.insert(agents).values({
+        agencyConfig: {
+          boundDeviceId: 'private-agent-device',
+          executionTarget: 'device',
+          executionTargetSelectionPolicy: 'fixed',
+        },
+        id: 'private-fixed-agent',
+        title: 'Private fixed agent',
+        userId,
+        visibility: 'private',
+        workspaceId: wsId,
+      });
+
+      const wsModel = new DeviceModel(serverDB, userId, wsId);
+      expect(await wsModel.hasFixedAgentBinding('private-agent-device')).toBe(false);
+    });
+
+    it('lists the fixed public agents pinning a device and ignores private or member-choice agents', async () => {
+      const fixedConfig = {
+        boundDeviceId: 'pinned-device',
+        executionTarget: 'device' as const,
+        executionTargetSelectionPolicy: 'fixed' as const,
+      };
+      await serverDB.insert(agents).values([
+        {
+          agencyConfig: fixedConfig,
+          id: 'own-public',
+          title: 'Own public',
+          userId,
+          workspaceId: wsId,
+        },
+        {
+          agencyConfig: fixedConfig,
+          id: 'own-private',
+          title: 'Own private',
+          userId,
+          visibility: 'private',
+          workspaceId: wsId,
+        },
+        {
+          agencyConfig: fixedConfig,
+          id: 'teammate-public',
+          title: 'Teammate public',
+          userId: otherUserId,
+          workspaceId: wsId,
+        },
+        {
+          agencyConfig: fixedConfig,
+          id: 'teammate-private',
+          title: 'Teammate private',
+          userId: otherUserId,
+          visibility: 'private',
+          workspaceId: wsId,
+        },
+        {
+          // member-choice agent on the same device does not pin it
+          agencyConfig: { ...fixedConfig, executionTargetSelectionPolicy: 'member' as const },
+          id: 'member-choice',
+          title: 'Member choice',
+          userId,
+          workspaceId: wsId,
+        },
+      ]);
+
+      const wsModel = new DeviceModel(serverDB, userId, wsId);
+      const result = await wsModel.listFixedAgentBindings('pinned-device');
+
+      expect(result.agents.map((agent) => agent.id).sort()).toEqual([
+        'own-public',
+        'teammate-public',
+      ]);
+      expect(result.hiddenCount).toBe(0);
+      expect(await wsModel.listFixedAgentBindings('other-device')).toEqual({
+        agents: [],
+        hiddenCount: 0,
+      });
+      expect(await deviceModel.listFixedAgentBindings('pinned-device')).toEqual({
+        agents: [],
+        hiddenCount: 0,
+      });
+    });
+
+    it('names each pinning agent creator and lets only its creator or the primary owner unbind it', async () => {
+      await serverDB
+        .update(users)
+        .set({ avatar: 'teammate.png', fullName: 'Teammate Name', username: 'teammate' })
+        .where(eq(users.id, otherUserId));
+      const fixedConfig = {
+        boundDeviceId: 'pinned-device',
+        executionTarget: 'device' as const,
+        executionTargetSelectionPolicy: 'fixed' as const,
+      };
+      await serverDB.insert(agents).values([
+        { agencyConfig: fixedConfig, id: 'own-public', title: 'Own', userId, workspaceId: wsId },
+        {
+          agencyConfig: fixedConfig,
+          id: 'teammate-public',
+          title: 'Teammate',
+          userId: otherUserId,
+          workspaceId: wsId,
+        },
+      ]);
+
+      // `userId` is the workspace primary owner: may unbind a teammate's agent too.
+      const asOwner = await new DeviceModel(serverDB, userId, wsId).listFixedAgentBindings(
+        'pinned-device',
+      );
+      const byId = Object.fromEntries(asOwner.agents.map((agent) => [agent.id, agent]));
+      expect(byId['own-public']).toMatchObject({ canUnbind: true, creator: { userId } });
+      expect(byId['teammate-public']).toMatchObject({
+        canUnbind: true,
+        creator: {
+          avatar: 'teammate.png',
+          fullName: 'Teammate Name',
+          userId: otherUserId,
+          username: 'teammate',
+        },
+      });
+
+      // The teammate is neither the primary owner nor the creator of `own-public`.
+      const asTeammate = await new DeviceModel(serverDB, otherUserId, wsId).listFixedAgentBindings(
+        'pinned-device',
+      );
+      const teammateView = Object.fromEntries(
+        asTeammate.agents.map((agent) => [agent.id, agent.canUnbind]),
+      );
+      expect(teammateView).toEqual({ 'own-public': false, 'teammate-public': true });
+    });
+
     it('ignores a stale device id on a fixed non-device target', async () => {
       await serverDB.insert(agents).values({
         agencyConfig: {
@@ -652,6 +782,14 @@ describe('DeviceModel', () => {
       expect(stored?.updatedAt).toEqual(registeredAt);
     });
 
+    it('does nothing when the gateway reports no row online', async () => {
+      const [row] = await insertRows([{ deviceId: 'p1', identitySource: 'machine-id', userId }]);
+
+      await deviceModel.markSeen([], seenAt, staleBefore(seenAt));
+
+      expect(await lastSeenOf(row.id)).toEqual(registeredAt);
+    });
+
     it('never moves lastSeenAt backwards', async () => {
       const [row] = await insertRows([{ deviceId: 'p1', identitySource: 'machine-id', userId }]);
       await deviceModel.markSeen([row.id], seenAt, staleBefore(seenAt));
@@ -825,6 +963,54 @@ describe('DeviceModel', () => {
         await outsider.mutateWorkspaceDeviceWorkingDirs('ws-dirs-dev', () => []),
       ).toBeUndefined();
       expect(await storedDirs()).toEqual([{ path: '/a' }]);
+    });
+  });
+
+  describe('mutatePersonalDeviceWorkingDirs', () => {
+    const mutateWsId = 'device-model-ws-personal-dirs';
+
+    afterEach(async () => {
+      await serverDB.delete(devices).where(eq(devices.workspaceId, mutateWsId));
+      await serverDB.delete(devices).where(eq(devices.userId, otherUserId));
+      await serverDB.delete(workspaces).where(eq(workspaces.id, mutateWsId));
+    });
+
+    it('edits the stored personal list and keeps concurrent additions', async () => {
+      await deviceModel.register({ deviceId: 'dev-dirs', identitySource: 'machine-id' });
+      await deviceModel.update('dev-dirs', { workingDirs: [{ path: '/a' }] });
+      const add = (path: string) =>
+        deviceModel.mutatePersonalDeviceWorkingDirs('dev-dirs', (dirs) => [{ path }, ...dirs]);
+
+      await Promise.all([add('/x'), add('/y')]);
+
+      const row = await deviceModel.findPersonalByDeviceId('dev-dirs');
+      expect(row?.workingDirs?.map((d) => d.path).sort()).toEqual(['/a', '/x', '/y']);
+    });
+
+    it("leaves the user's workspace row and other users' rows alone", async () => {
+      await serverDB
+        .insert(workspaces)
+        .values({ id: mutateWsId, name: 'WS', primaryOwnerId: userId, slug: mutateWsId });
+      await serverDB.insert(devices).values({
+        deviceId: 'shared',
+        identitySource: 'machine-id',
+        userId,
+        workingDirs: [{ path: '/ws' }],
+        workspaceId: mutateWsId,
+      });
+      const other = new DeviceModel(serverDB, otherUserId);
+      await other.register({ deviceId: 'shared', identitySource: 'machine-id' });
+
+      expect(
+        await deviceModel.mutatePersonalDeviceWorkingDirs('shared', () => [{ path: '/p' }]),
+      ).toBeUndefined();
+
+      const [wsRow] = await serverDB
+        .select()
+        .from(devices)
+        .where(eq(devices.workspaceId, mutateWsId));
+      expect(wsRow.workingDirs).toEqual([{ path: '/ws' }]);
+      expect((await other.findPersonalByDeviceId('shared'))?.workingDirs ?? []).toEqual([]);
     });
   });
 });

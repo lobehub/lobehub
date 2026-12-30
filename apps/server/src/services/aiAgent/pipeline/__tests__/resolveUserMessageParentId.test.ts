@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConversationMessage } from '../resolveUserMessageParentId';
-import { resolveUserMessageParentId, selectBranchOfMessage } from '../resolveUserMessageParentId';
+import {
+  createUserTurnAnchor,
+  resolveUserMessageParentId,
+  selectBranchOfMessage,
+} from '../resolveUserMessageParentId';
 
 const messageModel = {
   findById: vi.fn(),
@@ -209,5 +213,41 @@ describe('selectBranchOfMessage', () => {
     );
 
     expect(messageModel.updateMetadata).not.toHaveBeenCalled();
+  });
+});
+
+describe('createUserTurnAnchor', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const anchorOn = (messages: ConversationMessage[]) =>
+    createUserTurnAnchor(
+      { ...messageModel, query: vi.fn().mockResolvedValue(messages) } as any,
+      {
+        allowShareVisitor: false,
+        clientParentId: 'a1',
+        threadId: null,
+        topicId: 'topic',
+      } as any,
+    );
+
+  it('hands on the messages with the selection it stored for the turn', async () => {
+    const anchor = anchorOn(regenerated(1));
+    await anchor.resolveParentId();
+    await anchor.selectBranchOf(msg('u2', 'user', 'a1', 4) as any);
+
+    expect(messageModel.updateMetadata).toHaveBeenCalledWith('u1', { activeBranchIndex: 0 });
+    expect(anchor.getPriorMessages()).toEqual(regenerated(0));
+  });
+
+  it('hands on nothing when storing the selection failed midway', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    messageModel.updateMetadata.mockRejectedValueOnce(new Error('connection lost'));
+    const anchor = anchorOn(regenerated(1));
+    await anchor.resolveParentId();
+    await anchor.selectBranchOf(msg('u2', 'user', 'a1', 4) as any);
+
+    expect(anchor.getPriorMessages()).toBeUndefined();
   });
 });

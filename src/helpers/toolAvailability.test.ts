@@ -49,6 +49,6 @@ describe('toolAvailability', () => {
         isDesktop: false,
       }),
     ).toBe(false);
-    expect(isToolAvailableInCurrentEnv('lobe-computer-use')).toBe(false);
+    expect(isToolAvailableInCurrentEnv('builtin-computer-use')).toBe(false);
   });
 });

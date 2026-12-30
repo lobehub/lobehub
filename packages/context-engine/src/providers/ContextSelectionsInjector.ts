@@ -32,9 +32,8 @@ export interface ContextSelectionsInjectorConfig {
 /**
  * Injects generic user-attached context selections into each user message that owns them.
  *
- * These selections are not page-editor selections: they can come from chat text,
- * code snippets, page selections normalized into the generic format, or other
- * future context sources.
+ * A message quote identifies what the user is replying to. Keep it with that turn's
+ * question, even on replay. Other attachments stay in the system context block.
  */
 export class ContextSelectionsInjector extends BaseEveryUserContentProvider {
   readonly name = 'ContextSelectionsInjector';
@@ -46,10 +45,7 @@ export class ContextSelectionsInjector extends BaseEveryUserContentProvider {
     super(options);
   }
 
-  protected buildContentForMessage(
-    message: Message,
-    index: number,
-  ): { content: string; contextType: string } | null {
+  protected buildContentForMessage(message: Message, index: number) {
     if (!this.config.enabled) {
       return null;
     }
@@ -62,21 +58,22 @@ export class ContextSelectionsInjector extends BaseEveryUserContentProvider {
       return null;
     }
 
-    const formattedSelections = formatContextSelections(
-      contextSelections.filter(
-        (selection) => selection.source !== 'mcpApp' || this.config.mcpAppsEnabled,
-      ),
+    const replies = contextSelections.filter((selection) => selection.source === 'message');
+    const background = contextSelections.filter(
+      (selection) =>
+        selection.source !== 'message' &&
+        (selection.source !== 'mcpApp' || this.config.mcpAppsEnabled),
     );
-
-    if (!formattedSelections) return null;
+    if (!replies.length && !background.length) return null;
 
     log(
       `Building generic context selections for message at index ${index} with ${contextSelections.length} selections`,
     );
 
     return {
-      content: formattedSelections,
+      content: formatContextSelections(background),
       contextType: 'user_context_selections',
+      userContentPrefix: formatContextSelections(replies),
     };
   }
 }

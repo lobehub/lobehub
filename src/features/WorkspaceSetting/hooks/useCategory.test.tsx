@@ -2,6 +2,10 @@ import { cleanup, renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { SettingsTabs } from '@/store/global/initialState';
 import { initServerConfigStore, Provider } from '@/store/serverConfig/store';
 import { useUserStore } from '@/store/user';
@@ -21,6 +25,7 @@ vi.hoisted(() => {
 });
 
 const mocks = vi.hoisted(() => ({
+  activeSlug: null as string | null,
   codingPlans: false,
   canCreateContent: true,
   canManageWorkspace: true,
@@ -31,6 +36,10 @@ const permissionFlags: Record<string, () => boolean> = {
   create_content: () => mocks.canCreateContent,
   view_billing: () => mocks.canViewBilling,
 };
+
+vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
+  useActiveWorkspaceSlug: () => mocks.activeSlug,
+}));
 
 vi.mock('@/business/client/hooks/useCodingPlansTab', () => ({
   useCodingPlansTab: () => (mocks.codingPlans ? { label: 'Business tab' } : null),
@@ -66,6 +75,7 @@ const getItemKeys = () => {
 };
 
 beforeEach(() => {
+  mocks.activeSlug = null;
   mocks.codingPlans = false;
   mocks.canCreateContent = true;
   mocks.canManageWorkspace = true;
@@ -99,8 +109,12 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Appearance,
       WorkspaceSettingsTabs.Hotkey,
       WorkspaceSettingsTabs.Conversation,
-      SettingsTabs.Memory,
     ]);
+    // A member's own memory settings close the Agent group, as in personal settings.
+    expect(
+      result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Agent)?.items.at(-1)
+        ?.key,
+    ).toBe(SettingsTabs.Memory);
     expect(generalGroup?.items.map((item) => item.key)).not.toContain(
       WorkspaceSettingsTabs.Profile,
     );
@@ -110,7 +124,7 @@ describe('workspace settings useCategory', () => {
     );
 
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.Advanced,
+      WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
     ]);
@@ -144,7 +158,7 @@ describe('workspace settings useCategory', () => {
       wrapper: wrapperWithMcpEvents,
     });
     const orderedKeys = withConnection.current.map((group) => group.key);
-    // Runtime sits right under the Agent group that uses it, before Connection.
+    // Runtime sits under the Agent group that uses it, before Connection.
     expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource)).toBe(
       orderedKeys.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
     );
@@ -171,12 +185,16 @@ describe('workspace settings useCategory', () => {
 
     const itemKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
 
-    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.OAuthApps);
 
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
-    expect(itemKeys).toContain(WorkspaceSettingsTabs.Credits);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Billing);
+    // The balance lives on Usage, like personal settings.
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
+    const usage = result.current
+      .flatMap((group) => group.items)
+      .find((item) => item.key === WorkspaceSettingsTabs.Usage);
+    expect(usage?.mergedTabs).toEqual([WorkspaceSettingsTabs.Credits]);
 
     const connectionGroup = withConnection.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.Connection,
@@ -197,14 +215,7 @@ describe('workspace settings useCategory', () => {
     expect(getItemKeys()).toContain(WorkspaceSettingsTabs.Devices);
   });
 
-  it('shows OAuth Apps when the Labs preference is enabled', () => {
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
+  it('always shows OAuth Apps', () => {
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
     const systemGroup = result.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.System,
@@ -233,7 +244,7 @@ describe('workspace settings useCategory', () => {
 
   // Viewers hold no `API_KEY_*` grant, so the tab would open onto a list
   // request that immediately 403s.
-  it('hides API Key from viewers but keeps Advanced and Labs in the account System group', () => {
+  it('hides API Key from viewers but keeps Labs in the account System group (Diagnostics is desktop-only)', () => {
     mocks.canCreateContent = false;
     mocks.canManageWorkspace = false;
 
@@ -243,29 +254,6 @@ describe('workspace settings useCategory', () => {
     );
 
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.Advanced,
-      WorkspaceSettingsTabs.Labs,
-      WorkspaceSettingsTabs.About,
-    ]);
-  });
-
-  it('adds OAuth Apps to the viewer System group when the Labs preference is enabled', () => {
-    mocks.canCreateContent = false;
-    mocks.canManageWorkspace = false;
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
-    const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
-    const systemGroup = result.current.find(
-      (group) => group.key === WorkspaceSettingsGroupKey.System,
-    );
-
-    expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.Advanced,
       WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
@@ -281,30 +269,39 @@ describe('workspace settings useCategory', () => {
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Plans);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Usage);
+    const usage = renderHook(() => useWorkspaceSettingCategory(), { wrapper })
+      .result.current.flatMap((group) => group.items)
+      .find((item) => item.key === WorkspaceSettingsTabs.Usage);
+    // Members see plain usage: the balance is not theirs to read.
+    expect(usage?.mergedTabs).toBeUndefined();
   });
 
-  it('lists Coding Plans under Runtime only where the business slot supplies it, for every role', () => {
+  it('lists Coding Plans right after Plans only where the business slot supplies it, for every role', () => {
     expect(getItemKeys()).not.toContain(WorkspaceSettingsTabs.CodingPlans);
 
     mocks.codingPlans = true;
-    const resourceKeys = () =>
+    const groupKeys = (key: WorkspaceSettingsGroupKey) =>
       renderHook(() => useWorkspaceSettingCategory(), { wrapper })
-        .result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Resource)
+        .result.current.find((group) => group.key === key)
         ?.items.map((item) => item.key);
-    expect(resourceKeys()).toEqual([
-      WorkspaceSettingsTabs.Devices,
-      WorkspaceSettingsTabs.SubscriptionAccounts,
+    expect(groupKeys(WorkspaceSettingsGroupKey.Subscription)).toEqual([
+      WorkspaceSettingsTabs.Plans,
       WorkspaceSettingsTabs.CodingPlans,
-      WorkspaceSettingsTabs.Environments,
+      WorkspaceSettingsTabs.Usage,
+      WorkspaceSettingsTabs.Budget,
+      WorkspaceSettingsTabs.Billing,
     ]);
+    expect(groupKeys(WorkspaceSettingsGroupKey.Resource)).not.toContain(
+      WorkspaceSettingsTabs.CodingPlans,
+    );
 
-    // A member without admin rights still sees it; Subscription Accounts is admin-only.
+    // A member without billing rights still sees it next to Plans.
     mocks.canViewBilling = false;
     mocks.canManageWorkspace = false;
-    expect(resourceKeys()).toEqual([
-      WorkspaceSettingsTabs.Devices,
+    expect(groupKeys(WorkspaceSettingsGroupKey.Subscription)).toEqual([
+      WorkspaceSettingsTabs.Plans,
       WorkspaceSettingsTabs.CodingPlans,
-      WorkspaceSettingsTabs.Environments,
+      WorkspaceSettingsTabs.Usage,
     ]);
   });
 });
@@ -329,8 +326,9 @@ describe('workspace settings useCategory account set', () => {
     const accountItems = result.current
       .filter((group) => group.scope === 'account')
       .flatMap((group) => group.items);
+    const allItems = result.current.flatMap((group) => group.items);
 
-    expect(accountItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
+    expect(allItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
       '/settings/memory',
     );
     expect(accountItems.find((item) => item.key === SettingsTabs.Referral)?.href).toBe(
@@ -365,12 +363,12 @@ describe('workspace settings useCategory automations', () => {
   };
 
   // Unreleased: the tab follows the `webhook` flag (LOBE-UX-015).
-  it('hides Automations, and the then-empty group, while MCP Events is off', () => {
-    expect(connectionKeys(false)).toBeUndefined();
+  it('hides Automations while MCP Events is off, keeping the MCP shortcut', () => {
+    expect(connectionKeys(false)).toEqual([WorkspaceSettingsTabs.Mcp]);
   });
 
   // Every role sees it: the list is how members learn what fires shared agents.
-  it('lists Automations before Webhooks for every role', () => {
+  it('lists MCP before Automations and Webhooks for every role', () => {
     mocks.canCreateContent = false;
     mocks.canManageWorkspace = false;
     mocks.canViewBilling = false;
@@ -379,8 +377,26 @@ describe('workspace settings useCategory automations', () => {
     // Connectors moved to the Marketplace (`/:slug/marketplace/connector`).
     expect(keys).not.toContain(WorkspaceSettingsTabs.Connector);
     expect(keys).not.toContain('integrations');
+    expect(keys.indexOf(WorkspaceSettingsTabs.Automations)).toBe(
+      keys.indexOf(WorkspaceSettingsTabs.Mcp) + 1,
+    );
     expect(keys.indexOf(WorkspaceSettingsTabs.Webhooks)).toBe(
       keys.indexOf(WorkspaceSettingsTabs.Automations) + 1,
     );
+  });
+
+  it('links Skills and MCP shortcuts into the active workspace marketplace', () => {
+    mocks.activeSlug = 'acme';
+    const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
+    const allItems = result.current.flatMap((group) => group.items);
+
+    expect(allItems.find((item) => item.key === WorkspaceSettingsTabs.Skill)).toMatchObject({
+      external: true,
+      href: `/acme${MARKETPLACE_INSTALLED_SKILLS_PATH}`,
+    });
+    expect(allItems.find((item) => item.key === WorkspaceSettingsTabs.Mcp)).toMatchObject({
+      external: true,
+      href: `/acme${MARKETPLACE_INSTALLED_MCP_PATH}`,
+    });
   });
 });

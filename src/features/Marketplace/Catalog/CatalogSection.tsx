@@ -60,7 +60,7 @@ const CatalogSection = memo<CatalogSectionProps>(
           <Flexbox horizontal align={'center'} gap={8} paddingInline={12}>
             <Text type={'secondary'}>{t('catalog.sectionError')}</Text>
             {onRetry && (
-              <Button size={'small'} type={'link'} onClick={onRetry}>
+              <Button size={'small'} variant={'link'} onClick={onRetry}>
                 {t('catalog.retry')}
               </Button>
             )}

@@ -11,6 +11,7 @@ import type {
   MessageSignal,
 } from '@/types/index';
 
+import { hasRenderableReasoning } from '../../components/Reasoning';
 import { areWorkflowToolsComplete } from '../toolDisplayNames';
 import { getBreakoutPredicate } from '../toolRenderRules';
 import type { GroupRenderSegment } from './segments';
@@ -268,7 +269,10 @@ export const shouldInlineWorkflowSegment = (blocks: RenderableAssistantContentBl
     if (toolCount > 1) return false;
   }
 
-  return toolCount === 1;
+  // Tool-less workflow segments (e.g. a trailing reasoning block separated by a
+  // standalone breakout tool such as image generation) must also render inline
+  // rather than wrapping in WorkflowCollapse, which is the multi-tool summary row.
+  return toolCount <= 1;
 };
 
 /**
@@ -293,6 +297,37 @@ export const hasRenderedContentAfter = (segments: GroupRenderSegment[], index: n
  */
 export const hasPendingIntervention = (blocks: RenderableAssistantContentBlock[]): boolean =>
   blocks.some((block) => block.tools?.some((tool) => tool.intervention?.status === 'pending'));
+
+export const isWorkflowSegmentChromeComplete = (
+  view: Pick<GroupChainView, 'segments' | 'workflowChromeComplete'>,
+  index: number,
+  blocks: RenderableAssistantContentBlock[],
+): boolean =>
+  (view.workflowChromeComplete || hasRenderedContentAfter(view.segments, index)) &&
+  !hasPendingIntervention(blocks);
+
+export const buildChainViews = (
+  chains: GroupChainInput[],
+  state: {
+    activeFlags: boolean[];
+    enableMcpApps?: boolean;
+    generatingFlags: boolean[];
+    showImageReads?: boolean;
+  },
+): GroupChainView[] =>
+  chains.map((chain, index) => {
+    // Earlier chains in a steered turn are already settled once a continuation
+    // follows them, even while the shared run operation keeps streaming later
+    // chains under the same operation id.
+    const isContinued = index < chains.length - 1;
+
+    return buildChainView(chain, {
+      enableMcpApps: state.enableMcpApps,
+      hasActiveOperation: !!state.activeFlags[index],
+      isGenerating: !isContinued && !!state.generatingFlags[index],
+      showImageReads: state.showImageReads,
+    });
+  });
 
 export const buildChainView = (
   chain: GroupChainInput,
@@ -337,7 +372,9 @@ export const buildChainView = (
   const lastSegment = segments.at(-1);
   const lastInlineBlock = lastSegment?.kind === 'workflow' ? lastSegment.blocks.at(-1) : undefined;
   const lastInlineRendersOwnLoading =
-    lastInlineBlock?.content === LOADING_FLAT && !lastInlineBlock.tools?.length;
+    !lastInlineBlock?.tools?.length &&
+    (lastInlineBlock?.content === LOADING_FLAT ||
+      hasRenderableReasoning(lastInlineBlock?.reasoning));
   const showTailRunningIndicator =
     isGenerating &&
     lastSegment?.kind === 'workflow' &&

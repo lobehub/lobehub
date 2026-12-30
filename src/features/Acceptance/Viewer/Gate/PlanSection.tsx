@@ -121,7 +121,7 @@ const PlanSection = ({ plan }: { plan: GoalReleaseGateDossier['plan'] }) => {
             {...stylex.props(styles.fold, !open && styles.foldAfterDigest)}
             onClick={() => setOpened(!open)}
           >
-            <Icon icon={open ? ChevronDown : ChevronRight} size={14} />
+            <Icon icon={open ? ChevronDown : ChevronRight} />
             {t(open ? 'acceptance.gate.planFold' : 'acceptance.gate.planRead')}
           </button>
         )}

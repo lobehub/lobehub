@@ -108,6 +108,7 @@ describe('agentDocumentRouter.getOrCreateChatTopic', () => {
     expect(result).toEqual({ topicId: 'topic-new' });
     expect(mocks.createTopic).toHaveBeenCalledWith({
       agentId: 'agent-1',
+      followAgentEngine: false,
       title: 'Spec',
       trigger: 'document',
     });
@@ -131,6 +132,7 @@ describe('agentDocumentRouter.getOrCreateChatTopic', () => {
 
     expect(mocks.createTopic).toHaveBeenCalledWith({
       agentId: 'agent-1',
+      followAgentEngine: false,
       title: 'fallback.md',
       trigger: 'document',
     });

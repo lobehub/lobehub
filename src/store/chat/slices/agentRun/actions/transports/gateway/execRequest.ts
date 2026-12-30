@@ -1,5 +1,5 @@
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopic,
   ChatTopicMetadata,
@@ -9,7 +9,7 @@ import type {
   PageSelection,
   RuntimeMentionedAgent,
 } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
+import { applicableAgentDeviceOverride, resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { isDesktop } from '@/const/version';
 import {
@@ -32,6 +32,7 @@ import { getElectronStoreState } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { toolInterventionSelectors, userProfileSelectors } from '@/store/user/selectors';
 
+import { resolveBuilderTarget } from '../../dispatch/builderTarget';
 import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
 
 /**
@@ -49,6 +50,11 @@ import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
  * the device. Resolving a device for `sandbox` / `none` / `device` targets
  * would wrongly route the run to this machine.
  *
+ * Every target also sends `sourceDeviceId`: where the user is typing, not a
+ * routing override. The server stamps it on the user message once it checks the
+ * device is the sender's, the `auto` target routes to it while it is online, and
+ * the model is told which machine the message came from.
+ *
  * Desktop-only and best-effort: any failure falls back to the server-side
  * device-resolution heuristics. We don't pre-check online status here — an
  * offline id simply fails the server's `onlineDevices` guard and stays unrouted.
@@ -56,21 +62,24 @@ import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
 export const resolveDesktopDeviceHints = async (
   agentId?: string,
   topic?: ChatTopic,
-): Promise<{ deviceId?: string; localDeviceId?: string }> => {
+): Promise<{ deviceId?: string; localDeviceId?: string; sourceDeviceId?: string }> => {
   if (!isDesktop || !agentId) return {};
+
+  const cachedDeviceId = getElectronStoreState().gatewayDeviceInfo?.deviceId;
+  const source = cachedDeviceId ? { sourceDeviceId: cachedDeviceId } : {};
 
   const agentState = getAgentStoreState();
   // Chat mode means "no execution environment" — never resolve a device, even
   // when the target is `local`. The server enforces this too (it auto-activates
   // a single online device), but skipping the deviceId round-trip here avoids
-  // sending an id the server would only discard.
-  if (chatConfigByIdSelectors.isChatModeById(agentId)(agentState)) return {};
+  // sending an id the server would only discard. Where the user is typing is
+  // still worth telling the model.
+  if (chatConfigByIdSelectors.isChatModeById(agentId)(agentState)) return source;
 
   const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
   // Legacy agents may be identified only by `model: '<cli-type>'` (no stored
-  // provider yet) and the server still routes those to the external-CLI path. A
-  // provider-only discriminator would let the `auto` default below swallow this
-  // desktop's device hints, sending the run to the cloud sandbox instead.
+  // provider yet) and the server still routes those to the external-CLI path, so
+  // they must resolve their target as hetero agents below.
   const isModelOnlyHetero = isHeterogeneousAgentModelId(
     agentByIdSelectors.getAgentModelById(agentId)(agentState),
   );
@@ -98,33 +107,28 @@ export const resolveDesktopDeviceHints = async (
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Every workspace caller's override matters — a manager's / private owner's
-  // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-  // never reference a personal device); `resolveAgentAgencyConfig` decides how
-  // it applies per role.
+  const sharedAgencyConfig = agentByIdSelectors.getAgencyConfigById(agentId)(agentState);
   const deviceOverride = agent?.workspaceId
-    ? userState.workspaceUserPreference.agentDeviceOverrides?.[agentId]
+    ? applicableAgentDeviceOverride(
+        userState.workspaceUserPreference.agentDeviceOverrides?.[agentId],
+        { ...agent, selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy },
+      )
     : undefined;
   // A conversation pinned to another machine must not be preset to this one —
   // the server then routes it by the topic's own binding.
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {
-      agencyConfig: resolveAgentAgencyConfig(
-        agentByIdSelectors.getAgencyConfigById(agentId)(agentState),
-        deviceOverride,
-        {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        },
-      ),
+      agencyConfig: resolveAgentAgencyConfig(sharedAgencyConfig, deviceOverride, {
+        canManage,
+        visibility: agent?.visibility,
+        workspaceId: agent?.workspaceId,
+      }),
       workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
     },
     getTopicBoundDeviceId(topic, agentId),
-    getElectronStoreState().gatewayDeviceInfo?.deviceId,
-    { isHetero },
+    cachedDeviceId,
   );
-  const isPlatformTask = isRemoteHeterogeneousType(agencyConfig?.heterogeneousProvider?.type ?? '');
+  const isPlatformTask = isExternalAgentType(agencyConfig?.heterogeneousProvider?.type ?? '');
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: true,
     // this request goes through the device-gateway
@@ -135,16 +139,26 @@ export const resolveDesktopDeviceHints = async (
   // Platform hints are capability claims, not routing overrides. Always send
   // this desktop best-effort and let the server's authoritative execution plan
   // decide whether the effective target may consume it.
-  if (!isPlatformTask && executionTarget !== 'local') return {};
+  if (!isPlatformTask && executionTarget !== 'local') {
+    if (cachedDeviceId) return source;
+    // The gateway has not reported its id to the store yet: ask it once, so an
+    // `auto` send right after launch still names this machine.
+    try {
+      const info = await gatewayConnectionService.getDeviceInfo();
+      return info?.deviceId ? { sourceDeviceId: info.deviceId } : {};
+    } catch {
+      return {};
+    }
+  }
 
   try {
     const info = await gatewayConnectionService.getDeviceInfo();
-    if (!info?.deviceId) return {};
+    if (!info?.deviceId) return source;
     return isPlatformTask
-      ? { localDeviceId: info.deviceId }
-      : { deviceId: info.deviceId, localDeviceId: info.deviceId };
+      ? { localDeviceId: info.deviceId, sourceDeviceId: info.deviceId }
+      : { deviceId: info.deviceId, localDeviceId: info.deviceId, sourceDeviceId: info.deviceId };
   } catch {
-    return {};
+    return source;
   }
 };
 
@@ -189,27 +203,7 @@ export const buildExecAppContext = (
     }),
     defaultTaskAssigneeAgentId: executionContext.defaultTaskAssigneeAgentId,
     documentId: executionContext.documentId,
-    // When AgentBuilder runs, context.agentId is the builtin builder agent.
-    // The actual editing target is chatStore.activeAgentId (kept in sync by
-    // AgentBuilderProvider). Pass it so the server can route tool calls to
-    // the correct agent rather than the builder itself.
-    ...(executionContext.scope === 'agent_builder' && {
-      editingAgentId: get().activeAgentId ?? undefined,
-    }),
-    // Same shape as `editingAgentId`, for the Group Agent Builder panel on
-    // the group Profile page. The builder conversation is keyed by the
-    // builtin builder agent (no groupId in its ConversationContext, so the
-    // message map key and the group's own chat stay separate), which left
-    // the server runtime with no idea which group it was editing.
-    // The context value wins, and every surface that opens this scope sets
-    // it from its own route/group: it is fixed for the run, so a mid-run
-    // navigation cannot make the server stamp a different group than the
-    // panel is reading from. The `activeGroupId` fallback is a last resort
-    // for a caller that forgot — it is sampled here, AFTER the async
-    // preflight above, so it can already be stale by this point.
-    ...(executionContext.scope === 'group_agent_builder' && {
-      editingGroupId: executionContext.editingGroupId ?? get().activeGroupId,
-    }),
+    ...resolveBuilderTarget(executionContext, get()),
     groupId: executionContext.groupId,
     ...(initialTopicMetadata && { initialTopicMetadata }),
     ...(newThread && { newThread }),

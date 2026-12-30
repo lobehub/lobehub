@@ -7,10 +7,10 @@ import type {
 } from '@lobechat/electron-client-ipc';
 import {
   getHeterogeneousAgentConfigOrThrow,
+  isExternalAgentType,
   isLocalRuntimeHeterogeneousType,
-  isRemoteHeterogeneousType,
 } from '@lobechat/heterogeneous-agents';
-import { resolveRemotePlatformCommand } from '@lobechat/heterogeneous-agents/scanHost';
+import { resolveExternalAgentCommand } from '@lobechat/heterogeneous-agents/scanHost';
 import { detectDshCommand, DSH_COMMAND } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { BinaryCategory, BinaryStatus } from '@/core/infrastructure/BinaryManager';
@@ -45,8 +45,8 @@ export default class BinaryCtr extends ControllerModule {
     return this.manager.detect(name, force);
   }
 
-  /** The scan whose environment refresh already ran; see `beginScan`. */
-  private refreshedScanId?: string;
+  /** Recent scans whose environment refresh already ran; see `beginScan`. */
+  private refreshedScanIds = new Set<string>();
 
   /**
    * Refresh the environment once per scan rather than once per agent.
@@ -59,8 +59,13 @@ export default class BinaryCtr extends ControllerModule {
    * keeps what WSL already told this process.
    */
   private beginScan({ id, rescan }: NonNullable<DetectHeterogeneousAgentCommandParams['scan']>) {
-    if (id === this.refreshedScanId) return;
-    this.refreshedScanId = id;
+    if (this.refreshedScanIds.has(id)) return;
+    this.refreshedScanIds.add(id);
+    // The picker and recommendations can overlap; bound the remembered ids.
+    if (this.refreshedScanIds.size > 64) {
+      const oldest = this.refreshedScanIds.values().next().value;
+      if (oldest !== undefined) this.refreshedScanIds.delete(oldest);
+    }
     invalidateLoginShellPathCache({ keepWslCache: !rescan });
   }
 
@@ -83,8 +88,9 @@ export default class BinaryCtr extends ControllerModule {
       if (refreshEnvironment) invalidateLoginShellPathCache();
       return detectDshCommand(params.command?.trim() || DSH_COMMAND, undefined, { wslScope });
     }
-    if (isRemoteHeterogeneousType(params.agentType)) {
-      return resolveRemotePlatformCommand(params.agentType);
+    if (isExternalAgentType(params.agentType)) {
+      if (refreshEnvironment) invalidateLoginShellPathCache();
+      return resolveExternalAgentCommand(params.agentType, { wslScope });
     }
 
     const defaultCommand = getHeterogeneousAgentConfigOrThrow(params.agentType).defaultCommand;

@@ -43,7 +43,7 @@ const CreateProjectMoreFields = ({
           icon={<Icon icon={open ? ChevronDownIcon : ChevronRightIcon} />}
           size="small"
           style={{ paddingInline: 0 }}
-          type="text"
+          variant="ghost"
           onClick={() => setExpanded(!open)}
         >
           {t('create.moreSettings')}

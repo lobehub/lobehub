@@ -75,8 +75,10 @@ export function registerProjectCommand(program: Command) {
     .option('-d, --description <description>', 'Description')
     .option('--slug <slug>', 'Project slug')
     .option('--visibility <visibility>', `Visibility (${PROJECT_VISIBILITIES.join(', ')})`)
+    .option('--avatar <avatar>', 'Avatar image URL (e.g. from `lh file upload`) or emoji')
     .action(
       async (options: {
+        avatar?: string;
         description?: string;
         identifier?: string;
         name: string;
@@ -99,10 +101,12 @@ export function registerProjectCommand(program: Command) {
     .option('-d, --description <description>', 'Description')
     .option('--slug <slug>', 'Project slug')
     .option('--visibility <visibility>', `Visibility (${PROJECT_VISIBILITIES.join(', ')})`)
+    .option('--avatar <avatar>', 'Avatar image URL (e.g. from `lh file upload`) or emoji')
     .action(
       async (
         id: string,
         options: {
+          avatar?: string;
           description?: string;
           name?: string;
           slug?: string;

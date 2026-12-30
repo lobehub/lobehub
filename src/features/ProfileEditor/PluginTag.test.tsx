@@ -1,10 +1,12 @@
 /**
  * @vitest-environment happy-dom
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import ItemDetailDock from './ItemDetailPanel';
+import { useItemDetailStore } from './itemDetailStore';
 import PluginTag from './PluginTag';
 
 // Provenance display: when `showAuthor` is set, the chip must attribute the tool
@@ -17,6 +19,12 @@ const mocks = vi.hoisted(() => ({
     authorizedByAvatar?: string | null;
     authorizedByName?: string | null;
     identifier: string;
+    name?: string;
+    tools?: Array<{
+      description: string | null;
+      displayName: string | null;
+      toolName: string;
+    }>;
   }>,
   connectorList: [] as Array<{
     authorizedByAvatar?: string | null;
@@ -25,7 +33,7 @@ const mocks = vi.hoisted(() => ({
   }>,
   marketplaceConnectors: [] as Array<Record<string, unknown>>,
   agentSkills: [] as Array<{ identifier: string; source: 'market' | 'user' }>,
-  builtinList: [] as Array<{ identifier: string; meta: { avatar: string; title: string } }>,
+  builtinList: [] as Array<{ identifier: string; meta: { avatar?: string; title: string } }>,
   marketSkillDetail: undefined as { icon?: string } | undefined,
   fetchSkillDetail: vi.fn(() => ({ queryKey: 'market-skill' })),
 }));
@@ -70,7 +78,10 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
   }
   return merged;
 });
-vi.mock('@lobechat/const', () => ({ resolveConnectorCatalogItem: () => undefined }));
+vi.mock('@lobechat/const', () => ({
+  getCliConnectorById: () => undefined,
+  resolveConnectorCatalogItem: () => undefined,
+}));
 vi.mock('@lobehub/ui/icons', () => ({
   McpIcon: () => null,
   SkillsIcon: () => <svg data-testid="default-skill-icon" />,
@@ -100,7 +111,11 @@ vi.mock('@/store/tool/selectors', () => ({
   pluginSelectors: { installedPluginMetaList: () => [], isPluginInstalled: () => () => false },
 }));
 vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: { enableComposio: () => false, enableLobehubSkill: () => false },
+  serverConfigSelectors: {
+    enableAgentKnowledgeSpace: () => false,
+    enableComposio: () => false,
+    enableLobehubSkill: () => false,
+  },
   useServerConfigStore: (sel: (s: unknown) => unknown) => sel({}),
 }));
 vi.mock('@/store/discover', () => ({
@@ -174,6 +189,7 @@ describe('PluginTag row variant', () => {
     mocks.agentConnectors = [];
     mocks.connectorList = [];
     mocks.marketplaceConnectors = [];
+    useItemDetailStore.getState().close();
   });
 
   // `isPluginInstalled` counts it, so no remote lookup would fill the gap
@@ -206,6 +222,34 @@ describe('PluginTag row variant', () => {
         ],
       }),
     );
+  });
+
+  it.each([true, false])(
+    'shows the detail identifier only for non-skills (isSkill=%s)',
+    (isSkill) => {
+      const identifier = 'writing';
+      mocks.builtinList = [{ identifier, meta: { avatar: '🧩', title: 'Writing' } }];
+      const { open } = useItemDetailStore.getState();
+      render(
+        <>
+          <PluginTag isSkill={isSkill} pluginId={identifier} variant="row" onOpen={open} />
+          <ItemDetailDock />
+        </>,
+      );
+
+      const title = 'tools.builtins.writing.title';
+      fireEvent.click(screen.getByText(title));
+      const panel = within(screen.getByRole('complementary'));
+      expect(panel.getByText(title)).toBeInTheDocument();
+      expect(panel.getByText('tools.builtins.writing.description')).toBeInTheDocument();
+      expect(panel.queryAllByText(identifier)).toHaveLength(isSkill ? 0 : 1);
+    },
+  );
+
+  it('uses the default skill icon for a built-in skill without an avatar', () => {
+    mocks.builtinList = [{ identifier: 'desk-app', meta: { title: 'Desk App' } }];
+    render(<PluginTag isSkill pluginId="desk-app" variant="row" />);
+    expect(screen.getByTestId('default-skill-icon')).toBeInTheDocument();
   });
 
   it('shows the publisher icon for a community skill on the skill settings page', () => {

@@ -11,8 +11,11 @@ import {
   executeToolWithRetry,
   previewAgentFileDiscovery,
   selectOperationToolSet,
+  selectUserInterventionConfig,
 } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
+import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { getToolCredentialKeys } from '@lobechat/mecha';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
 import {
   buildExecuteToolAttributes,
@@ -36,6 +39,8 @@ import {
   isDeviceToolIdentifier,
   logDeviceToolAudit,
 } from '@/server/services/aiAgent/deviceToolAudit';
+import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
+import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
 import { parkAsyncShell } from '../asyncShellPark';
@@ -162,6 +167,10 @@ export class ServerToolTransport implements ToolTransport {
       ...selectOperationToolSet(context.state).enabledToolIds,
       ...(context.state.activatedStepTools ?? []).map((activation) => activation.id),
     ];
+    // Tools the run granted itself and still offers (a share gate may have pruned one since).
+    const grantedToolIds = selectOperationToolSet(context.state).grantedToolIds?.filter((id) =>
+      enabledToolIds.includes(id),
+    );
     const executeToolSpan = agentRuntimeTracer.startSpan(executeToolSpanName(context.toolName), {
       attributes: buildExecuteToolAttributes({
         operationId,
@@ -181,6 +190,28 @@ export class ServerToolTransport implements ToolTransport {
         context.abortSignal?.aborted
       )
         return this.abortedBeforeLaunch();
+      if (
+        !hookResult?.isMocked &&
+        chatToolPayload.executor === 'client' &&
+        userId &&
+        serverDB &&
+        context.state.origin?.agentId
+      )
+        await assertCurrentToolDispatch({
+          db: serverDB,
+          userId,
+          workspaceId: this.ctx.workspaceId,
+          agentId: context.state.origin.agentId,
+          topicId: this.ctx.topicId ?? context.state.origin.topicId,
+          identifier: chatToolPayload.identifier,
+          apiName: chatToolPayload.apiName,
+          credentialKeys: getToolCredentialKeys(chatToolPayload),
+          expectedDeviceId: resolveRunActiveDeviceId(context.state),
+          expectedBinding: context.state.binding?.executionBinding,
+          grantedToolIds,
+          includeShareVisitor: true,
+          isolatedVisitorUserId: context.state.principal?.actor?.isolatedVisitorUserId,
+        });
       let toolCallMocked = false;
 
       if (isDeviceToolIdentifier(chatToolPayload.identifier) && !hookResult?.isMocked) {
@@ -233,7 +264,7 @@ export class ServerToolTransport implements ToolTransport {
         const dispatchResult = await dispatchClientTool(chatToolPayload, {
           userId,
           agentId: context.state.origin?.agentId,
-          assistantMessageId: context.parentMessageId,
+          assistantMessageId: context.assistantMessageId,
           documentId: context.state.origin?.documentId,
           groupId: context.state.origin?.groupId,
           operationId,
@@ -257,7 +288,7 @@ export class ServerToolTransport implements ToolTransport {
           dispatchResult.toolMessageId =
             (await this.ctx.messageModel.findToolMessageIdByToolCallId(
               chatToolPayload.id,
-              context.parentMessageId,
+              context.assistantMessageId,
             )) ?? undefined;
         }
         execution = { attempts: 1, result: dispatchResult };
@@ -271,7 +302,7 @@ export class ServerToolTransport implements ToolTransport {
           args: context.parsedArgs,
           manifest: context.effectiveManifestMap[chatToolPayload.identifier],
         });
-        const agentVisibility = await this.resolveAgentVisibility(context);
+        const { agentVisibility, answersSomeoneElse } = await this.resolveAgentAccess(context);
 
         // Re-checked after the visibility await for the same reason as above:
         // every await between entry and launch reopens the cancellation window.
@@ -287,8 +318,10 @@ export class ServerToolTransport implements ToolTransport {
           () =>
             toolExecutionService.executeTool(chatToolPayload, {
               abortSignal: context.abortSignal,
+              acceptsImageToolErrorCard: context.state.host?.acceptsImageToolErrorCard === true,
               activatedSkills: context.activatedSkills as any,
               activeDeviceId: resolveRunActiveDeviceId(context.state),
+              executionBinding: context.state.binding?.executionBinding,
               agentFiles: resolveRunAgentFiles(
                 context.state,
                 resolveRunActiveDeviceId(context.state),
@@ -305,9 +338,12 @@ export class ServerToolTransport implements ToolTransport {
               // Share-visitor marker: lets `BuiltinToolsExecutor.execute`
               // re-apply the share data-tool gate at the actual dispatch site.
               agentShareVisitor: this.ctx.agentShareVisitor,
+              isolatedVisitorUserId: context.state.principal?.actor?.isolatedVisitorUserId,
+              billingAgentId: this.ctx.billingAgentId,
               ...(agentVisibility !== undefined && { agentVisibility }),
+              ...(answersSomeoneElse && { answersSomeoneElse }),
               // Assistant message owning this tool call (≠ source user message).
-              assistantMessageId: context.parentMessageId,
+              assistantMessageId: context.assistantMessageId,
               // Who in the IM conversation asked for this run; tools that act for the owner
               // (changing a bot's settings) refuse anyone else.
               botContext: context.state.principal?.actor?.bot,
@@ -317,6 +353,7 @@ export class ServerToolTransport implements ToolTransport {
                 ? isDeviceCapablePlan(context.state.plan?.execution)
                 : undefined,
               documentId: context.state.origin?.documentId,
+              grantedToolIds,
               editingAgentId: context.state.origin?.editingAgentId,
               editingGroupId: context.state.origin?.editingGroupId,
               execSubAgent: this.ctx.execSubAgent,
@@ -341,8 +378,10 @@ export class ServerToolTransport implements ToolTransport {
               memoryEffort: context.state.world?.agent?.chatConfig?.memory?.effort,
               memoryToolPermission: context.state.world?.agent?.chatConfig?.memory?.toolPermission,
               messageId: context.state.origin?.sourceMessageId,
+              model: context.state.modelRuntimeConfig?.model,
               operationId,
               projectId: context.state.origin?.projectId,
+              provider: context.state.modelRuntimeConfig?.provider,
               projectSkills: resolveRunProjectSkills(
                 context.state.plan,
                 context.state.discoveredAgentFiles,
@@ -370,12 +409,13 @@ export class ServerToolTransport implements ToolTransport {
               toolResultMaxLength: context.toolResultMaxLength,
               topicId: this.ctx.topicId,
               userId,
+              userInterventionConfig: selectUserInterventionConfig(context.state),
               workingDirectory: context.state.binding?.device?.systemInfo?.workingDirectory,
               workspaceId: context.state.origin?.workspaceId ?? this.ctx.workspaceId,
             }),
           {
             isInterrupted: () => isOperationInterrupted(this.ctx),
-            maxRetries: TOOL_MAX_RETRIES,
+            maxRetries: this.maxRetries,
             onRetry: ({ attempt, kind, maxAttempts }) =>
               log(
                 '[%s] Tool %s failed with kind=%s (attempt %d/%d), retrying ...',
@@ -426,7 +466,7 @@ export class ServerToolTransport implements ToolTransport {
       // raw payload in the state. An allowed result goes on as executed; the
       // run renders the real block itself once it is through
       // (`applyAgentFileDiscovery`), deduped across the batch.
-      const skillsToolAvailable = enabledToolIds.includes('lobe-skills');
+      const skillsToolAvailable = enabledToolIds.some(isSkillsIdentifier);
       const reviewedResult = previewAgentFileDiscovery(resultWithExecutionTime, {
         skillsToolAvailable,
       });
@@ -491,6 +531,7 @@ export class ServerToolTransport implements ToolTransport {
         ? controlled.result
         : await archiveRuntimeToolResult(resultWithExecutionTime, {
             agentId: context.state.origin?.agentId,
+            apiName: chatToolPayload.apiName,
             canReadArchive: enabledToolIds.includes(AgentDocumentsIdentifier),
             identifier: chatToolPayload.identifier,
             limit: context.toolResultMaxLength,
@@ -591,22 +632,33 @@ export class ServerToolTransport implements ToolTransport {
       .catch(() => {});
   }
 
-  private async resolveAgentVisibility(context: ToolRunContext) {
-    if (context.mode !== 'single') return undefined;
-
+  private async resolveAgentAccess(
+    context: ToolRunContext,
+  ): Promise<Pick<ToolExecutionContext, 'agentVisibility' | 'answersSomeoneElse'>> {
+    const single = context.mode === 'single';
     const agentId = context.state.origin?.agentId;
     const workspaceId = context.state.origin?.workspaceId ?? this.ctx.workspaceId;
-    if (!agentId || !this.ctx.serverDB || !this.ctx.userId) return null;
+    if (!agentId || !this.ctx.serverDB || !this.ctx.userId)
+      return single ? { agentVisibility: null } : {};
 
     try {
       const agentModel = new AgentModel(this.ctx.serverDB, this.ctx.userId, workspaceId);
-      return await agentModel.getAgentVisibility(agentId);
+      if (this.ctx.agentShareVisitor)
+        return single ? { agentVisibility: await agentModel.getAgentVisibility(agentId) } : {};
+      const { answersSomeoneElse, visibility } = await agentModel.getRunAgentAccess(
+        agentId,
+        context.state.origin?.topicId,
+      );
+      // Parallel calls carry it only where the asker is not the run's own user.
+      return single || answersSomeoneElse
+        ? { agentVisibility: visibility, answersSomeoneElse }
+        : {};
     } catch (error) {
       log(
         `[${this.ctx.operationId}:${this.ctx.stepIndex}] Failed to resolve agent visibility: %O`,
         error,
       );
-      return null;
+      return single ? { agentVisibility: null } : {};
     }
   }
 }

@@ -55,6 +55,7 @@ const PUBLIC_METHODS = [
   'create',
   'createAgentFiles',
   'createAgentKnowledgeBase',
+  'createPlatformAgent',
   'delete',
   'deleteAgentFile',
   'deleteAgentKnowledgeBase',
@@ -76,14 +77,19 @@ const PUBLIC_METHODS = [
   'getAgentDisplayFields',
   'getAgentModelConfig',
   'getAgentSnapshotForTaskCreate',
+  'getAgentToolPolicy',
   'getAgentVisibility',
   'getAgentVisibilityMeta',
   'getAssignableSessionGroupVisibility',
   'getBuiltinAgent',
   'getDeleteImpact',
   'getGroupMembershipImpact',
+  'getLineage',
+  'getRunAgentAccess',
+  'getSlugAndModelById',
   'getTopicShareSubject',
   'hasTrashedOwner',
+  'listAllPluginModes',
   'listMessengerBindableAgents',
   'listPluginModes',
   'lockTrashedForPurge',
@@ -93,8 +99,10 @@ const PUBLIC_METHODS = [
   'queryAgents',
   'queryBoundToDevice',
   'rank',
+  'removePluginFromLibraryAgents',
   'resolveIdBySlug',
   'restore',
+  'setHarnessMode',
   'setPluginMode',
   'setVisibility',
   'softDelete',
@@ -188,7 +196,7 @@ describe('AgentModel - characterization', () => {
     // All four starter tools use the two-state on-demand representation; Chat mode accepts auto too.
     const expected = [
       { identifier: 'lobe-image-generation', mode: 'auto' },
-      { identifier: 'lobe-video-generation', mode: 'auto' },
+      { identifier: 'builtin-video-generation', mode: 'auto' },
       { identifier: 'lobe-agent-documents', mode: 'auto' },
       { identifier: 'lobe-agent', mode: 'auto' },
     ];
@@ -238,6 +246,18 @@ describe('AgentModel - characterization', () => {
       expect(await model.getAgentVisibility('own-public')).toBe('public');
       expect(await model.getAgentVisibility('own-private')).toBe('private');
       expect(await model.getAgentVisibility('foreign')).toBeNull();
+    });
+
+    it('getAgentToolPolicy returns the owned row and nothing for a foreign agent', async () => {
+      const model = new AgentModel(serverDB, userId);
+
+      expect(await model.getAgentToolPolicy('own-public')).toMatchObject({
+        agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+        userId,
+        visibility: 'public',
+        workspaceId: null,
+      });
+      expect(await model.getAgentToolPolicy('foreign')).toBeUndefined();
     });
 
     it('getAgentAgencyConfig resolves by id or slug within scope', async () => {

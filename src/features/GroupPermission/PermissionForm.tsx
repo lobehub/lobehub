@@ -5,6 +5,7 @@ import { Alert, Button, createStaticStyles, Empty, Icon } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import {
   Bot,
+  FolderLock,
   InfoIcon,
   LockIcon,
   MonitorSmartphone,
@@ -21,6 +22,7 @@ import { FORM_STYLE } from '@/const/layoutTokens';
 import PolicySelect, { type PolicyOption } from '@/features/ResourcePermission/PolicySelect';
 import { getSelectionPolicyLabelKeys } from '@/features/ResourcePermission/selectionPolicyLabels';
 import { useAccessLevelOptions } from '@/features/ResourcePermission/useAccessLevelOptions';
+import { useWorkingDirectoryPolicyOptions } from '@/features/ResourcePermission/useWorkingDirectoryPolicyOptions';
 
 import { resolveGroupPermissionSections } from './permissionSections';
 import { useGroupPermission } from './useGroupPermission';
@@ -61,7 +63,10 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
     setExecutionTargetPolicy,
     setModelPolicy,
     setTopicSharePolicy,
+    setWorkingDirectoryPolicy,
     topicSharePolicy,
+    workingDirectoryFixBlocker,
+    workingDirectoryPolicy,
   } = useGroupPermission(groupId);
   const form = useForm();
   // Handing the group to another member used to sit in the sidebar row menu;
@@ -149,6 +154,11 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
     [canFixExecutionTarget, labelKeys, t],
   );
 
+  const workingDirectoryPolicyOptions = useWorkingDirectoryPolicyOptions({
+    blocker: workingDirectoryFixBlocker,
+    isPrivate,
+  });
+
   if (sections.showPersonalEmpty) {
     return (
       <Empty
@@ -166,7 +176,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={UsersIcon} size={16} />
+                <Icon icon={UsersIcon} />
               </span>
             ),
             children: (
@@ -194,7 +204,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
                 {
                   avatar: (
                     <span className={styles.rowIcon}>
-                      <Icon icon={Share2} size={16} />
+                      <Icon icon={Share2} />
                     </span>
                   ),
                   children: (
@@ -226,7 +236,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={Bot} size={16} />
+                <Icon icon={Bot} />
               </span>
             ),
             children: (
@@ -245,7 +255,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={MonitorSmartphone} size={16} />
+                <Icon icon={MonitorSmartphone} />
               </span>
             ),
             children: (
@@ -261,6 +271,25 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
               : t('permission.noManagePermission'),
             label: t('settingAgent.devicePolicy.title'),
           },
+          {
+            avatar: (
+              <span className={styles.rowIcon}>
+                <Icon icon={FolderLock} />
+              </span>
+            ),
+            children: (
+              <PolicySelect
+                disabled={policiesDisabled}
+                options={workingDirectoryPolicyOptions}
+                value={workingDirectoryPolicy}
+                onChange={setWorkingDirectoryPolicy}
+              />
+            ),
+            desc: canEditPolicies
+              ? t('permission.page.groupWorkingDirectoryPolicyDesc')
+              : t('permission.noManagePermission'),
+            label: t('settingAgent.workingDirectoryPolicy.title'),
+          },
         ],
         title: t('permission.page.configGroup'),
       }
@@ -272,7 +301,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={UserRoundPlus} size={16} />
+                <Icon icon={UserRoundPlus} />
               </span>
             ),
             children: (

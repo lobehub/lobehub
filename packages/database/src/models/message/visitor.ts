@@ -139,6 +139,7 @@ const sanitizeVisitorTaskDetail = (taskDetail: TaskDetail | undefined): TaskDeta
 const CREATOR_PRIVATE_BLOB_KEYS = new Set([
   'model',
   'provider',
+  'turnRoute',
   'usage',
   'cost',
   'totalCost',
@@ -199,6 +200,7 @@ export const redactCreatorPrivateBlob = <T>(value: T): T => {
 const VISITOR_SAFE_ERROR_TYPES = new Set<string>([
   ChatErrorType.ShareMessageLimitExceeded,
   ChatErrorType.ShareSpendLimitExceeded,
+  ChatErrorType.ShareFundingExhausted,
   ChatErrorType.SharePromptTooLong,
   ChatErrorType.ShareAttachmentTooLarge,
   ChatErrorType.ShareFileStorageExceeded,
@@ -274,10 +276,12 @@ const sanitizeVisitorSignalCallbacks = (
  * message's own presentational state and passes through untouched.
  */
 const sanitizeVisitorMetadata = (
-  metadata: MessageMetadata | null | undefined,
+  metadata: (MessageMetadata & { turnRoute?: string }) | null | undefined,
 ): MessageMetadata | null | undefined => {
   if (!metadata) return metadata;
-  const { usage: _usage, cost: _cost, ...rest } = metadata;
+  // The route fingerprint binds cached history to the creator's provider
+  // configuration. Only the operation and revision identify visitor history.
+  const { usage: _usage, cost: _cost, turnRoute: _turnRoute, ...rest } = metadata;
   return rest;
 };
 

@@ -7,11 +7,12 @@ import {
   type WorkVersionCumulativeUsage,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import pMap from 'p-map';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { prepareWorkDeletion } from '@/business/server/workFiles';
+import { ArtboardModel } from '@/database/models/artboard';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { AgentWorkError, WorkModel } from '@/database/models/work';
@@ -37,7 +38,8 @@ import {
 
 import {
   assertCanUseTopicTargets,
-  assertCanViewTopicTargets,
+  createConversationViewFilter,
+  topicViewRef,
 } from './_helpers/conversationResourceGuard';
 import { batchResolveAgentIdFromSessions } from './_helpers/resolveContext';
 
@@ -127,6 +129,21 @@ const registerSkillToolResultSchema = z.object({
   topicId: z.string().nullable().optional(),
 }) satisfies z.ZodType<RegisterSkillToolResultWorkParams>;
 
+const registerArtboardSchema = z.object({
+  agentId: z.string().nullable().optional(),
+  artboardId: z.string().min(1),
+  changeType: versionChangeTypeSchema,
+  cumulativeCost: z.number().nullable().optional(),
+  cumulativeUsage: cumulativeUsageSchema.nullable().optional(),
+  messageId: z.string().nullable().optional(),
+  rootOperationId: z.string().nullable().optional(),
+  threadId: z.string().nullable().optional(),
+  toolCallId: z.string().nullable().optional(),
+  toolIdentifier: z.string().min(1),
+  toolName: z.string().min(1),
+  topicId: z.string().nullable().optional(),
+});
+
 const registerCanvasSchema = z.object({
   agentId: z.string().nullable().optional(),
   canvasId: z.string().min(1),
@@ -187,6 +204,8 @@ const createAgentWorkSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...agentWorkTextSchema,
+    coveredPaths: z.array(z.string().trim().min(1).max(1024)).max(20).optional(),
+    linkKind: z.string().trim().min(1).max(40).optional(),
     operationId: z.string().min(1),
     title: agentWorkTextSchema.title.unwrap(),
     type: z.literal('link'),
@@ -240,6 +259,8 @@ export const workRouter = router({
         if (input.type === 'link') {
           return await workModel.createAgentWork(run, {
             ...text,
+            coveredPaths: input.coveredPaths,
+            linkKind: input.linkKind,
             title: input.title,
             type: 'link',
             url: input.url,
@@ -317,6 +338,7 @@ export const workRouter = router({
         // so already-deployed clients whose descriptor table lacks `file` never
         // receive it (see resolveAllowedWorkTypes in the work registry).
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(100).default(50),
         threadId: z.string().nullable().optional(),
         topicId: z.string().nullable().optional(),
@@ -330,11 +352,21 @@ export const workRouter = router({
         cursor: z.string().nullable().optional(),
         includeArtboardWorks: z.boolean().optional(),
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(100).default(30),
         originAgentId: z.string().nullable().optional(),
         provider: z.enum(WORK_SKILL_PROVIDERS).optional(),
         type: z
-          .enum(['task', 'document', 'external', 'file', 'collection', 'canvas', 'artboard'])
+          .enum([
+            'task',
+            'document',
+            'external',
+            'file',
+            'collection',
+            'canvas',
+            'artboard',
+            'live_report',
+          ])
           .nullable()
           .optional(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -347,6 +379,7 @@ export const workRouter = router({
       z.object({
         includeArtboardWorks: z.boolean().optional(),
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(50).default(20),
         rootOperationId: z.string().nullable().optional(),
       }),
@@ -355,6 +388,7 @@ export const workRouter = router({
       ctx.workModel.listByRootOperation({
         includeArtboardWorks: input.includeArtboardWorks,
         includeFileWorks: input.includeFileWorks,
+        includeLiveReportWorks: input.includeLiveReportWorks,
         limit: input.limit,
         rootOperationId: input.rootOperationId,
       }),
@@ -365,6 +399,7 @@ export const workRouter = router({
       z.object({
         includeArtboardWorks: z.boolean().optional(),
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(50).default(20),
         rootOperationIds: z.array(z.string()).max(100).nullable().optional(),
       }),
@@ -373,6 +408,7 @@ export const workRouter = router({
       ctx.workModel.listByRootOperations({
         includeArtboardWorks: input.includeArtboardWorks,
         includeFileWorks: input.includeFileWorks,
+        includeLiveReportWorks: input.includeLiveReportWorks,
         limit: input.limit,
         rootOperationIds: input.rootOperationIds,
       }),
@@ -419,12 +455,35 @@ export const workRouter = router({
           artboardWork,
         );
 
+      const cleanUp = await prepareWorkDeletion(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input.id,
+      );
       await ctx.workModel.deleteWork(input);
+      await cleanUp?.();
     }),
 
   registerTask: taskWorkProcedureWrite
     .input(registerTaskSchema)
     .mutation(async ({ ctx, input }) => ctx.workModel.registerTask(input)),
+
+  registerArtboard: skillWorkProcedureWrite
+    .input(registerArtboardSchema)
+    .mutation(async ({ ctx, input }) => {
+      // Title and project come from the board the caller can open, never from the client.
+      const board = await new ArtboardModel(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).findById(input.artboardId);
+      if (!board) throw new TRPCError({ code: 'NOT_FOUND', message: 'Artboard was not found' });
+      return ctx.workModel.registerArtboard({
+        ...input,
+        description: board.description,
+        projectId: board.projectId,
+        title: board.title,
+      });
+    }),
 
   registerCanvas: skillWorkProcedureWrite
     .input(registerCanvasSchema)
@@ -518,29 +577,11 @@ export const workRouter = router({
     }
 
     const topics = await ctx.workModel.listTopicsByPullRequest(pr.identifier);
-    const guardCtx = topicGuardCtx(ctx);
-    const accessByTarget = new Map<string, Promise<boolean>>();
-    const canView = (topic: (typeof topics)[number]) => {
-      const key = JSON.stringify([topic.agentId, topic.groupId, topic.sessionId]);
-      const cached = accessByTarget.get(key);
-      if (cached) return cached;
-      const access = assertCanViewTopicTargets(guardCtx, [topic.topicId]).then(
-        () => true,
-        (error: unknown) => {
-          if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;
-          throw error;
-        },
-      );
-      accessByTarget.set(key, access);
-      return access;
-    };
-    const visible = ctx.workspaceId
-      ? (
-          await pMap(topics, async (topic) => ((await canView(topic)) ? [topic] : []), {
-            concurrency: 10,
-          })
-        ).flat()
-      : topics;
+    // One verdict per agent / group for the whole list; each topic's own
+    // visibility is decided from its row, with no further topic read.
+    const refs = topics.map((topic) => topicViewRef({ ...topic, id: topic.topicId }));
+    const isVisible = await createConversationViewFilter(topicGuardCtx(ctx), refs);
+    const visible = topics.filter((_, index) => isVisible(refs[index]));
 
     const legacySessionIds = visible.flatMap(({ agentId, groupId, sessionId }) =>
       !agentId && !groupId && sessionId ? [sessionId] : [],
@@ -552,9 +593,11 @@ export const workRouter = router({
       ctx.workspaceId ?? undefined,
     );
     return {
-      data: visible.map(({ sessionId, ...topic }) => ({
-        ...topic,
-        agentId: topic.agentId ?? (sessionId && sessionAgentIds.get(sessionId)) ?? null,
+      data: visible.map(({ agentId, groupId, sessionId, title, topicId }) => ({
+        agentId: agentId ?? (sessionId && sessionAgentIds.get(sessionId)) ?? null,
+        groupId,
+        title,
+        topicId,
       })),
       success: true,
     };

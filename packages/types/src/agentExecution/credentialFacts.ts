@@ -17,13 +17,12 @@ export interface CredentialFact {
 
 /**
  * The credentials an operation listed once when it was created, carried on
- * `AgentState` so a step renders `{{CREDS_LIST}}` from the snapshot instead of
+ * `AgentState` so a step renders discovery hints and `{{CREDS_LIST}}` without
  * asking the Market API again on every LLM attempt.
  *
  * Dropped the moment the run itself saves or connects a credential: from there
  * the list can change between two steps, so the remaining steps read it live.
- * Absent on operations created before the snapshot existed, and on runs that
- * activated the creds tool after they started.
+ * Absent if the tool was unavailable at startup or the metadata lookup failed.
  */
 export interface FrozenCredentialFacts {
   credentials: CredentialFact[];

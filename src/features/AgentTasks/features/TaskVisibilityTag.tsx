@@ -14,6 +14,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 
@@ -73,7 +74,7 @@ const TaskVisibilityTag = memo<TaskVisibilityTagProps>(
     disableDropdown,
     lockedReason,
     onChange,
-    size = 14,
+    size = ICON_SIZE.sm,
     taskIdentifier,
     visibility,
   }) => {
@@ -114,7 +115,7 @@ const TaskVisibilityTag = memo<TaskVisibilityTagProps>(
           const isCurrent = option === visibility;
           return {
             extra: renderMenuCheck(isCurrent),
-            icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} size={16} />,
+            icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} />,
             key: option,
             label: t(getTaskVisibilityLabelKey(option) as never, {
               defaultValue: getTaskVisibilityDefaultLabel(option),

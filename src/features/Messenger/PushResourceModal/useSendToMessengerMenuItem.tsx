@@ -5,6 +5,7 @@ import { cssVar, Flexbox, Icon } from '@lobehub/ui';
 import { SendIcon, Settings2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { MARKETPLACE_APPS_PATH, marketplaceAppPath } from '@/features/Marketplace/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { messengerActions, messengerSelectors, useMessengerStore } from '@/store/messenger';
@@ -97,7 +98,7 @@ export const useSendToMessengerMenuItem = ({
       if (platformLinks.length === 0) {
         return [
           {
-            icon: <PlatformBrandIcon platform={platform} size={16} />,
+            icon: <PlatformBrandIcon platform={platform} size={ICON_SIZE.sm} />,
             key: `send-to-messenger-setup-${platform}`,
             label: (
               <Flexbox horizontal align="center" flex={1} gap={16} justify="space-between">
@@ -130,7 +131,7 @@ export const useSendToMessengerMenuItem = ({
 
       return [
         {
-          icon: <PlatformBrandIcon platform={platform} size={16} />,
+          icon: <PlatformBrandIcon platform={platform} size={ICON_SIZE.sm} />,
           key: `send-to-messenger-${platform}`,
           label: platformName,
           onClick: ({ domEvent }) => {

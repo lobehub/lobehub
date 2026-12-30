@@ -5,6 +5,7 @@ import { type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { AssistantStore } from '@/server/modules/AssistantStore';
 import { PluginStore } from '@/server/modules/PluginStore';
 import { MarketService } from '@/server/services/market';
+import { getMarketServerBaseUrl } from '@/server/services/market/baseUrl';
 
 import * as assistants from './assistants';
 import * as groupAgents from './groupAgents';
@@ -39,7 +40,7 @@ export class DiscoverService {
 
     log(
       'DiscoverService initialized with market baseURL: %s, hasAuth: %s, userId: %s',
-      process.env.MARKET_BASE_URL,
+      getMarketServerBaseUrl(),
       !!(accessToken || userInfo),
       userInfo?.userId,
     );
@@ -47,12 +48,7 @@ export class DiscoverService {
 
   async registerClient({ userAgent }: { userAgent?: string }) {
     const getDeviceId = async (): Promise<string> => {
-      // 1. Use VERCEL_PROJECT_ID in Vercel environment
-      if (process.env.VERCEL_PROJECT_ID) {
-        return process.env.VERCEL_PROJECT_ID;
-      }
-
-      // 2. Use machine-id for desktop
+      // Use machine-id for desktop
       if (isDesktop) {
         try {
           // Dynamic import

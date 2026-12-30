@@ -1,6 +1,7 @@
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
+import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { type TopicRunReopenOutcome, TopicRunService } from '@/server/services/task/topicRun';
@@ -17,23 +18,31 @@ export type ComposerRunRequest = Pick<
   InternalExecAgentParams,
   | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
+  | 'acceptsImageToolErrorCard'
   | 'acceptsMemberRuntimeEnd'
+  | 'additionalContexts'
   | 'agentId'
   | 'agentSender'
   | 'appContext'
   | 'autoStart'
+  | 'clientCapabilities'
   | 'clientIds'
   | 'clientProtocol'
+  | 'commandId'
   | 'deviceId'
   | 'existingMessageIds'
+  | 'extensions'
   | 'fileIds'
+  | 'historyRev'
   | 'includeFinalState'
   | 'llmExecutor'
   | 'localDeviceId'
   | 'mentionedAgents'
+  | 'model'
   | 'openedByTopicId'
   | 'parentMessageId'
   | 'prompt'
+  | 'provider'
   | 'queuedSuccessor'
   | 'replacesOperationId'
   | 'requireDevice'
@@ -42,7 +51,9 @@ export type ComposerRunRequest = Pick<
   | 'resumeToolResult'
   | 'selectedSkillIds'
   | 'selectedToolIds'
+  | 'sentAt'
   | 'slug'
+  | 'sourceDeviceId'
   | 'sourceOperationId'
   | 'steer'
   | 'title'
@@ -55,9 +66,15 @@ export type ComposerRunRequest = Pick<
 
 export interface ComposerRunContext {
   aiAgentService: Pick<AiAgentService, 'execAgent' | 'interruptTask' | 'isOperationInterrupted'>;
+  apiKeyId?: string;
   /** Server-derived request provenance; never client-passable. */
   clientIp?: string;
   db: LobeChatDatabase;
+  /** Internal server provenance, never taken from the composer request. */
+  legacySteerDelivery?: true;
+  oauthClientId?: string;
+  /** Server-verified ids of entries being consumed by this successor. */
+  queuedEntryIds?: string[];
   /**
    * Whether the start may take the topic over from a run that still owns it,
    * as a person at the composer does (default). A server-started follow-up
@@ -104,18 +121,40 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
         threadId: appContext.threadId,
       })
     : undefined;
+  // The composer sends a model only with the send that creates its topic, which pins it. An
+  // existing topic runs on its own pin: changing that is `updateTopic`'s job, behind its own
+  // permission, and a per-run override would bill another model than the topic shows.
+  const newTopicModel =
+    input.model &&
+    input.provider &&
+    !(
+      appContext?.topicId &&
+      (await new TopicModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined).findById(
+        appContext.topicId,
+      ))
+    )
+      ? { model: input.model, provider: input.provider }
+      : undefined;
+
   // Recorded on the operation-created boundary and acted on once the
   // dispatch has returned.
   let reopenOutcome: TopicRunReopenOutcome | undefined;
 
   const result = await ctx.aiAgentService.execAgent({
     acceptsArtboardWorks: input.acceptsArtboardWorks,
+    additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,
+    acceptsImageToolErrorCard: input.acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,
+    apiKeyId: ctx.apiKeyId,
     appContext,
+    oauthClientId: ctx.oauthClientId,
     autoStart: input.autoStart,
+    ...(input.clientCapabilities && { clientCapabilities: input.clientCapabilities }),
     clientIds: input.clientIds,
+    ...(input.commandId && { commandId: input.commandId }),
+    ...(input.historyRev !== undefined && { historyRev: input.historyRev }),
     clientRunSnapshot: {
       operations: input.clientOperations ?? [],
       replacesOperationId: input.replacesOperationId,
@@ -135,6 +174,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     deviceId: input.deviceId,
     requireDevice: input.requireDevice,
     localDeviceId: input.localDeviceId,
+    sourceDeviceId: input.sourceDeviceId,
     existingMessageIds: input.existingMessageIds,
     ...(topicRun && {
       hooks: createTaskRunHooks({
@@ -159,12 +199,20 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
           });
       },
     }),
+    extensions: input.extensions,
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
+    model: newTopicModel?.model,
     openedByTopicId: input.openedByTopicId,
     parentMessageId,
     prompt: input.prompt,
+    provider: newTopicModel?.provider,
     queuedSuccessor: input.queuedSuccessor,
+    ...(ctx.legacySteerDelivery && {
+      legacySteerDelivery: true,
+      queuedEntryIds: ctx.queuedEntryIds,
+    }),
+    sentAt: input.sentAt,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a
     // human-approval resume — either way, skip user message creation.

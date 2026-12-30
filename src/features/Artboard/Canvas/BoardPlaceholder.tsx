@@ -2,6 +2,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 const MIN_LABEL_ZOOM = 0.25;
@@ -28,6 +29,7 @@ const styles = stylex.create({
     textAlign: 'center',
   },
   layer: {
+    borderRadius: 'inherit',
     inset: 0,
     pointerEvents: 'none',
     position: 'absolute',
@@ -89,7 +91,7 @@ const BoardPlaceholder = ({ icon: StatusIcon, k, status, title }: BoardPlacehold
           width: `${100 * labelZoom}%`,
         })}
       >
-        {StatusIcon && <StatusIcon size={24} {...stylex.props(styles.icon)} />}
+        {StatusIcon && <StatusIcon size={ICON_SIZE.xxl} {...stylex.props(styles.icon)} />}
         <span {...stylex.props(styles.text)}>
           <span {...stylex.props(styles.title)}>{title}</span>
           {status && <span {...stylex.props(styles.status)}>{status}</span>}

@@ -12,6 +12,7 @@ import type {
 import {
   deriveAgentInterventionActivityKey,
   hashAgentInterventionRequestRevision,
+  isAgentInterventionNotificationMismatchError,
 } from '@/business/server/agent-run/agentInterventionIdentity';
 import {
   acknowledgeAgentInterventionProducerResolution,
@@ -30,6 +31,11 @@ interface StoredHeterogeneousIntervention {
   operationId: string;
   provider?: AgentInterventionProvider;
   resolutionRequestId?: string;
+  /**
+   * The business store refused the review as not matching its operation, so
+   * there is no durable review to acknowledge for this tool call.
+   */
+  reviewSkipped?: true;
   summary?: string;
   transition?: MainAgentInterventionTransition;
 }
@@ -170,6 +176,7 @@ export async function applyToolIntervention(
   const summary = interventionSummary(intent.request, reviewDetail);
   const transitionKey = `${state.operationId}:${intent.toolCallId}:${intent.transition}`;
   const pendingTransitionKey = `${state.operationId}:${intent.toolCallId}:pending`;
+  const reviewKey = `${state.operationId}:${intent.toolCallId}`;
   const requiresPendingReviewNotification =
     !!deps.userId &&
     !state.notifiedInterventionTransitions.has(transitionKey) &&
@@ -188,6 +195,7 @@ export async function applyToolIntervention(
     operationId: state.operationId,
     provider: intent.request?.provider,
     resolutionRequestId: intent.resolutionRequestId,
+    ...(state.skippedInterventionReviews.has(reviewKey) && { reviewSkipped: true as const }),
     summary,
     transition: intent.transition,
   };
@@ -253,7 +261,11 @@ export async function applyToolIntervention(
         agentId: state.agentId ?? undefined,
         assistantMessageId,
         operationId: state.operationId,
-        ...(toolMessage?.threadId && { scope: 'thread' as const, threadId: toolMessage.threadId }),
+        // Describe the operation, not the tool row: the store checks this
+        // context against the operation row. A sub-agent's tool row sits in
+        // its own isolation thread, and the run's scope ('thread', 'group', or
+        // none for a server-spawned isolation run) is not known here.
+        ...(state.threadId && { threadId: state.threadId }),
         topicId: state.topicId,
         workspaceId: deps.workspaceId,
       },
@@ -282,11 +294,28 @@ export async function applyToolIntervention(
       userId: deps.userId,
       workspaceId: deps.workspaceId,
     };
-    await notifyAgentInterventionRequired(notification);
+    try {
+      await notifyAgentInterventionRequired(notification);
+    } catch (error) {
+      // A context the store will never accept fails every replay the same way.
+      // Rethrowing would make the producer resend this batch forever and hold
+      // back the rest of the run. The tool row above already carries the
+      // pending intervention, so the card still shows; only the durable review
+      // (push, Live Activity, token review) is lost. Transient failures still
+      // throw so the producer retries them.
+      if (!isAgentInterventionNotificationMismatchError(error)) throw error;
+      console.warn('[HeterogeneousPersistence] intervention review skipped', {
+        fields: error.fields,
+      });
+      state.skippedInterventionReviews.add(reviewKey);
+      durableState.reviewSkipped = true;
+    }
     state.notifiedInterventionTransitions.add(pendingTransitionKey);
   }
 
-  if (intent.transition !== 'pending') {
+  // No durable review exists to acknowledge; the store would refuse the ACK
+  // as an identity mismatch and stall the run the same way.
+  if (intent.transition !== 'pending' && !state.skippedInterventionReviews.has(reviewKey)) {
     await acknowledgeAgentInterventionProducerResolution({
       operationId: state.operationId,
       ownerUserId: deps.userId,

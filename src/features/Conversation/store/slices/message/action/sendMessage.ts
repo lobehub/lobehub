@@ -1,6 +1,7 @@
 import { type ConversationContext, type SendMessageParams } from '@lobechat/types';
 
 import { useChatStore } from '@/store/chat';
+import { resolveSendHarness } from '@/store/chat/slices/agentRun/actions/entries/conversationLifecycle/sendHarness';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { mcpAppContext } from '@/store/mcpApp/context';
@@ -16,6 +17,17 @@ const throwIfAborted = (signal?: AbortSignal) => {
 };
 
 export interface ConversationSendMessageParams extends SendMessageParams {
+  /** The branch seen when a send to a Go topic was submitted, before the composer's checks. */
+  branchAtSend?: Pick<ConversationStore, 'context' | 'displayMessages'>;
+  /** Monotonic composer submission time, kept only in this tab. */
+  browserSubmittedAt?: number;
+  /**
+   * The composer was not cleared for this send: it went on to a newer draft, or
+   * to another conversation, while the send waited. The send then neither clears
+   * the composer's mirror nor writes a refused draft back over what it holds;
+   * `onPreflightFailure` still hands back what was taken out of it.
+   */
+  composerKept?: boolean;
   /** Internal override used by long-lived media transactions after a topic is created. */
   conversationContext?: ConversationContext;
   onPreflightFailure?: () => void;
@@ -36,10 +48,10 @@ export const sendMessage = (
   get: () => ConversationStore,
 ) => {
   return async (params: ConversationSendMessageParams) => {
-    const { conversationContext, ...sendParams } = params;
+    const { branchAtSend, composerKept, conversationContext, ...sendParams } = params;
     throwIfAborted(sendParams.signal);
     const state = get();
-    const { context, editor, hooks, displayMessages } = state;
+    const { context, editor, hooks } = state;
     const targetContext = conversationContext ?? context;
     const { preserveComposer } = sendParams;
 
@@ -61,16 +73,34 @@ export const sendMessage = (
       throwIfAborted(sendParams.signal);
     }
 
+    // The hook may have awaited while the provider moved to another conversation.
+    // A send that resumes for a conversation the composer no longer shows does
+    // not own the composer: its mirror and editor hold the other draft now.
+    const ownsComposer =
+      !preserveComposer &&
+      !composerKept &&
+      messageMapKey(targetContext) === messageMapKey(get().context);
+
     // Keep ConversationStore in sync with the editor, which is cleared immediately on send.
     // Do this before awaiting the full streaming lifecycle so drafts typed during generation
     // are not overwritten when the request completes.
-    if (!preserveComposer) set({ inputMessage: '' });
+    if (ownsComposer) set({ inputMessage: '' });
 
     // Get global chat store
     const chatStore = useChatStore.getState();
-    const usesProviderContext = messageMapKey(targetContext) === messageMapKey(context);
-    const sourceMessages =
-      sendParams.messages ?? (usesProviderContext ? displayMessages : undefined);
+    // Upload transactions can migrate to a new topic. A prior branch is usable
+    // only when the target still matches that exact conversation bucket.
+    const key = messageMapKey(targetContext);
+    const usesSubmittedBranch =
+      !!branchAtSend &&
+      messageMapKey(branchAtSend.context) === key &&
+      resolveSendHarness(useChatStore.getState, targetContext).go;
+    const branch = usesSubmittedBranch
+      ? branchAtSend
+      : messageMapKey(context) === key
+        ? state
+        : undefined;
+    const sourceMessages = sendParams.messages ?? branch?.displayMessages;
     const messages = sourceMessages?.filter((message) => !isLocalOnlyMessage(message));
 
     // Forward to ChatStore.sendMessage with context and messages
@@ -99,7 +129,9 @@ export const sendMessage = (
           },
         }),
         context: targetContext,
-        inputEditor: editor,
+        // A failed send must not write its text into a composer another
+        // conversation took over meanwhile.
+        inputEditor: preserveComposer || ownsComposer ? editor : null,
         ...(messages ? { messages } : undefined),
         onTopicCreated: hooks.onTopicCreated,
       })

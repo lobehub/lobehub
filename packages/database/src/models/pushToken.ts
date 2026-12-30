@@ -1,4 +1,4 @@
-import type { ApnsEnvironment } from '@lobechat/types';
+import type { ApnsEnvironment, PushApp } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import type {
@@ -30,6 +30,7 @@ export class PushTokenModel {
       .onConflictDoUpdate({
         set: {
           apnsEnvironment: data.apnsEnvironment,
+          app: data.app,
           appVersion: data.appVersion,
           expoToken: data.expoToken,
           lastSeenAt: new Date(),
@@ -76,9 +77,12 @@ export class PushTokenModel {
       .where(and(eq(pushTokens.userId, this.userId), eq(pushTokens.deviceId, deviceId)));
   }
 
-  /** All tokens for this user — used by PushChannel to fan out a notification. */
-  async listByUserId(): Promise<PushTokenItem[]> {
-    return this.db.select().from(pushTokens).where(eq(pushTokens.userId, this.userId));
+  /** This user's tokens, of one app when given — used by PushChannel to fan out a notification. */
+  async listByUserId(app?: PushApp): Promise<PushTokenItem[]> {
+    return this.db
+      .select()
+      .from(pushTokens)
+      .where(and(eq(pushTokens.userId, this.userId), app ? eq(pushTokens.app, app) : undefined));
   }
 }
 

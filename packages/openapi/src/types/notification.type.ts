@@ -7,8 +7,18 @@ import type { NotificationNavigationCount } from '@/server/services/notification
 
 import { dateTimeSchema } from './common.type';
 
+/**
+ * `notifications.id` is a Postgres `uuid` column, and the list cursor is a row
+ * id. Validate the shape here so a malformed id is a 400 instead of a query
+ * that fails inside Postgres and surfaces as a 500.
+ */
+const notificationIdSchema = z.guid();
+
+/** The inbox marks one row at a time; the cap only keeps a single update bounded. */
+const MAX_MARK_AS_READ_IDS = 100;
+
 export const NotificationIdParamSchema = z.object({
-  id: z.string().min(1),
+  id: notificationIdSchema,
 });
 export type NotificationIdParam = z.infer<typeof NotificationIdParamSchema>;
 
@@ -19,9 +29,14 @@ const booleanQuery = z
   .optional();
 
 export const NotificationListQuerySchema = z.object({
-  category: z.string().optional(),
-  /** Opaque cursor: the `id` of the last row from the previous page. */
-  cursor: z.string().optional(),
+  /** Postgres rejects NUL bytes in text, so a category carrying one is refused up front. */
+  category: z
+    .string()
+    .max(64)
+    .refine((value) => !value.includes('\u0000'), 'category must not contain NUL characters')
+    .optional(),
+  /** Cursor: the `id` of the last row from the previous page. */
+  cursor: notificationIdSchema.optional(),
   isRead: booleanQuery,
   limit: z.coerce.number().int().min(1).max(50).optional(),
   unreadOnly: booleanQuery,
@@ -29,7 +44,7 @@ export const NotificationListQuerySchema = z.object({
 export type NotificationListQuery = z.infer<typeof NotificationListQuerySchema>;
 
 export const MarkNotificationsReadRequestSchema = z.object({
-  ids: z.array(z.string().min(1)).min(1),
+  ids: z.array(notificationIdSchema).min(1).max(MAX_MARK_AS_READ_IDS),
 });
 export type MarkNotificationsReadRequest = z.infer<typeof MarkNotificationsReadRequestSchema>;
 

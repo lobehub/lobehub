@@ -1,15 +1,16 @@
 import type {
-  ChatMessageError,
-  ChatToolPayload,
-  MessageMetadata,
   MessagePluginItem,
-  ModelReasoning,
-  ModelUsage,
+  MessageSender,
+  TopicTranscriptMessage,
   UIChatMessage,
   WorkAccessScope,
 } from '@lobechat/types';
 import type { TimingSink } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
+
+import type { CompactMessageSenderMetadata } from '../../utils/messageSenderMetadata';
+import type { VisitorFileOwner } from '../../utils/visitorFile';
+import type { MessageRowCache } from './rowCache';
 
 export interface HumanApprovalResolution {
   /** Conditional owner checked by rollback; never accepted as client authority. */
@@ -36,6 +37,8 @@ export interface QueryMessagesOptions {
    * true }`).
    */
   allowShareVisitor?: boolean;
+  /** Runtime-only: resolve just the files attached to these messages in the visitor's own space. */
+  attachmentOwner?: VisitorFileOwner;
   /**
    * Round-cursor for loading older history (see `QueryMessageParams.before`):
    * only rows strictly older than this `(createdAt, id)` tuple are fetched.
@@ -72,6 +75,10 @@ export interface QueryMessagesOptions {
    * `QueryMessageParams.includeFileWorks`).
    */
   includeFileWorks?: boolean;
+  /** See `QueryMessageParams.omitOversizedToolContent`. */
+  omitOversizedToolContent?: boolean;
+  /** See `QueryMessageParams.omitReasoningContent`. */
+  omitReasoningContent?: boolean;
   /**
    * Number of messages per page
    */
@@ -83,12 +90,19 @@ export interface QueryMessagesOptions {
     path: string | null,
     file: { fileType: string; id?: string | null },
   ) => Promise<string>;
+  /**
+   * Bodies kept from the caller's previous read of this conversation. Rows that
+   * did not change since are not downloaded again; the result is the same.
+   */
+  rowCache?: MessageRowCache;
   /** See `QueryMessageParams.skipCompressedMembers`. */
   skipCompressedMembers?: boolean;
   /**
    * Skip the Work-summary assembly (see `QueryMessageParams.skipWorks`).
    */
   skipWorks?: boolean;
+  /** See `QueryMessageParams.stableHeadChunkSize`. */
+  stableHeadChunkSize?: number;
   timing?: ModelTimingContext;
   /**
    * Topic ID for MessageGroup aggregation queries
@@ -109,28 +123,28 @@ export interface QueryMessagesOptions {
   workAccessScope?: WorkAccessScope;
 }
 
-export interface TopicTranscriptMessage {
-  agentId: string | null;
-  content: string | null;
-  createdAt: Date;
-  error: ChatMessageError | null;
-  id: string;
-  messageGroupId: string | null;
-  metadata: MessageMetadata | null;
-  model: string | null;
-  parentId: string | null;
-  pluginError: unknown;
-  provider: string | null;
-  reasoning: ModelReasoning | null;
-  role: string;
-  threadId: string | null;
-  toolCallId: string | null;
-  tools: ChatToolPayload[] | null;
-  usage: ModelUsage | null;
-}
+export type { TopicTranscriptMessage } from '@lobechat/types';
 
 export interface TopicTranscriptResult {
   items: TopicTranscriptMessage[];
+  total: number;
+}
+
+export interface TopicPreviewMessage {
+  agentId: string | null;
+  content: string;
+  createdAt: Date;
+  id: string;
+  metadata?: CompactMessageSenderMetadata | null;
+  role: string;
+  sender?: MessageSender | null;
+}
+
+export interface TopicPreviewResult {
+  hasEarlier: boolean;
+  hasLater: boolean;
+  items: TopicPreviewMessage[];
+  matchedMessageId: string | null;
   total: number;
 }
 
@@ -166,12 +180,18 @@ export interface QueryTopicByCursorParams {
   /** See {@link QueryMessageParams.includeFileWorks}. */
   includeArtboardWorks?: boolean;
   includeFileWorks?: boolean;
+  /** See {@link QueryMessageParams.omitOversizedToolContent}. */
+  omitOversizedToolContent?: boolean;
+  /** See {@link QueryMessageParams.omitReasoningContent}. */
+  omitReasoningContent?: boolean;
   /** How many rounds to load per page (the current round is always whole). */
   roundLimit?: number;
   /** Ignored for the same reason as `agentId`. */
   sessionId?: string | null;
   skipWorks?: boolean;
   topicId: string;
+  /** See {@link QueryMessageParams.viewModelPluginState}. */
+  viewModelPluginState?: boolean;
 }
 
 export interface TopicMessagesByCursorResult {

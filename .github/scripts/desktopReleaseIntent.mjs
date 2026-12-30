@@ -73,11 +73,18 @@ export function stripIntent(body = '') {
   return body.replaceAll(marker, '').trim();
 }
 
+/** Whether the PR is an ordinary (weekly or versioned) release rather than a targeted patch. */
+export function isOrdinaryRelease(pr) {
+  return (
+    (pr.head?.ref || '').startsWith('release/weekly-') ||
+    /^🚀\s+release:\s*v\d+\.\d+\.\d+$/.test(pr.title || '')
+  );
+}
+
 export function requestFromPr(pr) {
   const head = pr.head?.ref || '';
   const title = pr.title || '';
-  const ordinary =
-    head.startsWith('release/weekly-') || /^🚀\s+release:\s*v\d+\.\d+\.\d+$/.test(title);
+  const ordinary = isOrdinaryRelease(pr);
   const candidate =
     ordinary ||
     /^(?:hotfix|release)\//.test(head) ||

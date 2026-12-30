@@ -10,6 +10,7 @@ import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 
 import { useIsDark } from '@/hooks/useIsDark';
+import type { McpAppLink } from '@/store/mcpApp/store';
 import { useToolStore } from '@/store/tool';
 import { sx } from '@/styles/sx';
 
@@ -23,6 +24,7 @@ import { buildHostContext } from './bridge';
 import { availableDisplayModes, requestedDisplayMode, resolveDisplayMode } from './displayMode';
 import { buildAppFrameDocument, VIEW_FRAME_SANDBOX } from './frameDocument';
 import { retireAppFrame } from './frameRetire';
+import { useMcpAppInvocationSource } from './useMcpAppIdentity';
 import { APP_IFRAME_ALLOW, buildAppCsp, pickAppResource } from './utils';
 
 const DEFAULT_HEIGHT = 320;
@@ -52,6 +54,7 @@ export interface McpAppViewProps {
   apiName: string;
   /** Raw JSON arguments of the tool call. */
   arguments?: string;
+  conversationScope?: string;
   /** Rendered instead when the view can't be loaded. */
   fallback: ReactNode;
   /**
@@ -61,6 +64,8 @@ export interface McpAppViewProps {
    */
   host: Pick<AppViewContext, 'agentId' | 'sendMessage' | 'canSendMessage' | 'topicId'>;
   identifier: string;
+  /** The link the user chose to see in this app; a new one moves the open view. */
+  link?: McpAppLink;
   /**
    * The connector account the view acts as, when its arguments cannot name
    * one: an entrypoint opens with `{}`.
@@ -82,6 +87,12 @@ export interface McpAppViewProps {
     preferred?: 'inline' | 'fullscreen';
     retireOnRemove: () => boolean;
   };
+  /**
+   * The device the server relayed the result from (`mcpApp.relayDeviceId`):
+   * the view is read, and calls, through the server, on that device.
+   */
+  relayDeviceId?: string;
+  relayWorkspaceId?: string;
   resourceUri: string;
   /** Tool call result envelope (`{ content, state, success }`). */
   result: { content: string; state?: any };
@@ -98,12 +109,17 @@ const McpAppView = memo<McpAppViewProps>(
   ({
     apiName,
     arguments: args,
+    conversationScope,
     fallback,
     identifier,
     host,
+    link,
     linkId,
+    messageId,
     presentation,
     onThisDevice = false,
+    relayDeviceId,
+    relayWorkspaceId,
     resourceUri,
     result,
     server,
@@ -119,12 +135,15 @@ const McpAppView = memo<McpAppViewProps>(
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const [appModes, setAppModes] = useState<McpAppDisplayMode[]>();
     const { t } = useTranslation('plugin');
+    const sourceInvocation = useMcpAppInvocationSource(messageId, toolCallId);
 
     const useFetchMcpAppResource = useToolStore((s) => s.useFetchMcpAppResource);
     const { data, error, isLoading } = useFetchMcpAppResource(identifier, resourceUri, {
       agentId,
       linkId,
       onThisDevice,
+      relayDeviceId,
+      relayWorkspaceId,
       server,
       toolArguments: args,
       topicId,
@@ -178,17 +197,22 @@ const McpAppView = memo<McpAppViewProps>(
     const latest = useLatest({
       agentId,
       args,
+      conversationScope,
       display,
       lifecycle,
       presentation,
       canSendMessage,
       identifier,
       isDark,
+      link,
       linkId,
       onThisDevice,
+      relayDeviceId,
+      relayWorkspaceId,
       result,
       sendMessage,
       server,
+      sourceInvocation,
       t,
       topicId,
     });
@@ -257,8 +281,10 @@ const McpAppView = memo<McpAppViewProps>(
 
     const displaySignature = JSON.stringify(display);
     useEffect(() => {
-      bridgeRef.current?.setHostContext(buildHostContext(isDark, latest.current.display));
-    }, [isDark, displaySignature, latest]);
+      bridgeRef.current?.setHostContext(
+        buildHostContext(isDark, latest.current.display, link, topicId),
+      );
+    }, [isDark, displaySignature, latest, link, topicId]);
 
     useEffect(() => {
       const element = containerRef.current;

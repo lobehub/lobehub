@@ -2,7 +2,7 @@ import { toast } from '@lobehub/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { expertiseService } from '@/services/expertise';
+import { expertiseService, type IngestHistoryOptions } from '@/services/expertise';
 
 /** 温习结束的判定：连续这么久没有新经验进来就算完（后端不报进度）。 */
 const QUIET_MS = 60_000;
@@ -77,32 +77,37 @@ export const useHistoryWarmup = (agentId: string | undefined, learnedTotal: numb
     return () => clearInterval(id);
   }, [phase]);
 
-  const start = useCallback(async () => {
-    if (!agentId || starting) return;
-    setStarting(true);
-    try {
-      const result = await expertiseService.ingestHistory(agentId);
-      if (result.candidateCount === 0) {
-        toast.info(t('warmup.idleNone'));
-        return;
+  const start = useCallback(
+    async (options?: IngestHistoryOptions): Promise<boolean> => {
+      if (!agentId || starting) return false;
+      setStarting(true);
+      try {
+        const result = await expertiseService.ingestHistory(agentId, options);
+        if (result.candidateCount === 0) {
+          toast.info(t('warmup.idleNone'));
+          return false;
+        }
+        const now = Date.now();
+        const next: WarmupRecord = {
+          baseline: learnedTotal,
+          candidateCount: result.candidateCount,
+          lastChangeAt: now,
+          lastCount: learnedTotal,
+          startedAt: now,
+        };
+        write(agentId, next);
+        setRec(next);
+        setPhase('running');
+        return true;
+      } catch {
+        toast.error(t('warmup.failed'));
+        return false;
+      } finally {
+        setStarting(false);
       }
-      const now = Date.now();
-      const next: WarmupRecord = {
-        baseline: learnedTotal,
-        candidateCount: result.candidateCount,
-        lastChangeAt: now,
-        lastCount: learnedTotal,
-        startedAt: now,
-      };
-      write(agentId, next);
-      setRec(next);
-      setPhase('running');
-    } catch {
-      toast.error(t('warmup.failed'));
-    } finally {
-      setStarting(false);
-    }
-  }, [agentId, learnedTotal, starting, t]);
+    },
+    [agentId, learnedTotal, starting, t],
+  );
 
   const dismiss = useCallback(() => {
     setPhase('idle');

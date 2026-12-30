@@ -110,19 +110,19 @@ export const deliverBackgroundSubAgentResults = async (
   const { settledOperationId, topicId } = params;
 
   try {
-    const topic = await deps.topicModel.findById(topicId);
-    if (!topic?.agentId) return;
-    if (await isTopicBusy(deps, topic.metadata?.runningOperation, settledOperationId)) {
-      log('topic %s is busy; results wait for its run to settle', topicId);
-      return;
-    }
-
     // Background calls only start from the main line (see
     // `checkBackgroundSubAgentAllowed`), which is where they report back.
     const pending = (
       await deps.messageModel.listBackgroundSubAgentCalls({ scope: 'undelivered', topicId })
     ).filter((call) => !call.threadId);
     if (pending.length === 0) return;
+
+    const topic = await deps.topicModel.findById(topicId);
+    if (!topic?.agentId) return;
+    if (await isTopicBusy(deps, topic.metadata?.runningOperation, settledOperationId)) {
+      log('topic %s is busy; results wait for its run to settle', topicId);
+      return;
+    }
 
     const claimed = new Set(
       await deps.messageModel.claimBackgroundSubAgentDelivery(

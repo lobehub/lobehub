@@ -1,12 +1,22 @@
+import { omitServerOwnedMessageMetadata } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { and, asc, count, desc, eq, ilike, inArray, isNull } from 'drizzle-orm';
 
 import type { FileItem, SessionItem, TopicItem } from '@/database/schemas';
 import { messages, messagesFiles } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
+import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
+import { notChannelTopicRef } from '@/database/utils/topicVisibility';
+import {
+  assertCanViewTopicTargets,
+  createConversationViewFilter,
+} from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+import { redactTopicMetadata } from '@/server/routers/lambda/_helpers/topicMetadataAccess';
 import { FileService as CoreFileService } from '@/server/services/file';
 
 import { BaseService } from '../common/base.service';
+import { messageViewRef } from '../helpers/conversation-view';
 import {
   projectPublicFile,
   projectPublicMessage,
@@ -26,6 +36,16 @@ import type {
   SearchMessagesByKeywordRequest,
 } from '../types/message.type';
 import { ChatService } from './chat.service';
+
+type MessageViewRow = Parameters<typeof messageViewRef>[0];
+
+/**
+ * What a search across conversations leaves out, as the app's own search does:
+ * share visitors' conversations and Channel runs. Both carry the account's
+ * `userId`, so ownership alone matches them.
+ */
+const inSearchableConversation = () =>
+  and(notShareVisitorMessage(), notChannelTopicRef(messages.topicId));
 
 /**
  * Message count result type
@@ -47,6 +67,26 @@ export class MessageService extends BaseService {
     this.coreFileService = new CoreFileService(db, userId!, workspaceId);
   }
 
+  private get guardCtx() {
+    return { db: this.db, userId: this.userId, workspaceId: this.workspaceId };
+  }
+
+  /**
+   * Drop the rows whose conversation the caller may not `view`. Workspace
+   * ownership matches every member's messages, so it is not authorization.
+   * Each row was read with its topic, so no topic is read again.
+   */
+  private async filterViewable<T extends object>(rows: T[]): Promise<T[]> {
+    if (!this.workspaceId || rows.length === 0) return rows;
+
+    // The relational reads below are untyped (`db.query` with `with` yields
+    // `{ [x: string]: any }`); each one selects the message columns together
+    // with `topic: true`, the shape the ref reads.
+    const refOf = (row: T) => messageViewRef(row as MessageViewRow);
+    const visible = await createConversationViewFilter(this.guardCtx, rows.map(refOf));
+    return rows.filter((row) => visible(refOf(row)));
+  }
+
   /**
    * Format message content, currently mainly formatting the file list
    * @param fileId File ID
@@ -58,6 +98,16 @@ export class MessageService extends BaseService {
     if (!messages?.length) {
       return [] as MessageResponse[];
     }
+
+    const topicById = new Map(
+      messages.flatMap(({ topic }) => (topic ? [[topic.id, topic as TopicItem]] : [])),
+    );
+    const topics = new Map(
+      (await redactTopicMetadata(this.guardCtx, [...topicById.values()])).map((topic) => [
+        topic.id,
+        projectPublicTopic(topic),
+      ]),
+    );
 
     return await Promise.all(
       messages.map(async (message) => {
@@ -77,7 +127,7 @@ export class MessageService extends BaseService {
             }) ?? [],
           ),
           session: message.session ? projectPublicSession(message.session as SessionItem) : null,
-          topic: message.topic ? projectPublicTopic(message.topic as TopicItem) : null,
+          topic: (message.topic && topics.get(message.topic.id)) ?? null,
         };
       }),
     );
@@ -203,7 +253,8 @@ export class MessageService extends BaseService {
   }
 
   /**
-   * Fuzzy search messages and corresponding topics by keyword
+   * Fuzzy search messages and corresponding topics by keyword. Share visitors'
+   * conversations and Channel runs are left out.
    * @param searchRequest Search request parameters
    * @returns Result list containing message and topic information
    */
@@ -226,7 +277,7 @@ export class MessageService extends BaseService {
       const { keyword, limit = 20, offset = 0 } = searchRequest;
 
       // Build query conditions
-      const conditions = [this.buildWorkspaceWhere(messages)];
+      const conditions = [this.buildWorkspaceWhere(messages), inSearchableConversation()];
 
       const contentMatchedMessages = await this.db
         .select({ id: messages.id })
@@ -239,7 +290,7 @@ export class MessageService extends BaseService {
       }
 
       // Use relational query with 'with' to get complete message information
-      const result = (await this.db.query.messages.findMany({
+      const page = await this.db.query.messages.findMany({
         limit,
         offset,
         orderBy: desc(messages.createdAt),
@@ -257,7 +308,9 @@ export class MessageService extends BaseService {
           topic: true,
           translation: true,
         },
-      })) as MessageResponseFromDatabase[];
+      });
+      // A hit spans every member's conversations; keep those the caller may view.
+      const result = (await this.filterViewable(page)) as MessageResponseFromDatabase[];
 
       this.log('info', '关键词搜索消息完成', {
         keyword,
@@ -323,6 +376,7 @@ export class MessageService extends BaseService {
 
       if (request.keyword) {
         conditions.push(ilike(messages.content, `%${request.keyword}%`));
+        if (!request.topicId) conditions.push(inSearchableConversation());
       }
 
       // Calculate offset
@@ -351,28 +405,64 @@ export class MessageService extends BaseService {
       const countQuery = this.db.select({ count: count() }).from(messages).where(whereExpr);
 
       const [messageList, countResult] = await Promise.all([listQuery, countQuery]);
+      const total = countResult[0]?.count || 0;
+
+      // Workspace ownership matches every member's messages, so returning them
+      // also needs `view` on their conversation.
+      let viewable = messageList;
+      if (this.workspaceId && request.topicId) {
+        // One conversation: refuse it whole. The page was read with its topic
+        // row, so only an empty page that still counts rows reads it by id.
+        const topic = messageList[0]?.topic;
+        if (topic) await assertCanViewTopicTargets(this.guardCtx, [topic]);
+        else if (total > 0) await assertCanViewTopicTargets(this.guardCtx, [request.topicId]);
+      } else {
+        // Across conversations: drop the rows the caller may not view. `total`
+        // still counts them, as the offset pages over the unfiltered list.
+        viewable = await this.filterViewable(messageList);
+      }
 
       const messageListWithFiles = await this.formatMessages(
-        messageList as MessageResponseFromDatabase[],
+        viewable as MessageResponseFromDatabase[],
       );
 
       this.log('info', '获取消息列表完成', { count: messageListWithFiles.length });
 
       return {
         messages: messageListWithFiles,
-        total: countResult[0]?.count || 0,
+        total,
       };
     } catch (error) {
+      // The conversation guards throw `TRPCError`; the controller maps its code.
+      if (error instanceof TRPCError) throw error;
       this.handleServiceError(error, '获取消息列表');
     }
   }
 
   /**
-   * Get message details by message ID
+   * Get message details by message ID. A message of a conversation the caller
+   * may not `view` reads as absent.
    * @param messageId Message ID
    * @returns Message details
    */
   async getMessageById(messageId: string): ServiceResult<MessageResponse | null> {
+    return this.readMessage(messageId, { checkView: true });
+  }
+
+  /**
+   * Read back a message this request has just written, when that write already
+   * established `view` or more: one the caller created, or one it passed `use`
+   * on (`MessageEditService` edits). The `view` check would only repeat the
+   * guard's queries.
+   */
+  async getWrittenMessage(messageId: string): ServiceResult<MessageResponse | null> {
+    return this.readMessage(messageId, { checkView: false });
+  }
+
+  private async readMessage(
+    messageId: string,
+    { checkView }: { checkView: boolean },
+  ): ServiceResult<MessageResponse | null> {
     this.log('info', '根据消息ID获取消息详情', { messageId, userId: this.userId });
 
     try {
@@ -390,7 +480,7 @@ export class MessageService extends BaseService {
       const permissionWhere = this.buildPermissionWhere(messages, permissionResult.condition);
       if (permissionWhere) conditions.push(permissionWhere);
 
-      const message = (await this.db.query.messages.findFirst({
+      const row = await this.db.query.messages.findFirst({
         where: and(...conditions),
         with: {
           filesToMessages: {
@@ -402,7 +492,9 @@ export class MessageService extends BaseService {
           topic: true,
           translation: true,
         },
-      })) as MessageResponseFromDatabase;
+      });
+      // A message of a conversation the caller may not view reads as absent.
+      const [message] = row && checkView ? await this.filterViewable([row]) : [row];
 
       if (!message) {
         this.log('info', '消息不存在或无权限访问', { messageId });
@@ -411,7 +503,7 @@ export class MessageService extends BaseService {
 
       this.log('info', '获取消息详情完成', { messageId });
 
-      const messageWithFiles = await this.formatMessages([message]);
+      const messageWithFiles = await this.formatMessages([message as MessageResponseFromDatabase]);
 
       return messageWithFiles[0];
     } catch (error) {
@@ -450,7 +542,7 @@ export class MessageService extends BaseService {
           content: messageData.content,
           favorite: messageData.favorite ?? false,
           id: idGenerator('messages'),
-          metadata: messageData.metadata,
+          metadata: omitServerOwnedMessageMetadata(messageData.metadata),
           model: messageData.model,
           observationId: messageData.observationId,
           parentId: messageData.parentId,
@@ -594,7 +686,7 @@ export class MessageService extends BaseService {
           userMessageId: userMessage.id,
         });
 
-        return this.getMessageById(aiReply.id);
+        return this.getWrittenMessage(aiReply.id);
       }
 
       // If it is not a user message, return empty

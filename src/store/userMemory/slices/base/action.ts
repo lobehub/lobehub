@@ -12,7 +12,11 @@ import { setNamespace } from '@/utils/storeDebug';
 
 import { type UserMemoryStore, useUserMemoryStore } from '../../store';
 import { userMemoryCacheKey } from '../../utils/cacheKey';
-import { clearUserReplicas, userMemoryIdentityScope } from '../../utils/replica';
+import {
+  clearRetiredTopicMemories,
+  clearUserReplicas,
+  userMemoryIdentityScope,
+} from '../../utils/replica';
 import { createMemorySearchParams } from '../../utils/searchParams';
 import {
   type MemoryDetailDisplay,
@@ -145,9 +149,6 @@ export class BaseActionImpl {
       case LayersEnum.Context: {
         return { ...detail.memory, ...detail.context, ...source };
       }
-      case LayersEnum.Experience: {
-        return { ...detail.memory, ...detail.experience, ...source };
-      }
       case LayersEnum.Identity: {
         return { ...detail.memory, ...detail.identity, ...source };
       }
@@ -195,13 +196,12 @@ export class BaseActionImpl {
     const replicaPurges: boolean[] = [
       // One line per replica-backed slice.
       await this.#get().internal_clearMemoryReplicas(user),
-      await this.#get().internal_clearTopicMemories(user),
       await this.#get().internal_clearHomeReplicas(user),
       await this.#get().internal_clearActivityList(user),
       await this.#get().internal_clearContextList(user),
-      await this.#get().internal_clearExperienceList(user),
       await this.#get().internal_clearIdentityList(user),
       await this.#get().internal_clearPreferenceList(user),
+      await clearRetiredTopicMemories(),
     ];
     const purgeFailed = !replicaPurges.every(Boolean);
 
@@ -227,13 +227,11 @@ export class BaseActionImpl {
     // `clear()` does not refetch: revalidate every mounted read so the views
     // settle on the server's (now empty) answer. The lists, the retrieve map,
     // the detail and the home reads adopt their legacy SWR keys as sync keys;
-    // identities (and the topic memories, see `internal_clearTopicMemories`)
-    // sync under the replica's own keys.
+    // identities sync under the replica's own keys.
     await Promise.all([
       ...[
         userMemoryKeys.activities.root,
         userMemoryKeys.contexts.root,
-        userMemoryKeys.experiences.root,
         userMemoryKeys.memoryDetail.root,
         userMemoryKeys.preferences.root,
         userMemoryKeys.retrieve.root,
@@ -273,7 +271,7 @@ export class BaseActionImpl {
   setEditingMemory = (
     id: string,
     content: string,
-    layer: 'activity' | 'context' | 'experience' | 'identity' | 'preference',
+    layer: 'activity' | 'context' | 'identity' | 'preference',
   ): void => {
     this.#set(
       {
@@ -308,15 +306,6 @@ export class BaseActionImpl {
         await memoryCRUDService.updateContext(id, { description: content });
         this.#get().internal_updateContextEntity(id, (item) => ({ ...item, description: content }));
         revalidateList = listRoot(userMemoryKeys.contexts.root);
-        break;
-      }
-      case LayersEnum.Experience: {
-        await memoryCRUDService.updateExperience(id, { keyLearning: content });
-        this.#get().internal_updateExperienceEntity(id, (item) => ({
-          ...item,
-          keyLearning: content,
-        }));
-        revalidateList = listRoot(userMemoryKeys.experiences.root);
         break;
       }
       case LayersEnum.Identity: {

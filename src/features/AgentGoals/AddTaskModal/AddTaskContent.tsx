@@ -57,7 +57,7 @@ const AddTaskContent = memo<AddTaskContentProps>(({ onAdd }) => {
         <Button
           disabled={!title.trim()}
           loading={busy}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void submit()}
         >
           {t('goalProcess.frontier.add')}

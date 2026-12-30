@@ -358,6 +358,39 @@ export const assertContentsNotInRestrictedKnowledgeBase = async (
   }
 };
 
+interface KnowledgeItemsAccessCtx extends KnowledgeBaseAccessCtx {
+  documentModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+  fileModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+}
+
+/**
+ * Assert every id in a mixed `file_*` / `docs_*` batch is a file or document
+ * the caller can reach (through the given models' ownership scope) and none
+ * sits in a restricted knowledge base. Used before filing items into a
+ * library, so callers can only add what they could already open.
+ */
+export const assertKnowledgeItemsAccessible = async (
+  ctx: KnowledgeItemsAccessCtx,
+  ids: string[],
+): Promise<void> => {
+  const uniqueIds = [...new Set(ids)];
+  const documentIds = uniqueIds.filter((id) => id.startsWith('docs_'));
+  const fileIds = uniqueIds.filter((id) => !id.startsWith('docs_'));
+  const [documentRows, fileRows] = await Promise.all([
+    documentIds.length > 0 ? ctx.documentModel.findByIds(documentIds) : [],
+    fileIds.length > 0 ? ctx.fileModel.findByIds(fileIds) : [],
+  ]);
+
+  if (documentRows.length + fileRows.length !== uniqueIds.length) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'One or more resources were not found or are not accessible',
+    });
+  }
+
+  await assertContentsNotInRestrictedKnowledgeBase(ctx, uniqueIds);
+};
+
 /**
  * Convenience filter for KB list queries: strips restricted knowledge bases
  * from an already-fetched list.
@@ -375,4 +408,4 @@ export const filterRestrictedKnowledgeBases = async <T extends { id: string }>(
   return items.filter((item) => !restrictedSet.has(item.id));
 };
 
-export type { KnowledgeBaseAccessCtx };
+export type { KnowledgeBaseAccessCtx, KnowledgeItemsAccessCtx };

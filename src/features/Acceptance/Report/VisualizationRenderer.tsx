@@ -235,7 +235,7 @@ const ViewCard = memo<{
         className={stylex.props(styles.header).className}
         gap={8}
       >
-        <Icon icon={ChartNoAxesCombined} size={15} />
+        <Icon icon={ChartNoAxesCombined} />
         <Text strong>{title ?? t('report.visualization.title')}</Text>
       </Flexbox>
       {children}
@@ -326,7 +326,7 @@ const MetricComparisonRenderer = memo<{
             <Flexbox align={'flex-end'} gap={2}>
               {improvement !== null && (
                 <span {...stylex.props(styles.delta, !improved && styles.deltaWorse)}>
-                  <Icon icon={DeltaIcon} size={13} />
+                  <Icon icon={DeltaIcon} />
                   {Math.abs(improvement).toFixed(1)}%
                 </span>
               )}
@@ -706,7 +706,7 @@ export const VisualizationDeltaBadge = memo<{
   const DeltaIcon = delta.after <= delta.before ? ArrowDownRight : ArrowUpRight;
   return (
     <span {...stylex.props(styles.badge, !improved && styles.badgeWorse)}>
-      <Icon icon={DeltaIcon} size={11} />
+      <Icon icon={DeltaIcon} />
       {Math.abs(delta.improvement).toFixed(1)}%
     </span>
   );

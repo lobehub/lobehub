@@ -303,7 +303,6 @@ describe('AgentRuntimeService', () => {
       expect(mockCoordinator.createAgentOperation).toHaveBeenCalledWith(
         'test-operation-1',
         {
-          agentConfig: mockParams.agentConfig,
           modelRuntimeConfig: mockParams.modelRuntimeConfig,
           userId: mockParams.userId,
         },

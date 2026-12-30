@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { PencilIcon, X } from 'lucide-react';
 import { memo, type ReactNode, useMemo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { imageToBase64 } from '@/utils/imageToBase64';
 import { createUploadImageHandler } from '@/utils/uploadFIle';
 
@@ -120,7 +121,7 @@ const AvatarUpload = memo<AvatarUploadProps>(
                   onDelete?.();
                 }}
               >
-                <Icon icon={X} size={12} />
+                <Icon icon={X} size={ICON_SIZE.xs} />
               </div>
             )}
           </div>

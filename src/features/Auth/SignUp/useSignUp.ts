@@ -109,6 +109,7 @@ export const useSignUp = () => {
   return {
     agreementChecked,
     businessElement,
+    continueWithAgreement,
     form,
     formError,
     loading,

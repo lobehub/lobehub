@@ -95,3 +95,56 @@ it('declares no elicitation capability on a connection without an installed host
     elicitation: { form: {}, url: {} },
   });
 });
+
+it('answers a pending legacy question with cancel when its call is cancelled', async () => {
+  let handler!: (request: unknown, context: unknown) => Promise<unknown>;
+  let startCall!: () => void;
+  const started = new Promise<void>((resolve) => {
+    startCall = resolve;
+  });
+  const client = {
+    registerCapabilities: vi.fn(),
+    setRequestHandler: (_method: string, fn: typeof handler) => {
+      handler = fn;
+    },
+    getProtocolEra: () => 'legacy',
+    callTool: (_params: unknown, options: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        startCall();
+        options.signal.addEventListener('abort', () => reject(options.signal.reason));
+      }),
+    close: vi.fn(),
+  } as unknown as Client;
+  const elicitation = new McpElicitationClient(client, true);
+  const abort = new AbortController();
+  let asked!: () => void;
+  const questionShown = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  const call = elicitation.callTool(
+    { name: 'form' },
+    { signal: abort.signal, timeout: 60_000 },
+    {
+      request: () => {
+        asked();
+        return new Promise(() => {});
+      },
+    },
+  );
+  call.catch(() => {});
+  await started;
+  const answer = handler(
+    {
+      params: {
+        mode: 'form',
+        message: 'Run the dangerous thing?',
+        requestedSchema: { type: 'object', properties: {} },
+      },
+    },
+    { mcpReq: { signal: new AbortController().signal } },
+  );
+  await questionShown;
+  abort.abort(new Error('tool call cancelled'));
+  await expect(answer).resolves.toEqual({ action: 'cancel' });
+  await expect(call).rejects.toThrow();
+});

@@ -6,6 +6,7 @@ import { validateHeteroOperationClaims } from '../../utils/internalJwt';
 import { trpc } from '../init';
 import {
   authorizeHeteroOperationEvidence,
+  HETERO_CALLER_FALLBACK_ROUTES,
   HETERO_OPERATION_ROUTE_CAPABILITIES,
 } from './heteroOperationEvidence';
 
@@ -48,14 +49,14 @@ const authorizeHeteroCaller = async (
  * Should this request stay on the run's own operation route instead of
  * acting as the caller?
  *
- * `verify.*` always does: a token without the round's `acceptance:evidence` is
- * refused there, never let through as the user, which would drop the
- * own-round and evidence-only checks and reach the user's other rounds.
+ * Routes in HETERO_OPERATION_ROUTE_CAPABILITIES do: a token without the route's
+ * capability is refused there, never let through as the user, which would drop
+ * the own-round and evidence-only checks. The exceptions are listed in
+ * HETERO_CALLER_FALLBACK_ROUTES; a token that holds the capability stays bound
+ * on those too.
  * `file.createFile` into a library destination (a knowledge base or a folder)
  * is ordinary user work and acts as the caller under `file:write`; any other
  * upload stays a private acceptance or tool-result attachment.
- * `user.getUserState` is an ordinary user read too, so only a token holding
- * the evidence capability gets the bound, language-only answer.
  */
 const staysOnOperationRoute = (
   path: string,
@@ -68,7 +69,8 @@ const staysOnOperationRoute = (
     const { knowledgeBaseId, parentId } = (input ?? {}) as Record<string, unknown>;
     return ![knowledgeBaseId, parentId].some((id) => typeof id === 'string' && id.length > 0);
   }
-  if (path === 'user.getUserState') return accepted.some((item) => capabilities.includes(item));
+  if (HETERO_CALLER_FALLBACK_ROUTES.has(path))
+    return accepted.some((item) => capabilities.includes(item));
   return true;
 };
 
@@ -114,4 +116,55 @@ export const oidcAuth = trpc.middleware(async (opts) => {
   }
 
   return next();
+});
+
+/**
+ * The `oidcAuth` counterpart for `publicProcedure`.
+ *
+ * Public routes serve signed-out visitors, and many of them still read
+ * `ctx.userId` to serve the signed-in user's own data. `createLambdaContext`
+ * sets that id from any valid OIDC token, a `hetero-operation` token included,
+ * so without this a run token would read there as a full session of its `sub`.
+ *
+ * - A device run's `caller:act` token acts as the user who started the run,
+ *   limited to HETERO_CALLER_SCOPES, exactly as on `authedProcedure`.
+ * - A route in HETERO_OPERATION_ROUTE_CAPABILITIES keeps the token on its own
+ *   operation scope, as `oidcAuth` does.
+ * - Any other operation token (a share visitor's run, a run without
+ *   `caller:act`, a run that has ended) reads as signed out: the route still
+ *   answers what it answers anyone, and nothing of the token's `sub`.
+ * - Every other caller is untouched.
+ */
+export const publicOidcAuth = trpc.middleware(async (opts) => {
+  const { ctx, getRawInput, next, path } = opts;
+
+  if (ctx.oidcAuth?.purpose !== 'hetero-operation') return next();
+
+  const claims = validateHeteroOperationClaims(ctx.oidcAuth as Record<string, unknown>);
+  const staysOnOperation =
+    !!claims && staysOnOperationRoute(path, claims.capabilities, await getRawInput());
+
+  if (staysOnOperation) {
+    const scope = await authorizeHeteroOperationEvidence({
+      oidcAuth: ctx.oidcAuth,
+      path,
+      workspaceId: ctx.workspaceId,
+    });
+
+    return next({ ctx: { ...scope, oidcAuth: ctx.oidcAuth } });
+  }
+
+  if (claims?.capabilities.includes('caller:act')) {
+    try {
+      const userId = await authorizeHeteroCaller(claims, ctx.workspaceId);
+      return next({
+        ctx: { apiKeyScopes: [...HETERO_CALLER_SCOPES], oidcAuth: ctx.oidcAuth, userId },
+      });
+    } catch (error) {
+      // The run ended or the token left its workspace: fall back to signed out.
+      if (!(error instanceof TRPCError)) throw error;
+    }
+  }
+
+  return next({ ctx: { oidcAuth: undefined, userId: null } });
 });

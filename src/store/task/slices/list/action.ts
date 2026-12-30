@@ -3,6 +3,7 @@ import { normalizeTaskListFilter, type TaskListFilter, type TaskStatus } from '@
 import { useMemo } from 'react';
 
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { taskService } from '@/services/task';
 import type { StoreSetter } from '@/store/types';
 
@@ -42,7 +43,7 @@ const DEFAULT_KANBAN_GROUPS = [
  * 'all' has no server filter (undefined), 'workspace' translates to the DB
  * 'public' value, and 'private' passes through unchanged.
  */
-const filterToServerVisibility = (
+export const filterToServerVisibility = (
   filter: 'all' | 'private' | 'workspace',
 ): 'private' | 'public' | undefined => {
   if (filter === 'all') return undefined;
@@ -102,6 +103,54 @@ export const scheduledTaskListQuery = ({
 });
 export const COMPLETE_TASK_LIST_MAX_ITEMS = 1000;
 
+/** One page of the Tasks page's "My tasks" tab. */
+export interface MyTaskListOptions {
+  /**
+   * Server-side look-back for completed / canceled tasks (the "Completed
+   * tasks" display option), cut before `limit` / `offset` like `statuses`.
+   */
+  completedWithin?: TaskCompletedWindow;
+  /** The Tasks page filter, applied before `limit` / `offset`. */
+  filter?: TaskListFilter;
+  includeArchived?: boolean;
+  limit?: number;
+  offset?: number;
+  scope: 'assigned' | 'created';
+  /**
+   * Server-side status narrowing (the "Completed tasks: None" display option
+   * translated by `getVisibleTaskStatuses`). Applied before `limit` /
+   * `offset` so a page can never come back empty while older unfinished
+   * tasks exist; part of the query for the same reason as `scope`.
+   */
+  statuses?: TaskStatus[];
+}
+
+/**
+ * The task-list query of one "My tasks" page. Shared by the page's sync and
+ * the route loader's pre-paint hydrate, which must produce the same key.
+ */
+export const myTaskListQuery = ({
+  completedWithin,
+  filter,
+  includeArchived,
+  limit,
+  offset,
+  scope,
+  statuses,
+}: MyTaskListOptions): TaskListQuery => ({
+  completedWithin,
+  filter: normalizeTaskListFilter(filter),
+  // Archived rows are a different server page, like the status filter.
+  includeArchived: includeArchived || undefined,
+  limit,
+  offset,
+  orderBy: 'updatedAt',
+  scope,
+  statuses: statuses?.length ? [...statuses].sort() : undefined,
+  // The tab offers no visibility chip and sends no visibility filter.
+  visibility: 'all',
+});
+
 /**
  * A paginated collection (scheduled roll-up, "My tasks"): the task-list sync
  * plus the page in the `{ data, total }` shape of the list endpoint, undefined
@@ -115,6 +164,8 @@ export interface TaskCollectionPageResult extends TaskCollectionSyncResult {
 export interface TaskCollectionSyncResult extends ReplicaSyncResult {
   /** A request is in flight and there is nothing to show for this query yet. */
   isLoading: boolean;
+  /** A request is in flight while the persisted copy is already on screen (possibly stale). */
+  isRevalidating: boolean;
   /** Alias of `revalidate`. */
   mutate: () => Promise<unknown>;
   /** Read the collection with `taskListSelectors.*(queryKey)`; undefined while disabled. */
@@ -183,6 +234,9 @@ export class TaskListSliceActionImpl {
     this.#get = get;
     this.#taskList = createReplicaSlice(taskListResource, {
       actionPrefix: 'taskList',
+      // Rows carry `{ id, identifier }`: index them so opening one by its
+      // identifier finds the cached detail without resolving it first.
+      effects: { onApplied: (incoming) => this.#get().internal_rememberTaskRefs(incoming.data) },
       entity: taskListEntity,
       fetcher: (query) => this.#fetchList(query),
       get,
@@ -198,6 +252,10 @@ export class TaskListSliceActionImpl {
     });
     this.#taskGroupList = createReplicaSlice(taskGroupListResource, {
       actionPrefix: 'taskGroupList',
+      effects: {
+        onApplied: (incoming) =>
+          this.#get().internal_rememberTaskRefs(incoming.data.flatMap((group) => group.tasks)),
+      },
       entity: taskGroupListEntity,
       fetcher: (query) => this.#fetchGroups(query),
       get,
@@ -254,7 +312,11 @@ export class TaskListSliceActionImpl {
   #useCollectionPage = (query: TaskListQuery, enabled: boolean): TaskCollectionPageResult => {
     const queryKey = taskListQueryKey(query);
     // A collection page is a deliberate view, not a live feed: no refetch on focus.
-    const sync = this.#taskList.useSync(query, { enabled, revalidateOnFocus: false });
+    const sync = this.#taskList.useSync(query, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      enabled,
+      revalidateOnFocus: false,
+    });
     const value = useTaskStore((s) => (enabled ? s.taskListMap[queryKey] : undefined));
     const data = useMemo(
       () => (value ? { data: value.items, total: value.total } : undefined),
@@ -270,6 +332,7 @@ export class TaskListSliceActionImpl {
   ): TaskCollectionSyncResult => ({
     ...sync,
     isLoading: sync.isValidating && !hasValue,
+    isRevalidating: sync.isValidating && hasValue,
     mutate: sync.revalidate,
     queryKey,
   });
@@ -539,7 +602,11 @@ export class TaskListSliceActionImpl {
       : undefined;
     const queryKey = query ? taskGroupListQueryKey(query) : undefined;
     // A board is a deliberate view, not a live feed: no refetch on focus.
-    const sync = this.#taskGroupList.useSync(query, { enabled, revalidateOnFocus: false });
+    const sync = this.#taskGroupList.useSync(query, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      enabled,
+      revalidateOnFocus: false,
+    });
     return this.#toSyncResult(
       sync,
       enabled ? queryKey : undefined,
@@ -576,53 +643,22 @@ export class TaskListSliceActionImpl {
    * entries, never the ordinary tab's, so flipping the tab cannot leak one
    * collection into the other.
    */
-  useFetchMyTaskList = (options: {
-    /**
-     * Server-side look-back for completed / canceled tasks (the "Completed
-     * tasks" display option), cut before `limit` / `offset` like `statuses`.
-     */
-    completedWithin?: TaskCompletedWindow;
-    enabled?: boolean;
-    /** The Tasks page filter, applied before `limit` / `offset`. */
-    filter?: TaskListFilter;
-    includeArchived?: boolean;
-    limit?: number;
-    offset?: number;
-    scope: 'assigned' | 'created';
-    /**
-     * Server-side status narrowing (the "Completed tasks: None" display option
-     * translated by `getVisibleTaskStatuses`). Applied before `limit` /
-     * `offset` so a page can never come back empty while older unfinished
-     * tasks exist; part of the query for the same reason as `scope`.
-     */
-    statuses?: TaskStatus[];
-  }): TaskCollectionPageResult => {
-    const {
-      completedWithin,
-      enabled = true,
-      filter,
-      includeArchived,
-      limit,
-      offset,
-      scope,
-      statuses,
-    } = options;
-    return this.#useCollectionPage(
-      {
-        completedWithin,
-        filter: normalizeTaskListFilter(filter),
-        // Archived rows are a different server page, like the status filter.
-        includeArchived: includeArchived || undefined,
-        limit,
-        offset,
-        orderBy: 'updatedAt',
-        scope,
-        statuses: statuses?.length ? [...statuses].sort() : undefined,
-        // The tab offers no visibility chip and sends no visibility filter.
-        visibility: 'all',
-      },
-      enabled,
-    );
+  useFetchMyTaskList = (
+    options: MyTaskListOptions & { enabled?: boolean },
+  ): TaskCollectionPageResult => {
+    const { enabled = true, ...query } = options;
+    return this.#useCollectionPage(myTaskListQuery(query), enabled);
+  };
+
+  /**
+   * Seed the persisted "My tasks" page before the route commits, so opening
+   * the Tasks page paints the local copy instead of the list's skeleton. A
+   * later `useSync` hydrate is a no-op once the slot is filled.
+   */
+  preHydrateMyTaskList = (options: MyTaskListOptions): Promise<boolean> => {
+    const scope = taskListResource.scope.get();
+    this.#taskList.ensureScope(scope);
+    return this.#taskList.hydrate(myTaskListQuery(options), scope);
   };
 
   useFetchTaskList = (
@@ -700,7 +736,11 @@ export class TaskListSliceActionImpl {
       : undefined;
     const queryKey = query ? taskListQueryKey(query) : undefined;
     // No refetch on focus: a `complete` list walks up to two pages per sync.
-    const sync = this.#taskList.useSync(query, { enabled, revalidateOnFocus: false });
+    const sync = this.#taskList.useSync(query, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      enabled,
+      revalidateOnFocus: false,
+    });
     return this.#toSyncResult(
       sync,
       enabled ? queryKey : undefined,

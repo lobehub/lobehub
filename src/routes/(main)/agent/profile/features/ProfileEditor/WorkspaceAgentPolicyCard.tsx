@@ -43,8 +43,8 @@ export const WorkspaceAgentPolicyCard = memo<WorkspaceAgentPolicyCardProps>(
   ({ action, children, fullWidth, icon, title }) => (
     <Flexbox className={cx(styles.card, fullWidth && styles.fullWidth)} gap={12}>
       <Flexbox horizontal align={'center'} justify={'space-between'}>
-        <Flexbox horizontal align={'center'} gap={8}>
-          <Icon icon={icon} size={16} />
+        <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: densityVars.fontSize }}>
+          <Icon icon={icon} />
           <Text className={styles.title}>{title}</Text>
         </Flexbox>
         {action}

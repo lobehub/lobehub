@@ -7,6 +7,7 @@ export { driveFolderExists, forgetDriveFolders } from './driveFolder';
 export type { MemberDriveUsage } from './driveUsage';
 export { readDriveUsage } from './driveUsage';
 export { resolveSandboxStorageClaim } from './entitlement';
+export { SANDBOX_DRIVE_RETIRED, SandboxExecutionBlockedError } from './errors';
 export { createSandboxService } from './factory';
 export { MarketSandboxProvider, ServerSandboxService } from './providers/market';
 export { OnlyboxesSandboxProvider } from './providers/onlyboxes';

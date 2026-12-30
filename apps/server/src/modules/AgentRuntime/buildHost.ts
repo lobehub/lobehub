@@ -46,12 +46,16 @@ export const buildHost = (ctx: RuntimeExecutorContext): AgentRuntimeHost => {
     transports: {
       blob,
       compression: ctx.userId
-        ? new ServerCompressionTransport(ctx.serverDB, ctx.userId, ctx.workspaceId)
+        ? new ServerCompressionTransport(ctx.serverDB, ctx.userId, ctx.workspaceId, ctx.run)
         : undefined,
       context: new ServerContextBuilder(ctx),
       llm: ctx.userId ? new ServerLLMTransport(ctx, blob) : undefined,
       messages: new ServerMessageTransport(ctx.messageModel, {
-        postProcessUrl: buildPostProcessUrl(ctx),
+        ...(ctx.isolatedVisitorUserId
+          ? { isolatedOperationId: ctx.operationId }
+          : { postProcessUrl: buildPostProcessUrl(ctx) }),
+        run: ctx.run,
+        userId: ctx.userId,
       }),
       operationStore: new ServerOperationStore(
         ctx.serverDB,

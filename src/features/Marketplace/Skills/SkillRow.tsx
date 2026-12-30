@@ -1,5 +1,4 @@
 import { ActionIcon, DropdownMenu, Icon, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { MoreHorizontalIcon, Trash2Icon } from 'lucide-react';
 import { memo } from 'react';
@@ -7,39 +6,15 @@ import { useTranslation } from 'react-i18next';
 
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
+import { useDensityTokens } from '@/styles/density';
 
+import { catalogRowStyles as styles } from '../Catalog/rowStyles';
 import RowAddAction from './RowAddAction';
 import SkillAgentStatus from './SkillAgentStatus';
 import SkillIcon from './SkillIcon';
+import { useSkillsHost } from './SkillsHost';
 import { useMarketSkillInstall } from './useMarketSkillInstall';
 import { useSkillAgentStatus } from './useSkillAgents';
-
-const styles = stylex.create({
-  action: {
-    display: 'flex',
-    flex: 'none',
-  },
-  row: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    minWidth: 0,
-    paddingBlock: 8,
-    paddingInline: 8,
-    borderRadius: cssVar.borderRadiusLG,
-    cursor: 'pointer',
-    backgroundColor: {
-      'default': 'transparent',
-      ':hover': cssVar.colorFillQuaternary,
-    },
-  },
-  text: {
-    display: 'flex',
-    flex: '1',
-    flexDirection: 'column',
-    minWidth: 0,
-  },
-});
 
 /**
  * The skill's market category. Installed skills come without one, so their
@@ -73,16 +48,18 @@ const SkillRow = memo<{ onOpen: () => void; showAgents?: boolean; skill: SkillSu
   ({ onOpen, showAgents = false, skill }) => {
     const agents = useSkillAgentStatus(skill.identifier, showAgents);
     const category = useSkillCategory(skill);
+    const host = useSkillsHost();
     const { t } = useTranslation('setting');
+    const { fontSize, listIconSize } = useDensityTokens();
     const { error, install, installed, pending, uninstall } = useMarketSkillInstall(
       skill.identifier,
     );
 
     return (
       <div {...stylex.props(styles.row)} onClick={onOpen}>
-        <SkillIcon category={category} size={40} />
+        <SkillIcon category={category} size={listIconSize} />
         <span {...stylex.props(styles.text)}>
-          <Text ellipsis weight={500}>
+          <Text ellipsis fontSize={fontSize} weight={500}>
             {skill.name}
           </Text>
           <Text ellipsis fontSize={12} type={error ? 'danger' : 'secondary'}>
@@ -113,6 +90,8 @@ const SkillRow = memo<{ onOpen: () => void; showAgents?: boolean; skill: SkillSu
                 loading={pending}
                 title={t('market.skills.install')}
                 onClick={async () => {
+                  // The host asks who gets it before anything is installed.
+                  if (host) return onOpen();
                   // A skill added from the list opens its page, where it goes onto assistants.
                   if (await install()) onOpen();
                 }}

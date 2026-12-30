@@ -4,11 +4,13 @@ import {
   initializeOpenAIDiagnostics,
   recordOpenAIChatCompletionChunk,
   recordOpenAIChatCompletionResponse,
+  recordOpenAIResponseMetadata,
+  recordOpenAIResponseStreamEvent,
 } from './providerDiagnostics';
 
 const createDiagnostics = () =>
   initializeOpenAIDiagnostics({
-    apiMode: 'chatCompletion',
+    apiMode: 'chat_completions',
     diagnostics: {} as any,
     endpoint: 'https://example.test/v1/chat/completions',
     payload: {},
@@ -52,5 +54,61 @@ describe('providerDiagnostics choices guard', () => {
 
     expect(diagnostics.textChars).toBe(5);
     expect(diagnostics.hasNonWhitespaceText).toBe(true);
+  });
+});
+
+describe('providerDiagnostics refusals', () => {
+  const expectRefusalText = (diagnostics: ReturnType<typeof createDiagnostics>) => {
+    expect(diagnostics.textChars).toBe(3);
+    expect(diagnostics.hasNonWhitespaceText).toBe(true);
+    expect(diagnostics.firstNonWhitespaceOutputAt).toBeDefined();
+  };
+
+  it.each([
+    ['response.refusal.delta', { delta: 'No.' }],
+    ['response.refusal.done', { refusal: 'No.' }],
+  ])('counts %s as text', (type, content) => {
+    const diagnostics = createDiagnostics();
+
+    recordOpenAIResponseStreamEvent(diagnostics, { ...content, type } as any);
+
+    expectRefusalText(diagnostics);
+  });
+
+  it.each([null, '', 'No.'])('counts a chat chunk refusal once when content is %j', (content) => {
+    const diagnostics = createDiagnostics();
+
+    recordOpenAIChatCompletionChunk(diagnostics, {
+      choices: [{ delta: { content, refusal: 'No.' }, index: 0 }],
+      id: 'c1',
+    } as any);
+
+    expectRefusalText(diagnostics);
+  });
+
+  it('counts the refusal of a non-streaming chat completion', async () => {
+    const diagnostics = createDiagnostics();
+
+    await recordOpenAIChatCompletionResponse(diagnostics, {
+      choices: [{ index: 0, message: { content: null, refusal: 'No.' } }],
+      id: 'c1',
+    } as any);
+
+    expectRefusalText(diagnostics);
+  });
+});
+
+describe('providerDiagnostics response ids', () => {
+  it('keeps the request id a lobebase gateway answers with', () => {
+    const diagnostics = createDiagnostics();
+
+    recordOpenAIResponseMetadata(diagnostics, {
+      response: new Response(null, { headers: { 'x-lobebase-request-id': 'req_lb_1' } }),
+    } as any);
+
+    expect(diagnostics.requestId).toBe('req_lb_1');
+    expect(diagnostics.headers).toEqual(
+      expect.objectContaining({ 'x-lobebase-request-id': 'req_lb_1' }),
+    );
   });
 });

@@ -88,8 +88,8 @@ describe('Verify data hooks', () => {
 
   it('checks for a missing acceptance slowly, then keeps one live until it settles', () => {
     // Regression: a missing acceptance was polled every 2s for as long as the page stayed open.
-    expect(getAcceptanceBySubjectRefreshInterval(undefined)).toBe(10_000);
-    expect(getAcceptanceBySubjectRefreshInterval(null)).toBe(10_000);
+    expect(getAcceptanceBySubjectRefreshInterval(undefined)).toBe(60_000);
+    expect(getAcceptanceBySubjectRefreshInterval(null)).toBe(60_000);
     // A task page left open through a goal loop would otherwise keep rendering
     // whatever state it first saw, all the way through delivery.
     expect(getAcceptanceBySubjectRefreshInterval({ id: 'a1', status: 'verifying' })).toBe(5000);

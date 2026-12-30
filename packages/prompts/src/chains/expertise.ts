@@ -388,7 +388,7 @@ export const chainExpertiseRuleGroupDraft = ({
   ],
 });
 
-export const EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION = 'v3';
+export const EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION = 'v4';
 
 export const EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA = {
   name: 'expertise_topic_ingestion',
@@ -405,6 +405,10 @@ export const EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA = {
               items: {
                 additionalProperties: false,
                 properties: {
+                  // The specific constraint of the listed lesson this observation exercises. The
+                  // service ignores existingLessonCode when this is empty, so "same theme" alone
+                  // can no longer turn a broad lesson into a sink for every observation.
+                  attachBasis: { type: 'string' },
                   existingLessonCode: { type: ['string', 'null'] },
                   example: { type: 'string' },
                   layer: { type: ['string', 'null'] },
@@ -417,6 +421,7 @@ export const EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA = {
                   title: { type: 'string' },
                 },
                 required: [
+                  'attachBasis',
                   'example',
                   'existingLessonCode',
                   'layer',
@@ -446,12 +451,19 @@ const EXPERTISE_TOPIC_INGESTION_SYSTEM_PROMPT = `You maintain evidence-backed ex
 
 First apply each domainFilter and outOfScope literally. If a conversation does not match, return matches=false and no observations.
 
-For a match, turn concrete evidence into observations. Attaching to an existing lesson is the default; a new lesson is the exception:
+For a match, turn concrete evidence into observations.
 
-- Attach whenever a listed lesson already carries the same judgment, even when this conversation words it differently or applies it to another stack. Put that lesson's code in existingLessonCode, copied character for character from its \`code\` field (for example "P-07").
-- existingLessonCode holds a lesson code and nothing else. Never put source code, a file path, a symbol name, a lesson title, or any identifier taken from the conversation there — those all read as "no existing lesson" and silently fork a duplicate.
-- Only when no listed lesson carries the judgment, set existingLessonCode to null and propose one reusable lesson. Before doing so, state to yourself what it adds that every listed lesson misses; if you cannot, attach instead. Rewording a listed lesson is not a new lesson.
-- Do not turn implementation trivia or a one-off fact into a lesson.
+Outcome:
+- When the user rejects, corrects or redoes the previous delivery ("不对", "错了", "太片面", "重新…", "应该是…", quoting the reply and contradicting it), every observation resting on that message is a violation. A correction is never a pass, however politely it is worded.
+- A pass needs evidence that the judgment was applied and held — the user accepting or building on the result — not merely the absence of complaint.
+- When the turn being reacted to failed at the platform (a provider or tool error, quota, a safety block, a timeout), the complaint is about the failure, not the work: produce no observation from it, and never turn it into a lesson about the user's process or instructions.
+
+Attach or create:
+- Attach only when a listed lesson already carries the same judgment AND you can name the specific condition of that lesson this observation exercises. Put that condition in attachBasis and the lesson's code in existingLessonCode, copied character for character from its \`code\` field (for example "P-07").
+- If you can only say it is on the same theme, leave attachBasis "" and existingLessonCode null: a broad lesson is not a home for everything near it.
+- existingLessonCode holds a lesson code and nothing else. Never put source code, a file path, a symbol name, a lesson title, or any identifier taken from the conversation there.
+- One correction yields at most one new lesson: the single most reusable standard it teaches. Do not split one correction into several rules or restate the steps that were taken.
+- Rewording a listed lesson is not a new lesson. Do not turn implementation trivia or a one-off fact into a lesson.
 
 For each observation, put in \`quote\` one short excerpt (a sentence or less) copied character for character from the single message the observation rests on — usually the user's correction or the reply that showed the judgment. Do not paraphrase, translate or join text from two messages; answer "" when no single message carries it.
 
@@ -772,3 +784,100 @@ export const chainExpertiseConsolidation = (input: {
     ],
   };
 };
+
+export const EXPERTISE_DEDUPLICATION_PROMPT_VERSION = 'v2';
+
+/** Lessons that say the same thing, grouped by `code`. An empty list is the usual answer. */
+export const EXPERTISE_DEDUPLICATION_JSON_SCHEMA = {
+  name: 'expertise_deduplication',
+  schema: {
+    additionalProperties: false,
+    properties: {
+      groups: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            // Each one is weighed on its own, its instruction written out before the verdict: asked
+            // only for a list of codes, the model sweeps in whatever shares the theme.
+            duplicates: {
+              items: {
+                additionalProperties: false,
+                properties: {
+                  code: { type: 'string' },
+                  instruction: { type: 'string' },
+                  nothingLost: { type: 'boolean' },
+                },
+                required: ['code', 'instruction', 'nothingLost'],
+                type: 'object',
+              },
+              type: 'array',
+            },
+            keep: { type: 'string' },
+            // Stated before anything is folded away: a group whose shared judgment cannot be put in
+            // one sentence is a theme, not a duplicate.
+            sameJudgment: { type: 'string' },
+          },
+          required: ['sameJudgment', 'keep', 'duplicates'],
+          type: 'object',
+        },
+        type: 'array',
+      },
+    },
+    required: ['groups'],
+    type: 'object',
+  },
+} as const satisfies ExpertiseGenerateObjectSchema;
+
+const EXPERTISE_DEDUPLICATION_SYSTEM_PROMPT = `You tidy the lessons one agent has learned in one domain. Each lesson was written from a single conversation, so the same judgment is often learned again and written down in the words of the next case. Find those repeats, so that one lesson can stand for all of them.
+
+Each lesson has a title. When the title does not say everything, \`rule\` holds the rest of the instruction or the subject it applies to, and \`limits\` says where it stops applying. \`why\` is the reason behind it.
+
+Read past the case. The feature, file, tool or screen a lesson was learned on is its example, not its judgment; the examples stay attached after a merge, so nothing about them is lost. For every lesson ask: what does it tell the agent to do, and when? Go through the whole list and compare each lesson with every other one.
+
+Two lessons repeat each other when an agent that already holds one of them would, facing the other's case, do what the other asks without being told. Different wording, a different example, or one being the narrower case of the other does not keep them apart.
+
+They do NOT repeat each other when:
+- they share a theme or a stage of work (testing, reporting, migrations) but ask for a different action;
+- one names a concrete technique, threshold or order of steps the other would not lead the agent to;
+- one carries a limit the other lacks, so that an agent holding only the other would act where it should stop, or stop where it should act;
+- they apply to different subjects, neither of which includes the other, even under the same title: a draft and a published page are two subjects, a button and any control are one;
+- they give the same instruction under conditions that exclude each other, or contradict each other.
+
+For each set of repeats return:
+- sameJudgment: the one instruction every lesson in the set gives, in one sentence. If it takes "and" to join two instructions, it is not one set;
+- keep: the code of the lesson whose wording covers the others best, usually the most general one;
+- duplicates: each of the others, weighed against keep on its own:
+  - code: its code;
+  - instruction: what it tells the agent to do, in its own terms, including any technique, order, condition or limit it names;
+  - nothingLost: true when an agent that reads only keep would still do everything in instruction; false when any step, technique, condition or limit in it would be missed, or when it covers a case that lies outside keep's subject or that keep's limits rule out.
+
+The lesson behind a true is taken off the agent's list, so say false when in doubt. A code appears in at most one set. Copy codes character for character from the list. Return an empty list when nothing repeats.`;
+
+export const chainExpertiseDeduplication = (input: {
+  domainTitle: string;
+  lessons: readonly {
+    code: string;
+    limits: string | null;
+    rule: string | null;
+    title: string;
+    why: string | null;
+  }[];
+}): { messages: OpenAIChatMessage[] } => ({
+  messages: [
+    { content: EXPERTISE_DEDUPLICATION_SYSTEM_PROMPT, role: 'system' },
+    {
+      content: `DOMAIN\n${input.domainTitle}\n\nLESSONS\n${input.lessons
+        .map(({ code, limits, rule, title, why }) =>
+          JSON.stringify({
+            code,
+            title,
+            ...(rule && { rule }),
+            ...(limits && { limits }),
+            ...(why && { why }),
+          }),
+        )
+        .join('\n')}`,
+      role: 'user',
+    },
+  ],
+});

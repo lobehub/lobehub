@@ -310,6 +310,8 @@ export class BinaryManager {
       // refuse an agent the full lookup finds: only a complete answer is kept.
       if (detected.available || detectOptions.wslScope !== 'running') {
         this.statusCache.set(name, status);
+      } else if (!this.statusCache.get(name)?.available) {
+        this.statusCache.delete(name);
       }
 
       logger.debug(`Binary ${name} detection result:`, {
@@ -327,7 +329,8 @@ export class BinaryManager {
         lastChecked: new Date(),
         manageable,
       };
-      this.statusCache.set(name, status);
+      if (detectOptions.wslScope !== 'running') this.statusCache.set(name, status);
+      else if (!this.statusCache.get(name)?.available) this.statusCache.delete(name);
       logger.error(`Error detecting binary ${name}:`, error);
       return status;
     }

@@ -342,7 +342,7 @@ const OpStatusTray = memo<OpStatusTrayProps>(({ seamless, topAttached }) => {
   const renderMetric = ({ icon, title, value }: MetricItem) => (
     <Tooltip title={title}>
       <span {...stylex.props(styles.metric)}>
-        <Icon {...stylex.props(styles.metricIcon)} icon={icon} size={13} />
+        <Icon {...stylex.props(styles.metricIcon)} icon={icon} />
         <span {...stylex.props(styles.metricValue)}>{value}</span>
       </span>
     </Tooltip>
@@ -360,7 +360,7 @@ const OpStatusTray = memo<OpStatusTrayProps>(({ seamless, topAttached }) => {
           key={key}
         >
           <span {...stylex.props(styles.metric, styles.metricPopoverLabel)}>
-            <Icon {...stylex.props(styles.metricIcon)} icon={icon} size={13} />
+            <Icon {...stylex.props(styles.metricIcon)} icon={icon} />
             <span>{label}</span>
           </span>
           <span {...stylex.props(styles.metricPopoverValue)}>{value}</span>
@@ -403,7 +403,7 @@ const OpStatusTray = memo<OpStatusTrayProps>(({ seamless, topAttached }) => {
           {tokenMetric && (
             <Popover content={metricPopoverContent} placement="topRight" trigger="hover">
               <span {...stylex.props(styles.metric, styles.compactMetric)}>
-                <Icon {...stylex.props(styles.metricIcon)} icon={tokenMetric.icon} size={13} />
+                <Icon {...stylex.props(styles.metricIcon)} icon={tokenMetric.icon} />
                 <span {...stylex.props(styles.metricValue)}>{tokenMetric.value}</span>
               </span>
             </Popover>

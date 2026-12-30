@@ -3,12 +3,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { createElement } from 'react';
 import { SWRConfig } from 'swr';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getTopicsStatus, subscribeRealtimeTopic, subscribeTopicsStatus } from '@/libs/realtime';
 import { cacheScope } from '@/libs/replica';
+import { setReplicaLivePort } from '@/libs/replica/live';
 import { agentSignalService } from '@/services/agentSignal';
 import { useAgentSignalStore } from '@/store/agentSignal';
 import { initialState } from '@/store/agentSignal/initialState';
+import { syncReceiptSkillChanges } from '@/store/agentSignal/skillSync';
 
 import { useAgentSignalReceipts } from './useAgentSignalReceipts';
 
@@ -44,6 +47,10 @@ vi.mock('@/services/agentSignal', () => ({
   },
 }));
 
+vi.mock('@/store/agentSignal/skillSync', () => ({
+  syncReceiptSkillChanges: vi.fn(async () => undefined),
+}));
+
 const message = (input: Partial<UIChatMessage> & { id: string; role: UIChatMessage['role'] }) =>
   ({
     content: '',
@@ -66,6 +73,30 @@ describe('useAgentSignalReceipts', () => {
     vi.spyOn(cacheScope, 'canPersist').mockReturnValue(false);
     vi.spyOn(cacheScope, 'canHydrate').mockReturnValue(false);
   });
+
+  afterEach(() => {
+    setReplicaLivePort({
+      getStatus: getTopicsStatus,
+      subscribe: subscribeRealtimeTopic,
+      subscribeStatus: subscribeTopicsStatus,
+    });
+  });
+
+  /** Push is live; `notify()` delivers an Agent Signal notice to whoever listens. */
+  const livePush = () => {
+    const handlers = new Set<() => void>();
+    setReplicaLivePort({
+      getStatus: () => 'live',
+      subscribe: (topic, handler) => {
+        if (topic.kind !== 'user' || topic.topic !== 'agentsignal') return () => {};
+        const run = () => handler({ kind: 'user', topic: 'agentsignal' });
+        handlers.add(run);
+        return () => handlers.delete(run);
+      },
+      subscribeStatus: () => () => {},
+    });
+    return { notify: () => handlers.forEach((run) => run()) };
+  };
 
   const renderReceiptsHook = (input: Parameters<typeof useAgentSignalReceipts>[0]) =>
     renderHook(() => useAgentSignalReceipts(input), { wrapper });
@@ -91,6 +122,95 @@ describe('useAgentSignalReceipts', () => {
       limit: 20,
       topicId: 'topic-1',
     });
+  });
+
+  it('holds receipts of the running turn until the agent run finishes', async () => {
+    vi.mocked(agentSignalService.listReceipts).mockResolvedValueOnce({
+      cursor: undefined,
+      receipts: [
+        { ...receipt, anchorMessageId: 'assistant-1', id: 'receipt-previous-turn' },
+        { ...receipt, anchorMessageId: 'assistant-2', id: 'receipt-running-turn' },
+      ],
+    });
+    const displayMessages = [
+      message({ id: 'user-1', role: 'user' }),
+      message({ id: 'assistant-1', parentId: 'user-1', role: 'assistant' }),
+      message({ id: 'user-2', role: 'user' }),
+      message({ id: 'assistant-2', parentId: 'user-2', role: 'assistant' }),
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ holdLatestTurn }: { holdLatestTurn: boolean }) =>
+        useAgentSignalReceipts({
+          agentId: 'agent-1',
+          displayMessages,
+          enabled: true,
+          holdLatestTurn,
+          topicId: 'topic-1',
+        }),
+      { initialProps: { holdLatestTurn: true }, wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.receiptsByAnchor.get('assistant-1')).toEqual([
+        expect.objectContaining({ id: 'receipt-previous-turn' }),
+      ]);
+    });
+    expect(result.current.receiptsByAnchor.get('assistant-2')).toBeUndefined();
+
+    rerender({ holdLatestTurn: false });
+
+    expect(result.current.receiptsByAnchor.get('assistant-2')).toEqual([
+      expect.objectContaining({ id: 'receipt-running-turn' }),
+    ]);
+  });
+
+  it('holds receipts across a mid-run steer until the agent run finishes', async () => {
+    vi.mocked(agentSignalService.listReceipts).mockResolvedValueOnce({
+      cursor: undefined,
+      receipts: [
+        { ...receipt, anchorMessageId: 'group-a', id: 'receipt-before-steer' },
+        { ...receipt, anchorMessageId: 'group-b', id: 'receipt-after-steer' },
+      ],
+    });
+    const displayMessages = [
+      message({ id: 'user-1', role: 'user' }),
+      message({ id: 'group-a', parentId: 'user-1', role: 'assistantGroup' }),
+      message({
+        id: 'steer-1',
+        metadata: { steer: true },
+        parentId: 'group-a',
+        role: 'user',
+      }),
+      message({ id: 'group-b', parentId: 'steer-1', role: 'assistantGroup' }),
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ holdLatestTurn }: { holdLatestTurn: boolean }) =>
+        useAgentSignalReceipts({
+          agentId: 'agent-1',
+          displayMessages,
+          enabled: true,
+          holdLatestTurn,
+          topicId: 'topic-1',
+        }),
+      { initialProps: { holdLatestTurn: true }, wrapper },
+    );
+
+    await waitFor(() => {
+      expect(agentSignalService.listReceipts).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(result.current.receiptsByAnchor.size).toBe(0);
+
+    rerender({ holdLatestTurn: false });
+
+    expect(
+      [...result.current.receiptsByAnchor.values()]
+        .flat()
+        .map((item) => item.id)
+        .sort(),
+    ).toEqual(['receipt-after-steer', 'receipt-before-steer']);
   });
 
   it('groups anchored receipts under the assistant group when the anchor is a child block', async () => {
@@ -326,6 +446,40 @@ describe('useAgentSignalReceipts', () => {
     });
   });
 
+  it('hands receipts that arrive after the first read to the skill refresh', async () => {
+    vi.useFakeTimers();
+    const skillReceipt = {
+      ...receipt,
+      createdAt: 1_800_000,
+      id: 'receipt-skill',
+      kind: 'skill' as const,
+      target: { id: 'skl_1', title: 'Release notes', type: 'skill' as const },
+    };
+    vi.mocked(agentSignalService.listReceipts)
+      .mockResolvedValueOnce({ cursor: undefined, receipts: [receipt] })
+      .mockResolvedValueOnce({ cursor: undefined, receipts: [skillReceipt] });
+
+    renderReceiptsHook({
+      agentId: 'agent-1',
+      displayMessages: [],
+      enabled: true,
+      topicId: 'topic-1',
+    });
+
+    // The first read has no baseline: nothing on it is news.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(syncReceiptSkillChanges).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(2);
+    expect(syncReceiptSkillChanges).toHaveBeenCalledWith([receipt], [skillReceipt]);
+  });
+
   it('backs off receipt refreshes when no new receipts are available', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(0));
@@ -431,6 +585,65 @@ describe('useAgentSignalReceipts', () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(callsAtTimeout + 1);
+  });
+
+  it('re-reads at once when an Agent Signal notice arrives', async () => {
+    vi.useFakeTimers();
+    const push = livePush();
+    vi.mocked(agentSignalService.listReceipts).mockResolvedValue({
+      cursor: undefined,
+      receipts: [receipt],
+    });
+
+    renderReceiptsHook({
+      agentId: 'agent-1',
+      displayMessages: [],
+      enabled: true,
+      topicId: 'topic-1',
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      push.notify();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(2);
+    expect(agentSignalService.listReceipts).toHaveBeenLastCalledWith({
+      agentId: 'agent-1',
+      limit: 20,
+      sinceCreatedAt: 1_700_000,
+      topicId: 'topic-1',
+    });
+  });
+
+  it('stops the short poll while push is live: receipts are announced', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(0));
+    livePush();
+    vi.mocked(agentSignalService.listReceipts).mockResolvedValue({
+      cursor: undefined,
+      receipts: [],
+    });
+
+    renderReceiptsHook({
+      agentId: 'agent-1',
+      displayMessages: [],
+      enabled: true,
+      topicId: 'topic-1',
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+    });
+
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(1);
   });
 
   it('reads the full head again when a topic is reopened', async () => {

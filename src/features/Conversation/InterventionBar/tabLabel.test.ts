@@ -12,6 +12,12 @@ describe('interventionTabLabelKey', () => {
     ).toBe('builtins.builtin-dashboard.apiName.requestPublish');
   });
 
+  it('names a call pending since before its tool was renamed by the current copy', () => {
+    expect(interventionTabLabelKey({ apiName: 'createWebhook', identifier: 'lobe-webhook' })).toBe(
+      'builtins.builtin-webhook.apiName.createWebhook',
+    );
+  });
+
   it('keeps the API name for tools that are not builtin', () => {
     expect(interventionTabLabelKey({ apiName: 'fetchThing', identifier: 'some-mcp' })).toBe(
       undefined,

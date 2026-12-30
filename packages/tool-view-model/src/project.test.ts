@@ -64,6 +64,16 @@ describe('projectToolViewModels', () => {
     expect(projected.payloadOmitted).toBe('detail');
   });
 
+  it('keeps a length the database pinned when it already left the body out', () => {
+    const [projected] = projectToolViewModels(
+      [toolMessage({ content: '', contentLength: 70_000, payloadOmitted: 'render' })],
+      resolveWith(() => ({ content: null })),
+    );
+
+    expect(projected.content).toBe('');
+    expect(projected.contentLength).toBe(70_000);
+  });
+
   it('replaces pluginState while leaving content alone', () => {
     const [projected] = projectToolViewModels(
       [toolMessage()],
@@ -140,12 +150,13 @@ describe('projectToolViewModels', () => {
 describe('registry', () => {
   it('projects exactly the tools that were measured and audited', () => {
     expect(listProjectedTools().sort()).toEqual([
+      'builtin-knowledge-base/searchKnowledgeBase',
       'claude-code/Bash',
       'codex/command_execution',
       'lobe-agent-documents/listDocuments',
       'lobe-agent-documents/readDocument',
+      'lobe-agent-documents/searchKnowledgeBase',
       'lobe-cloud-sandbox/grepContent',
-      'lobe-knowledge-base/searchKnowledgeBase',
       'lobe-local-system/grepContent',
       'lobe-local-system/readFile',
       'lobe-local-system/runCommand',
@@ -196,13 +207,12 @@ describe('searchUserMemoryProjector', () => {
       pluginState,
     } as Partial<UIChatMessage>);
 
-  it('reduces the five buckets to the one number the chip shows', () => {
+  it('reduces the buckets to the one number the chip shows', () => {
     const [projected] = projectToolViewModels(
       [
         memoryMessage({
           activities: [{ content: 'x'.repeat(400) }, { content: 'y' }],
           contexts: [{ content: 'z' }],
-          experiences: [],
           identities: [{ content: 'a' }],
           preferences: [],
         }),
@@ -331,27 +341,31 @@ describe('search-result projectors', () => {
     expect(projected.payloadOmitted).toBe('render');
   });
 
-  it('drops all three knowledge-base hit lists and counts the one the chip shows', () => {
-    const [projected] = projectToolViewModels(
-      [
-        searchMessage('lobe-knowledge-base', 'searchKnowledgeBase', {
-          chunks: [{ text: 'x'.repeat(2000) }, { text: 'y' }],
-          documents: [{ id: 'd1' }],
-          fileResults: [{ id: 'f1' }, { id: 'f2' }, { id: 'f3' }],
-          totalResults: 3,
-        }),
-      ],
-      getToolProjector,
-    );
+  // The second id is the one rows written before the tool's rename carry.
+  it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
+    'drops all three %s hit lists and counts each file or document once',
+    (identifier) => {
+      const [projected] = projectToolViewModels(
+        [
+          searchMessage(identifier, 'searchKnowledgeBase', {
+            chunks: [{ text: 'x'.repeat(2000) }, { text: 'y' }],
+            documents: [{ documentId: 'docs_1', fileId: 'f1' }, { documentId: 'docs_own' }],
+            fileResults: [{ fileId: 'f1' }, { fileId: 'f2' }],
+            totalResults: 4,
+          }),
+        ],
+        getToolProjector,
+      );
 
-    expect(projected.pluginState).toEqual({ resultCount: 3, totalResults: 3 });
-  });
+      expect(projected.pluginState).toEqual({ resultCount: 3, totalResults: 4 });
+    },
+  );
 
   // An empty search still has to read as settled, or the chip cannot tell
   // "found nothing" from "still running".
   it.each([
     ['lobe-web-browsing', 'search', { query: 'nothing', results: [] }, { query: 'nothing' }],
-    ['lobe-knowledge-base', 'searchKnowledgeBase', { fileResults: [] }, {}],
+    ['builtin-knowledge-base', 'searchKnowledgeBase', { fileResults: [] }, {}],
   ])('reports zero hits for an empty %s/%s', (identifier, apiName, state, rest) => {
     const [projected] = projectToolViewModels(
       [searchMessage(identifier, apiName, state)],

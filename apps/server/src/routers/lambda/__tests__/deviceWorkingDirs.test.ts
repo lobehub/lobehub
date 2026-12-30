@@ -1,7 +1,7 @@
 import type { WorkingDirEntry, WorkspaceInitResult } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { preserveWorkspaceCache } from '../deviceWorkingDirs';
+import { preserveWorkspaceCache, upsertWorkingDir, WORKING_DIRS_MAX } from '../deviceWorkingDirs';
 
 const workspace: WorkspaceInitResult = {
   instructions: [{ content: '# Rules', source: 'AGENTS.md' }],
@@ -71,5 +71,20 @@ describe('preserveWorkspaceCache', () => {
     preserveWorkspaceCache(incoming, stored);
 
     expect(incoming).toEqual(incomingSnapshot);
+  });
+});
+
+describe('upsertWorkingDir', () => {
+  it('evicts a ~/.lobehub/worktrees entry before an older repository when full', () => {
+    const current: WorkingDirEntry[] = [
+      ...Array.from({ length: WORKING_DIRS_MAX - 2 }, (_, i) => ({ path: `/repo${i}` })),
+      { path: '/Users/me/.lobehub/worktrees/app-1a2b3c4d/lobe-channel-x' },
+      { path: `/repo${WORKING_DIRS_MAX - 2}` },
+    ];
+    const result = upsertWorkingDir({ path: '/new' }, current);
+    expect(result).toHaveLength(WORKING_DIRS_MAX);
+    expect(result[0]).toEqual({ path: '/new' });
+    expect(result.some(({ path }) => path.includes('.lobehub'))).toBe(false);
+    expect(result.at(-1)).toEqual({ path: `/repo${WORKING_DIRS_MAX - 2}` });
   });
 });

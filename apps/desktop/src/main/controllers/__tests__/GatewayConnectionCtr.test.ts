@@ -3,7 +3,10 @@ import type * as CryptoModule from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 import type * as DeviceMetricsModule from '@lobechat/device-control/metrics';
+import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
+import type * as HeterogeneousAgentsModule from '@lobechat/heterogeneous-agents';
+import type * as TypesModule from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -12,6 +15,7 @@ import AuvService from '@/services/auvSrv';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import ImessageBridgeService from '@/services/imessageBridgeSrv';
 
+import AuvCtr from '../AuvCtr';
 import GatewayConnectionCtr from '../GatewayConnectionCtr';
 import HeterogeneousAgentCtr from '../HeterogeneousAgentCtr';
 import LocalFileCtr from '../LocalFileCtr';
@@ -217,14 +221,38 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 const findHeteroExecProcessesMock = vi.hoisted(() => vi.fn());
 
-vi.mock('@/utils/heteroExecProcess', () => ({
+vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
   findHeteroExecProcesses: findHeteroExecProcessesMock,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformCommand: resolveRemotePlatformCommandMock,
-  resolveRemotePlatformRuntime: resolveRemotePlatformRuntimeMock,
-}));
+// The runner resolves every external agent through `resolveExternalAgent`; for the presets that
+// is the catalog invocation plus the preset runtime these tests drive. The pure turn helpers are
+// the real ones.
+vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
+  const invocation = await vi.importActual<typeof HeterogeneousAgentsModule>(
+    '@lobechat/heterogeneous-agents',
+  );
+  return {
+    buildExternalAgentCommandLine: invocation.buildExternalAgentCommandLine,
+    captureExternalAgentSessionId: invocation.captureExternalAgentSessionId,
+    CUSTOM_EXTERNAL_AGENT_TYPE: 'external',
+    isExternalAgentType: invocation.isExternalAgentType,
+    readExternalAgentReply: invocation.readExternalAgentReply,
+    resolveExternalAgent: async (
+      { externalAgentId, type }: { externalAgentId?: string; type: string },
+      env: NodeJS.ProcessEnv,
+    ) => {
+      const preset = EXTERNAL_AGENT_CONFIGS.find((config) => config.type === type);
+      if (!preset) return { available: false, error: `Unknown external agent: ${type}` };
+      const runtime = await resolveRemotePlatformRuntimeMock(type, env);
+      if (!runtime.available) return runtime;
+      return { agentId: externalAgentId, available: true, invocation: preset.invocation, runtime };
+    },
+    resolveExternalAgentCommand: resolveRemotePlatformCommandMock,
+    resolveExternalAgentPresetRuntime: resolveRemotePlatformRuntimeMock,
+  };
+});
 
 vi.mock('node:os', () => ({
   default: {
@@ -235,7 +263,8 @@ vi.mock('node:os', () => ({
   },
 }));
 
-vi.mock('@lobechat/device-gateway-client', () => ({
+vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof DeviceGatewayClientModule>()),
   GatewayClient: MockGatewayClient,
 }));
 
@@ -363,6 +392,7 @@ const mockApp = {
   getController: vi.fn((Cls) => {
     if (Cls === RemoteServerConfigCtr) return mockRemoteServerConfigCtr;
     if (Cls === LocalFileCtr) return mockLocalFileCtr;
+    if (Cls === AuvCtr) return new AuvCtr(mockApp);
     if (Cls === ShellCommandCtr) return mockShellCommandCtr;
     if (Cls === HeterogeneousAgentCtr) return mockHeterogeneousAgentCtr;
     if (Cls === McpCtr) return mockMcpCtr;
@@ -1286,6 +1316,44 @@ describe('GatewayConnectionCtr', () => {
       });
     });
 
+    it('uploads the picture of a capture and returns it with the capture', async () => {
+      const client = await connectAndOpen();
+      const result = {
+        argv: ['invoke', 'display.capture'],
+        exitCode: 0,
+        output: { artifacts: [{ content_type: 'image/webp', file_path: '/runs/a.webp' }] },
+      };
+      vi.mocked(mockAuvSrv.runCommand).mockResolvedValueOnce(result);
+      vi.mocked(mockLocalFileCtr.readFile).mockResolvedValueOnce({
+        content: '[Image: a.webp]',
+        fileType: 'image/webp',
+        imageFileId: 'file-1',
+        imageUrl: 'https://app/f/file-1',
+        isImage: true,
+      } as any);
+
+      client.simulateToolCallRequest(
+        'runCommand',
+        { argv: result.argv },
+        'auv-capture',
+        'lobe-computer-use',
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockLocalFileCtr.readFile).toHaveBeenCalledWith({ path: '/runs/a.webp' });
+      expect(client.sendToolCallResponse).toHaveBeenCalledWith({
+        requestId: 'auv-capture',
+        result: expect.objectContaining({
+          content: expect.stringContaining('is attached to this result'),
+          state: {
+            ...result,
+            images: [{ fileId: 'file-1', mediaType: 'image/webp', url: 'https://app/f/file-1' }],
+          },
+          success: true,
+        }),
+      });
+    });
+
     it('preserves AUV failure details in the gateway response', async () => {
       const client = await connectAndOpen();
       const result = {
@@ -1396,7 +1464,7 @@ describe('GatewayConnectionCtr', () => {
 
       // The builtin local-system switch is keyed on apiName and would reject
       // 'getStock'; the `type: 'mcp'` discriminator routes to the MCP client.
-      expect(mockMcpCtr.runStdioMcpTool).toHaveBeenCalledWith({
+      expect(vi.mocked(mockMcpCtr.runStdioMcpTool).mock.calls[0][0]).toEqual({
         args: '{"symbol":"AAPL"}',
         env: { TOKEN: 'secret' },
         params: { args: ['stock-mcp'], command: 'npx', name: 'kimi-datasource' },
@@ -2535,7 +2603,9 @@ describe('GatewayConnectionCtr', () => {
             topicId: 'topic-hermes',
           }),
         );
-        expect((ctr as any).hermesSessionMap.get('topic-hermes')).toBe('session-continuation');
+        expect((ctr as any).externalSessionMap.get('hermes:topic-hermes')).toBe(
+          'session-continuation',
+        );
       });
 
       it('resumes the saved session and replaces it with a continuation id', async () => {
@@ -2607,7 +2677,7 @@ describe('GatewayConnectionCtr', () => {
         expect(notifySpy).toHaveBeenCalledWith(
           expect.objectContaining({ content: 'Successful response' }),
         );
-        expect((ctr as any).hermesSessionMap.has('topic-no-session')).toBe(false);
+        expect((ctr as any).externalSessionMap.has('hermes:topic-no-session')).toBe(false);
       });
     });
   });

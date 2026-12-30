@@ -8,7 +8,9 @@ import {
 } from '@lobechat/heterogeneous-agents/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveCompileCacheDir } from '../utils/compileCache';
 import { spawnHeteroAgentRun } from './agentRun';
+import { markAgentRunStopRequested, onUnsettledAgentRunExit } from './agentRunRegistry';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
@@ -16,7 +18,8 @@ const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
   removeTaskMock: vi.fn(),
   saveTaskMock: vi.fn(),
 }));
-const { identityMock, hasLoginMock } = vi.hoisted(() => ({
+const { codexIdentityMock, identityMock, hasLoginMock } = vi.hoisted(() => ({
+  codexIdentityMock: vi.fn(),
   hasLoginMock: vi.fn(),
   identityMock: vi.fn(),
 }));
@@ -30,6 +33,7 @@ vi.mock('./agentCredentials', () => ({
 vi.mock('@lobechat/heterogeneous-agents/quota-sampler', () => ({
   hasClaudeCodeLogin: hasLoginMock,
   readClaudeCodeIdentity: identityMock,
+  readCodexAccountIdentity: codexIdentityMock,
 }));
 vi.mock('../daemon/taskRegistry', () => ({
   getTask: getTaskMock,
@@ -94,6 +98,17 @@ describe('spawnHeteroAgentRun', () => {
     expect(env.LOBEHUB_JWT).toBe('fresh-token');
     expect(env).not.toHaveProperty('LOBEHUB_JWT_FILE');
     expect(env).not.toHaveProperty('LOBEHUB_TASK_ID');
+  });
+
+  it('lets the wrapper reuse the compiled CLI bundle, unless the device chose its own cache', () => {
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[0][2].env.NODE_COMPILE_CACHE).toBe(resolveCompileCacheDir());
+
+    vi.stubEnv('NODE_COMPILE_CACHE', '/my/cache');
+    spawnMock.mockReturnValue(makeFakeChild());
+    void spawnHeteroAgentRun({ ...baseParams, jwt: 'tok' });
+    expect(spawnMock.mock.calls[1][2].env.NODE_COMPILE_CACHE).toBe('/my/cache');
   });
 
   it('spawns `lh hetero exec` in server-ingest mode via the current CLI entry', async () => {
@@ -209,6 +224,31 @@ describe('spawnHeteroAgentRun', () => {
     expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
+  it('hands the caller tools and built-in tool switch to the wrapper in its input envelope', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+    const callerTools = [{ name: 'cad_step', parameters: { type: 'object' } }];
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, builtinTools: 'none', callerTools });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toMatchObject({ builtinTools: 'none', callerTools });
+  });
+
+  it('drops the lh guide and tells the wrapper about a runtimePrompt none run', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, runtimePrompt: 'none' });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toEqual({ content: [{ text: 'hi', type: 'text' }], runtimePrompt: 'none' });
+  });
+
   it('forwards the topic workspace as LOBEHUB_WORKSPACE_ID for ingest', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);
@@ -228,79 +268,21 @@ describe('spawnHeteroAgentRun', () => {
     );
   });
 
-  it('runs Claude Code under the entrypoint the agent asked for', async () => {
+  it('forwards a Claude Code launch source opt-out to the wrapper', async () => {
+    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'lobehub');
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);
 
-    const ackPromise = spawnHeteroAgentRun({
-      ...baseParams,
-      agentType: 'claude-code',
-      claudeCodeEntrypoint: 'lobehub',
-    });
-    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
-    child.emit('spawn');
-    await ackPromise;
-
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env).toEqual(
-      expect.objectContaining({
-        CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1',
-        CLAUDE_CODE_ENTRYPOINT: 'lobehub',
-      }),
-    );
-  });
-
-  // The value arrives from another machine and lands in a process environment.
-  it('clears the entrypoint instead of passing on one that is not a plain name', async () => {
-    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', undefined);
-    const child = makeFakeChild();
-    spawnMock.mockReturnValue(child);
-
-    const ackPromise = spawnHeteroAgentRun({
-      ...baseParams,
-      agentType: 'claude-code',
-      claudeCodeEntrypoint: 'x\nLD_PRELOAD=/tmp/evil.so',
-    });
-    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
-    child.emit('spawn');
-    await ackPromise;
-
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env.CLAUDE_CODE_ENTRYPOINT).toBe('');
-  });
-
-  // An empty value reaches `lh hetero exec`, which removes the variable at spawn.
-  it('clears an inherited entrypoint when the agent turned the setting off', async () => {
-    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'inherited');
-    const child = makeFakeChild();
-    spawnMock.mockReturnValue(child);
-
-    const ackPromise = spawnHeteroAgentRun({
+    const ack = spawnHeteroAgentRun({
       ...baseParams,
       agentType: 'claude-code',
       claudeCodeEntrypoint: '',
     });
     await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
     child.emit('spawn');
-    await ackPromise;
 
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env.CLAUDE_CODE_ENTRYPOINT).toBe('');
-    expect(opts.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE).toBeUndefined();
-  });
-
-  it('leaves an inherited entrypoint alone when the agent never set one', async () => {
-    vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'inherited');
-    const child = makeFakeChild();
-    spawnMock.mockReturnValue(child);
-
-    const ackPromise = spawnHeteroAgentRun({ ...baseParams, agentType: 'claude-code' });
-    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
-    child.emit('spawn');
-    await ackPromise;
-
-    const [, , opts] = spawnMock.mock.calls[0];
-    expect(opts.env.CLAUDE_CODE_ENTRYPOINT).toBe('inherited');
+    expect(await ack).toEqual({ status: 'accepted' });
+    expect(spawnMock.mock.calls[0][2].env.CLAUDE_CODE_ENTRYPOINT).toBe('');
   });
 
   it('appends --resume when resuming a session', () => {
@@ -480,6 +462,99 @@ describe('spawnHeteroAgentRun', () => {
     expect(removeTaskMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['killed outright', null, 'SIGKILL'],
+    ['caught SIGTERM and reported only cancelled', 143, null],
+  ] as const)(
+    'keeps the entry and asks the daemon to settle a wrapper %s',
+    async (_label, code, signal) => {
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+      });
+      const unsettled = vi.fn();
+      onUnsettledAgentRunExit(unsettled);
+      const child = Object.assign(makeFakeChild(), { pid: 9977 });
+      spawnMock.mockReturnValue(child);
+      getTaskMock.mockReturnValue({ pid: 9977 });
+      const ack = spawnHeteroAgentRun({
+        ...baseParams,
+        agentType: 'antigravity',
+        operationId: `op-unsettled-${code}`,
+      });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+      child.emit('spawn');
+      await ack;
+
+      child.emit('exit', code, signal);
+
+      expect(removeTaskMock).not.toHaveBeenCalled();
+      expect(unsettled).toHaveBeenCalledTimes(1);
+      onUnsettledAgentRunExit(undefined);
+    },
+  );
+
+  it('drops the entry of a killed remote-platform wrapper, whose stop the server never confirms', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    const unsettled = vi.fn();
+    onUnsettledAgentRunExit(unsettled);
+    const child = Object.assign(makeFakeChild(), { pid: 9944 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9944 });
+    const ack = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'openclaw',
+      operationId: 'op-remote-killed',
+    });
+    child.emit('spawn');
+    await ack;
+
+    child.emit('exit', null, 'SIGKILL');
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-remote-killed');
+    expect(unsettled).not.toHaveBeenCalled();
+    onUnsettledAgentRunExit(undefined);
+  });
+
+  it('drops the entry of a killed wrapper when the daemon cannot settle runs (managed device)', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    onUnsettledAgentRunExit(undefined);
+    const child = Object.assign(makeFakeChild(), { pid: 9955 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9955 });
+    const ack = spawnHeteroAgentRun({ ...baseParams, operationId: 'op-managed-killed' });
+    child.emit('spawn');
+    await ack;
+
+    child.emit('exit', null, 'SIGKILL');
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-managed-killed');
+  });
+
+  it('removes the entry of a wrapper the server stopped, without a settle request', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    const unsettled = vi.fn();
+    onUnsettledAgentRunExit(unsettled);
+    const child = Object.assign(makeFakeChild(), { pid: 9966 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9966 });
+    const ack = spawnHeteroAgentRun({ ...baseParams, operationId: 'op-server-stop' });
+    child.emit('spawn');
+    await ack;
+
+    markAgentRunStopRequested('op-server-stop');
+    child.emit('exit', 130, null);
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-server-stop');
+    expect(unsettled).not.toHaveBeenCalled();
+    onUnsettledAgentRunExit(undefined);
+  });
+
   it('does not remove the registry entry on exit when a newer PID replaced it', async () => {
     const child = makeFakeChild();
     Object.defineProperty(child, 'pid', { value: 7777 });
@@ -537,5 +612,204 @@ describe('spawnHeteroAgentRun Claude Code account routing', () => {
     child.emit('spawn');
 
     expect(await pending).toEqual({ status: 'accepted' });
+  });
+});
+
+describe('spawnHeteroAgentRun Codex account routing', () => {
+  const pinned = (externalAccountId: string) => ({
+    agentType: 'codex',
+    codexAccountRouting: {
+      candidates: [{ externalAccountId, name: `${externalAccountId}@example.com` }],
+      mode: 'pinned' as const,
+    },
+  });
+
+  beforeEach(() => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    codexIdentityMock.mockResolvedValue({ externalAccountId: 'seat-a' });
+  });
+
+  afterEach(() => {
+    spawnMock.mockReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('rejects a run the pool pinned to another Codex account than this device holds', async () => {
+    const result = await spawnHeteroAgentRun({ ...baseParams, ...pinned('seat-b') });
+
+    expect(result).toEqual({
+      reason: expect.stringContaining('seat-b@example.com'),
+      status: 'rejected',
+    });
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('runs a run pinned to the Codex account this device is signed in to', async () => {
+    vi.stubEnv('CODEX_API_KEY', 'ambient-key');
+    vi.stubEnv('OPENAI_API_KEY', 'ambient-key');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({ ...baseParams, ...pinned('seat-a') });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+
+    expect(await pending).toEqual({ status: 'accepted' });
+    expect(codexIdentityMock).toHaveBeenCalledOnce();
+    // The pool chose a subscription login: an inherited API key must not outrank it.
+    const childEnv = spawnMock.mock.calls[0][2].env;
+    expect(childEnv).not.toHaveProperty('CODEX_API_KEY');
+    expect(childEnv).not.toHaveProperty('OPENAI_API_KEY');
+  });
+});
+
+describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
+  it('forwards brainExec in stdin payload', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({
+      ...baseParams,
+      brainExec: {
+        deviceName: 'MacBook Pro',
+        handDeviceId: 'dev_hand_1',
+        handDeviceWorkspaceId: 'ws_1',
+        handWorkingDirectory: '/Users/dev/repo',
+        mode: 'local-system',
+      },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+    expect(await pending).toEqual({ status: 'accepted' });
+
+    const written = vi
+      .mocked(child.stdin.write)
+      .mock.calls.map(([c]) => String(c))
+      .join('');
+    const parsed = JSON.parse(written);
+    expect(parsed.brainExec).toEqual({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_1',
+      handDeviceWorkspaceId: 'ws_1',
+      handWorkingDirectory: '/Users/dev/repo',
+      mode: 'local-system',
+    });
+  });
+
+  it('pre-seeds sessionDevice cwd from handSystemInfo.homePath when handWorkingDirectory is unset', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const cliHomeDir = await import('node:fs/promises').then((m) =>
+      m.mkdtemp(`${os.tmpdir()}/lobe-agent-run-session-home-`),
+    );
+    vi.stubEnv('LOBEHUB_CLI_HOME', cliHomeDir);
+    const { readSessionDevice } = await import('./sessionDevice');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    try {
+      const pending = spawnHeteroAgentRun({
+        ...baseParams,
+        brainExec: {
+          deviceName: 'MacBook Pro',
+          handDeviceId: 'dev_hand_1',
+          handSystemInfo: {
+            desktopPath: '/Users/dev/Desktop',
+            homePath: '/Users/dev',
+            platform: 'darwin',
+          },
+          mode: 'local-system',
+        },
+        topicId: 'tpc_home_default',
+      });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+      child.emit('spawn');
+      expect(await pending).toEqual({ status: 'accepted' });
+
+      expect(readSessionDevice('tpc_home_default')).toMatchObject({
+        cwd: '/Users/dev',
+        deviceId: 'dev_hand_1',
+      });
+    } finally {
+      await import('node:fs/promises').then((m) =>
+        m.rm(cliHomeDir, { force: true, recursive: true }).catch(() => {}),
+      );
+    }
+  });
+
+  it('hosts a loopback proxy for claude-oauth-local-proxy, keeps the real token out of child env, and closes it on exit', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const tmpRoot = await import('node:fs/promises').then((m) =>
+      m.mkdtemp(`${os.tmpdir()}/lobe-agent-run-local-proxy-`),
+    );
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'ambient-oauth-should-be-cleared');
+
+    // Use a writable temp root for the seeded CLAUDE_CONFIG_DIR in this test.
+    const credsMod = await import('./agentCredentials');
+    vi.spyOn(credsMod, 'agentCredentialRootDir').mockReturnValue(tmpRoot);
+
+    const pending = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand_1',
+        mode: 'local-system',
+      },
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          token: 'sk-ant-oat-super-secret',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+    expect(await pending).toEqual({ status: 'accepted' });
+
+    const childEnv = spawnMock.mock.calls[0][2].env as Record<string, string | undefined>;
+    expect(childEnv.ANTHROPIC_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(childEnv.ANTHROPIC_AUTH_TOKEN).toBeTruthy();
+    expect(childEnv.ANTHROPIC_AUTH_TOKEN).not.toContain('sk-ant-oat-super-secret');
+    expect(childEnv.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect(JSON.stringify(childEnv)).not.toContain('sk-ant-oat-super-secret');
+
+    const proxyUrl = childEnv.ANTHROPIC_BASE_URL!;
+    // Proxy responds to unauthorized requests while alive (401, not connection refused).
+    const aliveRes = await fetch(`${proxyUrl}/v1/messages`, { method: 'POST' });
+    expect(aliveRes.status).toBe(401);
+
+    // Exiting the child tears down the ephemeral loopback proxy immediately.
+    child.emit('exit', 0, null);
+    await vi.waitFor(async () => {
+      await expect(fetch(`${proxyUrl}/v1/messages`, { method: 'POST' })).rejects.toThrow();
+    });
+
+    await import('node:fs/promises').then((m) =>
+      m.rm(tmpRoot, { force: true, recursive: true }).catch(() => {}),
+    );
+  });
+
+  it('rejects an expired claude-oauth-local-proxy credential without spawning', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const result = await spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'claude-code',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2020-01-01T00:00:00.000Z',
+          token: 'sk-ant-oat-expired',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+
+    expect(result.status).toBe('rejected');
+    expect(result.reason).toMatch(/expired/i);
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 });

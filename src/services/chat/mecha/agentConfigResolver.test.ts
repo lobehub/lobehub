@@ -277,7 +277,7 @@ describe('resolveAgentConfig', () => {
       expect(result.agentConfig.provider).toBe('openai');
     });
 
-    it('uses an ordinary member personal Agent/Chat mode for a public Workspace Agent', () => {
+    it('ignores a legacy personal Agent/Chat mode override for a public Workspace Agent', () => {
       vi.spyOn(agentSelectors.agentByIdSelectors, 'getAgentById').mockReturnValue(
         () => ({ userId: 'author-1', visibility: 'public', workspaceId: 'workspace-1' }) as any,
       );
@@ -292,7 +292,7 @@ describe('resolveAgentConfig', () => {
       const result = resolveAgentConfig({ agentId: 'test-agent' });
 
       expect(result.chatConfig).toMatchObject({
-        enableAgentMode: false,
+        enableAgentMode: true,
         enableStreaming: true,
       });
     });
@@ -332,38 +332,7 @@ describe('resolveAgentConfig', () => {
         );
       });
 
-      it('should include max_tokens when enableMaxTokens is true', () => {
-        vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
-          () =>
-            ({
-              enableMaxTokens: true,
-              enableReasoningEffort: false,
-            }) as any,
-        );
-
-        const result = resolveAgentConfig({ agentId: 'test-agent' });
-
-        expect(result.agentConfig.params.max_tokens).toBe(4096);
-        expect(result.agentConfig.params.reasoning_effort).toBeUndefined();
-        expect(result.agentConfig.params.temperature).toBe(0.7);
-      });
-
-      it('should set max_tokens to undefined when enableMaxTokens is false', () => {
-        vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
-          () =>
-            ({
-              enableMaxTokens: false,
-              enableReasoningEffort: true,
-            }) as any,
-        );
-
-        const result = resolveAgentConfig({ agentId: 'test-agent' });
-
-        expect(result.agentConfig.params.max_tokens).toBeUndefined();
-        expect(result.agentConfig.params.reasoning_effort).toBe('high');
-      });
-
-      it('should handle both params being enabled', () => {
+      it('strips legacy Chat-mode sampling overrides on ordinary Agent runs', () => {
         vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
           () =>
             ({
@@ -374,23 +343,9 @@ describe('resolveAgentConfig', () => {
 
         const result = resolveAgentConfig({ agentId: 'test-agent' });
 
-        expect(result.agentConfig.params.max_tokens).toBe(4096);
-        expect(result.agentConfig.params.reasoning_effort).toBe('high');
-      });
-
-      it('should handle both params being disabled', () => {
-        vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
-          () =>
-            ({
-              enableMaxTokens: false,
-              enableReasoningEffort: false,
-            }) as any,
-        );
-
-        const result = resolveAgentConfig({ agentId: 'test-agent' });
-
         expect(result.agentConfig.params.max_tokens).toBeUndefined();
         expect(result.agentConfig.params.reasoning_effort).toBeUndefined();
+        expect(result.agentConfig.params.temperature).toBeUndefined();
       });
 
       it('should not mutate original agent config', () => {
@@ -407,6 +362,7 @@ describe('resolveAgentConfig', () => {
         // Original should be unchanged
         expect(mockAgentConfigWithParams.params.max_tokens).toBe(4096);
         expect(mockAgentConfigWithParams.params.reasoning_effort).toBe('high');
+        expect(mockAgentConfigWithParams.params.temperature).toBe(0.7);
       });
 
       it('should skip params adjustment when params is undefined', () => {
@@ -878,8 +834,8 @@ describe('resolveAgentConfig', () => {
       });
 
       expect(result.agentConfig.params.max_tokens).toBeUndefined();
-      expect(result.agentConfig.params.reasoning_effort).toBe('high');
-      expect(result.agentConfig.params.temperature).toBe(0.7);
+      expect(result.agentConfig.params.reasoning_effort).toBeUndefined();
+      expect(result.agentConfig.params.temperature).toBeUndefined();
     });
 
     it('should handle gracefully when page-agent runtime is unavailable', () => {

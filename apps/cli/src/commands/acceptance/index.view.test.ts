@@ -91,7 +91,7 @@ describe('acceptance view', () => {
         vi.mocked(resolveWorkspaceId).mockReturnValue('ws-1');
         getWorkspace.mockResolvedValue({ slug: workspaceSlug });
       }
-      const url = `https://app.lobehub.com${workspaceSlug ? `/${workspaceSlug}` : ''}/acceptance/acc_1`;
+      const url = `https://lobehub.com${workspaceSlug ? `/${workspaceSlug}` : ''}/acceptance/acc_1`;
 
       expect(await run([ref, '--json'])).toEqual({ ...bundle, url });
       expect(await run([ref, '--json', 'acceptance,url'])).toEqual({

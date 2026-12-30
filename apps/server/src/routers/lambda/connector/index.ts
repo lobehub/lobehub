@@ -2,7 +2,7 @@ import { builtinTools } from '@lobechat/builtin-tools';
 import { getComposioAppByIdentifier, hasCallableMcpEndpoint } from '@lobechat/const';
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
 import type { ConnectorVisibility } from '@lobechat/types';
-import { CONNECTOR_VISIBILITIES, upsertPluginMode } from '@lobechat/types';
+import { CONNECTOR_VISIBILITIES, normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import {
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AgentModel } from '@/database/models/agent';
+import type { DecryptedConnector } from '@/database/models/connector';
 import {
   EvalConnectorUpdateError,
   withoutEvalConnectorMarker,
@@ -24,20 +25,18 @@ import {
   ConnectorStatus,
   ConnectorToolPermission,
 } from '@/database/schemas';
-import { getComposioClient } from '@/libs/composio';
-import { inferCrudType } from '@/libs/mcp/utils';
+import { getMCPConnectionErrorType, inferCrudType } from '@/libs/mcp/utils';
 import { mergeRouters, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { getConnectorRedirectUri } from '@/server/services/connector/oauth';
+import { resolveConnectorOAuthIdentity } from '@/server/services/connector/oauthIdentity';
 import { loadConnectorPresentation } from '@/server/services/connector/presentation';
 import {
+  ConnectorDeviceOwnerOnlyError,
+  ConnectorNoMcpEndpointError,
   syncConnectorToolsById,
   writeConnectorToolSyncInputs,
 } from '@/server/services/connector/sync';
-import {
-  removeByConnector,
-  scheduleRefreshByConnector,
-} from '@/server/services/inboundWebhook/lifecycle';
+import { scheduleRefreshByConnector } from '@/server/services/inboundWebhook/lifecycle';
 import {
   DeviceMcpManifestInputSchema,
   getDeviceMcpManifest,
@@ -54,8 +53,6 @@ import {
 
 import { assertWorkspaceRowManageable } from '../_helpers/assertWorkspaceRowManageable';
 import { toClientToolSyncInputs } from '../_helpers/clientToolSyncInputs';
-import { findComposioAccountConflict } from '../_helpers/composioAccountBinding';
-import { removeComposioProjection } from '../_helpers/composioProjection';
 import {
   assertBoundDeviceOperable,
   assertConnectorDeviceBindingAllowed,
@@ -70,9 +67,12 @@ import {
 } from '../_helpers/connectorManagePolicy';
 import { resolveDefaultPermission } from '../_helpers/connectorToolPermission';
 import { resolveVisibilityChange, resolveWriteVisibility } from '../_helpers/connectorVisibility';
+import { deleteConnectorEntirely } from '../_helpers/deleteConnector';
+import { resolveReAddedOAuthClient } from '../_helpers/reAddedOAuthClient';
 import { upsertConnectorEntry } from '../_helpers/upsertConnectorEntry';
 import { connectorAccountProcedures } from './accounts';
 import { connectorAgentScopeRouter } from './agentScope';
+import { connectorFeishuCliRouter } from './feishuCli';
 import { legacyMigrationRouter } from './legacyMigrationRouter';
 import { connectorProcedure, connectorWriteProcedure } from './procedures';
 import { connectorRunRouter } from './run';
@@ -318,10 +318,28 @@ const connectorCoreRouter = router({
 
   /**
    * The exact redirect URI the server will send to the OAuth/DCR endpoints.
-   * The Add modal must display THIS value (not a client-derived origin) so the
-   * URI the user registers matches the one used at authorize time.
+   * The form must display THIS value (not a client-derived origin) and store it
+   * with a client ID the user enters, so the URI they register matches the one
+   * used at authorize time. With `id`, the one that connector keeps using.
    */
-  getRedirectUri: wsCompatProcedure.query(() => ({ redirectUri: getConnectorRedirectUri() })),
+  getRedirectUri: connectorProcedure
+    .input(
+      z
+        .object({
+          /** See `startOAuth`. */
+          acceptsCallbackUrl: z.boolean().optional(),
+          id: z.string().uuid().optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) => {
+      const connector = input?.id ? await ctx.connectorModel.findById(input.id) : undefined;
+      const { redirectUri } = resolveConnectorOAuthIdentity({
+        acceptsCallbackUrl: input?.acceptsCallbackUrl,
+        existing: connector?.oidcConfig,
+      });
+      return { redirectUri };
+    }),
 
   /**
    * The caller's standing under the workspace connector policy: whether they may
@@ -468,13 +486,12 @@ const connectorCoreRouter = router({
     // not be fetched yet), and rollback-on-sync-failure must never delete a
     // connector the user already had.
     // Nothing when the row is gone by its update (see the retry below).
-    const reAdd = async (existing: {
-      agentId: string | null;
-      id: string;
-      metadata?: Record<string, unknown> | null;
-      userId: string;
-      visibility: ConnectorVisibility;
-    }) => {
+    const reAdd = async (
+      existing: Pick<
+        DecryptedConnector,
+        'agentId' | 'id' | 'mcpServerUrl' | 'metadata' | 'oidcConfig' | 'userId' | 'visibility'
+      >,
+    ) => {
       await assertWritable(existing);
       // The row keeps its server-owned metadata (its Composio account, its
       // mount): the client never authors it, and dropping the account here
@@ -482,8 +499,17 @@ const connectorCoreRouter = router({
       // publishes a private connection to the workspace again.
       const metadata =
         withServerOwnedMetadata(row.metadata ?? {}, existing.metadata) ?? row.metadata;
+      // Signing in again to the same server refreshes one account; the
+      // connector's other accounts, and the client that issued their tokens, stay.
+      // The status still resets: a marketplace row must not run its old tools
+      // until the install syncs the new ones (`isMarketplaceInstallRunnable`).
+      const oidcConfig = resolveReAddedOAuthClient(existing, row);
+      const keepsAccounts =
+        !!oidcConfig && (await ctx.connectorLinkModel.listByConnectorIds([existing.id])).length > 0;
+      const { credentials, ...rest } = row;
       const updated = await ctx.connectorModel.update(existing.id, {
-        ...row,
+        ...rest,
+        ...(keepsAccounts ? { oidcConfig } : { credentials }),
         metadata: metadata && Object.keys(metadata).length > 0 ? metadata : null,
       });
       return updated ? { id: existing.id, isNew: false } : undefined;
@@ -602,6 +628,23 @@ const connectorCoreRouter = router({
           ),
         };
       }
+      if (
+        changesUrl &&
+        target.oidcConfig?.scheme === 'pre_registration' &&
+        patch.oidcConfig !== null
+      ) {
+        // The authorization server saved with a pre-registered client was found
+        // through the old URL. The new URL discovers its own, unless one is given.
+        const next = patch.oidcConfig ?? target.oidcConfig;
+        if (next.issuer && !input.patch.oidcConfig?.issuer)
+          patch.oidcConfig = {
+            ...next,
+            authorizationEndpoint: undefined,
+            issuer: undefined,
+            registrationEndpoint: undefined,
+            tokenEndpoint: undefined,
+          };
+      }
       // Checked against who will run the connector after this write
       await assertConnectorDeviceBindingAllowed(ctx, {
         connector: { userId: target.userId, visibility: visibility ?? target.visibility },
@@ -675,59 +718,7 @@ const connectorCoreRouter = router({
       // Missing row → keep the delete idempotent, nothing to authorize.
       if (!target) return;
       await assertConnectorMaintainable(ctx, target);
-
-      const connectedAccountId = target.metadata?.composio?.connectedAccountId;
-      // The account this row names may also be held by other rows: a
-      // teammate's private connector, or one the caller may not maintain. Then
-      // the remote account and its projection are not this row's to remove;
-      // the row itself still goes.
-      if (
-        connectedAccountId &&
-        !(await findComposioAccountConflict(ctx, target, connectedAccountId))
-      ) {
-        try {
-          await getComposioClient().connectedAccounts.delete(connectedAccountId);
-        } catch (error) {
-          // Keep deletion recoverable when the remote account is already gone or
-          // Composio is temporarily unavailable. This matches deleteConnection:
-          // the local connector must not become impossible to remove.
-          console.warn('[Composio] Failed to delete remote connection:', error);
-        }
-
-        // Personal Composio connections still carry the legacy plugin projection.
-        // Agent-scoped connections never create one, so do not remove a base
-        // plugin that may belong to a separate personal connection.
-        if (!target.agentId) {
-          await removeComposioProjection(ctx.pluginModel, { ...target, connectedAccountId });
-        }
-      }
-
-      await removeByConnector(
-        ctx.serverDB,
-        { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-        input.id,
-      );
-      await ctx.connectorModel.delete(input.id);
-
-      // Agent-owned connector: also unpin its tool from the owning agent's
-      // `plugins`, so deleting it here matches the agent-profile delete (row +
-      // pin) and never leaves a dangling pin. Done server-side because the
-      // unified settings page has no safe access to an arbitrary agent's config
-      // (mirrors the profile page's client-side unpin, `upsertPluginMode(...,
-      // 'auto')`). Idempotent: re-running on an already-unpinned agent is a no-op.
-      if (target.agentId) {
-        const agentModel = new AgentModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
-        const config = await agentModel.getAgentConfigById(target.agentId);
-        if (config) {
-          await agentModel.update(target.agentId, {
-            plugins: upsertPluginMode(
-              config.plugins ?? undefined,
-              target.identifier,
-              'auto',
-            ) as any,
-          });
-        }
-      }
+      await deleteConnectorEntirely(ctx, target);
     }),
 
   /**
@@ -761,6 +752,17 @@ const connectorCoreRouter = router({
         if (
           err instanceof McpBoundDeviceUnavailableError ||
           err instanceof McpDeviceUnavailableError
+        )
+          throw new TRPCError({ cause: err, code: 'PRECONDITION_FAILED', message: err.message });
+        // Nothing to list from: a marketplace-hosted or client-synced connector
+        if (err instanceof ConnectorNoMcpEndpointError)
+          throw new TRPCError({ cause: err, code: 'BAD_REQUEST', message: err.message });
+        // Only the member who set it up can list it, or its credentials need
+        // reconnecting. Not a 403: clients read that as "you may not manage this
+        // connector" and drop the reason; not a 401, which reads as a sign-out.
+        if (
+          err instanceof ConnectorDeviceOwnerOnlyError ||
+          getMCPConnectionErrorType(err) === 'AUTHORIZATION_ERROR'
         )
           throw new TRPCError({ cause: err, code: 'PRECONDITION_FAILED', message: err.message });
         throw new TRPCError({
@@ -918,7 +920,8 @@ const connectorCoreRouter = router({
   syncBuiltinTool: connectorProcedure
     .input(z.object({ identifier: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {
-      const tool = builtinTools.find((t) => t.identifier === input.identifier);
+      const identifier = normalizeBuiltinToolIdentifier(input.identifier);
+      const tool = builtinTools.find((t) => t.identifier === identifier);
 
       if (!tool) {
         throw new TRPCError({
@@ -930,8 +933,8 @@ const connectorCoreRouter = router({
       const { connectorId, writable } = await upsertConnectorEntry(ctx, {
         avatar: tool.manifest.meta?.avatar,
         description: tool.manifest.meta?.description,
-        identifier: input.identifier,
-        name: tool.manifest.meta?.title || input.identifier,
+        identifier,
+        name: tool.manifest.meta?.title || identifier,
         sourceType: ConnectorSourceType.builtin,
       });
       if (!writable) return { connectorId, toolCount: 0 };
@@ -1049,6 +1052,7 @@ const connectorCoreRouter = router({
 export const connectorRouter = mergeRouters(
   connectorCoreRouter,
   connectorAgentScopeRouter,
+  connectorFeishuCliRouter,
   legacyMigrationRouter,
   connectorRunRouter,
 );

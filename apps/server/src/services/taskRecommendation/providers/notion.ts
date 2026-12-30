@@ -18,7 +18,8 @@ interface NotionSignal {
 const MAX_EXCERPT_LENGTH = 6000;
 const MAX_WORKSPACE_ITEMS = 50;
 const UNCHECKED_TASK_PATTERN = /^[\t ]*[-*][\t ]+\[[\t ]\][\t ]+/gm;
-const FOLLOW_UP_PATTERN = /\b(?:TODO|TBD|FIXME|follow[- ]?up|next steps?)\b/i;
+const FOLLOW_UP_PATTERN =
+  /(?:\b(?:TODO|TBD|FIXME|follow[- ]?up|next steps?|action items?)\b|待办|待定|待确认|下一步|后续计划|跟进事项)/i;
 
 const editTime = ({ lastEditedAt }: NotionItem): number => {
   if (!lastEditedAt) return 0;

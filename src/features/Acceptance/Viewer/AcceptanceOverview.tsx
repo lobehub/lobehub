@@ -3,9 +3,10 @@
 import { Flexbox, useResponsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useLocation } from 'react-router';
 
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import { sx } from '@/styles/sx';
 
 import { useAcceptanceScope } from './AcceptanceScope';
@@ -20,11 +21,9 @@ import { useAcceptanceComments } from './Comments/hooks';
 import ReviewerApprovalBar from './Comments/ReviewerApprovalBar';
 import AcceptanceOriginTopic from './Conversation/AcceptanceOriginTopic';
 import AcceptanceResources from './Evidence/AcceptanceResources';
-import { collectResources } from './Evidence/resources';
-import { AcceptanceFlow } from './Flow/AcceptanceFlow';
+import { collectResources, filterResources } from './Evidence/resources';
 import { getFlowNodeCount, resolveAcceptanceTab } from './Flow/flowNavigation';
 import AcceptanceEnterFocus from './Focus/AcceptanceEnterFocus';
-import GateReview from './Gate/GateReview';
 import AcceptanceGoal from './Header/AcceptanceGoal';
 import AcceptanceGoalEdit from './Header/AcceptanceGoalEdit';
 import AcceptanceIdentity from './Header/AcceptanceIdentity';
@@ -36,9 +35,19 @@ import { acceptanceReadingColumnMaxWidth, getAcceptanceBodyMaxWidth } from './la
 import { flowPlanPhase } from './Plan/planReview';
 import AcceptanceDecision from './Review/AcceptanceDecision';
 import { AcceptanceRepair } from './Review/AcceptanceRepair';
+import FlowSketch from './Skeleton/Flow';
 import { checksForTurn } from './turnChecks';
 import { useAcceptanceBundle } from './useAcceptanceBundle';
 import { useAcceptanceTurn } from './useAcceptanceTurn';
+
+// The flow canvas is only for the Flow tab.
+// Goal-gated acceptances only: the gate review drags in goal decisions, the
+// work summary and the skill directory.
+const GateReview = lazy(() => import('./Gate/GateReview'));
+
+const AcceptanceFlow = lazy(() =>
+  import('./Flow/AcceptanceFlow').then((m) => ({ default: m.AcceptanceFlow })),
+);
 
 const styles = stylex.create({
   headerBand: {
@@ -67,7 +76,7 @@ export const AcceptanceOverview = ({
   const { acceptanceId, embedded } = useAcceptanceScope();
   const { turn } = useAcceptanceTurn(embedded);
   const { data } = useAcceptanceBundle(acceptanceId);
-  const { items, threads } = useAcceptanceComments(acceptanceId);
+  const { isLoading: commentsLoading, items, threads } = useAcceptanceComments(acceptanceId);
   const [requestedTab, setTab] = useState<AcceptanceTabKey>();
   // A link to one comment has to land on the tab that shows it. The reader can
   // still leave: their own tab choice, once made, outranks the fragment.
@@ -84,7 +93,10 @@ export const AcceptanceOverview = ({
   // A Goal decision gate reviews its own frozen dossier, not a checklist.
   const gateDossier =
     data?.subject.type === 'goal_gate' ? rounds.at(-1)?.run.metadata?.releaseGate : undefined;
-  const resourceCount = collectResources(data?.checks ?? []).length;
+  const resourceCount = filterResources(collectResources(data?.checks ?? []), {
+    kind: 'all',
+    round: turn,
+  }).length;
   const bodyMaxWidth = tab === 'flow' ? 1500 : getAcceptanceBodyMaxWidth(tab);
   const decisionDocked = tab === 'flow' || (tab === 'checks' && !gateDossier);
 
@@ -129,13 +141,18 @@ export const AcceptanceOverview = ({
               checkCount={checks.length}
               flowCount={md ? flowCount : 0}
               resourceCount={resourceCount}
-              discussionCount={countDiscussionMessages({
-                approvals: [],
-                checks: data?.checks,
-                items,
-                rounds: rounds.map(({ run }) => run),
-                threads,
-              })}
+              discussionCount={
+                // A count is a claim: none until the comments are in.
+                commentsLoading
+                  ? undefined
+                  : countDiscussionMessages({
+                      approvals: [],
+                      checks: data?.checks,
+                      items,
+                      rounds: rounds.map(({ run }) => run),
+                      threads,
+                    })
+              }
               onChange={setTab}
             />
           </Flexbox>
@@ -152,9 +169,13 @@ export const AcceptanceOverview = ({
         {tab === 'discussion' ? (
           <AcceptanceDiscussion onOpenChecks={() => setTab('checks')} />
         ) : tab === 'flow' ? (
-          <AcceptanceFlow />
+          <Suspense fallback={<FlowSketch />}>
+            <AcceptanceFlow />
+          </Suspense>
         ) : tab === 'checks' && gateDossier ? (
-          <GateReview dossier={gateDossier} />
+          <Suspense fallback={<ArticleSketch style={{ padding: 0 }} />}>
+            <GateReview dossier={gateDossier} />
+          </Suspense>
         ) : tab === 'checks' ? (
           <>
             <AcceptanceCheckInventory toolbar={<AcceptanceCheckOwnerToolbar />} />

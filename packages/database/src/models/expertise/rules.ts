@@ -245,9 +245,12 @@ export const countUndistilledRejectionRounds = async (ctx: ExpertiseContext) => 
           : isNull(verifyCheckResults.workspaceId),
         eq(verifyCheckResults.userDecision, 'rejected'),
         isNotNull(verifyCheckResults.verifyRunId),
+        // A run's key ends in `:run:<verify run id>`. Comparing that tail for equality lets
+        // Postgres hash the keys once, instead of matching every key against every rejection.
         sql`not exists (
           select 1 from ${expertiseRuns}
-          where ${expertiseRuns.reflectionKey} like '%:run:' || ${verifyCheckResults.verifyRunId}::text
+          where right(${expertiseRuns.reflectionKey}, 36) = ${verifyCheckResults.verifyRunId}::text
+            and ${expertiseRuns.reflectionKey} like '%:run:%'
         )`,
       ),
     );

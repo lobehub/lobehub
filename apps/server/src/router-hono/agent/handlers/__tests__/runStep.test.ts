@@ -44,11 +44,13 @@ const mockScheduleOpportunisticInterventionExpirySweep = vi.hoisted(() => vi.fn(
 // Lets a test force the step-boundary flush to report a timeout; undefined
 // means use the real implementation.
 const flushOverride = vi.hoisted(() => ({ settled: undefined as boolean | undefined }));
+const mockHoldUntilSettled = vi.hoisted(() => vi.fn());
 
 vi.mock('@/server/utils/scheduleAfterResponse', async (importOriginal) => {
   const actual = await importOriginal<typeof ScheduleAfterResponseModule>();
   return {
     ...actual,
+    holdUntilSettled: mockHoldUntilSettled,
     flushScheduledWork: (options?: { timeoutMs?: number }) =>
       flushOverride.settled === undefined
         ? actual.flushScheduledWork(options)
@@ -327,6 +329,38 @@ describe('runStep handler', () => {
       upstashRetried: '3',
     });
     warnSpy.mockRestore();
+  });
+
+  describe('outliving the request', () => {
+    // A proxy cuts the response long before a step is done (CloudFront at
+    // 120s). The step keeps running, so it has to be held on its own: a
+    // draining server stops counting a cut connection as open.
+    it('holds the step until it settles, before the step finishes', async () => {
+      mockGetOperationMetadata.mockResolvedValue({ userId: 'user-1' });
+      let finishStep!: (value: unknown) => void;
+      mockExecuteStep.mockReturnValueOnce(new Promise((resolve) => (finishStep = resolve)));
+      const { ctx } = buildContext({ body: validBody });
+
+      const response = runStep(ctx);
+
+      expect(mockHoldUntilSettled).toHaveBeenCalledTimes(1);
+      expect(mockHoldUntilSettled.mock.calls[0][0]).toBe(response);
+
+      await vi.waitFor(() => expect(mockExecuteStep).toHaveBeenCalledTimes(1));
+      finishStep(initialDoneResult());
+      const res = await response;
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({ completed: true, operationId: 'op-1' });
+    });
+
+    it('holds early rejections too, without changing the response', async () => {
+      const { ctx } = buildContext({ jsonThrows: true });
+
+      const res = await runStep(ctx);
+
+      expect(mockHoldUntilSettled).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(400);
+    });
   });
 
   it('steps through AiAgentService scoped to the operation workspace', async () => {
@@ -656,6 +690,23 @@ describe('runStep inline step loop', () => {
     expect(second.stepIndex).toBe(3);
   });
 
+  it('gives every inlined step the same message row cache, and each invocation its own', async () => {
+    const invocationCache = async () => {
+      mockExecuteStep
+        .mockReset()
+        .mockResolvedValueOnce(runningStepResult(continuationFor(3)))
+        .mockResolvedValueOnce({ nextStepScheduled: false, state: doneState, success: true });
+      await runStep(buildContext({ body: validBody }).ctx);
+
+      const [first, second] = mockExecuteStep.mock.calls.map(([params]) => params.messageRowCache);
+      expect(first).toBeDefined();
+      expect(second).toBe(first);
+      return first;
+    };
+
+    expect(await invocationCache()).not.toBe(await invocationCache());
+  });
+
   it('holds one lock owner across every inlined step and releases it once', async () => {
     mockExecuteStep
       .mockResolvedValueOnce(runningStepResult(continuationFor(3)))
@@ -667,6 +718,11 @@ describe('runStep inline step loop', () => {
     for (const [params] of mockExecuteStep.mock.calls) {
       expect(params).toMatchObject({ retainStepLock: true, stepLockOwner: 'op-1:owner' });
     }
+    // Only a step this invocation already ran under the lock may skip the row check.
+    expect(mockExecuteStep.mock.calls.map(([params]) => params.ownsStepLock)).toEqual([
+      undefined,
+      true,
+    ]);
     expect(mockReleaseOperationLock).toHaveBeenCalledTimes(1);
     expect(mockReleaseOperationLock).toHaveBeenCalledWith('op-1', 'op-1:owner');
   });

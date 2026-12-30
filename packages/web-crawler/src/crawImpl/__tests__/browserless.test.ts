@@ -10,14 +10,14 @@ vi.spyOn(withTimeoutModule, 'withTimeout').mockImplementation((fn) =>
 );
 
 describe('browserless', () => {
-  it('should throw BrowserlessInitError when env vars not set', async () => {
+  it('reports missing configuration without exposing environment names', async () => {
     const originalEnv = { ...process.env };
     process.env = { ...originalEnv };
     delete process.env.BROWSERLESS_URL;
     delete process.env.BROWSERLESS_TOKEN;
 
     await expect(browserless('https://example.com', { filterOptions: {} })).rejects.toThrow(
-      '`BROWSERLESS_URL` or `BROWSERLESS_TOKEN` are required',
+      'The browserless crawler is not configured',
     );
 
     process.env = originalEnv;

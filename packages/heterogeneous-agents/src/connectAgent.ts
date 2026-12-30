@@ -1,11 +1,12 @@
 import { getLobeIconCDN } from '@lobehub/icons/es/features/getLobeIconCDN';
 
-import type { HeterogeneousAgentType, RemoteHeterogeneousAgentType } from './config';
+import type { ExternalAgentType, HeterogeneousAgentType } from './config';
 import {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  EXTERNAL_AGENT_CONFIGS,
   HETEROGENEOUS_AGENT_CONFIGS,
-  isRemoteHeterogeneousType,
+  isExternalAgentType,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from './config';
 
 /**
@@ -27,14 +28,18 @@ export const getHeterogeneousAgentAvatar = (iconId: string) =>
 /**
  * One connectable agent. `kind` mirrors the domain split: `cli` agents use
  * stream adapters, `runtime` agents are LobeHub-shipped local runtimes, and
- * `platform` agents use the notify-based task runner on a bound device.
+ * `external` agents bring their own runtime and run one turn at a time on a
+ * device — the built-in presets (OpenClaw, Hermes) and the agents a person
+ * registered on that device (`type: 'external'` plus `externalAgentId`).
  */
 export interface ConnectableAgentDescriptor {
-  /** CDN avatar to stamp on created cli agents (platform agents use the device profile's). */
+  /** CDN avatar to stamp on created cli agents (external agents use their own profile's). */
   avatar?: string;
   /** Spawn command — cli and runtime providers. */
   command?: string;
-  kind: 'cli' | 'platform' | 'runtime';
+  /** Registry id of an agent registered on the device (`type: 'external'` only). */
+  externalAgentId?: string;
+  kind: 'cli' | 'external' | 'runtime';
   title: string;
   type: HeterogeneousAgentType;
 }
@@ -54,8 +59,8 @@ export const CONNECTABLE_AGENT_DESCRIPTORS: ConnectableAgentDescriptor[] = [
     title: config.title,
     type: config.type,
   })),
-  ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map((config) => ({
-    kind: 'platform' as const,
+  ...EXTERNAL_AGENT_CONFIGS.map((config) => ({
+    kind: 'external' as const,
     title: config.title,
     type: config.type,
   })),
@@ -70,24 +75,48 @@ export interface ConnectAgentProfile {
   title?: string;
 }
 
-export type ConnectAgentTarget = { deviceId: string; kind: 'device' } | { kind: 'local' };
+export type ConnectAgentTarget =
+  { deviceId: string; kind: 'device' } | { deviceId?: string; kind: 'local' };
 
 export interface BuildConnectAgentConfigOptions {
-  overrides?: { description?: string; name?: string };
+  overrides?: ConnectAgentProfile & { name?: string };
   profile?: ConnectAgentProfile;
   provider: ConnectableAgentDescriptor;
   target: ConnectAgentTarget;
 }
 
-export const buildPlatformAgencyConfig = (
-  type: RemoteHeterogeneousAgentType,
+/**
+ * A registered external agent as a connectable row, for the wizard, the driver switch and
+ * `lh agent connect` alike.
+ */
+export const registeredExternalAgentDescriptor = (listing: {
+  avatar?: string;
+  id: string;
+  title: string;
+}): ConnectableAgentDescriptor => ({
+  avatar: listing.avatar,
+  externalAgentId: listing.id,
+  kind: 'external',
+  title: listing.title,
+  type: CUSTOM_EXTERNAL_AGENT_TYPE,
+});
+
+export const buildExternalAgencyConfig = (
+  type: ExternalAgentType,
   target: ConnectAgentTarget,
+  externalAgentId?: string,
 ) => ({
-  ...(target.kind === 'device'
+  // External agents always dispatch through the gateway, and `resolveExecutionPlan`
+  // ignores `boundDeviceId` when `executionTarget === 'local'` for them. Pin to
+  // `device` whenever a concrete deviceId is known.
+  ...(target.deviceId
     ? { boundDeviceId: target.deviceId, executionTarget: 'device' as const }
     : undefined),
-  heterogeneousProvider: { type },
+  heterogeneousProvider: { ...(externalAgentId && { externalAgentId }), type },
 });
+
+/** @deprecated Use `buildExternalAgencyConfig`. */
+export const buildPlatformAgencyConfig = buildExternalAgencyConfig;
 
 export const buildConnectAgentConfig = ({
   overrides,
@@ -97,29 +126,29 @@ export const buildConnectAgentConfig = ({
 }: BuildConnectAgentConfigOptions) => {
   const name = overrides?.name?.trim() || undefined;
 
-  if (provider.kind === 'platform' && isRemoteHeterogeneousType(provider.type)) {
+  if (provider.kind === 'external' && isExternalAgentType(provider.type)) {
     return {
-      agencyConfig: buildPlatformAgencyConfig(provider.type, target),
-      avatar: profile?.avatar || undefined,
+      agencyConfig: buildExternalAgencyConfig(provider.type, target, provider.externalAgentId),
+      avatar: overrides?.avatar || profile?.avatar || undefined,
       description: (overrides?.description ?? profile?.description)?.trim() || undefined,
       name,
       // Same stamp as the CLI branch below: readers that attribute a run by the
       // agent's provider (topic model snapshot, agent list, message tags) must
-      // see `openclaw`/`hermes`, not the inherited default chat provider.
+      // see the external agent's type, not the inherited default chat provider.
       provider: provider.type,
-      title: profile?.title || provider.title,
+      title: overrides?.title?.trim() || profile?.title || provider.title,
     };
   }
 
   // A runtime's command is only what the scan probes; launch resolves it itself.
   const command = provider.kind === 'cli' ? provider.command : undefined;
   const base = {
-    avatar: provider.avatar,
+    avatar: overrides?.avatar || provider.avatar,
     description: overrides?.description?.trim() || undefined,
     name,
     provider: provider.type,
     systemRole: '',
-    title: provider.title,
+    title: overrides?.title?.trim() || provider.title,
   };
 
   if (target.kind === 'device') {
@@ -128,6 +157,20 @@ export const buildConnectAgentConfig = ({
       agencyConfig: {
         boundDeviceId: target.deviceId,
         executionTarget: 'device' as const,
+        heterogeneousProvider: { command, type: provider.type },
+      },
+    };
+  }
+
+  // Store `local` with the desktop's own `boundDeviceId` (mirroring `useSelectExecutionTarget`)
+  // so 1-on-1 desktop chat keeps fast in-process IPC while server-dispatched runs (Channels,
+  // group conversations, web, scheduled tasks) route back to this computer via the gateway.
+  if (target.deviceId) {
+    return {
+      ...base,
+      agencyConfig: {
+        boundDeviceId: target.deviceId,
+        executionTarget: 'local' as const,
         heterogeneousProvider: { command, type: provider.type },
       },
     };

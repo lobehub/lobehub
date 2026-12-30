@@ -12,6 +12,7 @@ import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,
 } from './conversationResourceGuard';
+import { guestRunMessageModel } from './guestRunReader';
 import { projectSharedTopicMessages } from './projectSharedTopicMessages';
 import { resolveContext } from './resolveContext';
 
@@ -40,6 +41,8 @@ export const messagesByCursorInputSchema = z.object({
   // Same opt-in as `getMessages`: only clients that ship the `file` work
   // descriptor ask for `file` work summaries.
   includeFileWorks: z.boolean().optional(),
+  /** Same opt-in as `getMessages`: omit `reasoning.content` in SQL for settled rows. */
+  omitReasoningContent: z.boolean().optional(),
   /** Same opt-in as `getMessages`: render-facing tool view models. */
   projectToolPayloads: z.boolean().optional(),
   roundLimit: z.number().int().positive().max(MAX_CURSOR_ROUND_LIMIT).optional(),
@@ -68,6 +71,7 @@ export const readMessagesByCursor = async (
 ) => {
   const {
     direction = 'backward',
+    omitReasoningContent,
     projectToolPayloads,
     topicShareId,
     topicId,
@@ -137,12 +141,29 @@ export const readMessagesByCursor = async (
     { db: ctx.serverDB, userId: ctx.userId, workspaceId: wsId },
     [resolved],
   );
-  const page = await messageModel.queryTopicMessagesByCursor(
-    { ...queryParams, ...resolved, direction, topicId },
-    {
-      postProcessUrl: (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path }),
-    },
-  );
+  const read = (model: MessageModel) =>
+    model.queryTopicMessagesByCursor(
+      {
+        ...queryParams,
+        ...resolved,
+        direction,
+        omitOversizedToolContent: projectToolPayloads,
+        omitReasoningContent,
+        topicId,
+        viewModelPluginState: projectToolPayloads,
+      },
+      {
+        postProcessUrl: (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path }),
+      },
+    );
+  let page = await read(messageModel);
+  if (page.messages.length === 0) {
+    const guestModel = await guestRunMessageModel(
+      { serverDB: ctx.serverDB, userId: ctx.userId, workspaceId: wsId },
+      topicId,
+    );
+    if (guestModel) page = await read(guestModel);
+  }
 
   // Same rule as `getMessages`: only the caller knows whether this page is
   // rendered or fed to a model, so projection is opt-in per read.

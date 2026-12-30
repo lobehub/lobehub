@@ -57,6 +57,8 @@ export const createHarness = (params: {
   topicAgentId?: string | null;
   topicId: string;
   threadId?: string;
+  userId?: string;
+  workspaceId?: string;
 }) => {
   let nextMsgIdSeq = 0;
   const messages = new Map<string, FakeMessage>();
@@ -105,6 +107,44 @@ export const createHarness = (params: {
       });
       return { success: true };
     }),
+    // Mirrors `MessageModel.updateStreamedContent`: per channel, a stored seq newer
+    // than the write's leaves the column and its stamp alone.
+    updateStreamedContent: vi.fn(
+      async (
+        id: string,
+        input: {
+          content?: string;
+          metadata?: Record<string, any>;
+          reasoning?: { content?: string };
+          reasoningSeq?: number;
+          textSeq?: number;
+        },
+      ) => {
+        const existing = messages.get(id);
+        if (!existing) return { applied: false };
+        const storedSeq = (key: string) => Number(existing.metadata?.[key] ?? 0) || 0;
+        const textStale = !!input.textSeq && storedSeq('heteroTextSnapshotSeq') > input.textSeq;
+        const reasoningStale =
+          !!input.reasoningSeq && storedSeq('heteroReasoningSnapshotSeq') > input.reasoningSeq;
+        if (textStale && reasoningStale) return { applied: false };
+        messages.set(id, {
+          ...existing,
+          ...(input.content !== undefined && !textStale ? { content: input.content } : {}),
+          ...(input.reasoning !== undefined && !reasoningStale
+            ? { reasoning: input.reasoning }
+            : {}),
+          metadata: {
+            ...existing.metadata,
+            ...input.metadata,
+            ...(input.textSeq && !textStale ? { heteroTextSnapshotSeq: input.textSeq } : {}),
+            ...(input.reasoningSeq && !reasoningStale
+              ? { heteroReasoningSnapshotSeq: input.reasoningSeq }
+              : {}),
+          },
+        });
+        return { applied: true };
+      },
+    ),
     updateToolMessage: vi.fn(
       async (
         id: string,
@@ -190,6 +230,8 @@ export const createHarness = (params: {
     messageModel: messageModel as any,
     threadModel: threadModel as any,
     topicModel: topicModel as any,
+    userId: params.userId,
+    workspaceId: params.workspaceId,
   });
 
   return { handler, messageModel, messages, threadModel, threads, topicModel };

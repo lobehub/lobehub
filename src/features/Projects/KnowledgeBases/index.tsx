@@ -76,7 +76,7 @@ export function ProjectKnowledgeBaseSettings({ detail }: { detail: ProjectDetail
           </Text>
           <Text type="secondary">{t('knowledgeBases.description')}</Text>
         </Flexbox>
-        <Button disabled={!canManage} icon={LinkIcon} type="primary" onClick={openPicker}>
+        <Button disabled={!canManage} icon={LinkIcon} variant="primary" onClick={openPicker}>
           {t('knowledgeBases.link')}
         </Button>
       </Flexbox>

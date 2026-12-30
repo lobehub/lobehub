@@ -14,6 +14,7 @@ interface SpawnedSession {
   id: string;
   pid: number;
   shell: string;
+  writeInput: (data: string) => Promise<void>;
 }
 
 export interface TerminalPane {
@@ -54,7 +55,11 @@ interface ChatTerminalActions {
   closePane: (topicKey: string, paneId: string) => void;
   closeTab: (topicKey: string, tabId: string) => void;
   /** `deviceId` is where the shell runs; omitted means this machine. */
-  createTab: (topicKey: string, cwd?: string, deviceId?: string) => Promise<void>;
+  createTab: (
+    topicKey: string,
+    cwd?: string,
+    deviceId?: string,
+  ) => Promise<SpawnedSession | undefined>;
   setActivePane: (topicKey: string, tabId: string, paneId: string) => void;
   setActiveTab: (topicKey: string, tabId: string) => void;
   setPaneFlex: (topicKey: string, tabId: string, flex: number[]) => void;
@@ -108,11 +113,17 @@ export const useChatTerminalStore = create<ChatTerminalActions & ChatTerminalSta
       // A device session owns its own polling transport, which also registers
       // the sink routing this terminal's input back to that device. Without a
       // target the shell is local, and only the desktop app has one.
-      const info: SpawnedSession = deviceId
-        ? (await DeviceTerminalSession.open(deviceId, { cols: 80, cwd, rows: 24 })).info
-        : await electronTerminalService.createSession({ cols: 80, cwd, rows: 24 });
+      const params = { cols: 80, cwd, rows: 24 };
+      const remote = deviceId ? await DeviceTerminalSession.open(deviceId, params) : undefined;
+      const info = remote ? remote.info : await electronTerminalService.createSession(params);
       xtermManager.ensure(info.id);
-      return info;
+      return {
+        ...info,
+        writeInput: (data: string) =>
+          remote
+            ? remote.writeInput(data)
+            : electronTerminalService.writeSession({ data, id: info.id }),
+      };
     } catch (error) {
       log('failed to create terminal session for %s: %O', topicKey, error);
       set((s) => ({
@@ -210,6 +221,7 @@ export const useChatTerminalStore = create<ChatTerminalActions & ChatTerminalSta
           ],
         },
       });
+      return info;
     },
 
     creatingByTopic: {},

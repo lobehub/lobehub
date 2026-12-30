@@ -1,4 +1,4 @@
-import { matchChannelThread } from '@/features/Channels/paths';
+import { matchChannelThread } from '@lobechat/const';
 
 /**
  * Whether the title bar drops its device and cloud status icons for this page. A Channel thread

@@ -132,7 +132,7 @@ const GateDecision = ({ dossier, inModal, onDecided }: GateDecisionProps) => {
           {hint(t('acceptance.bar.readOnlyReason'))}
           <div {...stylex.props(styles.actions)}>
             <Button disabled>{t('acceptance.gate.revise')}</Button>
-            <Button disabled type={'primary'}>
+            <Button disabled variant={'primary'}>
               {releaseLabel}
             </Button>
           </div>
@@ -181,7 +181,7 @@ const GateDecision = ({ dossier, inModal, onDecided }: GateDecisionProps) => {
             </Button>
             <Button
               loading={pending}
-              type={'primary'}
+              variant={'primary'}
               onClick={() =>
                 run('release', () =>
                   verifyService.acceptDelivery(data.acceptance.id, undefined, { roundId }),

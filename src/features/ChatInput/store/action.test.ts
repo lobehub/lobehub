@@ -177,6 +177,17 @@ describe('ChatInput store actions', () => {
     expect(editor.cleanDocument).toHaveBeenCalledOnce();
   });
 
+  it('tells the host a send was made with the alternate send key', () => {
+    const onSend = vi.fn();
+    const store = createStore({ editor: createHelloEditor() as unknown as IEditor, onSend });
+
+    store.getState().handleSendButton({ alternate: true });
+    store.getState().handleSendButton();
+
+    expect(onSend.mock.calls[0][0].alternate).toBe(true);
+    expect(onSend.mock.calls[1][0].alternate).toBeUndefined();
+  });
+
   it('does not record history when the input history feature is disabled', () => {
     const editor = createHelloEditor();
     const store = createStore({
@@ -520,6 +531,24 @@ describe('sending while uploads are in flight', () => {
     expect([...syncPayload.refs.values()]).toEqual([{ fileId: 'b', number: 1, src: 'blob:b' }]);
   });
 
+  it('keeps the alternate send key through the wait for uploads', () => {
+    const onSend = vi.fn();
+    const store = createStore({
+      contextSelectionKey: KEY,
+      draftKey: KEY,
+      editor: createHelloEditor() as unknown as IEditor,
+      onSend,
+      queueSendWhileUploading: true,
+    });
+    setUploads([upload('a', 'uploading')]);
+
+    store.getState().handleSendButton({ alternate: true });
+    setUploads([upload('a', 'success')]);
+
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onSend.mock.calls[0][0].alternate).toBe(true);
+  });
+
   it('drops a queued send once the composer shows another conversation', () => {
     const onSend = vi.fn();
     const store = createStore({
@@ -573,5 +602,31 @@ describe('sending while uploads are in flight', () => {
 
     expect(onSend).toHaveBeenCalledOnce();
     expect(store.getState().uploadQueuedSend).toBeUndefined();
+  });
+  it('lets the host decide per send whether to wait for uploads', () => {
+    const onSend = vi.fn();
+    let wait = false;
+    const queueSendWhileUploading = vi.fn(() => wait);
+    const store = createStore({
+      contextSelectionKey: KEY,
+      draftKey: KEY,
+      editor: createHelloEditor() as unknown as IEditor,
+      onSend,
+      queueSendWhileUploading,
+    });
+    setUploads([upload('a', 'uploading')]);
+
+    // The host sends while the upload runs: onSend gets it at once.
+    store.getState().handleSendButton();
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(queueSendWhileUploading).toHaveBeenCalledWith({ editorData: expect.anything() });
+
+    // The host needs the upload first: the send waits for it.
+    wait = true;
+    store.getState().handleSendButton();
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(selectors.isSendQueuedForUploads(store.getState())).toBe(true);
+    setUploads([upload('a', 'success')]);
+    expect(onSend).toHaveBeenCalledTimes(2);
   });
 });

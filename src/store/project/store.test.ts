@@ -7,9 +7,9 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,19 +28,13 @@ import {
 
 const mocks = vi.hoisted(() => ({
   activeWorkspaceId: null as string | null,
-  enableChannels: false,
   refreshChannelList: vi.fn(),
   refreshProjectTopics: vi.fn(),
   syncFavoriteSnapshot: vi.fn(),
 }));
 
-vi.mock('@/store/serverConfig', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  getServerConfigStoreState: () => ({ featureFlags: { enableChannels: mocks.enableChannels } }),
-}));
-
-vi.mock('@/store/channel', () => ({
-  channelActions: { refreshList: mocks.refreshChannelList },
+vi.mock('@/business/client/channel/storeHooks', () => ({
+  refreshChannelListIfEnabled: mocks.refreshChannelList,
 }));
 
 vi.mock('@/store/projectWorkingDirectory', () => ({
@@ -110,7 +104,7 @@ describe('project store replicas', () => {
 
   beforeEach(() => {
     mocks.activeWorkspaceId = null;
-    mocks.enableChannels = false;
+    mocks.refreshChannelList.mockClear();
     useScope(`project-user-${randomUUID()}:personal`);
     act(() => useProjectStore.setState(initialProjectState));
   });
@@ -379,6 +373,17 @@ describe('project store replicas', () => {
       expect(useProjectStore.getState().projectDetailMap.launch).toBeUndefined();
     });
 
+    it("refetches the Channel list after a delete, so the project's Channels show standalone", async () => {
+      seed();
+      await waitSeeded();
+      vi.mocked(projectService.delete).mockResolvedValue(ok(project('p1')) as any);
+      vi.mocked(projectService.listAll).mockResolvedValue(ok([project('p2')]) as any);
+
+      await act(() => useProjectStore.getState().deleteProject('p1'));
+
+      await waitFor(() => expect(mocks.refreshChannelList).toHaveBeenCalledTimes(1));
+    });
+
     it('drops a removed member from the page at once, then reconciles with the server', async () => {
       const original = seed();
       await waitSeeded();
@@ -476,17 +481,12 @@ describe('project store replicas', () => {
       );
       expect(useProjectStore.getState().projectListMap.all[0].id).toBe('p3');
     });
-    it("refetches Channels for the new project's default Channel only while they are on", async () => {
+    it("asks to refetch Channels after a create, for the new project's default Channel", async () => {
       seed();
       await waitSeeded();
       vi.mocked(projectService.create).mockResolvedValue(ok(project('p3', 'Launch')) as any);
       vi.mocked(projectService.listAll).mockImplementation(pending);
-      mocks.refreshChannelList.mockResolvedValue(undefined);
 
-      await act(() => useProjectStore.getState().createProject({ name: 'Launch' }));
-      expect(mocks.refreshChannelList).not.toHaveBeenCalled();
-
-      mocks.enableChannels = true;
       await act(() => useProjectStore.getState().createProject({ name: 'Launch' }));
       await waitFor(() => expect(mocks.refreshChannelList).toHaveBeenCalledTimes(1));
     });
@@ -512,6 +512,53 @@ describe('project store replicas', () => {
         await useProjectStore.getState().updateProject('p1', { description: 'Plan' } as any);
       });
       expect(mocks.syncFavoriteSnapshot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Activity hide and reveal deduping', () => {
+    const flushAnimationFrame = () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 20));
+      });
+
+    it('dedupes project list revalidation on reveal and still refetches after hidden invalidation', async () => {
+      const listAll = vi
+        .mocked(projectService.listAll)
+        .mockResolvedValue(ok([project('p1', 'Cached')]) as any);
+      const cache = new Map();
+      let latest = { isValidating: false };
+
+      const Probe = () => {
+        latest = useProjectStore((s) => s.useFetchProjectList)(true);
+        return null;
+      };
+      const renderTree = (visible: boolean) =>
+        createElement(
+          SWRConfig,
+          { value: { dedupingInterval: 0, provider: () => cache } },
+          createElement(MutateBridge),
+          createElement(Activity, {
+            children: createElement(Probe),
+            mode: visible ? 'visible' : 'hidden',
+          }),
+        );
+
+      const { rerender } = render(renderTree(true));
+      await waitFor(() => expect(listAll).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(latest.isValidating).toBe(false));
+
+      rerender(renderTree(false));
+      rerender(renderTree(true));
+      await act(() => flushAnimationFrame());
+
+      expect(listAll).toHaveBeenCalledTimes(1);
+      expect(latest.isValidating).toBe(false);
+
+      rerender(renderTree(false));
+      await act(() => useProjectStore.getState().refreshProjectList());
+      rerender(renderTree(true));
+
+      await waitFor(() => expect(listAll).toHaveBeenCalledTimes(2));
     });
   });
 });

@@ -192,6 +192,25 @@ class AcceptanceEvidenceExecutionRuntime {
       };
     }
 
+    // `type` is required by the tool schema, but models still drop it — most
+    // often on a documentId-only item. Left unchecked it reaches the insert and
+    // fails the NOT NULL column as a server error. Guessing a type would let the
+    // coverage gate count the item as a medium the agent never claimed, so ask
+    // for it instead, the same way the other shape errors do.
+    const untyped = params.evidence.find(
+      (item) => typeof item.type !== 'string' || !item.type.trim(),
+    );
+    if (untyped) {
+      return {
+        content:
+          'Every evidence item needs a `type` — the one the criterion requires (listCriteria ' +
+          'shows it), e.g. "text" for an observation or "markdown" for a document. ' +
+          `The server received only [${describeEvidenceFields(untyped)}] for the rejected item.`,
+        error: 'INVALID_EVIDENCE',
+        success: false,
+      };
+    }
+
     // A visual type is a claim about an artifact a reviewer can open. Prose
     // saying a screenshot was taken is not that claim's evidence — a live run
     // submitted `{ type: 'screenshot', content: '…(see the screenshot file)' }`

@@ -76,7 +76,7 @@ const rootIds = (feed?: { items: DocumentCommentThread[] }) =>
   feed?.items.map(({ root }) => root.id);
 
 /** Never-resolving fetch: the first frame can only come from storage. */
-const pending = () => new Promise<never>(() => {});
+const pending = () => new Promise<never>(() => {}) as never;
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;

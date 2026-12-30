@@ -7,24 +7,54 @@ import {
   getTextInputUnitRate,
   getTextOutputUnitRate,
   getWriteCacheInputUnitRate,
+  weighCacheWriteTokens,
 } from '@/utils/pricing';
 
 const PER_MILLION = 1_000_000;
 
-// Pricing is keyed by `provider/model` with an `model`-only fallback so messages
-// whose stored provider differs from the model-bank providerId still resolve.
+// Keep the first priced card as the fallback for messages with a different provider.
 const pricingByKey = new Map<string, Pricing | undefined>();
-for (const m of LOBE_DEFAULT_MODEL_LIST) {
-  pricingByKey.set(`${m.providerId}/${m.id}`, m.pricing);
-  if (!pricingByKey.has(m.id)) pricingByKey.set(m.id, m.pricing);
+for (const { id, pricing, providerId } of LOBE_DEFAULT_MODEL_LIST) {
+  pricingByKey.set(`${providerId}/${id}`, pricing);
+  if (pricing && !pricingByKey.has(id)) pricingByKey.set(id, pricing);
 }
+
+const pricingProviders = new Map([
+  ['antigravity', 'google'],
+  ['claude-code', 'anthropic'],
+  ['codex', 'openai'],
+  ['deepseek-harness', 'deepseek'],
+  ['grok-build', 'xai'],
+  ['kimi-code', 'moonshot'],
+]);
 
 const lookupPricing = (provider?: string | null, model?: string | null): Pricing | undefined => {
   if (!model) return undefined;
-  if (provider && pricingByKey.has(`${provider}/${model}`)) {
-    return pricingByKey.get(`${provider}/${model}`);
-  }
-  return pricingByKey.get(model);
+
+  const pricingProvider = provider ? (pricingProviders.get(provider) ?? provider) : undefined;
+  const exactKey = pricingProvider ? `${pricingProvider}/${model}` : undefined;
+  if (exactKey && pricingByKey.has(exactKey)) return pricingByKey.get(exactKey);
+
+  const lookup = (modelId: string) => {
+    const segments = modelId.toLowerCase().split('/');
+    const vendor = segments.length > 1 ? segments[0] : undefined;
+    const short = segments.at(-1)!.replace(/\[1m\]$/, '');
+    const normalized = short.startsWith('claude-') ? short.replaceAll('.', '-') : short;
+    const unversioned = normalized.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, '');
+
+    return (
+      (pricingProvider && pricingByKey.get(`${pricingProvider}/${modelId}`)) ||
+      (vendor && pricingByKey.get(`${vendor}/${normalized}`)) ||
+      pricingByKey.get(modelId) ||
+      (pricingProvider && pricingByKey.get(`${pricingProvider}/${normalized}`)) ||
+      pricingByKey.get(normalized) ||
+      (pricingProvider && pricingByKey.get(`${pricingProvider}/${unversioned}`)) ||
+      pricingByKey.get(unversioned)
+    );
+  };
+
+  const withoutEffort = model.replace(/-(?:minimal|low|medium|high|xhigh|max)(?=\[1m\]$|$)/i, '');
+  return lookup(model) ?? (withoutEffort === model ? undefined : lookup(withoutEffort));
 };
 
 // Pricing rates live in the model's currency (per million tokens). Normalize to
@@ -47,6 +77,7 @@ export interface MessageCostSplit {
   inputTokens: number;
   outputCost: number;
   outputTokens: number;
+  priced: boolean;
   totalCost: number;
   totalTokens: number;
 }
@@ -82,7 +113,8 @@ export const computeMessageCostSplit = (
   let freshInputCost =
     inputRate === undefined ? 0 : ((cacheMissTokens + toolTokens) * inputRate) / PER_MILLION;
   let cacheReadCost = cachedRate === undefined ? 0 : (cacheReadTokens * cachedRate) / PER_MILLION;
-  let cacheWriteCost = writeRate === undefined ? 0 : (cacheWriteTokens * writeRate) / PER_MILLION;
+  let cacheWriteCost =
+    writeRate === undefined ? 0 : (weighCacheWriteTokens(usage ?? {}) * writeRate) / PER_MILLION;
   let outputCost = outputRate === undefined ? 0 : (outputTokens * outputRate) / PER_MILLION;
   let computedTotal = freshInputCost + cacheReadCost + cacheWriteCost + outputCost;
 
@@ -117,7 +149,23 @@ export const computeMessageCostSplit = (
     inputTokens: totalInputTokens,
     outputCost,
     outputTokens,
+    priced: storedCost > 0 || inputRate !== undefined || outputRate !== undefined,
     totalCost: computedTotal,
     totalTokens: usage?.totalTokens ?? totalInputTokens + outputTokens,
+  };
+};
+
+/** Keep message totals and component sums in sync with the allocated run cost. */
+export const reconcileRunCost = (split: MessageCostSplit, cost: number): MessageCostSplit => {
+  if (!split.totalCost) return { ...split, inputCost: cost, priced: true, totalCost: cost };
+  const ratio = cost / split.totalCost;
+  return {
+    ...split,
+    cachedInputCost: split.cachedInputCost * ratio,
+    cacheWriteCost: split.cacheWriteCost * ratio,
+    inputCost: split.inputCost * ratio,
+    outputCost: split.outputCost * ratio,
+    priced: true,
+    totalCost: cost,
   };
 };

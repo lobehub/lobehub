@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { UserMemoryConsolidationModel } from '@/database/models/userMemory/consolidation';
 import { getServerDB } from '@/database/server';
+import { appEnv } from '@/envs/app';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { MemoryExtractionWorkflowService } from '@/server/services/memory/userMemory/extract';
 
@@ -44,8 +45,7 @@ export const memoryUserMemoryConsolidation = async (c: Context) => {
       return c.json({ message: 'Consolidation run reverted.', ...result }, 200);
     }
 
-    // The workflow destination comes from admin config or this request's origin, never the body.
-    const baseUrl = webhook.baseUrl || new URL(c.req.url).origin;
+    const baseUrl = webhook.baseUrl || appEnv.APP_URL;
     const results = await pMap(
       [...new Set(params.userIds)],
       async (userId) => {

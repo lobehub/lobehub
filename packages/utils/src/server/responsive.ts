@@ -1,5 +1,6 @@
-import { headers } from 'next/headers';
 import { UAParser } from 'ua-parser-js';
+
+import { requestHeaders } from '@/server/utils/requestScope';
 
 /**
  * check mobile device in server
@@ -9,8 +10,7 @@ export const isMobileDevice = async () => {
     throw new Error('[Server method] you are importing a server-only module outside of server');
   }
 
-  const { get } = await headers();
-  const ua = get('user-agent');
+  const ua = requestHeaders().get('user-agent');
 
   // console.debug(ua);
   const device = new UAParser(ua || '').getDevice();
@@ -26,8 +26,7 @@ export const gerServerDeviceInfo = async () => {
     throw new Error('[Server method] you are importing a server-only module outside of server');
   }
 
-  const { get } = await headers();
-  const ua = get('user-agent');
+  const ua = requestHeaders().get('user-agent');
 
   const parser = new UAParser(ua || '');
 

@@ -562,6 +562,7 @@ describe('UploadService', () => {
           value: vi.fn(() => new Blob(['part'])),
         });
         vi.mocked(lambdaClient.upload.createS3MultipartUpload.mutate).mockResolvedValue({
+          partSize: 32 * 1024 * 1024,
           uploadId: 'upload-1',
         });
         vi.mocked(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).mockResolvedValue(
@@ -609,6 +610,7 @@ describe('UploadService', () => {
       Object.defineProperty(largeFile, 'size', { value: 64 * 1024 * 1024 });
       Object.defineProperty(largeFile, 'slice', { value: vi.fn(() => new Blob(['part'])) });
       vi.mocked(lambdaClient.upload.createS3MultipartUpload.mutate).mockResolvedValue({
+        partSize: 32 * 1024 * 1024,
         uploadId: 'upload-1',
       });
       vi.mocked(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).mockResolvedValue(
@@ -643,6 +645,7 @@ describe('UploadService', () => {
       const largeFile = new File(['small fixture'], 'large.bin');
       Object.defineProperty(largeFile, 'size', { value: 64 * 1024 * 1024 });
       vi.mocked(lambdaClient.upload.createS3MultipartUpload.mutate).mockResolvedValue({
+        partSize: 32 * 1024 * 1024,
         uploadId: 'upload-1',
       });
       vi.mocked(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).mockRejectedValue(

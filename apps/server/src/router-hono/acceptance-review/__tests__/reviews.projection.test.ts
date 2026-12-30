@@ -17,8 +17,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AcceptanceReviewModel } from '@/database/models/acceptanceReview';
-import { ProjectModel } from '@/database/models/project';
 import { ProjectMemberModel } from '@/database/models/projectReview';
+import { ProjectRepository } from '@/database/repositories/project';
 import {
   cleanupTestUser,
   createTestUser,
@@ -120,7 +120,7 @@ beforeEach(async () => {
     { role: 'member', userId: memberId, workspaceId: workspace.id },
   ]);
   const projectId = (
-    await new ProjectModel(serverDB, ownerId, workspace.id).create({
+    await new ProjectRepository(serverDB, ownerId, workspace.id).create({
       identifier: 'SITE',
       name: 'Site',
     })

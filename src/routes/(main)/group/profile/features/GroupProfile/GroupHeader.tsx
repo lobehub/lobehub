@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import BackgroundSwatches from '@/features/AgentSetting/AgentMeta/BackgroundSwatches';
 import { usePermission } from '@/hooks/usePermission';
 import GroupAvatar from '@/routes/(main)/group/features/GroupAvatar';
@@ -84,7 +85,10 @@ const GroupHeader = memo(() => {
 
       setUploading(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({
+          file,
+          ref: { kind: 'chat_group', type: 'avatar' },
+        });
         if (result?.url) {
           updateGroupMetaById(gid, { avatar: result.url });
         }
@@ -153,7 +157,7 @@ const GroupHeader = memo(() => {
           {
             label: (
               <Tooltip title={t('backgroundColor.title')}>
-                <Icon icon={PaletteIcon} size={{ size: 20, strokeWidth: 2.5 }} />
+                <Icon icon={PaletteIcon} size={{ size: ICON_SIZE.xl, strokeWidth: 2.5 }} />
               </Tooltip>
             ),
             render: () => (

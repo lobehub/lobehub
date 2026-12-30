@@ -28,8 +28,6 @@
   "features.imessage.title": "iMessage 通道",
   "features.inAppBrowser.desc": "在對話側邊欄中顯示瀏覽器標籤：嵌入式瀏覽器可直接開啟搜尋結果，並讓客服人員可見地瀏覽。",
   "features.inAppBrowser.title": "內嵌瀏覽器",
-  "features.messageTextSelectionActions.desc": "在聊天訊息中選取文字時顯示快速操作，讓選取的文字可以添加到下一次對話的上下文中。",
-  "features.messageTextSelectionActions.title": "訊息文字選取操作",
   "features.oauthApps.desc": "在個人和工作區設定中顯示 OAuth 應用程式管理。此功能預設為隱藏。",
   "features.oauthApps.title": "OAuth 應用程式",
   "features.pageCollab.desc": "即時共同編輯工作區頁面，並查看頁面上還有誰。關閉此功能時，頁面仍會正常儲存，並在重新整理後顯示團隊成員的變更。",

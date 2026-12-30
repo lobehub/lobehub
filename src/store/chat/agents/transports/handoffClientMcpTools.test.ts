@@ -44,7 +44,7 @@ const tool = {
 function fixture() {
   const callbacks: (() => Promise<void>)[] = [];
   const controller = new AbortController();
-  const create = vi.fn(async () => ({ id: `row-${create.mock.calls.length}` }));
+  const create = vi.fn(async (_params?: unknown) => ({ id: `row-${create.mock.calls.length}` }));
   const host = {
     operation: { operationId: 'local', agentId: 'agent', topicId: 'topic' },
     transports: {
@@ -225,6 +225,7 @@ it('registers only native calls in a cloud/native/builtin batch and publishes ea
   expect(f.store.operations.local.metadata.mcpClientSteps).toHaveProperty('row-2');
   expect(f.store.operations.local.metadata.mcpClientSteps).not.toHaveProperty('row-1');
   expect(f.host.transports.messages.updatePluginState).toHaveBeenCalledWith('row-2', {
+    mcpInvocationOperationId: 'durable',
     mcpInvocationDeadline: deadline,
   });
   expect(prepared).toMatchObject({

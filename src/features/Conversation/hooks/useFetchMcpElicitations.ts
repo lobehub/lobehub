@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 
 import { useCacheScope } from '@/libs/swr/useCacheScope';
 import { mcpElicitationService, type PendingMcpElicitation } from '@/services/mcpElicitation';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useMcpAppStore } from '@/store/mcpApp/store';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -14,7 +16,10 @@ export function useFetchMcpElicitations() {
   const scope = useCacheScope();
   const topicId = useConversationStore((s) => s.context.topicId);
   const threadId = useConversationStore((s) => s.context.threadId);
-  const deadline = useConversationStore((s) => mcpActivityDeadline(s.dbMessages));
+  const conversationScope = useConversationStore((s) => messageMapKey(s.context));
+  const messageDeadline = useConversationStore((s) => mcpActivityDeadline(s.dbMessages));
+  const viewDeadline = useMcpAppStore((s) => s.elicitationWatchUntil[conversationScope] ?? 0);
+  const deadline = Math.max(messageDeadline, viewDeadline > Date.now() ? viewDeadline : 0);
   const response = pendingMcpInputs.useReplica(
     topicId && userId && deadline ? { scope, topicId, threadId } : null,
     {

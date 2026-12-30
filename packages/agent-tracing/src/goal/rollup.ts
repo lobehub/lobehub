@@ -31,9 +31,12 @@ export interface GoalTraceRollup {
   ticksTotal: number;
 }
 
-const increment = (counter: Record<string, number>, key: string): void => {
-  counter[key] = (counter[key] ?? 0) + 1;
+const increment = (counter: Record<string, number>, key: string, by = 1): void => {
+  counter[key] = (counter[key] ?? 0) + by;
 };
+
+/** How many advances one stored advance stands for, counting the repeats folded into it. */
+export const advanceRuns = (advance: { repeats?: number }): number => 1 + (advance.repeats ?? 0);
 
 interface GateMetrics {
   gatesOpened: number;
@@ -97,18 +100,22 @@ export const buildGoalTraceRollup = (trajectory: GoalTrajectory): GoalTraceRollu
   const advancesByOutcome: Record<string, number> = {};
   const ticksByBranch: Record<string, number> = {};
 
+  let advancesTotal = 0;
   let ticksTotal = 0;
   const operationIds = new Set<string>();
 
   for (const advance of trajectory.advances) {
-    increment(advancesByTrigger, advance.trigger);
+    // A folded advance ran `runs` times; the counts report every run.
+    const runs = advanceRuns(advance);
+    advancesTotal += runs;
+    increment(advancesByTrigger, advance.trigger, runs);
 
     // An advance's outcome is its last tick's — the one it stopped on.
     const last = advance.ticks.at(-1);
-    if (last) increment(advancesByOutcome, last.outcome);
+    if (last) increment(advancesByOutcome, last.outcome, runs);
 
-    ticksTotal += advance.ticks.length;
-    for (const tick of advance.ticks) increment(ticksByBranch, tick.branch);
+    ticksTotal += advance.ticks.length * runs;
+    for (const tick of advance.ticks) increment(ticksByBranch, tick.branch, runs);
     for (const operationId of advance.childOperationIds ?? []) operationIds.add(operationId);
   }
 
@@ -119,7 +126,7 @@ export const buildGoalTraceRollup = (trajectory: GoalTrajectory): GoalTraceRollu
   return {
     advancesByOutcome,
     advancesByTrigger,
-    advancesTotal: trajectory.advances.length,
+    advancesTotal,
     completedAt: trajectory.completedAt,
     completionReason: trajectory.completionReason,
     findingsTotal: shape.findings,

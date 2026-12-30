@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import ImperativeModal from '@/components/ImperativeModal';
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { statsActions, statsSelectors, useStatsStore } from '@/store/stats';
 
 import StatsFormGroup from '../components/StatsFormGroup';
@@ -25,7 +26,7 @@ export const TopicsRank = memo(() => {
 
   const mapData = (item: ModelRankItem) => {
     return {
-      icon: <ModelIcon model={item.id as string} size={20} />,
+      icon: <ModelIcon model={item.id as string} size={ICON_SIZE.xl} />,
       id: item.id,
 
       name: item.id,

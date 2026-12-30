@@ -26,7 +26,7 @@ const OverQuotaBanner = memo<{ onCleanup: () => void }>(({ onCleanup }) => {
       description={t('drive.cleanup.overQuotaHint')}
       type={'error'}
       action={
-        <Button size={'small'} type={'primary'} onClick={onCleanup}>
+        <Button size={'small'} variant={'primary'} onClick={onCleanup}>
           {t('drive.cleanup.open')}
         </Button>
       }

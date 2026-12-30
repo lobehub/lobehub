@@ -28,3 +28,11 @@ export const InstalledPluginListSchema = z
   })
   .strict()
   .meta({ id: 'InstalledPluginList' });
+
+// ==================== Request Schemas ====================
+
+export const PluginIdentifierParamSchema = z.object({
+  identifier: z.string().min(1).max(255),
+});
+
+export type InstalledPlugin = z.infer<typeof InstalledPluginSchema>;

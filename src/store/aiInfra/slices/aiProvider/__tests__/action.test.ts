@@ -164,6 +164,34 @@ describe('aiProvider action helpers', () => {
       expect(fallbackSpy).not.toHaveBeenCalled();
     });
 
+    it('carries config description translations alongside the fallback description', async () => {
+      vi.mocked(runtimeModule.getModelPropertyWithFallback).mockImplementation(async (_id, key) => {
+        if (key === 'description') return 'English description';
+        if (key === 'descriptionLocales') return { 'zh-CN': '中文描述' };
+        return undefined;
+      });
+
+      const result = await normalizeChatModel(
+        createChatModel({ id: 'online-chat-model', providerId: 'lobehub' }),
+      );
+
+      expect(result.description).toBe('English description');
+      expect(result.descriptionLocales).toEqual({ 'zh-CN': '中文描述' });
+    });
+
+    it('skips description translations when the model has no description', async () => {
+      const fallbackSpy = vi.mocked(runtimeModule.getModelPropertyWithFallback);
+
+      const result = await normalizeChatModel(createChatModel({ id: 'no-description' }));
+
+      expect(result.descriptionLocales).toBeUndefined();
+      expect(fallbackSpy).not.toHaveBeenCalledWith(
+        'no-description',
+        'descriptionLocales',
+        expect.anything(),
+      );
+    });
+
     it('fetches fallback model knowledge cutoff when missing', async () => {
       const fallbackSpy = vi
         .mocked(runtimeModule.getModelPropertyWithFallback)
@@ -333,7 +361,7 @@ describe('aiProvider action helpers', () => {
           }),
           createChatModel({
             displayName: 'Onboarding Alias',
-            id: 'lobehub-onboarding-v1',
+            id: 'hidden-chat-model',
             providerId: 'lobehub',
             visible: false,
           }),

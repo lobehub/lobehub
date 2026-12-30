@@ -67,6 +67,38 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
     return new KeyVaultsGateKeeper(activeAesKey, fallbackAesKey);
   };
 
+  /** Compact binary envelope for private objects. The caller supplies the
+   * immutable locator and version as authenticated associated data. The
+   * legacy text format and its decoding rules remain independent. */
+  async encryptObject(value: Uint8Array, context: string) {
+    if (!context) throw new Error('Missing object context');
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const additionalData = new TextEncoder().encode(context);
+    const encrypted = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData },
+      this.activeAesKey,
+      new Uint8Array(value),
+    );
+    return Buffer.concat([iv, new Uint8Array(encrypted)]);
+  }
+
+  async decryptObject(value: Uint8Array, context: string) {
+    if (!context || value.length < 28) throw new Error('Invalid object envelope');
+    const raw = new Uint8Array(value);
+    const algorithm = {
+      name: 'AES-GCM',
+      iv: raw.subarray(0, 12),
+      additionalData: new TextEncoder().encode(context),
+    };
+    const decrypt = (key: CryptoKey) => crypto.subtle.decrypt(algorithm, key, raw.subarray(12));
+    try {
+      return Buffer.from(await decrypt(this.activeAesKey));
+    } catch (error) {
+      if (!this.fallbackAesKey) throw error;
+      return Buffer.from(await decrypt(this.fallbackAesKey));
+    }
+  }
+
   /**
    * encrypt user private data
    */

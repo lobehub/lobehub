@@ -1,6 +1,6 @@
 import { type UIChatMessage } from '@lobechat/types';
 
-import { LOADING_FLAT } from '@/const/message';
+import { excludeLoadingPlaceholders } from '@/features/ShareModal/excludeLoadingPlaceholders';
 
 import { type BaseExportOptions } from './type';
 
@@ -14,8 +14,7 @@ export const generateMessages = ({
   includeTool,
   systemRole,
 }: JSONParams) => {
-  const defaultMessages = messages
-    .filter((m) => m.content !== LOADING_FLAT)
+  const defaultMessages = excludeLoadingPlaceholders(messages)
     .filter((m) => (!includeTool ? m.role !== 'tool' : true))
     .map((m) => ({
       content: m.content.trim(),

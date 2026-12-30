@@ -90,8 +90,8 @@ const SecretInputView = memo<SecretInputViewProps>(
 
     const proseActions = proseWarning && (
       <Flexbox gap={8} role={'alert'}>
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={cssVar.colorWarning} icon={CircleAlert} size={14} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorWarning} icon={CircleAlert} />
           <Text fontSize={12} type={'warning'}>
             {labels.proseWarning(proseWarning)}
           </Text>
@@ -99,8 +99,8 @@ const SecretInputView = memo<SecretInputViewProps>(
         <Button
           disabled={inert || !!blockedReason}
           loading={submitting}
-          onClick={() => void confirmProseSubmit()}
           size={'small'}
+          onClick={() => void confirmProseSubmit()}
         >
           {labels.confirmProse}
         </Button>
@@ -117,7 +117,7 @@ const SecretInputView = memo<SecretInputViewProps>(
           <Button
             disabled={isSecretSubmitDisabled({ blockedReason, complete, inert, proseWarning })}
             loading={submitting}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void handleSubmit()}
           >
             {submitting ? labels.submitting : labels.submit}
@@ -157,8 +157,8 @@ const SecretInputView = memo<SecretInputViewProps>(
           </Flexbox>
         )}
         {error && (
-          <Flexbox horizontal align={'center'} gap={6} role={'alert'}>
-            <Icon color={cssVar.colorError} icon={CircleAlert} size={14} />
+          <Flexbox horizontal align={'center'} gap={6} role={'alert'} style={{ fontSize: 12 }}>
+            <Icon color={cssVar.colorError} icon={CircleAlert} />
             <Text fontSize={12} type={'danger'}>
               {error}
             </Text>

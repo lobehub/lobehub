@@ -57,17 +57,17 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
       disabled,
       loading,
       onClick,
-      type,
+      variant,
     }: {
       children?: ReactNode;
       disabled?: boolean;
       loading?: boolean;
       onClick?: () => void;
-      type?: string;
+      variant?: string;
     }) => (
       <button
         data-button-loading={loading ? 'true' : undefined}
-        data-button-type={type}
+        data-button-variant={variant}
         disabled={disabled}
         type="button"
         onClick={onClick}
@@ -416,10 +416,10 @@ describe('CreateAgentModal analytics', () => {
       top_skill_identifier: 'resume-reviewer',
     });
 
-    expect(screen.getByText('Add Skill')).toHaveAttribute('data-button-type', 'primary');
+    expect(screen.getByText('Add Skill')).toHaveAttribute('data-button-variant', 'primary');
 
     const createAnywayButton = screen.getByText('Create Agent Anyway');
-    expect(createAnywayButton).not.toHaveAttribute('data-button-type', 'primary');
+    expect(createAnywayButton).not.toHaveAttribute('data-button-variant', 'primary');
     fireEvent.click(createAnywayButton);
 
     await waitFor(() => {
@@ -518,7 +518,7 @@ describe('CreateAgentModal analytics', () => {
     const addSkillButtons = screen.getAllByText('Add Skill');
     expect(addSkillButtons).toHaveLength(3);
     addSkillButtons.forEach((button) => {
-      expect(button).not.toHaveAttribute('data-button-type', 'primary');
+      expect(button).not.toHaveAttribute('data-button-variant', 'primary');
     });
   });
 
@@ -585,9 +585,9 @@ describe('CreateAgentModal analytics', () => {
     expect(screen.queryByText('Create Agent Anyway')).not.toBeInTheDocument();
 
     const tryInLobeAIButton = screen.getByText('Use in LobeAI');
-    expect(tryInLobeAIButton).toHaveAttribute('data-button-type', 'primary');
+    expect(tryInLobeAIButton).toHaveAttribute('data-button-variant', 'primary');
     const openSkillsButton = screen.getByText('View in Skills');
-    expect(openSkillsButton).not.toHaveAttribute('data-button-type', 'primary');
+    expect(openSkillsButton).not.toHaveAttribute('data-button-variant', 'primary');
     fireEvent.click(openSkillsButton);
 
     expect(onOpenSkills).toHaveBeenCalledWith('resume-reviewer');

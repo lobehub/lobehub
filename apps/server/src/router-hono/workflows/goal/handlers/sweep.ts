@@ -1,5 +1,6 @@
 import debug from 'debug';
 import type { Context } from 'hono';
+import pMap from 'p-map';
 
 import { GoalModel } from '@/database/models/goal';
 import { getServerDB } from '@/database/server';
@@ -19,6 +20,18 @@ const log = debug('lobe-server:workflows:goal:sweep');
  * swept while it is between heartbeats.
  */
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
+
+/**
+ * Window, in seconds, over which one sweep's advances are spread. Published
+ * without a delay they all landed within the same couple of seconds, several
+ * per server, and their synchronous trajectory writes stacked into one long
+ * event-loop stall. A stalled goal has already waited out the 15-minute stale
+ * window, so two more minutes cost nothing.
+ */
+export const SWEEP_SPREAD_SECONDS = 120;
+
+/** Concurrent QStash publishes while fanning out one sweep. */
+const PUBLISH_CONCURRENCY = 10;
 
 export interface GoalSweepPayload {
   /** Only report what would be advanced. */
@@ -111,5 +124,17 @@ const publishAll = async (goals: StalledGoal[]) => {
   }
   const url = `${process.env.APP_URL.replace(/\/$/, '')}${GOAL_ADVANCE_PATH}`;
 
-  return Promise.allSettled(goals.map((body) => qstashClient.publishJSON({ body, url })));
+  // Capped: the stalled list can hold up to `limit` goals, and each one is an
+  // outbound publish. Settled per goal so one failed publish skips only it.
+  return pMap(
+    goals,
+    (body): Promise<PromiseSettledResult<unknown>> =>
+      qstashClient
+        .publishJSON({ body, delay: Math.floor(Math.random() * SWEEP_SPREAD_SECONDS), url })
+        .then(
+          (value) => ({ status: 'fulfilled', value }),
+          (reason) => ({ reason, status: 'rejected' }),
+        ),
+    { concurrency: PUBLISH_CONCURRENCY },
+  );
 };

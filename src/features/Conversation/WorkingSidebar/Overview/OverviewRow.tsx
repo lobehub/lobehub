@@ -4,17 +4,19 @@ import * as stylex from '@stylexjs/stylex';
 import { ChevronRightIcon, ChevronsUpDownIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
+import { overviewLayout } from './layout.stylex';
 import { overviewRowMarker } from './markers.stylex';
 
 export const rowStyles = stylex.create({
   actions: {
     position: 'absolute',
     insetBlockStart: '50%',
-    insetInlineEnd: '2px',
+    insetInlineEnd: overviewLayout.inline,
     transform: 'translateY(-50%)',
     display: 'flex',
     gap: '2px',
@@ -58,7 +60,7 @@ export const rowStyles = stylex.create({
     gap: sidebarRow.gap,
     minHeight: sidebarRow.height,
     paddingBlock: 0,
-    paddingInline: sidebarRow.paddingInline,
+    paddingInline: overviewLayout.inline,
     borderRadius: sidebarRow.radius,
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     transition: 'background-color 0.12s ease',
@@ -168,8 +170,8 @@ export const OverviewRow = memo<OverviewRowProps>(
 OverviewRow.displayName = 'OverviewRow';
 
 export const PickerGlyph = () => (
-  <Icon icon={ChevronsUpDownIcon} size={13} style={{ opacity: 0.6 }} />
+  <Icon icon={ChevronsUpDownIcon} size={ICON_SIZE.xs} style={{ opacity: 0.6 }} />
 );
 export const ChevronRight = () => (
-  <Icon icon={ChevronRightIcon} size={14} style={{ opacity: 0.6 }} />
+  <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} style={{ opacity: 0.6 }} />
 );

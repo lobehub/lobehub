@@ -8,9 +8,10 @@ import pc from 'picocolors';
 
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
-import { resolveServerUrl } from '../../settings';
+import { resolveWebUrl } from '../../settings/webUrl';
 import { confirm } from '../../utils/format';
 import { log } from '../../utils/logger';
+import { runCreator } from '../agent/runCreator';
 
 const DEFAULT_AGENT_NAME = 'OpenClaw';
 
@@ -308,6 +309,7 @@ async function resolveAgentId(
   const label = formatAgentLabel(profile);
   log.info(`Creating new agent ${pc.bold(label)}...`);
   const result = await client.agent.createAgent.mutate({
+    ...runCreator(),
     config: {
       avatar: profile.avatar,
       description: profile.description,
@@ -447,7 +449,7 @@ export function registerOpenClawMigration(migrate: Command) {
           }
         }
 
-        const agentUrl = `${resolveServerUrl()}/agent/${agentId}`;
+        const agentUrl = `${resolveWebUrl()}/agent/${agentId}`;
         const skippedInfo = skipped > 0 ? `, ${skipped} skipped` : '';
         console.log();
         if (failed === 0) {

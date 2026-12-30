@@ -54,7 +54,14 @@ describe('countStats', () => {
  */
 describe('waived checks in the report rollup', () => {
   const waived = r({
-    metadata: { dispute: { arbitration: { outcome: 'upheld' }, kind: 'invalid_criterion' } },
+    metadata: {
+      dispute: {
+        arbitration: { decidedAt: '2026-09-08T00:00:00Z', outcome: 'upheld', votes: [] },
+        filedAt: '2026-09-08T00:00:00Z',
+        kind: 'invalid_criterion',
+        reason: 'Criterion is invalid',
+      },
+    },
     status: 'failed',
     verdict: 'failed',
   });

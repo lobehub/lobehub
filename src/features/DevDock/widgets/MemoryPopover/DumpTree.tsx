@@ -41,9 +41,9 @@ const NodeRow = memo<{
         >
           {hasChildren ? (
             open ? (
-              <ChevronDown size={11} />
+              <ChevronDown size="1em" />
             ) : (
-              <ChevronRight size={11} />
+              <ChevronRight size="1em" />
             )
           ) : (
             <span style={{ width: 11 }} />

@@ -92,7 +92,7 @@ const activateSkillMessages = (): UIChatMessage[] =>
           apiName: 'activateSkill',
           arguments: '{"name":"PowerShell"}',
           id: 'call_skill_1',
-          identifier: 'lobe-skills',
+          identifier: 'builtin-skills',
           type: 'builtin',
         },
       ],
@@ -105,7 +105,7 @@ const activateSkillMessages = (): UIChatMessage[] =>
       plugin: {
         apiName: 'activateSkill',
         arguments: '{"name":"PowerShell"}',
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
         type: 'builtin',
       },
       pluginState: { hasResources: true, name: 'PowerShell', source: 'user' },
@@ -118,7 +118,6 @@ const activateSkillMessages = (): UIChatMessage[] =>
 
 const createParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngineParams => ({
   capabilities: { isCanUseFC: () => true },
-  enableSystemDate: false,
   messages: [],
   model: 'gpt-4',
   provider: 'openai',

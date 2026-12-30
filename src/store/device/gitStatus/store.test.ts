@@ -29,6 +29,7 @@ import {
   gitBranchResource,
   gitDiffStatsResource,
   gitStatusKey,
+  type GitStatusParams,
   gitWorkingTreeStatusResource,
   gitWorktreesResource,
 } from './projection';
@@ -94,7 +95,7 @@ describe('git status replicas', () => {
     vi.spyOn(cacheScope, 'use').mockImplementation(() => scope);
     vi.spyOn(cacheScope, 'canPersist').mockReturnValue(true);
   };
-  const seed = (resource: (typeof RESOURCES)[number], params: typeof REMOTE, data: unknown) =>
+  const seed = (resource: (typeof RESOURCES)[number], params: GitStatusParams, data: unknown) =>
     resource.storage!.set(
       { queryKey: resource.storageKey(params), scope },
       { data: { value: data } as any, updatedAt: 1 },

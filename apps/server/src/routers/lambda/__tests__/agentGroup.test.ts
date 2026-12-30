@@ -115,6 +115,7 @@ describe('agentGroupRouter', () => {
       deleteGroup: vi.fn(),
       getGroupDetail: vi.fn(),
       getGroups: vi.fn(),
+      removeAgentsFromGroup: vi.fn(),
       mergeAgentsDefaultConfig: vi.fn(function (_, agents) {
         return agents;
       }),
@@ -627,12 +628,12 @@ describe('agentGroupRouter', () => {
       };
 
       chatGroupModelMock.findById.mockResolvedValue({ id: 'group-1', userId });
-      agentGroupRepoMock.removeAgentsFromGroup.mockResolvedValue(mockResult);
+      chatGroupServiceMock.removeAgentsFromGroup.mockResolvedValue(mockResult);
 
       const caller = agentGroupRouter.createCaller(mockCtx);
       const result = await caller.removeAgentsFromGroup(mockInput);
 
-      expect(agentGroupRepoMock.removeAgentsFromGroup).toHaveBeenCalledWith(
+      expect(chatGroupServiceMock.removeAgentsFromGroup).toHaveBeenCalledWith(
         'group-1',
         ['agent-1', 'agent-2'],
         undefined,

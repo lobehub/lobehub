@@ -16,6 +16,13 @@ it('does not accept client-authored mock connection snapshots', () => {
   ).toEqual({ model: 'test-model', provider: 'test-provider' });
 });
 
+it('accepts a contender choice on preserveThinking, which agents no longer have', () => {
+  expect(evalRunChatConfigSchema.parse({ preserveThinking: false })).toEqual({
+    preserveThinking: false,
+  });
+  expect(evalRunChatConfigSchema.safeParse({ preserveThinking: 'yes' }).success).toBe(false);
+});
+
 describe('evalCaseSelectionSchema', () => {
   describe('canonical "all" — normalizes to omission', () => {
     it('omitted caseSelection parses to undefined (= all cases)', () => {
@@ -98,18 +105,15 @@ describe('evalRunChatConfigSchema', () => {
   it('accepts the model settings the chat model-params panel offers', () => {
     const input = {
       enableReasoning: true,
-      gpt5_6ReasoningEffort: 'max',
-      glm5_3ReasoningEffort: 'low',
+      reasoningEffort: 'max',
       textVerbosity: 'low',
-      thinkingLevel3: 'medium',
     };
     expect(evalRunChatConfigSchema.parse(input)).toEqual(input);
   });
 
   it('rejects values a model setting does not have, and fields that are not model settings', () => {
-    expect(evalRunChatConfigSchema.safeParse({ glm5_3ReasoningEffort: 'medium' }).success).toBe(
-      false,
-    );
+    expect(evalRunChatConfigSchema.safeParse({ reasoningEffort: 'extreme' }).success).toBe(false);
+    expect(evalRunChatConfigSchema.safeParse({ gpt6ReasoningEffort: 'high' }).success).toBe(false);
     expect(evalRunChatConfigSchema.safeParse({ systemRole: 'x' }).success).toBe(false);
   });
 });

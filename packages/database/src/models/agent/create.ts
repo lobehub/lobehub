@@ -1,21 +1,44 @@
 import { getAgentPersistConfig } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID } from '@lobechat/const';
+import { isPlatformAgentSlug } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import type { AgentItem } from '../../schemas';
 import { agents, agentsToSessions, sessions } from '../../schemas';
 import { getNewAgentPlugins } from '../../utils/agentConfig';
+import { keepStoredHarness, withoutHarness } from '../../utils/agentEngine';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspacePayload } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
+import { translateSubAgentLegacyEffort } from './subAgentEffort';
 
+/**
+ * Drop a slug user input must not set: a builtin agent's, or a platform
+ * agent's (`platform:<id>`, written only by {@link createPlatformAgent}).
+ */
 export const stripReservedSlug = <T extends { slug?: string | null }>(config: T): T => {
-  if (!config.slug || !RESERVED_AGENT_SLUGS.has(config.slug)) return config;
+  if (!config.slug) return config;
+  if (!RESERVED_AGENT_SLUGS.has(config.slug) && !isPlatformAgentSlug(config.slug)) return config;
   return { ...config, slug: undefined };
 };
+
+/** The agent, and its run when known, that creates another agent. */
+export interface AgentCreator {
+  agentId: string;
+  operationId?: string;
+}
+
+/**
+ * The creator columns of a new row. Always written after the config, so a
+ * passthrough config can never name a creator itself.
+ */
+const creatorColumns = (creator?: AgentCreator) => ({
+  createdByAgentId: creator?.agentId ?? null,
+  createdByOperationId: creator?.operationId ?? null,
+});
 
 /**
  * Create an agent record only (without creating a session).
@@ -24,10 +47,11 @@ export const stripReservedSlug = <T extends { slug?: string | null }>(config: T)
 export const create = async (
   ctx: AgentModelContext,
   input: Partial<AgentItem>,
+  creator?: AgentCreator,
 ): Promise<AgentItem> => {
   const config = stripReservedSlug(input);
   const agencyConfig = ctx.withWorkspaceSelectionPolicyDefaults(
-    sanitizeAgentApiConfig(config.agencyConfig),
+    sanitizeAgentApiConfig(translateSubAgentLegacyEffort(config.agencyConfig)),
   );
 
   await ctx.assertWorkspaceDeviceBinding(ctx.workspaceId ?? null, agencyConfig);
@@ -41,8 +65,10 @@ export const create = async (
         {
           ...config,
           agencyConfig,
+          ...(config.chatConfig && { chatConfig: withoutHarness(config.chatConfig) }),
           model: typeof config.model === 'string' ? config.model : null,
           plugins: getNewAgentPlugins(config),
+          ...creatorColumns(creator),
         },
       ),
     ])
@@ -58,13 +84,14 @@ export const create = async (
 export const batchCreate = async (
   ctx: AgentModelContext,
   configs: Partial<AgentItem>[],
+  creator?: AgentCreator,
 ): Promise<AgentItem[]> => {
   if (configs.length === 0) return [];
 
   const normalizedConfigs = configs.map((config) => ({
     ...stripReservedSlug(config),
     agencyConfig: ctx.withWorkspaceSelectionPolicyDefaults(
-      sanitizeAgentApiConfig(config.agencyConfig),
+      sanitizeAgentApiConfig(translateSubAgentLegacyEffort(config.agencyConfig)),
     ),
   }));
 
@@ -92,8 +119,10 @@ export const batchCreate = async (
           { userId: ctx.userId, workspaceId: ctx.workspaceId },
           {
             ...config,
+            ...(config.chatConfig && { chatConfig: withoutHarness(config.chatConfig) }),
             model: typeof config.model === 'string' ? config.model : null,
             plugins: getNewAgentPlugins(config),
+            ...creatorColumns(creator),
           },
         ),
       ),
@@ -109,6 +138,12 @@ export const duplicate = async (
   ctx: AgentModelContext,
   agentId: string,
   newTitle?: string,
+  /**
+   * Values that replace the source row's in the copy, e.g. a platform agent's
+   * resolved definition. The copy never carries the source's slug.
+   */
+  overrides?: Partial<AgentItem>,
+  creator?: AgentCreator,
 ): Promise<{ agentId: string } | null> => {
   // Get the source agent
   const sourceAgent = await ctx.db.query.agents.findFirst({
@@ -147,7 +182,7 @@ export const duplicate = async (
           agencyConfig,
           avatar: sourceAgent.avatar,
           backgroundColor: sourceAgent.backgroundColor,
-          chatConfig: sourceAgent.chatConfig,
+          chatConfig: withoutHarness(sourceAgent.chatConfig),
           description: sourceAgent.description,
           fewShots: sourceAgent.fewShots,
           model: sourceAgent.model,
@@ -174,12 +209,44 @@ export const duplicate = async (
           // Metadata
           title: newTitle || (sourceAgent.title ? `${sourceAgent.title} (Copy)` : 'Copy'),
           tts: sourceAgent.tts,
+          ...overrides,
+          ...creatorColumns(creator),
         },
       ),
     )
     .returning();
 
   return { agentId: newAgent.id };
+};
+
+/**
+ * Create the caller's row for a platform agent (`slug` is `platform:<id>`).
+ * Returns `null` when a row with that slug already exists in scope, including
+ * one the caller cannot see; the caller re-reads or reports the conflict.
+ */
+export const createPlatformAgent = async (
+  ctx: AgentModelContext,
+  slug: string,
+  values: Partial<AgentItem>,
+): Promise<AgentItem | null> => {
+  if (!isPlatformAgentSlug(slug)) throw new Error(`Not a platform agent slug: ${slug}`);
+
+  const [result] = await ctx.db
+    .insert(agents)
+    .values(
+      buildWorkspacePayload(
+        { userId: ctx.userId, workspaceId: ctx.workspaceId },
+        {
+          ...values,
+          agencyConfig: ctx.withWorkspaceSelectionPolicyDefaults(undefined),
+          slug,
+        },
+      ),
+    )
+    .onConflictDoNothing()
+    .returning();
+
+  return result ?? null;
 };
 
 /**
@@ -202,7 +269,7 @@ export const getBuiltinAgent = async (
     if (persistConfig?.chatConfig) {
       const [updated] = await ctx.db
         .update(agents)
-        .set({ chatConfig: persistConfig.chatConfig })
+        .set({ chatConfig: keepStoredHarness(persistConfig.chatConfig) })
         .where(eq(agents.id, existing.id))
         .returning();
       return normalizeInboxAgentMeta(updated ?? existing, { slug: existing.slug });

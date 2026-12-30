@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import MessageContent from './MessageContent';
@@ -11,8 +11,16 @@ vi.mock('../../../hooks/useStartTopicConversation', () => ({
   useStartTopicConversation: () => undefined,
 }));
 
+vi.mock('../../../store', () => ({
+  useConversationStore: (selector: any) => selector({ dbMessages: [] }),
+}));
+
 vi.mock('../useMarkdown', () => ({
   useMarkdown: () => ({}),
+}));
+
+vi.mock('@/components/CollapsibleContent', () => ({
+  default: ({ children }: any) => <div data-testid="collapsible">{children}</div>,
 }));
 
 vi.mock('./RichTextMessage', () => ({
@@ -39,7 +47,26 @@ vi.mock('./AudioFileListViewer', () => ({
 }));
 
 describe('User MessageContent', () => {
-  it('renders a bot-channel referenced message as a quote instead of raw markup', () => {
+  it("renders a card button's message as its readable line, without the action block", () => {
+    render(
+      <MessageContent
+        createdAt={Date.now()}
+        id={'msg-card'}
+        role={'user'}
+        updatedAt={Date.now()}
+        content={
+          '「Innei」 · 写一段自我介绍\n<a2ui_action>{"action":{"context":{"tone":"formal"},"name":"followUp","surfaceId":"innei-profile","timestamp":"2026-12-03T07:46:31.269Z","userMessage":"写一段自我介绍"},"version":"1.0"}</a2ui_action>'
+        }
+      />,
+    );
+
+    expect(screen.getByTestId('markdown-message')).toHaveTextContent('写一段自我介绍');
+    expect(document.body.textContent).toContain('formal');
+    expect(document.body.textContent).not.toContain('a2ui_action');
+    expect(document.body.textContent).not.toContain('surfaceId');
+  });
+
+  it('keeps the referenced-message markup out of a bot-channel message body', () => {
     render(
       <MessageContent
         createdAt={Date.now()}
@@ -52,12 +79,41 @@ describe('User MessageContent', () => {
       />,
     );
 
-    const quote = screen.getByTestId('referenced-message');
-    expect(quote).toHaveTextContent('Bob');
-    expect(quote).toHaveTextContent('@Lobo 帮 @Shadow Arvin 查一下明天的天气');
     expect(screen.getByTestId('markdown-message')).toHaveTextContent('你怎么看');
+    expect(screen.queryByTestId('referenced-message')).toBeNull();
     expect(document.body.textContent).not.toContain('<referenced_message');
     expect(document.body.textContent).not.toContain('<speaker');
+  });
+
+  it('folds the Channel context open and shut on click, without taking the focus', () => {
+    render(
+      <MessageContent
+        createdAt={Date.now()}
+        id={'msg-channel'}
+        role={'user'}
+        updatedAt={Date.now()}
+        content={[
+          '<channel_message from="Innei" type="user" boundary="b1">\nearlier message\n</channel_message boundary="b1">',
+          '<channel_request from="Innei" type="user" id="m1" to="Justin" boundary="b1">\nfix this\n</channel_request boundary="b1">',
+        ].join('\n')}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', { expanded: false });
+    // `fireEvent` returns false once the default action, here taking the focus, is prevented.
+    expect(fireEvent.mouseDown(toggle)).toBe(false);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // Only the request is clamped, so opening the context cannot cut the message short.
+    const clamps = screen.getAllByTestId('collapsible');
+    expect(clamps).toHaveLength(1);
+    expect(clamps[0]).toHaveTextContent('fix this');
+    expect(clamps[0]).not.toContainElement(screen.getByText('earlier message'));
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('earlier message')).not.toBeInTheDocument();
   });
 
   it('should prefer rich text rendering when editorData exists', () => {

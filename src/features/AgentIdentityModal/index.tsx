@@ -1,12 +1,13 @@
 'use client';
 
-import { createModal } from '@lobehub/ui';
+import { createModal, type ModalInstance } from '@lobehub/ui';
 import { t } from 'i18next';
 
 import AgentIdentityContent from './Content';
 import CreateAgentIdentityContent, { type CreateAgentIdentityContentProps } from './CreateContent';
 
 const MODAL_WIDTH = 'min(90%, 460px)';
+const RUNTIME_MODAL_WIDTH = 'min(90%, 520px)';
 
 /** Open the identity form (name / role / description / slug) for a specific agent. */
 export const createAgentIdentityModal = (agentId: string) =>
@@ -18,18 +19,38 @@ export const createAgentIdentityModal = (agentId: string) =>
     width: MODAL_WIDTH,
   });
 
-export interface OpenCreateAgentIdentityModalOptions extends CreateAgentIdentityContentProps {
+export interface OpenCreateAgentIdentityModalOptions extends Omit<
+  CreateAgentIdentityContentProps,
+  'onModeChange'
+> {
   /** Runs once the modal has been dismissed, for whatever reason. */
   onClosed?: () => void;
 }
 
-/** Open the create-agent form: avatar plus the identity fields. */
+/** Open the create-agent form, including the choice of a third-party runtime. */
 export const openCreateAgentIdentityModal = ({
   onClosed,
   ...contentProps
-}: OpenCreateAgentIdentityModalOptions) =>
-  createModal({
-    content: <CreateAgentIdentityContent {...contentProps} />,
+}: OpenCreateAgentIdentityModalOptions) => {
+  const instance: ModalInstance = createModal({
+    content: (
+      <CreateAgentIdentityContent
+        {...contentProps}
+        onModeChange={(mode) => {
+          instance.update(
+            mode === 'runtime'
+              ? {
+                  title: t('settingAgent.identity.externalRuntime', { ns: 'setting' }),
+                  width: RUNTIME_MODAL_WIDTH,
+                }
+              : {
+                  title: t('newAgent', { ns: 'chat' }),
+                  width: MODAL_WIDTH,
+                },
+          );
+        }}
+      />
+    ),
     footer: null,
     // `onOpenChange` only fires for user dismissal; the in-content close goes
     // through `instance.close()`, which only `onOpenChangeComplete` observes.
@@ -40,3 +61,5 @@ export const openCreateAgentIdentityModal = ({
     title: t('newAgent', { ns: 'chat' }),
     width: MODAL_WIDTH,
   });
+  return instance;
+};

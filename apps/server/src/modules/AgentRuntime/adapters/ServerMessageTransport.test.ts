@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { MessageModel } from '@/database/models/message';
 
+import { RUNTIME_HISTORY_WINDOW } from '../historyWindow';
 import { ServerMessageTransport } from './ServerMessageTransport';
 
 const params: CreateMessageParams = {
@@ -25,6 +26,21 @@ const createUniqueViolation = (constraint: string) => {
 };
 
 describe('ServerMessageTransport', () => {
+  it('does not restore private history during an isolated executor re-read', async () => {
+    const query = vi.fn().mockResolvedValue([
+      { content: 'hello', id: 'user', imageList: [{ url: 'owner-file' }], role: 'user' },
+      { content: 'old output', id: 'tool', role: 'tool' },
+    ]);
+    const transport = new ServerMessageTransport({ query } as unknown as MessageModel, {
+      isolatedOperationId: 'current',
+      postProcessUrl: vi.fn(),
+    });
+
+    const messages = await transport.query({ topicId: 'topic' }, { resolveAssetUrls: true });
+    expect(messages).toEqual([{ content: 'hello', id: 'user', role: 'user' }]);
+    expect(query.mock.calls[0][1].postProcessUrl).toBeUndefined();
+  });
+
   it('persists the server origin alongside the shared intervention identity', async () => {
     const create = vi.fn().mockResolvedValue({ id: 'tool-1' });
     const transport = new ServerMessageTransport({ create } as unknown as MessageModel);
@@ -72,6 +88,12 @@ describe('ServerMessageTransport', () => {
       intent,
     );
     expect((await transport.query())[0].metadata).toEqual({ operationId: 'op' });
+    // Executors replace `state.messages` with this read, so it must use the same
+    // stable-head window as the step-entry read or the prompt prefix shifts.
+    expect(model.query).toHaveBeenCalledWith(
+      expect.objectContaining(RUNTIME_HISTORY_WINDOW),
+      expect.anything(),
+    );
     expect(row.metadata.toolWorkRegistration).toEqual(intent);
   });
 

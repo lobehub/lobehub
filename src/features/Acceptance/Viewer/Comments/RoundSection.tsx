@@ -7,6 +7,7 @@ import { ChevronRight } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useActivityTime } from '@/hooks/useActivityTime';
 
 import { roundHeaderMarker } from '../markers.stylex';
@@ -69,12 +70,14 @@ const SectionTime = ({ at }: { at: Date }) => {
 
 interface RoundSectionProps {
   children: ReactNode;
+  /** Its messages are still loading, so there is no count to give. */
+  loading?: boolean;
   onToggle: () => void;
   open: boolean;
   section: DiscussionSection;
 }
 
-const RoundSection = memo<RoundSectionProps>(({ children, onToggle, open, section }) => {
+const RoundSection = memo<RoundSectionProps>(({ children, loading, onToggle, open, section }) => {
   const { t } = useTranslation('verify');
   const label =
     section.roundIndex === null
@@ -91,7 +94,7 @@ const RoundSection = memo<RoundSectionProps>(({ children, onToggle, open, sectio
       >
         <Icon
           icon={ChevronRight}
-          size={14}
+          size={ICON_SIZE.xs}
           {...stylex.props(styles.chevron, open && styles.chevronOpen)}
         />
         <span {...stylex.props(styles.label)}>{label}</span>
@@ -102,10 +105,10 @@ const RoundSection = memo<RoundSectionProps>(({ children, onToggle, open, sectio
         )}
         <span {...stylex.props(styles.rule)} />
         <span {...stylex.props(styles.meta)}>
-          {t('acceptance.comments.sectionMessages', { count: section.messageCount })}
+          {!loading && t('acceptance.comments.sectionMessages', { count: section.messageCount })}
           {section.landedAt && (
             <>
-              {' · '}
+              {!loading && ' · '}
               <SectionTime at={section.landedAt} />
             </>
           )}

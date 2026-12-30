@@ -1,8 +1,23 @@
 import { RedisKeys } from '@/server/modules/Redis';
 
-import { getRedisServiceClient } from './client';
+import {
+  getPatientRedisServiceClient,
+  getRedisServiceClient,
+  getRedisServiceReadClient,
+} from './client';
 
+/** Every command that writes, on the short-timeout client behind the scope's circuit. */
 const getClient = () => getRedisServiceClient('agentSteer');
+/**
+ * A read with a safe answer without Redis (`[]`, `0`, unknown): patient, so a stall or a
+ * slow round trip does not fail it, and `null` while the circuit is open.
+ */
+const getReadClient = () => getRedisServiceReadClient('agentSteer');
+/**
+ * A read where "no Redis" must not read as "empty": patient, and it reads through an open
+ * circuit, since its caller would otherwise fail outright (see each use).
+ */
+const getPatientClient = () => getPatientRedisServiceClient('agentSteer');
 
 // A queue outlives a long run with room to spare; one abandoned by a run that
 // never ended expires instead of being replayed into a later, unrelated turn.
@@ -36,6 +51,13 @@ export interface SteerQueueScope {
 export interface SteerQueueEntry {
   createdAt: number;
   id: string;
+  /**
+   * Joins the run it was queued behind, or nothing: it stays bound to that run
+   * (as `=<operation>`) when it is returned or its batch lapses, only that
+   * run's own reads take it, and the run-end hand-back never does. Whoever
+   * queued it takes it out (`remove`) once the run ended without it.
+   */
+  joinOnly?: true;
 }
 
 /**
@@ -51,18 +73,34 @@ export class SteerQueueWriteUnknownError extends Error {
 }
 
 /**
+ * There was no Redis client (its circuit is open after failed commands, it
+ * could not connect, or Redis is off), so this call sent no command: nothing
+ * was taken, written or renewed. Unlike a command that failed after it was sent, the outcome is not
+ * in doubt; a caller that only polls can wait and try again.
+ */
+export class SteerQueueUnavailableError extends Error {
+  constructor(action: string) {
+    super(`Redis is unavailable to ${action}`);
+    this.name = 'SteerQueueUnavailableError';
+  }
+}
+
+/**
  * Entries waiting on the surface but bound to no run — returned after a failed
  * delivery or reclaimed from a lapsed batch. The next run that drains the
  * surface takes them.
  */
 const UNBOUND = '*';
 
+/** Prefix of the run a join-only entry is held by (see {@link SteerQueueEntry.joinOnly}). */
+const HELD = '=';
+
 // Each item is `<entry id>\t<operation it waits behind>\n<entry JSON>`, so the
 // scripts can match ids and operations without parsing JSON. A drained batch is
 // `<lease expiry ms>` followed by its items, each after a 0x1E separator —
 // a character neither an entry id nor `JSON.stringify` output ever contains.
-const encode = (entry: SteerQueueEntry, behind: string) =>
-  `${entry.id}\t${behind}\n${JSON.stringify(entry)}`;
+const encode = (entry: SteerQueueEntry, operationId: string) =>
+  `${entry.id}\t${entry.joinOnly ? HELD : ''}${operationId}\n${JSON.stringify(entry)}`;
 
 /** Lua helpers shared by the scripts below. */
 const LUA_HELPERS = `
@@ -77,12 +115,18 @@ local function header(item)
 end
 local function takes(item, op)
   local _, behind = header(item)
-  return behind == op or behind == '${UNBOUND}'
+  return behind == op or behind == '${UNBOUND}' or behind == '${HELD}' .. op
 end
-local function unbind(item)
-  local id = header(item)
+local function held(behind)
+  return behind ~= nil and string.sub(behind, 1, 1) == '${HELD}'
+end
+-- A join-only entry stays held by its run; any other goes back behind the given
+-- run, or unbound without one.
+local function rebind(item, op)
+  local id, behind = header(item)
+  if held(behind) then return item end
   local nl = string.find(item, '\\n', 1, true)
-  return id .. '\\t${UNBOUND}' .. string.sub(item, nl)
+  return id .. '\\t' .. (op or '${UNBOUND}') .. string.sub(item, nl)
 end
 local function splitBatch(batch)
   local parts = {}
@@ -102,9 +146,9 @@ end
 local function joinBatch(expiry, items)
   return tostring(expiry) .. SEP .. table.concat(items, SEP)
 end
-local function pushFront(qkey, items)
+local function pushFront(qkey, items, op)
   if #items == 0 then return end
-  for i = #items, 1, -1 do redis.call('LPUSH', qkey, unbind(items[i])) end
+  for i = #items, 1, -1 do redis.call('LPUSH', qkey, rebind(items[i], op)) end
   -- A drain that took the whole list deleted the queue key; the push recreated
   -- it without a TTL, and an abandoned follow-up must still expire.
   redis.call('EXPIRE', qkey, ${QUEUE_TTL_SECONDS})
@@ -148,6 +192,34 @@ if #items + inFlight(KEYS[3]) >= tonumber(ARGV[4]) then return -1 end
 local length = redis.call('RPUSH', KEYS[1], ARGV[2])
 redis.call('EXPIRE', KEYS[1], ARGV[3])
 return length
+`;
+
+/**
+ * Puts entries before everything that waits, in their order. An id that is
+ * queued, on its way to a run or was taken before is left out, so a repeated
+ * call adds nothing.
+ *
+ * KEYS[1] = queue; KEYS[2] = taken ids; KEYS[3] = drained batches;
+ * ARGV[1] = ttl; ARGV[2..] = items
+ */
+const PREPEND_SCRIPT = `${LUA_HELPERS}
+local known = {}
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do known[header(item)] = true end
+for _, batch in ipairs(redis.call('HVALS', KEYS[3])) do
+  local _, items = splitBatch(batch)
+  for _, item in ipairs(items) do known[header(item)] = true end
+end
+local added = 0
+for i = #ARGV, 2, -1 do
+  local id = header(ARGV[i])
+  if not known[id] and redis.call('SISMEMBER', KEYS[2], id) == 0 then
+    redis.call('LPUSH', KEYS[1], ARGV[i])
+    known[id] = true
+    added = added + 1
+  end
+end
+if added > 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return added
 `;
 
 /** KEYS[1] = queue */
@@ -206,7 +278,8 @@ export type SteerQueueEntryState = 'absent' | 'delivering' | 'queued' | 'removed
 
 /**
  * Entries a run would take: queued ones it owns, plus any in a lapsed batch
- * (they go back unbound on the next drain).
+ * (they go back unbound on the next drain; a join-only one counts only for
+ * the run that holds it).
  *
  * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = operation id; ARGV[2] = now ms
  */
@@ -217,9 +290,48 @@ for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
 end
 for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
   local expiry, items = splitBatch(batch)
-  if expiry <= tonumber(ARGV[2]) then count = count + #items end
+  if expiry <= tonumber(ARGV[2]) then
+    for _, item in ipairs(items) do
+      -- Back unbound, so anyone's; a join-only entry only its own run's.
+      local _, behind = header(item)
+      if not held(behind) or takes(item, ARGV[1]) then count = count + 1 end
+    end
+  end
 end
 return count
+`;
+
+/**
+ * The entries a run would take, in the order a drain would take them, read
+ * without taking them: those in a lapsed batch first (a drain returns them to
+ * the head of the queue, unbound — a join-only entry only for its own run),
+ * then the waiting ones bound to it, to nobody or to a run confirmed ended.
+ *
+ * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = operation id;
+ * ARGV[2] = now ms; ARGV[3..] = runs confirmed ended.
+ */
+const PEEK_SCRIPT = `${LUA_HELPERS}
+local ended = {}
+for i = 3, #ARGV do ended[ARGV[i]] = true end
+local items = {}
+for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
+  local expiry, batchItems = splitBatch(batch)
+  if expiry <= tonumber(ARGV[2]) then
+    -- Returned to the front one batch after another: a later batch lands ahead.
+    local front = {}
+    for _, item in ipairs(batchItems) do
+      local _, behind = header(item)
+      if not held(behind) or takes(item, ARGV[1]) then table.insert(front, item) end
+    end
+    for _, item in ipairs(items) do table.insert(front, item) end
+    items = front
+  end
+end
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
+  local _, behind = header(item)
+  if takes(item, ARGV[1]) or (behind and ended[behind]) then table.insert(items, item) end
+end
+return items
 `;
 
 /** KEYS[1] = queue; ARGV[1] = entry id. Returns 1 when this call removed it. */
@@ -234,17 +346,20 @@ return 0
 /**
  * Moves the entries a run owns into a drained batch under `drainId`, in one
  * step: those queued behind it, unbound ones, and those behind a run confirmed
- * ended. Entries behind any other run stay. Lapsed batches go back to the queue
- * first. Retrying with the same `drainId` returns the same batch, so a drain
+ * ended; join-only entries it holds only when ARGV[6] is '1', and never one
+ * another run holds. Entries behind any other run stay. Lapsed batches go back
+ * to the queue first. Retrying with the same `drainId` returns the same batch, so a drain
  * whose response was lost can be read back. Taken ids are recorded so a retried
  * append of one is recognized.
  *
  * KEYS[1] = queue; KEYS[2] = taken ids; KEYS[3] = drained batches;
  * ARGV[1] = operation id; ARGV[2] = drain id; ARGV[3] = now ms; ARGV[4] = lease ms;
- * ARGV[5] = ttl; ARGV[6..] = runs confirmed ended
+ * ARGV[5] = ttl; ARGV[6] = '1' to take join-only entries it holds;
+ * ARGV[7..] = runs confirmed ended
  */
 const DRAIN_SCRIPT = `${LUA_HELPERS}
 local now = tonumber(ARGV[3])
+local withHeld = ARGV[6] == '1'
 reclaimLapsed(KEYS[1], KEYS[3], now)
 local existing = redis.call('HGET', KEYS[3], ARGV[2])
 if existing then
@@ -252,12 +367,18 @@ if existing then
   return items
 end
 local ended = {}
-for i = 6, #ARGV do ended[ARGV[i]] = true end
+for i = 7, #ARGV do ended[ARGV[i]] = true end
 local taken = {}
 local kept = {}
 for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
   local id, behind = header(item)
-  if takes(item, ARGV[1]) or (behind and ended[behind]) then
+  local owned
+  if held(behind) then
+    owned = withHeld and behind == '${HELD}' .. ARGV[1]
+  else
+    owned = takes(item, ARGV[1]) or (behind and ended[behind])
+  end
+  if owned then
     table.insert(taken, item)
     if id then redis.call('SADD', KEYS[2], id) end
   else
@@ -278,30 +399,68 @@ return taken
 `;
 
 /**
+ * A committed user message is the receipt for these entry ids. A host can
+ * die between committing and acknowledging a drain. Its lease may already
+ * have lapsed into the waiting list, or a later drain, by the time it
+ * retries. Remove only the committed ids and preserve the order and lease of
+ * every other entry. A run on the Go engine never drained its entries, so
+ * the taken tombstones that make append idempotent are written here too.
+ *
+ * KEYS[1] = queue; KEYS[2] = drained batches; KEYS[3] = taken ids;
+ * ARGV[1] = ttl; ARGV[2..] = entry ids
+ */
+const CONFIRM_SCRIPT = `${LUA_HELPERS}
+local written = {}
+for i = 2, #ARGV do
+  written[ARGV[i]] = true
+  redis.call('SADD', KEYS[3], ARGV[i])
+end
+redis.call('EXPIRE', KEYS[3], ARGV[1])
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
+  if written[header(item)] then redis.call('LREM', KEYS[1], 1, item) end
+end
+local batches = redis.call('HGETALL', KEYS[2])
+for i = 1, #batches, 2 do
+  local expiry, items = splitBatch(batches[i + 1])
+  local kept = {}
+  for _, item in ipairs(items) do
+    if not written[header(item)] then table.insert(kept, item) end
+  end
+  if #kept == 0 then
+    redis.call('HDEL', KEYS[2], batches[i])
+  elseif #kept < #items then
+    redis.call('HSET', KEYS[2], batches[i], joinBatch(expiry, kept))
+  end
+end
+return 1
+`;
+
+/**
  * Settles part or all of a drained batch: the listed entries go back to the
- * head of the queue, unbound, in order; the batch keeps the rest, or is gone
- * once nothing is left. An empty list acknowledges the whole batch (delivered).
+ * head of the queue in order, behind the given run or unbound; the batch keeps
+ * the rest, or is gone once nothing is left. An empty list acknowledges the
+ * whole batch (delivered).
  *
  * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = drain id; ARGV[2] = ttl;
- * ARGV[3..] = entry ids to return
+ * ARGV[3] = operation id to wait behind, or empty; ARGV[4..] = entry ids to return
  */
 const SETTLE_SCRIPT = `${LUA_HELPERS}
 local batch = redis.call('HGET', KEYS[2], ARGV[1])
 if not batch then return 0 end
 local back = {}
-for i = 3, #ARGV do back[ARGV[i]] = true end
+for i = 4, #ARGV do back[ARGV[i]] = true end
 local expiry, items = splitBatch(batch)
 local returned = {}
 local kept = {}
 for _, item in ipairs(items) do
   local id = header(item)
-  if #ARGV >= 3 and back[id] then table.insert(returned, item) else table.insert(kept, item) end
+  if #ARGV >= 4 and back[id] then table.insert(returned, item) else table.insert(kept, item) end
 end
 if #returned > 0 then
-  pushFront(KEYS[1], returned)
+  pushFront(KEYS[1], returned, ARGV[3] ~= '' and ARGV[3] or nil)
   redis.call('EXPIRE', KEYS[1], ARGV[2])
 end
-if #ARGV < 3 or #kept == 0 then
+if #ARGV < 4 or #kept == 0 then
   redis.call('HDEL', KEYS[2], ARGV[1])
 else
   redis.call('HSET', KEYS[2], ARGV[1], joinBatch(expiry, kept))
@@ -415,11 +574,40 @@ export const steerQueue = {
   },
 
   /**
+   * Hands entries a run accepted but never used back to the head of the queue, in
+   * order, waiting behind `operationId`. They were counted when they were accepted,
+   * so the bound does not apply. Repeating it is a no-op.
+   *
+   * @throws when Redis is unavailable
+   */
+  async prepend(
+    scope: SteerQueueScope,
+    entries: SteerQueueEntry[],
+    operationId: string,
+  ): Promise<void> {
+    if (!entries.length) return;
+    const redis = await getClient();
+    if (!redis) throw new SteerQueueUnavailableError('return follow-ups');
+
+    await redis.eval(
+      PREPEND_SCRIPT,
+      3,
+      keyOf(scope),
+      takenKeyOf(scope),
+      drainedKeyOf(scope),
+      QUEUE_TTL_SECONDS,
+      ...entries.map((entry) => encode(entry, operationId)),
+    );
+  },
+
+  /**
    * Moves the entries `operationId` owns — queued behind it, unbound, or
    * behind one of `endedOperationIds` (runs the caller confirmed ended) — into
-   * a drained batch under `drainId`, and returns them oldest first. Entries
-   * behind any other run stay queued. The caller must `settle` the batch; a
-   * retry with the same `drainId` reads the same batch back.
+   * a drained batch under `drainId`, and returns them oldest first. Join-only
+   * entries it holds come too unless `joinOnly` is false; one held by another
+   * run never does. Entries behind any other run stay queued. The caller must
+   * `settle` the batch; a retry with the same `drainId` reads the same batch
+   * back.
    *
    * @throws when Redis is unavailable — an outage is not an empty queue; the
    * entries stay, and a later run on the surface takes them
@@ -429,9 +617,10 @@ export const steerQueue = {
     operationId: string,
     endedOperationIds: string[],
     drainId: string,
+    { joinOnly = true }: { joinOnly?: boolean } = {},
   ): Promise<T[]> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to drain queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('drain queued follow-ups');
 
     return parseEntries<T>(
       await redis.eval<unknown>(
@@ -445,21 +634,44 @@ export const steerQueue = {
         Date.now(),
         PROCESSING_LEASE_MS,
         QUEUE_TTL_SECONDS,
+        joinOnly ? '1' : '0',
         ...endedOperationIds,
       ),
     );
   },
 
+  async confirmWritten(scope: SteerQueueScope, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const redis = await getClient();
+    if (!redis) throw new SteerQueueUnavailableError('acknowledge written follow-ups');
+    await redis.eval(
+      CONFIRM_SCRIPT,
+      3,
+      keyOf(scope),
+      drainedKeyOf(scope),
+      takenKeyOf(scope),
+      QUEUE_TTL_SECONDS,
+      ...ids,
+    );
+  },
+
   /**
-   * Settles a drained batch: `returnIds` go back to the head of the queue,
-   * unbound; with none, the whole batch is acknowledged as delivered.
+   * Settles a drained batch: `returnIds` go back to the head of the queue; with
+   * none, the whole batch is acknowledged as delivered. They wait behind
+   * `operationId` when it is still running, and are unbound otherwise (a
+   * join-only entry stays held by its run either way).
    *
    * @throws when Redis is unavailable — the batch then stays and goes back to
    * the queue on its own once its lease lapses
    */
-  async settle(scope: SteerQueueScope, drainId: string, returnIds: string[] = []): Promise<void> {
+  async settle(
+    scope: SteerQueueScope,
+    drainId: string,
+    returnIds: string[] = [],
+    operationId = '',
+  ): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to settle queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('settle queued follow-ups');
 
     await redis.eval(
       SETTLE_SCRIPT,
@@ -468,6 +680,7 @@ export const steerQueue = {
       drainedKeyOf(scope),
       drainId,
       QUEUE_TTL_SECONDS,
+      operationId,
       ...returnIds,
     );
   },
@@ -481,7 +694,7 @@ export const steerQueue = {
    */
   async renew(scope: SteerQueueScope, drainId: string): Promise<boolean> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to renew queued follow-ups');
+    if (!redis) throw new SteerQueueUnavailableError('renew queued follow-ups');
 
     const renewed = await redis.eval<unknown>(
       RENEW_SCRIPT,
@@ -500,7 +713,7 @@ export const steerQueue = {
    */
   async putHeteroDelivery(operationId: string, messageId: string, delivery: unknown) {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to record a delivered follow-up');
+    if (!redis) throw new SteerQueueUnavailableError('record a delivered follow-up');
 
     const key = RedisKeys.agentSteer.heteroDeliveries(operationId);
     await redis.hset(key, messageId, JSON.stringify(delivery));
@@ -509,8 +722,10 @@ export const steerQueue = {
 
   /** The deliveries a heterogeneous run still holds, by user message id. */
   async listHeteroDeliveries<T>(operationId: string): Promise<Record<string, T>> {
-    const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to read delivered follow-ups');
+    // Empty would be wrong: the run would renew none of the leases it holds, and the
+    // lapsed ones would be delivered a second time.
+    const redis = await getPatientClient();
+    if (!redis) throw new SteerQueueUnavailableError('read delivered follow-ups');
 
     const raw = (await redis.hgetall(RedisKeys.agentSteer.heteroDeliveries(operationId))) ?? {};
     return Object.fromEntries(
@@ -521,14 +736,14 @@ export const steerQueue = {
   /** Drops a delivery record once it is settled. */
   async removeHeteroDelivery(operationId: string, messageId: string): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to settle a delivered follow-up');
+    if (!redis) throw new SteerQueueUnavailableError('settle a delivered follow-up');
 
     await redis.hdel(RedisKeys.agentSteer.heteroDeliveries(operationId), messageId);
   },
 
   /**
-   * The runs the waiting entries are bound to (unbound ones excluded), so a
-   * caller can tell which of them ended. `total` also counts entries in drained
+   * The runs the waiting entries are bound to (unbound and join-only ones
+   * excluded), so a caller can tell which of them ended. `total` also counts entries in drained
    * batches, so a lapsed one is still drained back. Zero when nothing waits.
    *
    * @throws when Redis is unavailable, like {@link steerQueue.drain}
@@ -536,8 +751,10 @@ export const steerQueue = {
   async boundOperations(
     scope: SteerQueueScope,
   ): Promise<{ operationIds: string[]; total: number }> {
-    const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to read queued follow-ups');
+    // Read-only, on the patient connection so a stall does not fail the run-end hand-back.
+    // It throws without Redis rather than answer "nothing waits".
+    const redis = await getPatientClient();
+    if (!redis) throw new SteerQueueUnavailableError('read queued follow-ups');
 
     const raw = await redis.eval<unknown>(LIST_SCRIPT, 1, keyOf(scope));
     const items = Array.isArray(raw)
@@ -546,7 +763,7 @@ export const steerQueue = {
     const operationIds = new Set<string>();
     for (const item of items) {
       const behind = behindOf(item);
-      if (behind && behind !== UNBOUND) operationIds.add(behind);
+      if (behind && behind !== UNBOUND && !behind.startsWith(HELD)) operationIds.add(behind);
     }
     const drained = Number(
       await redis.eval<number>(`${LUA_HELPERS}\nreturn inFlight(KEYS[1])`, 1, drainedKeyOf(scope)),
@@ -564,7 +781,7 @@ export const steerQueue = {
    */
   async seal(operationId: string): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to seal a run');
+    if (!redis) throw new SteerQueueUnavailableError('seal a run');
 
     await redis.set(RedisKeys.agentSteer.sealedRun(operationId), '1', {
       px: QUEUE_TTL_SECONDS * 1000,
@@ -574,7 +791,7 @@ export const steerQueue = {
   /** Undoes {@link steerQueue.seal}: the run reads its queue again. */
   async unseal(operationId: string): Promise<void> {
     const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to unseal a run');
+    if (!redis) throw new SteerQueueUnavailableError('unseal a run');
 
     await redis.del(RedisKeys.agentSteer.sealedRun(operationId));
   },
@@ -584,7 +801,7 @@ export const steerQueue = {
    * {@link steerQueue.seal}); `undefined` without Redis.
    */
   async isSealed(operationId: string): Promise<boolean | undefined> {
-    const redis = await getClient();
+    const redis = await getReadClient();
     if (!redis) return;
 
     return (await redis.get(RedisKeys.agentSteer.sealedRun(operationId))) !== null;
@@ -592,7 +809,7 @@ export const steerQueue = {
 
   /** Number of entries `operationId` would take; `0` without Redis. */
   async length(scope: SteerQueueScope, operationId: string): Promise<number> {
-    const redis = await getClient();
+    const redis = await getReadClient();
     if (!redis) return 0;
 
     return Number(
@@ -607,9 +824,34 @@ export const steerQueue = {
     );
   },
 
+  /**
+   * The entries `operationId` would take, in the order a drain would take
+   * them (a lapsed batch's first), without taking them; `[]` without Redis.
+   */
+  async peek<T extends SteerQueueEntry>(
+    scope: SteerQueueScope,
+    operationId: string,
+    endedOperationIds: string[] = [],
+  ): Promise<T[]> {
+    const redis = await getReadClient();
+    if (!redis) return [];
+
+    return parseEntries<T>(
+      await redis.eval<unknown>(
+        PEEK_SCRIPT,
+        2,
+        keyOf(scope),
+        drainedKeyOf(scope),
+        operationId,
+        Date.now(),
+        ...endedOperationIds,
+      ),
+    );
+  },
+
   /** Every waiting entry on the surface, oldest first. */
   async list<T extends SteerQueueEntry>(scope: SteerQueueScope): Promise<T[]> {
-    const redis = await getClient();
+    const redis = await getReadClient();
     if (!redis) return [];
 
     return parseEntries<T>(await redis.eval<unknown>(LIST_SCRIPT, 1, keyOf(scope)));
@@ -626,8 +868,11 @@ export const steerQueue = {
   async snapshot<T extends SteerQueueEntry>(
     scope: SteerQueueScope,
   ): Promise<{ delivering: T[]; waiting: T[] }> {
-    const redis = await getClient();
-    if (!redis) throw new Error('Redis is unavailable to read queued follow-ups');
+    // Empty would tell the client its follow-ups were delivered. The script's one write — a
+    // lapsed batch back to the queue — is what any later read or drain does, so a timeout
+    // that still lands, or a read on another connection, changes nothing.
+    const redis = await getPatientClient();
+    if (!redis) throw new SteerQueueUnavailableError('read queued follow-ups');
 
     const raw = await redis.eval<unknown>(
       SNAPSHOT_SCRIPT,
@@ -650,7 +895,10 @@ export const steerQueue = {
     id: string,
     options?: { remove?: boolean },
   ): Promise<SteerQueueEntryState | undefined> {
-    const redis = await getClient();
+    // Peeking reads through an open circuit: without an answer the caller can only
+    // fail (a retried append cannot tell stored from not). Removing writes, so it
+    // stays behind the circuit.
+    const redis = await (options?.remove ? getClient() : getPatientClient());
     if (!redis) return;
 
     return (await redis.eval<string>(

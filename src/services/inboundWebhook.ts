@@ -1,9 +1,15 @@
-import type { GenericWebhookTopicMode, InboundWebhookKind } from '@lobechat/types';
+import type {
+  GenericWebhookTopicMode,
+  InboundWebhookChannelRouteInput,
+  InboundWebhookDeliverySelection,
+  InboundWebhookKind,
+} from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
 export interface GenericWebhookSettings {
   autoApprove?: boolean;
+  delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
   /** `reuse` only: an existing topic of the agent to continue; null clears it. */
@@ -38,6 +44,9 @@ class InboundWebhookService {
 
   delete = async (id: string) => lambdaClient.inboundWebhook.delete.mutate({ id });
 
+  getDeliveryTargets = async (agentId: string) =>
+    lambdaClient.inboundWebhook.deliveryTargets.query({ agentId });
+
   /** A generic webhook for the agent, with its key: the one time the key is returned. */
   create = async (agentId: string, settings: GenericWebhookSettings) =>
     lambdaClient.inboundWebhook.create.mutate({ agentId, ...settings });
@@ -45,7 +54,10 @@ class InboundWebhookService {
   update = async (id: string, changes: GenericWebhookSettings & { paused?: boolean }) =>
     lambdaClient.inboundWebhook.update.mutate({ id, ...changes });
 
-  /** A new key, returned this once; the old one stops working at once, the URL stays. */
+  /**
+   * A new key, returned this once; the old one stops working at once. The URL stays, but a caller
+   * that sends the key as `?key=` needs the new key in its URL.
+   */
   rotateToken = async (id: string) => lambdaClient.inboundWebhook.rotateToken.mutate({ id });
 
   /** A sample call through the real receiver: it wakes the agent like any caller would. */
@@ -53,6 +65,14 @@ class InboundWebhookService {
 
   listDeliveries = async (id: string, cursor?: { createdAt: string; id: string }) =>
     lambdaClient.inboundWebhook.listDeliveries.query({ cursor, id });
+
+  /** Add a Channel route to a webhook, or change one (`route.id`). */
+  upsertRoute = async (id: string, route: InboundWebhookChannelRouteInput) =>
+    lambdaClient.inboundWebhook.upsertRoute.mutate({ id, route });
+
+  /** Remove one Channel route; returns the webhook without it. */
+  removeRoute = async (id: string, routeId: string) =>
+    lambdaClient.inboundWebhook.removeRoute.mutate({ id, routeId });
 }
 
 export const inboundWebhookService = new InboundWebhookService();

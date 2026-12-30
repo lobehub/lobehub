@@ -1,0 +1,15 @@
+{
+  "type": "windows",
+  "windows": [
+    {
+      "app": "Xcode",
+      "id": 4242,
+      "title": "Package.swift"
+    },
+    {
+      "app": "Safari",
+      "id": 7,
+      "title": ""
+    }
+  ]
+}

@@ -8,16 +8,21 @@ import { logger } from 'hono/logger';
 import { prettyJSON } from 'hono/pretty-json';
 import { z } from 'zod';
 
+import { appEnv } from '@/envs/app';
+
 import { errorInitFromException, getRequestId, renderApiError } from './common/errors';
 import { routeDoc } from './common/openapi';
 import { SCALAR_CUSTOM_CSS } from './docs-theme';
+import { renderLlmsFull, renderLlmsIndex } from './llms';
 // Import user authentication middleware (supports both OIDC and API Key authentication)
 import { userAuthMiddleware } from './middleware/auth';
 import { authChallenge, WWW_AUTHENTICATE_HEADER } from './middleware/auth-challenge';
 import { idempotencyMiddleware, IDEMPOTENT_REPLAYED_HEADER } from './middleware/idempotency';
+import { noStoreMiddleware } from './middleware/no-store';
 import { openResponsesErrors } from './middleware/open-responses-errors';
 import { RATE_LIMIT_HEADERS, rateLimit } from './middleware/rate-limit';
 import { REQUEST_ID_HEADER, requestIdMiddleware } from './middleware/request-id';
+import { anthropicErrors, openAIErrors } from './middleware/vendor-errors';
 import { workspaceAuthMiddleware } from './middleware/workspace';
 // Import routes
 import routes from './routes';
@@ -29,6 +34,7 @@ const app = new Hono().basePath('/api/v1');
 
 // Global middleware
 app.use('*', requestIdMiddleware);
+app.use('*', noStoreMiddleware);
 app.use(
   '*',
   cors({
@@ -47,6 +53,9 @@ app.use('*', prettyJSON());
 // OpenResponses routes answer errors in the protocol's own shape.
 app.use('/responses', openResponsesErrors);
 app.use('/responses/*', openResponsesErrors);
+// The OpenAI / Anthropic compatible routes answer in their vendor's error shape.
+app.use('/openai/*', openAIErrors);
+app.use('/anthropic/*', anthropicErrors);
 app.use('*', userAuthMiddleware); // User authentication middleware
 app.use('*', workspaceAuthMiddleware);
 // Per-API-key limit (after auth, which identifies the key), then
@@ -97,10 +106,26 @@ app.get(
 // can never lag behind the deployed code; `openapi.yml` at the package root is
 // the versioned artifact of the same document for SDK generation and diffing.
 let specCache: Awaited<ReturnType<typeof buildSpecDocument>> | null = null;
-app.get('/openapi.json', async (c) => {
-  specCache ??= await buildSpecDocument(app);
-  return c.json(specCache);
-});
+const loadSpec = async () => (specCache ??= await buildSpecDocument(app));
+app.get('/openapi.json', async (c) => c.json(await loadSpec()));
+
+// Rendered once per kind. Links use APP_URL, not the request: behind a reverse proxy a self-hosted
+// standalone server sees its bind address (`0.0.0.0:<PORT>`) in `request.url`.
+const llmsCache = new Map<'full' | 'index', string>();
+const serveLlms = (kind: 'full' | 'index') => async (c: Context) => {
+  let text = llmsCache.get(kind);
+  if (!text) {
+    const spec = await loadSpec();
+    text = (kind === 'full' ? renderLlmsFull : renderLlmsIndex)(
+      spec,
+      new URL(appEnv.APP_URL!).origin,
+    );
+    llmsCache.set(kind, text);
+  }
+  return c.text(text);
+};
+app.get('/llms.txt', serveLlms('index'));
+app.get('/llms-full.txt', serveLlms('full'));
 // Scalar ships built-in UI translations for these locales.
 const SCALAR_BUILTIN_LOCALES = ['ar', 'de', 'en', 'es', 'fr', 'ru', 'zh-CN'] as const;
 type ScalarLocale = (typeof SCALAR_BUILTIN_LOCALES)[number];

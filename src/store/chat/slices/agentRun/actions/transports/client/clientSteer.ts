@@ -1,5 +1,8 @@
 import type { AgentRuntimeContext, AgentState } from '@lobechat/agent-runtime';
-import { findCurrentTurnPendingToolMessages } from '@lobechat/agent-runtime';
+import {
+  findCurrentTurnPendingToolMessages,
+  resetToolCallRepeatGuardOnSteer,
+} from '@lobechat/agent-runtime';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import type { ConversationContext, MessageMetadata } from '@lobechat/types';
 import { COMPOSER_USER_MESSAGE_METADATA_KEYS } from '@lobechat/types';
@@ -13,6 +16,8 @@ import {
 } from '@/store/chat/slices/agentRun/actions/entries/commandBus/parseCommands';
 import { mergeQueuedMessages, type QueuedMessage } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
+
+import { leadingSteerCount } from '../../lifecycle/queuedFollowUpMode';
 
 const log = debug('lobe-store:client-steer');
 
@@ -53,8 +58,8 @@ export interface SteeredStep {
 
 /**
  * Steer a running client turn (Follow-up behavior: Steer): at a decision point
- * right before the next model call, take the leading queued messages that can
- * join into the run as ONE steer user message, and go on with the same run on
+ * right before the next model call, take the leading queued messages that
+ * steer (see `followUpModeOf`) and can join into the run as ONE steer user message, and go on with the same run on
  * top of it — the way the server joins its queue (`injectQueuedFollowUp`).
  *
  * Nothing is taken while a tool waits for the user's approval: the messages
@@ -78,8 +83,7 @@ export const steerQueuedFollowUps = async (
   if (findCurrentTurnPendingToolMessages(state.messages).length > 0) return;
 
   const queue = get().queuedMessages[contextKey] ?? [];
-  const firstHeld = queue.findIndex((message) => !canSteerClientRun(message));
-  const joinable = firstHeld === -1 ? queue.length : firstHeld;
+  const joinable = leadingSteerCount(queue, canSteerClientRun);
   if (joinable === 0) return;
 
   const taken = get().drainQueuedMessages(contextKey, { limit: joinable });
@@ -135,6 +139,7 @@ export const steerQueuedFollowUps = async (
         ...state.messages,
         { ...message, createdAt: now, updatedAt: now } as AgentState['messages'][number],
       ],
+      toolCallRepeatGuard: resetToolCallRepeatGuardOnSteer(state.toolCallRepeatGuard),
     },
   };
 };

@@ -4,6 +4,8 @@ import { Button, cssVar, Flexbox, Icon, Input, Text } from '@lobehub/ui';
 import { FolderPlusIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import type { DirectorySource } from './directorySource';
 import { useCreateFolder } from './useCreateFolder';
 
@@ -41,10 +43,12 @@ export const NewFolderInput = ({
           autoFocus
           aria-label={t('workingDirectory.newFolderPlaceholder')}
           placeholder={t('workingDirectory.newFolderPlaceholder')}
-          prefix={<Icon color={cssVar.colorTextTertiary} icon={FolderPlusIcon} size={16} />}
           readOnly={pending}
           style={{ flex: 1, minWidth: 0 }}
           value={name}
+          prefix={
+            <Icon color={cssVar.colorTextTertiary} icon={FolderPlusIcon} size={ICON_SIZE.md} />
+          }
           onChange={(event) => setName(event.target.value)}
           onPressEnter={() => void submit()}
           onKeyDown={(event) => {

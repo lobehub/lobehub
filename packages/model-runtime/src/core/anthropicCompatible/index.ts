@@ -16,12 +16,14 @@ import type {
 } from '../../types';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeErrorType } from '../../types/error';
+import { stripBaseURLPath } from '../../utils/baseURL';
 import { AgentRuntimeError } from '../../utils/createError';
 import { desensitizeUrl } from '../../utils/desensitizeUrl';
 import { getModelPricing } from '../../utils/getModelPricing';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
 import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { ContextExceededPreFlightError } from '../../utils/resolveSafeMaxTokens';
 import type { LobeRuntimeAI } from '../BaseAI';
 import { chatViaMessages } from '../protocols/anthropicMessages/chat';
@@ -53,16 +55,18 @@ export const DEFAULT_ANTHROPIC_TIMEOUT = 295_000;
 const ANTHROPIC_SDK_MESSAGES_PATH_PATTERN = /\/v1(?:\/messages)?\/?$/;
 
 const normalizeAnthropicCompatibleBaseURL = (baseURL?: string | null) =>
-  baseURL?.replace(ANTHROPIC_SDK_MESSAGES_PATH_PATTERN, '');
+  baseURL && stripBaseURLPath(baseURL, ANTHROPIC_SDK_MESSAGES_PATH_PATTERN);
 
-const resolveDefaultAnthropicTimeout = () => {
+/** The timeout of the deployment, when it has set one. */
+const readAnthropicTimeout = () => {
   const timeout = Number(process.env[ANTHROPIC_CLIENT_TIMEOUT_ENV]);
 
-  return Number.isInteger(timeout) && timeout > 0 ? timeout : DEFAULT_ANTHROPIC_TIMEOUT;
+  return Number.isInteger(timeout) && timeout > 0 ? timeout : undefined;
 };
 
 export {
   buildDefaultAnthropicPayload,
+  resolveAnthropicPricingOptions,
   resolveDefaultAnthropicPricingOptions,
 } from '../protocols/anthropicMessages/payload';
 
@@ -74,6 +78,17 @@ export interface AnthropicCompatibleFactoryOptions<T extends Record<string, any>
   apiKey?: string;
   baseURL?: string;
   chatCompletion?: {
+    /**
+     * Whether requests declare tools activated mid-conversation inside the activating tool
+     * result instead of the top-level `tools` list. Only for upstreams that accept calls to
+     * a function declared that way. A channel's `toolResultAnchoring` option takes precedence
+     * over this default.
+     */
+    anchorToolsInToolResults?: (context: {
+      baseURL?: string;
+      model: string;
+      options: ConstructorOptions<T>;
+    }) => boolean;
     /**
      * Build an Anthropic Messages API payload from ChatStreamPayload.
      * This is required because Anthropic-compatible providers have different
@@ -152,7 +167,7 @@ export const createDefaultAnthropicClient = <T extends Record<string, any> = any
     ...options,
     ...(baseURL ? { baseURL } : {}),
     defaultHeaders,
-    timeout: options.timeout ?? resolveDefaultAnthropicTimeout(),
+    timeout: options.timeout ?? readAnthropicTimeout() ?? DEFAULT_ANTHROPIC_TIMEOUT,
   });
 };
 
@@ -346,6 +361,7 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
   return class LobeAnthropicCompatibleAI implements LobeRuntimeAI {
     client!: Anthropic;
 
+    private hasConfiguredTimeout: boolean;
     private id: string;
     private logPrefix: string;
     private modelIdMappingOptions: ModelIdMappingOptions = {};
@@ -383,12 +399,16 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
 
       if (!finalApiKey) throw AgentRuntimeError.createError(ErrorType.invalidAPIKey);
 
+      const configuredTimeout =
+        rest.timeout ?? constructorOptions?.timeout ?? readAnthropicTimeout();
+      this.hasConfiguredTimeout = configuredTimeout !== undefined;
+
       const initOptions = {
         apiKey: finalApiKey,
         baseURL: finalBaseURL,
         ...constructorOptions,
         ...rest,
-        timeout: rest.timeout ?? constructorOptions?.timeout ?? resolveDefaultAnthropicTimeout(),
+        timeout: configuredTimeout ?? DEFAULT_ANTHROPIC_TIMEOUT,
       };
 
       if (customClient?.createClient) {
@@ -422,6 +442,7 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
         _options: this._options,
         baseURL: this.baseURL,
         client: this.client,
+        hasConfiguredTimeout: this.hasConfiguredTimeout,
         id: this.id,
         logPrefix: this.logPrefix,
         withMappedRequestModel: (payload, logicalModel) =>
@@ -475,6 +496,16 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
           endpoint: desensitizedEndpoint,
           error: error.toPayload(),
           errorType: AgentRuntimeErrorType.ExceededContextWindow,
+          message: error.message,
+          provider: this.id,
+        });
+      }
+
+      if (error instanceof RemoteBinaryTooLargeError) {
+        return AgentRuntimeError.chat({
+          endpoint: desensitizedEndpoint,
+          error: { maxBytes: error.maxBytes, message: error.message, type: 'input_file_too_large' },
+          errorType: AgentRuntimeErrorType.InputFileTooLarge,
           message: error.message,
           provider: this.id,
         });

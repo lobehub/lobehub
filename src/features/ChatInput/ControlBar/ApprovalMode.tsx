@@ -136,7 +136,7 @@ const ModeSelector = memo(() => {
       icon={ChevronDown}
       iconPosition="end"
       size="small"
-      type={'text'}
+      variant={'ghost'}
     >
       {modeLabels[approvalMode]}
     </Button>

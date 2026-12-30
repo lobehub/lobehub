@@ -36,6 +36,8 @@ export interface McpCallIdentity {
   assistantMessageId: string;
   identifier: string;
   operationId: string;
+  /** The model tool call whose interactive view initiated this call. */
+  sourceToolCallId?: string;
   toolCallId: string;
   toolMessageId?: string;
 }
@@ -48,6 +50,7 @@ export interface StoredMcpElicitation {
   kind: 'mcp_elicitation';
   legacy: boolean;
   requests: Record<string, ElicitRequestParams>;
+  sourceToolCallId?: string;
 }
 
 /** The runtime owns execution; the interaction store never imports the runtime. */
@@ -116,12 +119,42 @@ export class McpElicitationService {
       assistant.threadId !== operation.threadId
     )
       throw new Error('MCP tool call does not belong to this conversation');
-    const tool = (
-      Array.isArray(assistant.tools) ? (assistant.tools as ChatToolPayload[]) : []
-    ).find((item) => item.id === identity.toolCallId);
+    const assistantTools = Array.isArray(assistant.tools)
+      ? (assistant.tools as ChatToolPayload[])
+      : [];
+    let tool = assistantTools.find((item) => item.id === identity.toolCallId);
+    if (identity.sourceToolCallId) {
+      // A view-initiated call is not one of the model's tool payloads. Anchor it
+      // to the producing tool call instead: the view can only continue the MCP
+      // server whose result rendered it, and its question is isolated by its own
+      // unique child invocation id.
+      const sourceTool = assistantTools.find((item) => item.id === identity.sourceToolCallId);
+      const sourceToolMessageId = sourceTool
+        ? await this.messages.findToolMessageIdByToolCallId(sourceTool.id, assistant.id)
+        : undefined;
+      if (
+        identity.toolCallId === identity.sourceToolCallId ||
+        !identity.toolCallId.startsWith(`${identity.sourceToolCallId}:`) ||
+        !sourceTool ||
+        sourceTool.identifier !== identity.identifier ||
+        !sourceToolMessageId
+      )
+        throw new Error('MCP view tool call identity mismatch');
+      tool = {
+        apiName: identity.apiName,
+        arguments: '{}',
+        id: identity.toolCallId,
+        identifier: identity.identifier,
+        type: 'mcp',
+      };
+    }
     if (!tool || tool.identifier !== identity.identifier || tool.apiName !== identity.apiName)
       throw new Error('MCP tool call identity mismatch');
-    if (!allowEnded && ['done', 'error', 'interrupted', 'abandoned'].includes(operation.status))
+    if (
+      !allowEnded &&
+      !identity.sourceToolCallId &&
+      ['done', 'error', 'interrupted', 'abandoned'].includes(operation.status)
+    )
       throw new Error('MCP operation has ended');
     return {
       operation,
@@ -187,7 +220,12 @@ export class McpElicitationService {
       ? undefined
       : await new PluginModel(this.db, this.userId, this.workspaceId).findById(identity.identifier);
     const serverName = connector?.name ?? plugin?.manifest?.meta.title ?? identity.identifier;
-    const state: StoredMcpElicitation = { ...pending, batchId, kind: 'mcp_elicitation' };
+    const state: StoredMcpElicitation = {
+      ...pending,
+      batchId,
+      kind: 'mcp_elicitation',
+      sourceToolCallId: identity.sourceToolCallId,
+    };
     const request = {
       apiName: identity.apiName,
       identifier: identity.identifier,
@@ -318,7 +356,8 @@ export class McpElicitationService {
             const operation = await this.operations.findById(identity.operationId);
             if (
               !operation ||
-              ['done', 'error', 'interrupted', 'abandoned'].includes(operation.status)
+              (!identity.sourceToolCallId &&
+                ['done', 'error', 'interrupted', 'abandoned'].includes(operation.status))
             )
               return { action: 'cancel' };
             await delay(350, undefined, { signal });
@@ -438,6 +477,7 @@ export class McpElicitationService {
       assistantMessageId: row.parentId,
       identifier: plugin.identifier,
       operationId: plugin.intervention.operationId,
+      sourceToolCallId: pending.sourceToolCallId,
       toolCallId: plugin.toolCallId,
       toolMessageId,
     };

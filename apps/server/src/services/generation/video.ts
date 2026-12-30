@@ -1,11 +1,9 @@
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { promisify } from 'node:util';
 
 import { type LobeChatDatabase } from '@lobechat/database';
 import { parseDataUri } from '@lobechat/model-runtime';
@@ -15,19 +13,11 @@ import { nanoid } from 'nanoid';
 import sharp from 'sharp';
 
 import { FileService } from '@/server/services/file';
+import { execFfmpeg } from '@/server/services/generation/ffmpeg';
 import { calculateThumbnailDimensions } from '@/utils/number';
 import { getYYYYmmddHHMMss } from '@/utils/time';
 
 const log = debug('lobe-video:generation-service');
-const execFileAsync = promisify(execFile);
-
-let _ffmpegPath: string | null = null;
-
-function getFfmpegPath(): string {
-  if (_ffmpegPath) return _ffmpegPath;
-  _ffmpegPath = require('ffmpeg-static') as string;
-  return _ffmpegPath;
-}
 
 interface VideoMetadata {
   duration: number;
@@ -258,12 +248,10 @@ export class VideoGenerationService {
   }
 
   private async getVideoMetadata(videoPath: string): Promise<VideoMetadata> {
-    const ffmpegPath = getFfmpegPath();
-
     // ffmpeg -i exits with code 1 when no output is specified, but stderr contains metadata
     let stderr: string;
     try {
-      const result = await execFileAsync(ffmpegPath, ['-i', videoPath, '-hide_banner']);
+      const result = await execFfmpeg(['-i', videoPath, '-hide_banner']);
       stderr = result.stderr;
     } catch (error: any) {
       stderr = error.stderr || '';
@@ -299,7 +287,7 @@ export class VideoGenerationService {
    */
   private async countVideoFrames(videoPath: string): Promise<number | undefined> {
     try {
-      const { stderr } = await execFileAsync(getFfmpegPath(), [
+      const { stderr } = await execFfmpeg([
         '-hide_banner',
         '-i',
         videoPath,
@@ -328,12 +316,11 @@ export class VideoGenerationService {
     width: number,
     height: number,
   ): Promise<string> {
-    const ffmpegPath = getFfmpegPath();
     const outputPath = path.join(os.tmpdir(), `lobe-cover-${nanoid()}.jpg`);
 
     log('Generating screenshot from video');
 
-    await execFileAsync(ffmpegPath, [
+    await execFfmpeg([
       '-ss',
       '0.1',
       '-i',

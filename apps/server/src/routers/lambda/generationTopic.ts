@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { serverDBEnv } from '@/config/db';
 import { GenerationTopicModel } from '@/database/models/generationTopic';
+import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
 import { type GenerationTopicItem } from '@/database/schemas/generation';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -19,6 +21,7 @@ const generationTopicProcedure = wsCompatProcedure.use(serverDatabase).use(async
   return opts.next({
     ctx: {
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
+      generationDeletionRepo: new GenerationDeletionRepo(ctx.serverDB, ctx.userId, wsId),
       generationService: new GenerationService(ctx.serverDB, ctx.userId, wsId),
       generationTopicModel: new GenerationTopicModel(ctx.serverDB, ctx.userId, wsId),
     },
@@ -71,8 +74,11 @@ export const generationTopicRouter = router({
       if (!topic) return;
       assertWorkspaceRowManageable(ctx, topic.userId, 'generation topic');
 
-      // 1. Delete database records and get file URLs to clean
-      const result = await ctx.generationTopicModel.delete(input.id);
+      // 1. Delete database records (including the generated files) and get the storage keys to clean
+      const result = await ctx.generationDeletionRepo.deleteTopic(
+        input.id,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
 
       // If topic not found, throw an error instead of returning undefined
       if (!result) {

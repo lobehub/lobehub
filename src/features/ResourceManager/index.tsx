@@ -6,6 +6,7 @@ import { useLocation, useSearchParams } from 'react-router';
 
 import DragUploadZone from '@/components/DragUploadZone';
 import { PageEditor } from '@/features/PageEditor';
+import { useReadingView } from '@/features/PageEditor/readingView';
 import { RESOURCE_HOME_PATH } from '@/features/ResourceHome/paths';
 import { useLibraryItemBackPath } from '@/features/ResourceManager/hooks/useLibraryItemBackPath';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
@@ -17,6 +18,8 @@ import { invalidateDocumentMutation } from '@/services/document/invalidation';
 import { useFileStore } from '@/store/file';
 import { documentSelectors } from '@/store/file/slices/document/selectors';
 import { pageSelectors, usePageStore } from '@/store/page';
+import { getDocumentRenderMode } from '@/utils/documentRenderMode';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import FileEditor from './components/Editor';
 import Explorer from './components/Explorer';
@@ -71,9 +74,15 @@ interface ResourceManagerProps {
   content?: ReactNode;
   /** Shown above the Explorer list, e.g. the library cover at a library's root. */
   explorerHero?: ReactNode;
+  /**
+   * Covers the base content while an opened item's viewer is still undecided,
+   * so its URL never paints the list. The Explorer stays mounted underneath and
+   * keeps its scroll, selection and filters for the way back.
+   */
+  pendingItem?: ReactNode;
 }
 
-const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero }) => {
+const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero, pendingItem }) => {
   const theme = useTheme();
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -112,6 +121,10 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero }) =
     }),
     [theme.colorBgContainerSecondary],
   );
+
+  const { reading, startEditing } = useReadingView();
+  // This page has no code editor, and the rich one rewrites a source file: do not offer it.
+  const isSource = !!currentDocument && getDocumentRenderMode(currentDocument).mode === 'highlight';
 
   // Keep the open item's document row in the replica. Deliberately not gated on
   // `mode`: on a cold `?file=` deep link the page/file decision itself needs the
@@ -169,6 +182,8 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero }) =
               swaps in its own base content (resource home dashboard) */}
           {content ?? <Explorer hero={explorerHero} />}
 
+          {pendingItem && <Flexbox className={styles.pageEditorOverlay}>{pendingItem}</Flexbox>}
+
           {/* Editor overlay */}
           {mode === 'editor' && (
             <Flexbox className={styles.editorOverlay}>
@@ -183,9 +198,13 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero }) =
                 emoji={(currentDocument?.metadata?.emoji as string | undefined) ?? listedEmoji}
                 knowledgeBaseId={libraryId}
                 pageId={currentViewItemId}
+                reading={reading}
+                // Mobile has no room for the copilot / comments panel.
+                rightPanel={!isMobileSurface()}
                 title={currentDocument?.title ?? (listedTitle || undefined)}
                 onBack={handleBack}
                 onEmojiChange={handleMetadataSaved}
+                onStartEditing={isSource ? undefined : startEditing}
                 onTitleChange={handleMetadataSaved}
               />
             </Flexbox>

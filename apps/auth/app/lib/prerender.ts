@@ -42,9 +42,9 @@ export const documentPathFor = (pathname: string, locale: string) => {
   const route = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
   const prerendered = (PRERENDER_ROUTES as readonly string[]).includes(route);
 
-  if (!prerendered) return SPA_FALLBACK_DOCUMENT;
-
-  const document = `${route}/index.html`;
+  // Param routes (/signin/:app, /oauth/consent/:uid, ...) get the SPA shell, which
+  // inlines its locale's dictionaries like any other document, so it is per locale too.
+  const document = prerendered ? `${route}/index.html` : SPA_FALLBACK_DOCUMENT;
   if (locale === DEFAULT_PRERENDER_LOCALE) return document;
 
   return `/__i18n/${locale}${document}`;

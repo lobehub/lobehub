@@ -52,8 +52,17 @@ import { shinyTextStyles } from '@/styles';
 import { densityVars } from '@/styles/densityVars';
 
 import GoalAgentPill from '../GoalAgentPill';
-import { buildGoalAgents, buildGoalCreateInput, buildReviewedGoalContent } from './goalConfig';
-import { createFallbackGoalCriterion, generateGoalCriteria } from './goalCriteria';
+import {
+  buildGoalAgents,
+  buildGoalCreateInput,
+  buildOriginalInputConfig,
+  buildReviewedGoalContent,
+} from './goalConfig';
+import {
+  createFallbackGoalCriterion,
+  generateGoalCriteria,
+  isNotOnboardedError,
+} from './goalCriteria';
 import { GOAL_INSTRUCTION_EDITOR_PROPS } from './goalEditor';
 import {
   deriveGoalTitle,
@@ -251,7 +260,7 @@ export interface CreateGoalContentProps {
 const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
   const { agentId, initialRequirement, initialRoundBudget, initialTitle, onCreated, projectId } =
     props;
-  const { t } = useTranslation(['chat', 'common']);
+  const { t } = useTranslation(['chat', 'common', 'error']);
   const { close } = useModalContext();
   const { allowed: canCreate, reason } = usePermission('create_content');
 
@@ -260,6 +269,10 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
   const [createError, setCreateError] = useState<InlineErrorState | null>(null);
   // Drafting failed, so the review step offers to draft again.
   const [generateFailed, setGenerateFailed] = useState(false);
+  // The official provider refused the draft until the user finishes onboarding:
+  // say so instead of the generic failure. The modal stays open (navigating to
+  // onboarding would drop the draft); drafting again works once onboarding is done.
+  const [onboardingRequired, setOnboardingRequired] = useState(false);
   // The stopgap title a failed draft leaves behind; still unedited at submit,
   // it is replaced by a generated one once the goal exists.
   const fallbackTitleRef = useRef<string>(undefined);
@@ -280,6 +293,9 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
 
   const editor = useEditor();
   const instructionRef = useRef(plan.instruction);
+  // What the user typed (attachments included) before AI drafting rewrites the
+  // instruction; submitted separately so the rewrite never replaces it.
+  const originalInputRef = useRef('');
 
   useEffect(() => {
     if (step !== 'preparing') return;
@@ -312,7 +328,11 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       name,
     }));
     instructionRef.current = instruction;
+    // A retry after a failed draft keeps the first input: the review-step
+    // editor may have changed the instruction since.
+    if (!generateFailed || !originalInputRef.current) originalInputRef.current = instruction;
     setGenerateFailed(false);
+    setOnboardingRequired(false);
     setStep('preparing');
     try {
       const generated = await generateGoalCriteria({
@@ -349,9 +369,15 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
         instruction,
         name,
       }));
+      const notOnboarded = isNotOnboardedError(error);
+      setOnboardingRequired(notOnboarded);
       setGenerateFailed(true);
       setStep('review');
-      toast.warning(t('createGoal.generateFailed'));
+      toast.warning(
+        notOnboarded
+          ? t('chatOnboardingRequired.title', { ns: 'error' })
+          : t('createGoal.generateFailed'),
+      );
     }
   }, [canCreate, generateFailed, plan.instruction, plan.name, t]);
 
@@ -367,6 +393,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       instruction,
     }));
     instructionRef.current = instruction;
+    originalInputRef.current = instruction;
     setStep('review');
   }, [canCreate, plan.instruction]);
 
@@ -431,6 +458,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       const graph = await goalService.create({
         agentId: goalAgentId,
         config: {
+          ...buildOriginalInputConfig(instruction, originalInputRef.current),
           recovery: { maxAttemptsPerTask: resolveGoalAttemptBudget(plan.maxIterations) },
           ...(taskAgentId ? { taskAgentId } : {}),
         },
@@ -550,13 +578,15 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
               {generateFailed && (
                 <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
                   <Text fontSize={12} type={'warning'}>
-                    {t('createGoal.generateFailed')}
+                    {onboardingRequired
+                      ? t('chatOnboardingRequired.title', { ns: 'error' })
+                      : t('createGoal.generateFailed')}
                   </Text>
                   <Button
                     disabled={!canCreate}
                     icon={RotateCw}
                     size={'small'}
-                    type={'text'}
+                    variant={'ghost'}
                     onClick={() => void handleNext()}
                   >
                     {t('regenerate', { ns: 'common' })}
@@ -651,8 +681,8 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
 
           <Flexbox className={styles.reviewSection} gap={10}>
             <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-              <Flexbox horizontal align={'center'} gap={8}>
-                <Icon color={cssVar.colorTextTertiary} icon={ShieldCheck} size={16} />
+              <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                <Icon color={cssVar.colorTextTertiary} icon={ShieldCheck} />
                 <Text fontSize={13} style={{ flex: 'none' }} weight={600}>
                   {t('createGoal.criteriaTitle')}
                 </Text>
@@ -660,7 +690,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                   {t('createGoal.criteriaHint')}
                 </Text>
               </Flexbox>
-              <Button icon={Plus} size={'small'} type={'text'} onClick={addCriterion}>
+              <Button icon={Plus} size={'small'} variant={'ghost'} onClick={addCriterion}>
                 {t('createGoal.addCriterion')}
               </Button>
             </Flexbox>
@@ -830,7 +860,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
               size={'small'}
               style={{ color: cssVar.colorTextTertiary }}
               title={canCreate ? undefined : reason}
-              type={'text'}
+              variant={'ghost'}
               onClick={handleCreateBlank}
             >
               {t('createModal.createBlank')}
@@ -841,7 +871,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
             shape={'round'}
             size={'small'}
             title={canCreate ? undefined : reason}
-            type={'primary'}
+            variant={'primary'}
             disabled={
               !canCreate ||
               isCreating ||

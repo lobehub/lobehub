@@ -1,8 +1,4 @@
 import {
-  DroidIcon,
-  type HeterogeneousAgentClientConfig,
-} from '@lobechat/heterogeneous-agents/client';
-import {
   Amp,
   Antigravity,
   ClaudeCode,
@@ -19,6 +15,11 @@ import {
   Trae,
 } from '@lobehub/icons';
 import { createElement } from 'react';
+
+import {
+  DroidIcon,
+  type HeterogeneousAgentClientConfig,
+} from '@/features/HeterogeneousAgent/clientConfig';
 
 import type { RecommendedAction } from './types';
 

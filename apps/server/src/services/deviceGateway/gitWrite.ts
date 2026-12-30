@@ -23,6 +23,15 @@ import type { DeviceClientGetter } from './types';
 const log = debug('lobe-server:device-gateway');
 
 /**
+ * How long the server waits for `addGitWorktree`. The device gives
+ * `git worktree add` 60s (checking out a large repo can take ~30s on its own),
+ * and also resolves the start point, creates folders and writes the ownership
+ * receipt around it, so the server waits a margin longer to get the device's
+ * own answer instead of timing out first.
+ */
+const ADD_WORKTREE_TIMEOUT_MS = 75_000;
+
+/**
  * Checkout (or create) a branch in a directory on a remote device via the
  * `checkoutGitBranch` device RPC.
  */
@@ -215,7 +224,7 @@ export async function addGitWorktree(
     startPoint,
     worktreePath,
     workspaceId,
-    timeout = 30_000,
+    timeout = ADD_WORKTREE_TIMEOUT_MS,
   } = params;
   const client = getClient();
   if (!client) return { error: 'Device gateway not configured', success: false };

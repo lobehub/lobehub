@@ -33,6 +33,16 @@ const registerDeviceMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined)
 const mintWorkspaceConnectTokenMock = vi.hoisted(() => vi.fn());
 const registerWorkspaceDeviceMock = vi.hoisted(() => vi.fn());
 
+// Reporting the Codex login would sample the machine's real Codex install.
+const codexLoginReporter = vi.hoisted(() => ({
+  forget: vi.fn(),
+  report: vi.fn(async () => undefined),
+  stop: vi.fn(),
+}));
+const createCodexLoginReporterMock = vi.hoisted(() => vi.fn(() => codexLoginReporter));
+vi.mock('../device/codexLogins', () => ({
+  createCodexLoginReporter: createCodexLoginReporterMock,
+}));
 vi.mock('../device/register', async (importOriginal) => {
   const actual = await importOriginal<typeof DeviceRegister>();
   return {
@@ -87,6 +97,7 @@ let mockRunningPid: number | null = null;
 let mockSpawnedPid = 0;
 let mockStatus: any = null;
 vi.mock('../daemon/manager', () => ({
+  isProcessAlive: vi.fn(() => false),
   appendLog: vi.fn(),
   getLogPath: vi.fn().mockReturnValue('/tmp/test-daemon.log'),
   getRunningDaemonPid: vi.fn().mockImplementation(() => mockRunningPid),
@@ -141,6 +152,7 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
     return {
       connect: vi.fn().mockResolvedValue(undefined),
       currentDeviceId: 'mock-device-id',
+      setCapabilities: vi.fn(),
       disconnect: vi.fn(),
       on: vi.fn().mockImplementation((event: string, handler: (...args: any[]) => any) => {
         clientEventHandlers[event] = handler;
@@ -200,7 +212,14 @@ describe('connect native agent runtimes', () => {
     /** @example Only a successful native handshake is advertised in machine-readable output. */
     expect(output).toHaveBeenCalledWith(
       JSON.stringify({
-        supportedAgentRuntimes: ['codex-app-server-v1', 'codex-collaboration-mode-v1'],
+        supportedAgentRuntimes: [
+          'codex-app-server-v1',
+          'codex-collaboration-mode-v1',
+          'codex-account-routing-v1',
+          'deny-tool-permissions-v1',
+          'hetero-caller-tools-v1',
+          'own-run-credentials-v1',
+        ],
       }),
     );
     /** @example Capability discovery does not consume a user login or gateway connection. */
@@ -232,6 +251,10 @@ describe('connect native agent runtimes', () => {
     expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([
       'codex-app-server-v1',
       'codex-collaboration-mode-v1',
+      'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
+      'hetero-caller-tools-v1',
+      'own-run-credentials-v1',
     ]);
   });
 
@@ -249,7 +272,12 @@ describe('connect native agent runtimes', () => {
       type: 'system_info_request',
     });
     /** @example A later unsupported binary revokes the previous capability. */
-    expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([]);
+    expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([
+      'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
+      'hetero-caller-tools-v1',
+      'own-run-credentials-v1',
+    ]);
     expect(codexProbe.connect).toHaveBeenCalledTimes(2);
   });
 });

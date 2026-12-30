@@ -20,7 +20,7 @@ export const ReferDocumentView = memo<ReferDocumentViewProps>(({ title }) => {
         userSelect: 'none',
       }}
     >
-      <Tag color="geekblue" icon={<FileTextIcon size={12} />} variant="borderless">
+      <Tag color="geekblue" icon={<FileTextIcon size="1em" />} variant="borderless">
         {title || t('pageList.untitled')}
       </Tag>
     </span>

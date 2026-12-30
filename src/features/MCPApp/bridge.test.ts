@@ -4,6 +4,7 @@ import { buildHostContext, connectMcpAppBridge, type McpAppBridgeHost } from './
 
 const setup = (overrides: Partial<McpAppBridgeHost> = {}) => {
   const iframe = document.createElement('iframe');
+  iframe.srcdoc = '';
   document.body.append(iframe);
   const target = iframe.contentWindow!;
   const posted = vi.spyOn(target, 'postMessage');
@@ -335,6 +336,27 @@ describe('feature-enabled MCP App lifecycle', () => {
     connection.dispose();
     expect(callbacks.onTeardown).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
+  });
+  it('tells an open view about each link the user chooses, the same one again included', async () => {
+    const url = 'https://docs.example.com/a/one';
+    const { connection, fromView, sent } = setup();
+    await initialize(fromView, ['fullscreen']);
+    connection.bridge.setHostContext(buildHostContext(false, undefined, { id: 1, url }));
+    connection.bridge.setHostContext(buildHostContext(false, undefined, { id: 2, url }));
+    const links = sent()
+      .filter((m) => m.method === 'ui/notifications/host-context-changed')
+      .flatMap((m) => m.params['lobehub/link'] ?? []);
+    expect(links).toEqual([
+      { id: 1, url },
+      { id: 2, url },
+    ]);
+    expect(buildHostContext(false)).not.toHaveProperty('lobehub/link');
+  });
+  it('names the conversation an app is open in, so it can show what belongs there', () => {
+    expect(buildHostContext(false, undefined, undefined, 'tpc_1')).toMatchObject({
+      'lobehub/conversation': { id: 'tpc_1' },
+    });
+    expect(buildHostContext(false)).not.toHaveProperty('lobehub/conversation');
   });
   it('uses fixed panel dimensions and inline maximum height', () => {
     expect(

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { DeviceExecutionTarget } from '../agent/agencyConfig';
 import type { AgentModelOverride } from '../agent/modelSelection';
+import type { FavoriteModel } from '../favoriteModel';
 import type { HeteroPermissionModeDir } from '../heteroPermissionMode';
 import type { Plans } from '../subscription';
 import type { TopicGroupMode, TopicSortBy } from '../topic';
@@ -32,6 +33,12 @@ export interface AgentDeviceOverride {
   executionTarget?: DeviceExecutionTarget;
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
+  /**
+   * Set only by an explicit "Only me" pick. On a public Workspace Agent an
+   * override without it predates that choice and stays dormant, so members do
+   * not silently drift off the shared environment again.
+   */
+  scope?: 'self';
 }
 
 /**
@@ -173,6 +180,7 @@ export interface WorkspaceUserPreference {
 
 export interface LobeUser {
   avatar?: string;
+  bio?: string | null;
   email?: string | null;
   firstName?: string | null;
   fullName?: string | null;
@@ -202,13 +210,16 @@ export const UserGuideSchema = z.object({
    * tell user that uploaded files can be found in knowledge base
    */
   uploadFileInKnowledgeBase: z.boolean().optional(),
+
+  whatsNew: z.array(z.string()).optional(),
 });
 
 export type UserGuide = z.infer<typeof UserGuideSchema>;
 
 export const UserLabSchema = z.object({
   /**
-   * enable agent identity: give an agent its own mail address
+   * @deprecated Agent identity left Labs and is always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableAgentIdentity: z.boolean().optional(),
   /**
@@ -216,7 +227,8 @@ export const UserLabSchema = z.object({
    */
   enableAgentGraphConfig: z.boolean().optional(),
   /**
-   * enable artifact deployment features (publish artifacts to a hosted URL)
+   * @deprecated Artifact deployment left Labs and is always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableArtifactDeployment: z.boolean().optional(),
   /**
@@ -236,7 +248,8 @@ export const UserLabSchema = z.object({
    */
   enableDesktopSplitView: z.boolean().optional(),
   /**
-   * one-click import of local Claude Code / Codex CLI sessions as topics (desktop only)
+   * @deprecated the local session import is now always available (desktop only); kept so
+   * stored preferences still parse
    */
   enableHeteroSessionImport: z.boolean().optional(),
   /**
@@ -254,7 +267,8 @@ export const UserLabSchema = z.object({
    */
   enableInputMarkdown: z.boolean().optional(),
   /**
-   * enable selecting message text and adding it to the next conversation context
+   * @deprecated Message text selection actions left Labs and are always on. Kept so a
+   * write from an older released client is not stripped by the schema.
    */
   enableMessageTextSelectionActions: z.boolean().optional(),
   /**
@@ -263,11 +277,21 @@ export const UserLabSchema = z.object({
    */
   enableIntegrations: z.boolean().optional(),
   /**
-   * show OAuth app management in personal and workspace settings
+   * nightly review: once a night, look back at each active agent's day, save the tool workflows
+   * it keeps repeating as skills, remember lasting preferences and suggest prompt changes. On
+   * unless explicitly `false` — unlike `enableSelfLearning`, which stays opt-in because it runs a
+   * model on every message. An explicit `enableSelfLearning: false` keeps only the skill saving.
+   * It left Labs: the switch is in the memory settings, and the stored key stays the same.
+   */
+  enableNightlyReview: z.boolean().optional(),
+  /**
+   * @deprecated OAuth apps left Labs and are always shown. Kept so a write from an
+   * older released client is not stripped by the schema.
    */
   enableOAuthApps: z.boolean().optional(),
   /**
-   * enable the project workspace experiment
+   * @deprecated Projects left Labs and are always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableProjects: z.boolean().optional(),
   /**
@@ -280,22 +304,28 @@ export const UserLabSchema = z.object({
    * enable the task delivery-acceptance (verify) config UI on the task detail
    */
   enableTaskVerify: z.boolean().optional(),
-  /** Capture a conversation turn as an eval test case (developer-facing). */
+  /**
+   * @deprecated Saving a turn as an eval case was removed. Kept so a write from an
+   * older released client is not stripped by the schema.
+   */
   enableEvalCapture: z.boolean().optional(),
   /**
    * show "Report a problem" in the topic menu, which sends where the topic is
    * (its ids and the client environment) to the support team
    */
   enableTopicBugReport: z.boolean().optional(),
+  /** Show configuration controls only. Execution follows the shared agent and topic. */
+  showHarnessSettings: z.boolean().optional(),
   /** @deprecated Legacy client preference. Goals are available to everyone. */
   enableGoals: z.boolean().optional(),
   /** @deprecated Legacy alias for the Goals lab preference. */
   enableTopicAcceptance: z.boolean().optional(),
   /**
-   * expose a port on the working device through a tunnel link, so a dev server
-   * running there can be opened from this UI
+   * @deprecated Remote port links left Labs and are always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableDeviceTunnel: z.boolean().optional(),
+  enableDeviceStreaming: z.boolean().optional(),
 });
 
 export type UserLab = z.infer<typeof UserLabSchema>;
@@ -353,6 +383,21 @@ export interface UserPreference {
    * @deprecated Use lab.enableInputMarkdown instead
    */
   disableInputMarkdownRender?: boolean;
+  /**
+   * Keys of the cards this user closed for good (a delivered Coding Plan's sidebar card, say),
+   * shared by every client of the account. Written only through
+   * `UserModel.addDismissedCards`; deliberately absent from {@link UserPreferenceSchema} for the
+   * same reason as `islandDismissals`.
+   */
+  dismissedCards?: string[];
+  /**
+   * Models starred in the model switch panel, newest first. One list per account, shared by the
+   * personal space and every workspace: starring is the user's habit, and the panel lists only the
+   * favorites the current space can use. Written only through `user.setFavoriteModel`;
+   * deliberately absent from {@link UserPreferenceSchema} for the same reason as
+   * `islandDismissals`.
+   */
+  favoriteModels?: FavoriteModel[];
   /**
    * CSS font-family value used as the global default UI font.
    * Empty or whitespace-only values fall back to the application font stack.
@@ -436,6 +481,11 @@ export interface UserPreference {
    * whether to include completed topics in the topic list
    */
   topicIncludeCompleted?: boolean;
+  /**
+   * Whether a running topic row shows its elapsed run time next to the spinner.
+   * Turning it off gives the title the width the timer took.
+   */
+  topicShowRunningTime?: boolean;
   topicSortBy?: TopicSortBy;
   /**
    * whether to use cmd + enter to send message
@@ -458,8 +508,11 @@ export type ReferralStatusString =
 export interface UserInitializationState {
   agentOnboarding?: UserAgentOnboarding;
   avatar?: string;
+  bio?: string | null;
   canEnablePWAGuide?: boolean;
   canEnableTrace?: boolean;
+  /** Account creation time in ms since epoch. */
+  createdAt?: number;
   email?: string;
   firstName?: string;
   fullName?: string;
@@ -519,6 +572,7 @@ export const UserPreferenceSchema = z
       .enum(['byTime', 'byProject', 'flat', 'byStatus', 'byAgent', 'byDevice'])
       .optional(),
     topicIncludeCompleted: z.boolean().optional(),
+    topicShowRunningTime: z.boolean().optional(),
     topicSortBy: z.enum(['createdAt', 'updatedAt']).optional(),
     useCmdEnterToSend: z.boolean().optional(),
     workspace: z.object({ order: z.array(z.string()).optional() }).optional(),

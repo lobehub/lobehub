@@ -429,3 +429,45 @@ describe('DeepSeek OpenAI-compatible chatCompletion.handlePayload', () => {
     expect(result).toEqual(expect.objectContaining({ thinking: { type: 'disabled' } }));
   });
 });
+
+describe('DeepSeek OpenAI-compatible tool_choice', () => {
+  const base = {
+    messages: [{ content: 'What is 2+2?', role: 'user' as const }],
+    model: 'deepseek-v4-flash',
+    tools: [
+      {
+        function: {
+          description: 'Give the answer',
+          name: 'answer',
+          parameters: { type: 'object' },
+        },
+        type: 'function' as const,
+      },
+    ],
+  };
+
+  it('asks for the call in the prompt while thinking, which refuses a forced choice', () => {
+    const result = openAIParams.chatCompletion!.handlePayload!({
+      ...base,
+      tool_choice: 'required',
+    } as any) as any;
+    expect(result.tool_choice).toBe('auto');
+    expect(result.messages[0]).toEqual({
+      content:
+        'You must respond by calling one of the provided tools. Do not reply with plain text.',
+      role: 'system',
+    });
+    expect(result.messages[1]).toMatchObject({ content: 'What is 2+2?', role: 'user' });
+  });
+
+  it('keeps a forced choice with thinking disabled', () => {
+    const choice = { function: { name: 'answer' }, type: 'function' };
+    const result = openAIParams.chatCompletion!.handlePayload!({
+      ...base,
+      thinking: { type: 'disabled' },
+      tool_choice: choice,
+    } as any) as any;
+    expect(result.tool_choice).toEqual(choice);
+    expect(result.messages).toHaveLength(1);
+  });
+});

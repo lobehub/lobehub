@@ -44,6 +44,8 @@ export interface McpElicitationCall {
     assistantMessageId: string;
     identifier: string;
     operationId: string;
+    /** The model tool call whose interactive view initiated this call. */
+    sourceToolCallId?: string;
     toolCallId: string;
     toolMessageId?: string;
   };

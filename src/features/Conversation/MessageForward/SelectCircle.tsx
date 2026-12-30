@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { Check } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 const styles = stylex.create({
@@ -39,7 +40,7 @@ interface SelectCircleProps {
  */
 const SelectCircle = memo<SelectCircleProps>(({ checked, className }) => (
   <Center {...sx(styles.circle, checked && styles.checked, className)}>
-    {checked && <Icon icon={Check} size={14} />}
+    {checked && <Icon icon={Check} size={ICON_SIZE.sm} />}
   </Center>
 ));
 

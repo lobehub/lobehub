@@ -2,11 +2,12 @@
 
 import type { WorkSummaryItem } from '@lobechat/types';
 import { Github } from '@lobehub/icons';
-import { Center, createStaticStyles, cssVar, Flexbox, Tag, Text } from '@lobehub/ui';
+import { Center, createStaticStyles, cssVar, cx, Flexbox, Tag, Text } from '@lobehub/ui';
 import { CheckCircle2Icon, GitPullRequestIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getCollectionCoverUrl, getWorkTypeDescriptor } from '@/features/Work/descriptors';
 import LinearIcon from '@/features/Work/icons/LinearIcon';
 
@@ -51,6 +52,7 @@ const styles = createStaticStyles(({ css }) => ({
     inset-block-start: 9px;
     inset-inline-start: 9px;
 
+    overflow: hidden;
     display: grid;
     place-items: center;
 
@@ -63,6 +65,17 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: color-mix(in srgb, ${cssVar.colorBgElevated} 88%, transparent);
     backdrop-filter: blur(12px);
+  `,
+  coverBadgeTile: css`
+    border: 0;
+    border-radius: ${cssVar.borderRadius};
+    background: transparent;
+    backdrop-filter: none;
+  `,
+  coverBadgeTileFill: css`
+    display: block;
+    width: 100%;
+    height: 100%;
   `,
   collectionImage: css`
     position: absolute;
@@ -183,6 +196,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
   const { t: tTopic } = useTranslation('topic');
   const descriptor = getWorkTypeDescriptor(item);
   const DescriptorIcon = descriptor.getIcon(item);
+  const isTileIcon = descriptor.isTileIcon?.(item) ?? false;
   // The PR state is drawn by its glyph; the description no longer falls back to it.
   const stateLabelKey = descriptor.getStateLabelKey?.(item);
   const description = descriptor.getDescription(item);
@@ -204,7 +218,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
       <div className={styles.cover}>
         <img alt={title} className={styles.collectionImage} src={collectionCover} />
         <div className={styles.coverBadge}>
-          <DescriptorIcon size={17} />
+          <DescriptorIcon size={ICON_SIZE.lg} />
         </div>
       </div>
     );
@@ -224,7 +238,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
         ) : item.resourceType === 'task' ? (
           <Flexbox className={styles.taskBody} gap={10}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <CheckCircle2Icon color={cssVar.colorSuccess} size={22} />
+              <CheckCircle2Icon color={cssVar.colorSuccess} size="1em" />
               <Text strong>{title}</Text>
             </Flexbox>
             <div className={styles.previewDescription}>{description}</div>
@@ -235,10 +249,10 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
               {item.resourceType === 'github_pull_request' &&
                 (stateLabelKey ? (
                   <Center title={tTopic(stateLabelKey)}>
-                    <DescriptorIcon size={11} />
+                    <DescriptorIcon size={ICON_SIZE.xxs} />
                   </Center>
                 ) : (
-                  <GitPullRequestIcon color={cssVar.colorTextTertiary} size={11} />
+                  <GitPullRequestIcon color={cssVar.colorTextTertiary} size={ICON_SIZE.xxs} />
                 ))}
               <span className={styles.previewIdentifier}>
                 {previewIdentifier || item.resourceType}
@@ -249,13 +263,15 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
           </div>
         )}
       </div>
-      <div className={styles.coverBadge}>
+      <div className={cx(styles.coverBadge, isTileIcon && styles.coverBadgeTile)}>
         {isGithub ? (
-          <Github size={18} />
+          <Github size={ICON_SIZE.lg} />
         ) : isLinear ? (
-          <LinearIcon size={18} />
+          <LinearIcon size={ICON_SIZE.lg} />
+        ) : isTileIcon ? (
+          <DescriptorIcon className={styles.coverBadgeTileFill} />
         ) : (
-          <DescriptorIcon size={17} />
+          <DescriptorIcon size={ICON_SIZE.lg} />
         )}
       </div>
       {!isLinear && !isGithub && status && (

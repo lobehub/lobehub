@@ -1,13 +1,13 @@
-import { resolveRemotePlatformCommand } from '@lobechat/heterogeneous-agents/scanHost';
+import { resolveExternalAgentCommand } from '@lobechat/heterogeneous-agents/scanHost';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { checkPlatformCapability } from '../checkPlatformCapability';
 
 vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformCommand: vi.fn(),
+  resolveExternalAgentCommand: vi.fn(),
 }));
 
-const resolveRemotePlatformCommandMock = vi.mocked(resolveRemotePlatformCommand);
+const resolveRemotePlatformCommandMock = vi.mocked(resolveExternalAgentCommand);
 
 describe('checkPlatformCapability', () => {
   beforeEach(() => {

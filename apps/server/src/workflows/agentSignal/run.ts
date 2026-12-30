@@ -27,7 +27,10 @@ import { MessageModel } from '@/database/models/message';
 import { getServerDB } from '@/database/server';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { extractTraceContext } from '@/libs/observability/traceparent';
-import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
+import {
+  isAgentSignalEnabledForUser,
+  isNightlyReviewEnabledForUser,
+} from '@/server/services/agentSignal/featureGate';
 import { toAgentSignalTraceEvents } from '@/server/services/agentSignal/observability/traceEvents';
 import type { GeneratedAgentSignalEmissionResult } from '@/server/services/agentSignal/orchestrator';
 import { executeAgentSignalSourceEvent } from '@/server/services/agentSignal/orchestrator';
@@ -43,6 +46,7 @@ import type { ClientRuntimeCompleteHydrationDiagnostic } from '@/server/services
 import { resolveClientRuntimeCompleteFeedbackSource } from '@/server/services/agentSignal/sources/hydration/clientRuntimeComplete';
 import type { ClientRuntimeStartHydrationDiagnostic } from '@/server/services/agentSignal/sources/hydration/clientRuntimeStart';
 import { resolveClientRuntimeStartFeedbackSource } from '@/server/services/agentSignal/sources/hydration/clientRuntimeStart';
+import { getInsufficientBudgetErrorType } from '@/server/services/taskLifecycle/pauseCause';
 import { runStep } from '@/server/workflows/step';
 
 import type { AgentSignalWorkflowRunPayload } from './types';
@@ -455,7 +459,8 @@ const normalizeWorkflowSourceEvent = async (
  * Failure modes:
  * - Marks the top-level span as `ERROR` for invalid payloads
  * - Marks nested spans as `ERROR` when normalize or execute fails
- * - Re-throws execution failures after recording workflow metrics
+ * - Re-throws execution failures after recording workflow metrics, except an out-of-usage
+ *   refusal, which ends the run with `success: false` so the workflow is not retried
  */
 export const runAgentSignalWorkflow = async (
   context: AgentSignalWorkflowContext,
@@ -574,11 +579,12 @@ export const runAgentSignalWorkflow = async (
             'agent_signal.workflow.execute',
             async (executeSpan) => {
               try {
+                // Nightly review has its own switch (on by default) instead of Labs.
                 const nightlyReview = isNightlyReviewSource(normalizedSourceEvent)
                   ? createSelfReviewPolicyOptions({
                       agentId: payload.agentId,
                       db,
-                      selfIterationEnabled,
+                      selfIterationEnabled: await isNightlyReviewEnabledForUser(db, payload.userId),
                       userId: payload.userId,
                       workspaceId: payload.workspaceId,
                     })
@@ -731,6 +737,18 @@ export const runAgentSignalWorkflow = async (
             message: error instanceof Error ? error.message : 'AgentSignal workflow run failed',
           });
           span.recordException(error as Error);
+          // The owner is out of usage: a retried step is refused the same way, so
+          // end the run here and let the workflow answer 2xx instead of a 500.
+          const budgetErrorType = getInsufficientBudgetErrorType(error);
+          if (budgetErrorType) {
+            console.warn(
+              '[AgentSignal] Workflow skipped: %s (sourceType=%s userId=%s)',
+              budgetErrorType,
+              sourceType,
+              payload?.userId,
+            );
+            return { error: budgetErrorType, success: false } as const;
+          }
           throw error;
         } finally {
           workflowRunDurationHistogram.record(

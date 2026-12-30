@@ -327,6 +327,7 @@ const getMockResponse = (procedure: string, input: unknown): unknown => {
       return SUCCESS_RESPONSE;
     }
 
+    case 'agent.listPlatformAgents':
     case 'connector.list':
     case 'plugin.getPlugins': {
       return [];

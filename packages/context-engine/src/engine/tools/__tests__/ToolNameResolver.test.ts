@@ -656,9 +656,9 @@ describe('ToolNameResolver', () => {
             meta: {},
             type: 'builtin' as const,
           },
-          'lobe-skills': {
+          'builtin-skills': {
             api: [{ description: 'Activate skill', name: 'activateSkill', parameters: {} }],
-            identifier: 'lobe-skills',
+            identifier: 'builtin-skills',
             meta: {},
             type: 'builtin' as const,
           },
@@ -769,7 +769,7 @@ describe('ToolNameResolver', () => {
         };
 
         // Manifest exists but the tool was not sent to the LLM this turn.
-        const result = resolver.resolve(toolCalls, manifests, ['lobe-skills____activateSkill']);
+        const result = resolver.resolve(toolCalls, manifests, ['builtin-skills____activateSkill']);
 
         expect(result).toEqual([]);
       });
@@ -784,9 +784,9 @@ describe('ToolNameResolver', () => {
         ];
 
         const manifests = {
-          'lobe-acceptance-evidence': {
+          'builtin-acceptance-evidence': {
             api: [{ description: '', name: 'submitEvidence', parameters: {} }],
-            identifier: 'lobe-acceptance-evidence',
+            identifier: 'builtin-acceptance-evidence',
             meta: {},
             type: 'builtin' as const,
           },
@@ -799,7 +799,7 @@ describe('ToolNameResolver', () => {
         };
 
         const result = resolver.resolve(toolCalls, manifests, [
-          'lobe-acceptance-evidence____submitEvidence',
+          'builtin-acceptance-evidence____submitEvidence',
         ]);
 
         expect(result).toEqual([]);

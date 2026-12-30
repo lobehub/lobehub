@@ -7,6 +7,7 @@ import { omit } from 'es-toolkit/compat';
 import { produce } from 'immer';
 import { gt, valid } from 'semver';
 
+import { pickMcpDeploymentOptions } from '@/helpers/mcpDeployment';
 import { buildCloudMcpManifest } from '@/libs/mcp/cloudManifest';
 import { type MCPErrorData } from '@/libs/mcp/types';
 import { parseStdioErrorMessage } from '@/libs/mcp/types';
@@ -282,22 +283,12 @@ export class PluginMCPStoreActionImpl {
           ? data.deploymentOptions
           : [];
 
-        const httpOption =
-          deploymentOptions.find(
-            (option) => option?.connection?.url && option?.connection?.type === 'http',
-          ) ||
-          deploymentOptions.find((option) => option?.connection?.url && !option?.connection?.type);
-
-        // Find stdio type deployment option
-        const stdioOption = deploymentOptions.find(
-          (option) =>
-            option?.connection?.type === 'stdio' ||
-            (!option?.connection?.type && !option?.connection?.url),
+        // Shared with the detail page's web-availability check (`canInstallMcpOnWeb`).
+        // A cloud endpoint (stdio + haveCloudEndpoint) is used on desktop and web alike.
+        const { hasCloudEndpoint, httpOption, stdioOption } = pickMcpDeploymentOptions<any>(
+          deploymentOptions,
+          haveCloudEndpoint,
         );
-
-        // Check if cloudEndPoint is available: stdio type + haveCloudEndpoint exists
-        // Both desktop and web should use cloud endpoint if available
-        const hasCloudEndpoint = stdioOption && haveCloudEndpoint;
 
         // Prioritize endpoint (http/cloud) over stdio in all environments
         // Desktop: endpoint > stdio

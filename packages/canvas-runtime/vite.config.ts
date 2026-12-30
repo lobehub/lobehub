@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 
 import { lobeUiImports } from '../../plugins/vite/lobeUiImports';
 
-const ADDONS = new Set(['highlight', 'mermaid']);
+const ADDONS = new Set(['highlight', 'math', 'mermaid']);
 
 // Each add-on is its own classic script: sandboxed canvas pages have an opaque origin,
 // so ES module chunks would need CORS headers from wherever the runtime is hosted.

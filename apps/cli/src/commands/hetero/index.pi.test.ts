@@ -102,4 +102,58 @@ describe('Pi dispatched prompt delivery', () => {
       }
     },
   );
+
+  it('loads no lh skill on a runtimePrompt none run', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lh-pi-dispatch-'));
+    const inputPath = path.join(dir, 'input.json');
+    const stderr = new PassThrough();
+    stderr.end();
+    createHandle.mockResolvedValue({
+      events: (async function* () {})(),
+      exit: Promise.resolve({ code: 0, signal: null }),
+      kill: vi.fn(),
+      pid: undefined,
+      stderr,
+    });
+    vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('test process exit');
+    });
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+    try {
+      await writeFile(
+        inputPath,
+        JSON.stringify({
+          content: [{ text: 'Read the local file', type: 'text' }],
+          runtimePrompt: 'none',
+        }),
+      );
+      const program = new Command();
+      program.exitOverride();
+      registerHeteroCommand(program);
+      await expect(
+        program.parseAsync(
+          [
+            'hetero',
+            'exec',
+            '--type',
+            'pi',
+            '--input-json',
+            inputPath,
+            '--topic',
+            'tpc_pi_dispatch',
+            '--operation-id',
+            'op-pi-dispatch',
+          ],
+          { from: 'user' },
+        ),
+      ).rejects.toThrow('test process exit');
+
+      const launch = createHandle.mock.calls[0][0];
+      expect(launch.args).toEqual([]);
+      expect(launch.prompt).toEqual({ text: 'Read the local file' });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

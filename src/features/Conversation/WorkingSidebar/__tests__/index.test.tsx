@@ -223,6 +223,7 @@ describe('AgentWorkingSidebar — controlled panel width', () => {
 
     expect(filesProps.current).toEqual({
       deviceId: undefined,
+      sandboxEphemeral: false,
       workingDirectory: '/Users/me/project',
     });
   });
@@ -242,7 +243,26 @@ describe('AgentWorkingSidebar — controlled panel width', () => {
 
     expect(filesProps.current).toEqual({
       deviceId: 'workspace-device',
+      sandboxEphemeral: false,
       workingDirectory: '/workspace/project',
+    });
+  });
+
+  it("shows a temporary sandbox conversation's own files on web", () => {
+    platform.isDesktop = false;
+    agentStore.activeAgentId = 'agent';
+    // No local runtime on web, so this resolves to the cloud sandbox, and the
+    // topic picked no folder on the drive: a temporary sandbox.
+    effectiveConfig.agencyConfig = { executionTarget: 'local' };
+    chatStore.activeTopicId = 'topic-tmp';
+    globalStore.status.workingSidebarTab = 'files';
+
+    render(<AgentWorkingSidebar />);
+
+    expect(filesProps.current).toEqual({
+      sandboxEphemeral: true,
+      sandboxTopicId: 'topic-tmp',
+      workingDirectory: '',
     });
   });
 
@@ -762,6 +782,23 @@ describe('AgentWorkingSidebar — tab strip', () => {
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-tab-key]'));
     expect(tabs.map((tab) => tab.dataset.tabKey)).toEqual(['skills', 'documents']);
     expect(tabs[0]).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('opens a business tab by default only when it asks for it', () => {
+    businessTabs.current = [
+      { key: 'deployments', label: 'deployments', pane: <div /> },
+      { defaultOpen: true, key: 'agentDatabase', label: 'database', pane: <div /> },
+    ];
+    localStorageState.openTabsByContext = {};
+    globalStore.status.workingSidebarTab = 'overview';
+
+    render(<AgentWorkingSidebar />);
+
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-tab-key]'));
+    expect(tabs.map((tab) => tab.dataset.tabKey)).toEqual(['skills', 'documents', 'agentDatabase']);
+    // The card shown while the panel is closed lists it too.
+    expect(screen.getByText('Open database from Overview')).toBeInTheDocument();
+    expect(screen.queryByText('Open deployments from Overview')).toBeNull();
   });
 
   it('puts Files before Skills and Documents when a filesystem environment is available', () => {

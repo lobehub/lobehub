@@ -14,6 +14,7 @@ import * as remove from './delete';
 import * as find from './find';
 import * as groupMembership from './groupMembership';
 import * as knowledge from './knowledge';
+import * as lineage from './lineage';
 import * as list from './list';
 import * as plugins from './plugins';
 import * as transfer from './transfer';
@@ -22,12 +23,14 @@ import * as trash from './trash';
 import { type AgentTransferOptions } from './types';
 import * as update from './update';
 
+export type { AgentCreator } from './create';
 export {
   AGENT_OWNED_BY_GROUP,
   AGENT_OWNERSHIP_STALE,
   AGENT_SHARED_TRANSFER_BLOCKED,
   AgentOwnedByGroupError,
 } from './errors';
+export type { AgentLineageNode } from './lineage';
 export type { AgentPluginModeItem } from './plugins';
 export type { AgentGroupMembershipRef, DeviceBindingCandidate } from './types';
 
@@ -59,16 +62,21 @@ export class AgentModel {
 
   // **************** Plugins *************** //
 
+  listAllPluginModes = this.withContext(plugins.listAllPluginModes);
   listPluginModes = this.withContext(plugins.listPluginModes);
   setPluginMode = this.withContext(plugins.setPluginMode);
+  removePluginFromLibraryAgents = this.withContext(plugins.removePluginFromLibraryAgents);
 
   // **************** Read *************** //
 
+  getAgentToolPolicy = this.withContext(find.getAgentToolPolicy);
   getAgentDisplayFields = this.withContext(find.getAgentDisplayFields);
   getAgentVisibility = this.withContext(find.getAgentVisibility);
+  getRunAgentAccess = this.withContext(find.getRunAgentAccess);
   existsById = this.withContext(find.existsById);
   existsOwnedById = this.withContext(find.existsOwnedById);
   getAgentModelConfig = this.withContext(find.getAgentModelConfig);
+  getSlugAndModelById = this.withContext(find.getSlugAndModelById);
   getAgentAgencyConfig = this.withContext(find.getAgentAgencyConfig);
   getAgentSnapshotForTaskCreate = this.withContext(find.getAgentSnapshotForTaskCreate);
   getTopicShareSubject = this.withContext(find.getTopicShareSubject);
@@ -77,6 +85,7 @@ export class AgentModel {
   getAgentByMarketIdentifier = this.withContext(find.getAgentByMarketIdentifier);
   getAgentByForkedFromIdentifier = this.withContext(find.getAgentByForkedFromIdentifier);
   resolveIdBySlug = this.withContext(find.resolveIdBySlug);
+  getLineage = this.withContext(lineage.getLineage);
 
   // **************** Knowledge & files *************** //
 
@@ -93,11 +102,13 @@ export class AgentModel {
   create = this.withContext(create.create);
   batchCreate = this.withContext(create.batchCreate);
   duplicate = this.withContext(create.duplicate);
+  createPlatformAgent = this.withContext(create.createPlatformAgent);
   getBuiltinAgent = this.withContext(create.getBuiltinAgent);
 
   // **************** Update *************** //
 
   update = this.withContext(update.update);
+  setHarnessMode = this.withContext(update.setHarnessMode);
   setVisibility = this.withContext(update.setVisibility);
   updateConfig = this.withContext(update.updateConfig);
   getAssignableSessionGroupVisibility = this.withContext(
@@ -108,19 +119,24 @@ export class AgentModel {
   // **************** Delete *************** //
 
   /**
-   * Delete an agent with its session links and legacy session shells. The
-   * unit of work spans the sessions aggregate, so it lives in
-   * {@link AgentDeletionRepository}; this forwards to it.
+   * Delete an agent with its session links, legacy session shells and the
+   * storage only it held. The unit of work spans the sessions and files
+   * aggregates, so it lives in {@link AgentDeletionRepository}; this forwards
+   * to it. Callers remove the returned `releasedFiles`' objects after commit.
    */
-  delete = (agentId: string) =>
+  delete = (...args: Parameters<AgentDeletionRepository['deleteAgent']>) =>
     new AgentDeletionRepository(this.ctx.db, this.ctx.userId, this.ctx.workspaceId).deleteAgent(
-      agentId,
+      ...args,
     );
   assertDeletable = this.withContext(remove.assertDeletable);
   detachFromSurvivingTopics = this.withContext(remove.detachFromSurvivingTopics);
   findSessionIdsByAgentIds = this.withContext(remove.findSessionIdsByAgentIds);
   findAgentIdsBySessionIds = this.withContext(remove.findAgentIdsBySessionIds);
-  batchDelete = this.withContext(remove.batchDelete);
+  /** Delete session-less (virtual) agents; see {@link AgentDeletionRepository.batchDelete}. */
+  batchDelete = (...args: Parameters<AgentDeletionRepository['batchDelete']>) =>
+    new AgentDeletionRepository(this.ctx.db, this.ctx.userId, this.ctx.workspaceId).batchDelete(
+      ...args,
+    );
 
   // **************** Recycle bin *************** //
 

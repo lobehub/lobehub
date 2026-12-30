@@ -49,6 +49,7 @@ export interface RedisClient {
   exists: (...keys: RedisKey[]) => Promise<number>;
   expire: (key: RedisKey, seconds: number) => Promise<number>;
   get: (key: RedisKey) => Promise<string | null>;
+  getdel: (key: RedisKey) => Promise<string | null>;
   hdel: (key: RedisKey, ...fields: RedisKey[]) => Promise<number>;
   hget: (key: RedisKey, field: RedisKey) => Promise<string | null>;
   hgetall: (key: RedisKey) => Promise<Record<string, string>>;

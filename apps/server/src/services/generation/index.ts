@@ -1,11 +1,13 @@
 import { type LobeChatDatabase } from '@lobechat/database';
 import { parseDataUri } from '@lobechat/model-runtime';
 import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
+import type { ImageGenerationLayer } from '@lobechat/types';
 import debug from 'debug';
 import { sha256 } from 'js-sha256';
 import mime from 'mime';
 import { IMAGE_GENERATION_CONFIG } from 'model-bank';
 import { nanoid } from 'nanoid';
+import pMap from 'p-map';
 import sharp from 'sharp';
 
 import { GenerationTopicModel } from '@/database/models/generationTopic';
@@ -133,10 +135,19 @@ interface ImageForGeneration {
   width: number;
 }
 
+/** A stored decomposition layer, before its `files` row gives it a `fileId` */
+export interface StoredLayer {
+  image: Omit<ImageForGeneration, 'buffer'>;
+  layer: Omit<ImageGenerationLayer, 'fileId'>;
+}
+
 /**
  * Image generation service
  * Handles conversion, upload and cover creation for AI-generated images
  */
+/** Layers decoded or uploaded at once while splitting a generation into layers. */
+const LAYER_TRANSFORM_CONCURRENCY = 2;
+
 export class GenerationService {
   private fileService: FileService;
   private generationTopicModel: GenerationTopicModel;
@@ -166,6 +177,29 @@ export class GenerationService {
     );
     log('fetchImageFromUrl: done, buffer size:', originalImageBuffer.length);
 
+    return this.transformImageBufferForGeneration(
+      originalImageBuffer,
+      originalMimeType,
+      () => this.resolveImageExtension(url, originalMimeType),
+      url,
+    );
+  }
+
+  /**
+   * Hash an in-memory image and derive its 512px webp thumbnail.
+   * @param resolveExtension - Called after the image decodes, so an invalid image reports its
+   *   format error before an extension error
+   * @param sourceLabel - Identifies the image in error messages
+   */
+  async transformImageBufferForGeneration(
+    originalImageBuffer: Buffer,
+    originalMimeType: string,
+    resolveExtension: () => string,
+    sourceLabel: string,
+  ): Promise<{
+    image: ImageForGeneration;
+    thumbnailImage: ImageForGeneration;
+  }> {
     // Calculate hash for original image
     log('sha256: start');
     const originalHash = sha256(originalImageBuffer);
@@ -177,7 +211,7 @@ export class GenerationService {
     log('Image metadata:', { format, height, width });
 
     if (!width || !height) {
-      throw new Error(`Invalid image format: ${format}, url: ${url}`);
+      throw new Error(`Invalid image format: ${format}, url: ${sourceLabel}`);
     }
 
     const {
@@ -204,6 +238,32 @@ export class GenerationService {
 
     log('Image transformation completed successfully');
 
+    const extension = resolveExtension();
+
+    return {
+      image: {
+        buffer: originalImageBuffer,
+        extension,
+        hash: originalHash,
+        height,
+        mime: originalMimeType,
+        size: originalImageBuffer.length,
+        width,
+      },
+      thumbnailImage: {
+        buffer: thumbnailBuffer,
+        extension: 'webp',
+        hash: thumbnailHash,
+        height: thumbnailHeight,
+        mime: 'image/webp',
+        size: thumbnailBuffer.length,
+        width: thumbnailWidth,
+      },
+    };
+  }
+
+  /** Pick the file extension of a fetched image from its data-URI MIME, URL path or MIME type. */
+  private resolveImageExtension(url: string, originalMimeType: string): string {
     // Determine extension using url utility
     let extension: string;
     if (url.startsWith('data:')) {
@@ -242,26 +302,7 @@ export class GenerationService {
       }
     }
 
-    return {
-      image: {
-        buffer: originalImageBuffer,
-        extension,
-        hash: originalHash,
-        height,
-        mime: originalMimeType,
-        size: originalImageBuffer.length,
-        width,
-      },
-      thumbnailImage: {
-        buffer: thumbnailBuffer,
-        extension: 'webp',
-        hash: thumbnailHash,
-        height: thumbnailHeight,
-        mime: 'image/webp',
-        size: thumbnailBuffer.length,
-        width: thumbnailWidth,
-      },
-    };
+    return extension;
   }
 
   async uploadImageForGeneration(image: ImageForGeneration, thumbnail: ImageForGeneration) {
@@ -311,6 +352,119 @@ export class GenerationService {
         thumbnailImageUrl: thumbnailResult.key,
       };
     }
+  }
+
+  /**
+   * Best-effort removal of generation images uploaded by a run that then failed before any
+   * row recorded them. Failures are logged, not thrown, so the original error still surfaces.
+   */
+  async discardUploadedImages(keys: string[]) {
+    const unique = [...new Set(keys)];
+    if (unique.length === 0) return;
+
+    try {
+      await this.fileService.deleteFiles(unique);
+    } catch (error) {
+      console.error('[generation] Failed to discard uploaded images:', error);
+    }
+  }
+
+  /**
+   * Store every layer of a layer decomposition (raw + thumbnail, like a normal generation) and
+   * stack them bottom to top into one composite image.
+   *
+   * The composite becomes the generation's main asset, so the feed, topic cover, sharing and
+   * API callers that read a single `asset.url` show the full scene rather than the empty
+   * background plate.
+   * @param layerUrls - Layer image URLs or data URIs, ordered bottom (background) to top
+   * @returns The composite, ready for `uploadImageForGeneration`, and each stored layer (storage
+   * keys) with the image facts its `files` row needs
+   */
+  async uploadLayersForGeneration(
+    layerUrls: string[],
+    fetchHeaders?: Record<string, string>,
+  ): Promise<{
+    composite: { image: ImageForGeneration; thumbnailImage: ImageForGeneration };
+    layers: StoredLayer[];
+  }> {
+    // Each transform decodes a full layer; an 8K RGBA layer is ~130 MB decoded, so decoding all
+    // seven at once could exhaust a serverless function's memory.
+    const transformed = await pMap(
+      layerUrls,
+      (url) => this.transformImageForGeneration(url, fetchHeaders),
+      { concurrency: LAYER_TRANSFORM_CONCURRENCY },
+    );
+    const [base, ...overlays] = transformed.map(({ image }) => image);
+    // Layers are full-canvas by contract, but a one-pixel drift would make sharp reject the
+    // overlay (it must not exceed the base), so stretch any mismatched layer onto the canvas.
+    const overlayInputs = await pMap(
+      overlays,
+      async (layer) => ({
+        input:
+          layer.width === base.width && layer.height === base.height
+            ? layer.buffer
+            : await sharp(layer.buffer)
+                .resize(base.width, base.height, { fit: 'fill' })
+                .png()
+                .toBuffer(),
+      }),
+      { concurrency: LAYER_TRANSFORM_CONCURRENCY },
+    );
+    const compositeBuffer = await sharp(base.buffer).composite(overlayInputs).png().toBuffer();
+    log('Composited %d layers into %dx%d', transformed.length, base.width, base.height);
+
+    const composite = await this.transformImageBufferForGeneration(
+      compositeBuffer,
+      'image/png',
+      () => 'png',
+      'layer composite',
+    );
+
+    // Uploads run last so only an upload failure can strand objects. No row records them yet,
+    // so once every in-flight upload settles, remove the layers that did land and rethrow.
+    // Settling first matters: pMap rejects on the first failure while the other upload is
+    // still running, and its keys would arrive after the cleanup.
+    const settled = await pMap(
+      transformed,
+      async ({ image, thumbnailImage }) => {
+        try {
+          return {
+            ok: true as const,
+            result: await this.uploadImageForGeneration(image, thumbnailImage),
+          };
+        } catch (error) {
+          return { error, ok: false as const };
+        }
+      },
+      { concurrency: LAYER_TRANSFORM_CONCURRENCY },
+    );
+    const failed = settled.find((item) => !item.ok);
+    if (failed) {
+      await this.discardUploadedImages(
+        settled.flatMap((item) =>
+          item.ok ? [item.result.imageUrl, item.result.thumbnailImageUrl] : [],
+        ),
+      );
+      throw failed.error;
+    }
+    // Every item holds a result here; flatMap narrows the type without a cast
+    const layers: StoredLayer[] = settled.flatMap((item, index) => {
+      if (!item.ok) return [];
+      const { buffer: _buffer, ...image } = transformed[index].image;
+      return [
+        {
+          image,
+          layer: {
+            height: image.height,
+            thumbnailUrl: item.result.thumbnailImageUrl,
+            url: item.result.imageUrl,
+            width: image.width,
+          },
+        },
+      ];
+    });
+
+    return { composite, layers };
   }
 
   /**

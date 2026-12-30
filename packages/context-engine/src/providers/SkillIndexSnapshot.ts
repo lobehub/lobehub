@@ -451,7 +451,11 @@ export function formatSkillChanges(
   if (activeChanges.length > 0) {
     headerLines.push(
       'Available skills changed during this conversation. The following skills provide specialized instructions for specific tasks.',
-      "Use the activateSkill tool to load an added or updated skill when the user's task matches its description.",
+      canActivateSkill
+        ? "Use the activateSkill tool to load an added or updated skill when the user's task matches its description."
+        : hasFilesystemSkill
+          ? 'activateSkill is not available in this run, so only the skills with source="project" or source="device" can be loaded.'
+          : 'activateSkill is not available in this run, so these skills cannot be loaded.',
     );
     if (hasFilesystemSkill) {
       headerLines.push(

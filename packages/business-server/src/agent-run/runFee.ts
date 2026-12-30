@@ -1,4 +1,8 @@
+import type { SpendOrigin } from '@lobechat/types';
+
 export interface HoldAgentRunFeeParams {
+  /** A share that funds its visitor runs. */
+  agentShare?: SpendOrigin['agentShare'];
   /** The run's operation id, or a provisional id later moved with {@link rebindAgentRunFee}. */
   holderId: string;
   /**
@@ -9,6 +13,8 @@ export interface HoldAgentRunFeeParams {
   /** Provider of {@link model}. */
   provider?: string;
   userId: string;
+  /** Attribution only: the visitor pays for this run. */
+  visitorShare?: SpendOrigin['visitorShare'];
 }
 
 export interface SettleAgentRunFeeParams {
@@ -18,6 +24,8 @@ export interface SettleAgentRunFeeParams {
   /** The terminal reason the run ended with (`done`, `error`, `interrupted`, …). */
   reason: string;
   userId: string;
+  /** The Workspace that owned the run at admission, if any. */
+  workspaceId?: string;
 }
 
 /**

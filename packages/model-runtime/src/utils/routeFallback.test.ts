@@ -4,6 +4,15 @@ import { AgentRuntimeErrorType } from '../types/error';
 import { isImageDecodingRequestError, shouldStopFallbackForError } from './routeFallback';
 
 describe('shouldStopFallbackForError', () => {
+  it('stops fallback for an oversized input file because every channel receives the same file', () => {
+    expect(
+      shouldStopFallbackForError({
+        error: { message: 'Remote binary exceeds the 20971520-byte download limit' },
+        errorType: AgentRuntimeErrorType.InputFileTooLarge,
+      }),
+    ).toBe(true);
+  });
+
   it('stops fallback for ExceededContextWindow errors', () => {
     expect(
       shouldStopFallbackForError({

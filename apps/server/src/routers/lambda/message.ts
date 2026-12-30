@@ -19,10 +19,16 @@ import {
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { MESSAGE_KEYWORD_SEARCH_MAX_LIMIT, MessageModel } from '@/database/models/message';
 import { TopicShareModel } from '@/database/models/topicShare';
-import { CompressionRepository } from '@/database/repositories/compression';
+import {
+  CompressionBranchBusyError,
+  CompressionGroupScopeError,
+  CompressionRepository,
+} from '@/database/repositories/compression';
 import { TopicDoctorRepo } from '@/database/repositories/topicDoctor';
+import { servesGo } from '@/database/utils/agentEngine';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
 import { FileService } from '@/server/services/file';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { type MessageBatchOperation, MessageService } from '@/server/services/message';
@@ -36,6 +42,12 @@ import {
   assertCanViewTopicTargets,
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
+import { guestRunMessageModel, guestRunMessages } from './_helpers/guestRunReader';
+import { assertLegacyMessageTargets, readGoTopics } from './_helpers/legacyTurnGuard';
+import {
+  assertCanViewMessageFilters,
+  filterViewableMessageRows,
+} from './_helpers/messageReadGuard';
 import { messagesByCursorInputSchema, readMessagesByCursor } from './_helpers/messagesByCursor';
 import { projectSharedTopicMessages } from './_helpers/projectSharedTopicMessages';
 import { resolveContext } from './_helpers/resolveContext';
@@ -45,6 +57,11 @@ import {
 } from './_helpers/shareVisitorTargetGuard';
 import { readTopicPreviews, topicPreviewsInputSchema } from './_helpers/topicPreviews';
 import { basicContextSchema } from './_schema/context';
+import {
+  clientMetadataSchema,
+  heterogeneousToolStateSnapshotSchema,
+  messageBatchOperationSchema,
+} from './_schema/messageMutation';
 
 const { logTiming, runTimedStage } = createTimingHelpers('lobe-server:chat:lobehub:timing');
 
@@ -103,35 +120,28 @@ const messageAnalyticsSchema = z.object({
   topicId: z.string().optional(),
 });
 
-const heterogeneousToolStateSnapshotSchema = z.object({
-  operationId: z.string().min(1),
-  snapshotSeq: z.number().int().positive(),
-});
-
-const messageBatchOperationSchema = z.discriminatedUnion('type', [
-  z.object({
-    message: CreateNewMessageParamsSchema,
-    type: z.literal('createMessage'),
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateMessage'),
-    value: UpdateMessageParamsSchema,
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateToolMessage'),
-    value: z.object({
-      content: z.string().optional(),
-      heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-      metadata: z.object({}).passthrough().optional(),
-      pluginError: z.any().optional(),
-      pluginState: z.record(z.string(), z.any()).optional(),
-    }),
-  }),
-]);
-
 export const messageRouter = router({
+  assertToolDispatch: messageProcedure
+    .use(withScopedPermission('message:read'))
+    .input(
+      z.object({
+        agentId: z.string(),
+        topicId: z.string().optional(),
+        identifier: z.string(),
+        apiName: z.string(),
+        credentialKeys: z.array(z.string()).optional(),
+        expectedDeviceId: z.string().optional(),
+        assistantMessageId: z.string().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await assertCurrentToolDispatch({
+        ...input,
+        ...guardCtx(ctx),
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return true;
+    }),
   addFilesToMessage: messageProcedure
     .use(withScopedPermission('message:update'))
     .input(
@@ -213,11 +223,9 @@ export const messageRouter = router({
       // Creates carry no message id, but they DO name a topic: refuse to
       // append creator rows into a visitor transcript (the workspace guard
       // above is a no-op in personal mode, where every share lives).
-      await assertCreatorTopicTargets(
+      await assertLegacyMessageTargets(
         guardCtx(ctx),
-        operations.flatMap((op) =>
-          op.type === 'createMessage' && op.message.topicId ? [op.message.topicId] : [],
-        ),
+        operations.flatMap((op) => (op.type === 'createMessage' ? [op.message] : [])),
       );
 
       return ctx.messageService.batchMutate(operations);
@@ -233,7 +241,6 @@ export const messageRouter = router({
         agentId: z.string(),
         groupId: z.string().nullish(),
         messageGroupId: z.string(),
-        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
@@ -244,31 +251,32 @@ export const messageRouter = router({
       // Same visitor guard as `addFilesToMessage` above.
       await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
 
-      return ctx.messageService.cancelCompression(messageGroupId, {
-        agentId,
-        groupId,
-        threadId,
-        topicId,
-      });
-    }),
-
-  listAll: messageProcedure
-    .input(
-      messageAnalyticsSchema
-        .extend({
-          current: z.number().optional(),
-          pageSize: z.number().optional(),
-        })
-        .optional(),
-    )
-    .query(async ({ ctx, input }) => {
-      return ctx.messageModel.queryAll(input);
+      try {
+        return await ctx.messageService.cancelCompression(messageGroupId, {
+          agentId,
+          groupId,
+          threadId,
+          topicId,
+        });
+      } catch (error) {
+        // A group already cancelled, or one named under the wrong topic/thread,
+        // is the request's fault — not a 500.
+        if (error instanceof CompressionGroupScopeError) {
+          throw new TRPCError({
+            cause: error,
+            code: error.reason === 'unavailable' ? 'NOT_FOUND' : 'BAD_REQUEST',
+            message: error.message,
+          });
+        }
+        throw error;
+      }
     }),
 
   count: messageProcedure
     .input(messageAnalyticsSchema.extend({ approximate: z.boolean().optional() }).optional())
     .query(async ({ ctx, input }) => {
       const { approximate, ...filters } = input ?? {};
+      await assertCanViewMessageFilters(guardCtx(ctx), filters);
 
       // Dashboard totals tolerate an estimate; an exact COUNT over a heavy
       // account's messages takes tens of seconds.
@@ -284,6 +292,7 @@ export const messageRouter = router({
   countByTopic: messageProcedure
     .input(messageAnalyticsSchema.optional())
     .query(async ({ ctx, input }) => {
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
       return ctx.messageModel.countGroupByTopic(input);
     }),
 
@@ -313,24 +322,33 @@ export const messageRouter = router({
         agentId: z.string(),
         groupId: z.string().nullish(),
         messageIds: z.array(z.string()),
+        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { topicId, messageIds, agentId, groupId, threadId } = input;
+      const { topicId, messageIds, agentId, groupId, sourceGroupIds, threadId } = input;
       await assertCanUseTopicTargets(guardCtx(ctx), [topicId]);
       // Same visitor guard as `addFilesToMessage` above, plus the message ids
       // themselves — compression reads and rewrites their content.
-      await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
+      const [goTopic] = await readGoTopics(guardCtx(ctx), [topicId]);
       await assertCreatorMessageTargets(guardCtx(ctx), messageIds);
 
-      return ctx.messageService.createCompressionGroup(topicId, messageIds, {
-        agentId,
-        groupId,
-        threadId,
-        topicId,
-      });
+      try {
+        return await ctx.messageService.createCompressionGroup(topicId, messageIds, {
+          agentId,
+          groupId,
+          requireIdleBranch: !!goTopic && servesGo(),
+          sourceGroupIds,
+          threadId,
+          topicId,
+        });
+      } catch (error) {
+        if (error instanceof CompressionBranchBusyError)
+          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: error.message });
+        throw error;
+      }
     }),
 
   createMessage: messageProcedure
@@ -351,7 +369,9 @@ export const messageRouter = router({
         await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
         // Visitor topics carry the creator's userId, so ownership alone would
         // let the creator write into a visitor's private transcript.
-        await assertCreatorTopicTargets(guardCtx(ctx), [input.topicId]);
+        await assertLegacyMessageTargets(guardCtx(ctx), [
+          { agentId: resolved.agentId, threadId: input.threadId, topicId: input.topicId },
+        ]);
       }
 
       // Create message with the resolved agentId. The input is passthrough, so
@@ -375,6 +395,7 @@ export const messageRouter = router({
         content: z.string(),
         groupId: z.string().nullish(),
         messageGroupId: z.string(),
+        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
@@ -395,6 +416,7 @@ export const messageRouter = router({
   diagnoseTopic: messageProcedure
     .input(z.object({ agentId: z.string().nullish(), topicId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]);
       return ctx.topicDoctorRepo.diagnose(input);
     }),
 
@@ -407,6 +429,7 @@ export const messageRouter = router({
     .use(withScopedPermission('message:update'))
     .input(z.object({ agentId: z.string().nullish(), topicId: z.string() }))
     .mutation(async ({ ctx, input }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
       return ctx.topicDoctorRepo.repair(input);
     }),
 
@@ -420,7 +443,33 @@ export const messageRouter = router({
     .query(async ({ input, ctx }) => {
       await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
 
-      return ctx.messageService.getToolResultPayloads(input.messageIds);
+      const payloads = await ctx.messageService.getToolResultPayloads(input.messageIds);
+      const missing = input.messageIds.filter((id) => !payloads[id]);
+      const guest = missing.length > 0 ? await guestRunMessages(ctx, missing) : undefined;
+      if (!guest) return payloads;
+
+      return {
+        ...payloads,
+        ...(await guest.messageService.getToolResultPayloads(guest.messageIds)),
+      };
+    }),
+
+  /**
+   * Stored reasoning objects for messages whose list read projected `content`
+   * away (`ModelReasoning.contentOmitted`). Fetched on demand when the user
+   * expands a collapsed thinking block, or in bulk when exporting a topic.
+   */
+  getReasonings: messageProcedure
+    .input(z.object({ messageIds: z.array(z.string()).min(1).max(500) }))
+    .query(async ({ input, ctx }) => {
+      await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
+
+      const reasonings = await ctx.messageModel.findReasoningByIds(input.messageIds);
+      const missing = input.messageIds.filter((id) => !reasonings[id]);
+      const guest = missing.length > 0 ? await guestRunMessages(ctx, missing) : undefined;
+      if (!guest) return reasonings;
+
+      return { ...reasonings, ...(await guest.messageModel.findReasoningByIds(guest.messageIds)) };
     }),
 
   /**
@@ -480,7 +529,11 @@ export const messageRouter = router({
       // same guard `getMessages` applies before returning the list.
       await assertCanViewMessageTargets(guardCtx(ctx), [input.messageId]);
 
-      return ctx.messageService.getToolResultPayload(input.messageId);
+      const payload = await ctx.messageService.getToolResultPayload(input.messageId);
+      if (payload) return payload;
+
+      const guest = await guestRunMessages(ctx, [input.messageId]);
+      return guest?.messageService.getToolResultPayload(input.messageId);
     }),
 
   getHeatmaps: messageProcedure.query(async ({ ctx }) => {
@@ -508,6 +561,11 @@ export const messageRouter = router({
         // set, so already-deployed clients (no `file` descriptor) never receive
         // a `file` summary that would crash their works UI. New clients set it.
         includeFileWorks: z.boolean().optional(),
+        /**
+         * Opt-in: omit `reasoning.content` (and replay signatures) in SQL for
+         * settled messages; client lazy-loads via `message.getReasonings`.
+         */
+        omitReasoningContent: z.boolean().optional(),
         pageSize: getMessagesPageSizeSchema,
         /**
          * Hand back render-facing tool view models instead of the stored
@@ -525,7 +583,7 @@ export const messageRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
-      const { topicShareId, ...queryParams } = input;
+      const { omitReasoningContent, projectToolPayloads, topicShareId, ...queryParams } = input;
 
       // Public access via topicShareId
       if (topicShareId) {
@@ -590,12 +648,28 @@ export const messageRouter = router({
         wsId,
       );
       await assertCanUseConversationTargets(guardCtx({ ...ctx, userId: ctx.userId }), [resolved]);
-      const messages = await messageModel.query(
-        { ...queryParams, ...resolved },
-        {
-          postProcessUrl: (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path }),
-        },
-      );
+      const read = (model: MessageModel) =>
+        model.query(
+          {
+            ...queryParams,
+            ...resolved,
+            omitOversizedToolContent: projectToolPayloads,
+            omitReasoningContent,
+            viewModelPluginState: projectToolPayloads,
+          },
+          {
+            postProcessUrl: (path, file) =>
+              fileService.getFileAccessUrl({ id: file.id, url: path }),
+          },
+        );
+      let messages = await read(messageModel);
+      if (messages.length === 0 && queryParams.topicId) {
+        const guestModel = await guestRunMessageModel(
+          { ...ctx, userId: ctx.userId },
+          queryParams.topicId,
+        );
+        if (guestModel) messages = await read(guestModel);
+      }
 
       // Only the caller knows whether this list is going to be rendered or fed
       // to a model: a run that executes in the browser assembles its context
@@ -603,7 +677,7 @@ export const messageRouter = router({
       // silently disappear from it. Absent ⇒ whole payloads, which is never the
       // answer that loses data.
       const visibleMessages = messages.map(omitToolWorkRegistration);
-      return input.projectToolPayloads ? projectToolViewModels(visibleMessages) : visibleMessages;
+      return projectToolPayloads ? projectToolViewModels(visibleMessages) : visibleMessages;
     }),
 
   /**
@@ -629,10 +703,16 @@ export const messageRouter = router({
     .query(async ({ ctx, input }) => {
       await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
 
-      const page = await ctx.messageModel.queryCompressedGroupMembers(input, {
-        postProcessUrl: (path, file) =>
-          ctx.fileService.getFileAccessUrl({ id: file.id, url: path }),
-      });
+      const read = (model: MessageModel) =>
+        model.queryCompressedGroupMembers(input, {
+          postProcessUrl: (path, file) =>
+            ctx.fileService.getFileAccessUrl({ id: file.id, url: path }),
+        });
+      let page = await read(ctx.messageModel);
+      if (page.messages.length === 0) {
+        const guestModel = await guestRunMessageModel(ctx, input.topicId);
+        if (guestModel) page = await read(guestModel);
+      }
 
       return { ...page, messages: page.messages.map(omitToolWorkRegistration) };
     }),
@@ -653,6 +733,7 @@ export const messageRouter = router({
   topicStats: messageProcedure
     .input(messageAnalyticsSchema.optional())
     .query(async ({ ctx, input }) => {
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
       return ctx.messageModel.topicMessageStats(input);
     }),
 
@@ -769,7 +850,8 @@ export const messageRouter = router({
   searchMessages: messageSearchProcedure
     .input(z.object({ keywords: z.string() }))
     .query(async ({ input, ctx }) => {
-      return ctx.messageModel.queryByKeyword(input.keywords);
+      const rows = await ctx.messageModel.queryByKeyword(input.keywords);
+      return filterViewableMessageRows(guardCtx(ctx), rows);
     }),
 
   /**
@@ -794,7 +876,10 @@ export const messageRouter = router({
     )
     .query(async ({ input, ctx }) => {
       const { keywords, ...params } = input;
-      return ctx.messageModel.searchByKeyword({ ...params, keyword: keywords });
+      await assertCanViewMessageFilters(guardCtx(ctx), params);
+      const result = await ctx.messageModel.searchByKeyword({ ...params, keyword: keywords });
+      // `hasMore` stays the raw page's: dropped hits still consumed their offsets.
+      return { ...result, items: await filterViewableMessageRows(guardCtx(ctx), result.items) };
     }),
 
   update: messageProcedure
@@ -1062,7 +1147,7 @@ export const messageRouter = router({
           value: z.object({
             content: z.string().optional(),
             heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-            metadata: z.object({}).passthrough().optional(),
+            metadata: clientMetadataSchema.optional(),
             pluginError: z.any().optional(),
             pluginState: z.object({}).passthrough().optional(),
           }),

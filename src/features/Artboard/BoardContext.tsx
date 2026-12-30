@@ -21,6 +21,12 @@ export const BoardProvider = ({ artboard, children, fileBaseUrl }: BoardProvider
   return <BoardContext value={model}>{children}</BoardContext>;
 };
 
+/** A board outside the open-artboard store (e.g. a list preview), always on its first page. */
+export const StaticBoardProvider = ({ artboard, children, fileBaseUrl }: BoardProviderProps) => {
+  const model = useMemo(() => buildBoardModel(artboard, fileBaseUrl), [artboard, fileBaseUrl]);
+  return <BoardContext value={model}>{children}</BoardContext>;
+};
+
 export const useBoard = () => {
   const model = use(BoardContext);
   if (!model) throw new Error('useBoard must be used inside BoardProvider');

@@ -150,7 +150,8 @@ export const stripApisFromTool = (
   // A manifest-level system role commonly documents its complete API surface.
   // Keeping it after a partial strip lets the model infer and advertise APIs
   // that are no longer callable, even though the function schemas are safe.
-  // ToolResolver applies the same invariant for per-step tool-name filtering.
+  // Share policy is a visibility boundary, so it drops them; ToolResolver keeps them for
+  // per-step tool-name filtering and names the removed APIs instead.
   toolSet.manifestMap[identifier] = {
     ...manifest,
     api: survivingApi.map((api) => restrictedApiMap.get(api.name) ?? api),

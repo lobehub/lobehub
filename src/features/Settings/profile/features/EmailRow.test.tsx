@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CHANGE_EMAIL_IN_USE_CODE } from '@/libs/better-auth/constants';
+import { CHANGE_EMAIL_IN_USE_CODE, EMAIL_NOT_ALLOWED_CODE } from '@/libs/better-auth/constants';
 
 import EmailRow from './EmailRow';
 
@@ -115,6 +115,18 @@ describe('EmailRow', () => {
 
     expect(await screen.findByText('profile.emailChangeFailed')).toBeInTheDocument();
     expect(screen.queryByText("Verification email isn't enabled")).not.toBeInTheDocument();
+  });
+
+  it('says the address is not allowed when it falls outside the email whitelist', async () => {
+    mocks.changeEmail.mockResolvedValue({
+      error: { code: EMAIL_NOT_ALLOWED_CODE, message: EMAIL_NOT_ALLOWED_CODE, status: 403 },
+    });
+
+    await submitEmail('someone@other.com');
+
+    expect(await screen.findByText('profile.emailNotAllowed')).toBeInTheDocument();
+    expect(screen.queryByText('profile.emailChangeFailed')).not.toBeInTheDocument();
+    expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
   it('tells the user to wait when change-email is rate limited', async () => {

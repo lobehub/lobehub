@@ -68,7 +68,7 @@ const LobeBenchLibrary = memo(() => {
           <Button
             icon={ImportIcon}
             style={{ marginTop: 16 }}
-            type="primary"
+            variant="primary"
             onClick={() => importDataset()}
           >
             {t('dataset.import.title')}

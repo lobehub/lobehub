@@ -18,9 +18,9 @@ import {
 } from '@/components/ExecutionStatus';
 import { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 
-import TopicItem from '../../List/Item';
 import { useTopicListScope } from '../../TopicListScope';
 import { type GroupItemComponentProps } from '../GroupedAccordion';
+import TopicRow from '../TopicRow';
 
 // Status-group ids map 1:1 to a topic status except the synthetic `favorite`
 // and `pending` buckets — all visuals come from the shared execution-status
@@ -42,10 +42,16 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
     <AccordionItem value={id}>
       <AccordionHeader>
         <AccordionTrigger style={sectionTriggerStyle}>
-          <Flexbox horizontal align="center" gap={6} height={24} style={{ overflow: 'hidden' }}>
+          <Flexbox
+            horizontal
+            align="center"
+            gap={6}
+            height={24}
+            style={{ fontSize: 12, overflow: 'hidden' }}
+          >
             {statusIcon && (
               <Center flex={'none'} height={16} width={16}>
-                <Icon color={statusIcon.color} icon={statusIcon.icon} size={{ size: 13 }} />
+                <Icon color={statusIcon.color} icon={statusIcon.icon} />
               </Center>
             )}
             <Text ellipsis fontSize={12} style={{ flex: 1 }} type={'secondary'} weight={500}>
@@ -57,18 +63,7 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
       <AccordionPanel contentStyle={{ padding: 0 }}>
         <Flexbox gap={1} paddingBlock={1}>
           {children.map((topic) => (
-            <TopicItem
-              fav={topic.favorite}
-              hasGoal={topic.hasGoal}
-              id={topic.id}
-              key={topic.id}
-              metadata={topic.metadata}
-              runStartedAt={topic.runStartedAt}
-              showWorkingDirectory={!scope}
-              status={topic.status}
-              title={topic.title}
-              userId={topic.userId}
-            />
+            <TopicRow key={topic.id} showWorkingDirectory={!scope} topic={topic} />
           ))}
         </Flexbox>
       </AccordionPanel>

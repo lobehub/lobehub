@@ -7,9 +7,7 @@ description: 'Use for interactive HTML prototypes (交互原型) with the real L
 
 One HTML file, double-click to open, fully interactive, rendered by the **actual
 design system** (`@lobehub/ui` 6.x components, compiled `style.css`, `--lobe-*` theme tokens — exact
-versions from this repo's `node_modules`) — while the source stays **production-style
-React** (`import { Block } from '@lobehub/ui'`, `createStaticStyles(({ css, cssVar }) => …)`,
-hooks, `memo`). Promotion to production is mostly "split into files", not "rewrite".
+versions from this repo's `node_modules`). Reuse the same React components and hooks. When moving the prototype into the SPA, port its styles to StyleX using the [react skill](../react/SKILL.md#styling).
 
 Prototype code may be quick-and-dirty (one file, no i18n, inline data) — but the
 **interaction must be complete**: states, transitions, and affordances are the point
@@ -120,8 +118,8 @@ entry and rebuild (\~2s). Size ≈ 17MB JS + 0.3MB CSS (fine from disk).
 
 ## Pitfalls
 
-- **Style with `createStaticStyles` + `cssVar.*`** exactly as production does — it is
-  emotion-backed and inserts at call time, so it needs no build step. Tokens resolve
+- **Standalone HTML only.** The prototype runtime uses `createStaticStyles` + `cssVar.*`
+  because it has no StyleX compiler. Tokens resolve
   to `var(--lobe-*)` and flip with the theme; never hardcode light/dark colors.
 - **Component styles live in cascade layers** (`lobe-base`, `lobe-popup`, `lobe-ui`), so
   any unlayered CSS in the prototype's `<style>` beats them. Override through
@@ -146,7 +144,7 @@ _demonstrates_:
   prototype under-specifies the design and silently blesses missing states.
 - Reuse the app's **surface contracts**: side panels are `DraggablePanel`
   (collapse + drag-resize come free), loading follows the ux skill's feedback §4.1
-  scenario table (`Skeleton` / `Spin`, `variant="network"` only for AI work), modals via `createModal`-style flows.
+  scenario table (`Skeleton` / `Spin`, `variant="network"` for running work), modals via `createModal`-style flows.
 - Don't paint affordances you don't wire (`cursor: zoom-in` with no zoom, keycap
   chips with no keys) — in an _interactive_ prototype a dead affordance is a spec bug.
 - Walk the ux Quick review against the prototype before delivering; annotate

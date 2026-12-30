@@ -130,7 +130,7 @@ function SiteForm({ onSaved, projectId, site }: SiteModalProps) {
             icon={PlusIcon}
             size="small"
             style={{ alignSelf: 'flex-start' }}
-            type="text"
+            variant="ghost"
             onClick={() => setOrigins((list) => [...list, ''])}
           >
             {t('review.sites.addOrigin')}
@@ -149,7 +149,7 @@ function SiteForm({ onSaved, projectId, site }: SiteModalProps) {
         <Button disabled={pending} onClick={close}>
           {t('cancel', { ns: 'common' })}
         </Button>
-        <Button disabled={!valid} loading={pending} type="primary" onClick={save}>
+        <Button disabled={!valid} loading={pending} variant="primary" onClick={save}>
           {site ? t('review.sites.save') : t('review.sites.create')}
         </Button>
       </Flexbox>

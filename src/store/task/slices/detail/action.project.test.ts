@@ -49,7 +49,16 @@ const seed = () =>
     taskGroupListMap: {
       [OLD_BOARD]: {
         groupBy: 'status',
-        groups: [{ key: 'backlog', tasks: [row('T-1', 'p1'), row('T-2', 'p1')], total: 2 }],
+        groups: [
+          {
+            hasMore: false,
+            key: 'backlog',
+            limit: 50,
+            offset: 0,
+            tasks: [row('T-1', 'p1'), row('T-2', 'p1')],
+            total: 2,
+          },
+        ],
         projectId: 'p1',
       },
     },

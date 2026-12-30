@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import * as ShareChrome from '@/business/client/features/ShareChrome';
 import { ProductLogo } from '@/components/Branding';
 import Loading from '@/components/Loading/BrandTextLoading';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import ShareErrorView, { type ShareNotFoundCopy } from '@/features/Share/ErrorView';
 import { sx } from '@/styles/sx';
@@ -177,7 +178,7 @@ const ShareLayout = ({
         <header {...stylex.props(styles.header)}>
           <div {...stylex.props(styles.lead)}>
             <ShareLogoLink>
-              <ProductLogo size={24} />
+              <ProductLogo size={ICON_SIZE.xxl} />
             </ShareLogoLink>
             {title && !error && (
               <>

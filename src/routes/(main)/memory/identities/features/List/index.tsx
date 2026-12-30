@@ -14,12 +14,11 @@ import TimelineView from './TimelineView';
 export type IdentityType = 'all' | 'demographic' | 'personal' | 'professional';
 
 interface IdentitiesListProps {
-  isLoading?: boolean;
   searchValue?: string;
   viewMode: ViewMode;
 }
 
-const IdentitiesList = memo<IdentitiesListProps>(({ isLoading, searchValue, viewMode }) => {
+const IdentitiesList = memo<IdentitiesListProps>(({ searchValue, viewMode }) => {
   const { t } = useTranslation(['memory', 'common']);
   const [, setIdentityId] = useQueryState('identityId', { clearOnDefault: true });
   const toggleRightPanel = useGlobalStore((s) => s.toggleRightPanel);
@@ -38,9 +37,9 @@ const IdentitiesList = memo<IdentitiesListProps>(({ isLoading, searchValue, view
     );
 
   if (viewMode === 'timeline')
-    return <TimelineView identities={identities} isLoading={isLoading} onClick={handleCardClick} />;
+    return <TimelineView identities={identities} onClick={handleCardClick} />;
 
-  return <GridView identities={identities} isLoading={isLoading} onClick={handleCardClick} />;
+  return <GridView identities={identities} onClick={handleCardClick} />;
 });
 
 export default IdentitiesList;

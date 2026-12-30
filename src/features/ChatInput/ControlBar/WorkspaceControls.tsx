@@ -8,6 +8,7 @@ import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatIn
 
 import CloudRepoSwitcher from './CloudRepoSwitcher';
 import DeviceSwitcher from './DeviceSwitcher';
+import DeviceWakeHint from './DeviceWakeHint';
 import SandboxStorageSection from './SandboxStorageSection';
 import { useWorkspaceSurface, type WorkspaceSurface } from './useWorkspaceSurface';
 import WorkingDirectorySection from './WorkingDirectorySection';
@@ -21,6 +22,17 @@ interface WorkspaceControlsProps {
    * local mode.
    */
   alwaysShowWorkspace?: boolean;
+  /**
+   * Label shown beside the workspace controls while a separate Brain cloud machine is waking up
+   * during a split Brain-Hand run. Unlike `deviceWaking`, the Hand device is already online so its
+   * folder picker stays usable alongside the hint.
+   */
+  brainWakeLabel?: string;
+  /**
+   * The selected cloud machine is waking up: its folders cannot be listed yet, so the wake hint
+   * takes the workspace's place until it is online.
+   */
+  deviceWaking?: boolean;
 }
 
 /**
@@ -33,7 +45,7 @@ interface WorkspaceControlsProps {
  * full-access badge) stay in their respective bars.
  */
 const WorkspaceControls = memo<WorkspaceControlsProps>(
-  ({ agentId, alwaysShowWorkspace = false }) => {
+  ({ agentId, alwaysShowWorkspace = false, brainWakeLabel, deviceWaking }) => {
     const { t } = useTranslation('setting');
     const { canConfigureResource, canUseResource } = useChatInputResourceAccess();
     // Resolved from the effective (override-merged) execution target so the
@@ -95,9 +107,16 @@ const WorkspaceControls = memo<WorkspaceControlsProps>(
     return (
       <>
         <DeviceSwitcher agentId={agentId} />
-        {surfaces.map((surface) => (
-          <Fragment key={surface}>{withAccessGate(surface)}</Fragment>
-        ))}
+        {deviceWaking ? (
+          <DeviceWakeHint />
+        ) : (
+          <>
+            {surfaces.map((surface) => (
+              <Fragment key={surface}>{withAccessGate(surface)}</Fragment>
+            ))}
+            {brainWakeLabel && <DeviceWakeHint label={brainWakeLabel} />}
+          </>
+        )}
       </>
     );
   },

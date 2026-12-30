@@ -111,7 +111,7 @@ const CreateForm = memo<CreateFormProps>(
           <label style={{ fontSize: 14 }}>{t('createNew.cover.label')}</label>
           <CoverPicker seed={draftSeed} value={cover} onChange={setCover} />
         </Flexbox>
-        <Button block loading={loading} type={'primary'} onClick={handleSubmit}>
+        <Button block loading={loading} variant={'primary'} onClick={handleSubmit}>
           {isEditMode ? t('createNew.edit.confirm') : t('createNew.confirm')}
         </Button>
       </Flexbox>

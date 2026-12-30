@@ -66,6 +66,7 @@ const createRuntime = (
   streamManager: any,
   deadlines = { claimMs: 2000, firstChunkMs: 2000, idleMs: 2000, totalMs: 5000 },
   channelOperationId?: string,
+  keyTtlMs?: number,
 ) =>
   new RelayModelRuntime({
     assistantMessageId: 'msg_1',
@@ -73,6 +74,7 @@ const createRuntime = (
     callId: CALL_ID,
     channelOperationId,
     deadlines,
+    keyTtlMs,
     operationId: 'op_1',
     preferredClientId: 'tab-a',
     provider: 'ollama',
@@ -100,6 +102,25 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it('keeps the keys of a call for as long as it runs, however short they live', async () => {
+    const { events, manager } = createStreamManager();
+    const runtime = createRuntime(manager, undefined, undefined, 300);
+    const chat = await runtime.relayChat({ model: 'llama3', payloadJson: '{}' });
+    const { leaseToken } = await waitForExecute(events);
+    const upload = (seq: number, final?: object) =>
+      post(leaseToken, { chunks: [{ data: '.', type: 'text' }], clientId: 'tab-a', final, seq });
+    await upload(1);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    for (const key of ['open', 'payload', 'lease', 'bytes'] as const)
+      expect(await redis.pttl(llmRelayKeys[key](CALL_ID)), key).toBeGreaterThan(0);
+
+    expect((await upload(2, { reason: 'done' })).status).toBe(200);
+    while (!(await chat.next()).done);
+    // Without its process nothing renews them.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(await redis.pttl(llmRelayKeys.lease(CALL_ID))).toBeLessThan(0);
   });
 
   it('turns uploaded batches back into the server callback pipeline, in seq order and deduped', async () => {
@@ -210,6 +231,45 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
     expect(usage.totalOutputTokens).toBeGreaterThan(0);
     expect(usage.totalInputTokens).toBeGreaterThan(0);
     expect(usage.totalTokens).toBe(usage.totalInputTokens + usage.totalOutputTokens);
+  });
+
+  it('estimates an inline image by item, not by its base64 text', async () => {
+    const { events, manager } = createStreamManager();
+    const runtime = createRuntime(manager);
+    const onCompletion = vi.fn();
+    const imagePayload = {
+      ...payload,
+      messages: [
+        {
+          content: [
+            { text: 'What is in this picture?', type: 'text' as const },
+            {
+              image_url: { url: `data:image/png;base64,${'A'.repeat(200_000)}` },
+              type: 'image_url' as const,
+            },
+          ],
+          role: 'user' as const,
+        },
+      ],
+    };
+
+    const done = runtime
+      .chat(imagePayload, { callback: { onCompletion } })
+      .then((response) => consumeStreamUntilDone(response));
+    const { leaseToken } = await waitForExecute(events);
+
+    await post(leaseToken, {
+      chunks: [{ data: 'A cat.', type: 'text' }],
+      clientId: 'tab-a',
+      final: { reason: 'done' },
+      seq: 1,
+    });
+    await done;
+
+    const { usage } = onCompletion.mock.calls[0][0];
+    // One image at the fixed 1000-token estimate plus a short prompt.
+    expect(usage.totalInputTokens).toBeGreaterThan(1000);
+    expect(usage.totalInputTokens).toBeLessThan(1100);
   });
 
   it('hands a device-side provider error to the pipeline as a stream error', async () => {
@@ -364,6 +424,29 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
       error: { reason: 'client_aborted' },
       errorType: AgentRuntimeErrorType.ClientLlmExecutorLost,
     });
+  });
+
+  it('passes on what a client hands in together with the end of its attempt', async () => {
+    const { events, manager } = createStreamManager();
+    const onText = vi.fn();
+    const response = await createRuntime(manager).chat(payload, { callback: { onText } });
+    const failed = expect(consumeStreamUntilDone(response)).rejects.toMatchObject({
+      error: { reason: 'client_aborted' },
+      errorType: AgentRuntimeErrorType.ClientLlmExecutorLost,
+    });
+    const { leaseToken } = await waitForExecute(events);
+    await post(leaseToken, {
+      chunks: [
+        { data: 'Half ', type: 'text' },
+        { data: 'of it', type: 'text' },
+      ],
+      clientId: 'tab-a',
+      final: { reason: 'aborted' },
+      seq: 1,
+    });
+
+    await failed;
+    expect(onText.mock.calls.map(([text]) => text).join('')).toBe('Half of it');
   });
 });
 

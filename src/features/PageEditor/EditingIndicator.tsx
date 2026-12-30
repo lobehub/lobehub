@@ -41,6 +41,8 @@ const EditingIndicator = memo(() => {
   const holder = useAuthorInfo(lockHolderId ?? undefined);
   const collabStatus = usePageEditorStore((s) => s.collab?.status);
   const retryCollab = usePageEditorStore((s) => s.collab?.retry);
+  // A page the room refused never syncs; its banner says why.
+  const collabBlocked = usePageEditorStore((s) => !!s.collab?.blocked);
   const isAgentEditing = useDocumentStore((s) =>
     documentId ? editorSelectors.isAgentEditing(documentId)(s) : false,
   );
@@ -59,13 +61,18 @@ const EditingIndicator = memo(() => {
 
   if (collabStatus === 'error') {
     return (
-      <Flexbox horizontal align={'center'} gap={4} style={{ color: cssVar.colorWarning }}>
-        <Icon icon={CloudAlertIcon} size={14} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        style={{ color: cssVar.colorWarning, fontSize: 12 }}
+      >
+        <Icon icon={CloudAlertIcon} />
         <Text ellipsis style={labelStyle}>
           {t('pageEditor.collab.status.error')}
         </Text>
         {retryCollab && (
-          <Button size={'small'} type={'text'} onClick={retryCollab}>
+          <Button size={'small'} variant={'ghost'} onClick={retryCollab}>
             {t('pageEditor.collab.retry')}
           </Button>
         )}
@@ -73,11 +80,16 @@ const EditingIndicator = memo(() => {
     );
   }
 
-  if (collabStatus === 'connecting' || collabStatus === 'offline') {
+  if ((collabStatus === 'connecting' && !collabBlocked) || collabStatus === 'offline') {
     const offline = collabStatus === 'offline';
     return (
-      <Flexbox horizontal align={'center'} gap={4} style={{ color: cssVar.colorTextTertiary }}>
-        {offline ? <Icon icon={CloudOffIcon} size={14} /> : <Spin size="small" />}
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
+      >
+        {offline ? <Icon icon={CloudOffIcon} /> : <Spin size="small" />}
         <Text ellipsis style={labelStyle}>
           {t(offline ? 'pageEditor.collab.status.offline' : 'pageEditor.collab.status.connecting')}
         </Text>
@@ -111,8 +123,13 @@ const EditingIndicator = memo(() => {
 
   return (
     <Tooltip title={label}>
-      <Flexbox horizontal align={'center'} gap={4} style={{ color: cssVar.colorTextTertiary }}>
-        <Icon icon={PencilIcon} size={14} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
+      >
+        <Icon icon={PencilIcon} />
         <Text ellipsis style={labelStyle}>
           {label}
         </Text>

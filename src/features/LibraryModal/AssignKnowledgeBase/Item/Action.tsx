@@ -67,8 +67,8 @@ const Actions = memo<ActionsProps>(({ id, type, enabled }) => {
 
   return (
     <Flexbox horizontal align={'center'} gap={4}>
-      <Flexbox horizontal align={'center'} gap={4}>
-        <Icon icon={CheckIcon} size={14} />
+      <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+        <Icon icon={CheckIcon} />
         <Text fontSize={12} type={'secondary'}>
           {t('knowledgeBase.library.action.added')}
         </Text>

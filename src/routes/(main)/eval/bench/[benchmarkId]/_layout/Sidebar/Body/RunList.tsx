@@ -12,6 +12,7 @@ import { CheckCircle2, CircleDot, CircleSlash, Loader2, Play, XCircle } from 'lu
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
@@ -94,7 +95,7 @@ const RunList = memo<RunListProps>(({ activeKey, benchmarkId, itemKey }) => {
                 <NavItem
                   active={activeKey === `run-${run.id}`}
                   icon={getRunIcon(run.status)}
-                  iconSize={16}
+                  iconSize={ICON_SIZE.sm}
                   loading={run.status === 'running'}
                   title={run.name || `Run ${run.id.slice(0, 8)}`}
                 />

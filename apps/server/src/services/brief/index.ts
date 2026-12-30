@@ -1,5 +1,6 @@
 import type { TaskStatus } from '@lobechat/types';
 
+import { onBriefResolved } from '@/business/server/brief/onBriefResolved';
 import { AgentModel } from '@/database/models/agent';
 import { BriefModel } from '@/database/models/brief';
 import { TaskModel } from '@/database/models/task';
@@ -170,15 +171,16 @@ export class BriefService {
    * Day-scoped "news" digest for the home inbox. Unlike {@link listUnresolved}
    * this keeps resolved briefs — a day's digest is a record, not a queue — and
    * reports whether any older news exists so the client's day pager knows when
-   * to stop.
+   * to stop. `excludeNoChange` applies to both.
    */
-  async listNewsByDay(range: {
+  async listNewsByDay(params: {
     endAt: Date;
+    excludeNoChange?: boolean;
     startAt: Date;
   }): Promise<{ data: BriefWithAgent[]; hasEarlier: boolean }> {
     const [rows, hasEarlier] = await Promise.all([
-      this.briefModel.listNewsEnriched(range),
-      this.briefModel.hasNewsBefore(range.startAt),
+      this.briefModel.listNewsEnriched(params),
+      this.briefModel.hasNewsBefore(params.startAt, { excludeNoChange: params.excludeNoChange }),
     ]);
 
     return { data: rows.map((row) => this.mapEnrichedRow(row)), hasEarlier };
@@ -256,6 +258,20 @@ export class BriefService {
     // carrying a `tracingId` (task-synthesized ones) participate — others (e.g.
     // signal briefs) simply have nothing to score.
     await this.recordBriefFeedback(brief, options);
+
+    // A brief raised elsewhere carries its answer back there.
+    // Its failure must not undo the user's answer, which is already written.
+    try {
+      await onBriefResolved({
+        action: options?.action,
+        brief,
+        comment: options?.comment,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    } catch (error) {
+      console.error('[BriefService.resolve] onBriefResolved failed', error);
+    }
 
     return brief;
   }

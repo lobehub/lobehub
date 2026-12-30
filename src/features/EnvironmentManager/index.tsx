@@ -143,7 +143,7 @@ const EnvironmentManager = memo<EnvironmentManagerProps>(
         )}
         <Button
           icon={<Icon icon={PlusIcon} />}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => openCreateEnvironmentModal(createVisibility, onEnvironmentCreated)}
         >
           {t('environments.create')}

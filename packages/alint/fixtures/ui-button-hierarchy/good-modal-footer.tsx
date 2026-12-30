@@ -1,6 +1,5 @@
 // Fixture: one primary commit action, a filled secondary, a text utility.
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui';
+import { Button, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,13 +15,13 @@ const CreateFooter = memo<CreateFooterProps>(({ loading, onCancel, onCreate, onP
 
   return (
     <Flexbox horizontal gap={8} justify={'flex-end'}>
-      <Button type={'text'} onClick={onPreview}>
+      <Button variant={'ghost'} onClick={onPreview}>
         {t('preview')}
       </Button>
-      <Button type={'fill'} onClick={onCancel}>
+      <Button variant={'secondary'} onClick={onCancel}>
         {t('cancel')}
       </Button>
-      <Button loading={loading} type={'primary'} onClick={onCreate}>
+      <Button loading={loading} variant={'primary'} onClick={onCreate}>
         {t('create')}
       </Button>
     </Flexbox>

@@ -62,7 +62,7 @@ const ArgsInput = memo<ArgsInputProps>(({ value = [], onChange, ...res }) => {
               res.onBlur?.(e);
             }}
           />
-          <Button icon={Plus} size="small" type="primary" onClick={handleAddArg} />
+          <Button icon={Plus} size="small" variant="primary" onClick={handleAddArg} />
         </Flexbox>
       ) : (
         <>
@@ -87,7 +87,7 @@ const ArgsInput = memo<ArgsInputProps>(({ value = [], onChange, ...res }) => {
             icon={Plus}
             size="small"
             style={{ alignSelf: 'flex-start' }}
-            type="dashed"
+            variant="dashed"
             onClick={handleAddArg}
           >
             {t('ArgsInput.addArgument')}

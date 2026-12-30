@@ -7,7 +7,7 @@ import type {
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { projectWorks } from '../../schemas/projectWork';
-import { works } from '../../schemas/work';
+import { works, workVersions } from '../../schemas/work';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { type WorkContext, workOwnership } from './context';
 import { createDisplayWorkAdapter } from './displayWork';
@@ -66,6 +66,21 @@ export const registerArtboardWork = async (
   ctx: WorkContext,
   params: RegisterArtboardWorkParams,
 ): Promise<WorkItem> => {
+  if (params.oncePerRun && params.rootOperationId) {
+    const [registered] = await ctx.db
+      .select({ work: works })
+      .from(works)
+      .innerJoin(workVersions, eq(workVersions.workId, works.id))
+      .where(
+        and(
+          artboardResource(ctx, params.artboardId),
+          eq(workVersions.rootOperationId, params.rootOperationId),
+        ),
+      )
+      .limit(1);
+    if (registered) return registered.work;
+  }
+
   const work = await registerWorkVersion(
     ctx,
     {
@@ -73,7 +88,9 @@ export const registerArtboardWork = async (
       resourceType: 'artboard',
       type: 'artboard',
       userId: ctx.userId,
-      visibility: 'private',
+      // Teammates find the board through its card; `artboardVisibilityGuard` hides
+      // a board whose task is private to someone else.
+      visibility: 'public',
     },
     {
       agentId: params.agentId,
@@ -127,6 +144,30 @@ export const findArtboardWork = async (
 ): Promise<ArtboardWork | null> => {
   const [row] = await ctx.db.select().from(works).where(artboardResource(ctx, artboardId)).limit(1);
   return (row as ArtboardWork | undefined) ?? null;
+};
+
+/** Published links of the given boards, keyed by artboard id; unpublished boards are absent. */
+export const findArtboardPublishedUrls = async (
+  ctx: WorkContext,
+  artboardIds: string[],
+): Promise<Map<string, string>> => {
+  if (artboardIds.length === 0) return new Map();
+  const rows = await ctx.db
+    .select({ metadata: works.metadata, resourceId: works.resourceId, url: works.url })
+    .from(works)
+    .where(
+      and(
+        workOwnership(ctx),
+        eq(works.resourceType, 'artboard'),
+        inArray(works.resourceId, artboardIds),
+      ),
+    );
+  const urls = new Map<string, string>();
+  for (const row of rows) {
+    const metadata = row.metadata as WorkMetadata | null;
+    if (row.resourceId && row.url && metadata?.artboardPublish) urls.set(row.resourceId, row.url);
+  }
+  return urls;
 };
 
 export const findArtboardWorkByWorkId = async (

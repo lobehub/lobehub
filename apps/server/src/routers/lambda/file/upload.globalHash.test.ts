@@ -42,6 +42,8 @@ vi.mock('@/database/models/file', () => ({
     return {
       checkHash: mocks.checkHash,
       create: mocks.create,
+      // The file its upload settled into, under the same content hash.
+      findById: vi.fn().mockResolvedValue({ fileHash: 'test-hash' }),
       updateGlobalFile: mocks.updateGlobalFile,
     };
   }),
@@ -57,7 +59,8 @@ vi.mock('@/server/services/file', () => ({
 vi.mock('@/server/services/fileUpload', () => ({
   FileUploadService: vi.fn(function () {
     return {
-      findLatest: vi.fn().mockResolvedValue(undefined),
+      // The caller's own upload of the pathname, already settled once.
+      findLatest: vi.fn().mockResolvedValue({ fileId: 'settled-file-id', status: 'settled' }),
       hasAnyLiveSession: vi.fn().mockResolvedValue(false),
     };
   }),
@@ -160,5 +163,30 @@ describe('uploadRouter.createFile global hash pointer', () => {
     expect(mocks.updateGlobalFile).not.toHaveBeenCalled();
     // files.file_hash references global_files, so the row must exist when the file row lands.
     expect(mocks.create).toHaveBeenCalledWith(expect.anything(), true, mocks.transaction);
+  });
+});
+
+/**
+ * Every file row references its content hash in `global_files`, whose `hash_id` is NOT NULL, so
+ * an upload naming no hash could only end in a database constraint failure (a 500). It is a
+ * malformed request and is refused at the input before any lookup.
+ */
+describe('uploadRouter.createFile content hash', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['omitted', { hash: undefined }],
+    ['empty', { hash: '' }],
+  ])('rejects an upload whose hash is %s as BAD_REQUEST', async (_label, override) => {
+    await expect(
+      caller().createFile({ ...upload, ...override } as typeof upload),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+
+    expect(mocks.checkHash).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 });

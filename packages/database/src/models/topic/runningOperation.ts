@@ -1,14 +1,17 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentOperationStatus, ChatTopicMetadata } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, type TopicItem, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { lacksGo } from '../../utils/agentEngine';
 import type { TopicModelContext } from './context';
 import type {
   RunningOperation,
   RunningOperationPatch,
   SettleRunningOperationOptions,
 } from './types';
+import { topicWriteTime } from './writeTime';
 
 /**
  * The device a topic runs on: the one its in-flight run was dispatched to,
@@ -107,7 +110,7 @@ export const settleRunningOperation = async (
       ) {
         await tx
           .update(topics)
-          .set({ status: 'active', updatedAt: new Date() })
+          .set({ status: 'active', updatedAt: topicWriteTime() })
           .where(and(eq(topics.id, id), ctx.ownership()));
 
         return {
@@ -146,7 +149,8 @@ export const settleRunningOperation = async (
         .limit(1);
       if (
         operationRow &&
-        CLIENT_UNSETTLEABLE_OPERATION_STATUSES.has(operationRow.status as AgentOperationStatus)
+        (CLIENT_UNSETTLEABLE_OPERATION_STATUSES.has(operationRow.status as AgentOperationStatus) ||
+          (runningOperation.engine === 'go-v1' && operationRow.status === 'idle'))
       ) {
         return {
           activeOperationId: runningOperation.operationId,
@@ -173,8 +177,12 @@ export const settleRunningOperation = async (
       .update(topics)
       .set({
         metadata,
-        ...(isRoot && existing.status === 'running' ? { status } : {}),
-        updatedAt: new Date(),
+        ...(isRoot &&
+        (existing.status === 'running' ||
+          (options.settleWaitingForHuman && existing.status === 'waitingForHuman'))
+          ? { status }
+          : {}),
+        updatedAt: topicWriteTime(),
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
 
@@ -191,6 +199,50 @@ export const settleRunningOperation = async (
     };
   });
 };
+
+/**
+ * Take back the `unread` mark a finished run left on its topic, for a run that leaves nothing to
+ * read there: the agent chose silence (`NO_REPLY`), or its answer went to a Channel.
+ *
+ * Only the mark of this very run goes. A topic that already held an unread answer when the run
+ * started stays unread, and so does one that a newer run has claimed or settled since.
+ *
+ * Returns whether the mark was taken back.
+ */
+export const clearRunUnread = async (db: LobeChatDatabase, operationId: string) => {
+  const cleared = await db
+    .update(topics)
+    .set({ status: 'active', updatedAt: topicWriteTime() })
+    .where(
+      and(
+        eq(
+          topics.id,
+          db
+            .select({ topicId: agentOperations.topicId })
+            .from(agentOperations)
+            .where(eq(agentOperations.id, operationId)),
+        ),
+        eq(topics.status, 'unread'),
+        sql`${topics.metadata} ->> 'lastSettledOperationId' = ${operationId}`,
+        sql`coalesce(${topics.metadata} ->> 'unreadBeforeRun', '') <> ${operationId}`,
+      ),
+    )
+    .returning({ id: topics.id });
+  return cleared.length > 0;
+};
+
+export const withChildOperation = (
+  runningOperation: RunningOperation,
+  child: RunningOperation,
+): RunningOperation => ({
+  ...runningOperation,
+  childOperations: [
+    ...(runningOperation.childOperations ?? []).filter(
+      (operation) => operation.operationId !== child.operationId,
+    ),
+    child,
+  ],
+});
 
 export const appendRunningOperationChild = async (
   ctx: TopicModelContext,
@@ -210,17 +262,10 @@ export const appendRunningOperationChild = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
-          runningOperation: {
-            ...runningOperation,
-            childOperations: [
-              ...(runningOperation.childOperations ?? []).filter(
-                (operation) => operation.operationId !== child.operationId,
-              ),
-              child,
-            ],
-          },
+          runningOperation: withChildOperation(runningOperation, child),
         },
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
@@ -259,6 +304,7 @@ export const patchRunningOperation = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: { ...existing.metadata, runningOperation: nextRunningOperation },
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
@@ -281,6 +327,7 @@ export const removeRunningOperationChild = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
           runningOperation: {
@@ -314,6 +361,7 @@ export const updateRunningOperationAssistantMessage = async (
       await tx
         .update(topics)
         .set({
+          updatedAt: topicWriteTime(),
           metadata: {
             ...existing.metadata,
             heteroCurrentMsgId: { msgId: assistantMessageId, operationId },
@@ -332,6 +380,7 @@ export const updateRunningOperationAssistantMessage = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
           heteroCurrentMsgId: { msgId: assistantMessageId, operationId },
@@ -366,6 +415,7 @@ export const takeRunningOperation = async (
       await tx
         .update(topics)
         .set({
+          updatedAt: topicWriteTime(),
           metadata: { ...existing.metadata, runningOperation: null },
         })
         .where(and(eq(topics.id, id), ctx.ownership()));
@@ -380,6 +430,7 @@ export const takeRunningOperation = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
           runningOperation: {
@@ -433,6 +484,15 @@ export const isRunningOperationAlive = async (
   }
 
   if (!LIVE_OPERATION_STATUSES.has(operation.status)) return false;
+  // The Go turn has a durable lease, a separate parked deadline, and a
+  // deployment-local watchdog. The wall age of the op is not its liveness.
+  // Without that engine nobody keeps the lease, so its turns age like any run.
+  if (
+    runningOperation.engine === 'go-v1' &&
+    isGoOperation(runningOperation.operationId) &&
+    !lacksGo()
+  )
+    return true;
   if (UNBOUNDED_OPERATION_STATUSES.has(operation.status)) return true;
 
   // Claims `running`/`idle`, but a killed process never writes a terminal

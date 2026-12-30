@@ -2,17 +2,26 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DevicePickerOpenContext } from '../devicePickerOpen';
 import HeteroDeviceSwitcher from '../HeteroDeviceSwitcher';
 
 const state = vi.hoisted(() => ({
   agencyConfig: { executionTarget: 'sandbox' } as Record<string, unknown>,
   agentWorkspaceId: undefined as string | undefined,
+  agentVisibility: undefined as 'private' | 'public' | undefined,
+  canSelectExecutionTarget: true,
+  scopeView: {} as Record<string, unknown>,
+  selectExecutionTarget: vi.fn(),
+  selectExecutionTargetCalls: [] as Array<{ agentId: string; options?: unknown }>,
   capability: undefined as object | undefined,
   devices: [] as object[],
+  goTopic: false,
   isDesktop: false,
   localSandboxEntryEnabled: false,
   revalidateCapability: vi.fn(),
+  sandboxSelection: {} as Record<string, unknown>,
   selectTarget: vi.fn(),
+  toTemporary: vi.fn(),
   useLocalSandboxCapability: vi.fn(),
 }));
 
@@ -24,9 +33,19 @@ vi.mock('react-i18next', () => ({
 // first `chip` is the composer's.
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  Popover: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
+  Popover: ({
+    children,
+    content,
+    open,
+  }: {
+    children: ReactNode;
+    content: ReactNode;
+    open?: boolean;
+  }) => (
     <div>
-      <div data-testid="chip">{children}</div>
+      <div data-open={open} data-testid="chip">
+        {children}
+      </div>
       {content}
     </div>
   ),
@@ -44,6 +63,9 @@ vi.mock('../localSandboxEntry', () => ({
   },
 }));
 
+vi.mock('@/business/client/features/ManagedDeviceCreateEntry', () => ({
+  default: () => <div data-testid="managed-device-create-entry" />,
+}));
 vi.mock('@/features/ChatInput/hooks/useChatInputResourceAccess', () => ({
   useChatInputResourceAccess: () => ({ canUseResource: true }),
 }));
@@ -54,7 +76,13 @@ vi.mock('@/features/ChatInput/hooks/useLocalSandboxCapability', () => ({
   },
 }));
 vi.mock('@/features/ChatInput/hooks/useSelectExecutionTarget', () => ({
-  useSelectExecutionTarget: () => vi.fn(),
+  useSelectExecutionTarget: (agentId: string, options?: unknown) => {
+    state.selectExecutionTargetCalls.push({ agentId, options });
+    return state.selectExecutionTarget;
+  },
+}));
+vi.mock('@/features/HeterogeneousAgent/ExecutionEnvironment/useExecutionScope', () => ({
+  useExecutionScope: () => state.scopeView,
 }));
 vi.mock('@/features/DeviceManager/DeviceLoadMeter', () => ({
   default: () => null,
@@ -68,18 +96,23 @@ vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
   useEffectiveAgencyConfig: () => ({
     agencyConfig: state.agencyConfig,
     canDisplayExecutionTarget: true,
-    canSelectExecutionTarget: true,
+    canSelectExecutionTarget: state.canSelectExecutionTarget,
     isPreferenceLoading: false,
     topicDeviceUnknown: false,
     workspaceScoped: false,
   }),
 }));
+vi.mock('@/hooks/useTurnBinding', () => ({ useTurnBinding: () => state.goTopic }));
 vi.mock('@/hooks/useLocalMachineDeviceIds', () => ({ useLocalMachineDeviceIds: () => [] }));
 vi.mock('@/services/device', () => ({ deviceService: {} }));
 vi.mock('@/services/electron/localFileService', () => ({ localFileService: {} }));
 vi.mock('@/store/agent', () => ({
   useAgentStore: (selector: (s: object) => unknown) =>
-    selector({ agentMap: { 'agent-1': { workspaceId: state.agentWorkspaceId } } }),
+    selector({
+      agentMap: {
+        'agent-1': { visibility: state.agentVisibility, workspaceId: state.agentWorkspaceId },
+      },
+    }),
 }));
 vi.mock('@/store/device', () => ({
   isDevicePresenceUnknown: () => false,
@@ -101,15 +134,11 @@ vi.mock('../DeviceGroupSubmenu', () => ({
   default: ({ label }: { label: string }) => <div>{label}</div>,
 }));
 vi.mock('../useSandboxNetworkToggle', () => ({ useSandboxNetworkToggle: () => vi.fn() }));
+vi.mock('../useSandboxOptions', () => ({
+  useSandboxOptions: () => ({ selection: state.sandboxSelection, toTemporary: state.toTemporary }),
+}));
 vi.mock('../useTopicAwareTargetSelect', () => ({
   useTopicAwareTargetSelect: () => ({ selectTarget: state.selectTarget, topicDeviceId: undefined }),
-}));
-vi.mock('../useSandboxOptions', () => ({ useSandboxOptions: () => ({}) }));
-// The options are covered by their own tests; here one stands in for any pick.
-vi.mock('../CloudSandboxOptions', () => ({
-  default: ({ onEnsureSandbox }: { onEnsureSandbox: () => Promise<void> }) => (
-    <button onClick={() => void onEnsureSandbox()}>pick-option</button>
-  ),
 }));
 
 const SANDBOX = 'heteroAgent.executionTarget.sandbox';
@@ -117,17 +146,31 @@ const SANDBOX = 'heteroAgent.executionTarget.sandbox';
 beforeEach(() => {
   state.agencyConfig = { executionTarget: 'sandbox' };
   state.agentWorkspaceId = undefined;
+  state.agentVisibility = undefined;
+  state.canSelectExecutionTarget = true;
+  state.selectExecutionTargetCalls = [];
+  state.scopeView = {
+    canEditDefault: false,
+    canEditSelf: false,
+    hasOverride: false,
+    scoped: false,
+    workspaceDefault: { target: 'sandbox' },
+  };
   state.capability = undefined;
   state.devices = [];
+  state.goTopic = false;
   state.isDesktop = false;
   state.localSandboxEntryEnabled = false;
   state.revalidateCapability.mockReset();
+  state.sandboxSelection = {};
   state.selectTarget.mockReset().mockResolvedValue(undefined);
+  state.selectExecutionTarget.mockReset().mockResolvedValue(true);
+  state.toTemporary.mockReset().mockResolvedValue(undefined);
   state.useLocalSandboxCapability.mockReset();
 });
 
-// T-14791: one cloud sandbox. Whether it keeps files on the drive and what it
-// is set up from are options below the input, not rows of this menu.
+// T-14791: one cloud sandbox, picked directly. The drive is gone, so the row
+// opens no second level with a temporary / folder choice any more.
 describe('HeteroDeviceSwitcher — cloud sandbox', () => {
   it('names only the cloud sandbox on the chip and offers it as one row', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
@@ -139,14 +182,62 @@ describe('HeteroDeviceSwitcher — cloud sandbox', () => {
     expect(screen.queryByTestId('sandbox-group')).toBeNull();
   });
 
-  // Its options live one level down; picking one is picking the sandbox.
-  it('keeps a conversation already in the cloud sandbox where it is when an option is picked', async () => {
+  it('marks the cloud sandbox row as free for a limited time', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
-    fireEvent.click(screen.getByText('pick-option'));
+    expect(screen.getByTestId('cloud-sandbox-row').textContent).toContain(
+      'heteroAgent.executionTarget.sandboxFreeTag',
+    );
+  });
+
+  it('selects the cloud sandbox on click without a second level', async () => {
+    state.agencyConfig = { executionTarget: 'none' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.queryByText('sandboxOptions.temporary')).toBeNull();
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
+    await Promise.resolve();
+
+    expect(state.selectTarget).toHaveBeenCalledWith('sandbox', undefined, undefined, undefined);
+  });
+
+  // A conversation bound to a folder on a retired drive is refused by the
+  // server until the placement is gone; the pick is the way out, as the old
+  // "Temporary" option was.
+  it('clears a drive placement the conversation still carries once the sandbox is saved', async () => {
+    state.agencyConfig = { executionTarget: 'none' };
+    state.sandboxSelection = { workingDirectory: 'projects/demo' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
+    await Promise.resolve();
+
+    expect(state.selectTarget).toHaveBeenCalledTimes(1);
+    const afterApply = state.selectTarget.mock.calls[0][3] as () => Promise<void>;
+    expect(state.toTemporary).not.toHaveBeenCalled();
+    await afterApply();
+    expect(state.toTemporary).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the drive placement in place when the conversation already runs in the sandbox', async () => {
+    state.sandboxSelection = { instanceId: 'inst-1' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
     await Promise.resolve();
 
     expect(state.selectTarget).not.toHaveBeenCalled();
+    expect(state.toTemporary).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a temporary conversation alone when it is already in the sandbox', async () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
+    await Promise.resolve();
+
+    expect(state.selectTarget).not.toHaveBeenCalled();
+    expect(state.toTemporary).not.toHaveBeenCalled();
   });
 });
 
@@ -179,11 +270,40 @@ describe('HeteroDeviceSwitcher — first level', () => {
   it('shows the first-level rows by title only', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
-    expect(screen.getByText('heteroAgent.executionTarget.none')).toBeTruthy();
     expect(screen.getByText('heteroAgent.executionTarget.auto')).toBeTruthy();
     expect(screen.queryByText('heteroAgent.executionTarget.noneDesc')).toBeNull();
     expect(screen.queryByText('heteroAgent.executionTarget.autoDesc')).toBeNull();
     expect(screen.queryByText('heteroAgent.executionTarget.sandboxDesc')).toBeNull();
+  });
+
+  it('opens when the composer asks for it', () => {
+    const { rerender } = render(
+      <DevicePickerOpenContext value={[false, vi.fn()]}>
+        <HeteroDeviceSwitcher agentId="agent-1" />
+      </DevicePickerOpenContext>,
+    );
+    expect(screen.getAllByTestId('chip')[0].dataset.open).toBe('false');
+
+    rerender(
+      <DevicePickerOpenContext value={[true, vi.fn()]}>
+        <HeteroDeviceSwitcher agentId="agent-1" />
+      </DevicePickerOpenContext>,
+    );
+    expect(screen.getAllByTestId('chip')[0].dataset.open).toBe('true');
+  });
+
+  it('does not offer "no device" as a choice', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.queryByText('heteroAgent.executionTarget.none')).toBeNull();
+  });
+
+  it('reads a stored "no device" as auto instead of listing it', () => {
+    state.agencyConfig = { executionTarget: 'none' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.queryByText('heteroAgent.executionTarget.none')).toBeNull();
+    expect(screen.getByText('heteroAgent.executionTarget.auto')).toBeTruthy();
   });
 
   it('lists the cloud sandbox after auto and before the device groups', () => {
@@ -233,6 +353,20 @@ describe('HeteroDeviceSwitcher — auto chip', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
     expect(chipText()).toBe('heteroAgent.executionTarget.autoNoDevice');
+  });
+
+  // Its turns run behind a gateway even while Gateway Mode is off, so a stored
+  // "this computer" is the bound device there.
+  it.each([
+    [true, 'mac-mini'],
+    [false, SANDBOX],
+  ])('names where "this computer" leads on the web (Go topic: %s)', (goTopic, name) => {
+    state.goTopic = goTopic;
+    state.agencyConfig = { boundDeviceId: 'mac-mini', executionTarget: 'local' };
+    state.devices = [device('mac-mini', true)];
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(chipText()).toContain(name);
   });
 
   // A member who picked "This computer" keeps that personal device bound when
@@ -326,5 +460,80 @@ describe('HeteroDeviceSwitcher — local sandbox entry on desktop', () => {
     expect(screen.getByText(LOCAL_SANDBOX)).toBeInTheDocument();
     expect(screen.getByText(SET_UP)).toBeInTheDocument();
     expect(state.useLocalSandboxCapability).toHaveBeenCalledWith(true);
+  });
+
+  it('ends with the cloud machine card without rendering the no-other-devices hint', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByTestId('managed-device-create-entry')).toBeInTheDocument();
+    expect(screen.queryByText('heteroAgent.executionTarget.noDevices')).toBeNull();
+  });
+});
+
+describe('HeteroDeviceSwitcher — public Workspace agent stays personal-only', () => {
+  const LOCAL_BLOCKED = 'heteroAgent.executionTarget.sharedLocalUnavailable';
+
+  const published = (view: Record<string, unknown> = {}) => {
+    state.agentWorkspaceId = 'ws-1';
+    state.agentVisibility = 'public';
+    state.scopeView = {
+      ...state.scopeView,
+      canEditDefault: true,
+      canEditSelf: true,
+      scoped: true,
+      ...view,
+    };
+  };
+
+  it('always writes personal picks without rendering a workspace-default switch or chip tag', () => {
+    published({ hasOverride: true });
+
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(state.selectExecutionTargetCalls.at(-1)).toEqual({
+      agentId: 'agent-1',
+      options: { scope: 'self' },
+    });
+    expect(screen.getAllByTestId('chip')[0].textContent).toBe(SANDBOX);
+    expect(screen.queryByText('heteroAgent.executionTarget.scope.workspace')).toBeNull();
+    expect(screen.queryByText('heteroAgent.executionTarget.scope.self')).toBeNull();
+    expect(screen.queryByText('heteroAgent.executionTarget.sharedNotice')).toBeNull();
+    expect(screen.queryByText('heteroAgent.executionTarget.onlyYou')).toBeNull();
+    expect(screen.queryByText('heteroAgent.executionTarget.useWorkspaceDefault')).toBeNull();
+  });
+
+  it('checks the active effective environment even before the caller sets a personal override', () => {
+    published({ hasOverride: false });
+
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByTestId('cloud-sandbox-row').querySelector('.lucide-check')).not.toBeNull();
+  });
+
+  it('allows picking this computer directly on desktop without blocking as shared-unavailable', () => {
+    state.isDesktop = true;
+    state.agencyConfig = { executionTarget: 'sandbox' };
+    published({ hasOverride: false });
+
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.queryByText(LOCAL_BLOCKED)).toBeNull();
+    fireEvent.click(screen.getByText('heteroAgent.executionTarget.local'));
+    expect(state.selectTarget).toHaveBeenCalledWith('local', undefined, false, undefined);
+  });
+
+  it('locks switching in chat when admins fixed the public agent, including for managers', () => {
+    state.agencyConfig = { boundDeviceId: 'ws-dev-1', executionTarget: 'device' };
+    state.devices = [
+      { deviceId: 'ws-dev-1', friendlyName: 'Build Box', online: true, scope: 'workspace' },
+    ];
+    state.canSelectExecutionTarget = true;
+    published({ canEditSelf: false, policy: 'fixed' });
+
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.queryByTestId('chip')).toBeNull();
+    expect(screen.queryByTestId('cloud-sandbox-row')).toBeNull();
+    expect(screen.getByText('Build Box')).toBeTruthy();
   });
 });

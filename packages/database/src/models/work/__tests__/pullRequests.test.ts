@@ -93,7 +93,7 @@ describe('WorkModel.listTopicsByPullRequest', () => {
       await serverDB.insert(topics).values([
         { id: 'mine', metadata, userId },
         { id: 'someone-elses', metadata, userId: userId2 },
-        { id: 'team', metadata, userId, workspaceId },
+        { id: 'team', metadata, userId, visibility: 'public', workspaceId },
         { id: 'team-work-only', userId, workspaceId },
         { id: 'trashed', isDeleted: true, metadata, userId },
         { id: 'visitor', metadata, senderId: 'visitor-id', userId },
@@ -108,6 +108,8 @@ describe('WorkModel.listTopicsByPullRequest', () => {
         identifier,
       );
       expect(team.map((topic) => topic.topicId)).toEqual(['team']);
+      // The caller decides topic view access from these, without another read.
+      expect(team[0]).toMatchObject({ userId, visibility: 'public', workspaceId });
     } finally {
       await serverDB.delete(workspaces).where(eq(workspaces.id, workspaceId));
     }

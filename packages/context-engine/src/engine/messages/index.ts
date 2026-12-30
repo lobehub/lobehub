@@ -24,7 +24,6 @@ export type {
   UserMemoryConfig,
   UserMemoryContextItem,
   UserMemoryData,
-  UserMemoryExperienceItem,
   UserMemoryIdentityItem,
   UserMemoryPreferenceItem,
   VariableGenerators,

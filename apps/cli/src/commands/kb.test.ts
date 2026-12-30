@@ -84,11 +84,7 @@ describe('kb command', () => {
       await program.parseAsync(['node', 'test', 'kb', 'list', '--json']);
 
       expect(consoleSpy).toHaveBeenCalledWith(
-        JSON.stringify(
-          [{ ...items[0], url: 'https://app.lobehub.com/resource/library/kb1' }],
-          null,
-          2,
-        ),
+        JSON.stringify([{ ...items[0], url: 'https://lobehub.com/resource/library/kb1' }], null, 2),
       );
     });
 

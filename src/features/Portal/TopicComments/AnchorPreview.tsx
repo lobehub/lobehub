@@ -1,5 +1,6 @@
 import type { TopicCommentItem } from '@lobechat/types';
 import { Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { MessageSquareText } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -43,7 +44,7 @@ const AnchorPreview = memo<{ comment: TopicCommentItem }>(({ comment }) => {
   return (
     <Flexbox
       aria-disabled={canLocateMessage ? undefined : true}
-      className={styles.anchor}
+      className={stylex.props(styles.anchor, !canLocateMessage && styles.anchorDisabled).className}
       gap={4}
       role={canLocateMessage ? 'button' : undefined}
       tabIndex={canLocateMessage ? 0 : undefined}
@@ -54,11 +55,9 @@ const AnchorPreview = memo<{ comment: TopicCommentItem }>(({ comment }) => {
         locateMessage();
       }}
     >
-      <Flexbox horizontal align={'center'} gap={6}>
-        <Icon icon={MessageSquareText} size={14} />
-        <Text fontSize={12} weight={500}>
-          {t('topicComment.anchor')}
-        </Text>
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+        <Icon icon={MessageSquareText} />
+        <Text weight={500}>{t('topicComment.anchor')}</Text>
         {isDeleted && <Tag size={'small'}>{t('topicComment.anchorDeletedTag')}</Tag>}
       </Flexbox>
       <Text ellipsis={{ rows: 2 }} fontSize={12} type={'secondary'}>

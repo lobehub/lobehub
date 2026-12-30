@@ -117,7 +117,7 @@ describe('buildStepPresentation', () => {
               toolResults: [
                 {
                   data: 'rejected',
-                  toolCall: { apiName: 'executeCode', identifier: 'lobe-skills' },
+                  toolCall: { apiName: 'executeCode', identifier: 'builtin-skills' },
                 },
               ],
             },
@@ -128,7 +128,7 @@ describe('buildStepPresentation', () => {
       );
 
       expect(summary).toBe(
-        '[tools×1] lobe-skills/executeCode → [done] reason=tool_name_unresolved',
+        '[tools×1] builtin-skills/executeCode → [done] reason=tool_name_unresolved',
       );
     });
   });
@@ -179,6 +179,27 @@ describe('buildStepPresentation', () => {
       // summary should include the reasoning preview AND content preview
       expect(summary).toContain('💭 "thinking out loud"');
       expect(summary).toContain('"final answer"');
+    });
+
+    it('keeps each tool call id so the trace can match the call to its result', () => {
+      const { presentation } = buildStepPresentation(
+        {
+          events: [{ result: { content: '' }, type: 'llm_result' }],
+          newState: baseState,
+          nextContext: {
+            payload: {
+              toolsCalling: [
+                { apiName: 'q', arguments: '{}', id: 'call_1', identifier: 'sql' },
+                { apiName: 'r', arguments: '{}', id: 'call_2', identifier: 'web' },
+              ],
+            },
+            phase: 'tool_use',
+          },
+        },
+        25,
+      );
+
+      expect(presentation.toolsCalling?.map((call) => call.id)).toEqual(['call_1', 'call_2']);
     });
 
     it('shows the call-tools arrow when there is no content but tools are calling', () => {

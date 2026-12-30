@@ -372,6 +372,48 @@ describe('GroupMessageFlattenProcessor', () => {
       });
     });
 
+    it("should keep each child's own model and provider, never the group's", async () => {
+      const processor = new GroupMessageFlattenProcessor();
+
+      // One chain that switched model mid-way, plus a legacy child with no source.
+      const input: any[] = [
+        {
+          children: [
+            {
+              content: '',
+              id: 'msg-claude',
+              model: 'claude-opus-5-5',
+              provider: 'anthropic',
+              reasoning: { content: 'Claude thinking', signature: 'claude-sig' },
+            },
+            {
+              content: '',
+              id: 'msg-deepseek',
+              model: 'deepseek-v4-pro',
+              provider: 'deepseek',
+              reasoning: { content: 'DeepSeek thinking', signature: 'deepseek-sig' },
+            },
+            { content: 'Done', id: 'msg-legacy' },
+          ],
+          content: '',
+          id: 'msg-group-1',
+          model: 'claude-opus-5-5',
+          provider: 'anthropic',
+          role: 'assistantGroup',
+        },
+      ];
+
+      const result = await processor.process(createContext(input));
+
+      expect(
+        result.messages.map(({ id, model, provider }: any) => ({ id, model, provider })),
+      ).toEqual([
+        { id: 'msg-claude', model: 'claude-opus-5-5', provider: 'anthropic' },
+        { id: 'msg-deepseek', model: 'deepseek-v4-pro', provider: 'deepseek' },
+        { id: 'msg-legacy', model: undefined, provider: undefined },
+      ]);
+    });
+
     it('should preserve error field from child block', async () => {
       const processor = new GroupMessageFlattenProcessor();
 
@@ -511,7 +553,7 @@ describe('GroupMessageFlattenProcessor', () => {
                   type: 'builtin',
                   apiName: 'broadcast',
                   arguments: '{"message":"Hello agents"}',
-                  identifier: 'lobe-group-management',
+                  identifier: 'builtin-group-management',
                   result: {
                     id: 'msg-tool-1',
                     content: 'Broadcast sent',
@@ -684,6 +726,62 @@ describe('GroupMessageFlattenProcessor', () => {
       expect(toolMsg.plugin.identifier).toBe('lobe-web-browsing');
       expect(toolMsg.pluginState).toBeDefined();
       expect(toolMsg.pluginState.query).toBe('杭州 天气');
+    });
+  });
+
+  // Every flattened row used to carry the group's start time, so anything that
+  // reads a row's age (the stale-trim cache-warmth gap, late background result
+  // placement) saw a long operation's latest step as old as its first.
+  describe('Row timestamps', () => {
+    it('keeps each step and tool result on its own row createdAt', async () => {
+      const processor = new GroupMessageFlattenProcessor();
+      const T0 = Date.UTC(2026, 11, 4, 11, 22, 6);
+      const MIN = 60_000;
+      const tool = (id: string, resultId: string, createdAt?: number) => ({
+        apiName: 'runCommand',
+        arguments: '{"command":"dir"}',
+        id,
+        identifier: 'lobe-local-system',
+        result: { content: `${resultId} output`, createdAt, id: resultId },
+        type: 'builtin',
+      });
+
+      const result = await processor.process(
+        createContext([
+          {
+            children: [
+              {
+                content: 'step 1',
+                createdAt: T0,
+                id: 'a1',
+                tools: [tool('call_1', 't1', T0 + MIN)],
+              },
+              {
+                content: 'step 2',
+                createdAt: T0 + 4 * MIN,
+                id: 'a2',
+                tools: [tool('call_2', 't2', T0 + 9 * MIN)],
+              },
+              // Rows built before per-row times were carried fall back to the group's.
+              { content: 'step 3', id: 'a3', tools: [tool('call_3', 't3')] },
+            ],
+            content: '',
+            createdAt: T0,
+            id: 'a1',
+            role: 'assistantGroup',
+            updatedAt: T0 + 10 * MIN,
+          },
+        ]),
+      );
+
+      expect(result.messages.map((message) => [message.id, message.createdAt])).toEqual([
+        ['a1', T0],
+        ['t1', T0 + MIN],
+        ['a2', T0 + 4 * MIN],
+        ['t2', T0 + 9 * MIN],
+        ['a3', T0],
+        ['t3', T0],
+      ]);
     });
   });
 });

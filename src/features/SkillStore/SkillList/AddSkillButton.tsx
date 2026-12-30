@@ -45,7 +45,7 @@ const AddSkillButton = () => {
       >
         <Button disabled={!canCreate} icon={Grid2x2Plus}>
           {t('tab.addCustomSkill')}
-          <Icon icon={ChevronDown} size={14} />
+          <Icon icon={ChevronDown} />
         </Button>
       </DropdownMenu>
     </>

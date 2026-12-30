@@ -41,6 +41,12 @@ export interface OperationState {
    * after the event's XADD succeeds.
    */
   publishedKeys: Set<string>;
+  /**
+   * `(operationId, toolCallId)` of interventions whose durable review the
+   * business store refused as not matching the operation; their later
+   * transitions skip the producer ACK. Restored from the tool row's plugin state.
+   */
+  skippedInterventionReviews: Set<string>;
   /** User message answered by this operation, checked against its topic/thread before stamping. */
   sourceUserMessageId?: string;
   /** Steer user messages written in this run, by id (see `streamStartParentMessages`). */

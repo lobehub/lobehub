@@ -2,9 +2,8 @@ import { CloudSandboxIdentifier, type ISandboxService } from '@lobechat/builtin-
 import { CloudSandboxExecutionRuntime } from '@lobechat/builtin-tool-cloud-sandbox/executionRuntime';
 import debug from 'debug';
 
-import { UserModel } from '@/database/models/user';
-import { FileService } from '@/server/services/file';
-import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
+import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
   isDirectLhInvocation,
   isLhCommand,
@@ -12,9 +11,8 @@ import {
   SHARE_VISITOR_LH_BLOCKED_MESSAGE,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 
+import { openConversationSandbox } from './conversationSandbox';
 import { pageSandboxWrapper } from './pageSandboxSync';
-import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
-import { createSandboxMarketService } from './sandboxMarket';
 import { type ServerRuntimeRegistration } from './types';
 
 const log = debug('lobe-server:cloud-sandbox');
@@ -31,8 +29,8 @@ const SHELL_TOOL_NAMES = new Set(['execScript', 'runCommand']);
  * both expose a `runCommand` and nothing tells the model they differ — gets a
  * bare `lh: not found` for a command the platform advertises.
  *
- * `isShareVisitor` (set from `context.agentShareVisitor`, see the factory
- * below) disables the shim entirely: a share visitor's run executes under the
+ * `isShareVisitor` (from `context.agentShareVisitor` or
+ * `context.answersSomeoneElse`, see the factory below) disables the shim entirely: a share visitor's run executes under the
  * creator's identity, so the shim's `LOBEHUB_JWT=…` `lh` wrapper would
  * otherwise hand a JWT scoped to the CREATOR's own account into a shell the
  * VISITOR fully controls. `lobe-cloud-sandbox` is allowlisted for share
@@ -49,6 +47,8 @@ const withLhPreprocessing = (
     workspaceIdHint: string | undefined;
     workspaceId: () => Promise<string | undefined>;
     isShareVisitor: boolean;
+    /** The caller's Feishu CLI credentials, for commands that call `lark-cli`. */
+    feishuAuth: Parameters<typeof preprocessLarkCliCommand>[1]['resolveAuth'];
   },
 ): ISandboxService => ({
   // Delegated explicitly rather than spread: `createSandboxService` returns a
@@ -83,9 +83,23 @@ const withLhPreprocessing = (
       };
     }
 
+    // `lark-cli` gets its own credentialed wrapper first; the `lh` prelude, if
+    // any, then wraps the result.
+    const lark = await preprocessLarkCliCommand(command, {
+      resolveAuth: resolve.feishuAuth,
+      shareVisitorBlocked: resolve.isShareVisitor,
+    });
+    if (lark.error) {
+      return {
+        error: { message: lark.error, name: 'AuthError' },
+        result: null,
+        success: false,
+      };
+    }
+
     const workspaceId = isLhCommand(command) ? await resolve.workspaceId() : undefined;
     const result = await preprocessLhCommand(
-      command,
+      lark.command,
       resolve.userId,
       workspaceId,
       resolve.isShareVisitor,
@@ -120,68 +134,24 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
       throw new Error('serverDB is required for Cloud Sandbox execution');
     }
 
-    // Read market accessToken from DB so server-side sandbox runtime can authenticate.
-    let accessToken: string | undefined;
-    try {
-      const userModel = new UserModel(context.serverDB, context.userId);
-      const settings = await userModel.getUserSettings();
-      accessToken = (settings?.market as any)?.accessToken;
-    } catch {
-      // non-fatal — MarketService will fall back to trustedClientToken
-    }
-
-    // The workspace this run belongs to. `context.workspaceId` is empty on the
-    // dispatch and resume paths, which is most of them: a workspace agent's
-    // tool call then resolved its topic in the personal scope, found nothing,
-    // and ran ephemeral — the conversation said "Lobehub Dev" while `pwd`
-    // answered `/workspace` and the clone went somewhere nothing reads.
-    //
-    // Recovered once and used for everything this runtime builds, because the
-    // danger is not the recovery but a disagreement: the claim signs a
-    // directory that the token's identity must also name, or an organization's
-    // files mount inside a personal session. `creds.ts` recovers the same way.
-    const workspaceId = await resolveContentWorkspaceId(context);
-
-    // Persistence for this run: the entitlement that goes on the trust token,
-    // and the topic's own preferences that go on each request.
-    const sandbox = await resolveSandboxSessionConfig({
-      isShareVisitorRun: Boolean(context.agentShareVisitor),
-      serverDB: context.serverDB,
-      topicId: context.topicId,
-      userId: context.userId,
-      workspaceId,
-    });
-
-    const marketService = createSandboxMarketService(
-      context,
-      accessToken,
-      workspaceId,
-      sandbox.claim,
-    );
-    const fileService = new FileService(context.serverDB, context.userId, workspaceId);
-    const sandboxService = createSandboxService({
-      agentShareVisitor: context.agentShareVisitor
-        ? {
-            shareId: context.agentShareVisitor.shareId,
-            visitorUserId: context.agentShareVisitor.visitorUserId,
-          }
-        : undefined,
-      fileService,
-      marketService,
-      sandboxCwd: sandbox.cwd,
-      sandboxInitialization: sandbox.initialization,
-      sandboxInstanceId: sandbox.environment,
-      sandboxSpecification: sandbox.specification,
-      sandboxWorkingDir: sandbox.workingDir,
-      sandboxMode: sandbox.mode,
+    const { sandbox: sandboxService, workspaceId } = await openConversationSandbox({
+      ...context,
       serverDB: context.serverDB,
       topicId: context.topicId,
       userId: context.userId,
     });
 
     const wrapPage = pageSandboxWrapper(context, workspaceId);
+    const serverDB = context.serverDB;
+    const userId = context.userId;
     const preprocessed = withLhPreprocessing(sandboxService, {
-      isShareVisitor: Boolean(context.agentShareVisitor),
+      feishuAuth: () =>
+        resolveFeishuCliAuth(serverDB, userId, {
+          agentId: context.agentId,
+          topicId: context.topicId,
+          workspaceId,
+        }),
+      isShareVisitor: Boolean(context.agentShareVisitor) || !!context.answersSomeoneElse,
       operationId: context.operationId,
       userId: context.userId,
       workspaceId: async () => workspaceId,

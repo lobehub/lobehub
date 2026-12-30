@@ -1,3 +1,5 @@
+import { TRPCError } from '@trpc/server';
+
 import type { TopicModel } from '@/database/models/topic';
 
 const INITIAL_RETRY_DELAY_MS = 100;
@@ -21,6 +23,19 @@ export class TopicStartReservationError extends Error {
 }
 
 /**
+ * The topic to start on no longer exists (deleted, or never visible to the
+ * caller). A {@link TopicStartReservationError} so existing callers keep
+ * treating it as "the dispatch never started"; routers that can tell the user
+ * map it to NOT_FOUND instead of a busy conflict.
+ */
+export class TopicStartTopicNotFoundError extends TopicStartReservationError {
+  constructor(topicId: string) {
+    // Keeps the parent's `name` and message: some callers classify on them.
+    super(`Topic not found: ${topicId}`);
+  }
+}
+
+/**
  * An interactive send found the topic driven by another member's live
  * foreground run. A send only ever retires its own sender's runs, so the
  * start is refused — before anything is written, like
@@ -32,6 +47,30 @@ export class ForeignLiveRunError extends Error {
     this.name = 'ForeignLiveRunError';
   }
 }
+
+/** Refuse a start before it wrote anything. A person can send again, a background start repeats itself. */
+export function conversationBusy(
+  { interactiveStart }: { interactiveStart?: boolean },
+  reason: string,
+): never {
+  if (interactiveStart) throw new TRPCError({ code: 'CONFLICT', message: reason });
+  throw new TopicStartReservationError(reason);
+}
+
+const retryDelay = (attempt: number) =>
+  Math.min(INITIAL_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS);
+
+/** Repeats a start that finds its topic busy, as long as a reservation is waited for. */
+export const whileTopicBusy = async <T>(start: () => Promise<T>): Promise<T> => {
+  for (let attempt = 0; ; attempt += 1)
+    try {
+      return await start();
+    } catch (error) {
+      if (!(error instanceof TopicStartReservationError) || attempt >= MAX_RESERVATION_ATTEMPTS - 1)
+        throw error;
+      await delay(retryDelay(attempt));
+    }
+};
 
 /**
  * Claim the gap between choosing a conversation parent and publishing the
@@ -79,8 +118,7 @@ export const acquireTopicStartReservation = async ({
     if (reservation) return true;
 
     if (attempt < MAX_RESERVATION_ATTEMPTS - 1) {
-      const retryDelay = Math.min(INITIAL_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS);
-      await delay(retryDelay);
+      await delay(retryDelay(attempt));
     }
   }
 

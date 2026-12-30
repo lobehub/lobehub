@@ -138,7 +138,7 @@ const RepositoryRow = memo<{
   return (
     <div className={styles.item}>
       <Flexbox horizontal align={'center'} gap={12}>
-        <Github size={16} />
+        <Github size="1em" />
         <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 0 }}>
           <Text ellipsis style={{ flex: 'none', maxWidth: '50%' }} weight={500}>
             {label}
@@ -149,10 +149,10 @@ const RepositoryRow = memo<{
               align={'center'}
               gap={4}
               key={fact.title}
-              style={{ color: cssVar.colorTextSecondary, minWidth: 0 }}
+              style={{ color: cssVar.colorTextSecondary, fontSize: 12, minWidth: 0 }}
               title={fact.title}
             >
-              <Icon icon={fact.icon} size={13} style={{ flex: 'none' }} />
+              <Icon icon={fact.icon} style={{ flex: 'none' }} />
               <Text ellipsis fontSize={12} type={'secondary'}>
                 {fact.value}
               </Text>
@@ -618,7 +618,7 @@ const EnvironmentForm = memo<EnvironmentFormProps>(
                 setSetupOpen((open) => !open);
               }}
             >
-              <Icon icon={setupOpen ? ChevronDownIcon : ChevronRightIcon} size={14} />
+              <Icon icon={setupOpen ? ChevronDownIcon : ChevronRightIcon} />
               <Text weight={500}>{t('environments.form.setupAndVariables')}</Text>
               <Text fontSize={12} type={'secondary'}>
                 {[

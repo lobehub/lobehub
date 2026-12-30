@@ -12,6 +12,7 @@ import { resolveParameters } from '../../core/parameterResolver';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime';
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import type { ChatStreamPayload, OpenAIChatMessage } from '../../types';
+import { rewriteBaseURLPath, stripBaseURLPath } from '../../utils/baseURL';
 import { getModelPropertyWithFallback } from '../../utils/getFallbackModelProperty';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
 import { resolveSafeMaxTokens } from '../../utils/resolveSafeMaxTokens';
@@ -30,8 +31,14 @@ const MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN = /\/v1\/messages\/?$/;
 const MINIMAX_SPEECH_MODEL_PATTERN = /^speech-/i;
 
 const isMiniMaxM3Model = (model: string) => model.toLowerCase() === 'minimax-m3';
-// M3.1 Flash always thinks: it rejects disabled thinking and takes `reasoning_effort` instead.
-const isMiniMaxM3FlashModel = (model: string) => model.toLowerCase() === 'minimax-m3.1-flash';
+/**
+ * M4 and M3.1 Flash always think: they reject disabled thinking, take `reasoning_effort`
+ * instead, ignore temperature, and return and expect thinking in `reasoning_content`.
+ * @see https://platform.minimax.io/docs/api-reference/text-openai-api
+ */
+const ALWAYS_THINKING_MODELS = new Set(['minimax-m4', 'minimax-m3.1-flash']);
+export const isMiniMaxAlwaysThinkingModel = (model: string) =>
+  ALWAYS_THINKING_MODELS.has(model.toLowerCase());
 
 type MiniMaxSDKType = 'anthropic' | 'openai';
 
@@ -67,7 +74,14 @@ const normalizeMiniMaxImageDetail = (content: OpenAIChatMessage['content']) => {
 };
 
 const normalizeMiniMaxAnthropicBaseURL = (baseURL?: string | null) =>
-  baseURL?.replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '');
+  baseURL ? stripBaseURLPath(baseURL, MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN) : undefined;
+
+const toOpenAIModelBaseURL = (baseURL: string) =>
+  rewriteBaseURLPath(baseURL, (path) =>
+    path
+      .replace(MINIMAX_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
+      .replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1'),
+  );
 
 const normalizeMiniMaxOpenAIModelBaseURL = (baseURL?: string | null) => {
   if (
@@ -78,9 +92,7 @@ const normalizeMiniMaxOpenAIModelBaseURL = (baseURL?: string | null) => {
     return DEFAULT_MINIMAX_BASE_URL;
   }
 
-  return baseURL
-    .replace(MINIMAX_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
-    .replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1');
+  return toOpenAIModelBaseURL(baseURL);
 };
 
 const resolveMiniMaxSDKType = (sdkType: unknown): MiniMaxSDKType | undefined => {
@@ -144,10 +156,10 @@ export const buildMiniMaxAnthropicPayload = async (
     )) ??
     64_000;
 
-  const isFlash = isMiniMaxM3FlashModel(payload.model);
+  const alwaysThinks = isMiniMaxAlwaysThinkingModel(payload.model);
   const basePayload = await buildDefaultAnthropicPayload({
     ...payload,
-    ...(isFlash && payload.reasoning_effort
+    ...(alwaysThinks && payload.reasoning_effort
       ? { effort: payload.reasoning_effort as ChatStreamPayload['effort'] }
       : {}),
     enabledSearch: false,
@@ -167,7 +179,7 @@ export const buildMiniMaxAnthropicPayload = async (
   );
   // Open-weight M3 models do not support temperature
   const finalTemperature =
-    isFlash ||
+    alwaysThinks ||
     isMiniMaxM3Model(payload.model) ||
     (resolvedParams.temperature !== undefined && resolvedParams.temperature <= 0)
       ? undefined
@@ -191,8 +203,8 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
     ...params
   } = payload;
 
-  const isFlash = isMiniMaxM3FlashModel(payload.model);
-  const isM3 = isMiniMaxM3Model(payload.model) || isFlash;
+  const alwaysThinks = isMiniMaxAlwaysThinkingModel(payload.model);
+  const isM3 = isMiniMaxM3Model(payload.model) || alwaysThinks;
 
   // Interleaved thinking
   const processedMessages = messages.map((message: any) => {
@@ -202,18 +214,20 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
       // Only process historical reasoning content without a signature
       if (!message.reasoning.signature && message.reasoning.content) {
         const { reasoning, ...messageWithoutReasoning } = message;
-        processed = {
-          ...messageWithoutReasoning,
-          reasoning_details: [
-            {
-              format: 'MiniMax-response-v1',
-              id: 'reasoning-text-0',
-              index: 0,
-              text: reasoning.content,
-              type: 'reasoning.text',
-            },
-          ],
-        };
+        processed = alwaysThinks
+          ? { ...messageWithoutReasoning, reasoning_content: reasoning.content }
+          : {
+              ...messageWithoutReasoning,
+              reasoning_details: [
+                {
+                  format: 'MiniMax-response-v1',
+                  id: 'reasoning-text-0',
+                  index: 0,
+                  text: reasoning.content,
+                  type: 'reasoning.text',
+                },
+              ],
+            };
       } else {
         // If there is a signature or no content, remove the reasoning field
         const { reasoning: _reasoning, ...messageWithoutReasoning } = message;
@@ -230,10 +244,19 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
 
   // MiniMax API enforces `input_tokens + max_tokens <= context_window`,
   // so we must derive max_tokens dynamically from the actual input size
-  // when the caller did not specify one. Estimate against the sanitized
-  // messages (with stripped reasoning) — that's what we actually send.
+  // when the caller did not specify one. Estimate what we actually send:
+  // signed reasoning is stripped, but unsigned reasoning is replayed. The
+  // estimator only reads `reasoning.content`, not the replayed
+  // `reasoning_content` / `reasoning_details`, so keep it in that shape here.
+  const estimationMessages = messages.map((message: any) => {
+    if (message.role !== 'assistant' || !message.reasoning) return message;
+    if (!message.reasoning.signature && message.reasoning.content) return message;
+
+    const { reasoning: _reasoning, ...messageWithoutReasoning } = message;
+    return messageWithoutReasoning;
+  });
   const safeMaxTokens = resolveSafeMaxTokens(
-    { ...payload, messages: processedMessages },
+    { ...payload, messages: estimationMessages },
     minimaxChatModels,
   );
 
@@ -247,7 +270,8 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
     {
       normalizeTemperature: !isM3,
       temperatureRange: isM3 ? { max: 2, min: 0 } : undefined,
-      topPRange: isM3 ? { max: 1, min: 0 } : { max: 1, min: 0.01 },
+      // Always-thinking models reject top_p outside (0, 1].
+      topPRange: isM3 && !alwaysThinks ? { max: 1, min: 0 } : { max: 1, min: 0.01 },
     },
   );
 
@@ -257,7 +281,7 @@ export const buildMiniMaxOpenAIPayload = (payload: ChatStreamPayload) => {
       ? undefined
       : resolvedParams.temperature;
 
-  const finalThinking = isFlash
+  const finalThinking = alwaysThinks
     ? {}
     : isM3
       ? thinking?.type === 'disabled'
@@ -298,16 +322,23 @@ export const openAIParams = {
             .map((detail: any) => detail.text)
             .join('')
         : undefined;
+      // M4 and M3.1 Flash return thinking in `reasoning_content` instead.
+      const reasoningDelta =
+        typeof message?.reasoning_content === 'string' && message.reasoning_content
+          ? { reasoning_content: message.reasoning_content }
+          : reasoningText
+            ? { reasoning_details: message.reasoning_details }
+            : undefined;
 
       return new ReadableStream({
         start(controller) {
-          if (reasoningText) {
+          if (reasoningDelta) {
             controller.enqueue({
               choices: [
                 {
                   delta: {
                     content: null,
-                    reasoning_details: message.reasoning_details,
+                    ...reasoningDelta,
                     role: 'assistant',
                   } as any,
                   finish_reason: null,
@@ -444,11 +475,7 @@ const createOpenAIRouter = () => ({
 // Speech uses the OpenAI-style `/v1` root on the configured host: global (`api.minimax.io`)
 // and China (`api.minimaxi.com`) keys only work on their own region's endpoint.
 const normalizeMiniMaxSpeechBaseURL = (baseURL?: string | null) =>
-  baseURL
-    ? baseURL
-        .replace(MINIMAX_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
-        .replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1')
-    : DEFAULT_MINIMAX_BASE_URL;
+  baseURL ? toOpenAIModelBaseURL(baseURL) : DEFAULT_MINIMAX_BASE_URL;
 
 // Speech always goes to the native t2a_v2 API, whatever SDK type serves chat; the
 // Anthropic-compatible runtime has no speech support.

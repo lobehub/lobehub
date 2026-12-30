@@ -1,5 +1,6 @@
-import { MarketplaceCategory } from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
 import type { InterestAreaKey } from '@lobechat/const';
+
+import { MarketplaceCategory } from '@/types/agentTemplate';
 
 const INTEREST_CATEGORY_MAP: Partial<Record<InterestAreaKey, MarketplaceCategory>> = {
   'business': MarketplaceCategory.BusinessStrategy,

@@ -53,9 +53,12 @@ export const persistToolResultMetadata = async (
   host: AgentRuntimeHost,
   toolMessageId: string,
   result: ToolRunResult,
+  /** What the transport stored; the executor may have added to it since. */
+  stored: ToolRunResult = result,
 ) => {
   try {
     await host.transports.messages.updateToolMessage(toolMessageId, {
+      ...(result.content !== stored.content && !result.success && { content: result.content }),
       metadata: toolResultMetadata(result),
     });
   } catch (error) {

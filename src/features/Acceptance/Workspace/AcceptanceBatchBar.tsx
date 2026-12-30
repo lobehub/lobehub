@@ -73,7 +73,7 @@ const AcceptanceBatchBar = memo<AcceptanceBatchBarProps>(
           disabled={pending || acceptCount === 0}
           icon={CircleCheck}
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={onAccept}
         >
           {t('acceptance.workspace.batch.accept')}
@@ -82,7 +82,7 @@ const AcceptanceBatchBar = memo<AcceptanceBatchBarProps>(
           disabled={pending || closeCount === 0}
           icon={X}
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={onClose}
         >
           {t('acceptance.workspace.batch.close')}

@@ -1,18 +1,29 @@
 import { render } from '@testing-library/react';
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { useToolStore } from '@/store/tool';
+import { initialState } from '@/store/tool/initialState';
 
 import InstalledNav from './InstalledNav';
 import { buildInstalledDetailPath } from './paths';
 
 vi.mock('./Apps/ConnectedAppNav', () => ({ default: () => null }));
+vi.mock('@/hooks/useFetchInstalledPlugins', () => ({ useFetchInstalledPlugins: () => ({}) }));
 vi.mock('@/hooks/useActiveLocation', () => ({
   useActiveLocation: () => ({ pathname: '/acme/marketplace/mcp', search: '' }),
 }));
 vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
   useActiveWorkspaceSlug: () => 'acme',
 }));
+
+afterEach(() => {
+  useToolStore.setState({
+    connectors: initialState.connectors,
+    installedPlugins: initialState.installedPlugins,
+  });
+});
 
 describe('buildInstalledDetailPath', () => {
   it('opens one installed item on its installed page', () => {
@@ -41,9 +52,53 @@ describe('buildInstalledDetailPath in a workspace', () => {
   });
 });
 
-it('keeps the connected apps collection in the sidebar and the installed MCP collection in its catalog', () => {
+it('keeps the connected apps collection in the sidebar and hides custom MCP when empty', () => {
   const view = render(createElement(MemoryRouter, null, createElement(InstalledNav)));
   expect(view.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
     '/acme/marketplace/app?view=connected',
   ]);
+});
+
+it('lists user-added custom MCPs in the sidebar while ignoring marketplace MCPs', () => {
+  useToolStore.setState({
+    connectors: [
+      {
+        credentials: null,
+        id: 'c_custom',
+        identifier: 'my-custom-mcp',
+        isEnabled: true,
+        mcpConnectionType: 'http',
+        mcpServerUrl: 'https://mcp.example.com',
+        metadata: {},
+        name: 'My Custom MCP',
+        sourceType: 'custom',
+        status: 'connected',
+        tools: [],
+        visibility: 'public',
+      },
+      {
+        credentials: null,
+        id: 'c_market',
+        identifier: 'market-mcp',
+        isEnabled: true,
+        mcpConnectionType: 'http',
+        mcpServerUrl: 'https://market.example.com',
+        metadata: { marketplaceInstalled: true },
+        name: 'Market MCP',
+        sourceType: 'marketplace',
+        status: 'connected',
+        tools: [],
+        visibility: 'public',
+      },
+    ],
+    installedPlugins: [{ identifier: 'legacy-market', type: 'plugin' }],
+  });
+
+  const view = render(createElement(MemoryRouter, null, createElement(InstalledNav)));
+  expect(view.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+    '/acme/marketplace/app?view=connected',
+    '/acme/marketplace/mcp/installed?open=mcp-connector%3Amy-custom-mcp',
+  ]);
+  expect(view.getByText('My Custom MCP')).toBeTruthy();
+  expect(view.queryByText('Market MCP')).toBeNull();
 });

@@ -39,7 +39,12 @@ export const ModuleSaveBar = memo<ModuleSaveBarProps>(
             </Text>
           )}
           {dirty && (
-            <Button disabled={disabled || saving} size={'small'} type={'text'} onClick={onDiscard}>
+            <Button
+              disabled={disabled || saving}
+              size={'small'}
+              variant={'ghost'}
+              onClick={onDiscard}
+            >
               {t('channel.discard')}
             </Button>
           )}
@@ -47,7 +52,7 @@ export const ModuleSaveBar = memo<ModuleSaveBarProps>(
             disabled={disabled || saveDisabled || !dirty}
             loading={saving}
             size={'small'}
-            type={dirty ? 'primary' : 'default'}
+            variant={dirty ? 'primary' : 'outline'}
             onClick={onSave}
           >
             {t('channel.module.save')}

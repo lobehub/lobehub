@@ -111,46 +111,38 @@ export const setSandboxTemporaryDefaultSelection = (
   else temporaryDefaults.delete(agentId);
 };
 
-/**
- * Whether the active workspace's plan includes a drive. A cached yes is taken
- * as is; a cached no is confirmed with the server first, because the cache is
- * persisted — an account that has just upgraded still reads no until its
- * revalidation lands, and its first conversation would otherwise lose the
- * drive. A failed lookup reads as no — the run goes to the temporary sandbox,
- * as it would have anyway.
- */
+/** Confirm persistent selections at first send: a previous session may have cached a writable drive. */
 const isDriveEntitled = async (): Promise<boolean> => {
-  const cached = sandboxSelectors.entitlement(useSandboxStore.getState());
-  if (cached?.entitled) return true;
-
+  if (sandboxSelectors.entitlement(useSandboxStore.getState())?.migration) return false;
   try {
-    return (await sandboxStorageService.getEntitlement()).entitled;
+    const result = await sandboxStorageService.getEntitlement();
+    return !result.migration && result.entitled;
   } catch (error) {
     log('Failed to resolve the drive entitlement for a first send: %O', error);
     return false;
   }
 };
 
-/**
- * The selection the first send carries: the pick, if one was made; otherwise
- * the registered drive default, once the plan is confirmed to include a drive;
- * otherwise the registered temporary-sandbox default. That default then
- * becomes the pick, so every later reader of this send sees it.
- */
+const keepsFiles = (selection: SandboxSelection) =>
+  !!selection.instanceId || selection.workingDirectory !== undefined;
+
 export const resolvePendingSandboxSelection = async (
   agentId: string,
 ): Promise<SandboxSelection | undefined> => {
-  const picked = map.get(agentId);
-  if (picked) return picked;
+  const initial = map.get(agentId);
+  if (initial && !keepsFiles(initial)) return initial;
 
-  const drive = defaults.get(agentId);
-  const fallback = drive && (await isDriveEntitled()) ? drive : temporaryDefaults.get(agentId);
-  if (!fallback) return map.get(agentId);
+  const candidate = initial ?? defaults.get(agentId);
+  const allowed = candidate && (await isDriveEntitled());
+  // The picker or the entitlement sync can update the slot while the request is in flight.
+  const latest = map.get(agentId);
+  if (latest && (!keepsFiles(latest) || allowed)) return latest;
 
-  // A pick made while the entitlement was in flight wins over the default.
-  if (!map.has(agentId)) setPendingSandboxSelection(agentId, fallback);
-
-  return map.get(agentId);
+  const next = allowed
+    ? defaults.get(agentId)
+    : (temporaryDefaults.get(agentId) ?? (latest && { environmentId: latest.environmentId }));
+  if (next) setPendingSandboxSelection(agentId, next);
+  return next;
 };
 
 /** Read without consuming — what the closed chip names itself after. */

@@ -7,6 +7,7 @@ import { linearEnv } from '@/envs/linear';
 import { buildLinearAuthorizeUrl, LINEAR_INSTALL_PATH } from '@/server/services/linear/client';
 import { redisService } from '@/server/services/redis';
 import { canWriteScmScope, sanitizeReturnTo } from '@/server/services/scm/scope';
+import { redirectToPath } from '@/server/utils/redirectToPath';
 
 const log = debug('lobe-server:linear:install');
 
@@ -35,7 +36,7 @@ export const linearInstall = async (c: Context): Promise<Response> => {
   }
   if (!session?.user?.id) {
     const callbackUrl = encodeURIComponent(`${LINEAR_INSTALL_PATH}${url.search}`);
-    return Response.redirect(new URL(`/signin?callbackUrl=${callbackUrl}`, url.origin), 302);
+    return redirectToPath(`/signin?callbackUrl=${callbackUrl}`);
   }
   const userId = session.user.id;
 

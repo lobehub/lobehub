@@ -4,6 +4,7 @@
   "actions.retry": "Se reconnecter",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "Ce compte est déjà lié à un autre utilisateur",
   "codes.ACCOUNT_NOT_FOUND": "Compte introuvable",
+  "codes.BANNED_USER": "Ce compte a été banni. Contactez le support si vous pensez qu'il s'agit d'une erreur",
   "codes.BLOCKED_DOMAIN": "Les inscriptions depuis ce domaine d'e-mail ne sont pas prises en charge. Veuillez utiliser un fournisseur d'e-mail grand public, tel que Gmail ou Outlook.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "Les inscriptions depuis ce domaine d'e-mail ne sont pas prises en charge. Veuillez utiliser un fournisseur d'e-mail grand public, tel que Gmail ou Outlook.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "Le compte d'identifiants n'existe pas",

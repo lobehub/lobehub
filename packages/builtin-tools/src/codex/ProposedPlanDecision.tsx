@@ -88,7 +88,7 @@ const ProposedPlanDecision = ({ toolCallId }: ProposedPlanDecisionProps) => {
         icon={ListChecks}
         loading={busy === 'execute'}
         size={'small'}
-        type={'primary'}
+        variant={'primary'}
         onClick={() => void execute()}
       >
         {t('builtins.codex.proposedPlan.execute')}

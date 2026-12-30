@@ -4,6 +4,7 @@ import { Button, FluentEmoji, Result, Text } from '@lobehub/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { persistMarketAuthResult } from '@/layout/AuthProvider/MarketAuth/handoff';
 
 type CallbackStatus = 'loading' | 'success' | 'error';
@@ -111,13 +112,13 @@ const MarketAuthCallbackPage = () => {
   const getStatusIcon = () => {
     switch (status) {
       case 'success': {
-        return <FluentEmoji emoji={'✅'} size={96} type={'anim'} />;
+        return <FluentEmoji emoji={'✅'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />;
       }
       case 'error': {
-        return <FluentEmoji emoji={'🥵'} size={96} type={'anim'} />;
+        return <FluentEmoji emoji={'🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />;
       }
       default: {
-        return <FluentEmoji emoji={'⌛'} size={96} type={'anim'} />;
+        return <FluentEmoji emoji={'⌛'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />;
       }
     }
   };

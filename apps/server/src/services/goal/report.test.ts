@@ -32,7 +32,7 @@ const acceptanceChapter = (): GoalReportMetadata['chapters'][number] => ({
 
 const submitTool = (): Parameters<typeof buildGoalReportInstruction>[2] => ({
   kind: 'tool',
-  toolName: 'lobe-goal-report.submitGoalReport',
+  toolName: 'builtin-goal-report.submitGoalReport',
 });
 
 const mainlineInput = (): GoalReportMetadata['mainline'] => ({
@@ -401,7 +401,7 @@ describe('buildGoalReportSkeleton', () => {
     expect(text).toContain('t1b [task, resolved] t1b · superseded by t2 (revises) · fork: t2');
     expect(text).toContain('Goal-level acceptance passed');
     expect(text).toContain('Graph cursor: evt_new');
-    expect(text).toContain('Call lobe-goal-report.submitGoalReport once');
+    expect(text).toContain('Call builtin-goal-report.submitGoalReport once');
     expect(text).toContain('reason it was abandoned and the lesson');
     expect(text).not.toContain('report [task');
     expect(text).toContain('Candidate mainline');

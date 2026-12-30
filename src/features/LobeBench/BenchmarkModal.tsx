@@ -159,7 +159,7 @@ const CreateBenchmarkForm = memo<CreateBenchmarkFormProps>(({ datasets, onCreate
         <Button
           disabled={!name.trim() || !isCompleteStandard(standard) || picked.length === 0}
           loading={saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={submit}
         >
           {t('lobeBench.benchmark.create.submit')}

@@ -70,10 +70,10 @@ const EmptyState = memo<EmptyStateProps>(({ agentId, projectId }) => {
                 horizontal
                 align={'center'}
                 gap={4}
-                style={{ color: cssVar.colorTextDescription, cursor: 'pointer' }}
+                style={{ color: cssVar.colorTextDescription, cursor: 'pointer', fontSize: 12 }}
                 onClick={templatesState.onRefresh}
               >
-                <Icon icon={RefreshCw} size={12} />
+                <Icon icon={RefreshCw} />
                 <Text fontSize={12}>{tCommon('taskTemplate.action.refresh.button')}</Text>
               </Flexbox>
             )}

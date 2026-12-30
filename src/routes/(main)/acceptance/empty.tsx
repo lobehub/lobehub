@@ -1,3 +1,3 @@
 'use client';
 
-export { AcceptanceEmptyDetail as default } from '@/features/Acceptance';
+export { default } from '@/features/Acceptance/Workspace/EmptyDetail';

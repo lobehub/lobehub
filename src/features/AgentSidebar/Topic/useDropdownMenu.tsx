@@ -1,6 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import { confirmModal, css, cx, type DropdownItem, Icon, toast, Upload } from '@lobehub/ui';
-import { Archive, HardDriveDownload, Hash, Import, LucideCheck, Trash } from 'lucide-react';
+import { Archive, HardDriveDownload, Hash, Import, LucideCheck, Timer, Trash } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,7 +14,7 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { preferenceSelectors, userProfileSelectors } from '@/store/user/selectors';
 
 import { archiveMergedPullRequestTopics } from './archiveMergedPullRequestTopics';
 import { useAddFolderMenuItem } from './useAddFolderMenuItem';
@@ -86,7 +86,8 @@ export const useTopicActionsDropdownMenu = (
     s.updateSystemStatus,
   ]);
 
-  const enableHeteroSessionImport = useUserStore(labPreferSelectors.enableHeteroSessionImport);
+  const showRunningTime = useUserStore(preferenceSelectors.topicShowRunningTime);
+  const updatePreference = useUserStore((s) => s.updatePreference);
   const addFolderItem = useAddFolderMenuItem();
 
   return useCallback((): DropdownItem[] => {
@@ -109,6 +110,18 @@ export const useTopicActionsDropdownMenu = (
         key: 'displayItems',
         label: t('displayItems'),
       },
+      // The running timer competes with the title for row width, so users
+      // who prefer longer titles can hide it; the spinner still marks the run.
+      {
+        checked: showRunningTime,
+        icon: <Icon icon={Timer} />,
+        key: 'showRunningTime',
+        label: t('showRunningTime'),
+        onCheckedChange: (checked: boolean) => {
+          void updatePreference({ topicShowRunningTime: checked });
+        },
+        type: 'switch' as const,
+      },
       {
         type: 'divider' as const,
       },
@@ -127,9 +140,8 @@ export const useTopicActionsDropdownMenu = (
         ),
         ...(onUploadClose ? { closeOnClick: false } : null),
       },
-      // local CLI transcript import needs main-process file access — desktop
-      // only, behind the heteroSessionImport Labs toggle
-      ...(isDesktop && enableHeteroSessionImport
+      // local CLI transcript import needs main-process file access — desktop only
+      ...(isDesktop
         ? [
             {
               disabled: !canCreateTopic || !activeAgentId,
@@ -215,13 +227,14 @@ export const useTopicActionsDropdownMenu = (
     addFolderItem,
     topicPageSize,
     updateSystemStatus,
+    showRunningTime,
+    updatePreference,
     handleImport,
     canCreateTopic,
     canEditTopic,
     onUploadClose,
     handleArchiveMergedPullRequests,
     activeAgentId,
-    enableHeteroSessionImport,
     removeUnstarredTopic,
     removeAllTopic,
     activeWorkspaceId,

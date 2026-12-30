@@ -90,6 +90,16 @@ const createHarness = () => {
       messages.set(msgId, msg);
       return msg;
     }),
+    // Stands in for `MessageModel.updateStreamedContent` (no snapshot seqs here).
+    updateStreamedContent: vi.fn(async (id: string, input: any) =>
+      messageModel
+        .update(id, {
+          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
+          metadata: input.metadata,
+        } as any)
+        .then((r: any) => ({ applied: r.success })),
+    ),
     update: vi.fn(async (id: string, patch: Partial<FakeMessage>) => {
       const existing = messages.get(id);
       if (!existing) return { success: false };
@@ -155,7 +165,7 @@ const createHarness = () => {
     topicModel: topicModel as any,
   });
 
-  return { handler, messages };
+  return { handler, messageModel, messages };
 };
 
 const buildEvent = (
@@ -230,6 +240,39 @@ describe('HeterogeneousPersistenceHandler — chain anchor survives a regressed 
       (m) => m.role === 'assistant' && m.parentId === a1.id,
     );
     expect(a1AssistantChildren).toHaveLength(1);
+  });
+
+  it('reads the operation spine only for a batch that can consume the chain anchor', async () => {
+    const h = createHarness();
+
+    await h.handler.ingest({
+      assistantMessageId: SEED,
+      events: [
+        buildEvent('stream_start', 0, {
+          messageId: 'cc-seed',
+          provider: 'claude-code',
+        }),
+      ],
+      operationId: OP,
+      topicId: TOPIC,
+    });
+    await h.handler.ingest({
+      assistantMessageId: SEED,
+      events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'still working' })],
+      operationId: OP,
+      topicId: TOPIC,
+    });
+
+    expect(h.messageModel.getLatestSpineMessageId).not.toHaveBeenCalled();
+
+    await h.handler.ingest({
+      assistantMessageId: SEED,
+      events: stepBatch(1, 'cc-A', 'tc-A'),
+      operationId: OP,
+      topicId: TOPIC,
+    });
+
+    expect(h.messageModel.getLatestSpineMessageId).toHaveBeenCalledTimes(1);
   });
 });
 

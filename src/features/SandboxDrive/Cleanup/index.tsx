@@ -150,7 +150,7 @@ const StorageCleanup = memo<StorageCleanupProps>(({ drive, onBack }) => {
         </Center>
       ) : !result ? (
         <Center gap={12} style={{ minHeight: 240 }}>
-          <Spin />
+          <Spin variant={'network'} />
           <Text type={'secondary'}>{t('drive.cleanup.scanningFirst')}</Text>
         </Center>
       ) : (
@@ -221,10 +221,9 @@ const StorageCleanup = memo<StorageCleanupProps>(({ drive, onBack }) => {
                 : t('drive.cleanup.selectHint')}
             </Text>
             <Button
-              danger
               disabled={chosen.length === 0}
               icon={<Icon icon={Trash2Icon} />}
-              type={'primary'}
+              variant={'destructive'}
               onClick={deleteChosen}
             >
               {t('drive.cleanup.delete')}

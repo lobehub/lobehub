@@ -1,4 +1,4 @@
-import { resolveServerUrl } from '../../settings';
+import { resolveWebUrl } from '../../settings/webUrl';
 import { log } from '../../utils/logger';
 
 /**
@@ -63,7 +63,7 @@ interface UserStateClient {
 }
 
 export const responseLanguageSettingsUrl = () => {
-  const url = new URL('/settings/appearance', resolveServerUrl());
+  const url = new URL('/settings/appearance', resolveWebUrl());
   // The server URL may embed credentials; this link is printed to logs.
   url.username = '';
   url.password = '';

@@ -101,6 +101,33 @@ describe('internalJwt', () => {
       expect(setProtectedHeaderMock).toHaveBeenCalledWith({ alg: 'RS256', kid: 'test-kid' });
     });
 
+    it('adds an operation grant for cloud device delegation only when requested', async () => {
+      const { signUserJWT } = await import('../internalJwt');
+
+      await signUserJWT('user-abc', '4h', { deviceExecOperationId: 'op-run' });
+      expect(SignJWTMock).toHaveBeenCalledWith({
+        purpose: 'cli-sandbox',
+        device_exec_operation_id: 'op-run',
+        device_exec_workspace_id: 'personal',
+      });
+    });
+
+    it('binds workspace delegation and preserves the separate channel grant', async () => {
+      const { signUserJWT } = await import('../internalJwt');
+
+      await signUserJWT('user-abc', '4h', {
+        channelPostOperationId: 'op-channel',
+        deviceExecOperationId: 'op-run',
+        deviceExecWorkspaceId: 'ws-1',
+      });
+      expect(SignJWTMock).toHaveBeenCalledWith({
+        purpose: 'cli-sandbox',
+        channel_post_operation_id: 'op-channel',
+        device_exec_operation_id: 'op-run',
+        device_exec_workspace_id: 'ws-1',
+      });
+    });
+
     it('calls setIssuedAt to stamp the creation time', async () => {
       const { signUserJWT } = await import('../internalJwt');
 
@@ -121,6 +148,27 @@ describe('internalJwt', () => {
   });
 
   describe('signOperationJwt', () => {
+    it('binds a relay run token to the device the run is dispatched to', async () => {
+      const { signHeteroOperationJWT } = await import('../internalJwt');
+
+      await signHeteroOperationJWT({
+        capabilities: ['model:relay'],
+        deviceId: 'device-1',
+        expiresIn: '24h',
+        operationId: 'op-relay',
+        userId: 'user-456',
+      });
+
+      expect(setExpirationTimeMock).toHaveBeenCalledWith('24h');
+
+      expect(SignJWTMock).toHaveBeenCalledWith({
+        capabilities: ['model:relay'],
+        device_id: 'device-1',
+        operation_id: 'op-relay',
+        purpose: 'hetero-operation',
+      });
+    });
+
     it('binds a server model selection into the operation token', async () => {
       const { signHeteroOperationJWT } = await import('../internalJwt');
 
@@ -219,6 +267,17 @@ describe('internalJwt', () => {
     it('accepts the typed operation contract', async () => {
       const { validateHeteroOperationClaims } = await import('../internalJwt');
       expect(validateHeteroOperationClaims(validClaims)).toEqual(validClaims);
+    });
+
+    it('accepts the relay capability a run token for a model relay carries', async () => {
+      const { validateHeteroOperationClaims } = await import('../internalJwt');
+      const claims = { ...validClaims, capabilities: ['model:relay'], device_id: 'device-1' };
+      expect(validateHeteroOperationClaims(claims)).toEqual(claims);
+    });
+
+    it('rejects a device binding that is not a string', async () => {
+      const { validateHeteroOperationClaims } = await import('../internalJwt');
+      expect(validateHeteroOperationClaims({ ...validClaims, device_id: 42 })).toBeNull();
     });
 
     it('accepts the goal capability dispatched runs carry for /goal', async () => {

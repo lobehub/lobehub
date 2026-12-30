@@ -15,6 +15,7 @@ import {
   topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { topicParentsVisibleTo } from '../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
 export const normalizeProjectDirectory = (value: string, platform: string | null) => {
@@ -183,9 +184,9 @@ export class ProjectWorkingDirectoryModel {
     return { ...row, instanceId: row.instanceId, environmentId: row.environmentId };
   }
 
+  /** The directory's conversations the caller may view; see {@link listBoundTopicIds}. */
   async listTopics(directoryId: string) {
-    if (!(await this.list()).some((row) => row.id === directoryId))
-      throw new Error('Project directory not found or access denied');
+    await this.assertListed(directoryId);
     return this.db
       .select({
         id: topics.id,
@@ -205,10 +206,37 @@ export class ProjectWorkingDirectoryModel {
         and(
           eq(topics.projectWorkingDirectoryId, directoryId),
           buildWorkspaceWhere(this.scope(), topics),
+          // Someone's private agent may hold a conversation here; it is theirs alone.
+          topicParentsVisibleTo(this.scope()),
           isNull(topics.deletedAt),
         ),
       )
       .orderBy(asc(topics.updatedAt));
+  }
+
+  /**
+   * Every conversation bound to the directory, including those whose private agent or group
+   * hides them from the caller. A write that moves them all (relocate) checks access to each of
+   * these, so a hidden one refuses it instead of being left behind.
+   */
+  async listBoundTopicIds(directoryId: string) {
+    await this.assertListed(directoryId);
+    const rows = await this.db
+      .select({ id: topics.id })
+      .from(topics)
+      .where(
+        and(
+          eq(topics.projectWorkingDirectoryId, directoryId),
+          buildWorkspaceWhere(this.scope(), topics),
+          isNull(topics.deletedAt),
+        ),
+      );
+    return rows.map((row) => row.id);
+  }
+
+  private async assertListed(directoryId: string) {
+    if (!(await this.list()).some((row) => row.id === directoryId))
+      throw new Error('Project directory not found or access denied');
   }
 
   async resolveForTopic(topicId: string) {

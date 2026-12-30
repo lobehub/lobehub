@@ -75,7 +75,7 @@ export const useDiagnosticsItems = <Values extends FormValues>(): FormFieldProps
           <Button
             icon={PackageOpen}
             loading={exporting}
-            type={'primary'}
+            variant={'primary'}
             onClick={exportDiagnostics}
           >
             {t('diagnostics.export.action', { ns: 'common' })}

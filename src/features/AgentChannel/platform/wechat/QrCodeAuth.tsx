@@ -8,13 +8,13 @@ import {
   Flexbox,
   Icon,
   QRCode,
-  Spin,
   Text,
 } from '@lobehub/ui';
 import { InfoIcon, QrCode, RefreshCw } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { agentBotProviderService } from '@/services/agentBotProvider';
 
 const QR_CODE_SIZE = 188;
@@ -69,14 +69,15 @@ type QrAuthState =
   | { imageUrl: string; stage: 'ready'; status: string };
 
 interface QrCodeAuthProps {
-  buttonType?: ButtonProps['type'];
+  /** The generate / refresh button: primary by default, outline next to other actions. */
+  buttonVariant?: Extract<ButtonProps['variant'], 'outline' | 'primary'>;
   disabled?: boolean;
   onAuthenticated: (credentials: WechatCredentials) => void;
   showTips?: boolean;
 }
 
 const QrCodeAuth = memo<QrCodeAuthProps>(
-  ({ buttonType = 'primary', disabled, onAuthenticated, showTips = true }) => {
+  ({ buttonVariant = 'primary', disabled, onAuthenticated, showTips = true }) => {
     const { t } = useTranslation('agent');
     const [state, setState] = useState<QrAuthState>({ stage: 'idle' });
     const pollingRef = useRef(false);
@@ -162,22 +163,22 @@ const QrCodeAuth = memo<QrCodeAuthProps>(
           {state.stage === 'idle' && (
             <Button
               disabled={disabled}
-              icon={<QrCode size={16} />}
-              type={buttonType}
+              icon={<QrCode size="1em" />}
+              variant={buttonVariant}
               onClick={startQrFlow}
             >
               {t('channel.wechatGenerateQrCode')}
             </Button>
           )}
-          {state.stage === 'loading' && <Spin size="large" />}
+          {state.stage === 'loading' && <QrCodeSketch size={QR_CODE_SIZE} />}
           {state.stage === 'ready' && <QRCode size={QR_CODE_SIZE} value={state.imageUrl} />}
           {state.stage === 'error' && (
             <Flexbox className={styles.error} gap={12}>
               <Alert showIcon message={state.message} type="warning" />
               <Button
                 disabled={disabled}
-                icon={<RefreshCw size={14} />}
-                type={buttonType}
+                icon={<RefreshCw size="1em" />}
+                variant={buttonVariant}
                 onClick={startQrFlow}
               >
                 {t('channel.wechatQrRefresh')}

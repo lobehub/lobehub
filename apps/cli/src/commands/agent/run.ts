@@ -1,44 +1,27 @@
 import { readFileSync } from 'node:fs';
 
 import type { UserInterventionConfig } from '@lobechat/types';
+import {
+  HETERO_PERMISSION_MODES,
+  isHeteroPermissionMode,
+  isManagedCloudDevice,
+} from '@lobechat/types';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
+import { startCliTurn } from '../../api/goAgentRuntime';
+import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import type { AgentRunOutcome } from '../../utils/agentRunOutcome';
 import { AGENT_RUN_EXIT_CODES } from '../../utils/agentRunOutcome';
 import { replayAgentEvents } from '../../utils/agentStream';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
 import { log, setVerbose } from '../../utils/logger';
+import { type WakeableDeviceRow, wakeManagedDeviceAndWait } from '../deviceWake';
 import { followAgentRun } from './followRun';
+import { followTurn } from './followTurn';
 import { pollAgentRunStatus, probeRunOutcome, RUN_POLL_INTERVAL_MS } from './runStatus';
-
-/**
- * Start a run, retrying without `streamFeatures` on a server old enough to
- * validate its input strictly: the CLI ships independently of the server, and
- * `streamFeatures` is an optional key that such a server rejects outright.
- */
-const startAgentRun = async (
-  client: Awaited<ReturnType<typeof getTrpcClient>>,
-  input: Record<string, any>,
-) => {
-  try {
-    return await client.aiAgent.execAgent.mutate(input as any);
-  } catch (error) {
-    const { data, message } = (error ?? {}) as { data?: { code?: string }; message?: unknown };
-    if (
-      data?.code !== 'BAD_REQUEST' ||
-      typeof message !== 'string' ||
-      !message.includes('unrecognized_keys') ||
-      !message.includes('streamFeatures')
-    ) {
-      throw error;
-    }
-    const { streamFeatures: _rejected, ...legacyInput } = input;
-    return await client.aiAgent.execAgent.mutate(legacyInput as any);
-  }
-};
 
 export function registerAgentRunCommand(agent: Command) {
   agent
@@ -51,11 +34,25 @@ export function registerAgentRunCommand(agent: Command) {
     .option('--no-auto-start', 'Do not auto-start the agent')
     .option(
       '--device <target>',
-      'Target device ID, or use "local" for the current connected device',
+      'Target device ID, or use "local" for the current connected device (sleeping managed cloud devices are woken automatically)',
+    )
+    .option(
+      '--account <accountId>',
+      'Coding plan purchase ID, or "device-login" to use the device’s own login, for a NEW topic (cannot be combined with --topic-id)',
     )
     .option(
       '--no-headless',
       "Disable headless mode: tool calls that need approval park the run for a human (default: headless — tools auto-run, matching the CLI's non-interactive nature). The CLI does not wait for that approval; it returns with exit code 2 and the run continues once it is answered in LobeHub",
+    )
+    .option(
+      '--permission-mode <mode>',
+      `Claude Code permission mode for a NEW topic: ${HETERO_PERMISSION_MODES.join(' | ')} (default: bypassPermissions, nothing asks). A topic keeps the mode it was born with, so this cannot be combined with --topic-id`,
+      (value: string) => {
+        if (!isHeteroPermissionMode(value)) {
+          throw new InvalidArgumentError(`Use one of: ${HETERO_PERMISSION_MODES.join(', ')}.`);
+        }
+        return value;
+      },
     )
     .option(
       '--tool <id>',
@@ -68,6 +65,10 @@ export function registerAgentRunCommand(agent: Command) {
       collectId,
     )
     .option('--json', 'Output full JSON event stream')
+    .option(
+      '--jsonl',
+      'Stream events as JSON Lines while the run is live: one object per line, the first is `operation_started` with the operation and topic ids',
+    )
     .option('--detach', 'Start the operation and return its IDs without waiting for events')
     .option('-v, --verbose', 'Show detailed tool call info')
     .option('--replay <file>', 'Replay events from a saved JSON file (offline)')
@@ -87,12 +88,15 @@ Exit codes:
     )
     .action(
       async (options: {
+        account?: string;
         agentId?: string;
         autoStart?: boolean;
         device?: string;
         detach?: boolean;
         headless?: boolean;
+        permissionMode?: string;
         json?: boolean;
+        jsonl?: boolean;
         prompt?: string;
         replay?: string;
         skill?: string[];
@@ -103,6 +107,8 @@ Exit codes:
         verbose?: boolean;
       }) => {
         if (options.verbose) setVerbose(true);
+        // --jsonl is --json delivered live: same quiet stdout, events one per line.
+        if (options.jsonl) options.json = true;
 
         // Replay mode: render from saved JSON file, no network needed
         if (options.replay) {
@@ -146,23 +152,44 @@ Exit codes:
             deviceId = options.device;
           }
 
-          const devices = await client.device.listDevices.query();
-          const matchedDevice = devices.find(
-            (device: { deviceId?: string; online?: boolean }) => device.deviceId === deviceId,
-          );
+          const listDevices = async (): Promise<WakeableDeviceRow[]> =>
+            (await client.device.listDevices.query()) as WakeableDeviceRow[];
+          const devices = await listDevices();
+          const matchedDevice = devices.find((device) => device.deviceId === deviceId);
           if (!matchedDevice) {
             log.error(`Device "${deviceId}" was not found. Check 'lh device list' and try again.`);
             process.exit(1);
             return;
           }
           if (!matchedDevice.online) {
-            log.error(
-              options.device === 'local'
-                ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
-                : `Device "${deviceId}" is not online. Bring it online and try again.`,
-            );
-            process.exit(1);
-            return;
+            if (isManagedCloudDevice(matchedDevice)) {
+              const workspaceRef = await resolveWorkspaceRef(undefined);
+              const wakeResult = await wakeManagedDeviceAndWait({
+                client,
+                deviceId,
+                listDevices,
+                onWaking: () => {
+                  if (!options.json) {
+                    process.stderr.write(pc.dim(`Waking cloud device ${deviceId}…\n`));
+                  }
+                },
+                row: matchedDevice,
+                workspaceRef,
+              });
+              if (!wakeResult.ok) {
+                log.error(wakeResult.error);
+                process.exit(1);
+                return;
+              }
+            } else {
+              log.error(
+                options.device === 'local'
+                  ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
+                  : `Device "${deviceId}" is not online. Bring it online and try again.`,
+              );
+              process.exit(1);
+              return;
+            }
           }
         }
 
@@ -182,6 +209,37 @@ Exit codes:
         if (deviceId) input.deviceId = deviceId;
         if (options.slug) input.slug = options.slug;
         if (options.topicId) input.appContext = { topicId: options.topicId };
+        if (options.permissionMode) {
+          if (options.topicId) {
+            log.error('--permission-mode only applies to a new topic; drop --topic-id.');
+            process.exit(1);
+            return;
+          }
+          input.appContext = {
+            ...input.appContext,
+            initialTopicMetadata: {
+              ...input.appContext?.initialTopicMetadata,
+              heteroPermissionMode: options.permissionMode,
+            },
+          };
+        }
+        if (options.account) {
+          if (options.topicId) {
+            log.error('--account only applies to a new topic; drop --topic-id.');
+            process.exit(1);
+            return;
+          }
+          input.appContext = {
+            ...input.appContext,
+            initialTopicMetadata: {
+              ...input.appContext?.initialTopicMetadata,
+              heteroRunAccount: {
+                accountId: options.account,
+                deviceId: deviceId ?? '__agent__',
+              },
+            },
+          };
+        }
         if (options.autoStart === false) input.autoStart = false;
         if (options.tool?.length) input.selectedToolIds = options.tool;
         if (options.skill?.length) input.selectedSkillIds = options.skill;
@@ -210,8 +268,7 @@ Exit codes:
           // for a human, as this flag's help text promises.
           const savedConfig = (
             (await client.user.getUserState.query().catch(() => undefined)) as
-              | { settings?: { tool?: { humanIntervention?: UserInterventionConfig } } }
-              | undefined
+              { settings?: { tool?: { humanIntervention?: UserInterventionConfig } } } | undefined
           )?.settings?.tool?.humanIntervention;
           // The Web tool-intervention selector treats a persisted 'headless' as
           // a backend-only value and shows 'auto-run' instead (settings
@@ -235,7 +292,7 @@ Exit codes:
           };
         }
 
-        const result = await startAgentRun(client, input);
+        const result = await startCliTurn(client, input);
         const r = result as any;
 
         if (!r.success) {
@@ -255,15 +312,29 @@ Exit codes:
           else log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
           return;
         }
-        if (!options.json) {
+        if (options.jsonl) {
+          console.log(
+            JSON.stringify({ operationId, topicId: r.topicId, type: 'operation_started' }),
+          );
+        } else if (!options.json) {
           log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
         }
 
         // 2. Follow the run over the agent gateway WebSocket
+        const controller = new AbortController();
         const waitForRun = async (): Promise<AgentRunOutcome> => {
+          if (r.engine === 'go-v1') {
+            return followTurn(client, operationId, {
+              json: options.json,
+              jsonl: options.jsonl,
+              signal: controller.signal,
+              verbose: options.verbose,
+            });
+          }
           try {
             return await followAgentRun(operationId, {
               json: options.json,
+              jsonl: options.jsonl,
               // A quiet stream is checked against the run status rather than
               // treated as finished or failed — a long tool call can be silent.
               onStall: () => probeRunOutcome(client, operationId, { json: options.json }),
@@ -288,6 +359,7 @@ Exit codes:
             : new Promise<AgentRunOutcome>((resolve) => {
                 timeoutTimer = setTimeout(() => {
                   didTimeOut = true;
+                  controller.abort();
                   log.error(
                     `Stopped waiting after ${options.timeout}s (--timeout). The run may still be executing — check it with 'lh agent status ${operationId}'.`,
                   );

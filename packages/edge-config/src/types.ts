@@ -86,15 +86,10 @@ export interface EdgeConfigData extends BusinessEdgeConfigData {
   assistant_whitelist?: string[];
 
   /**
-   * Billboard snapshot. Each Vercel deployment reads the `billboards` key from its own store —
+   * Billboard snapshot. Each deployment reads the `billboards` key from its own store —
    * dev deployments point to the dev store, prod deployments point to the prod store, transparent to the LobeHub side.
    */
   billboards?: BillboardSnapshot;
-
-  /**
-   * Feature flags configuration
-   */
-  feature_flags?: Record<string, boolean | string[]>;
 }
 
 export type EdgeConfigKeys = keyof EdgeConfigData;

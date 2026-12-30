@@ -7,6 +7,7 @@ import { LocateFixedIcon, SparklesIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDocumentStore } from '@/store/document';
 import { editorSelectors } from '@/store/document/slices/editor';
 
@@ -122,7 +123,11 @@ const Row = ({ avatar, name, onClick, status }: RowProps) => {
         </Text>
       </div>
       {onClick && (
-        <Icon icon={LocateFixedIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+        <Icon
+          icon={LocateFixedIcon}
+          size={ICON_SIZE.sm}
+          style={{ color: cssVar.colorTextTertiary }}
+        />
       )}
     </>
   );

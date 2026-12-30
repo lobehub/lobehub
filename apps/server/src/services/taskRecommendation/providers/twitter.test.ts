@@ -102,4 +102,25 @@ describe('createTwitterTaskRecommendationProvider', () => {
       signalCount: 1,
     });
   });
+
+  /** @example Reader-mostly X accounts without posts in the 7-day window fall back to a profile-grounded task. */
+  it('falls back to a single profile-grounded signal when recent 7-day searches are empty', async () => {
+    const searchRecentPosts = vi.fn().mockResolvedValue([]);
+    const provider = createTwitterTaskRecommendationProvider();
+    const result = await provider.collect({
+      connectorData: {
+        getTwitterClient: vi.fn(async () => ({
+          getProfile: vi.fn(async () => ({ ...profile, description: 'AI & distributed systems' })),
+          searchRecentPosts,
+        })),
+      },
+    } as never);
+
+    expect(result).toMatchObject({
+      recommendationLimit: 1,
+      signalCount: 1,
+      sources: [{ title: '@ada', type: 'twitter', url: 'https://x.com/ada' }],
+    });
+    expect(result.context).toContain('"kind": "profile_overview"');
+  });
 });

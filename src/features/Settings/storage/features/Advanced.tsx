@@ -79,7 +79,7 @@ const AdvancedActions = () => {
       ...(enableBusinessFeatures ? [renderExportButtonFormItem()] : []),
       {
         children: (
-          <Button danger type={'primary'} onClick={handleReset}>
+          <Button variant={'destructive'} onClick={handleReset}>
             {t('danger.reset.action')}
           </Button>
         ),

@@ -127,17 +127,17 @@ const Common = memo(() => {
           <Tabs
             items={[
               {
-                icon: <Icon icon={Ban} size={16} />,
+                icon: <Icon icon={Ban} />,
                 key: 'disabled',
                 label: t('settingAppearance.animationMode.disabled'),
               },
               {
-                icon: <Icon icon={Gauge} size={16} />,
+                icon: <Icon icon={Gauge} />,
                 key: 'agile',
                 label: t('settingAppearance.animationMode.agile'),
               },
               {
-                icon: <Icon icon={Waves} size={16} />,
+                icon: <Icon icon={Waves} />,
                 key: 'elegant',
                 label: t('settingAppearance.animationMode.elegant'),
               },
@@ -158,12 +158,12 @@ const Common = memo(() => {
           <Tabs
             items={[
               {
-                icon: <Icon icon={Rows4} size={16} />,
+                icon: <Icon icon={Rows4} />,
                 key: 'compact',
                 label: t('settingAppearance.density.compact'),
               },
               {
-                icon: <Icon icon={Rows3} size={16} />,
+                icon: <Icon icon={Rows3} />,
                 key: 'loose',
                 label: t('settingAppearance.density.loose'),
               },

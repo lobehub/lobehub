@@ -14,6 +14,7 @@ import { Ban, Check, ChevronRight, MessageSquareX } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 import type { readVisualizationManifest } from '../../Report/visualization';
@@ -144,7 +145,7 @@ export const CheckRowHeader = memo<CheckRowHeaderProps>(
           <Icon
             color={headColor}
             icon={headIcon}
-            size={16}
+            size={ICON_SIZE.sm}
             style={{ alignSelf: 'flex-start', flex: 'none', marginBlockStart: 3 }}
           />
         </Tooltip>
@@ -211,7 +212,7 @@ export const CheckRowHeader = memo<CheckRowHeaderProps>(
           <Icon
             color={cssVar.colorTextQuaternary}
             icon={ChevronRight}
-            size={14}
+            size={ICON_SIZE.sm}
             style={{
               transform: open ? 'rotate(90deg)' : 'none',
               transition: 'transform 0.2s',

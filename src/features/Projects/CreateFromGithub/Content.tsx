@@ -227,7 +227,7 @@ const CreateFromGithubContent = () => {
         <Button
           disabled={!createInput}
           loading={form.loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleCreate}
         >
           {t('create.action')}

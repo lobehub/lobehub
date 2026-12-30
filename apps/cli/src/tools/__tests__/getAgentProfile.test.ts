@@ -1,4 +1,4 @@
-import { resolveRemotePlatformRuntime } from '@lobechat/heterogeneous-agents/scanHost';
+import { resolveExternalAgentPresetRuntime } from '@lobechat/heterogeneous-agents/scanHost';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentProfile } from '../getAgentProfile';
@@ -11,11 +11,12 @@ vi.mock('node:fs', () => ({
 }));
 
 vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformRuntime: vi.fn(),
+  CUSTOM_EXTERNAL_AGENT_TYPE: 'external',
+  resolveExternalAgentPresetRuntime: vi.fn(),
 }));
 
 const executeMock = vi.fn();
-const resolveRemotePlatformRuntimeMock = vi.mocked(resolveRemotePlatformRuntime);
+const resolveRemotePlatformRuntimeMock = vi.mocked(resolveExternalAgentPresetRuntime);
 
 const queueExecResult = (stdout: string) => {
   executeMock.mockResolvedValueOnce({ stderr: '', stdout });

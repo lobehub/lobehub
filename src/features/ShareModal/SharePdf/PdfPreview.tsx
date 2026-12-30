@@ -1,10 +1,12 @@
 'use client';
 
-import { Button, createModal, createStaticStyles, cx, Flexbox, Input, Spin } from '@lobehub/ui';
+import { Button, createModal, createStaticStyles, cx, Flexbox, Input } from '@lobehub/ui';
 import { ChevronLeft, ChevronRight, Expand } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PdfSheetSkeleton } from '@/components/Skeleton/PdfPage';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { Document, Page } from '@/libs/pdfjs';
 import { densityVars } from '@/styles/densityVars';
@@ -16,15 +18,6 @@ const styles = createStaticStyles(({ css }) => ({
     position: relative;
     width: 100%;
     height: 100%;
-  `,
-  documentLoading: css`
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-
-    height: 100%;
-    padding: 20px;
   `,
   expandButton: css`
     position: absolute;
@@ -83,17 +76,16 @@ const styles = createStaticStyles(({ css }) => ({
     font-size: ${densityVars.fontSize};
     color: white;
   `,
+  /** From the top: the sheet is taller than the preview, centring would cut off its head. */
   loadingState: css`
     display: flex;
     flex-direction: column;
+    gap: 12px;
     align-items: center;
-    justify-content: center;
 
-    height: 100%;
-    min-height: 320px;
+    padding: ${densityVars.contentGap};
   `,
   loadingText: css`
-    margin-block-start: 8px;
     color: #666;
   `,
   pageInput: css`
@@ -154,9 +146,9 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
             <Button
               className={styles.fullscreenButton}
               disabled={pageNumber <= 1}
-              icon={<ChevronLeft size={16} />}
+              icon={<ChevronLeft size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToPrev}
             />
             <Flexbox horizontal align="center" gap={8}>
@@ -178,9 +170,9 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
             <Button
               className={styles.fullscreenButton}
               disabled={pageNumber >= numPages}
-              icon={<ChevronRight size={16} />}
+              icon={<ChevronRight size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToNext}
             />
           </Flexbox>
@@ -211,7 +203,7 @@ interface PdfPreviewProps {
 const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
   const localStyles = styles;
   const { t } = useTranslation('chat');
-  const isMobile = useIsMobile();
+  const pageWidth = useIsMobile() ? 300 : 400;
 
   const [numPages, setNumPages] = useState<number>(0);
   const [pageNumber, setPageNumber] = useState<number>(1);
@@ -243,8 +235,10 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
     return (
       <div className={cx(containerStyles.preview, containerStyles.previewText)}>
         <div className={localStyles.loadingState}>
-          <Spin size={24} />
           <div className={localStyles.loadingText}>{t('shareModal.generatingPdf')}</div>
+          <div style={{ maxWidth: '100%', width: pageWidth }}>
+            <PdfSheetSkeleton />
+          </div>
         </div>
       </div>
     );
@@ -260,9 +254,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
     <div className={localStyles.containerWrapper}>
       <Button
         className={localStyles.expandButton}
-        icon={<Expand size={16} />}
+        icon={<Expand size={ICON_SIZE.md} />}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleFullscreen}
       />
 
@@ -276,9 +270,11 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
         <Document
           file={pdfDataUri}
           loading={
-            <div className={localStyles.documentLoading}>
-              <Spin />
+            <div className={localStyles.loadingState}>
               <div className={localStyles.loadingText}>{t('shareModal.loadingPdf')}</div>
+              <div style={{ maxWidth: '100%', width: pageWidth }}>
+                <PdfSheetSkeleton />
+              </div>
             </div>
           }
           onLoadSuccess={onDocumentLoadSuccess}
@@ -287,7 +283,7 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
             pageNumber={pageNumber}
             renderAnnotationLayer={false}
             renderTextLayer={false}
-            width={isMobile ? 300 : 400}
+            width={pageWidth}
           />
         </Document>
       </div>
@@ -297,9 +293,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
           <Flexbox horizontal align="center" gap={8} justify="center">
             <Button
               disabled={pageNumber <= 1}
-              icon={<ChevronLeft size={16} />}
+              icon={<ChevronLeft size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToPrevPage}
             />
             <Flexbox horizontal align="center" gap={4}>
@@ -320,9 +316,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
             </Flexbox>
             <Button
               disabled={pageNumber >= numPages}
-              icon={<ChevronRight size={16} />}
+              icon={<ChevronRight size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToNextPage}
             />
           </Flexbox>

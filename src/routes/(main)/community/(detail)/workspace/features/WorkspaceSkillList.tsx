@@ -69,7 +69,7 @@ const WorkspaceSkillList = memo<WorkspaceSkillListProps>(({ rows = 4, pageSize =
               <Input
                 allowClear
                 placeholder={t('user.searchPlaceholder')}
-                prefix={<Icon icon={SearchIcon} size={14} />}
+                prefix={<Icon icon={SearchIcon} />}
                 style={{ width: 200 }}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -77,7 +77,7 @@ const WorkspaceSkillList = memo<WorkspaceSkillListProps>(({ rows = 4, pageSize =
             )}
             {/* Skill upload to community is temporarily disabled
             {canEdit && (
-              <Button icon={<Plus size={14} />} onClick={() => setSubmitModalOpen(true)}>
+              <Button icon={<Plus size="1em" />} onClick={() => setSubmitModalOpen(true)}>
                 {t('user.submitRepo')}
               </Button>
             )} */}

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   assertCanUseTopicTargets: vi.fn(),
-  listTopics: vi.fn(),
+  listBoundTopicIds: vi.fn(),
   relocate: vi.fn(),
   resolve: vi.fn(),
   statPath: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock('@/business/server/trpc-middlewares/rbacPermission', () => ({
 
 vi.mock('@/database/models/projectWorkingDirectory', () => ({
   ProjectWorkingDirectoryModel: vi.fn(function () {
-    return { listTopics: mocks.listTopics, resolve: mocks.resolve };
+    return { listBoundTopicIds: mocks.listBoundTopicIds, resolve: mocks.resolve };
   }),
 }));
 
@@ -62,7 +62,7 @@ describe('projectWorkingDirectory.relocate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.relocate.mockResolvedValue({ id: 'directory-2' });
-    mocks.listTopics.mockResolvedValue([{ id: 'topic-1' }, { id: 'topic-2' }]);
+    mocks.listBoundTopicIds.mockResolvedValue(['topic-1', 'topic-2']);
   });
 
   it('relocates once the new path exists on the chosen device', async () => {

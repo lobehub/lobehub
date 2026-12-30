@@ -1,57 +1,34 @@
-import type { LocalHeterogeneousAgentType } from '../config';
+import type { HarnessDefinitionEntry } from '../adapters/definitions';
+import { HARNESS_DEFINITIONS } from '../adapters/definitions';
+import type { HarnessServerDefault } from '../adapters/types';
 
-export type ServerDefaultHeterogeneousIngress = 'anthropic-messages' | 'openai-responses';
+export type ServerDefaultHeterogeneousIngress = HarnessServerDefault['ingress'];
 
-export type ServerDefaultHeterogeneousTokenHeader = 'bearer' | 'x-api-key';
+export type ServerDefaultHeterogeneousTokenHeader = HarnessServerDefault['tokenHeader'];
 
-interface ServerDefaultHeterogeneousAgentConfig {
-  ingress: ServerDefaultHeterogeneousIngress;
-  tokenHeader: ServerDefaultHeterogeneousTokenHeader;
-}
+type ServerDefaultHeterogeneousAgentConfig = HarnessServerDefault;
 
-export const SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG = {
-  'droid': {
-    ingress: 'anthropic-messages',
-    tokenHeader: 'x-api-key',
-  },
-  'claude-code': {
-    ingress: 'anthropic-messages',
-    tokenHeader: 'bearer',
-  },
-  'codex': {
-    ingress: 'openai-responses',
-    tokenHeader: 'bearer',
-  },
-  'grok-build': {
-    ingress: 'openai-responses',
-    tokenHeader: 'bearer',
-  },
-  'kimi-code': {
-    ingress: 'anthropic-messages',
-    tokenHeader: 'x-api-key',
-  },
-  'pi': {
-    ingress: 'openai-responses',
-    tokenHeader: 'bearer',
-  },
-  'opencode': {
-    ingress: 'openai-responses',
-    tokenHeader: 'bearer',
-  },
-  'trae': {
-    ingress: 'openai-responses',
-    tokenHeader: 'bearer',
-  },
-} as const satisfies Partial<
-  Record<LocalHeterogeneousAgentType, ServerDefaultHeterogeneousAgentConfig>
->;
+type ServerDefaultDefinition = Extract<HarnessDefinitionEntry, { serverDefault: object }>;
 
-export type ServerDefaultHeterogeneousAgentType =
-  keyof typeof SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG;
+export type ServerDefaultHeterogeneousAgentType = ServerDefaultDefinition['type'];
 
-export const SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES = Object.keys(
-  SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG,
-) as ServerDefaultHeterogeneousAgentType[];
+const isServerDefaultDefinition = (
+  definition: HarnessDefinitionEntry,
+): definition is ServerDefaultDefinition => 'serverDefault' in definition;
+
+export const SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG = Object.fromEntries(
+  HARNESS_DEFINITIONS.filter(isServerDefaultDefinition).map(({ serverDefault, type }) => [
+    type,
+    serverDefault,
+  ]),
+) as {
+  // Keyed per definition so each entry keeps its literal `ingress` / `tokenHeader`.
+  [D in ServerDefaultDefinition as D['type']]: D['serverDefault'];
+};
+
+export const SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES = HARNESS_DEFINITIONS.filter(
+  isServerDefaultDefinition,
+).map(({ type }) => type) as ServerDefaultHeterogeneousAgentType[];
 
 export const getServerDefaultHeterogeneousAgentConfig = (
   agentType: string | undefined,

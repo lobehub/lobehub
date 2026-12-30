@@ -1,10 +1,11 @@
 'use client';
 
-import { Button, Flexbox, SearchBar, Text, Tooltip } from '@lobehub/ui';
+import { Button, DropdownMenu, Flexbox, Icon, SearchBar, Text, Tooltip } from '@lobehub/ui';
+import { McpIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useDebounceFn } from 'ahooks';
-import { ChevronLeft, Plus } from 'lucide-react';
+import { ChevronDown, ChevronLeft, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router';
@@ -15,12 +16,14 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useConnectorManageable } from '@/hooks/useConnectorManagePolicy';
 import { usePermission } from '@/hooks/usePermission';
 import { SCROLL_PARENT_ID } from '@/routes/(main)/community/features/const';
+import { densityTokens } from '@/styles/density.stylex';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import type { CatalogKind } from '../CatalogViewTabs';
 import { catalogSearchParams } from './sections';
 
 const styles = stylex.create({
+  bare: { paddingBlockStart: 0 },
   back: {
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -31,14 +34,14 @@ const styles = stylex.create({
   header: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 24,
-    paddingBlockStart: 24,
+    gap: densityTokens['--lobe-density-space3xl'],
+    paddingBlockStart: densityTokens['--lobe-density-space3xl'],
   },
   headerMobile: { paddingBlockStart: 4 },
   search: { flexGrow: '1', flexShrink: '1', flexBasis: '160px', minWidth: 0 },
   title: {
     color: cssVar.colorText,
-    fontSize: cssVar.fontSizeHeading3,
+    fontSize: densityTokens['--lobe-density-heading-font-size'],
     fontWeight: 600,
     lineHeight: 1.3,
     marginBlock: 0,
@@ -50,20 +53,36 @@ const ConnectorAddAction = () => {
   const { t: td } = useTranslation('discover');
   const [open, setOpen] = useState(false);
   const { canManage, isPending } = useConnectorManageable();
+  const disabled = !canManage || isPending;
+
+  const trigger = (
+    <Button disabled={disabled} icon={ChevronDown} iconPosition={'end'} variant={'primary'}>
+      {td('apps.add')}
+    </Button>
+  );
 
   return (
     <>
       <Tooltip
         title={!canManage && !isPending ? t('tools.connectorFeedback.manageOnly') : undefined}
       >
-        <Button
-          disabled={!canManage || isPending}
-          icon={Plus}
-          type={'primary'}
-          onClick={() => setOpen(true)}
-        >
-          {td('apps.addMcp')}
-        </Button>
+        {disabled ? (
+          trigger
+        ) : (
+          <DropdownMenu
+            placement={'bottomRight'}
+            items={[
+              {
+                icon: <Icon icon={McpIcon} />,
+                key: 'mcp',
+                label: td('apps.addMcpServer'),
+                onClick: () => setOpen(true),
+              },
+            ]}
+          >
+            {trigger}
+          </DropdownMenu>
+        )}
       </Tooltip>
       {open && <CustomConnectorModal open onClose={() => setOpen(false)} />}
     </>
@@ -75,7 +94,7 @@ const SkillImportAction = () => {
   const { allowed: canCreate } = usePermission('create_content');
 
   return (
-    <Button disabled={!canCreate} icon={Plus} type={'primary'} onClick={openSkillImportModal}>
+    <Button disabled={!canCreate} icon={Plus} variant={'primary'} onClick={openSkillImportModal}>
       {t('agentSkillModal.title')}
     </Button>
   );
@@ -84,6 +103,8 @@ const SkillImportAction = () => {
 interface DiscoverCatalogHeaderProps {
   /** Replaces the kind's own button beside the search (a skill catalog's "Add from GitHub"). */
   action?: ReactNode;
+  /** The page around it already says what this is: only the search and the button. */
+  bare?: boolean;
   group?: { backTo: string; title: string };
   kind: Exclude<CatalogKind, 'connector'> | 'agent' | 'app';
   sortControl?: ReactNode;
@@ -92,6 +113,7 @@ interface DiscoverCatalogHeaderProps {
 
 const DiscoverCatalogHeader = ({
   action,
+  bare,
   group,
   kind,
   sortControl,
@@ -153,22 +175,30 @@ const DiscoverCatalogHeader = ({
         : ts('skillView.search.placeholder');
 
   return (
-    <header {...stylex.props(styles.header, isMobileSurface() && styles.headerMobile)}>
-      <Flexbox gap={4}>
-        {group && (
-          <WorkspaceLink replace to={group.backTo} {...stylex.props(styles.back)}>
-            <ChevronLeft aria-hidden size={16} />
-            {title}
-          </WorkspaceLink>
-        )}
-        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
-          <h1 ref={headingRef} tabIndex={-1} {...stylex.props(styles.title)}>
-            {groupTitle ?? title}
-          </h1>
-          {titleExtra}
+    <header
+      {...stylex.props(
+        styles.header,
+        isMobileSurface() && styles.headerMobile,
+        bare && styles.bare,
+      )}
+    >
+      {!bare && (
+        <Flexbox gap={4}>
+          {group && (
+            <WorkspaceLink replace to={group.backTo} {...stylex.props(styles.back)}>
+              <ChevronLeft aria-hidden size="1em" />
+              {title}
+            </WorkspaceLink>
+          )}
+          <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
+            <h1 ref={headingRef} tabIndex={-1} {...stylex.props(styles.title)}>
+              {groupTitle ?? title}
+            </h1>
+            {titleExtra}
+          </Flexbox>
+          {!group && <Text type={'secondary'}>{description}</Text>}
         </Flexbox>
-        {!group && <Text type={'secondary'}>{description}</Text>}
-      </Flexbox>
+      )}
       <Flexbox horizontal align={'center'} gap={8} style={{ flexWrap: 'wrap' }}>
         <SearchBar
           allowClear
@@ -193,9 +223,9 @@ const DiscoverCatalogHeader = ({
         />
         {action !== undefined ? (
           action
-        ) : group || isAgent || isApp ? (
+        ) : group || isAgent ? (
           sortControl
-        ) : isMcp ? (
+        ) : isApp || isMcp ? (
           <ConnectorAddAction />
         ) : (
           <SkillImportAction />

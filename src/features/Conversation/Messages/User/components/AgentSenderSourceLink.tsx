@@ -85,7 +85,7 @@ const AgentSenderSourceLink = memo<AgentSenderSourceLinkProps>(
             under `/:workspaceSlug`, so an unprefixed href would drop a workspace
             reader into their personal route and the source would not load. */}
         <WorkspaceLink className={stylex.props(styles.link).className} to={href}>
-          <Icon icon={Link2} size={12} />
+          <Icon icon={Link2} />
           <span {...stylex.props(styles.label)}>{name || caption}</span>
         </WorkspaceLink>
       </Tooltip>

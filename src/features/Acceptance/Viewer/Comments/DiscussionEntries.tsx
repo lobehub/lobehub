@@ -186,7 +186,7 @@ export const TimelineRegion = memo<{
         {...stylex.props(entryStyles.regionHeader)}
       >
         <CommentAvatar comment={root} size={TIMELINE_NODE} />
-        <Icon icon={MessageSquare} size={13} />
+        <Icon icon={MessageSquare} />
         <span>
           {check
             ? t('acceptance.comments.regionOn', { name: commentAuthorName(root.author) })

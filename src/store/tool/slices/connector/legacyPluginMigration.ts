@@ -75,7 +75,10 @@ export const buildConnectorPayloadFromLegacy = (legacy: LobeToolCustomPlugin): M
 
   const identifier = legacy.identifier;
   const displayName =
-    legacy.manifest?.meta?.title || legacy.customParams?.description || identifier;
+    legacy.customParams?.name?.trim() ||
+    legacy.manifest?.meta?.title ||
+    legacy.customParams?.description ||
+    identifier;
 
   const metadata: Record<string, unknown> = {};
   if (legacy.customParams?.description) metadata.description = legacy.customParams.description;

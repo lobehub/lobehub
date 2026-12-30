@@ -18,6 +18,7 @@ import {
   parseWslDistroList,
   parseWslProbeOutput,
   toWslPath,
+  WSL_NOTIFY_COMMAND,
 } from './wsl';
 
 vi.mock('node:os', async () => {
@@ -238,7 +239,17 @@ describe('findWslCommandCandidates', () => {
       '-s',
       '--',
     ]);
-    expect(probe.args).toEqual(expect.arrayContaining(['agent', 'dsh', 'cursor-agent']));
+    expect(probe.args).toEqual(
+      expect.arrayContaining([
+        'agent',
+        'dsh',
+        'cursor-agent',
+        'qoder',
+        'openclaw',
+        'hermes',
+        WSL_NOTIFY_COMMAND,
+      ]),
+    );
     expect(probe.input).toContain('-ilc');
     // A plain login shell and the install folders back the interactive shell up.
     expect(probe.input).toContain('sh -lc');
@@ -333,14 +344,46 @@ describe('findWslCommandCandidates scope', () => {
     expect(probesOf(runs, 'Ubuntu')).toHaveLength(0);
   });
 
-  it('reuses what a full lookup learned from a stopped distro without probing it again', async () => {
+  it('does not return a cached stopped distro for validation', async () => {
     const runs = twoDistros();
 
     await findWslCommandCandidates('agent');
     await expect(findWslCommandCandidates('agent', { scope: 'running' })).resolves.toEqual([
-      'wsl://Ubuntu/opt/Ubuntu/agent',
       'wsl://Debian/opt/Debian/agent',
     ]);
+    expect(probesOf(runs, 'Ubuntu')).toHaveLength(1);
+  });
+
+  it('refreshes the running snapshot on a passive scan but reuses prior probes', async () => {
+    let running = 'Debian\n';
+    const runs = fakeWsl((args) =>
+      args[0] === '--list'
+        ? { stdout: running }
+        : { stdout: probeOutput([`__LOBEHUB_WSL_CMD__=agent=/opt/${args[1]}/agent`]) },
+    );
+
+    await expect(findWslCommandCandidates('agent', { scope: 'running' })).resolves.toEqual([
+      'wsl://Debian/opt/Debian/agent',
+    ]);
+    // Concurrent/collateral agent probes share one snapshot.
+    await findWslCommandCandidates('codex', { scope: 'running' });
+    expect(runs.filter((run) => run.args.includes('--running'))).toHaveLength(1);
+
+    running = 'Debian\nUbuntu\n';
+    invalidateLoginShellPathCache({ keepWslCache: true });
+    await expect(findWslCommandCandidates('agent', { scope: 'running' })).resolves.toEqual([
+      'wsl://Debian/opt/Debian/agent',
+      'wsl://Ubuntu/opt/Ubuntu/agent',
+    ]);
+    expect(probesOf(runs, 'Debian')).toHaveLength(1);
+    expect(probesOf(runs, 'Ubuntu')).toHaveLength(1);
+
+    running = 'Ubuntu\n';
+    invalidateLoginShellPathCache({ keepWslCache: true });
+    await expect(findWslCommandCandidates('agent', { scope: 'running' })).resolves.toEqual([
+      'wsl://Ubuntu/opt/Ubuntu/agent',
+    ]);
+    expect(probesOf(runs, 'Debian')).toHaveLength(1);
     expect(probesOf(runs, 'Ubuntu')).toHaveLength(1);
   });
 

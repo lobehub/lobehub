@@ -1,10 +1,12 @@
 export default {
   'actions.discord': 'Go to Discord for feedback',
-  'actions.home': 'Return to Home',
-  'actions.retry': 'Sign in Again',
+  'actions.home': 'Return to home',
+  'actions.retry': 'Sign in again',
   'codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER':
     'This account is already linked to another user',
   'codes.ACCOUNT_NOT_FOUND': 'Account not found',
+  'codes.BANNED_USER':
+    'This account has been banned. Contact support if you think this is a mistake',
   'codes.BLOCKED_DOMAIN':
     'Sign-ups from this email domain are not supported. Please use a mainstream email provider, such as Gmail or Outlook.',
   'codes.BLOCKED_MULTI_LEVEL_DOMAIN':
@@ -33,6 +35,8 @@ export default {
   'codes.INVALID_EMAIL_OR_PASSWORD': 'Incorrect email or password',
   'codes.INVALID_PASSWORD': 'Invalid password format',
   'codes.INVALID_TOKEN': 'Token is invalid or has expired',
+  'codes.PASSKEY_NOT_FOUND':
+    'This passkey was removed from your account. Sign in another way, then add a new one in Settings.',
   'codes.PASSWORD_TOO_LONG': 'Password is too long',
   'codes.PASSWORD_TOO_SHORT': 'Password is too short',
   'codes.PROVIDER_NOT_FOUND': 'Identity provider configuration not found',
@@ -52,5 +56,5 @@ export default {
   'codes.USER_BANNED': 'This user has been banned',
   'codes.USER_EMAIL_NOT_FOUND': 'Email not found',
   'codes.USER_NOT_FOUND': 'User not found',
-  'title': 'Authentication Error',
+  'title': 'Authentication error',
 };

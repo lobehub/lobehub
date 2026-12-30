@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TRPCError } from '@trpc/server';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MAX_FILE_PARSE_SIZE } from '@/const/file';
@@ -28,7 +29,7 @@ const makeCtx = (contentLength: number) => ({
     getFileMetadata: vi.fn().mockResolvedValue({ contentLength }),
   },
   fileUploadService: {
-    assertActiveOrLegacy: vi.fn().mockResolvedValue(undefined),
+    assertActive: vi.fn().mockResolvedValue({ id: 'upload' }),
     releaseBestEffort: vi.fn(),
   },
 });
@@ -65,8 +66,6 @@ describe('dataset parse routes and the parse size cap', () => {
 
   it('releases the claimed upload when parseDatasetFile refuses an oversized file', async () => {
     const ctx = makeCtx(MAX_FILE_PARSE_SIZE + 1);
-    ctx.fileUploadService.assertActiveOrLegacy.mockResolvedValue({ id: 'upload' });
-
     await expect(
       caller(ctx).parseDatasetFile({ pathname: 'p.csv', format: 'csv' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
@@ -86,5 +85,29 @@ describe('dataset parse routes and the parse size cap', () => {
     await caller(ctx).parseDatasetFile({ pathname: 'p.csv', format: 'csv' });
 
     expect(parseDatasetInWorker).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'parseDatasetFile',
+      (c: ReturnType<typeof caller>) => c.parseDatasetFile({ pathname: 'p.csv' }),
+    ],
+    [
+      'importDataset',
+      (c: ReturnType<typeof caller>) =>
+        c.importDataset({ datasetId: 'd', fieldMapping: { input: 'a' }, pathname: 'p.csv' }),
+    ],
+  ])('%s reads nothing for a pathname without an upload session', async (_name, call) => {
+    const ctx = makeCtx(4);
+    ctx.fileUploadService.assertActive.mockRejectedValue(
+      new TRPCError({ code: 'CONFLICT', message: 'Upload session is not active' }),
+    );
+
+    await expect(call(caller(ctx))).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    expect(ctx.fileService.getFileMetadata).not.toHaveBeenCalled();
+    expect(ctx.fileService.getFileContent).not.toHaveBeenCalled();
+    expect(ctx.fileService.getFileByteArray).not.toHaveBeenCalled();
+    expect(ctx.fileUploadService.releaseBestEffort).not.toHaveBeenCalled();
   });
 });

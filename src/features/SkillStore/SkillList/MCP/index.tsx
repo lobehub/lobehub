@@ -6,6 +6,7 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useFetchInstalledPlugins } from '@/hooks/useFetchInstalledPlugins';
 import { useToolStore } from '@/store/tool';
 import { type DiscoverMcpItem } from '@/types/discover';
@@ -54,7 +55,7 @@ export const MCPList = memo(() => {
   if (error && !list) {
     return (
       <Center gap={12} padding={40}>
-        <Icon icon={ServerCrash} size={80} />
+        <Icon icon={ServerCrash} size={ICON_DISPLAY_SIZE.xxl} />
         <Text type={'secondary'}>{t('skillStore.networkError')}</Text>
       </Center>
     );

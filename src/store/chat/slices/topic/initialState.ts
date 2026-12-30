@@ -1,3 +1,5 @@
+import type { ChannelRunTopic } from '@lobechat/types';
+
 import { createReplicaState, type ReplicaPagedData, type ReplicaState } from '@/libs/replica';
 import { type ChatTopic, type TopicQuerySortBy } from '@/types/topic';
 
@@ -14,6 +16,16 @@ export type PendingNewTopicDirectory =
   | { agentId: string; auto?: boolean; projectId: string; projectWorkingDirectoryId?: undefined };
 
 /**
+ * The model a blank conversation was opened with: continuing a conversation in a new topic
+ * carries the model that conversation ran on, including one the user switched it to.
+ */
+export interface PendingNewTopicModel {
+  agentId: string;
+  model: string;
+  provider: string;
+}
+
+/**
  * Unified topic data structure for each agent: the generic local-first paged
  * view plus topic query descriptors.
  */
@@ -22,6 +34,8 @@ export interface TopicData extends ReplicaPagedData<ChatTopic, number> {
   excludeStatuses?: string[];
   excludeTriggers?: string[];
   hasMore: boolean;
+  /** Only these triggers (sidebar source filter without `chat`; part of the query identity). */
+  includeTriggers?: string[];
   isExpandingPageSize?: boolean;
   isInbox?: boolean;
   isLoadingMore?: boolean;
@@ -68,6 +82,9 @@ export interface ChatTopicState {
    * whether all topics drawer is open
    */
   allTopicsDrawerOpen: boolean;
+  /** An Agent's Channel run topics by agent id, written only through their replica. */
+  channelRunTopicsMap: Record<string, ChannelRunTopic[]>;
+  channelRunTopicsReplica: ReplicaState<ChannelRunTopic[]>;
   creatingTopic: boolean;
   /**
    * Ids of client-minted topics whose server row does not exist yet (the
@@ -105,6 +122,14 @@ export interface ChatTopicState {
    * conversation-only inside it.
    */
   pendingNewTopicDirectory?: PendingNewTopicDirectory;
+  /**
+   * Model the *next* topic creation should pin instead of the agent's, staged when a conversation
+   * continues in a new topic. Like `pendingNewTopicDirectory` it describes only that one blank
+   * conversation: any other way to a blank conversation, a switch to a real topic, or the send
+   * that creates the topic clears it (a send whose topic rolls back restores it). Keyed by agent
+   * so it never lands on another agent's topic.
+   */
+  pendingNewTopicModel?: PendingNewTopicModel;
   searchTopics: ChatTopic[];
   /**
    * Unified topic data map for each agent
@@ -143,6 +168,8 @@ export const initialTopicState: ChatTopicState = {
   activeTopicId: null as any,
   agentTopicsViewMap: {},
   agentTopicsViewReplica: createReplicaState<TopicData>(),
+  channelRunTopicsMap: {},
+  channelRunTopicsReplica: createReplicaState<ChannelRunTopic[]>(),
   creatingTopicIds: [],
   allTopicsDrawerOpen: false,
   creatingTopic: false,

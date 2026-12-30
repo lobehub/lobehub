@@ -23,6 +23,7 @@ import {
   resolveExpectedTotalCases,
 } from '@/server/services/agentEvalRun/reportResults';
 
+import { assertCanViewTopicTargets } from './_helpers/conversationResourceGuard';
 import { evalRunInputConfigSchema } from './evalRunConfig.schema';
 
 const runStatusSchema = z.enum([
@@ -174,6 +175,10 @@ export const agentEvalExternalRouter = router({
   messagesList: agentEvalExternalProcedure
     .input(z.object({ threadId: z.string().optional(), topicId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
       const conditions = [
         buildWorkspaceWhere(
           { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
@@ -423,6 +428,10 @@ export const agentEvalExternalRouter = router({
   threadsList: agentEvalExternalProcedure
     .input(z.object({ topicId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
       const threads = await ctx.threadModel.queryByTopicId(input.topicId);
 
       return threads.map((thread) => ({

@@ -4,6 +4,7 @@
   "actions.retry": "Zaloguj się ponownie",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "To konto jest już powiązane z innym użytkownikiem",
   "codes.ACCOUNT_NOT_FOUND": "Nie znaleziono konta",
+  "codes.BANNED_USER": "To konto zostało zablokowane. Jeśli uważasz, że to pomyłka, skontaktuj się z pomocą techniczną",
   "codes.BLOCKED_DOMAIN": "Rejestracja z tej domeny e-mail nie jest obsługiwana. Użyj popularnego dostawcy poczty e-mail, takiego jak Gmail lub Outlook.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "Rejestracja z tej domeny e-mail nie jest obsługiwana. Użyj popularnego dostawcy poczty e-mail, takiego jak Gmail lub Outlook.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "Konto uwierzytelniające nie istnieje",

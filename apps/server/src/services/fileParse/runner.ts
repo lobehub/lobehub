@@ -1,12 +1,12 @@
+import { type ChildProcess, fork } from 'node:child_process';
 import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
 
 import { MAX_UPLOAD_FILE_COUNT } from '@lobechat/const';
 import { FileParseBudgetError, UnsupportedFileTypeError } from '@lobechat/file-loaders';
 
-import { FileParseError, isFileParseError } from './errors';
+import { FileParseError } from './errors';
 import type { FileParseJob, FileParseWorkerMessage, SerializedWorkerError } from './protocol';
 import {
   BUDGET_ERROR_NAME,
@@ -17,9 +17,9 @@ import {
 
 /** Limits of one runner. Tests construct their own; production uses these. */
 export interface FileParseRunnerOptions {
-  /** Tasks running at the same time; each one is a thread that may hold up to its heap limit. */
+  /** Tasks running at the same time; each one is a process that may hold up to its heap limit. */
   maxConcurrent: number;
-  /** Heap limit of one worker; it shares the process memory with the request threads. */
+  /** Heap limit of one worker; it shares host memory with the request threads. */
   maxOldGenerationSizeMb: number;
   /** Waiting tasks beyond this are refused at once. */
   maxQueue: number;
@@ -58,59 +58,13 @@ export const DEFAULT_FILE_PARSE_LIMITS = {
 /** Environment a worker is given: parsing needs none of the process credentials. */
 const WORKER_ENV_KEYS = ['DEBUG', 'LANG', 'NODE_ENV', 'TEMP', 'TMP', 'TMPDIR', 'TZ'] as const;
 
-/**
- * A V8 heap flag on the parent process (`--max-old-space-size` and friends, from the command line
- * or `NODE_OPTIONS`) overrides the `resourceLimits` of every worker thread (Node docs, `Worker`
- * options), and neither the worker `env` nor `execArgv` can undo it. So the budget is verified,
- * not assumed: a probe thread, never a parser, reports the heap limit it really got, and an
- * override is reported instead of being taken for the budget.
- */
-const HEAP_PROBE_YOUNG_MB = 48;
-const HEAP_PROBE_SOURCE = `
-const { parentPort } = require('node:worker_threads');
-parentPort.postMessage(require('node:v8').getHeapStatistics().heap_size_limit);
-`;
-
-/**
- * Heap limit (bytes) a thread gets with the given old generation size, as the parent flags leave it.
- * Settles only after the probe thread has exited; a probe that errors or never answers within
- * `timeoutMs` is terminated and rejected, so a stuck probe cannot hold a task forever.
- */
-const probeHeapLimitBytes = (maxOldGenerationSizeMb: number, timeoutMs: number) =>
-  new Promise<number>((resolve, reject) => {
-    let limit: number | undefined;
-    let failure: Error | undefined;
-    const probe = new Worker(HEAP_PROBE_SOURCE, {
-      env: {},
-      eval: true,
-      execArgv: [],
-      resourceLimits: {
-        // Explicit, so the expected limit is exactly old + young instead of a V8 default.
-        maxOldGenerationSizeMb,
-        maxYoungGenerationSizeMb: HEAP_PROBE_YOUNG_MB,
-      },
-    });
-    const timer = setTimeout(() => {
-      failure ??= new Error(`heap probe did not answer within ${timeoutMs}ms`);
-      void probe.terminate();
-    }, timeoutMs);
-    probe.on('message', (value: number) => (limit = value));
-    probe.on('error', (error) => (failure ??= error));
-    probe.on('exit', () => {
-      clearTimeout(timer);
-      if (failure) reject(failure);
-      else if (limit === undefined) reject(new Error('heap probe exited without a result'));
-      else resolve(limit);
-    });
-  });
-
 const buildWorkerEnv = () => {
   const env: Record<string, string> = {};
   for (const key of WORKER_ENV_KEYS) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;
   }
-  return env;
+  return env as NodeJS.ProcessEnv;
 };
 
 export interface FileParseRunOptions {
@@ -140,7 +94,7 @@ const heldBytes = (job: FileParseJob) => {
 };
 
 const toTypedError = (error: SerializedWorkerError, job: FileParseJob): Error => {
-  // Semantics callers branch on survive the thread boundary.
+  // Semantics callers branch on survive the child boundary.
   if (error.name === UNSUPPORTED_FILE_TYPE_ERROR_NAME && job.kind === 'file') {
     return new UnsupportedFileTypeError(error.fileType ?? '', path.basename(job.filePath));
   }
@@ -156,10 +110,10 @@ const toTypedError = (error: SerializedWorkerError, job: FileParseJob): Error =>
 };
 
 /**
- * Runs each parse on its own `worker_threads` thread, so a parser that blocks for seconds blocks
- * only that thread and never the request thread or any timer-driven background work on it.
+ * Runs each parse in its own process, so a parser that blocks for seconds blocks
+ * only that child and never the request thread or other timer-driven background work.
  *
- * A task settles only after the thread has really exited, so the slot, the temp file and the
+ * A task settles only after the child has really exited, so the slot, the temp file and the
  * memory are free by the time the caller continues. There is no main-thread fallback anywhere.
  */
 export const createFileParseRunner = (
@@ -174,45 +128,6 @@ export const createFileParseRunner = (
   };
   const queue: Array<Task & { timer: NodeJS.Timeout }> = [];
   let active = 0;
-  /** The process flags never change, so one successful probe holds for the runner's life. */
-  let heapProbe: Promise<number> | undefined;
-  let heapOverrideReported = false;
-
-  /**
-   * Checks the heap a worker really gets against `maxOldGenerationSizeMb`. A parent V8 heap flag
-   * above it cannot be undone for a thread, and hosts such as Vercel set one on the function
-   * process themselves, so the parse is not refused: it runs with the parent's limit, still on its
-   * own thread and inside the input budgets, and the override is reported once. A smaller limit
-   * is kept: it is inside the budget (a parse may then run out of memory earlier, as a typed
-   * `OUT_OF_MEMORY`).
-   */
-  const checkHeapBudget = async () => {
-    heapProbe ??= probeHeapLimitBytes(
-      options.maxOldGenerationSizeMb,
-      // The default parse budget, not the caller's: a thread cold start must not depend on a tight one.
-      DEFAULT_FILE_PARSE_LIMITS.parseTimeoutMs,
-    );
-    let actualBytes: number;
-    try {
-      actualBytes = await heapProbe;
-    } catch (error) {
-      heapProbe = undefined;
-      throw error;
-    }
-    const allowedBytes = (options.maxOldGenerationSizeMb + HEAP_PROBE_YOUNG_MB) * 1024 * 1024;
-    if (actualBytes > allowedBytes && !heapOverrideReported) {
-      heapOverrideReported = true;
-      console.warn(
-        JSON.stringify({
-          budgetMb: options.maxOldGenerationSizeMb,
-          event: 'file_parse.heap_budget_overridden',
-          hint: 'a parent V8 heap flag (--max-old-space-size / --max-heap-size) overrides the worker limit',
-          workerHeapMb: Math.round(actualBytes / 1024 / 1024),
-        }),
-      );
-    }
-  };
-
   /**
    * Removes a scratch directory. A failure never changes the outcome of the task (the parse result
    * or error stays as it is) but is not silent: one event with the job kind and the filesystem
@@ -260,29 +175,11 @@ export const createFileParseRunner = (
       return release();
     }
 
-    // Before any parser is loaded, so a heap override is reported before the first parse.
-    try {
-      await checkHeapBudget();
-    } catch (error) {
-      task.reject(
-        isFileParseError(error)
-          ? error
-          : new FileParseError(
-              'START_FAILED',
-              'Could not verify the file parse worker heap limit',
-              {
-                cause: error,
-              },
-            ),
-      );
-      return release();
-    }
-
     // A chunk job (epub writes a temp file) gets a scratch directory of its own as `TMPDIR`. A
-    // thread killed at the deadline cannot run its `finally`, so the runner removes the directory
-    // once the thread has exited and before the task settles.
+    // child killed at the deadline cannot run its `finally`, so the runner removes the directory
+    // once the child has exited and before the task settles.
     let scratchDir: string | undefined;
-    let worker: Worker;
+    let worker: ChildProcess;
     try {
       const env = buildWorkerEnv();
       if (task.job.kind === 'chunk') {
@@ -290,12 +187,11 @@ export const createFileParseRunner = (
         env.TMPDIR = scratchDir;
       }
       task.onStart?.();
-      worker = new Worker(workerPath, {
+      worker = fork(workerPath, {
         env,
-        // Keep the parent's loaders (tsx, Sentry preloads…) out of the thread.
-        execArgv: [],
-        resourceLimits: { maxOldGenerationSizeMb: options.maxOldGenerationSizeMb },
-        workerData: task.job,
+        execArgv: ['--max-old-space-size=' + options.maxOldGenerationSizeMb],
+        serialization: 'advanced',
+        stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       });
     } catch (error) {
       if (scratchDir) await removeScratch(scratchDir, task.job.kind);
@@ -308,36 +204,43 @@ export const createFileParseRunner = (
     }
 
     let message: FileParseWorkerMessage | undefined;
-    let workerError: (Error & { code?: string }) | undefined;
+    let workerError: Error | undefined;
+    // Drain diagnostics without retaining parser output. V8 may abort or segfault on OOM.
+    let oom = false;
+    let tail = '';
+    worker.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      const text = tail + chunk;
+      oom ||= /FATAL ERROR:[^\n]*heap out of memory/i.test(text);
+      tail = text.slice(-256);
+    });
     let timedOut = false;
+    const { parseTimeoutMs } = options;
 
-    // Only the exit event settles a task. A thread stuck in native code keeps its slot, its temp
-    // file and the caller waiting: releasing any of them early would let a second parse start
-    // while the first still holds the memory.
+    // Wait for close so all fatal diagnostics have arrived and the child is gone.
     const timeoutTimer = setTimeout(() => {
       timedOut = true;
-      void worker.terminate();
-    }, options.parseTimeoutMs);
+      worker.kill('SIGKILL');
+    }, parseTimeoutMs);
 
     worker.on('message', (value: FileParseWorkerMessage) => {
       message ??= value;
       clearTimeout(timeoutTimer);
-      // The result is in; end the thread and wait for the exit event to settle.
-      void worker.terminate();
+      // The result is in; end the child and wait for the close event to settle.
+      worker.kill('SIGKILL');
     });
     worker.on('error', (error: Error) => {
       workerError ??= error;
     });
-    const settleAfterExit = (code: number) => {
+    const settleAfterExit = (code: number | null, signal: NodeJS.Signals | null) => {
       // Timeout first: a result that arrived after the deadline must not be accepted (and stored).
       if (timedOut) {
         return task.reject(
-          new FileParseError('TIMEOUT', `File parsing exceeded ${options.parseTimeoutMs}ms`),
+          new FileParseError('TIMEOUT', `File parsing exceeded ${parseTimeoutMs}ms`),
         );
       }
       if (message?.type === 'result') return task.resolve(message.value as never);
       if (message?.type === 'error') return task.reject(toTypedError(message.error, task.job));
-      if (workerError?.code === 'ERR_WORKER_OUT_OF_MEMORY') {
+      if (oom) {
         return task.reject(
           new FileParseError(
             'OUT_OF_MEMORY',
@@ -348,28 +251,43 @@ export const createFileParseRunner = (
       }
       if (workerError) {
         return task.reject(
-          new FileParseError('WORKER_FAILED', `File parse worker failed: ${workerError.message}`, {
-            cause: workerError,
-          }),
+          new FileParseError(
+            worker.pid ? 'WORKER_FAILED' : 'START_FAILED',
+            `File parse worker failed: ${workerError.message}`,
+            {
+              cause: workerError,
+            },
+          ),
         );
       }
       task.reject(
         new FileParseError(
           'WORKER_FAILED',
-          `File parse worker exited with code ${code} without a result`,
+          `File parse worker exited with ${signal ?? code} without a result`,
         ),
       );
     };
-    worker.on('exit', (code) => {
+    worker.once('close', (code, signal) => {
       clearTimeout(timeoutTimer);
       void (async () => {
         // The scratch directory is gone, and the slot free, before the caller hears the outcome.
         if (scratchDir) await removeScratch(scratchDir, task.job.kind);
         active -= 1;
-        settleAfterExit(code);
+        settleAfterExit(code, signal);
         pump();
       })();
     });
+    try {
+      worker.send(task.job, (error) => {
+        if (error) {
+          workerError ??= error;
+          worker.kill('SIGKILL');
+        }
+      });
+    } catch (error) {
+      workerError = error as Error;
+      worker.kill('SIGKILL');
+    }
   };
 
   function pump() {

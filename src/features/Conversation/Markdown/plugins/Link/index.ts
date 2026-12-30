@@ -1,6 +1,7 @@
 import { EntityLinkElement } from '@/features/EntityLink';
 
 import { type MarkdownElement } from '../type';
+import { remarkAutolinkBoundary } from './remarkAutolinkBoundary';
 import { ConversationLink } from './Render';
 
 /**
@@ -12,6 +13,7 @@ import { ConversationLink } from './Render';
 const LinkElement: MarkdownElement = {
   Component: ConversationLink,
   rehypePlugin: EntityLinkElement.rehypePlugin,
+  remarkPlugin: remarkAutolinkBoundary,
   scope: 'all',
   tag: EntityLinkElement.tag,
 };

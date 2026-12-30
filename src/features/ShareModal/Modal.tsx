@@ -22,6 +22,8 @@ type ShareTabRendererState =
 export interface OpenShareModalOptions {
   afterClose?: () => void;
   context?: Partial<ConversationContext>;
+  /** Names the export when the chat store holds no row of the topic. */
+  title?: string;
 }
 
 const ShareModalContent = memo(() => {
@@ -55,22 +57,22 @@ const ShareModalContent = memo(() => {
   const tabItems = useMemo(
     () => [
       {
-        icon: isMobile ? undefined : <Icon icon={ImageIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={ImageIcon} />,
         key: ShareTab.Screenshot,
         label: t('shareModal.format.image'),
       },
       {
-        icon: isMobile ? undefined : <Icon icon={FileTextIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={FileTextIcon} />,
         key: ShareTab.Text,
         label: t('shareModal.format.markdown'),
       },
       {
-        icon: isMobile ? undefined : <Icon icon={FileDownIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={FileDownIcon} />,
         key: ShareTab.PDF,
         label: t('shareModal.pdf'),
       },
       {
-        icon: isMobile ? undefined : <Icon icon={BracesIcon} size={14} />,
+        icon: isMobile ? undefined : <Icon icon={BracesIcon} />,
         key: ShareTab.JSON,
         label: 'JSON',
       },
@@ -120,10 +122,11 @@ ShareModalContent.displayName = 'ShareModalContent';
 export const openShareModal = ({
   afterClose,
   context,
+  title,
 }: OpenShareModalOptions = {}): ModalInstance =>
   createModal({
     content: (
-      <ShareDataProvider context={context}>
+      <ShareDataProvider context={context} title={title}>
         <ShareModalContent />
       </ShareDataProvider>
     ),

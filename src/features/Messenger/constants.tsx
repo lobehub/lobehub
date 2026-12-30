@@ -6,11 +6,11 @@ import type { MessengerPlatform } from './platforms';
 export { type MessengerPlatform, SUPPORTED_MESSENGER_PLATFORMS } from './platforms';
 
 export const PLATFORM_TAB_ICONS: Record<MessengerPlatform, ReactNode> = {
-  discord: <Discord.Color size={16} />,
-  linq: <IMessage.Color size={16} />,
-  slack: <Slack.Color size={16} />,
-  telegram: <Telegram.Color size={16} />,
-  wechat: <WeChat.Color size={16} />,
+  discord: <Discord.Color size="1em" />,
+  linq: <IMessage.Color size="1em" />,
+  slack: <Slack.Color size="1em" />,
+  telegram: <Telegram.Color size="1em" />,
+  wechat: <WeChat.Color size="1em" />,
 };
 
 export const PlatformAvatar = ({

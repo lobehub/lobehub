@@ -1,4 +1,5 @@
 import { hasApiKeyScope, isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
+import { MAX_DISMISSED_CARD_KEY_LENGTH, MAX_DISMISSED_CARDS } from '@lobechat/const/dismissedCards';
 import { MAX_ISLAND_DISMISSALS } from '@lobechat/const/goal';
 import type { UserSettings } from '@lobechat/types';
 import {
@@ -12,6 +13,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { RbacModel } from '@/database/models/rbac';
+import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -25,13 +27,57 @@ const WORKSPACE_UPDATE_PERMISSION = 'workspace:update:all';
 
 const WORKSPACE_CONTENT_PERMISSIONS = ['agent:update:all', 'agent:update:owner'] as const;
 
-const hasOwnerSettingChange = (input: Partial<UserSettings>) =>
+/** Only which sections are present matters to the gate, not their shape. */
+type SettingsSections = Partial<Record<keyof UserSettings, unknown>>;
+
+const hasOwnerSettingChange = (input: SettingsSections) =>
   OWNER_SETTING_KEYS.some((key) => input[key] !== undefined);
 
-const hasMemberSettingChange = (input: Partial<UserSettings>) =>
+const hasMemberSettingChange = (input: SettingsSections) =>
   MEMBER_SETTING_KEYS.some((key) => input[key] !== undefined);
 
+/**
+ * Inside a workspace, owner-level settings (default agent, system agent, …)
+ * need `workspace:update` and member-level ones need agent update rights.
+ * Shared by `updateSettings` and the REST `PATCH /users/me/settings`.
+ */
+export const assertCanUpdateWorkspaceSettings = async (
+  ctx: { serverDB: LobeChatDatabase; userId: string; workspaceId?: string | null },
+  input: SettingsSections,
+) => {
+  if (!ctx.workspaceId || !(hasOwnerSettingChange(input) || hasMemberSettingChange(input))) return;
+
+  const rbac = new RbacModel(ctx.serverDB, ctx.userId);
+  const allowed = hasOwnerSettingChange(input)
+    ? await rbac.hasPermission(WORKSPACE_UPDATE_PERMISSION, { workspaceId: ctx.workspaceId })
+    : await rbac.hasAnyPermission([...WORKSPACE_CONTENT_PERMISSIONS], {
+        workspaceId: ctx.workspaceId,
+      });
+
+  if (!allowed) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'You do not have permission to perform this action.',
+    });
+  }
+};
+
 export const settingsRouter = router({
+  /**
+   * Record cards the user closed for good (a delivered Coding Plan's card, say), so every client
+   * of the account stops showing them; clients read them back from `preference.dismissedCards`.
+   * Append-only, so it never takes the whole preference. Returns the stored list.
+   */
+  addDismissedCards: userProcedure
+    .input(
+      z.object({
+        keys: z
+          .array(z.string().min(1).max(MAX_DISMISSED_CARD_KEY_LENGTH))
+          .min(1)
+          .max(MAX_DISMISSED_CARDS),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => ctx.userModel.addDismissedCards(input.keys)),
   /**
    * Record goal asks the user waved off the approval island. Kept server-side
    * so every client of the account stops showing them; the goal island reads
@@ -62,6 +108,25 @@ export const settingsRouter = router({
   updatePreference: userProcedure.input(UserPreferenceSchema).mutation(async ({ ctx, input }) => {
     return ctx.userModel.updatePreference(input);
   }),
+  /**
+   * Star or unstar a model of the model switch panel. Its own mutation for the same reasons as
+   * `setWorktreeModeDir` below: `updatePreference` deep-merges arrays by index, and the cap
+   * must be applied against the stored copy.
+   */
+  setFavoriteModel: userProcedure
+    .input(
+      z.object({
+        favorite: z.boolean(),
+        model: z.string().min(1).max(512),
+        provider: z.string().min(1).max(512),
+      }),
+    )
+    .mutation(async ({ ctx, input }) =>
+      ctx.userModel.setFavoriteModel(
+        { model: input.model, provider: input.provider },
+        input.favorite,
+      ),
+    ),
   /**
    * Personal-mode "New worktree" switch for one directory. Its own mutation:
    * `updatePreference` deep-merges arrays by index, and the list's cap must be
@@ -130,23 +195,7 @@ export const settingsRouter = router({
       });
     }
 
-    if (ctx.workspaceId && (hasOwnerSettingChange(res) || hasMemberSettingChange(res))) {
-      const rbac = new RbacModel(ctx.serverDB, ctx.userId);
-      const allowed = hasOwnerSettingChange(res)
-        ? await rbac.hasPermission(WORKSPACE_UPDATE_PERMISSION, {
-            workspaceId: ctx.workspaceId,
-          })
-        : await rbac.hasAnyPermission([...WORKSPACE_CONTENT_PERMISSIONS], {
-            workspaceId: ctx.workspaceId,
-          });
-
-      if (!allowed) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: 'You do not have permission to perform this action.',
-        });
-      }
-    }
+    await assertCanUpdateWorkspaceSettings(ctx, res);
 
     // Encrypt keyVaults; only touch the column when the caller sent the field,
     // so a settings update without `keyVaults` no longer clears stored creds

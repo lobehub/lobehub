@@ -18,6 +18,7 @@ import {
 import { memo } from 'react';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 
 const TYPE_ICONS: Record<FavoriteType, LucideIcon> = {
   agent: BotIcon,
@@ -40,7 +41,7 @@ interface FavoriteIconProps {
   type: FavoriteType;
 }
 
-const FavoriteIcon = memo<FavoriteIconProps>(({ icon, size = 16, title, type }) => {
+const FavoriteIcon = memo<FavoriteIconProps>(({ icon, size = ICON_SIZE.md, title, type }) => {
   if (icon) return <Avatar avatar={icon} shape={'square'} size={size + 2} title={title} />;
 
   return (

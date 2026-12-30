@@ -79,6 +79,24 @@ describe('RendererUrlManager', () => {
         name: 'index.html',
       });
     });
+
+    it('serves the stream viewer its own entry', async () => {
+      const { RendererUrlManager } = await import('../RendererUrlManager');
+      const manager = new RendererUrlManager();
+
+      mockPathExistsSync.mockImplementation(
+        (p: string) => p === '/mock/export/out/apps/desktop/stream.html',
+      );
+
+      const resolved = await manager.resolveRendererFilePath(
+        new URL('app://renderer/stream?name=Mac'),
+      );
+
+      expect(resolved).toEqual({
+        filePath: '/mock/export/out/apps/desktop/stream.html',
+        name: 'stream.html',
+      });
+    });
   });
 
   describe('setActiveRenderer', () => {

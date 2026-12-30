@@ -25,6 +25,7 @@ const entries = {
     '<script src="/assets/index.js"></script>',
   ),
   'dist/renderer/apps/desktop/popup.html': Buffer.from('<script src="/assets/index.js"></script>'),
+  'dist/renderer/apps/desktop/stream.html': Buffer.from('<script src="/assets/index.js"></script>'),
   'dist/renderer/assets/index.js': Buffer.from('index'),
 };
 let root;

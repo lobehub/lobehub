@@ -1,5 +1,6 @@
 export * from './audio';
 export * from './base64';
+export * from './checkToolArguments';
 export * from './chunkers';
 export * from './client/cookie';
 export * from './dedupeBy';
@@ -25,6 +26,7 @@ export * from './pricing';
 export * from './safeParseJSON';
 export * from './sanitizeToolCallArguments';
 export * from './sleep';
+export * from './stableJsonDigest';
 export * from './timing';
 export * from './truncateSurrogateSafe';
 export * from './uriParser';

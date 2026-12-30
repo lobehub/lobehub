@@ -169,7 +169,7 @@ const EntityList = memo(() => {
           <Button
             block
             loading={isLoadingMore}
-            type={'text'}
+            variant={'ghost'}
             {...stylex.props(styles.more)}
             onClick={loadMore}
           >

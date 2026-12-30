@@ -223,6 +223,10 @@ describe('resolveRunOutcome', () => {
     expect(resolveRunOutcome('device_offline')).toBe('interrupted');
   });
 
+  it('reads a run that found nothing to do as skipped, not as an interruption', () => {
+    expect(resolveRunOutcome('skipped')).toBe('skipped');
+  });
+
   it('does not claim success or failure for a status it does not know', () => {
     expect(resolveRunOutcome('something_new')).toBe('interrupted');
   });

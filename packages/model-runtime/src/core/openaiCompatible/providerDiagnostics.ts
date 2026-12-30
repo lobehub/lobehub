@@ -24,6 +24,7 @@ const RESPONSE_HEADER_NAMES = [
   'server-timing',
   'trace-id',
   'x-aihubmix-request-id',
+  'x-lobebase-request-id',
   'x-request-id',
   'x-stainless-request-id',
   'x-trace-id',
@@ -189,6 +190,7 @@ export const recordOpenAIResponseMetadata = (
     headers['request-id'] ??
     headers['x-request-id'] ??
     headers['x-aihubmix-request-id'] ??
+    headers['x-lobebase-request-id'] ??
     headers['x-stainless-request-id'];
 };
 
@@ -216,8 +218,9 @@ export const recordOpenAIChatCompletionChunk = (
       reasoning_content?: string;
     };
 
-    if (typeof delta.content === 'string') {
-      recordStringContent(diagnostics, event, delta.content, 'text');
+    const text = delta.content || delta.refusal;
+    if (typeof text === 'string') {
+      recordStringContent(diagnostics, event, text, 'text');
     }
 
     const reasoning = delta.reasoning_content ?? delta.reasoning;
@@ -262,6 +265,11 @@ export const recordOpenAIResponseStreamEvent = (
 
   if (type === 'response.output_text.delta' || type === 'response.output_text.done') {
     const content = getString(type.endsWith('.delta') ? rawChunk.delta : rawChunk.text);
+    if (content) recordStringContent(diagnostics, event, content, 'text');
+  }
+
+  if (type === 'response.refusal.delta' || type === 'response.refusal.done') {
+    const content = getString(type.endsWith('.delta') ? rawChunk.delta : rawChunk.refusal);
     if (content) recordStringContent(diagnostics, event, content, 'text');
   }
 
@@ -396,8 +404,9 @@ export const recordOpenAIChatCompletionResponse = async (
       reasoning?: string;
       reasoning_content?: string;
     };
-    if (typeof message.content === 'string') {
-      recordStringContent(diagnostics, event, message.content, 'text');
+    const text = message.content || message.refusal;
+    if (typeof text === 'string') {
+      recordStringContent(diagnostics, event, text, 'text');
     }
     const reasoning = message.reasoning_content ?? message.reasoning;
     if (typeof reasoning === 'string') {

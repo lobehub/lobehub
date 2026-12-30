@@ -1,4 +1,8 @@
-import { API_KEY_FULL_ACCESS_SCOPE, isValidApiKeyScope } from '@lobechat/const';
+import {
+  explicitScopesBeyondIssuer,
+  isValidApiKeyScope,
+  normalizeApiKeyScopes,
+} from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -13,14 +17,33 @@ import { WorkspaceModel } from '@/database/models/workspace';
 import { WorkspaceAuditLogModel } from '@/database/models/workspaceAuditLog';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { AGENT_INBOX_KEY_MAX_DAYS, createAgentInboxKey } from '@/server/services/agentInbox/key';
 
 const apiKeyScopesSchema = z
   .array(z.string().refine(isValidApiKeyScope, { message: 'Unknown API key scope' }))
   .min(1)
   .nullish();
 
-const normalizeScopes = (scopes: string[] | null | undefined) =>
-  scopes?.includes(API_KEY_FULL_ACCESS_SCOPE) ? [API_KEY_FULL_ACCESS_SCOPE] : scopes;
+/**
+ * Normalize the requested scopes, refusing an explicit scope (`device:operate`)
+ * the calling API key does not hold itself — full access never carried one, so
+ * a key minting or widening another with it would be an escalation. Session
+ * callers (`apiKeyScopes` undefined) may grant any catalog scope.
+ */
+const normalizeScopes = (ctx: object, scopes: string[] | null | undefined) => {
+  const issuerScopes = (ctx as { apiKeyScopes?: string[] | null }).apiKeyScopes;
+  if (issuerScopes !== undefined) {
+    const beyond = explicitScopesBeyondIssuer(scopes, issuerScopes);
+    if (beyond.length > 0) {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: `An API key cannot grant a scope it does not hold: ${beyond.join(', ')}`,
+      });
+    }
+  }
+
+  return normalizeApiKeyScopes(scopes);
+};
 
 /**
  * Reads `workspaceRole` as an optional context field: the cloud workspace-auth
@@ -71,6 +94,34 @@ const recordApiKeyAudit = async (
 };
 
 export const apiKeyRouter = router({
+  /**
+   * Mint the inbox key of a hosted External Agent the caller owns: it lets that agent take its
+   * queued runs and post their replies (`/api/v1/agent/inbox`) and nothing else. The plaintext is
+   * returned once; the key is listed and revoked with the caller's other keys.
+   */
+  createAgentInboxKey: apiKeyProcedure
+    .use(withScopedPermission('api_key:create'))
+    .input(
+      z.object({
+        agentId: z.string().min(1),
+        expiresInDays: z.number().int().min(1).max(AGENT_INBOX_KEY_MAX_DAYS).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const result = await createAgentInboxKey(ctx.serverDB, {
+        ...input,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      await recordApiKeyAudit(ctx, {
+        action: 'api_key.created',
+        metadata: { agentId: input.agentId, expiresAt: result.expiresAt, name: result.name },
+        resourceId: result.id,
+      });
+
+      return result;
+    }),
+
   createApiKey: apiKeyProcedure
     .use(withScopedPermission('api_key:create'))
     .input(
@@ -100,7 +151,7 @@ export const apiKeyRouter = router({
         }
       }
 
-      const scopes = normalizeScopes(input.scopes);
+      const scopes = normalizeScopes(ctx, input.scopes);
       // Plaintext goes back to the creator exactly once so the UI can show a
       // copy-now step; list/detail reads keep returning the stored record.
       const result = await ctx.apiKeyModel.createWithPlaintext({ ...input, scopes });
@@ -195,7 +246,8 @@ export const apiKeyRouter = router({
 
       const nextValue = {
         ...input.value,
-        scopes: input.value.scopes === undefined ? undefined : normalizeScopes(input.value.scopes),
+        scopes:
+          input.value.scopes === undefined ? undefined : normalizeScopes(ctx, input.value.scopes),
       };
       const result = await ctx.apiKeyModel.update(input.id, nextValue);
       await recordApiKeyAudit(ctx, {

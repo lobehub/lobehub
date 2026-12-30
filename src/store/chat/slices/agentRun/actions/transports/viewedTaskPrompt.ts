@@ -1,7 +1,13 @@
 import { withConversationGoalPrompt } from '@lobechat/builtin-tool-goal';
-import { buildTaskDetailPrompt, buildTaskListPrompt } from '@lobechat/prompts';
+import {
+  buildGoalOverviewPrompt,
+  buildTaskDetailPrompt,
+  buildTaskListPrompt,
+} from '@lobechat/prompts';
 import type { ConversationContext } from '@lobechat/types';
+import { buildGoalOverviewContext } from '@lobechat/types';
 
+import { getGoalStoreState } from '@/store/goal';
 import { getTaskStoreState } from '@/store/task';
 
 /**
@@ -37,19 +43,33 @@ export const buildViewedTaskPrompt = (
 };
 
 /**
+ * Goal overview for the Goal page side conversation, from the graph snapshot
+ * the page renders. Returns undefined outside a Goal page or before it loads.
+ */
+export const buildViewedGoalPrompt = (
+  context: Pick<ConversationContext, 'viewedGoal'> | undefined,
+): string | undefined => {
+  const goalId = context?.viewedGoal?.goalId;
+  if (!goalId) return;
+
+  const snapshot = getGoalStoreState().goalGraphById[goalId];
+  if (snapshot) return buildGoalOverviewPrompt(buildGoalOverviewContext(snapshot));
+};
+
+/**
  * Static instructions for a local hetero agent: its own system context, the
  * `/goal` instructions (it plans through `lh` in the same run, not a tool) and
- * the Tasks page it was asked from.
+ * the Tasks or Goal page it was asked from.
  */
 export const withHeteroContext = (
   agentSystemContext: string | undefined,
   message: string,
-  context: Pick<ConversationContext, 'defaultTaskAssigneeAgentId' | 'viewedTask'>,
+  context: Pick<ConversationContext, 'defaultTaskAssigneeAgentId' | 'viewedGoal' | 'viewedTask'>,
 ): string | undefined => {
-  const viewedTaskPrompt = buildViewedTaskPrompt(context);
-  const systemContext = viewedTaskPrompt
-    ? [agentSystemContext?.trim(), viewedTaskPrompt].filter(Boolean).join('\n\n')
-    : agentSystemContext;
+  const systemContext =
+    [agentSystemContext?.trim(), buildViewedTaskPrompt(context), buildViewedGoalPrompt(context)]
+      .filter(Boolean)
+      .join('\n\n') || undefined;
 
   return withConversationGoalPrompt(systemContext, message);
 };

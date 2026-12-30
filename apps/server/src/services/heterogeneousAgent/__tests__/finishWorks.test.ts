@@ -8,7 +8,7 @@ import { HeteroTraceRecorder } from '../HeteroTraceRecorder';
 
 const finish = async (result: 'error' | 'success') => {
   const order: string[] = [];
-  vi.spyOn(HeteroTraceRecorder.prototype, 'finalize').mockResolvedValue(undefined as any);
+  vi.spyOn(HeteroTraceRecorder.prototype, 'prepareFinalize').mockResolvedValue(null);
   const registerFileWorks = vi
     .spyOn(CompletionLifecycle.prototype, 'registerFileWorks')
     .mockImplementation(async (_operationId, state) => {
@@ -62,7 +62,7 @@ describe('HeterogeneousAgentService.heteroFinish — Works', () => {
   it('tells the completion lifecycle the Works are registered so it does not scan again', async () => {
     const { dispatchHooks } = await finish('success');
 
-    const [, state] = dispatchHooks.mock.calls[0] as [string, any];
+    const [, state] = dispatchHooks.mock.calls[0];
     expect(state.metadata._fileWorksRegistered).toBe(true);
   });
 

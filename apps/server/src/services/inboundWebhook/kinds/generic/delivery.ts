@@ -4,15 +4,18 @@ import { GENERIC_WEBHOOK_THREAD_KEY_MAX } from '@lobechat/types';
 
 import type { DeliveryResult, InboundDeliveryRequest } from '../types';
 
-/** Query parameters the receiver reads itself; they are not part of the payload. */
-const RESERVED_QUERY = new Set(['thread']);
+/**
+ * Query parameters the receiver reads itself; they are not part of the payload. `key` is the
+ * caller's credential: kept out, it never reaches the stored delivery or the Agent's prompt.
+ */
+const RESERVED_QUERY = new Set(['thread', 'key']);
 const MAX_EVENT_ID = 200;
 
 /** Request headers worth handing the Agent: content shape, sender, and event-style `X-` headers. */
 const SENSITIVE_HEADER =
   /auth|token|signature|secret|key|cookie|forwarded|session|csrf|(^|-)ip(-|$)/i;
 const INFRA_HEADER =
-  /^x-(vercel|amz|middleware|nextjs|real|cloud|cf|envoy|b3|datadog|request-start)/i;
+  /^x-(vercel|amz|middleware|nextjs|real|cloud|cf|envoy|b3|datadog|request-start|lobehub-)/i;
 export const pickHeaders = (headers: Headers): Record<string, string> => {
   const picked: Record<string, string> = {};
   for (const [name, value] of headers) {

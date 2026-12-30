@@ -5,6 +5,7 @@ import { memo } from 'react';
 import urlJoin from 'url-join';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { OFFICIAL_URL } from '@/const/url';
 
 import ShareButton from '../../../../features/ShareButton';
@@ -18,7 +19,7 @@ const ActionButton = memo(() => {
       <ChatWithModel />
       <ShareButton
         meta={{
-          avatar: <ModelIcon model={identifier} size={64} type={'avatar'} />,
+          avatar: <ModelIcon model={identifier} size={ICON_DISPLAY_SIZE.xl} type={'avatar'} />,
           desc: description,
           hashtags: providers?.map((item) => item.name) || [],
           title: displayName || identifier,

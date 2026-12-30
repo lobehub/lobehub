@@ -10,24 +10,30 @@ import { conversationSelectors, useConversationStore } from '@/features/Conversa
 import SuggestQuestions from '@/features/SuggestQuestions';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
+import { useDensity } from '@/styles/density';
 
 const AgentBuilderWelcome = memo(() => {
   const { t } = useTranslation('chat');
   const agentId = useConversationStore(conversationSelectors.agentId);
   const agent = useAgentStore(agentByIdSelectors.getAgentConfigById(agentId));
+  const { compact, tokens } = useDensity();
 
   return (
     <>
       <Flexbox flex={1} />
       <Flexbox
-        gap={12}
+        gap={tokens.spaceBase}
         width={'100%'}
         style={{
-          paddingBottom: 16,
+          paddingBottom: tokens.spaceXl,
         }}
       >
-        <Avatar avatar={agent?.avatar || DEFAULT_INBOX_AVATAR} shape={'square'} size={78} />
-        <Text fontSize={24} weight={'bold'}>
+        <Avatar
+          avatar={agent?.avatar || DEFAULT_INBOX_AVATAR}
+          shape={'square'}
+          size={compact ? 64 : 78}
+        />
+        <Text fontSize={tokens.headingFontSize} weight={'bold'}>
           {t('pageCopilot.title')}
         </Text>
         <SuggestQuestions count={3} mode="write" />

@@ -6,7 +6,8 @@ import type {
 
 export type SessionStatus = 'imported' | 'linked' | 'new' | 'syncable';
 
-export type ImportRowState = { inserted: number; ok: true } | { ok: false } | 'pending' | 'running';
+export type ImportRowState =
+  { inserted: number; ok: true; skipped?: boolean } | { ok: false } | 'pending' | 'running';
 
 export const dirKeyOf = (source: HeteroSessionImportSource, workingDirectory: string) =>
   `${source}::${workingDirectory}`;
@@ -36,8 +37,9 @@ export const deriveSessionStatus = (
   if (status.linked.includes(digest.sessionId)) return 'linked';
   const imported = status.imported.find((i) => i.topicClientId === topicClientIdOf(digest));
   if (!imported) return 'new';
-  if (digest.endAt && imported.sourceEndAt && digest.endAt > imported.sourceEndAt)
-    return 'syncable';
+  // no fingerprint: an earlier import stopped before its last chunk, so finish it
+  if (!imported.sourceEndAt) return 'syncable';
+  if (digest.endAt && digest.endAt > imported.sourceEndAt) return 'syncable';
   return 'imported';
 };
 

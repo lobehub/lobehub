@@ -30,6 +30,6 @@ export const getClaudeCodeQuota = (
 ): Promise<ClaudeCodeQuotaSnapshot> =>
   quotaCache.get(
     createQuotaCacheKey('claude-code', params.env),
-    () => fetchClaudeCodeQuota({ env: params.env }),
+    () => fetchClaudeCodeQuota({ env: params.env, force: params.force }),
     { force: params.force },
   );

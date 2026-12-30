@@ -125,9 +125,14 @@ export class TaskRecommendationService {
     if (!hasCompletedTriggerSource) throw new TaskRecommendationNotFoundError();
 
     // Recommendation providers collect connector data independently. The first completed
-    // Understanding source controls when generation starts, not which selected connectors it uses.
+    // Understanding source controls when generation starts, not which selected connectors it uses,
+    // while sources that have already terminally failed in Understanding are skipped.
     const providerIds = Object.keys(understanding.data.sources)
-      .filter((providerId) => this.dependencies.providers.has(providerId))
+      .filter(
+        (providerId) =>
+          this.dependencies.providers.has(providerId) &&
+          understanding.data.sources[providerId]?.status !== 'failed',
+      )
       .sort();
     if (providerIds.length === 0) throw new TaskRecommendationNotFoundError();
 
@@ -251,16 +256,25 @@ export class TaskRecommendationService {
       responseLanguage,
       writingGuide: this.dependencies.configurator.writing,
     });
-    const allowedSources = new Map(collected.sources.map((source) => [source.url, source]));
+    const stripTrailingSlash = (url: string) => url.replace(/\/+$/, '');
+    const allowedSources = new Map(
+      collected.sources.flatMap((source) => [
+        [source.url, source] as const,
+        [stripTrailingSlash(source.url), source] as const,
+      ]),
+    );
     const recommendations = output
       .slice(0, effectiveLimit)
       .map((item) => {
+        const seenSourceUrls = new Set<string>();
         const sources = [...new Set(item.sourceUrls)]
-          .slice(0, this.dependencies.configurator.writing.maxSourcesPerRecommendation)
           .flatMap((url) => {
-            const source = allowedSources.get(url);
-            return source ? [source] : [];
-          });
+            const source = allowedSources.get(url) ?? allowedSources.get(stripTrailingSlash(url));
+            if (!source || seenSourceUrls.has(source.url)) return [];
+            seenSourceUrls.add(source.url);
+            return [source];
+          })
+          .slice(0, this.dependencies.configurator.writing.maxSourcesPerRecommendation);
         return {
           checked: true,
           id: recommendationId(providerId, item.title, item.instruction),

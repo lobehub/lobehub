@@ -28,6 +28,13 @@ const webBrowsingManifest: LobeToolManifest = {
 
 const userTurn = { content: 'Hello', id: 'u-1', role: 'user' } as UIChatMessage;
 const skillsTool = (apiName: string) => `${SkillsIdentifier}____${apiName}`;
+const authoringApis = [
+  SkillsApiName.listSkills,
+  SkillsApiName.getSkill,
+  SkillsApiName.createSkill,
+  SkillsApiName.updateSkill,
+];
+
 const skillsToolNames = (tools: { function: { name: string } }[] = []) =>
   tools.map((tool) => tool.function.name).filter((name) => name.startsWith(SkillsIdentifier));
 
@@ -56,7 +63,7 @@ const buildRun = (chatConfig: Partial<ResolvedAgentConfig['chatConfig']> = {}) =
       // Wider than the prompt set: it also holds what the activator can discover.
       manifestMap: {
         ...Object.fromEntries(enabledManifests.map((manifest) => [manifest.identifier, manifest])),
-        'lobe-skill-store': { ...webBrowsingManifest, identifier: 'lobe-skill-store' },
+        'builtin-skill-store': { ...webBrowsingManifest, identifier: 'builtin-skill-store' },
       },
       sourceMap: {},
       tools: [...tools],
@@ -77,7 +84,12 @@ describe('deferClientSkillsTool', () => {
 
     const deferred = await deferClientSkillsTool(run, { messages: [userTurn] });
 
-    const shellTools = [skillsTool(SkillsApiName.runCommand), skillsTool(SkillsApiName.exportFile)];
+    const shellTools = [
+      skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
+      skillsTool(SkillsApiName.exportFile),
+      ...authoringApis.map(skillsTool),
+    ];
     expect(deferred.agentConfig.enabledToolIds).toContain(SkillsIdentifier);
     expect(skillsToolNames(deferred.agentConfig.tools)).toEqual(shellTools);
     expect(skillsToolNames(deferred.state.operationToolSet!.tools)).toEqual(shellTools);
@@ -87,7 +99,11 @@ describe('deferClientSkillsTool', () => {
     )!;
     expect(promptManifest.api.map((api) => api.name)).toEqual([
       SkillsApiName.runCommand,
+
+      SkillsApiName.getCommandOutput,
+
       SkillsApiName.exportFile,
+      ...authoringApis,
     ]);
     expect(promptManifest.systemRole).not.toContain('activateSkill');
     expect(deferred.state.operationToolSet!.manifestMap[SkillsIdentifier]).toBe(promptManifest);
@@ -97,7 +113,7 @@ describe('deferClientSkillsTool', () => {
       [SkillsIdentifier]: SkillsManifest,
     });
     // Discoverable tools stay in the state's map.
-    expect(deferred.state.operationToolSet!.manifestMap['lobe-skill-store']).toBeDefined();
+    expect(deferred.state.operationToolSet!.manifestMap['builtin-skill-store']).toBeDefined();
 
     const activator = deferred.agentConfig.enabledManifests!.find(
       (manifest) => manifest.identifier === LobeActivatorIdentifier,
@@ -168,7 +184,9 @@ describe('deferClientSkillsTool', () => {
 
       expect(skillsToolNames(resumed.agentConfig.tools)).toEqual([
         skillsTool(SkillsApiName.runCommand),
+        skillsTool(SkillsApiName.getCommandOutput),
         skillsTool(SkillsApiName.exportFile),
+        ...authoringApis.map(skillsTool),
       ]);
       // The state already carries the narrowed set and the deferred manifest.
       expect(resumed.state).toBe(started.state);

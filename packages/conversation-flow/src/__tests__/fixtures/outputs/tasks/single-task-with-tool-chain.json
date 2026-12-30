@@ -72,6 +72,7 @@
       "children": [
         {
           "content": "",
+          "createdAt": 1739032788546,
           "id": "msg-assistant-1",
           "performance": {
             "duration": 5611,
@@ -88,6 +89,7 @@
               "identifier": "lobe-agent",
               "result": {
                 "content": "🚀 Triggered async task for execution:\n- Write 400-word story and save to Notebook",
+                "createdAt": 1739032808194,
                 "id": "msg-tool-1",
                 "state": {
                   "task": {
@@ -108,7 +110,9 @@
             "totalInputTokens": 12324,
             "totalOutputTokens": 177,
             "totalTokens": 12501
-          }
+          },
+          "model": "gpt-4",
+          "provider": "openai"
         }
       ],
       "performance": {
@@ -158,6 +162,7 @@
       "children": [
         {
           "content": "",
+          "createdAt": 1739032858762,
           "id": "msg-assistant-2",
           "performance": {
             "duration": 7977,
@@ -174,6 +179,7 @@
               "identifier": "lobe-notebook",
               "result": {
                 "content": "📝 Document \"Eleven Oh Seven\" created successfully",
+                "createdAt": 1739032879049,
                 "id": "msg-tool-2",
                 "state": {
                   "document": {
@@ -192,10 +198,13 @@
             "totalInputTokens": 13004,
             "totalOutputTokens": 574,
             "totalTokens": 13578
-          }
+          },
+          "model": "gpt-4",
+          "provider": "openai"
         },
         {
           "content": "Async task completed. The story has been written and saved to Notebook as \"Eleven Oh Seven\".",
+          "createdAt": 1739032886810,
           "id": "msg-assistant-summary",
           "performance": {
             "duration": 2422,
@@ -208,7 +217,9 @@
             "totalInputTokens": 13059,
             "totalOutputTokens": 74,
             "totalTokens": 13133
-          }
+          },
+          "model": "gpt-4",
+          "provider": "openai"
         }
       ],
       "performance": {

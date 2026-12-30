@@ -586,3 +586,116 @@ describe('agentNotifyRouter.notify — remote hetero terminal signal', () => {
     expect(mockOpTouchRunning).not.toHaveBeenCalled();
   });
 });
+
+describe('agentNotifyRouter.notify — an external agent run token', () => {
+  // `oidcAuth` resolves an `agent:notify` operation token to this scope.
+  const scopedCaller = () =>
+    agentNotifyRouter.createCaller({
+      heteroOperationScope: OP,
+      serverDB: {},
+      userId: 'user-1',
+    } as any);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTopicFindById.mockResolvedValue({
+      agentId: 'agent-1',
+      metadata: { runningOperation: { assistantMessageId: FINAL_MSG_ID, operationId: OP } },
+    });
+    mockOpFindById.mockResolvedValue({ agentId: 'agent-1', topicId: TOPIC });
+    mockMessageFindById.mockResolvedValue({ content: '', topicId: TOPIC });
+    mockMessageCreate.mockResolvedValue({ id: 'msg-new' });
+  });
+
+  it("posts the run's own reply, as its operation", async () => {
+    await scopedCaller().notify({ content: 'hello', role: 'assistant', topicId: TOPIC });
+
+    expect(mockOpFindById).toHaveBeenCalledWith(OP);
+    expect(mockExecAgent).not.toHaveBeenCalled();
+  });
+
+  it("edits only its own run's reply, never someone else's message in the topic", async () => {
+    mockOpFindById.mockResolvedValue({
+      agentId: 'agent-1',
+      createdAt: new Date('2026-12-03T10:00:00Z'),
+      topicId: TOPIC,
+    });
+
+    // Its own placeholder.
+    await scopedCaller().notify({
+      content: 'v1',
+      messageId: FINAL_MSG_ID,
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    // A reply its agent wrote during this run.
+    mockMessageFindById.mockResolvedValueOnce({
+      agentId: 'agent-1',
+      createdAt: new Date('2026-12-03T10:01:00Z'),
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    await scopedCaller().notify({
+      content: 'v2',
+      messageId: 'msg-own',
+      role: 'assistant',
+      topicId: TOPIC,
+    });
+    expect(mockMessageUpdate).toHaveBeenCalledTimes(2);
+
+    for (const message of [
+      { agentId: null, createdAt: new Date('2026-12-03T10:02:00Z'), role: 'user' },
+      { agentId: 'agent-2', createdAt: new Date('2026-12-03T10:02:00Z'), role: 'assistant' },
+      { agentId: 'agent-1', createdAt: new Date('2026-12-03T09:00:00Z'), role: 'assistant' },
+    ]) {
+      mockMessageFindById.mockResolvedValueOnce({ ...message, topicId: TOPIC });
+      await expect(
+        scopedCaller().notify({
+          content: 'overwrite',
+          messageId: 'msg-other',
+          role: 'assistant',
+          topicId: TOPIC,
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    expect(mockMessageUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a user turn or a continued turn', async () => {
+    await expect(
+      scopedCaller().notify({ content: 'go', role: 'user', topicId: TOPIC }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(
+      scopedCaller().notify({ content: 'go', continue: true, role: 'assistant', topicId: TOPIC }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockExecAgent).not.toHaveBeenCalled();
+  });
+
+  it('refuses another operation, another topic, or another agent', async () => {
+    await expect(
+      scopedCaller().notify({
+        content: 'x',
+        operationId: 'op-other',
+        role: 'assistant',
+        topicId: TOPIC,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    mockOpFindById.mockResolvedValueOnce({ agentId: 'agent-1', topicId: 'topic-other' });
+    await expect(
+      scopedCaller().notify({ content: 'x', role: 'assistant', topicId: TOPIC }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    await expect(
+      scopedCaller().notify({
+        agentId: 'agent-2',
+        content: 'x',
+        role: 'assistant',
+        topicId: TOPIC,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    expect(mockMessageCreate).not.toHaveBeenCalled();
+    expect(mockMessageUpdate).not.toHaveBeenCalled();
+  });
+});

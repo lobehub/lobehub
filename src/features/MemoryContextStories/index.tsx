@@ -7,8 +7,9 @@ import { LayersIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import MemoryContextsSkeleton from '@/components/Skeleton/MemoryContexts';
 import MemoryEntities from '@/features/MemoryEntities';
-import { ErrorState, LoadingState } from '@/features/MemoryEntities/states';
+import { ErrorState } from '@/features/MemoryEntities/states';
 import { useUserMemoryStore } from '@/store/userMemory';
 
 import { groupStories } from './derive';
@@ -61,7 +62,7 @@ const MemoryContextStories = memo(() => {
   const fallbackId = useMemo(() => (list ? defaultStoryId(list) : undefined), [list]);
 
   let content;
-  if (!list && isLoading) content = <LoadingState />;
+  if (!list && isLoading) content = <MemoryContextsSkeleton />;
   else if (!list && error) content = <ErrorState onRetry={() => mutate()} />;
   // Never organized: the per-topic pages are all there is.
   else if (!list?.stories?.length) content = <MemoryEntities />;

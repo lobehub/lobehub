@@ -49,7 +49,7 @@ describe('useDeviceCliStatus', () => {
     mockDevices([linuxDevice]);
     const scanAgents = vi
       .spyOn(deviceService, 'scanAgents')
-      .mockResolvedValue({ agents: { 'claude-code': { available: false } } });
+      .mockResolvedValue({ agents: { 'claude-code': { available: false } }, externalAgents: [] });
 
     const { result } = renderStatus();
 
@@ -62,6 +62,7 @@ describe('useDeviceCliStatus', () => {
     mockDevices([linuxDevice]);
     vi.spyOn(deviceService, 'scanAgents').mockResolvedValue({
       agents: { 'claude-code': { available: true, version: '2.1.0' } },
+      externalAgents: [],
     });
 
     const { result } = renderStatus();
@@ -96,8 +97,14 @@ describe('useDeviceCliStatus', () => {
     mockDevices([linuxDevice]);
     const scanAgents = vi
       .spyOn(deviceService, 'scanAgents')
-      .mockResolvedValueOnce({ agents: { 'claude-code': { available: false } } })
-      .mockResolvedValueOnce({ agents: { 'claude-code': { available: true } } });
+      .mockResolvedValueOnce({
+        agents: { 'claude-code': { available: false } },
+        externalAgents: [],
+      })
+      .mockResolvedValueOnce({
+        agents: { 'claude-code': { available: true } },
+        externalAgents: [],
+      });
 
     const { result } = renderStatus();
     await waitFor(() => expect(result.current.state).toEqual({ status: 'unavailable' }));
@@ -113,6 +120,7 @@ describe('useDeviceCliStatus', () => {
     vi.spyOn(deviceService, 'scanAgents').mockResolvedValue({
       agents: {},
       error: 'Device tool call failed',
+      externalAgents: [],
     });
 
     const { result } = renderStatus();

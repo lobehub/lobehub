@@ -1,3 +1,5 @@
+import type { PushApp } from '@lobechat/types';
+
 /**
  * Push notification channel contract.
  *
@@ -16,6 +18,8 @@ export interface PushDeliveryContext {
    * HTTPS URL; legacy in-app routes may remain relative.
    */
   actionUrl?: string;
+  /** App whose devices receive the push. Defaults to `lobehub`. */
+  app?: PushApp;
   /** Notification body text */
   content: string;
   /** Underlying notifications.id — sent as `data.notificationId` for tracing */
@@ -30,6 +34,17 @@ export interface PushDeliveryContext {
      * ordinary Expo push while all other registered devices retain fallback.
      */
     excludeDeviceIds?: string[];
+    /**
+     * Lobot only: let the app word the alert itself. iOS looks the keys up in Lobot's own
+     * localized strings (APNs `loc-key` / `title-loc-key`) and fills `%@` with the args. Keys
+     * are the English source strings, so an app without them still shows readable English.
+     */
+    localizedAlert?: {
+      bodyArgs?: string[];
+      bodyKey: string;
+      titleArgs?: string[];
+      titleKey?: string;
+    };
     /** Public HTTPS image used by supported system notification surfaces. */
     image?: string;
     /** Sets APNs `mutable-content: 1` so an iOS service extension can enrich the alert. */
@@ -41,7 +56,7 @@ export interface PushDeliveryContext {
   type?: string;
   /** Ignored by push (kept for cloud `NotificationChannel` compatibility) */
   userEmail?: string;
-  /** Target user — push channel fans out to all of this user's `push_tokens` */
+  /** Target user — push channel fans out to their devices of `app` */
   userId: string;
 }
 

@@ -15,7 +15,11 @@ import {
 import { densityTokens } from '@/styles/density.stylex';
 import { type ApiKeyItem, type UpdateApiKeyParams } from '@/types/apiKey';
 
-import ScopeSelector, { ScopeOverview } from './ApiKeyModal/ScopeSelector';
+import ScopeSelector, {
+  fromStoredScopes,
+  ScopeOverview,
+  toStoredScopes,
+} from './ApiKeyModal/ScopeSelector';
 import { ApiKeyDisplay, EditableCell } from './index';
 
 const styles = stylex.create({
@@ -56,13 +60,13 @@ interface ApiKeyScopeEditorProps {
 
 const ApiKeyScopeEditor: FC<ApiKeyScopeEditorProps> = ({ apiKey, canEdit, onUpdate }) => {
   const { t } = useTranslation('auth');
-  const initialFullAccess = isFullAccessApiKey(apiKey.scopes);
+  // full access may still carry explicit grants (`device:operate`) beside `*`
+  const initial = fromStoredScopes(apiKey.scopes);
+  const initialFullAccess = initial.fullAccess;
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [fullAccess, setFullAccess] = useState(initialFullAccess);
-  const [selected, setSelected] = useState<ApiKeyScope[]>(
-    initialFullAccess ? [] : (apiKey.scopes as ApiKeyScope[]),
-  );
+  const [selected, setSelected] = useState<ApiKeyScope[]>(initial.selected);
   const scopeMissing = !fullAccess && selected.length === 0;
 
   if (editing) {
@@ -76,10 +80,10 @@ const ApiKeyScopeEditor: FC<ApiKeyScopeEditorProps> = ({ apiKey, canEdit, onUpda
         />
         <Flexbox horizontal gap={8} justify={'flex-end'}>
           <Button
-            type="text"
+            variant="ghost"
             onClick={() => {
               setFullAccess(initialFullAccess);
-              setSelected(initialFullAccess ? [] : (apiKey.scopes as ApiKeyScope[]));
+              setSelected(initial.selected);
               setEditing(false);
             }}
           >
@@ -88,12 +92,12 @@ const ApiKeyScopeEditor: FC<ApiKeyScopeEditorProps> = ({ apiKey, canEdit, onUpda
           <Button
             disabled={scopeMissing}
             loading={saving}
-            type="primary"
+            variant="primary"
             onClick={async () => {
               setSaving(true);
               try {
                 const success = await onUpdate(apiKey.id, {
-                  scopes: fullAccess ? [API_KEY_FULL_ACCESS_SCOPE] : selected,
+                  scopes: toStoredScopes(fullAccess, selected),
                 });
                 if (success) setEditing(false);
               } catch {
@@ -114,18 +118,21 @@ const ApiKeyScopeEditor: FC<ApiKeyScopeEditorProps> = ({ apiKey, canEdit, onUpda
   return (
     <Flexbox gap={8}>
       {initialFullAccess ? (
-        <Flexbox className={stylex.props(styles.fullAccessCard).className} gap={2}>
-          <Text style={{ fontSize: 14 }}>{t('apikey.scopes.fullAccess')}</Text>
-          <Text style={{ fontSize: 12 }} type={'secondary'}>
-            {t('apikey.form.fields.scopes.fullAccessDescription')}
-          </Text>
-        </Flexbox>
+        <>
+          <Flexbox className={stylex.props(styles.fullAccessCard).className} gap={2}>
+            <Text style={{ fontSize: 14 }}>{t('apikey.scopes.fullAccess')}</Text>
+            <Text style={{ fontSize: 12 }} type={'secondary'}>
+              {t('apikey.form.fields.scopes.fullAccessDescription')}
+            </Text>
+          </Flexbox>
+          {initial.selected.length > 0 && <ScopeOverview scopes={initial.selected} />}
+        </>
       ) : (
         <ScopeOverview scopes={apiKey.scopes!} />
       )}
       {canEdit && (
         <Flexbox horizontal justify={'flex-end'}>
-          <Button icon={Pencil} type="text" onClick={() => setEditing(true)}>
+          <Button icon={Pencil} variant="ghost" onClick={() => setEditing(true)}>
             {t('apikey.detail.permissions.edit')}
           </Button>
         </Flexbox>
@@ -265,7 +272,7 @@ const ApiKeyDetail: FC<ApiKeyDetailProps> = ({
               disabled={!canDelete}
               icon={Trash}
               title={canDelete ? t('apikey.list.actions.delete') : manageTooltip}
-              type="text"
+              variant="ghost"
               onClick={() =>
                 confirmModal({
                   cancelText: t('apikey.list.actions.deleteConfirm.actions.cancel'),

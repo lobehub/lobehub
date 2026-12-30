@@ -2,16 +2,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DecryptedConnector } from '@/database/models/connector';
-import type { CreateInboundWebhook, InboundWebhookView } from '@/database/models/inboundWebhook';
+import type {
+  CreateInboundWebhook,
+  InboundWebhookView,
+  InboundWebhookViewOf,
+} from '@/database/models/inboundWebhook';
 import { InboundWebhookLimitError } from '@/database/models/inboundWebhook';
-import { appEnv } from '@/envs/app';
 
 import { McpEventsService } from './service';
 
 const mocks = vi.hoisted(() => ({
   agentExists: vi.fn(),
+  appEnv: { APP_URL: 'https://lobehub.example.com' },
   audit: vi.fn(),
   channelOrigin: vi.fn(),
+  resolveDefaultChannelDelivery: vi.fn(),
   capability: vi.fn(),
   create: vi.fn(),
   enabled: vi.fn(),
@@ -97,7 +102,7 @@ vi.mock('@/database/models/inboundWebhook', () => ({
     }
   },
 }));
-vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://lobehub.example.com' } }));
+vi.mock('@/envs/app', () => ({ appEnv: mocks.appEnv }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => ({}) },
 }));
@@ -123,7 +128,12 @@ vi.mock('@/server/services/mcp', () => ({
   },
 }));
 vi.mock('../../lifecycle', () => ({ removeInboundWebhook: mocks.remove }));
-vi.mock('../../channelDelivery', () => ({ channelOriginOfRun: mocks.channelOrigin }));
+vi.mock('@/business/server/channel/runDelivery', () => ({
+  channelOriginOfRun: mocks.channelOrigin,
+}));
+vi.mock('@/business/server/channel/webhookDeliveryTargets', () => ({
+  resolveDefaultChannelDelivery: mocks.resolveDefaultChannelDelivery,
+}));
 
 const NOW = new Date('2026-11-13T10:00:00Z');
 const connector = (patch: Partial<DecryptedConnector> = {}) =>
@@ -138,7 +148,9 @@ const connector = (patch: Partial<DecryptedConnector> = {}) =>
     metadata: { capabilities: { events: { supported: true } } },
     ...patch,
   }) as DecryptedConnector;
-const row = (patch: Partial<InboundWebhookView> = {}): InboundWebhookView => ({
+const row = (
+  patch: Partial<InboundWebhookViewOf<'mcp_events'>> = {},
+): InboundWebhookViewOf<'mcp_events'> => ({
   accessedAt: NOW,
   agentId: 'agent',
   config: { arguments: { team: 'web' }, eventName: 'issue.created' },
@@ -195,7 +207,11 @@ beforeEach(() => {
   ]);
   mocks.subscribe.mockResolvedValue({ id: 'remote', refreshBefore: null });
   mocks.create.mockImplementation(async (input: CreateInboundWebhook) => {
-    const created = row({ ...input, id: 'webhook', state: input.state ?? {} });
+    const created = row({
+      ...(input as unknown as Partial<InboundWebhookViewOf<'mcp_events'>>),
+      id: 'webhook',
+      state: (input.state ?? {}) as InboundWebhookViewOf<'mcp_events'>['state'],
+    });
     mocks.rows.set(created.id, structuredClone(created));
     return created;
   });
@@ -203,7 +219,7 @@ beforeEach(() => {
     mocks.rows.delete(target.id);
   });
   mocks.audit.mockResolvedValue(undefined);
-  appEnv.APP_URL = 'https://lobehub.example.com';
+  mocks.appEnv.APP_URL = 'https://lobehub.example.com';
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -286,6 +302,75 @@ describe('MCP event subscription service scope', () => {
     },
   );
 
+  it.each([undefined, 'channel'] as const)(
+    'posts from an ordinary Topic to the direct Channel for deliverTo=%s',
+    async (deliverTo) => {
+      mocks.resolveDefaultChannelDelivery.mockResolvedValue({ channelId: 'chn_direct' });
+      const result = await service('workspace').subscribeEvent({ ...args, deliverTo });
+      expect(mocks.resolveDefaultChannelDelivery).toHaveBeenCalledWith(
+        expect.anything(),
+        { userId: 'user', workspaceId: 'workspace' },
+        'agent',
+      );
+      expect(mocks.rows.get(result.subscription.id)).toMatchObject({
+        config: { delivery: { channelId: 'chn_direct' } },
+        topicId: 'topic',
+      });
+    },
+  );
+
+  it.each([undefined, 'channel'])(
+    'opts out of Channel delivery from a %s Topic',
+    async (trigger) => {
+      mocks.topic.mockResolvedValue({ agentId: 'agent', id: 'topic', trigger });
+      const result = await service().subscribeEvent({ ...args, deliverTo: 'topic' });
+      expect(mocks.rows.get(result.subscription.id)?.config).not.toHaveProperty('delivery');
+      expect(mocks.channelOrigin).not.toHaveBeenCalled();
+      expect(mocks.resolveDefaultChannelDelivery).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reuses a Topic-only subscription when retrying after direct Channels become available', async () => {
+    const eventService = service();
+    const original = await eventService.subscribeEvent(args);
+    mocks.resolveDefaultChannelDelivery.mockClear();
+    mocks.resolveDefaultChannelDelivery.mockResolvedValue({ channelId: 'chn_direct' });
+
+    await expect(eventService.subscribeEvent(args)).resolves.toEqual(original);
+    expect(mocks.resolveDefaultChannelDelivery).not.toHaveBeenCalled();
+    expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+    expect(mocks.rows.get(original.subscription.id)?.config).not.toHaveProperty('delivery');
+
+    await eventService.subscribeEvent({ ...args, deliverTo: 'channel' });
+    expect(mocks.subscribe).toHaveBeenCalledTimes(2);
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ delivery: { channelId: 'chn_direct' } }),
+      }),
+    );
+  });
+
+  it('rejects a Thread destination in an ordinary Topic', async () => {
+    await expect(service().subscribeEvent({ ...args, deliverTo: 'thread' })).rejects.toMatchObject({
+      code: 'channel_unsupported',
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an explicit Channel when unavailable, even with a matching Topic-only subscription', async () => {
+    const eventService = service();
+    const { subscription } = await eventService.subscribeEvent(args);
+    expect(mocks.rows.get(subscription.id)?.config).not.toHaveProperty('delivery');
+
+    await expect(
+      eventService.subscribeEvent({ ...args, deliverTo: 'channel' }),
+    ).rejects.toMatchObject({
+      code: 'channel_unsupported',
+    });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.subscribe).toHaveBeenCalledOnce();
+  });
+
   it('names the subscription as the user asked, or after its event', async () => {
     const titled = await service().subscribeEvent({ ...args, title: '  Web bugs  ' });
     expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Web bugs' }));
@@ -303,7 +388,11 @@ describe('MCP event subscription service scope', () => {
     mocks.channelOrigin.mockResolvedValue({ channelId: 'chn_1', threadId: 'cht_1' });
     await service().subscribeEvent({ ...args, operationId: 'op' });
     mocks.create.mockImplementationOnce(async (input: CreateInboundWebhook) => {
-      const created = row({ ...input, id: 'webhook-2', state: input.state ?? {} });
+      const created = row({
+        ...(input as unknown as Partial<InboundWebhookViewOf<'mcp_events'>>),
+        id: 'webhook-2',
+        state: (input.state ?? {}) as InboundWebhookViewOf<'mcp_events'>['state'],
+      });
       mocks.rows.set(created.id, structuredClone(created));
       return created;
     });
@@ -391,7 +480,7 @@ describe('creating an event subscription', () => {
     'https://192.168.1.10',
     'https://lobe.internal',
   ])('rejects a nonpublic callback origin: %s', async (url) => {
-    appEnv.APP_URL = url;
+    mocks.appEnv.APP_URL = url;
     await expect(service().subscribeEvent(args)).rejects.toMatchObject({
       code: 'public_url_required',
     });

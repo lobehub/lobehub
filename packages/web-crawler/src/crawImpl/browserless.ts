@@ -3,8 +3,8 @@ import urlJoin from 'url-join';
 
 import type { CrawlImpl, CrawlSuccessResult } from '../type';
 import { assertNotChallengePage } from '../utils/challengePage';
-import { PageNotFoundError, toFetchError } from '../utils/errorType';
-import { htmlToMarkdown } from '../utils/htmlToMarkdown';
+import { CrawlerNotConfiguredError, PageNotFoundError, toFetchError } from '../utils/errorType';
+import { parseHtmlToMarkdown } from '../utils/parseHtmlToMarkdown';
 import { createHTTPStatusError } from '../utils/response';
 import { DEFAULT_TIMEOUT, withTimeout } from '../utils/withTimeout';
 
@@ -17,16 +17,9 @@ const BROWSERLESS_TOKEN = process.env.BROWSERLESS_TOKEN;
 const BROWSERLESS_BLOCK_ADS = process.env.BROWSERLESS_BLOCK_ADS === '1';
 const BROWSERLESS_STEALTH_MODE = process.env.BROWSERLESS_STEALTH_MODE === '1';
 
-class BrowserlessInitError extends Error {
-  constructor() {
-    super('`BROWSERLESS_URL` or `BROWSERLESS_TOKEN` are required');
-    this.name = 'BrowserlessInitError';
-  }
-}
-
 export const browserless: CrawlImpl = async (url, { filterOptions }) => {
   if (!process.env.BROWSERLESS_URL && !process.env.BROWSERLESS_TOKEN) {
-    throw new BrowserlessInitError();
+    throw new CrawlerNotConfiguredError('browserless');
   }
 
   const input = {
@@ -73,7 +66,7 @@ export const browserless: CrawlImpl = async (url, { filterOptions }) => {
   }
 
   const html = await res.text();
-  const result = htmlToMarkdown(html, { filterOptions, url });
+  const result = await parseHtmlToMarkdown(html, { filterOptions, url });
 
   assertNotChallengePage(result);
 

@@ -64,6 +64,8 @@ describe('pickHeaders', () => {
           'x-forwarded-for': '1.2.3.4',
           'x-github-event': 'push',
           'x-hub-signature-256': 'sha256=abc',
+          'x-lobehub-proxy': 'edge-1',
+          'x-lobehub-region': 'region-a',
           'x-real-ip': '1.2.3.4',
           'x-thread-key': 'ticket-1',
           'x-vercel-id': 'iad1',
@@ -92,6 +94,20 @@ describe('parseGenericDelivery', () => {
       eventId: 'job-7',
       name: 'webhook',
     });
+  });
+
+  it('keeps the key out of the query, however often it is sent', () => {
+    const { event } = parseGenericDelivery(
+      request({ query: 'key=secret-1&env=prod&key=secret-2&thread=t-9' }),
+    );
+    expect(event!.data.query).toEqual({ env: 'prod' });
+    expect(JSON.stringify(event)).not.toContain('secret-');
+  });
+
+  it('leaves out the query entirely when the key was its only parameter', () => {
+    const { event } = parseGenericDelivery(request({ query: 'key=secret-1' }));
+    expect(event!.data).not.toHaveProperty('query');
+    expect(JSON.stringify(event)).not.toContain('secret-1');
   });
 
   it('keeps prototype-named query and form keys as plain fields', () => {

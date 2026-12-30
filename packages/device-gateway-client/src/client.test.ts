@@ -1,3 +1,4 @@
+import { HttpsProxyAgent } from 'https-proxy-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayClient } from './client';
@@ -1056,9 +1057,9 @@ describe('GatewayClient', () => {
       handler(JSON.stringify({ type: 'auth_success' }));
       expect(reconnectClient.connectionStatus).toBe('connected');
 
-      // Advance 4 heartbeat intervals without any ack (30s × 4 = 120s)
-      // After 3 missed, the 4th tick triggers forced reconnect
-      await vi.advanceTimersByTimeAsync(30_000 * 4);
+      // Advance past one heartbeat interval (30s), its ACK timeout (10s), and the
+      // confirmation probe timeout (5s) -> forced reconnect at 45s instead of 120s.
+      await vi.advanceTimersByTimeAsync(45_000);
 
       expect(reconnectClient.connectionStatus).toBe('reconnecting');
       expect(reconnectingCb).toHaveBeenCalled();
@@ -1079,11 +1080,11 @@ describe('GatewayClient', () => {
       const handler = (reconnectClient as any).handleMessage;
       handler(JSON.stringify({ type: 'auth_success' }));
 
-      // 2 heartbeats without ack
-      await vi.advanceTimersByTimeAsync(30_000 * 2);
-      expect((reconnectClient as any).missedHeartbeats).toBe(2);
+      // 1 periodic heartbeat sent at 30s without ack yet
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((reconnectClient as any).missedHeartbeats).toBe(1);
 
-      // Receive ack — counter resets
+      // Receive ack before the ACK timeout — counter resets and socket stays connected
       handler(JSON.stringify({ type: 'heartbeat_ack' }));
       expect((reconnectClient as any).missedHeartbeats).toBe(0);
 
@@ -1106,6 +1107,48 @@ describe('GatewayClient', () => {
 
       expect(client.connectionStatus).toBe('disconnected');
       expect(disconnectedCb).toHaveBeenCalled();
+    });
+  });
+
+  describe('HTTPS_PROXY support', () => {
+    const savedEnv: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+      for (const key of ['HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy']) {
+        savedEnv[key] = process.env[key];
+        delete process.env[key];
+      }
+    });
+
+    afterEach(() => {
+      for (const [key, val] of Object.entries(savedEnv)) {
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+      }
+    });
+
+    it('attaches an HttpsProxyAgent when HTTPS_PROXY is set', () => {
+      process.env.HTTPS_PROXY = 'http://proxy.internal:3128';
+      client.connect();
+
+      const opts = mockWsInstances.at(-1)?.options as { agent?: unknown } | undefined;
+      expect(opts?.agent).toBeInstanceOf(HttpsProxyAgent);
+    });
+
+    it('omits agent when HTTPS_PROXY is unset', () => {
+      client.connect();
+
+      const opts = mockWsInstances.at(-1)?.options as { agent?: unknown } | undefined;
+      expect(opts?.agent).toBeUndefined();
+    });
+
+    it('omits agent when gateway host matches NO_PROXY', () => {
+      process.env.HTTPS_PROXY = 'http://proxy.internal:3128';
+      process.env.NO_PROXY = 'gateway.test.com';
+      client.connect();
+
+      const opts = mockWsInstances.at(-1)?.options as { agent?: unknown } | undefined;
+      expect(opts?.agent).toBeUndefined();
     });
   });
 });

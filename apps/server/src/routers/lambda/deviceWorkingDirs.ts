@@ -1,4 +1,5 @@
 import type { WorkingDirEntry } from '@lobechat/types';
+import { capWorkingDirs } from '@lobechat/types';
 
 /**
  * Re-attach the server-owned workspace-init cache (`workspace` /
@@ -45,5 +46,5 @@ export const upsertWorkingDir = (
   const path = entry.path.trim();
   if (!path) return [...current];
   const [next] = preserveWorkspaceCache([{ ...entry, path }], current);
-  return [next, ...current.filter((dir) => dir.path !== path)].slice(0, WORKING_DIRS_MAX);
+  return capWorkingDirs([next, ...current.filter((dir) => dir.path !== path)], WORKING_DIRS_MAX);
 };

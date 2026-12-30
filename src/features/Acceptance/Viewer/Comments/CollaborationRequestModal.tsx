@@ -41,7 +41,7 @@ const CollaborationRequestContent = ({ onSubmit }: CollaborationRequestContentPr
         <Button disabled={loading} onClick={close}>
           {translate('acceptance.actions.cancel')}
         </Button>
-        <Button loading={loading} type={'primary'} onClick={() => void submit()}>
+        <Button loading={loading} variant={'primary'} onClick={() => void submit()}>
           {translate('acceptance.access.submit')}
         </Button>
       </Flexbox>

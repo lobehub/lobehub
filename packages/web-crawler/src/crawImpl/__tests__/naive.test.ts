@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BlockedPageError,
+  HtmlParseTimeoutError,
   NetworkConnectionError,
   PageNotFoundError,
   TimeoutError,
@@ -10,8 +11,8 @@ import {
 import { naive } from '../naive';
 
 // Mock dependencies
-vi.mock('../../utils/htmlToMarkdown', () => ({
-  htmlToMarkdown: vi.fn(),
+vi.mock('../../utils/parseHtmlToMarkdown', () => ({
+  parseHtmlToMarkdown: vi.fn(),
 }));
 
 vi.mock('../../utils/withTimeout', () => ({
@@ -39,8 +40,8 @@ describe('naive crawler', () => {
     const { withTimeout } = await import('../../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
-    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
-    vi.mocked(htmlToMarkdown).mockReturnValue({
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
+    vi.mocked(parseHtmlToMarkdown).mockResolvedValue({
       content: 'Test content'.padEnd(101, ' '),
       title: 'Normal Page Title',
       description: 'Test description',
@@ -63,7 +64,7 @@ describe('naive crawler', () => {
 
   it('should throw UnsupportedContentError for non-document content types', async () => {
     const { withTimeout } = await import('../../utils/withTimeout');
-    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
 
     for (const contentType of ['image/png', 'image/svg+xml', 'font/woff2', 'video/mp4']) {
       vi.mocked(withTimeout).mockResolvedValue({
@@ -78,12 +79,12 @@ describe('naive crawler', () => {
       );
     }
 
-    expect(htmlToMarkdown).not.toHaveBeenCalled();
+    expect(parseHtmlToMarkdown).not.toHaveBeenCalled();
   });
 
   it('should skip PDF responses without downloading or parsing them as HTML', async () => {
     const { withTimeout } = await import('../../utils/withTimeout');
-    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
     const text = vi.fn().mockResolvedValue('%PDF-1.7\n...');
 
     vi.mocked(withTimeout).mockResolvedValue({
@@ -97,12 +98,12 @@ describe('naive crawler', () => {
 
     expect(result).toBeUndefined();
     expect(text).not.toHaveBeenCalled();
-    expect(htmlToMarkdown).not.toHaveBeenCalled();
+    expect(parseHtmlToMarkdown).not.toHaveBeenCalled();
   });
 
   it('should skip binary bodies served under a text or missing content type', async () => {
     const { withTimeout } = await import('../../utils/withTimeout');
-    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
 
     const cases: [string | undefined, string][] = [
       ['text/html', '%PDF-1.4\n%âãÏÓ\n1 0 obj'],
@@ -122,7 +123,7 @@ describe('naive crawler', () => {
       expect(result).toBeUndefined();
     }
 
-    expect(htmlToMarkdown).not.toHaveBeenCalled();
+    expect(parseHtmlToMarkdown).not.toHaveBeenCalled();
   });
 
   it('should throw PageNotFoundError with status for 410 Gone', async () => {
@@ -201,8 +202,8 @@ describe('naive crawler', () => {
     const { withTimeout } = await import('../../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
-    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
-    vi.mocked(htmlToMarkdown).mockReturnValue({
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
+    vi.mocked(parseHtmlToMarkdown).mockResolvedValue({
       content: 'Short', // Length < 100
       title: 'Test Page',
       length: 5,
@@ -231,8 +232,8 @@ describe('naive crawler', () => {
     const { withTimeout } = await import('../../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
-    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
-    vi.mocked(htmlToMarkdown).mockReturnValue({
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
+    vi.mocked(parseHtmlToMarkdown).mockResolvedValue({
       content,
       title: 'Just a moment...', // Cloudflare blocking page
     });
@@ -315,7 +316,7 @@ describe('naive crawler', () => {
     expect(result).toBeUndefined();
   });
 
-  it('should pass filter options to htmlToMarkdown', async () => {
+  it('should pass filter options to parseHtmlToMarkdown', async () => {
     const mockResponse = {
       status: 200,
       ok: true,
@@ -326,8 +327,8 @@ describe('naive crawler', () => {
     const { withTimeout } = await import('../../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
-    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
-    vi.mocked(htmlToMarkdown).mockReturnValue({
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
+    vi.mocked(parseHtmlToMarkdown).mockResolvedValue({
       content: 'Test content'.padEnd(101, ' '),
       title: 'Test Page',
       length: 101,
@@ -336,9 +337,33 @@ describe('naive crawler', () => {
     const filterOptions = { enableReadability: true, pureText: false };
     await naive('https://example.com', { filterOptions });
 
-    expect(htmlToMarkdown).toHaveBeenCalledWith('<html><body>Test content</body></html>', {
+    expect(parseHtmlToMarkdown).toHaveBeenCalledWith('<html><body>Test content</body></html>', {
       filterOptions,
       url: 'https://example.com',
     });
+  });
+
+  it('should return undefined (so the next crawler runs) when HTML parsing times out', async () => {
+    const mockResponse = {
+      status: 200,
+      ok: true,
+      headers: new Map([['content-type', 'text/html']]),
+      text: vi.fn().mockResolvedValue('<div>'.repeat(5000)),
+    };
+
+    const { withTimeout } = await import('../../utils/withTimeout');
+    vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
+
+    const { parseHtmlToMarkdown } = await import('../../utils/parseHtmlToMarkdown');
+    vi.mocked(parseHtmlToMarkdown).mockRejectedValue(
+      new HtmlParseTimeoutError('HTML parsing exceeded 15000ms'),
+    );
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await naive('https://example.com', { filterOptions: {} });
+
+    expect(result).toBeUndefined();
+    expect(consoleError).toHaveBeenCalledWith('[naive]', expect.any(HtmlParseTimeoutError));
+    consoleError.mockRestore();
   });
 });

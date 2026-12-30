@@ -3,6 +3,7 @@ import { lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { hasCliFlag, isClaudeCodeVersionAtLeast } from '../adapters/claudeCode/cli';
 import type { AgentContentBlock, AgentPromptInput } from '../protocol';
 import {
   LOBEHUB_CLI_GUIDE_CONTEXT,
@@ -41,26 +42,9 @@ export const CLAUDE_CODE_PLUGIN_SKILLS_MIN_VERSION = '2.0.20';
 /** `claude --disable-slash-commands` disables every skill, plugin ones included. */
 const CLAUDE_CODE_DISABLE_SKILLS_FLAG = '--disable-slash-commands';
 
-// Only start at the beginning of a digit run. Otherwise a malformed banner
-// retries the match at every digit, taking quadratic time on long numeric runs.
-const parseVersion = (version: string) =>
-  version
-    .match(/(?<!\d)(\d+)\.(\d+)\.(\d+)/)
-    ?.slice(1, 4)
-    .map(Number);
-
 /** Whether a reported Claude Code version loads plugin skills; unknown means no. */
-export const claudeCodeLoadsPluginSkills = (version: string | undefined): boolean => {
-  const actual = version ? parseVersion(version) : undefined;
-  if (!actual) return false;
-
-  const minimum = parseVersion(CLAUDE_CODE_PLUGIN_SKILLS_MIN_VERSION)!;
-  const differing = actual.findIndex((part, index) => part !== minimum[index]);
-  return differing === -1 || actual[differing] > minimum[differing];
-};
-
-const hasFlag = (args: readonly string[], flag: string) =>
-  args.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
+export const claudeCodeLoadsPluginSkills = (version: string | undefined): boolean =>
+  isClaudeCodeVersionAtLeast(version, CLAUDE_CODE_PLUGIN_SKILLS_MIN_VERSION);
 
 const toBlocks = (prompt: AgentPromptInput): AgentContentBlock[] =>
   typeof prompt === 'string' ? (prompt ? [{ text: prompt, type: 'text' }] : []) : prompt;
@@ -217,7 +201,7 @@ export const prepareClaudeCodeLobeHubCli = async (
   args: readonly string[] = [],
   options: { resumed?: boolean; rootDir?: string; version?: string } = {},
 ): Promise<ClaudeCodeLobeHubCliDelivery> => {
-  if (hasFlag(args, CLAUDE_CODE_DISABLE_SKILLS_FLAG)) return { args: [], prompt };
+  if (hasCliFlag(args, CLAUDE_CODE_DISABLE_SKILLS_FLAG)) return { args: [], prompt };
   if (!claudeCodeLoadsPluginSkills(options.version)) return { args: [], prompt };
 
   const pluginDir = await resolveLobeHubCliPluginDir(options);

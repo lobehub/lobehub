@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DashboardStore } from './action';
 import { dashboardSelectors } from './selectors';
+import type { DashboardStore } from './store';
 
 const storeWith = (userId: string) =>
   ({ dashboardDetailMap: { d1: { id: 'd1', items: [], userId } } }) as unknown as DashboardStore;

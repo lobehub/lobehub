@@ -238,7 +238,9 @@ export const projectFilesRouter = router({
         const message = error instanceof Error ? error.message : String(error);
         // A device app predating `createLocalDirectory` needs an update, not a retry.
         throw new TRPCError({
-          code: /Unknown device RPC method/.test(message) ? 'PRECONDITION_FAILED' : 'BAD_GATEWAY',
+          code: /Unknown device RPC method/.test(message)
+            ? 'PRECONDITION_FAILED'
+            : 'INTERNAL_SERVER_ERROR',
           message,
         });
       }

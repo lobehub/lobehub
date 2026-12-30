@@ -5,6 +5,7 @@ import { CircleCheck, CircleDashed, CircleX, GraduationCap } from 'lucide-react'
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 import GoalDecisionCase from '../../GoalDecision';
@@ -193,14 +194,14 @@ const GateDetail = memo<GateDetailProps>(({ decide, graph, model, onOpenNode, ro
           className={styles.unitGlyph}
           style={{ background: KIND_COLOR[kind].soft, color: KIND_COLOR[kind].line }}
         >
-          <Icon icon={KIND_ICON[kind]} size={14} />
+          <Icon icon={KIND_ICON[kind]} size={ICON_SIZE.sm} />
         </span>
         <Text ellipsis fontSize={13} style={{ flex: 1, minWidth: 0 }} weight={500}>
           {view.node.title}
         </Text>
         {kind === 'task' && (
-          <Flexbox horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
-            <Icon color={status.color} icon={status.icon} size={13} />
+          <Flexbox horizontal align={'center'} gap={4} style={{ flex: 'none', fontSize: 12 }}>
+            <Icon color={status.color} icon={status.icon} />
             <Text fontSize={12} style={{ color: status.color }}>
               {t(`goalBatch.cell.${state}` as const)}
             </Text>
@@ -251,8 +252,8 @@ const GateDetail = memo<GateDetailProps>(({ decide, graph, model, onOpenNode, ro
         />
       ) : (
         <Section title={t('goalBatch.gatePanel.verdict')}>
-          <Flexbox horizontal align={'center'} gap={6}>
-            <Icon color={visual.color} icon={visual.icon} size={14} />
+          <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13 }}>
+            <Icon color={visual.color} icon={visual.icon} />
             <Text fontSize={13} style={{ color: visual.color }}>
               {t(`goalBatch.gate.status.${round.gate}` as const)}
             </Text>
@@ -282,7 +283,7 @@ const GateDetail = memo<GateDetailProps>(({ decide, graph, model, onOpenNode, ro
                   className={styles.unitGlyph}
                   style={{ background: cssVar.colorFillTertiary, color: cssVar.colorTextSecondary }}
                 >
-                  <Icon icon={GraduationCap} size={14} />
+                  <Icon icon={GraduationCap} size={ICON_SIZE.sm} />
                 </span>
                 <Text
                   fontSize={13}
@@ -345,8 +346,8 @@ const GateDetail = memo<GateDetailProps>(({ decide, graph, model, onOpenNode, ro
                 gap={4}
                 key={index}
               >
-                <Flexbox horizontal align={'center'} gap={8}>
-                  <Icon color={color} icon={icon} size={14} />
+                <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                  <Icon color={color} icon={icon} />
                   <Text fontSize={13} style={{ flex: 1, minWidth: 0 }}>
                     {label}
                   </Text>
@@ -393,11 +394,16 @@ const GateDetail = memo<GateDetailProps>(({ decide, graph, model, onOpenNode, ro
                       : t('goalBatch.gatePanel.history.blocked', { checks: failed.join('；') });
                 const passed = evaluation.outcome === 'released';
                 return (
-                  <Flexbox horizontal align={'baseline'} gap={10} key={evaluation.at}>
+                  <Flexbox
+                    horizontal
+                    align={'baseline'}
+                    gap={10}
+                    key={evaluation.at}
+                    style={{ fontSize: 12 }}
+                  >
                     <Icon
                       color={passed ? CELL_VISUAL.done.color : cssVar.colorError}
                       icon={passed ? CircleCheck : CircleX}
-                      size={12}
                     />
                     <Text fontSize={12} style={{ flex: 1, minWidth: 0 }}>
                       {text}

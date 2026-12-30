@@ -156,4 +156,31 @@ describe('assertWorkspaceDeviceEditable', () => {
   it('rejects any other member', () => {
     expect(() => assertWorkspaceDeviceEditable('member', 'member', 'enroller')).toThrow(TRPCError);
   });
+
+  it('lets an admin edit any public device, managed or not', () => {
+    const managed = { identitySource: 'managed-cloud-device', visibility: 'public' } as const;
+    const machine = { identitySource: 'machine-id', visibility: 'public' } as const;
+    expect(() =>
+      assertWorkspaceDeviceEditable('admin', 'admin', 'enroller', managed),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkspaceDeviceEditable('admin', 'admin', 'enroller', machine),
+    ).not.toThrow();
+    expect(() => assertWorkspaceDeviceEditable('admin', 'admin', 'enroller')).toThrow(TRPCError);
+    expect(() =>
+      assertWorkspaceDeviceEditable('admin', 'admin', 'enroller', {
+        ...machine,
+        visibility: 'private',
+      }),
+    ).toThrow(TRPCError);
+    expect(() =>
+      assertWorkspaceDeviceEditable('admin', 'admin', 'enroller', {
+        ...managed,
+        visibility: 'private',
+      }),
+    ).toThrow(TRPCError);
+    expect(() => assertWorkspaceDeviceEditable('member', 'member', 'enroller', machine)).toThrow(
+      TRPCError,
+    );
+  });
 });

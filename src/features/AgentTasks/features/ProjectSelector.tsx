@@ -6,6 +6,7 @@ import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
@@ -13,15 +14,16 @@ import { resolveProjectListState } from '@/features/Projects/projectListState';
 import { usePermission } from '@/hooks/usePermission';
 import { type ProjectListItem, useCurrentProjectList, useProjectStore } from '@/store/project';
 import { useTaskStore } from '@/store/task';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 
 import { filterProjectsByName } from './projectSelectorModel';
 
 const styles = stylex.create({
   searchInput: {
     'width': '100%',
-    'paddingBlock': 6,
+    'paddingBlock': densityTokens['--lobe-density-space-xs'],
     'paddingInline': 10,
     'borderWidth': 0,
     'borderBlockEndWidth': 1,
@@ -71,13 +73,12 @@ interface ProjectSelectorProps {
 
 /**
  * Single-select project picker over the current workspace's projects: search by
- * name, arrow keys + Enter to pick, Esc to close. Renders nothing while the
- * Projects lab is off, so no host can offer a feature the user has not enabled.
+ * name, arrow keys + Enter to pick, Esc to close.
  */
 const ProjectSelector = memo<ProjectSelectorProps>(
   ({ children, disabledReason, fullWidth, onChange, subtaskCount = 0, taskIdentifier, value }) => {
     const { t } = useTranslation('chat');
-    const enabled = useUserStore(labPreferSelectors.enableProjects);
+    const tokens = useDensityTokens();
     const { allowed: canEdit, reason } = usePermission('create_content');
     const updateTask = useTaskStore((s) => s.updateTask);
     const moveTaskTreeToProject = useTaskStore((s) => s.moveTaskTreeToProject);
@@ -89,7 +90,7 @@ const ProjectSelector = memo<ProjectSelectorProps>(
 
     const { error, isHydrated, isValidating, revalidate } = useProjectStore(
       (s) => s.useFetchProjectList,
-    )(enabled);
+    )();
     const projects = useCurrentProjectList();
     // An empty list is only "no projects" once the fetch has settled.
     const listState = resolveProjectListState({
@@ -126,8 +127,6 @@ const ProjectSelector = memo<ProjectSelectorProps>(
         ?.querySelector<HTMLElement>(`[data-project-index="${activeIndex}"]`)
         ?.scrollIntoView({ block: 'nearest' });
     }, [activeIndex]);
-
-    if (!enabled) return null;
 
     const handleOpenChange = (next: boolean) => {
       setOpen(next);
@@ -196,7 +195,7 @@ const ProjectSelector = memo<ProjectSelectorProps>(
           title={option.kind === 'project' ? option.project.name : noneLabel}
           extra={
             option.key === selectedKey ? (
-              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={14} />
+              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={ICON_SIZE.xs} />
             ) : null
           }
           icon={
@@ -205,10 +204,10 @@ const ProjectSelector = memo<ProjectSelectorProps>(
                 avatar={option.project.avatar}
                 id={option.project.id}
                 name={option.project.name}
-                size={18}
+                size={tokens.iconSize}
               />
             ) : (
-              <Icon color={cssVar.colorTextDescription} icon={FolderXIcon} size={16} />
+              <Icon color={cssVar.colorTextDescription} icon={FolderXIcon} size={ICON_SIZE.md} />
             )
           }
           onClick={() => handleSelect(option)}
@@ -239,8 +238,8 @@ const ProjectSelector = memo<ProjectSelectorProps>(
         <>
           {options.length > 0 && (
             <Flexbox
-              gap={4}
-              padding={8}
+              gap={densityVars.space2xs}
+              padding={densityVars.spaceSm}
               ref={listRef}
               style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
             >

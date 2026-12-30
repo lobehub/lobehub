@@ -26,7 +26,7 @@ const InstallError = memo<InstallErrorProps>(({ errorInfo, identifier }) => {
           <Flexbox>
             <Button
               size={'small'}
-              type={'fill'}
+              variant={'secondary'}
               onClick={() => {
                 cancelInstallMCPPlugin(identifier);
               }}

@@ -5,9 +5,9 @@ import {
   ACCEPTANCE_EXTENSION_IDS,
   ACCEPTANCE_EXTENSION_SCOPE,
   ACCEPTANCE_REVIEW_SCOPE,
+  API_KEY_FULL_ACCESS_SCOPE,
+  API_KEY_SCOPES,
   LOBEHUB_DESKTOP_CLIENT_ID,
-  LOBOT_DESKTOP_CLIENT_ID,
-  LOBOT_MOBILE_CLIENT_ID,
 } from '@lobechat/const';
 import { type ClientMetadata } from 'oidc-provider';
 import urlJoin from 'url-join';
@@ -64,11 +64,6 @@ const builtinClients: ClientMetadata[] = [
     client_name: `${BRANDING_NAME} Desktop`,
     logo_uri: 'https://hub-apac-1.lobeobjects.space/lobehub-desktop-icon.png',
   }),
-  desktopClient({
-    client_id: LOBOT_DESKTOP_CLIENT_ID,
-    client_name: 'Lobot',
-    logo_uri: 'https://hub-apac-1.lobeobjects.space/lobot-desktop-icon.png',
-  }),
 
   {
     application_type: 'native', // Mobile uses native type
@@ -83,21 +78,6 @@ const builtinClients: ClientMetadata[] = [
     redirect_uris: ['com.lobehub.app://auth/callback'],
     response_types: ['code'],
     // Public client with no secret
-    token_endpoint_auth_method: 'none',
-  },
-  {
-    application_type: 'native',
-    client_id: LOBOT_MOBILE_CLIENT_ID,
-    client_name: 'Lobot',
-    grant_types: ['authorization_code', 'refresh_token'],
-    logo_uri: 'https://hub-apac-1.lobeobjects.space/lobot-desktop-icon.png',
-    post_logout_redirect_uris: [],
-    // Universal-link callback: iOS only hands it to the app listed in the AASA webcredentials,
-    // so another app cannot impersonate Lobot the way it could with a custom scheme.
-    redirect_uris: desktopAppOrigins.map((origin) =>
-      urlJoin(origin, `/oidc/callback/${LOBOT_MOBILE_CLIENT_ID}`),
-    ),
-    response_types: ['code'],
     token_endpoint_auth_method: 'none',
   },
   {
@@ -183,16 +163,31 @@ export const defaultClients: ClientMetadata[] = mergeBusinessClients(
 );
 
 /**
- * OIDC Scopes definition
+ * API key scopes (`agent:read`, …) are OAuth scopes only when the server turns
+ * on `OIDC_ENABLE_API_SCOPES`. `/api/v1/oauth-apps` accepts them under the same
+ * flag, so both sides have to read it: an app whose advertised scopes are not in
+ * this catalog would fail at the provider instead of at registration.
+ *
+ * Full access (`*`) is never an OAuth scope: an app names each capability.
  */
-export const defaultScopes = [
+const apiScopesWhenEnabled: string[] = API_KEY_SCOPES.filter(
+  (scope) => scope !== API_KEY_FULL_ACCESS_SCOPE,
+);
+
+export const buildDefaultScopes = (apiScopesEnabled: boolean): string[] => [
   'openid',
   'profile',
   'email',
   'offline_access', // Allows obtaining refresh_token
   ACCEPTANCE_REVIEW_SCOPE,
   ACCEPTANCE_EXTENSION_SCOPE,
+  ...(apiScopesEnabled ? apiScopesWhenEnabled : []),
 ];
+
+/**
+ * OIDC Scopes definition
+ */
+export const defaultScopes = buildDefaultScopes(process.env.OIDC_ENABLE_API_SCOPES === '1');
 
 /**
  * OIDC Claims definition

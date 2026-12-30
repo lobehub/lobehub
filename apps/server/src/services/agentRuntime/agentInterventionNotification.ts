@@ -5,11 +5,8 @@ import {
   selectToolManifestMap,
   selectUserInterventionConfig,
 } from '@lobechat/agent-runtime';
-import {
-  type ChatToolPayload,
-  classifyToolInterventionPresentation,
-  type MessageMapScope,
-} from '@lobechat/types';
+import { resolveToolInterventionPresentation } from '@lobechat/builtin-tools/interventionPresentation';
+import { type ChatToolPayload, type MessageMapScope } from '@lobechat/types';
 
 import {
   deriveAgentInterventionActivityKey,
@@ -21,7 +18,6 @@ import type {
   NotifyAgentInterventionItem,
   NotifyAgentInterventionRequiredParams,
 } from '@/business/server/agent-run/agentInterventionReview';
-import { getAgentMarketplaceInterventionReview } from '@/business/server/agent-run/executeCustomIntervention';
 
 const MAX_SHORT_TEXT = 200;
 const MAX_LONG_TEXT = 1000;
@@ -40,14 +36,6 @@ const parseArguments = (value: string): Record<string, unknown> => {
   } catch {
     return {};
   }
-};
-
-const boundedStringList = (value: unknown, maxItems = 8): string[] => {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => boundedString(item))
-    .filter((item): item is string => Boolean(item))
-    .slice(0, maxItems);
 };
 
 const MESSAGE_MAP_SCOPES = new Set<MessageMapScope>([
@@ -175,9 +163,9 @@ const actionsFor = (
     return ['submit_answers', 'skip_interaction', 'stop'];
   }
 
-  // Web marketplace exposes Submit / Skip / Stop. Keep cancel_interaction in
-  // the reserved v2 union, but never advertise it until an operation-wide
-  // atomic cancel emitter exists across Web and Mobile.
+  // Custom forms expose Submit / Skip / Stop. Keep cancel_interaction in the
+  // reserved v2 union, but never advertise it until an operation-wide atomic
+  // cancel emitter exists across Web and Mobile.
   return ['submit_custom', 'skip_interaction', 'stop'];
 };
 
@@ -227,7 +215,7 @@ interface BuildRuntimeInterventionNotificationParams {
 
 /**
  * Build the notification-safe snapshot for one sealed runtime approval batch.
- * Raw tool arguments are used only to derive a revision and bounded custom
+ * Raw tool arguments are used only to derive a revision and bounded question
  * detail; they are never copied into the durable notification contract.
  */
 export const buildRuntimeInterventionNotification = async ({
@@ -270,7 +258,7 @@ export const buildRuntimeInterventionNotification = async ({
     if (typeof toolMessageId !== 'string' || !toolMessageId) return;
 
     const args = parseArguments(tool.arguments);
-    const { interactionKind, surface } = classifyToolInterventionPresentation(
+    const { interactionKind, surface } = resolveToolInterventionPresentation(
       tool.identifier,
       tool.apiName,
     );
@@ -295,38 +283,6 @@ export const buildRuntimeInterventionNotification = async ({
 
     if (interactionKind === 'question') {
       item.detail = buildQuestionDetail(args);
-    } else if (
-      interactionKind === 'custom' &&
-      tool.identifier === 'lobe-web-onboarding' &&
-      tool.apiName === 'showAgentMarketplace'
-    ) {
-      const requestId = boundedString(args.requestId) ?? tool.id;
-      const categoryHints = boundedStringList(args.categoryHints);
-      const agents = await getAgentMarketplaceInterventionReview({
-        categoryHints,
-        prompt: boundedString(args.prompt, MAX_LONG_TEXT),
-        requestId,
-        userId,
-        workspaceId,
-      });
-      item.detail = {
-        agents: agents
-          .map((agent) => ({
-            avatar: boundedString(agent.avatar, MAX_LONG_TEXT),
-            description: boundedString(agent.description, MAX_LONG_TEXT),
-            id: boundedString(agent.id),
-            title: boundedString(agent.title),
-          }))
-          .filter((agent): agent is typeof agent & { id: string; title: string } =>
-            Boolean(agent.id && agent.title),
-          )
-          .slice(0, 50),
-        kind: 'agent_marketplace',
-        multiple: true,
-        title: boundedString(args.prompt, MAX_LONG_TEXT) ?? 'Choose agents',
-        type: 'custom',
-      };
-      item.request = { categoryHints, kind: 'agent_marketplace', requestId };
     }
 
     items.push(item);

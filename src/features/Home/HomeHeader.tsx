@@ -13,6 +13,10 @@ const styles = createStaticStyles(({ css }) => ({
   root: css`
     /* Unbroken names must stay inside the start-aligned header's text lane. */
     max-width: 100%;
+
+    /* Start the avatar and greeting on the composer's text line, not its border:
+       the composer insets its text by the same content gap. */
+    padding-inline-start: ${densityVars.contentGap};
   `,
   greeting: css`
     overflow: hidden;

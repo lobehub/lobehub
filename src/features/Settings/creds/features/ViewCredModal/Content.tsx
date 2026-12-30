@@ -222,7 +222,7 @@ const ViewCredModalContent: FC<ViewCredModalContentProps> = ({
       danger={action.danger}
       icon={action.icon ? <Icon icon={action.icon} /> : undefined}
       key={action.key}
-      type={'fill'}
+      variant={'secondary'}
       onClick={runAction(action)}
     >
       {action.label}
@@ -249,9 +249,7 @@ const ViewCredModalContent: FC<ViewCredModalContentProps> = ({
             {item.children}
           </FieldRow>
         ))}
-        {cred.description && (
-          <FieldRow label={t('creds.form.description')}>{cred.description}</FieldRow>
-        )}
+        {cred.description && <FieldRow label={t('creds.form.usage')}>{cred.description}</FieldRow>}
         {isKV && !showValues && valuesHint && (
           <FieldRow fitLabel label={t('creds.view.values')}>
             {valuesHint}
@@ -266,7 +264,7 @@ const ViewCredModalContent: FC<ViewCredModalContentProps> = ({
                 <Button
                   icon={<Icon icon={Eye} />}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={() => setRevealed(true)}
                 >
                   {t('creds.view.showValues')}
@@ -299,7 +297,7 @@ const ViewCredModalContent: FC<ViewCredModalContentProps> = ({
       <div {...stylex.props(styles.footer)}>
         <Flexbox horizontal align={'center'} gap={8}>
           {onDelete && (
-            <Button danger type={'fill'} onClick={handleRemove}>
+            <Button danger variant={'secondary'} onClick={handleRemove}>
               {t('creds.actions.remove')}
             </Button>
           )}
@@ -308,11 +306,11 @@ const ViewCredModalContent: FC<ViewCredModalContentProps> = ({
         <Flexbox horizontal align={'center'} gap={8} style={{ marginInlineStart: 'auto' }}>
           {actions.filter((action) => !action.danger).map(renderAction)}
           {onEdit && (
-            <Button type={'fill'} onClick={handleEdit}>
+            <Button variant={'secondary'} onClick={handleEdit}>
               {t('creds.actions.edit')}
             </Button>
           )}
-          <Button type={'primary'} onClick={close}>
+          <Button variant={'primary'} onClick={close}>
             {t('creds.actions.done')}
           </Button>
         </Flexbox>

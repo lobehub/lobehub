@@ -87,8 +87,8 @@ export interface ParkAsyncShellParams {
 export const parkAsyncShell = async (
   ctx: RuntimeExecutorContext,
   { existingToolMessageId, parentMessageId, resultLimit, state, toolCall }: ParkAsyncShellParams,
-  /** Only the device's command state is read. */
-  result: { state?: unknown },
+  /** Only the device's command state and the wait so far are read. */
+  result: { executionTime?: number; state?: unknown },
 ): Promise<ToolRunExecution | null> => {
   if (toolCall.identifier !== LocalSystemIdentifier) return null;
   if (toolCall.apiName !== 'runCommand') return null;
@@ -106,6 +106,7 @@ export const parkAsyncShell = async (
   }
 
   const startedAt = new Date().toISOString();
+  const backgroundTask = (result.state as { backgroundTask?: unknown }).backgroundTask;
   const pluginState = {
     asyncShell: {
       // Everything the completion needs to size-limit the result the way this
@@ -118,9 +119,17 @@ export const parkAsyncShell = async (
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
       commandId,
+      // Ties the row to this run: `tool_call_id` is provider-supplied and can
+      // repeat, and a completion that arrives before the pause persists
+      // (`pendingToolMessageIds`) can only find its own placeholder by this.
+      operationId: ctx.operationId,
       startedAt,
       timeoutMs: ASYNC_SHELL_TIMEOUT_MS,
+      // The step already waited this long for the command before parking. The
+      // completion adds the parked time to it (see `parkedShellExecutionTime`).
+      waitedMs: result.executionTime ?? 0,
     },
+    ...(backgroundTask ? { backgroundTask } : {}),
     status: 'pending',
   };
 

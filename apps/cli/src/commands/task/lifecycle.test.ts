@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +14,7 @@ const { client, followAgentRun, pollAgentRunStatus } = vi.hoisted(() => ({
       find: { query: vi.fn() },
       heartbeat: { mutate: vi.fn() },
       run: { mutate: vi.fn() },
+      skipRun: { mutate: vi.fn() },
       update: { mutate: vi.fn() },
       updateStatus: { mutate: vi.fn() },
     },
@@ -61,6 +66,32 @@ describe('task comment attribution', () => {
       id: 'T-1',
     });
     expect(client.topic.getTopicDetail.query).not.toHaveBeenCalled();
+  });
+
+  it('reads a comment of several lines from a file', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'lh-task-comment-'));
+    const file = path.join(dir, 'comment.md');
+    const content = `# Title\n\n${'Long body. '.repeat(1000)}`;
+    writeFileSync(file, content);
+
+    try {
+      await createProgram().parseAsync(['node', 'test', 'task', 'comment', 'T-1', '-F', file]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+
+    expect(client.task.addComment.mutate).toHaveBeenCalledWith({ content, id: 'T-1' });
+  });
+
+  it.each([
+    [[], 'The comment is empty'],
+    [['-m', '  '], 'The comment is empty'],
+    [['-m', 'a', '-F', 'b.md'], 'not both'],
+  ])('refuses %j before posting', async (args, message) => {
+    await expect(
+      createProgram().parseAsync(['node', 'test', 'task', 'comment', 'T-1', ...args]),
+    ).rejects.toThrow(message);
+    expect(client.task.addComment.mutate).not.toHaveBeenCalled();
   });
 
   it('uses the executing agent, not the task assignee', async () => {
@@ -150,6 +181,72 @@ describe('task complete', () => {
       id: 'T-1',
       operationId: undefined,
       status: 'completed',
+    });
+  });
+});
+
+describe('task skip', () => {
+  beforeEach(() => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    client.task.skipRun.mutate.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('reports the current run as having nothing to do', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_tick');
+    client.task.skipRun.mutate.mockResolvedValue({ data: { identifier: 'T-1' } });
+
+    await createProgram().parseAsync(['node', 'test', 'task', 'skip', 'T-1']);
+
+    expect(client.task.skipRun.mutate).toHaveBeenCalledWith({ id: 'T-1', operationId: 'op_tick' });
+  });
+
+  it('refuses outside an agent run, without calling the server', async () => {
+    await expect(
+      createProgram().parseAsync(['node', 'test', 'task', 'skip', 'T-1']),
+    ).rejects.toThrow('only works inside a running agent run');
+    expect(client.task.skipRun.mutate).not.toHaveBeenCalled();
+  });
+});
+
+describe('task cancel', () => {
+  beforeEach(() => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    client.task.updateStatus.mutate.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('passes the current run so cancelling its own task is deferred', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_run');
+    client.task.updateStatus.mutate.mockResolvedValue({
+      cancellationDeferred: true,
+      data: { identifier: 'T-1' },
+    });
+
+    await createProgram().parseAsync(['node', 'test', 'task', 'cancel', 'T-1']);
+
+    expect(client.task.updateStatus.mutate).toHaveBeenCalledWith({
+      id: 'T-1',
+      operationId: 'op_run',
+      status: 'canceled',
+    });
+  });
+
+  it('omits the operation outside an agent run', async () => {
+    client.task.updateStatus.mutate.mockResolvedValue({ data: { identifier: 'T-1' } });
+
+    await createProgram().parseAsync(['node', 'test', 'task', 'cancel', 'T-1']);
+
+    expect(client.task.updateStatus.mutate).toHaveBeenCalledWith({
+      id: 'T-1',
+      operationId: undefined,
+      status: 'canceled',
     });
   });
 });

@@ -28,6 +28,7 @@ import {
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getBenchmarkIcon } from '@/features/LobeBench/benchmarkIcon';
 import { openCreateBenchmarkModal } from '@/features/LobeBench/BenchmarkModal';
 import {
@@ -155,7 +156,12 @@ const Body = memo(() => {
           <AccordionPanel>
             <Flexbox gap={1} paddingBlock={1}>
               {activeKey === 'new' && (
-                <NavItem active icon={Beaker} iconSize={16} title={t('lobeBench.sidebar.draft')} />
+                <NavItem
+                  active
+                  icon={Beaker}
+                  iconSize={ICON_SIZE.sm}
+                  title={t('lobeBench.sidebar.draft')}
+                />
               )}
               {!isInit && experiments.length === 0 ? (
                 <SkeletonList rows={2} />
@@ -172,7 +178,7 @@ const Body = memo(() => {
                     {
                       danger: true,
                       disabled: running,
-                      icon: <Trash2 size={16} />,
+                      icon: <Trash2 size="1em" />,
                       key: 'delete',
                       label: running ? t('lobeBench.experiment.delete.active') : t('common.delete'),
                       onClick: () =>
@@ -187,7 +193,7 @@ const Body = memo(() => {
                           active={current}
                           contextMenuItems={menu}
                           icon={Beaker}
-                          iconSize={16}
+                          iconSize={ICON_SIZE.sm}
                           loading={running}
                           title={experiment.name}
                           actions={
@@ -268,7 +274,7 @@ const Body = memo(() => {
                       <NavItem
                         active={activeKey === `benchmark-${benchmark.id}`}
                         icon={getBenchmarkIcon(benchmark.id)}
-                        iconSize={16}
+                        iconSize={ICON_SIZE.sm}
                         title={benchmark.name}
                       />,
                     )}
@@ -323,7 +329,7 @@ const Body = memo(() => {
                       <NavItem
                         active={activeKey === `dataset-${dataset.id}`}
                         icon={Database}
-                        iconSize={16}
+                        iconSize={ICON_SIZE.sm}
                         title={dataset.name}
                       />,
                     )}

@@ -366,6 +366,22 @@ describe('DocumentStore - Editor Selectors', () => {
     });
   });
 
+  describe('isDocumentMissing', () => {
+    it('is true only when the detail entry resolved to null', () => {
+      const state = createMockState({
+        documentDetailMap: {
+          'doc-gone': { document: null },
+          'doc-ok': { document: { id: 'doc-ok' } },
+        },
+      } as unknown as Partial<DocumentStore>);
+
+      expect(editorSelectors.isDocumentMissing('doc-gone')(state)).toBe(true);
+      expect(editorSelectors.isDocumentMissing('doc-ok')(state)).toBe(false);
+      expect(editorSelectors.isDocumentMissing('doc-unread')(state)).toBe(false);
+      expect(editorSelectors.isDocumentMissing(undefined)(state)).toBe(false);
+    });
+  });
+
   describe('editorState', () => {
     it('should return undefined when no editorState', () => {
       const state = createMockState();

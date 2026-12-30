@@ -40,7 +40,7 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: 24.11.1
+  NODE_VERSION: 24.16.0
 
 jobs:
   version:
@@ -97,7 +97,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [xcode-27, macos-26-intel]
     steps:
       - uses: actions/checkout@v7
 

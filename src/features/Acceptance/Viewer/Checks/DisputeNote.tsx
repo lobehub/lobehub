@@ -45,8 +45,8 @@ const DisputeNote = memo<{ dispute: VerifyCheckDispute }>(({ dispute }) => {
         width: '100%',
       }}
     >
-      <Flexbox horizontal align={'center'} gap={6} wrap={'wrap'}>
-        <Icon color={cssVar.colorTextTertiary} icon={Scale} size={13} />
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }} wrap={'wrap'}>
+        <Icon color={cssVar.colorTextTertiary} icon={Scale} />
         <Text fontSize={12} type={'secondary'}>
           {t('acceptance.dispute.title')} · {t(`acceptance.dispute.kind.${dispute.kind}`)}
         </Text>
@@ -72,8 +72,13 @@ const DisputeNote = memo<{ dispute: VerifyCheckDispute }>(({ dispute }) => {
             aria-expanded={votesOpen}
             gap={2}
             role={'button'}
-            style={{ color: cssVar.colorTextTertiary, cursor: 'pointer', width: 'fit-content' }}
             tabIndex={0}
+            style={{
+              color: cssVar.colorTextTertiary,
+              cursor: 'pointer',
+              fontSize: 12,
+              width: 'fit-content',
+            }}
             onClick={(event) => {
               event.stopPropagation();
               setVotesOpen((open) => !open);
@@ -87,7 +92,6 @@ const DisputeNote = memo<{ dispute: VerifyCheckDispute }>(({ dispute }) => {
           >
             <Icon
               icon={ChevronRight}
-              size={12}
               style={{ transform: votesOpen ? 'rotate(90deg)' : 'none', transition: '0.2s' }}
             />
             <Text fontSize={12} type={'secondary'}>

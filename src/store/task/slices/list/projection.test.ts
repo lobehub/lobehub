@@ -14,7 +14,16 @@ const list = (projectId?: string): TaskListValue => ({
 
 const board = (projectId?: string): TaskGroupListValue => ({
   groupBy: 'status',
-  groups: [{ key: 'backlog', tasks: [row('a', 'p1'), row('b', 'p1')], total: 2 }],
+  groups: [
+    {
+      hasMore: false,
+      key: 'backlog',
+      limit: 50,
+      offset: 0,
+      tasks: [row('a', 'p1'), row('b', 'p1')],
+      total: 2,
+    },
+  ],
   ...(projectId && { projectId }),
 });
 
@@ -72,10 +81,11 @@ describe('a project board', () => {
       projectId: null,
     }));
 
-    expect(next.groups[0]).toMatchObject({ total: 1 });
-    expect(next.groups[0].tasks.map((task) => task.id)).toEqual(['b']);
-    expect(next.groups[1]).toMatchObject({ total: 1 });
-    expect(next.groups[1].tasks.map((task) => task.id)).toEqual(['a']);
+    expect(next).toBeDefined();
+    expect(next!.groups[0]).toMatchObject({ total: 1 });
+    expect(next!.groups[0].tasks.map((task) => task.id)).toEqual(['b']);
+    expect(next!.groups[1]).toMatchObject({ total: 1 });
+    expect(next!.groups[1].tasks.map((task) => task.id)).toEqual(['a']);
   });
 
   it('opens a column for the first task of a project', () => {
@@ -84,9 +94,10 @@ describe('a project board', () => {
       projectId: 'p2',
     }));
 
-    expect(next.groups[2]).toMatchObject({ key: 'project:p2', projectId: 'p2', total: 1 });
-    expect(next.groups[2].tasks[0].projectId).toBe('p2');
-    expect(next.groups[0].total).toBe(1);
+    expect(next).toBeDefined();
+    expect(next!.groups[2]).toMatchObject({ key: 'project:p2', projectId: 'p2', total: 1 });
+    expect(next!.groups[2].tasks[0].projectId).toBe('p2');
+    expect(next!.groups[0].total).toBe(1);
   });
 
   it('leaves the columns alone when something else changes', () => {
@@ -95,8 +106,9 @@ describe('a project board', () => {
       status: 'running',
     }));
 
-    expect(next.groups[0].tasks.map((task) => task.id)).toEqual(['a', 'b']);
-    expect(next.groups[0].tasks[0].status).toBe('running');
-    expect(next.groups[0].total).toBe(2);
+    expect(next).toBeDefined();
+    expect(next!.groups[0].tasks.map((task) => task.id)).toEqual(['a', 'b']);
+    expect(next!.groups[0].tasks[0].status).toBe('running');
+    expect(next!.groups[0].total).toBe(2);
   });
 });

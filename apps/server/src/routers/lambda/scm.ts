@@ -46,8 +46,9 @@ export const scmRouter = router({
    * redeeming the single-use claim that callback issued. The claim is what
    * authorizes the bind: an installation id proves nothing on its own — it
    * is a small integer, and naming someone else's would hand their
-   * repositories to the caller — so a claim minted for another user, or a
-   * replayed one, is refused. A workspace additionally needs the member
+   * repositories to the caller — so the callback mints one only after the
+   * user's GitHub authorization showed access to the installation, and a
+   * claim minted for another user, or a replayed one, is refused. A workspace additionally needs the member
    * role. No identity is linked here; "Connect account" does that.
    */
   connectInstallation: scmProcedure
@@ -199,7 +200,11 @@ export const scmRouter = router({
     } catch (error) {
       if (!(error instanceof ScmRepositoriesUnavailableError)) throw error;
 
-      throw new TRPCError({ cause: error.cause, code: 'BAD_GATEWAY', message: error.message });
+      throw new TRPCError({
+        cause: error.cause,
+        code: 'INTERNAL_SERVER_ERROR',
+        message: error.message,
+      });
     }
   }),
 });

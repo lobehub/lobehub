@@ -57,7 +57,7 @@ const TopicInPopupGuard = memo<TopicInPopupGuardProps>(({ popup }) => {
     >
       <h2 className={styles.title}>{t('inPopup.title')}</h2>
       <p className={styles.description}>{t('inPopup.description')}</p>
-      <Button icon={ExternalLinkIcon} type={'primary'} onClick={handleFocus}>
+      <Button icon={ExternalLinkIcon} variant={'primary'} onClick={handleFocus}>
         {t('inPopup.focus')}
       </Button>
     </Flexbox>

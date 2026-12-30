@@ -1,7 +1,10 @@
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import type { TrashRegisterEntry } from '@/database/models/trash';
+import { FileDeletionRepository } from '@/database/repositories/fileDeletion';
+import type { LobeChatDatabase } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
 
 import {
@@ -51,11 +54,32 @@ export const softDeleteMessages = async (
 };
 
 export const messageHandler: TrashHandler = {
+  /**
+   * The tool-result images these messages showed go with them unless another
+   * message or a Work still shows them; storage objects go after commit.
+   */
   purge: async (ctx, root, children) => {
-    await new MessageModel(ctx.db, ctx.userId, ctx.workspaceId).purgeMessages([
+    const messageIds = [
       root.resourceId,
       ...children.filter((c) => c.resourceType === 'message').map((c) => c.resourceId),
-    ]);
+    ];
+
+    const removedFiles = await ctx.db.transaction(async (tx) => {
+      const db = tx as unknown as LobeChatDatabase;
+      const fileDeletion = new FileDeletionRepository(db, ctx.userId, ctx.workspaceId);
+      const toolResultFileIds = await fileDeletion.findToolResultImageFileIds({ messageIds });
+
+      await new MessageModel(db, ctx.userId, ctx.workspaceId).purgeMessages(messageIds);
+
+      return fileDeletion.deleteUnreferencedToolResultFiles(
+        toolResultFileIds,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
+    });
+
+    if (removedFiles.length > 0) {
+      await ctx.fileService.deleteFiles(removedFiles.map((file) => file.url));
+    }
   },
   restore: async (ctx, root, children) => {
     const messageModel = new MessageModel(ctx.db, ctx.userId, ctx.workspaceId);

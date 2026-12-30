@@ -5,8 +5,8 @@ import type {
   AgentManagementContext,
   AvailablePluginInfo,
   AvailableProviderInfo,
-  OnboardingContext,
   RevokedDocumentReads,
+  ToolDiscoveryConfig,
 } from '@lobechat/context-engine';
 import type {
   AgentAccountContext,
@@ -60,6 +60,8 @@ export interface TopicFacts {
   id: string;
   /** Who started the topic; share-visitor topics are keyed by this. */
   senderId?: string | null;
+  /** When `historySummary` was written; later messages are not in it. */
+  summarizedAt?: string | null;
   title?: string | null;
 }
 
@@ -93,8 +95,6 @@ export interface ContextFactRequest {
   agentId?: string;
   /** Plugin identifiers the agent explicitly disabled (tri-state entries). */
   disabledPluginIds?: string[];
-  /** Tools offered for activation in the current step. */
-  discoverableTools?: ReadonlyArray<{ identifier: string }>;
   /** Agent being edited in the Profile panel, when the agent builder is active. */
   editingAgentId?: string;
   /** Group being edited in the group Profile panel, when the group builder is active. */
@@ -118,6 +118,8 @@ export interface ContextFactRequest {
   messages: UIChatMessage[];
   /** Present only on a shared-agent visitor run. */
   shareVisitor?: Pick<AgentShareVisitorContext, 'agentId' | 'visitorUserId'>;
+  /** Tools offered for activation in the current step. */
+  toolDiscoveryConfig?: ToolDiscoveryConfig;
   topicId?: string;
   workspaceId?: string;
 }
@@ -157,8 +159,6 @@ export interface ContextFactProviders {
   /** The agent row the builder or group builder is editing. */
   getAgentDefinition?: (agentId: string) => Promise<AgentDefinitionFacts | null | undefined>;
   getGroup?: (groupId: string) => Promise<GroupFacts | null | undefined>;
-  /** Persona / SOUL / initial user info for the onboarding agent. */
-  getOnboardingContext?: () => Promise<OnboardingContext | null | undefined>;
   /** The topic's plan document, when one exists. */
   getPlanDocument?: (topicId: string) => Promise<PlanDocumentFacts | null | undefined>;
   /**
@@ -192,6 +192,11 @@ export interface ContextFactProviders {
   listCustomPlugins?: () => Promise<AvailablePluginInfo[] | undefined>;
   /** Providers and models the user enabled, for the agent-management context. */
   listEnabledProviders?: () => Promise<AvailableProviderInfo[] | undefined>;
+  /**
+   * Builtin tools withheld from this user (feature flag or deployment gate): left out of the
+   * plugin catalog the agent-management context offers.
+   */
+  listGatedToolIds?: () => Promise<Iterable<string> | undefined>;
   /** Recently used agents, most recent first. */
   listRecentAgents?: (
     limit: number,
@@ -204,7 +209,7 @@ export interface ContextFactProviders {
   /** Messages of a referenced topic, oldest first. */
   listTopicMessages?: (
     topic: TopicFacts,
-  ) => Promise<{ content: string; role: string }[] | undefined>;
+  ) => Promise<{ content: string; createdAt?: Date | number | string; role: string }[] | undefined>;
   /** Builtin tool identifiers the user uninstalled in the current scope. */
   listUninstalledBuiltinIds?: () => Promise<Iterable<string> | undefined>;
   /**
@@ -232,5 +237,6 @@ export interface GatheredContextFacts {
   /** Documents whose earlier reads must no longer reach the model, per reading agent. */
   revokedDocumentReads?: RevokedDocumentReads[];
   step: ContextStepSnapshot & { agentManagementContext?: AgentManagementContext };
+  toolDiscoveryConfig?: ToolDiscoveryConfig;
   variables: ContextVariables;
 }

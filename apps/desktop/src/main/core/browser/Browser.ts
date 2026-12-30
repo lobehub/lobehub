@@ -11,7 +11,7 @@ import { DESKTOP_EXTERNAL_NAVIGATION_HOSTS, isMac } from '@/const/env';
 import RemoteServerConfigCtr from '@/controllers/RemoteServerConfigCtr';
 import { backendProxyProtocolManager } from '@/core/infrastructure/BackendProxyProtocolManager';
 import { getRemoteDebuggingRendererArgs } from '@/modules/remoteDebugging';
-import { appendVercelCookie, setResponseHeader } from '@/utils/http-headers';
+import { setResponseHeader } from '@/utils/http-headers';
 import { createLogger } from '@/utils/logger';
 import { getSystemLanguage, resolveUILocale } from '@/utils/system-language';
 import { LOADING_SCREEN_PAINTED_CHANNEL } from '~common/loadingScreen';
@@ -334,6 +334,7 @@ export default class Browser {
     this.setupCloseListener(browserWindow);
     this.setupFocusListener(browserWindow);
     this.setupFullscreenListener(browserWindow);
+    this.setupVisibilityListener(browserWindow);
     this.setupTopLevelNavigationListener(browserWindow);
     this.setupWillPreventUnloadListener(browserWindow);
     this.setupContextMenu(browserWindow);
@@ -490,6 +491,21 @@ export default class Browser {
       this.themeManager.handleFullscreenChange(false);
       this.broadcast('windowFullscreenChanged', { isFullScreen: false });
     });
+  }
+
+  private setupVisibilityListener(browserWindow: BrowserWindow): void {
+    const broadcastVisibility = () => {
+      if (browserWindow.isDestroyed()) return;
+      this.broadcast('windowVisibilityChanged', {
+        visible: browserWindow.isVisible() && !browserWindow.isMinimized(),
+      });
+    };
+
+    browserWindow.on('show', broadcastVisibility);
+    browserWindow.on('hide', broadcastVisibility);
+    browserWindow.on('minimize', broadcastVisibility);
+    browserWindow.on('restore', broadcastVisibility);
+    browserWindow.webContents.on('did-finish-load', broadcastVisibility);
   }
 
   /**
@@ -770,8 +786,6 @@ export default class Browser {
         originMap.set(details.id, requestHeaders['Origin']);
         delete requestHeaders['Origin'];
       }
-
-      appendVercelCookie(requestHeaders);
 
       callback({ requestHeaders });
     });

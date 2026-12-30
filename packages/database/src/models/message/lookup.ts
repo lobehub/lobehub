@@ -1,8 +1,27 @@
 import { TOPIC_MESSAGE_SEARCH_LIMIT } from '@lobechat/const';
-import type { DBMessageItem, IThreadType, TopicMessageSearchMatch } from '@lobechat/types';
+import type {
+  DBMessageItem,
+  IThreadType,
+  ModelReasoning,
+  TopicMessageSearchMatch,
+} from '@lobechat/types';
 import { ThreadType } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
-import { and, asc, desc, eq, inArray, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  not,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import {
   agentsToSessions,
@@ -18,10 +37,12 @@ import { inJsonStringArray } from '../../utils/inJsonStringArray';
 import { ilikeContains } from '../../utils/like';
 import { searchableMessage } from '../../utils/searchableMessage';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
+import { readableChannelTopic } from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { nonNull } from '../utils/rows';
 import { MessageScope } from './scope';
 import { buildMessageSearchSnippet } from './searchSnippet';
+import { type MessageTopicAccess, messageTopicAccessColumns } from './topicAccess';
 
 export class MessageLookupQueries extends MessageScope {
   /**
@@ -87,6 +108,29 @@ export class MessageLookupQueries extends MessageScope {
   };
 
   /**
+   * Fetch stored `reasoning` objects for specific message ids, without joining
+   * plugins/files/chunks. Used to lazy-load omitted reasoning on expand or
+   * hydrate exports (`message.getReasonings`).
+   */
+  findReasoningByIds = async (ids: string[]): Promise<Record<string, ModelReasoning>> => {
+    if (ids.length === 0) return {};
+
+    const rows = await this.db
+      .select({
+        id: messages.id,
+        reasoning: messages.reasoning,
+      })
+      .from(messages)
+      .where(and(inArray(messages.id, ids), this.ownership(), isNotNull(messages.reasoning)));
+
+    const result: Record<string, ModelReasoning> = {};
+    for (const row of rows) {
+      if (row.reasoning) result[row.id] = row.reasoning as ModelReasoning;
+    }
+    return result;
+  };
+
+  /**
    * Ids among `ids` that resolve to an agent-share VISITOR message under this
    * owner — the inverse of the `notShareVisitorMessage()` predicate every
    * creator-facing read applies.
@@ -111,9 +155,36 @@ export class MessageLookupQueries extends MessageScope {
     return rows.map((row) => row.id);
   };
 
+  /**
+   * Ids among `ids` that belong to a guest's Channel run the viewer may read, the message side of
+   * `TopicModel.findReadableGuestRun`.
+   */
+  findReadableGuestRunMessageIds = async (ids: string[]): Promise<string[]> => {
+    if (ids.length === 0) return [];
+
+    const rows = await this.db
+      .select({ id: messages.id })
+      .from(messages)
+      .innerJoin(topics, eq(topics.id, messages.topicId))
+      .where(
+        and(
+          inArray(messages.id, ids),
+          this.workspaceScope(),
+          isNotNull(topics.senderId),
+          readableChannelTopic({ userId: this.userId, workspaceId: this.workspaceId }),
+        ),
+      );
+
+    return rows.map((row) => row.id);
+  };
+
   findByClientId = async (clientId: string) => {
     return this.db.query.messages.findFirst({
-      where: and(eq(messages.clientId, clientId), this.ownership()),
+      where: and(
+        eq(messages.clientId, clientId),
+        eq(messages.userId, this.userId),
+        this.ownership(),
+      ),
     });
   };
 
@@ -439,21 +510,6 @@ export class MessageLookupQueries extends MessageScope {
     return result[0];
   };
 
-  // Plain select builder instead of `db.query...findMany`: the relational
-  // query API re-qualifies raw SQL fragments to the outer table alias, which
-  // breaks the `topics`-referencing NOT EXISTS inside `notShareVisitorMessage`.
-  queryBySessionId = async (sessionId?: string | null) => {
-    const result = await this.db
-      .select()
-      .from(messages)
-      // Visitor messages have no sessionId, so the null-session (inbox) branch
-      // would otherwise sweep them in.
-      .where(and(this.ownership(), this.matchSession(sessionId), notShareVisitorMessage()))
-      .orderBy(asc(messages.createdAt));
-
-    return result as DBMessageItem[];
-  };
-
   /**
    * Literal, case-insensitive find over one topic's mainline (thread rows are
    * left out), oldest first: the order the conversation reads in. Tool results
@@ -512,8 +568,9 @@ export class MessageLookupQueries extends MessageScope {
       : undefined;
     const candidateIds = candidateResult?.candidates.map(({ id }) => id);
     const result = await this.db
-      .select()
+      .select({ ...getTableColumns(messages), topic: messageTopicAccessColumns })
       .from(messages)
+      .leftJoin(topics, eq(messages.topicId, topics.id))
       .where(
         and(
           this.ownership(),
@@ -526,6 +583,7 @@ export class MessageLookupQueries extends MessageScope {
       )
       .orderBy(desc(messages.createdAt));
 
-    return result as DBMessageItem[];
+    // `topic` is for the caller's view filter only; strip it before returning.
+    return result as (DBMessageItem & { topic: MessageTopicAccess | null })[];
   };
 }

@@ -8,7 +8,8 @@ import { curlExamples } from './endpoint';
 
 /**
  * How to call the webhook, from the one-liner to the optional extras: any body works, a thread
- * keeps related calls in one Topic, an idempotency key makes retries safe.
+ * keeps related calls in one Topic, an idempotency key makes retries safe, and a sender that only
+ * takes a URL (no headers) puts the key in `?key=`.
  */
 const UsageGuide = memo<{ endpoint: string }>(({ endpoint }) => {
   const { t } = useTranslation('agent');
@@ -32,6 +33,12 @@ const UsageGuide = memo<{ endpoint: string }>(({ endpoint }) => {
         <Text type={'secondary'}>{t('webhook.usage.thread')}</Text>
         <Highlighter wrap language={'bash'}>
           {examples.thread}
+        </Highlighter>
+      </Flexbox>
+      <Flexbox gap={6}>
+        <Text type={'secondary'}>{t('webhook.usage.urlOnly')}</Text>
+        <Highlighter wrap language={'bash'}>
+          {examples.urlOnly}
         </Highlighter>
       </Flexbox>
       <Text style={{ fontSize: 12 }} type={'secondary'}>

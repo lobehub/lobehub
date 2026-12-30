@@ -1,19 +1,14 @@
+import { SkillsIcon } from '@lobehub/ui/icons';
 import { HomeIcon, SearchIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { getRouteById } from '@/config/routes';
 import { getMarketplaceEntryPath, MARKETPLACE_SEGMENT } from '@/features/Marketplace/paths';
 import { useGlobalStore } from '@/store/global';
 import { SidebarTabKey } from '@/store/global/initialState';
-import {
-  featureFlagsSelectors,
-  serverConfigSelectors,
-  useServerConfigStore,
-} from '@/store/serverConfig';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
+import { MEMORY_SECTION_KEY, SKILLS_SECTION_KEY } from '@/store/global/selectors/systemStatus';
+import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 export interface NavItem {
   /** First path segment that marks this item active, when it differs from `key`. */
@@ -47,9 +42,6 @@ export const useNavLayout = (): NavLayout => {
   const { t } = useTranslation(['common', 'chat']);
   const toggleCommandMenu = useGlobalStore((s) => s.toggleCommandMenu);
   const { showMarket, hideGitHub } = useServerConfigStore(featureFlagsSelectors);
-  const activeWorkspaceSlug = useActiveWorkspaceSlug();
-  const enableDashboard = useServerConfigStore(serverConfigSelectors.enableDashboard);
-  const enableProjects = useUserStore(labPreferSelectors.enableProjects);
 
   const topNavItems = useMemo(
     () =>
@@ -76,20 +68,10 @@ export const useNavLayout = (): NavLayout => {
         {
           // Keyed `project` to match the sidebar layout id; the page is `/projects`.
           activeTab: 'projects',
-          hidden: !enableProjects,
           icon: getRouteById('project')!.icon,
           key: 'project',
           title: t('tab.projects'),
           url: '/projects',
-        },
-        {
-          // Personal boards only for now — workspace-level boards have no UI
-          // yet — and only while the `dashboard` feature flag is on.
-          hidden: !!activeWorkspaceSlug || !enableDashboard,
-          icon: getRouteById('dashboard')!.icon,
-          key: SidebarTabKey.Dashboard,
-          title: t('tab.dashboard'),
-          url: '/dashboard',
         },
         {
           icon: getRouteById('resource')!.icon,
@@ -98,7 +80,7 @@ export const useNavLayout = (): NavLayout => {
           url: '/resource',
         },
       ] as NavItem[],
-    [t, toggleCommandMenu, activeWorkspaceSlug, enableDashboard, enableProjects],
+    [t, toggleCommandMenu],
   );
 
   const bottomMenuItems = useMemo(
@@ -119,17 +101,23 @@ export const useNavLayout = (): NavLayout => {
           title: t('tab.marketplace'),
           url: getMarketplaceEntryPath(showMarket),
         },
-        // Not a desktop sidebar section (it lives under Settings there): this
-        // entry feeds the mobile home shortcuts.
+        // Every agent's own skills (`/skills/:id`); `/skills` opens the first.
         {
-          hidden: !!activeWorkspaceSlug,
+          icon: SkillsIcon,
+          key: SKILLS_SECTION_KEY,
+          title: t('tab.skills'),
+          url: '/skills',
+        },
+        // The member's own memory, in every space. Both start in "More".
+        {
+          activeTab: 'memory',
           icon: getRouteById('memory')!.icon,
-          key: SidebarTabKey.Memory,
+          key: MEMORY_SECTION_KEY,
           title: t('tab.memory'),
           url: '/memory',
         },
       ] as NavItem[],
-    [t, showMarket, activeWorkspaceSlug],
+    [t, showMarket],
   );
 
   const footer = useMemo(

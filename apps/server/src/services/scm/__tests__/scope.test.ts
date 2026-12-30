@@ -16,6 +16,10 @@ describe('scm scope helpers', () => {
     expect(sanitizeReturnTo('https://evil.example/phish')).toBeUndefined();
     expect(sanitizeReturnTo('//evil.example/phish')).toBeUndefined();
     expect(sanitizeReturnTo('/\\evil.example')).toBeUndefined();
+    // URL parsing drops tabs and newlines, which would leave `//evil.example`.
+    expect(sanitizeReturnTo('/\t/evil.example')).toBeUndefined();
+    expect(sanitizeReturnTo('/\n/evil.example')).toBeUndefined();
+    expect(sanitizeReturnTo('/settings?next=/x')).toBe('/settings?next=/x');
     expect(sanitizeReturnTo('settings')).toBeUndefined();
     expect(sanitizeReturnTo(null)).toBeUndefined();
   });

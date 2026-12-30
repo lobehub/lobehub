@@ -59,7 +59,10 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
 
       setUploadingScreenshot(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({
+          file,
+          ref: { kind: 'feedback', type: 'other' },
+        });
         if (result?.url) {
           setScreenshotUrl(result.url);
           toast.success(t('feedback.screenshotUploaded'));
@@ -210,7 +213,12 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
       )}
       <Flexbox horizontal gap={8} justify="flex-end">
         <Button onClick={handleCancel}>{t('cancel')}</Button>
-        <Button icon={<Icon icon={Send} />} loading={loading} type="primary" onClick={handleSubmit}>
+        <Button
+          icon={<Icon icon={Send} />}
+          loading={loading}
+          variant="primary"
+          onClick={handleSubmit}
+        >
           {t('feedback.submit')}
         </Button>
       </Flexbox>

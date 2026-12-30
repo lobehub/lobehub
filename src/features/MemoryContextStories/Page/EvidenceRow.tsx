@@ -74,7 +74,7 @@ const EvidenceRow = memo<{ evidence: MemoryContextStoryEvidence }>(({ evidence }
             href={AGENT_CHAT_TOPIC_URL(evidence.sourceAgentId, evidence.sourceTopicId)}
             {...stylex.props(styles.link)}
           >
-            <Icon icon={MessagesSquareIcon} size={12} />
+            <Icon icon={MessagesSquareIcon} />
             {evidence.sourceTopicTitle || t('story.evidence.openTopic')}
           </Link>
         )}

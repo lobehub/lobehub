@@ -3,6 +3,7 @@ import { BanIcon, CheckIcon, HandIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { ConnectorToolPermission } from '@/database/schemas';
 import type { ConnectorTool } from '@/store/tool/slices/connector';
 import { densityVars } from '@/styles/densityVars';
@@ -122,7 +123,7 @@ const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPerm
           title={t('connector.permission.auto')}
           onClick={() => handleChange(ConnectorToolPermission.auto)}
         >
-          <CheckIcon size={15} />
+          <CheckIcon size={ICON_SIZE.sm} />
         </div>
         <div
           className={btnClass(ConnectorToolPermission.needs_approval)}
@@ -130,7 +131,7 @@ const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPerm
           title={t('connector.permission.needsApproval')}
           onClick={() => handleChange(ConnectorToolPermission.needs_approval)}
         >
-          <HandIcon size={15} />
+          <HandIcon size={ICON_SIZE.sm} />
         </div>
         <div
           className={btnClass(ConnectorToolPermission.disabled)}
@@ -138,7 +139,7 @@ const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPerm
           title={t('connector.permission.disabled')}
           onClick={() => handleChange(ConnectorToolPermission.disabled)}
         >
-          <BanIcon size={15} />
+          <BanIcon size={ICON_SIZE.sm} />
         </div>
       </div>
     </div>

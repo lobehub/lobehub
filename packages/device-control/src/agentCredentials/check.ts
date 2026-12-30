@@ -1,13 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { CheckAgentCredentialResult } from '@lobechat/types';
+import type { CheckAgentCredentialResult, DeviceAgentCredentialProvider } from '@lobechat/types';
 
 import { scrubAgentCredentialText } from './redact';
 import {
   type AgentCredentialStoreOptions,
+  hasInstalledAgentCredential,
   isAgentCredentialExpired,
   parseAgentCredentialProviderParams,
+  parseAntigravityTokenJson,
+  type ParsedAntigravityTokenFile,
+  parseInstallAgentCredentialParams,
   readInstalledAgentCredential,
 } from './store';
 
@@ -33,6 +37,8 @@ const CLAUDE_CODE_SYSTEM_PROMPT = "You are Claude Code, Anthropic's official CLI
 const CODEX_CREDENTIAL_CHECK_URL = 'https://chatgpt.com/backend-api/wham/usage';
 /** An `auth.json` holding only an API key: listing models is free. */
 const OPENAI_API_KEY_CHECK_URL = 'https://api.openai.com/v1/models';
+/** Antigravity probe: Google OAuth2 userinfo is read-only and spends zero quota. */
+const ANTIGRAVITY_CREDENTIAL_CHECK_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
 
 const CHECK_TIMEOUT_MS = 15_000;
 const REASON_MAX_LENGTH = 300;
@@ -53,13 +59,16 @@ const describeFailure = async (response: Response, secrets: string[]): Promise<s
   let detail = '';
   try {
     const body = (await response.json()) as {
-      error?: { message?: unknown; type?: unknown } | string;
       detail?: unknown;
+      error?: { message?: unknown; type?: unknown } | string;
+      error_description?: unknown;
       message?: unknown;
     };
     const error = body?.error;
     const message =
-      typeof error === 'object' && error ? error.message : (error ?? body?.detail ?? body?.message);
+      typeof error === 'object' && error
+        ? error.message
+        : (body?.error_description ?? error ?? body?.detail ?? body?.message);
     if (typeof message === 'string') detail = message;
   } catch {
     // Not JSON: the status says enough.
@@ -202,6 +211,89 @@ const probeCodex = async (
   return { ok: false, reason: 'The installed Codex auth.json holds no login or API key.' };
 };
 
+const probeAntigravity = async (
+  tokenFile: string,
+  options: CheckAgentCredentialOptions,
+): Promise<ProbeResult> => {
+  let parsed: ParsedAntigravityTokenFile;
+  try {
+    // Read the live file: Antigravity refreshes the login in place while it runs.
+    parsed = parseAntigravityTokenJson(await readFile(tokenFile, 'utf8'));
+  } catch {
+    return {
+      ok: false,
+      reason: 'The installed Antigravity oauth token file is unreadable. Reinstall it.',
+    };
+  }
+  const doFetch = options.fetch ?? fetch;
+  const signal = () => AbortSignal.timeout(options.timeoutMs ?? CHECK_TIMEOUT_MS);
+  const secrets = [parsed.accessToken, parsed.refreshToken];
+  const result = await runProbe(
+    () =>
+      doFetch(ANTIGRAVITY_CREDENTIAL_CHECK_URL, {
+        headers: { Authorization: `Bearer ${parsed.accessToken}` },
+        method: 'GET',
+        signal: signal(),
+      }),
+    secrets,
+    'Google rejected the Antigravity credential',
+  );
+  if (result.ok) return result;
+  // The access token is short-lived; Antigravity renews it from the refresh
+  // token on its next run, which this check cannot do without spending a refresh.
+  const expiry = parsed.expiry ? Date.parse(parsed.expiry) : undefined;
+  const now = options.now?.() ?? Date.now();
+  if (expiry !== undefined && !Number.isNaN(expiry) && expiry <= now && parsed.refreshToken) {
+    return {
+      ok: false,
+      reason: `${result.reason}. The access token expired at ${new Date(expiry).toISOString()}; Antigravity renews it from the stored refresh token on its next run, so this may recover.`,
+    };
+  }
+  return result;
+};
+
+/**
+ * Check a secret the server sent instead of the installed one (a credential it
+ * hands runs rather than installing). The store is never read or changed;
+ * `installed` still reports whether one is on disk.
+ */
+const checkGivenSecret = async (
+  params: unknown,
+  provider: DeviceAgentCredentialProvider,
+  checkedAt: string,
+  now: number,
+  options: CheckAgentCredentialOptions,
+): Promise<CheckAgentCredentialResult> => {
+  const installed = await hasInstalledAgentCredential(provider, options).catch(() => false);
+  const base = { checkedAt, checkedProvidedSecret: true as const, installed };
+  if (provider !== 'claude-code') {
+    return {
+      ...base,
+      ok: false,
+      reason:
+        provider === 'antigravity'
+          ? 'Checking an Antigravity credential that is not installed is not supported.'
+          : 'Checking a Codex credential that is not installed is not supported.',
+    };
+  }
+  // Same validation as an install; its errors name the bad field, never the value.
+  const { secret } = parseInstallAgentCredentialParams(params);
+  if (secret.type !== 'claude-oauth-token') {
+    return { ...base, ok: false, reason: 'Unsupported secret type.' };
+  }
+  const { expiresAt } = secret;
+  if (isAgentCredentialExpired(expiresAt, now)) {
+    return {
+      ...base,
+      expiresAt,
+      ok: false,
+      reason: `The credential expired at ${expiresAt}.`,
+    };
+  }
+  const probe = await probeClaude(secret.token, options);
+  return { ...base, expiresAt, ...probe };
+};
+
 /**
  * Prove the installed credential is usable without spending model quota.
  * Never throws for a provider-side failure: `ok: false` carries the reason.
@@ -213,6 +305,10 @@ export const checkAgentCredential = async (
   const { provider } = parseAgentCredentialProviderParams(params);
   const now = options.now?.() ?? Date.now();
   const checkedAt = new Date(now).toISOString();
+
+  if ((params as { secret?: unknown }).secret !== undefined) {
+    return checkGivenSecret(params, provider, checkedAt, now, options);
+  }
 
   const credential = await readInstalledAgentCredential(provider, options);
   if (credential.status === 'missing') {
@@ -245,6 +341,16 @@ export const checkAgentCredential = async (
     }
     const probe = await probeClaude(credential.token, options);
     return { checkedAt, expiresAt, installed: true, ...probe };
+  }
+
+  if (credential.provider === 'antigravity') {
+    const probe = await probeAntigravity(credential.antigravityTokenFile, options);
+    return {
+      checkedAt,
+      ...(credential.expiresAt ? { expiresAt: credential.expiresAt } : {}),
+      installed: true,
+      ...probe,
+    };
   }
 
   const probe = await probeCodex(credential.codexHome, options);

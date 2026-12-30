@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  ActionIcon,
   cssVar,
   cx,
   DropdownMenuPopup,
@@ -12,44 +11,65 @@ import {
   Flexbox,
   Icon,
   menuSharedStyles,
+  Tag,
 } from '@lobehub/ui';
-import { LucideArrowRight, LucideBolt } from 'lucide-react';
+import { LockIcon, LucideArrowRight } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import urlJoin from 'url-join';
 
-import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
-import { ProviderItemRender } from '@/components/ModelSelect';
 import type { PricingMode } from '@/features/ModelSwitchPanel/components/ModelDetailPanel';
 import ModelDetailPanel from '@/features/ModelSwitchPanel/components/ModelDetailPanel';
 import { styles as modelSwitchPanelStyles } from '@/features/ModelSwitchPanel/styles';
 import type { ListItem } from '@/features/ModelSwitchPanel/types';
-import { menuKey } from '@/features/ModelSwitchPanel/utils';
+import { menuKey, resolveModelDisabledReason } from '@/features/ModelSwitchPanel/utils';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
-import { useInterfaceDensity } from '@/styles/density';
 import type { EnabledProviderWithModels } from '@/types/index';
 
+import { DisabledModelReason } from './DisabledModelReason';
 import GenerationMultipleProvidersItem from './GenerationMultipleProvidersItem';
+import { RESTRICTED_STYLE } from './ModelRowRender';
 
 export interface GenerationListItemRendererProps {
   activeKey: string;
   enabledList: EnabledProviderWithModels[];
+  getDisabledReason?: (modelId: string, providerId: string) => string | undefined;
+  getRestrictedLabel?: (modelId: string, providerId: string) => string;
+  isModelRestricted?: (modelId: string, providerId: string) => boolean;
   item: ListItem;
   ModelItemComponent: ComponentType<any>;
+  onBeforeModelSelect?: (modelId: string, providerId: string) => boolean | Promise<boolean>;
   onClose: () => void;
   onModelChange: (modelId: string, providerId: string) => void;
+  onRestrictedModelClick?: (modelId: string, providerId: string) => void;
   pricingMode?: PricingMode;
 }
 
 const GenerationListItemRenderer = memo<GenerationListItemRendererProps>(
-  ({ item, activeKey, onClose, onModelChange, enabledList, ModelItemComponent, pricingMode }) => {
+  ({
+    item,
+    activeKey,
+    getDisabledReason,
+    getRestrictedLabel,
+    isModelRestricted,
+    onBeforeModelSelect,
+    onClose,
+    onModelChange,
+    onRestrictedModelClick,
+    enabledList,
+    ModelItemComponent,
+    pricingMode,
+  }) => {
     const { t } = useTranslation('components');
     const navigate = useWorkspaceAwareNavigate();
-    const activeSlug = useActiveWorkspaceSlug();
-    const compact = useInterfaceDensity() === 'compact';
     const [detailOpen, setDetailOpen] = useState(false);
+
+    const selectModel = async (modelId: string, providerId: string) => {
+      onClose();
+      if ((await onBeforeModelSelect?.(modelId, providerId)) === false) return;
+
+      onModelChange(modelId, providerId);
+    };
 
     switch (item.type) {
       case 'no-provider': {
@@ -70,129 +90,67 @@ const GenerationListItemRenderer = memo<GenerationListItemRendererProps>(
         );
       }
 
-      case 'group-header': {
-        return (
-          <Flexbox
-            horizontal
-            className={modelSwitchPanelStyles.groupHeader}
-            justify="space-between"
-            paddingBlock={compact ? '8px 2px' : '12px 4px'}
-            paddingInline={compact ? '10px 8px' : '12px 8px'}
-          >
-            <ProviderItemRender
-              logo={item.provider.logo}
-              name={item.provider.name}
-              provider={item.provider.id}
-              source={item.provider.source}
-            />
-            <ActionIcon
-              className="settings-icon"
-              icon={LucideBolt}
-              size="small"
-              title={t('ModelSwitchPanel.goToSettings')}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const url = urlJoin('/settings/provider', item.provider.id || 'all');
-                if (e.ctrlKey || e.metaKey) {
-                  window.open(buildWorkspaceAwarePath(url, activeSlug), '_blank');
-                } else {
-                  navigate(url);
-                }
-                onClose();
-              }}
-            />
-          </Flexbox>
-        );
-      }
-
-      case 'empty-model': {
-        return (
-          <Flexbox
-            horizontal
-            className={modelSwitchPanelStyles.menuItem}
-            gap={8}
-            style={{ color: cssVar.colorTextTertiary }}
-            onClick={() => {
-              navigate(`/settings/provider/${item.provider.id}`);
-              onClose();
-            }}
-          >
-            {t('ModelSwitchPanel.emptyModel')}
-            <Icon icon={LucideArrowRight} />
-          </Flexbox>
-        );
-      }
-
-      case 'provider-model-item': {
-        const key = menuKey(item.provider.id, item.model.id);
-        const isActive = key === activeKey;
-        return (
-          <Flexbox style={{ marginBlock: 1, marginInline: 4 }}>
-            <DropdownMenuSubmenuRoot open={detailOpen} onOpenChange={setDetailOpen}>
-              <DropdownMenuSubmenuTrigger
-                className={cx(
-                  menuSharedStyles.item,
-                  modelSwitchPanelStyles.rowTrigger,
-                  isActive && modelSwitchPanelStyles.menuItemActive,
-                )}
-                onClick={() => {
-                  setDetailOpen(false);
-                  onModelChange(item.model.id, item.provider.id);
-                  onClose();
-                }}
-              >
-                <ModelItemComponent
-                  {...item.model}
-                  providerId={item.provider.id}
-                  showPopover={false}
-                />
-              </DropdownMenuSubmenuTrigger>
-              <DropdownMenuPortal>
-                <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
-                  <DropdownMenuPopup className={modelSwitchPanelStyles.detailPopup}>
-                    <ModelDetailPanel
-                      enabledList={enabledList}
-                      model={item.model.id}
-                      pricingMode={pricingMode}
-                      provider={item.provider.id}
-                    />
-                  </DropdownMenuPopup>
-                </DropdownMenuPositioner>
-              </DropdownMenuPortal>
-            </DropdownMenuSubmenuRoot>
-          </Flexbox>
-        );
-      }
-
       case 'model-item-single': {
         const singleProvider = item.data.providers[0];
         const key = menuKey(singleProvider.id, item.data.model.id);
         const isActive = key === activeKey;
+        const restricted = isModelRestricted?.(item.data.model.id, singleProvider.id);
+        const disabledReason = resolveModelDisabledReason(
+          { getDisabledReason, isModelRestricted },
+          item.data.model.id,
+          singleProvider.id,
+        );
+        const restrictedLabel = restricted
+          ? getRestrictedLabel?.(item.data.model.id, singleProvider.id)
+          : undefined;
+
         return (
           <Flexbox style={{ marginBlock: 1, marginInline: 4 }}>
             <DropdownMenuSubmenuRoot open={detailOpen} onOpenChange={setDetailOpen}>
               <DropdownMenuSubmenuTrigger
+                aria-description={disabledReason}
+                aria-disabled={disabledReason ? true : undefined}
                 className={cx(
                   menuSharedStyles.item,
                   modelSwitchPanelStyles.rowTrigger,
                   isActive && modelSwitchPanelStyles.menuItemActive,
+                  disabledReason && modelSwitchPanelStyles.rowDisabled,
                 )}
-                onClick={() => {
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (disabledReason) return;
                   setDetailOpen(false);
-                  onModelChange(item.data.model.id, singleProvider.id);
-                  onClose();
+                  if (restricted) {
+                    onRestrictedModelClick?.(item.data.model.id, singleProvider.id);
+                    onClose();
+                    return;
+                  }
+                  void selectModel(item.data.model.id, singleProvider.id);
                 }}
               >
-                <ModelItemComponent
-                  {...item.data.model}
-                  providerId={singleProvider.id}
-                  showPopover={false}
-                />
+                <Flexbox
+                  horizontal
+                  align={'center'}
+                  gap={6}
+                  justify={'space-between'}
+                  style={restricted ? RESTRICTED_STYLE : undefined}
+                  width={'100%'}
+                >
+                  <Flexbox flex={1} style={{ minWidth: 0 }}>
+                    <ModelItemComponent
+                      {...item.data.model}
+                      providerId={singleProvider.id}
+                      showPopover={false}
+                    />
+                  </Flexbox>
+                  {disabledReason && <Icon aria-hidden icon={LockIcon} style={{ flex: 'none' }} />}
+                  {restrictedLabel && <Tag size="small">{restrictedLabel}</Tag>}
+                </Flexbox>
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
-                <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
+                <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
                   <DropdownMenuPopup className={modelSwitchPanelStyles.detailPopup}>
+                    {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel
                       enabledList={enabledList}
                       model={item.data.model.id}
@@ -213,10 +171,15 @@ const GenerationListItemRenderer = memo<GenerationListItemRendererProps>(
             ModelItemComponent={ModelItemComponent}
             activeKey={activeKey}
             enabledList={enabledList}
+            getDisabledReason={getDisabledReason}
+            getRestrictedLabel={getRestrictedLabel}
+            isModelRestricted={isModelRestricted}
             item={item}
             pricingMode={pricingMode}
+            onBeforeModelSelect={onBeforeModelSelect}
             onClose={onClose}
             onModelChange={onModelChange}
+            onRestrictedModelClick={onRestrictedModelClick}
           />
         );
       }

@@ -42,6 +42,22 @@ const ACTIVITY_LOOKBACK_HOURS =
 const HOUR_IN_MS = 60 * 60 * 1000;
 
 /**
+ * Seconds between the queued starts of one user's nightly reviews.
+ *
+ * Every review run reserves and settles against the same user's budget rows, which are locked
+ * with `SELECT ... FOR UPDATE`. Enqueueing all of a user's agents at once makes those runs queue
+ * on their own rows (and spikes CPU across the fleet at the top of the window). The n-th agent of
+ * a user is therefore delayed by `n * NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS`; with the default
+ * target limit of 20 the last one starts about 15 minutes later, well inside the review day.
+ *
+ * Staggering is applied on enqueue rather than through a per-user flow-control key: the Agent
+ * Signal workflow only dispatches an async `execAgent` run and returns, so limiting its
+ * parallelism would not bound the concurrent review runs that actually take the lock, and the
+ * scope key (agent + user) still has to own the serialization of other Agent Signal events.
+ */
+export const NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS = 45;
+
+/**
  * Hours added on each side of the night window for the SQL local-hour prefilter.
  *
  * PostgreSQL resolves timezones with its own tzdata build, which can lag `Intl` by an offset
@@ -112,6 +128,12 @@ export interface ListNightlyReviewAgentTargetsInput {
   windowStart: Date;
 }
 
+/** Delivery options for one enqueued nightly review source. */
+export interface NightlyReviewEnqueueOptions {
+  /** Seconds the queue should hold the event before delivering it. */
+  delaySeconds: number;
+}
+
 /** Queue and read adapters used by the pure nightly review scheduler service. */
 export interface NightlyReviewScheduleAdapters {
   /**
@@ -121,6 +143,7 @@ export interface NightlyReviewScheduleAdapters {
    */
   enqueueSource: (
     input: AgentSignalSourceEventInput<'agent.nightly_review.requested'>,
+    options: NightlyReviewEnqueueOptions,
   ) => Promise<unknown>;
   /** Lists active self-iteration agent targets for one user and review window. */
   listActiveAgentTargets: (
@@ -311,25 +334,28 @@ export const createSelfReviewScheduleService = (
 
               targetCount = targets.length;
 
-              for (const target of targets) {
-                await adapters.enqueueSource({
-                  payload: {
-                    agentId: target.agentId,
-                    localDate: localWindow.localDate,
-                    requestedAt: now.toISOString(),
-                    reviewWindowEnd: localWindow.reviewWindowEnd.toISOString(),
-                    reviewWindowStart: localWindow.reviewWindowStart.toISOString(),
-                    timezone: localWindow.timezone,
-                    userId: options.user.id,
+              for (const [index, target] of targets.entries()) {
+                await adapters.enqueueSource(
+                  {
+                    payload: {
+                      agentId: target.agentId,
+                      localDate: localWindow.localDate,
+                      requestedAt: now.toISOString(),
+                      reviewWindowEnd: localWindow.reviewWindowEnd.toISOString(),
+                      reviewWindowStart: localWindow.reviewWindowStart.toISOString(),
+                      timezone: localWindow.timezone,
+                      userId: options.user.id,
+                    },
+                    sourceId: buildNightlyReviewSourceId({
+                      agentId: target.agentId,
+                      localDate: localWindow.localDate,
+                      userId: options.user.id,
+                    }),
+                    sourceType: AGENT_SIGNAL_SOURCE_TYPES.agentNightlyReviewRequested,
+                    timestamp: now.getTime(),
                   },
-                  sourceId: buildNightlyReviewSourceId({
-                    agentId: target.agentId,
-                    localDate: localWindow.localDate,
-                    userId: options.user.id,
-                  }),
-                  sourceType: AGENT_SIGNAL_SOURCE_TYPES.agentNightlyReviewRequested,
-                  timestamp: now.getTime(),
-                });
+                  { delaySeconds: index * NIGHTLY_REVIEW_AGENT_STAGGER_SECONDS },
+                );
                 enqueued += 1;
               }
             }
@@ -451,11 +477,15 @@ export const createServerNightlyReviewScheduleService = (
   const model = new AgentSignalNightlyReviewModel(db);
 
   return createSelfReviewScheduleService({
-    enqueueSource: (input) =>
-      enqueueAgentSignalSourceEvent(input, {
-        agentId: input.payload.agentId,
-        userId: input.payload.userId,
-      }),
+    enqueueSource: (input, { delaySeconds }) =>
+      enqueueAgentSignalSourceEvent(
+        input,
+        {
+          agentId: input.payload.agentId,
+          userId: input.payload.userId,
+        },
+        { delaySeconds },
+      ),
     listActiveAgentTargets: ({ limit, userId, windowEnd, windowStart }) =>
       model.listActiveAgentTargets(userId, {
         limit,

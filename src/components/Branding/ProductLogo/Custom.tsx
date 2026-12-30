@@ -8,6 +8,7 @@ import * as stylex from '@stylexjs/stylex';
 import { type ReactNode } from 'react';
 import { memo } from 'react';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import Image from '@/libs/next/Image';
 import { type ImageProps } from '@/libs/next/Image';
 
@@ -63,61 +64,63 @@ const Divider: IconType = (({ ref, size = '1em', style, ...rest }) => (
   </svg>
 )) as IconType;
 
-const CustomLogo = memo<LobeChatProps>(({ extra, size = 32, className, style, type, ...rest }) => {
-  let logoComponent: ReactNode;
+const CustomLogo = memo<LobeChatProps>(
+  ({ extra, size = ICON_DISPLAY_SIZE.sm, className, style, type, ...rest }) => {
+    let logoComponent: ReactNode;
 
-  switch (type) {
-    case '3d':
-    case 'flat': {
-      logoComponent = <CustomImageLogo size={size} style={style} {...rest} />;
-      break;
-    }
-    case 'mono': {
-      logoComponent = (
-        <CustomImageLogo size={size} style={{ filter: 'grayscale(100%)', ...style }} {...rest} />
-      );
-      break;
-    }
-    case 'text': {
-      logoComponent = <CustomTextLogo size={size} style={style} {...rest} />;
-      break;
-    }
-    case 'combine': {
-      logoComponent = (
-        <>
-          <CustomImageLogo size={size} />
-          <CustomTextLogo size={size} style={{ marginLeft: Math.round(size / 4) }} />
-        </>
-      );
-
-      if (!extra)
+    switch (type) {
+      case '3d':
+      case 'flat': {
+        logoComponent = <CustomImageLogo size={size} style={style} {...rest} />;
+        break;
+      }
+      case 'mono': {
         logoComponent = (
-          <Flexbox horizontal align={'center'} flex={'none'} {...rest}>
-            {logoComponent}
-          </Flexbox>
+          <CustomImageLogo size={size} style={{ filter: 'grayscale(100%)', ...style }} {...rest} />
+        );
+        break;
+      }
+      case 'text': {
+        logoComponent = <CustomTextLogo size={size} style={style} {...rest} />;
+        break;
+      }
+      case 'combine': {
+        logoComponent = (
+          <>
+            <CustomImageLogo size={size} />
+            <CustomTextLogo size={size} style={{ marginLeft: Math.round(size / 4) }} />
+          </>
         );
 
-      break;
+        if (!extra)
+          logoComponent = (
+            <Flexbox horizontal align={'center'} flex={'none'} {...rest}>
+              {logoComponent}
+            </Flexbox>
+          );
+
+        break;
+      }
+      default: {
+        logoComponent = <CustomImageLogo size={size} style={style} {...rest} />;
+        break;
+      }
     }
-    default: {
-      logoComponent = <CustomImageLogo size={size} style={style} {...rest} />;
-      break;
-    }
-  }
 
-  if (!extra) return logoComponent;
+    if (!extra) return logoComponent;
 
-  const extraSize = Math.round((size / 3) * 1.9);
+    const extraSize = Math.round((size / 3) * 1.9);
 
-  return (
-    <Flexbox horizontal align={'center'} className={className} flex={'none'} {...rest}>
-      {logoComponent}
-      <Divider size={extraSize} style={{ color: cssVar.colorFill }} />
-      <div className={stylex.props(styles.extraTitle).className} style={{ fontSize: extraSize }}>
-        {extra}
-      </div>
-    </Flexbox>
-  );
-});
+    return (
+      <Flexbox horizontal align={'center'} className={className} flex={'none'} {...rest}>
+        {logoComponent}
+        <Divider size={extraSize} style={{ color: cssVar.colorFill }} />
+        <div className={stylex.props(styles.extraTitle).className} style={{ fontSize: extraSize }}>
+          {extra}
+        </div>
+      </Flexbox>
+    );
+  },
+);
 
 export default CustomLogo;

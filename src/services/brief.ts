@@ -5,7 +5,7 @@ class BriefService {
     return lambdaClient.brief.delete.mutate({ id });
   };
 
-  listNewsByDay = async (params: { endAt: Date; startAt: Date }) => {
+  listNewsByDay = async (params: { endAt: Date; excludeNoChange?: boolean; startAt: Date }) => {
     return lambdaClient.brief.listNewsByDay.query(params);
   };
 

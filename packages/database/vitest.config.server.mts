@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -14,6 +15,7 @@ export default defineConfig({
     alias: {
       '@/const': resolve(__dirname, '../const/src'),
       '@/utils/errorResponse': resolve(__dirname, '../../src/utils/errorResponse'),
+      '@/utils/oidcAppSignIn': resolve(__dirname, '../../src/utils/oidcAppSignIn'),
       '@/utils': resolve(__dirname, '../utils/src'),
       '@/database': resolve(__dirname, '../database/src'),
       '@/libs/model-runtime': resolve(__dirname, '../model-runtime/src'),
@@ -22,9 +24,14 @@ export default defineConfig({
       '@/envs': resolve(__dirname, '../env/src'),
       '@/libs/trpc': resolve(__dirname, '../trpc/src'),
       '@/locales': resolve(__dirname, '../locales/src'),
+      '@/business/server/trustedClient/tokenIssuer': resolve(
+        __dirname,
+        '../../src/business/server/trustedClient/tokenIssuer',
+      ),
       '@/business/server': resolve(__dirname, '../business-server/src'),
       '@/server/services': resolve(__dirname, '../../apps/server/src/services'),
       '@/server/modules': resolve(__dirname, '../../apps/server/src/modules'),
+      '@/server/utils': resolve(__dirname, '../../apps/server/src/utils'),
       '@': resolve(__dirname, '../../src'),
     },
     coverage: {

@@ -7,6 +7,8 @@ import type { LucideIcon } from 'lucide-react';
 import { ChevronRightIcon } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = stylex.create({
   crumb: {
     backgroundColor: 'transparent',
@@ -83,11 +85,11 @@ export const DriveBreadcrumb = memo<DriveBreadcrumbProps>(
         aria-label={rootLabel}
         as={'nav'}
         gap={4}
-        style={{ minWidth: 0 }}
+        style={{ fontSize: 13, minWidth: 0 }}
         wrap={'wrap'}
       >
         {icon && !rootIconOnly && (
-          <Icon className={stylex.props(styles.muted).className} icon={icon} size={14} />
+          <Icon className={stylex.props(styles.muted).className} icon={icon} />
         )}
         {crumbs.map((crumb, index) => {
           const last = index === crumbs.length - 1;
@@ -104,7 +106,7 @@ export const DriveBreadcrumb = memo<DriveBreadcrumbProps>(
                 type={'button'}
                 onClick={() => onNavigate('')}
               >
-                <Icon icon={icon} size={14} />
+                <Icon icon={icon} size={ICON_SIZE.sm} />
               </button>
             );
           }
@@ -115,7 +117,6 @@ export const DriveBreadcrumb = memo<DriveBreadcrumbProps>(
                 <Icon
                   className={stylex.props(styles.separator).className}
                   icon={ChevronRightIcon}
-                  size={12}
                 />
               )}
               {last ? (

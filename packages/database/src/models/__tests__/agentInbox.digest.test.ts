@@ -29,6 +29,7 @@ const deliver = async (providerMessageId: string, minutesAgo: number, deferred =
       accountId,
       agentId,
       externalId: `evt_${providerMessageId}`,
+      payload: {},
       source: 'agent-mail',
       type: 'message.received',
     },

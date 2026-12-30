@@ -124,7 +124,7 @@ const ImperativeModal = ({
           danger={okButtonProps?.danger}
           disabled={okButtonProps?.disabled}
           loading={confirmLoading || Boolean(okButtonProps?.loading)}
-          type="primary"
+          variant="primary"
           onClick={onOk}
         >
           {okText ?? t('ok', { defaultValue: 'OK' })}

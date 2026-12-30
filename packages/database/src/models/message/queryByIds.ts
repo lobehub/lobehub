@@ -43,9 +43,10 @@ import {
 import { createdAtIso, messageStrictlyBefore } from './cursorWindow';
 import {
   buildMessageGroupNode,
-  compressedBranchMarkerColumns,
   compressedStateMarkerColumns,
+  compressedToolSelectionColumn,
   filterGroupsByMemberScope,
+  loadCompressedSelectionUserIds,
   loadCompressedStateRows,
   MAX_COMPRESSED_GROUP_MEMBERS,
   planMessageGroupHydration,
@@ -60,6 +61,13 @@ import type {
   ModelTimingContext,
 } from './types';
 import { viewModelPluginState } from './viewModelPluginState';
+import { viewModelReasoning } from './viewModelReasoning';
+import {
+  markOmittedToolContent,
+  noOmittedToolContent,
+  omittedToolContentLength,
+  viewModelToolContent,
+} from './viewModelToolContent';
 
 export class MessageByIdsQueries extends MessageScope {
   private readonly relations: MessageRelationQueries;
@@ -91,6 +99,10 @@ export class MessageByIdsQueries extends MessageScope {
        * itself has been classified. External callers must leave this false.
        */
       allowShareVisitor?: boolean;
+      /** See `QueryMessageParams.omitOversizedToolContent`. */
+      omitOversizedToolContent?: boolean;
+      /** See `QueryMessageParams.omitReasoningContent`. */
+      omitReasoningContent?: boolean;
       postProcessUrl?: (
         path: string | null,
         file: { fileType: string; id?: string | null },
@@ -112,9 +124,12 @@ export class MessageByIdsQueries extends MessageScope {
       .select({
         id: messages.id,
         role: messages.role,
-        content: messages.content,
+        content: options.omitOversizedToolContent ? viewModelToolContent : messages.content,
+        omittedToolContentLength: options.omitOversizedToolContent
+          ? omittedToolContentLength
+          : noOmittedToolContent,
         editorData: messages.editorData,
-        reasoning: messages.reasoning,
+        reasoning: options.omitReasoningContent ? viewModelReasoning : messages.reasoning,
         search: messages.search,
         metadata: messages.metadata,
         usage: messages.usage,
@@ -175,7 +190,7 @@ export class MessageByIdsQueries extends MessageScope {
       .leftJoin(messageTranslates, eq(messageTranslates.id, messages.id))
       .leftJoin(messageTTS, eq(messageTTS.id, messages.id))
       .leftJoin(users, eq(users.id, messages.userId))
-      .orderBy(asc(messages.createdAt));
+      .orderBy(asc(messages.createdAt), asc(messages.id));
 
     if (result.length === 0) return [];
 
@@ -319,7 +334,7 @@ export class MessageByIdsQueries extends MessageScope {
       }) => {
         const messageQuery = messageQueriesList.find((relation) => relation.messageId === item.id);
         return {
-          ...item,
+          ...markOmittedToolContent(item),
           // Same presence contract as queryWithWhere: collapse a null-id sender
           // (deleted account) to `null` so clients can rely on `sender?.id`.
           sender: sender?.id ? sender : null,
@@ -408,6 +423,10 @@ export class MessageByIdsQueries extends MessageScope {
       allowShareVisitor?: boolean;
       /** See `QueryMessagesOptions.groupMemberScope`. */
       memberScope?: SQL;
+      /** See `QueryMessageParams.omitOversizedToolContent`. */
+      omitOversizedToolContent?: boolean;
+      /** See `QueryMessageParams.omitReasoningContent`. */
+      omitReasoningContent?: boolean;
       /** See `QueryMessageParams.skipCompressedMembers`. */
       skipCompressedMembers?: boolean;
       /**
@@ -465,6 +484,9 @@ export class MessageByIdsQueries extends MessageScope {
     if (groups.length === 0) return [];
 
     const groupIds = groups.map((g) => g.id);
+    // The caller has already classified visitor topics when this read opts in.
+    const memberOwnership = includeVisitor ? this.workspaceScope() : this.ownership();
+    if (!memberOwnership) return [];
 
     // 2. Get all message IDs that belong to these groups (using messageGroupId relation)
     const groupMessageRecords = await runTimedStage(
@@ -480,23 +502,15 @@ export class MessageByIdsQueries extends MessageScope {
             ...(options.memberScope && {
               inScope: sql<boolean>`coalesce((${options.memberScope}), false)`,
             }),
-            ...(options.skipCompressedMembers && compressedBranchMarkerColumns),
+            parentId: messages.parentId,
             role: messages.role,
             threadId: messages.threadId,
+            // Operation preparation reads selections. Runtime step reads only need tool state.
+            ...(!options.skipCompressedMembers && { toolSelection: compressedToolSelectionColumn }),
           })
           .from(messages)
           .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
-          .where(
-            and(
-              // The parent topic has already been classified by the caller
-              // (via `resolveTopicVisitorScope`) or the model was constructed
-              // as a share-runtime instance — either way, the per-row NOT
-              // EXISTS predicate baked into `ownership()` is redundant for
-              // messages that belong to a group inside a verified topic.
-              includeVisitor ? this.workspaceScope() : this.ownership(),
-              inArray(messages.messageGroupId, groupIds),
-            ),
-          )
+          .where(and(memberOwnership, inArray(messages.messageGroupId, groupIds)))
           // `id` breaks `createdAt` ties so `compressedOmittedIds` and
           // `queryCompressedGroupMembers` page through the same order.
           .orderBy(asc(messages.createdAt), asc(messages.id)),
@@ -525,24 +539,35 @@ export class MessageByIdsQueries extends MessageScope {
 
     // 3. Query full message data using queryByIds (reuses all transformation logic),
     // and only the plugin state of omitted members that carry runtime state
-    const [fullMessages, stateRows] = await Promise.all([
+    const [fullMessages, stateRows, activeSelectionUserIds] = await Promise.all([
       runTimedStage(
         timing,
         'db.message.messageGroups.queryByIds',
         () =>
           this.queryByIds(plan.idsToHydrate, {
             allowShareVisitor: includeVisitor,
+            omitOversizedToolContent: options.omitOversizedToolContent,
+            omitReasoningContent: options.omitReasoningContent,
             postProcessUrl,
             viewModelPluginState: options.viewModelPluginState,
           }),
         { messageCount: plan.idsToHydrate.length, totalMemberCount: groupMessageRecords.length },
       ),
       loadCompressedStateRows(this.db, plan.stateIds),
+      loadCompressedSelectionUserIds(this.db, plan.selectionBranchGroupIds, memberOwnership),
     ]);
 
     // 4. Build MessageGroup nodes
     const messageMap = new Map(fullMessages.map((m) => [m.id, m]));
-    return scopedGroups.map((group) => buildMessageGroupNode(group, plan, messageMap, stateRows));
+    return scopedGroups.map((group) =>
+      buildMessageGroupNode(
+        group,
+        plan,
+        messageMap,
+        stateRows,
+        activeSelectionUserIds.get(group.id),
+      ),
+    );
   };
 
   /**
@@ -579,7 +604,7 @@ export class MessageByIdsQueries extends MessageScope {
           eq(messageGroups.id, params.groupId),
           eq(messageGroups.topicId, params.topicId),
           eq(messageGroups.type, MessageGroupType.Compression),
-          notShareVisitorTopicRef(messageGroups.topicId),
+          this.includeShareVisitor ? undefined : notShareVisitorTopicRef(messageGroups.topicId),
         ),
       )
       .limit(1);

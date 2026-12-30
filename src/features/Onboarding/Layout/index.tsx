@@ -5,6 +5,7 @@ import { type FC, type PropsWithChildren, useEffect } from 'react';
 import { useLocation } from 'react-router';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import LangButton from '@/features/User/UserPanel/LangButton';
 import ThemeButton from '@/features/User/UserPanel/ThemeButton';
 import { useIsDark } from '@/hooks/useIsDark';
@@ -51,7 +52,7 @@ const OnBoardingContainer: FC<PropsWithChildren> = ({ children }) => {
           padding={isMobile ? 12 : 16}
           width={'100%'}
         >
-          <ProductLogo color={theme.colorText} size={28} type={'text'} />
+          <ProductLogo color={theme.colorText} size={ICON_DISPLAY_SIZE.xs} type={'text'} />
           <Flexbox horizontal align={'center'} gap={16}>
             <Flexbox horizontal align={'center'}>
               <LangButton compact placement={'bottomRight'} />

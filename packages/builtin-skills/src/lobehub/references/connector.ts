@@ -41,7 +41,7 @@ When the person asks you to connect an app or MCP server, or a task needs one th
 - \`<identifier>\` - A catalog identifier (LobeHub, Composio or official MCP, e.g. \`github\`, \`notion\`, \`sentry\`)
 - \`--url <url>\` - The https MCP endpoint of a server outside the catalog; then also \`--name <name>\` and \`--auth <none|oauth>\` (default \`oauth\`)
 - \`--reason <text>\` - One short sentence on what you will do with it, shown on the card
-- \`--request-key <key>\` - Reuse to retry without posting twice
+- \`--request-key <key>\` - Defaults to one derived from this run and what you send, so repeating the same command in a run posts once
 
 The connector is usable from your next turn once connected. A server that needs a bearer token still goes through \`add --token\`.
 

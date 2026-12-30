@@ -28,7 +28,7 @@ const AcceptanceEmptyDetail = memo(() => {
         )}
       >
         {isSignedOut && (
-          <Button href={buildAuthReturnUrl('signin', '/acceptance')} type={'primary'}>
+          <Button href={buildAuthReturnUrl('signin', '/acceptance')} variant={'primary'}>
             {t('auth:login')}
           </Button>
         )}

@@ -78,7 +78,7 @@ const RenameContent = memo<RenameContentProps>(({ currentName, fallback, onSubmi
         <Button disabled={loading} onClick={close}>
           {t('cancel', { ns: 'common' })}
         </Button>
-        <Button disabled={unchanged} loading={loading} type={'primary'} onClick={submit}>
+        <Button disabled={unchanged} loading={loading} variant={'primary'} onClick={submit}>
           {t('automations.rename.ok')}
         </Button>
       </Flexbox>

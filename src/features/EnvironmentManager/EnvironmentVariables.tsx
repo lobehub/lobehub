@@ -329,7 +329,7 @@ const EnvironmentVariables = memo<EnvironmentVariablesProps>(({ entries, onSave 
               <Button
                 icon={<Icon icon={BracesIcon} />}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={openRaw}
               >
                 {t('environments.form.rawEditor')}
@@ -338,7 +338,7 @@ const EnvironmentVariables = memo<EnvironmentVariablesProps>(({ entries, onSave 
                 disabled={adding !== null}
                 icon={<Icon icon={PlusIcon} />}
                 size={'small'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={() => {
                   setAddError('');
                   setAdding(['', '']);
@@ -359,7 +359,7 @@ const EnvironmentVariables = memo<EnvironmentVariablesProps>(({ entries, onSave 
               >
                 {t('cancel', { ns: 'common' })}
               </Button>
-              <Button loading={busy} size={'small'} type={'primary'} onClick={saveRaw}>
+              <Button loading={busy} size={'small'} variant={'primary'} onClick={saveRaw}>
                 {t('save', { ns: 'common' })}
               </Button>
             </>
@@ -404,7 +404,7 @@ const EnvironmentVariables = memo<EnvironmentVariablesProps>(({ entries, onSave 
             <Text fontSize={12} type={'secondary'}>
               {t('environments.form.envEmptyHint')}
             </Text>
-            <Button size={'small'} type={'link'} onClick={openRaw}>
+            <Button size={'small'} variant={'link'} onClick={openRaw}>
               {t('environments.form.rawEditor')}
             </Button>
           </Flexbox>

@@ -211,6 +211,14 @@ export class ShortcutManager {
     return globalShortcut.isRegistered(accelerator);
   }
 
+  suspend(): void {
+    this.unregisterAll();
+  }
+
+  resume(): void {
+    this.registerConfiguredShortcuts();
+  }
+
   /**
    * Unregister all shortcuts
    */

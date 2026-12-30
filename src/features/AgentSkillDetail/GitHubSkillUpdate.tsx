@@ -106,7 +106,7 @@ export const GitHubSkillUpdate = memo<{ compact?: boolean; skill: SkillListItem 
             disabled={disabled}
             loading={saving}
             size="small"
-            type={compact ? 'text' : 'default'}
+            variant={compact ? 'ghost' : 'outline'}
             onClick={onClick}
           >
             {compact ? t('common:update') : label}
@@ -174,11 +174,10 @@ export const GitHubSkillSource = memo<{ skill: SkillListItem }>(({ skill }) => {
             </a>
           )}
           {trackingLabel && (
-            <Flexbox horizontal align="center" gap={4}>
+            <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
               <Icon
                 color={cssVar.colorTextSecondary}
                 icon={pinned ? GitCommitHorizontal : GitBranch}
-                size={14}
               />
               <Text fontSize={12} type="secondary">
                 {trackingLabel}

@@ -374,7 +374,10 @@ describe('evaluation connector binding', () => {
       expect((await tools.queryByConnector(connector.id))[0].permission).toBe(permission);
       mocked.listRawTools.mockResolvedValue([]);
       await expect(check(bindings)).rejects.toThrow('automatically permitted');
-      expect((await tools.queryByConnector(connector.id))[0].permission).toBe(permission);
+      expect(await tools.queryByConnector(connector.id)).toEqual([]);
+      expect(
+        (await tools.queryByConnector(connector.id, { includeUnavailable: true }))[0].permission,
+      ).toBe(permission);
       mocked.listRawTools.mockResolvedValue(rawTools);
       await expect(check(bindings)).rejects.toThrow('automatically permitted');
       expect((await tools.queryByConnector(connector.id))[0].permission).toBe(permission);
@@ -390,6 +393,7 @@ describe('evaluation connector binding', () => {
     await syncConnectorToolsById(connector.id, {
       connectorModel: model(),
       connectorToolModel: tools,
+      serverDB: undefined,
     });
     expect(await tools.queryByConnector(connector.id)).toHaveLength(1);
     await expect(check(bindings)).rejects.toThrow('automatically permitted');

@@ -231,4 +231,103 @@ describe('skillsRuntime prompt/runtime consistency', () => {
       { description: 'Saved user plan', name: 'user-skills:plan' },
     ]);
   }, 20_000);
+
+  describe('a registry skill the agent owns', () => {
+    const ownedRow = {
+      content: '# Registry body',
+      description: 'Registry skill',
+      id: 'skl-guide',
+      identifier: 'agent-skills:guide',
+      name: 'guide',
+      ownerAgentId: 'agent-1',
+    };
+    const context = {
+      agentId: 'agent-1',
+      serverDB: {} as never,
+      toolManifestMap: {},
+      topicId: 'topic-1',
+      userId: 'user-1',
+    };
+
+    beforeEach(() => {
+      // No plugin entry for the owned skill: it must not need opt-in.
+      mocks.getAgentConfigById.mockResolvedValue({ plugins: [] });
+      mocks.findAll.mockResolvedValue({ data: [ownedRow], total: 1 });
+      mocks.findByName.mockImplementation(async (name: string) =>
+        name === 'guide' ? ownedRow : undefined,
+      );
+      mocks.getAgentSkills.mockResolvedValue([
+        {
+          content: '# Document body',
+          description: 'Agent doc skill',
+          identifier: 'agent-skills:guide',
+          name: 'agent-skills:guide',
+        },
+      ]);
+    });
+
+    it('shadows the agent document of the same identifier', async () => {
+      const { skillsRuntime } = await import('../skills');
+      const runtime = await skillsRuntime.factory(context);
+
+      const registry = await runtime.activateSkill({ name: 'guide' });
+      expect(registry.success).toBe(true);
+      expect(registry.content).toContain('# Registry body');
+      expect(registry.state).toMatchObject({ source: 'agent' });
+
+      expect((await runtime.activateSkill({ name: 'agent-skills:guide' })).success).toBe(false);
+    }, 20_000);
+
+    it("reads the registry with the run's agent", async () => {
+      const { AgentSkillModel } = await import('@/database/models/agentSkill');
+      const { skillsRuntime } = await import('../skills');
+      await skillsRuntime.factory(context);
+
+      expect(AgentSkillModel).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        'ws-recovered',
+        'agent-1',
+      );
+    }, 20_000);
+
+    it('refuses an owned skill the agent explicitly disabled', async () => {
+      mocks.getAgentConfigById.mockResolvedValue({
+        plugins: [{ identifier: 'agent-skills:guide', mode: 'disabled' }],
+      });
+      const { skillsRuntime } = await import('../skills');
+      const runtime = await skillsRuntime.factory(context);
+
+      expect((await runtime.activateSkill({ name: 'guide' })).success).toBe(false);
+    }, 20_000);
+
+    it('refuses an owned skill a share visitor was not granted', async () => {
+      const { skillsRuntime } = await import('../skills');
+      const runtime = await skillsRuntime.factory({
+        ...context,
+        agentShareVisitor: { skillGrants: [] },
+      } as never);
+
+      expect((await runtime.activateSkill({ name: 'guide' })).success).toBe(false);
+    }, 20_000);
+
+    it('activates through lobe-activator without opt-in', async () => {
+      const { createSkillActivationRuntime } = await import('../skillActivation');
+      const runtime = await createSkillActivationRuntime(context);
+
+      const result = await runtime.activateSkill({ name: 'guide' });
+      expect(result.success).toBe(true);
+      expect(result.content).toContain('# Registry body');
+    }, 20_000);
+
+    it('still refuses a library skill the agent never turned on', async () => {
+      const libraryRow = { ...ownedRow, identifier: 'lib-guide', ownerAgentId: null };
+      mocks.findByName.mockResolvedValue(libraryRow);
+      mocks.getAgentSkills.mockResolvedValue([]);
+      const { createSkillActivationRuntime } = await import('../skillActivation');
+      const runtime = await createSkillActivationRuntime(context);
+
+      expect((await runtime.activateSkill({ name: 'guide' })).success).toBe(false);
+    }, 20_000);
+  });
 });

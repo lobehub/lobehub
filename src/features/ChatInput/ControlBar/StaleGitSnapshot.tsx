@@ -99,7 +99,7 @@ const StaleGitSnapshot = memo<StaleGitSnapshotProps>(
 
     const trigger = (
       <div {...stylex.props(gitChipStyles.staleTrigger)}>
-        <Icon icon={isWorktree ? GitForkIcon : GitBranchIcon} size={12} />
+        <Icon icon={isWorktree ? GitForkIcon : GitBranchIcon} />
         <span {...stylex.props(styles.triggerLabel)}>{label}</span>
       </div>
     );
@@ -125,7 +125,7 @@ const StaleGitSnapshot = memo<StaleGitSnapshotProps>(
                     onClick={handleReset}
                   >
                     <div {...stylex.props(styles.action)}>
-                      <Icon icon={RotateCcwIcon} size={14} />
+                      <Icon icon={RotateCcwIcon} />
                       <span>{t('workingDirectory.staleResetToSource', { name: reset.name })}</span>
                     </div>
                   </DropdownMenuItem>

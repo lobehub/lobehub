@@ -5,6 +5,7 @@ import { MessageSquareText } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { type MarkdownElementProps } from '../type';
@@ -92,7 +93,7 @@ const Render = memo<MarkdownElementProps>(({ children }) => {
       <summary {...stylex.props(styles.summary)}>
         <Flexbox horizontal align={'center'} gap={12}>
           <span {...stylex.props(styles.headerIcon)}>
-            <MessageSquareText size={16} />
+            <MessageSquareText size={ICON_SIZE.md} />
           </span>
           <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
             <Text ellipsis weight={500}>

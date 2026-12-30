@@ -245,9 +245,12 @@ describe('agent document markdown writes regressions', () => {
       '# T\n\n## Section\n\nversion **v1** and note\n\n| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n\ntail\n';
     const spanId = (xml: string, text: string) =>
       xml.match(new RegExp(`<span id="(\\w+)"[^>]*>${text}</span>`))![1];
+    // Inserted cells can wrap their text in a paragraph while Markdown cells use a direct span.
     const rowId = (xml: string, text: string) =>
       xml.match(
-        new RegExp(`<tr id="(\\w+)">\\s*<td id="\\w+">\\s*<span id="\\w+">${text}</span>`),
+        new RegExp(
+          `<tr id="(\\w+)">\\s*<td id="\\w+">\\s*(?:<p id="\\w+">\\s*)?<span id="\\w+">${text}</span>`,
+        ),
       )![1];
     const parentId = (xml: string, tag: string, text: string) =>
       xml.match(new RegExp(`<${tag} id="(\\w+)">(?:(?!</${tag}>)[\\s\\S])*>${text}</span>`))![1];

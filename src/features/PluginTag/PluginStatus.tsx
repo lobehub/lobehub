@@ -86,7 +86,7 @@ const PluginStatus = memo<PluginStatusProps>(({ title, id, deprecated }) => {
       ) : (
         <Flexbox horizontal align={'center'}>
           <ManifestPreviewer manifest={manifest || {}} trigger={'hover'}>
-            <Button icon={renderStatus} size={'small'} type={'text'} />
+            <Button icon={renderStatus} size={'small'} variant={'ghost'} />
           </ManifestPreviewer>
         </Flexbox>
       )}

@@ -8,6 +8,7 @@ import { useChatStore } from '@/store/chat';
 // controls, and the barrel drags in unrelated slice selectors.
 import { topicSelectors } from '@/store/chat/slices/topic/selectors';
 
+import { useAgentId } from './useAgentId';
 import { useTopicId } from './useTopicId';
 
 interface ModelAndProvider {
@@ -28,12 +29,19 @@ interface ModelAndProvider {
  * leaf like the token tag, means every consumer of the model (and the gates that
  * decide whether such a leaf mounts at all) triggers the load; the by-id fetch
  * dedupes across callers and with `useFetchActiveTopicDetail`.
+ *
+ * A blank conversation has no topic yet; it reports the model it was opened
+ * with instead of the agent's, when one was carried over from another topic
+ * (`pendingNewTopicModel`), which its first send pins.
  */
 export const useTopicModel = (): ModelAndProvider | undefined => {
   const topicId = useTopicId();
+  const agentId = useAgentId();
 
   const topicModel = useChatStore((s) =>
-    topicId ? topicSelectors.getTopicModelById(topicId)(s) : undefined,
+    topicId
+      ? topicSelectors.getTopicModelById(topicId)(s)
+      : topicSelectors.getPendingNewTopicModel(agentId)(s),
   );
   const isUnlistedTopic = useChatStore(
     (s) => !!topicId && !topicSelectors.getTopicById(topicId)(s),

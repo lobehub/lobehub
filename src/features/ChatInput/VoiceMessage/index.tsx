@@ -7,6 +7,7 @@ import { ArrowUp, type LucideProps, RotateCcw, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { sx } from '@/styles/sx';
@@ -28,7 +29,7 @@ import { useVoiceMessageRecorder } from './useVoiceMessageRecorder';
 
 const VoiceMessageIcon = ({
   ref,
-  size = 24,
+  size = ICON_SIZE.xxl,
   strokeWidth = 2,
   ...rest
 }: LucideProps & { ref?: React.RefObject<SVGSVGElement | null> }) => (
@@ -129,7 +130,7 @@ export const VoiceMessageControl = memo<VoiceMessageControlProps>(
           type="button"
           onClick={onCancel}
         >
-          <Icon icon={X} size={17} />
+          <Icon icon={X} size={ICON_SIZE.md} />
         </button>
 
         <div {...stylex.props(styles.pill)} data-testid="voice-message-pill">
@@ -187,7 +188,7 @@ export const VoiceMessageControl = memo<VoiceMessageControlProps>(
                 <SendDots hidden={expanded} />
               </span>
               <span {...stylex.props(styles.sendArrow, sendOpen && styles.sendArrowHidden)}>
-                <Icon icon={isRetry ? RotateCcw : ArrowUp} size={18} />
+                <Icon icon={isRetry ? RotateCcw : ArrowUp} size={ICON_SIZE.lg} />
               </span>
             </button>
           </Tooltip>

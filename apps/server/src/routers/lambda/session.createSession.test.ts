@@ -18,7 +18,7 @@ vi.mock('@/server/services/agent', () => ({
     return { createAgent: mocks.createAgent };
   }),
 }));
-vi.mock('@/server/services/channel/defaultChannel', () => ({
+vi.mock('@/business/server/channel/lifecycle', () => ({
   createAgentDirectChannel: mocks.createAgentDirectChannel,
 }));
 

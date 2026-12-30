@@ -26,9 +26,6 @@ export interface WebhookSettingsInput {
 
 const TOPIC_MODES: GenericWebhookTopicMode[] = ['new', 'reuse'];
 
-export const AUTO_APPROVE_REQUIRED =
-  'Posting to a Channel needs --auto-approve: nobody can approve a tool call in a Channel, so those runs use tools without waiting for approval. Add --auto-approve to accept that.';
-
 function topicModeOf(value: string | undefined): GenericWebhookTopicMode | undefined {
   if (value === undefined) return undefined;
   if (!TOPIC_MODES.includes(value as GenericWebhookTopicMode))
@@ -70,8 +67,12 @@ function topicSettings(
 export function buildCreateInput(agentId: string, options: WebhookSettingsOptions) {
   if (options.thread && !options.channel)
     throw new Error('--thread needs the Channel it belongs to: pass --channel <chn_id> too.');
-  const delivery = options.channel ? deliveryOf(options.channel, options.thread) : undefined;
-  if (delivery && !options.autoApprove) throw new Error(AUTO_APPROVE_REQUIRED);
+  const delivery =
+    options.channel === false
+      ? null
+      : options.channel
+        ? deliveryOf(options.channel, options.thread)
+        : undefined;
 
   return {
     agentId,
@@ -79,7 +80,7 @@ export function buildCreateInput(agentId: string, options: WebhookSettingsOption
     ...(options.instructions && { instructions: options.instructions }),
     ...topicSettings(options),
     ...(options.autoApprove && { autoApprove: true }),
-    ...(delivery && { delivery }),
+    ...(delivery !== undefined && { delivery }),
   };
 }
 
@@ -87,7 +88,7 @@ export function buildCreateInput(agentId: string, options: WebhookSettingsOption
  * Turn `lh webhook edit` flags into the settings part of an `inboundWebhook.update` input. Only
  * the flags given change; `--no-name`, `--no-instructions`, `--no-topic` and `--no-channel` clear.
  * The current settings settle what the flags leave open: a `--thread` alone stays in the current
- * Channel, and auto-approval is checked against the delivery the webhook will have afterwards.
+ * Channel.
  * Renaming never changes the identifier the agent knows the webhook by.
  */
 export function buildUpdateInput(
@@ -107,15 +108,6 @@ export function buildUpdateInput(
       );
     delivery = deliveryOf(current.delivery.channelId, options.thread);
   }
-
-  const posts = delivery === undefined ? !!current.delivery : !!delivery;
-  const autoApprove = options.autoApprove ?? current.autoApprove;
-  if (posts && !autoApprove)
-    throw new Error(
-      delivery
-        ? AUTO_APPROVE_REQUIRED
-        : 'This webhook posts to a Channel, where nobody can approve a tool call, so it must keep auto-approval. Stop posting with --no-channel to turn auto-approval off.',
-    );
 
   const input: WebhookSettingsInput = {
     ...(options.name !== undefined && { name: options.name || null }),

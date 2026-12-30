@@ -14,6 +14,7 @@ export const useFetchTopics = (
   options?: {
     excludeStatuses?: string[];
     excludeTriggers?: string[];
+    includeTriggers?: string[];
     onlyMine?: boolean;
     sortBy?: TopicQuerySortBy;
   },
@@ -39,6 +40,9 @@ export const useFetchTopics = (
       : {}),
     ...(options?.excludeTriggers && options.excludeTriggers.length > 0
       ? { excludeTriggers: options.excludeTriggers }
+      : {}),
+    ...(options?.includeTriggers && options.includeTriggers.length > 0
+      ? { includeTriggers: options.includeTriggers }
       : {}),
     groupId: activeGroupId,
     isInbox: activeGroupId ? false : isInbox,

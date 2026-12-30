@@ -7,7 +7,11 @@ import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import NotFound from '@/components/404';
 import AsyncError from '@/components/AsyncError';
 import { TaskDetailSkeleton } from '@/features/AgentTasks';
-import { STATUS_META } from '@/features/AgentTasks/features/taskStatusMeta';
+import {
+  getTaskStatusMeta,
+  isScheduledTask,
+  STATUS_META,
+} from '@/features/AgentTasks/features/taskStatusMeta';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 
 import { getTaskDetailPagePath } from './url';
@@ -41,7 +45,8 @@ const ForeignTaskDetail = memo(() => {
 
   if (isLoading || !task) return <TaskDetailSkeleton chrome={'body'} />;
 
-  const status = STATUS_META[task.status as TaskStatus] ?? STATUS_META.backlog;
+  const status =
+    getTaskStatusMeta(task.status as TaskStatus, isScheduledTask(task)) ?? STATUS_META.backlog;
   const pagePath = getTaskDetailPagePath({
     agentId: task.agentId ?? undefined,
     identifier: task.identifier,
@@ -66,9 +71,9 @@ const ForeignTaskDetail = memo(() => {
         <Text fontSize={20} weight={600}>
           {task.name || task.identifier}
         </Text>
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={status.color} icon={status.icon} size={14} />
-          <Text fontSize={13} type={'secondary'}>
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13 }}>
+          <Icon color={status.color} icon={status.icon} />
+          <Text type={'secondary'}>
             {t(`taskDetail.${status.labelKey}`, { defaultValue: status.label })}
           </Text>
         </Flexbox>

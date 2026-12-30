@@ -1,11 +1,47 @@
-import type { LobeAgentConfig } from '@lobechat/types';
+import { usesHeterogeneousAgentSystemRole } from '@lobechat/heterogeneous-agents';
+import type { HeterogeneousProviderConfig, LobeAgentConfig } from '@lobechat/types';
 import type { PartialDeep } from 'type-fest';
 
 /**
- * What an agent runs on: LobeHub's own harness (the model and tools are chosen here),
- * or a heterogeneous agent that brings its own runtime (Claude Code, Codex, …).
+ * What an agent runs on: LobeHub's own harness (the model and tools are chosen here), a
+ * heterogeneous agent CLI that brings its own runtime (Claude Code, Codex, …), or an external
+ * agent — one with its own runtime, identity and memory, run on the device it lives on.
  */
-export type DriverTarget = { kind: 'harness' } | { command?: string; kind: 'hetero'; type: string };
+export type DriverTarget =
+  | { kind: 'harness' }
+  | { command?: string; kind: 'hetero'; type: string }
+  | {
+      /** The device it runs on: an external agent only exists on one. */
+      deviceId: string;
+      /** A registered agent's registry id, or the OpenClaw agent name. */
+      externalAgentId?: string;
+      kind: 'external';
+      type: string;
+    };
+
+/**
+ * What a driver switch does to the core instruction, as the line the confirmation shows:
+ * - `adds`: the target appends it to its own system prompt (Claude Code).
+ * - `loses`: it applies now and stops applying on the target.
+ * - `backHarness`: back on LobeHub from a driver it never reached; it and the tools return.
+ * - `backHarnessTools`: back on LobeHub from one it did reach; only the tools return.
+ */
+export type DriverSwitchPromptNote = 'adds' | 'backHarness' | 'backHarnessTools' | 'loses';
+
+export const planDriverSwitchPromptNote = ({
+  currentType,
+  target,
+}: {
+  /** The current heterogeneous driver; undefined on LobeHub. */
+  currentType?: string;
+  target: DriverTarget;
+}): DriverSwitchPromptNote | undefined => {
+  const applies = !currentType || usesHeterogeneousAgentSystemRole(currentType);
+
+  if (target.kind === 'harness') return applies ? 'backHarnessTools' : 'backHarness';
+  if (usesHeterogeneousAgentSystemRole(target.type)) return 'adds';
+  return applies ? 'loses' : undefined;
+};
 
 interface DefaultChatModel {
   model: string;
@@ -71,13 +107,28 @@ export const resolveHarnessModel = ({
 export const planDriverSwitch = ({
   currentlyHeterogeneous,
   defaults,
+  previousProvider,
+  savedProviders,
   target,
 }: {
   currentlyHeterogeneous: boolean;
   defaults: DefaultChatModel;
+  /** Current provider block being left, stashed under `savedHeterogeneousProviders[type]`. */
+  previousProvider?: HeterogeneousProviderConfig;
+  /** Previously stashed provider blocks, restored when switching back to the same driver. */
+  savedProviders?: Partial<Record<string, HeterogeneousProviderConfig>>;
   target: DriverTarget;
 }): PartialDeep<LobeAgentConfig>[] => {
-  const clear = { agencyConfig: { heterogeneousProvider: null } };
+  const stashPatch =
+    previousProvider?.type && previousProvider.type !== 'external'
+      ? { savedHeterogeneousProviders: { [previousProvider.type]: previousProvider } }
+      : undefined;
+  const clear = {
+    agencyConfig: {
+      heterogeneousProvider: null,
+      ...stashPatch,
+    },
+  };
 
   if (target.kind === 'harness') {
     return [
@@ -89,10 +140,32 @@ export const planDriverSwitch = ({
     ];
   }
 
-  const apply = {
-    agencyConfig: { heterogeneousProvider: { command: target.command, type: target.type } },
-    provider: target.type,
-  } as unknown as PartialDeep<LobeAgentConfig>;
+  const restored = target.kind === 'hetero' ? savedProviders?.[target.type] : undefined;
+  const apply = (target.kind === 'external'
+    ? {
+        // Pinned to the device: an external agent is dispatched through the gateway to it.
+        agencyConfig: {
+          boundDeviceId: target.deviceId,
+          executionTarget: 'device',
+          heterogeneousProvider: {
+            ...(target.externalAgentId && { externalAgentId: target.externalAgentId }),
+            type: target.type,
+          },
+          ...(!currentlyHeterogeneous ? stashPatch : undefined),
+        },
+        provider: target.type,
+      }
+    : {
+        agencyConfig: {
+          heterogeneousProvider: {
+            ...restored,
+            command: restored?.command ?? target.command,
+            type: target.type,
+          },
+          ...(!currentlyHeterogeneous ? stashPatch : undefined),
+        },
+        provider: target.type,
+      }) as unknown as PartialDeep<LobeAgentConfig>;
 
   return currentlyHeterogeneous
     ? [clear as unknown as PartialDeep<LobeAgentConfig>, apply]

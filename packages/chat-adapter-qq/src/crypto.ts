@@ -1,4 +1,4 @@
-import { createPrivateKey, sign } from 'node:crypto';
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 
 /**
  * PKCS8 DER prefix for Ed25519 private keys.
@@ -12,34 +12,31 @@ import { createPrivateKey, sign } from 'node:crypto';
  */
 const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
 
-/**
- * Sign the webhook verification response using Ed25519.
- *
- * QQ Bot webhook verification requires:
- * 1. Repeat the clientSecret until >= 32 bytes, then truncate to 32 as the seed
- * 2. Create an Ed25519 private key from the seed
- * 3. Sign the concatenated message (eventTs + plainToken)
- * 4. Return the signature as a hex string
- */
-export function signWebhookResponse(
-  eventTs: string,
-  plainToken: string,
-  clientSecret: string,
-): string {
-  // QQ requires: repeat the secret string until length >= 32, then truncate to 32 bytes
-  let seedStr = clientSecret;
-  while (seedStr.length < 32) {
-    seedStr = seedStr.repeat(2);
-  }
-  const seed = Buffer.from(seedStr.slice(0, 32), 'utf8');
+function webhookKey(clientSecret: string) {
+  const secret = Buffer.from(clientSecret);
+  if (!secret.length) throw new Error('Missing QQ client secret');
+  const seed = Buffer.alloc(32, secret);
+  return createPrivateKey({
+    format: 'der',
+    key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
+    type: 'pkcs8',
+  });
+}
 
-  // Build PKCS8 DER key — Node.js derives the public key from the seed automatically
-  const pkcs8Der = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
-  const privateKey = createPrivateKey({ format: 'der', key: pkcs8Der, type: 'pkcs8' });
+export function signWebhookResponse(timestamp: string, content: string, clientSecret: string) {
+  return sign(null, Buffer.from(timestamp + content), webhookKey(clientSecret)).toString('hex');
+}
 
-  // Sign the message
-  const message = Buffer.from(eventTs + plainToken);
-  const signature = sign(null, message, privateKey);
+export function verifyWebhookRequest(headers: Headers, body: Buffer, clientSecret: string) {
+  const timestamp = headers.get('X-Signature-Timestamp');
+  const signature = headers.get('X-Signature-Ed25519');
+  if (!timestamp || !/^\d+$/.test(timestamp) || !signature || !/^[\da-f]{128}$/i.test(signature))
+    return false;
 
-  return signature.toString('hex');
+  return verify(
+    null,
+    Buffer.concat([Buffer.from(timestamp), body]),
+    createPublicKey(webhookKey(clientSecret)),
+    Buffer.from(signature, 'hex'),
+  );
 }

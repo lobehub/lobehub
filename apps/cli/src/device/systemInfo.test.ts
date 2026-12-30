@@ -21,12 +21,16 @@ vi.mock('@lobechat/heterogeneous-agents/spawn', () => ({
   },
 }));
 
+const visitorFence = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
+vi.mock('./visitorFence', () => ({ visitorFences: { isSupported: visitorFence } }));
+
 const uncachedProbe = { get: probeNativeRuntimes, invalidate: () => {} };
 
 describe('probeNativeRuntimes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     codexProbe.connect.mockResolvedValue({ userAgent: 'codex/0.160.0' });
+    visitorFence.mockResolvedValue(false);
     codexProbe.resolve.mockResolvedValue({ command: '/resolved/codex', pathEnv: '/resolved/bin' });
   });
 
@@ -38,6 +42,16 @@ describe('probeNativeRuntimes', () => {
     await expect(probeNativeRuntimes()).resolves.toEqual([
       'codex-app-server-v1',
       'codex-collaboration-mode-v1',
+      'codex-hosted-login-v1',
+      'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
+      'hetero-antigravity-local-proxy-v1',
+      'hetero-brain-exec-v1',
+      'hetero-brain-local-proxy-v1',
+      'hetero-caller-tools-v1',
+      'hetero-codex-local-proxy-v1',
+      'hetero-hand-proxy-v1',
+      'own-run-credentials-v1',
     ]);
     /** @example Resolution PATH is carried into the exact probed executable. */
     expect(codexProbe.options).toHaveBeenCalledWith(
@@ -49,6 +63,12 @@ describe('probeNativeRuntimes', () => {
     expect(codexProbe.close).toHaveBeenCalledOnce();
   });
 
+  it('advertises the visitor fence only on a machine that can hold it', async () => {
+    expect(await probeNativeRuntimes()).not.toContain('visitor-fence-v1');
+    visitorFence.mockResolvedValue(true);
+    expect(await probeNativeRuntimes()).toContain('visitor-fence-v1');
+  });
+
   /** @example Unsupported Codex keeps ordinary device sends on the existing exec runtime. */
   it('does not advertise native Codex when the binary rejects initialization', async () => {
     // ROOT CAUSE:
@@ -58,7 +78,17 @@ describe('probeNativeRuntimes', () => {
     codexProbe.connect.mockRejectedValueOnce(new Error('unsupported app-server'));
     /** @example Unavailable native capability preserves the successful system-info response. */
     await expect(collectSystemInfo(uncachedProbe)).resolves.toMatchObject({
-      supportedAgentRuntimes: [],
+      supportedAgentRuntimes: [
+        'codex-account-routing-v1',
+        'deny-tool-permissions-v1',
+        'hetero-antigravity-local-proxy-v1',
+        'hetero-brain-exec-v1',
+        'hetero-brain-local-proxy-v1',
+        'hetero-caller-tools-v1',
+        'hetero-codex-local-proxy-v1',
+        'hetero-hand-proxy-v1',
+        'own-run-credentials-v1',
+      ],
     });
     /** @example A failed probe does not leave its subprocess alive. */
     expect(codexProbe.close).toHaveBeenCalledOnce();
@@ -71,6 +101,13 @@ describe('probeNativeRuntimes', () => {
     });
   });
 
+  /** @example The server keeps a relayed result's MCP Apps view only for a CLI that serves it. */
+  it('reports that its tunneled MCP calls support MCP Apps views', async () => {
+    await expect(collectSystemInfo(uncachedProbe)).resolves.toMatchObject({
+      supportedMcpFeatures: ['apps'],
+    });
+  });
+
   /** @example A handshake timeout must not stall device discovery or advertise support. */
   it('bounds native Codex probing and closes the stalled client', async () => {
     vi.useFakeTimers();
@@ -78,7 +115,17 @@ describe('probeNativeRuntimes', () => {
     const systemInfo = collectSystemInfo(uncachedProbe);
     await vi.advanceTimersByTimeAsync(6000);
     /** @example A stalled app-server falls back to the existing capability set. */
-    expect((await systemInfo).supportedAgentRuntimes).toEqual([]);
+    expect((await systemInfo).supportedAgentRuntimes).toEqual([
+      'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
+      'hetero-antigravity-local-proxy-v1',
+      'hetero-brain-exec-v1',
+      'hetero-brain-local-proxy-v1',
+      'hetero-caller-tools-v1',
+      'hetero-codex-local-proxy-v1',
+      'hetero-hand-proxy-v1',
+      'own-run-credentials-v1',
+    ]);
     /** @example Timeout releases the owned native process. */
     expect(codexProbe.close).toHaveBeenCalledOnce();
   });

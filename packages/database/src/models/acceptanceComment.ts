@@ -27,6 +27,21 @@ export const ACCEPTANCE_COMMENT_RATE_LIMITED = 'Too many comments in the window'
 export const acceptanceReactionClientId = (commentId: string, emoji: string) =>
   `reaction:${commentId}:${emoji}`;
 
+/**
+ * An access request as it actually stands. A grant has to come from someone
+ * other than the requester, so one the requester answered themselves reads as
+ * taken back: it hands out nothing, and the requester may ask again.
+ */
+export const effectiveAccessRequest = <T extends AcceptanceAccessRequest | null | undefined>(
+  request: T,
+  requesterUserId: string | null,
+): T =>
+  request?.status === 'granted' &&
+  Boolean(request.decidedByUserId) &&
+  request.decidedByUserId === requesterUserId
+    ? ({ ...request, status: 'revoked' } as T)
+    : request;
+
 const MAX_COMMENTS_PER_ACCEPTANCE = 1000;
 
 export interface CreateAcceptanceCommentParams {
@@ -117,7 +132,10 @@ export class AcceptanceCommentModel {
           )
           .orderBy(desc(acceptanceComments.createdAt), desc(acceptanceComments.id))
           .limit(1);
-        const status = standing?.metadata?.accessRequest?.status;
+        const status = effectiveAccessRequest(
+          standing?.metadata?.accessRequest,
+          params.authorUserId,
+        )?.status;
         if (standing && (status === 'pending' || status === 'granted'))
           return { comment: standing, isDuplicate: true };
       }
@@ -436,14 +454,19 @@ export class AcceptanceCommentModel {
     return row;
   };
 
-  /** Whether a decider has granted this person `permission` on this acceptance. */
+  /**
+   * Whether another decider has granted this person `permission` on this
+   * acceptance (see {@link effectiveAccessRequest}).
+   */
   hasAccessGrant = async (
     acceptanceId: string,
     userId: string,
     permission: AcceptanceAccessRequest['permission'],
   ) => {
-    const request = (await this.findLatestAccessRequest(acceptanceId, userId))?.metadata
-      ?.accessRequest;
+    const request = effectiveAccessRequest(
+      (await this.findLatestAccessRequest(acceptanceId, userId))?.metadata?.accessRequest,
+      userId,
+    );
     return request?.status === 'granted' && request.permission === permission;
   };
 

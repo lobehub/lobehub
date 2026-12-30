@@ -168,7 +168,7 @@ const RecommendedAgentsSection = memo<RecommendedAgentsSectionProps>(
               {items.length}
             </Text>
           </Flexbox>
-          <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
+          <Flexbox horizontal align={'center'} flex={'none'} gap={4} style={{ fontSize: 12 }}>
             <Text fontSize={12} type={'secondary'}>
               {collapsed
                 ? t('agentViewAll.sidebarSection.expand')
@@ -177,7 +177,6 @@ const RecommendedAgentsSection = memo<RecommendedAgentsSectionProps>(
             <Icon
               color={cssVar.colorTextSecondary}
               icon={collapsed ? ChevronDownIcon : ChevronUpIcon}
-              size={14}
             />
           </Flexbox>
         </Flexbox>

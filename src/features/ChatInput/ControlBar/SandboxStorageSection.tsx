@@ -22,9 +22,8 @@ interface SandboxStorageSectionProps {
 
 /**
  * Where a new conversation's cloud sandbox starts, kept in step while the run
- * uses the sandbox. It renders nothing: the sandbox's options — the drive and
- * the environment — are picked under the 云端沙箱 row of the
- * execution-environment menu, whose chip is the only control under the input.
+ * uses the sandbox. Other placement options live in the execution-environment
+ * menu.
  *
  * A plan with a drive starts each new conversation on it — in the folder the
  * agent's last conversation was put in, or its default folder, with the
@@ -50,7 +49,7 @@ const SandboxStorageSectionInner = memo<SandboxStorageSectionProps>(({ agentId }
   const prefersTemporary = usePrefersTemporarySandbox({ userId, workspaceId }, agentId);
   // A project conversation starts off the drive, in its project's environment;
   // the agent's drive preference is about its conversations elsewhere.
-  const temporary = prefersTemporary || !!projectId;
+  const temporary = prefersTemporary || !!projectId || status === 'retired';
   useFollowSandboxModePreference(agentId, {
     enabled: !projectId,
     hasTopic: !!topicId,

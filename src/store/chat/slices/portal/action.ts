@@ -1,5 +1,6 @@
 import type { LayersEnum, TopicCommentItem } from '@lobechat/types';
 
+import { markLocalFileExplicitlyOpened } from '@/features/Portal/LocalFile/explicitOpenTracker';
 import { projectFileService } from '@/services/projectFile';
 import { type ChatStore } from '@/store/chat/store';
 import { useGlobalStore } from '@/store/global';
@@ -511,12 +512,26 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ agentId, type: PortalViewType.AgentDetail });
   };
 
+  /** An artboard beside a surface that has no working sidebar to dock it in. */
+  openArtboardView = (artboardId: string): void => {
+    this.#get().pushPortalView({ artboardId, type: PortalViewType.Artboard });
+  };
+
   openDocument = (documentId: string, agentDocumentId?: string): void => {
     this.#get().pushPortalView({ agentDocumentId, documentId, type: PortalViewType.Document });
   };
 
   openMemoryDetail = (params: { id: string; layer: LayersEnum }): void => {
     this.#get().pushPortalView({ ...params, type: PortalViewType.MemoryDetail });
+  };
+
+  /** One of an agent's own skills; the view finds its owner when `agentId` is unknown. */
+  openSkillDetail = (skillId: string, agentId?: string): void => {
+    this.#get().pushPortalView({
+      ...(agentId ? { agentId } : {}),
+      skillId,
+      type: PortalViewType.SkillDetail,
+    });
   };
 
   openFilePreview = (file: PortalFile, options?: { sourceTopicId?: string }): void => {
@@ -536,6 +551,7 @@ export class ChatPortalActionImpl {
   }: OpenLocalFileParams): void => {
     const { activeLocalFileIdsByScope, activeTopicId, openLocalFiles } = this.#get();
     const id = createLocalFileTabId({ deviceId, filePath, sandboxTopicId, workingDirectory });
+    markLocalFileExplicitlyOpened(id);
     const exists = openLocalFiles.some((f) => getLocalFileTabId(f) === id);
     const nextFile = {
       ...(allowExternalFilePreview === undefined ? {} : { allowExternalFilePreview }),
@@ -701,6 +717,10 @@ export class ChatPortalActionImpl {
     });
   };
 
+  openDeviceStream = (params: { deviceId?: string; deviceName?: string; udid?: string }): void => {
+    this.#get().pushPortalView({ ...params, type: PortalViewType.DeviceStream });
+  };
+
   openAcceptanceCheck = (acceptanceId: string, checkId: string): void => {
     this.#get().pushPortalView({ acceptanceId, checkId, type: PortalViewType.AcceptanceCheck });
   };
@@ -815,6 +835,11 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ messageId, topicId, type: PortalViewType.TopicComments });
   };
 
+  /** Watch a call beside the conversation while it runs. */
+  openToolCall = (call: { identifier: string; messageId: string; toolCallId: string }): void => {
+    this.#get().pushPortalView({ ...call, type: PortalViewType.ToolCall });
+  };
+
   openToolUI = (messageId: string, identifier: string, params?: Record<string, any>): void => {
     this.#get().pushPortalView({ identifier, messageId, params, type: PortalViewType.ToolUI });
   };
@@ -873,6 +898,19 @@ export class ChatPortalActionImpl {
         'pushPortalView',
       );
     }
+  };
+
+  removeDocumentViews = (documentIds: ReadonlySet<string>): void => {
+    const { portalStack, showPortal } = this.#get();
+    const remaining = portalStack.filter(
+      (view) => view.type !== PortalViewType.Document || !documentIds.has(view.documentId),
+    );
+    if (remaining.length === portalStack.length) return;
+    this.#set(
+      { portalStack: remaining, showPortal: showPortal && remaining.length > 0 },
+      false,
+      'removeDocumentViews',
+    );
   };
 
   replacePortalView = (view: PortalViewData): void => {

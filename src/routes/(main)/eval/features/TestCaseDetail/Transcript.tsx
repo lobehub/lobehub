@@ -80,7 +80,6 @@ const Transcript = memo<TranscriptProps>(({ input, inputSlot, messages }) => {
           <Icon
             className={expanded ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron}
             icon={ChevronRight}
-            size={14}
           />
           {t('testCaseDetail.context', { count: context.length })}
         </button>

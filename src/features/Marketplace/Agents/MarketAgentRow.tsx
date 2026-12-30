@@ -1,43 +1,20 @@
 import { Tag, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensityTokens } from '@/styles/density';
 import type { AssistantMarketSource } from '@/types/discover';
 
+import { catalogRowStyles } from '../Catalog/rowStyles';
 import MarketAgentAction from './MarketAgentAction';
 import MarketAgentAvatar from './MarketAgentAvatar';
 import type { MarketAgentSummary } from './marketAgentCatalog';
 import { useOpenAgent } from './useOpenAgent';
 
 const styles = stylex.create({
-  action: {
-    display: 'flex',
-    flex: 'none',
-  },
   author: {
     marginInlineStart: 6,
-  },
-  row: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    minWidth: 0,
-    paddingBlock: 8,
-    paddingInline: 8,
-    borderRadius: cssVar.borderRadiusLG,
-    cursor: 'pointer',
-    backgroundColor: {
-      'default': 'transparent',
-      ':hover': cssVar.colorFillQuaternary,
-    },
-  },
-  text: {
-    display: 'flex',
-    flex: '1',
-    flexDirection: 'column',
-    minWidth: 0,
   },
 });
 
@@ -51,10 +28,11 @@ const MarketAgentRow = memo<{ agent: MarketAgentSummary; source?: AssistantMarke
     const openAgent = useOpenAgent(source);
     const open = () => openAgent(agent.id, agent.isGroup);
     const [hovered, setHovered] = useState(false);
+    const { fontSize, listIconSize } = useDensityTokens();
 
     return (
       <div
-        {...stylex.props(styles.row)}
+        {...stylex.props(catalogRowStyles.row)}
         data-agent-type={agent.isGroup ? 'agent-group' : 'agent'}
         data-testid={'assistant-item'}
         onClick={open}
@@ -65,11 +43,11 @@ const MarketAgentRow = memo<{ agent: MarketAgentSummary; source?: AssistantMarke
           avatar={agent.avatar}
           followPointer={hovered}
           identifier={agent.id}
-          size={40}
+          size={listIconSize}
           title={agent.title}
         />
-        <span {...stylex.props(styles.text)}>
-          <Text ellipsis weight={500}>
+        <span {...stylex.props(catalogRowStyles.text)}>
+          <Text ellipsis fontSize={fontSize} weight={500}>
             {agent.title}
             {agent.author && (
               <Text as={'span'} fontSize={12} type={'secondary'} {...stylex.props(styles.author)}>
@@ -81,7 +59,10 @@ const MarketAgentRow = memo<{ agent: MarketAgentSummary; source?: AssistantMarke
             {agent.description || t('marketplaceAgents.noDescription')}
           </Text>
         </span>
-        <span {...stylex.props(styles.action)} onClick={(event) => event.stopPropagation()}>
+        <span
+          {...stylex.props(catalogRowStyles.action)}
+          onClick={(event) => event.stopPropagation()}
+        >
           {agent.isGroup ? (
             <Tag size={'small'}>{t('groupAgents.tag')}</Tag>
           ) : (

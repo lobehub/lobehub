@@ -157,6 +157,13 @@ export interface AgentAccountInboundMessage {
   threadKey?: string;
   /** Address it was delivered to — the agent's own identifier. */
   to: string;
+  /**
+   * Why the provider's loop protection matched this delivery (an
+   * autoresponder, a bounce, a mailing list…). The message is still stored in
+   * the inbox and stays readable by the agent; only the automatic wake is
+   * withheld.
+   */
+  wakeSuppressedReason?: string;
 }
 
 /** What a mail provider knows about an inbound mail beyond the neutral message. */

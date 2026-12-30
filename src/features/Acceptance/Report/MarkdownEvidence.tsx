@@ -7,7 +7,8 @@ import { ChevronRight, FileText } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/BrandTextLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
+import CodeSketch from '@/components/Skeleton/Sketch/Code';
 import { useTextFileLoader } from '@/features/FileViewer/hooks/useTextFileLoader';
 import { getLanguageFromFilename } from '@/utils/fileLanguage';
 
@@ -70,6 +71,7 @@ const styles = stylex.create({
     paddingBlock: '4px',
     paddingInline: 0,
     borderStyle: 'none',
+    fontSize: '13px',
     textAlign: 'start',
     backgroundColor: 'transparent',
     backgroundImage: 'none',
@@ -113,6 +115,7 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorLink },
     borderRadius: cssVar.borderRadius,
+    fontSize: '13px',
     color: { 'default': null, ':hover': cssVar.colorLink },
     textAlign: 'start',
     backgroundColor: cssVar.colorFillQuaternary,
@@ -265,10 +268,9 @@ export const CollapsibleMarkdownEvidence = memo<{
         <Icon
           className={stylex.props(styles.foldChevron, expanded && styles.foldChevronOpen).className}
           icon={ChevronRight}
-          size={14}
         />
         <span {...stylex.props(styles.fileCardIcon)}>
-          <Icon icon={FileText} size={13} />
+          <Icon icon={FileText} />
         </span>
         <span {...stylex.props(styles.foldTitle)}>{foldTitle}</span>
       </button>
@@ -286,10 +288,10 @@ export const DocumentViewer = memo<{ fileName?: string | null; markdown?: boolea
     const { fileData, loading, error } = useTextFileLoader(url);
 
     if (loading)
-      return (
-        <Center flex={1} height={'100%'}>
-          <Loading debugId="verify-document-viewer" />
-        </Center>
+      return markdown ? (
+        <ArticleSketch style={{ paddingBlock: 12, paddingInline: 16 }} />
+      ) : (
+        <CodeSketch style={{ paddingBlock: 12, paddingInline: 16 }} />
       );
 
     if (error || fileData === null)
@@ -350,7 +352,7 @@ export const EvidenceFileCard = memo<{
         onClick={() => setOpen(true)}
       >
         <span {...stylex.props(styles.fileCardIcon)}>
-          <Icon icon={FileText} size={13} />
+          <Icon icon={FileText} />
         </span>
         <span {...stylex.props(styles.fileCardBody)}>
           <span {...stylex.props(styles.fileCardName)}>{name}</span>

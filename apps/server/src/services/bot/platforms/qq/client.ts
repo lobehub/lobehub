@@ -98,7 +98,7 @@ async function sendQQMessage(
  * QQ is the simplest case: attachments come with public CDN URLs (`https://multimedia.nt.qq.com.cn/...`)
  * that require no auth and survive `Message.toJSON` unchanged. We just walk
  * the surviving attachment metadata and forward URLs to `ingestAttachment`,
- * which `fetch()`es them with no special handling.
+ * which downloads them under the server attachment SSRF policy.
  *
  * No `referenced_message` quirk like Discord, no auth like Slack, no
  * file_id download like Telegram/WeChat/Feishu — just URLs.

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGoalAgents,
   buildGoalCreateInput,
+  buildOriginalInputConfig,
   buildReviewedGoalContent,
   deriveInitialGoalCriterionTitle,
 } from './goalConfig';
@@ -59,6 +60,22 @@ describe('buildReviewedGoalContent', () => {
       problemDescription: instruction,
       requirement: instruction,
     });
+  });
+});
+
+describe('buildOriginalInputConfig', () => {
+  it('keeps the user original input when AI drafting rewrote the instruction', () => {
+    const original = '做个站 ![](https://f/a.png)';
+
+    expect(buildOriginalInputConfig('AI 整理后的目标', `  ${original}  `)).toEqual({
+      originalInput: original,
+    });
+  });
+
+  it('stores nothing when the original is empty or the same as the instruction', () => {
+    expect(buildOriginalInputConfig('目标', '  ')).toEqual({});
+    expect(buildOriginalInputConfig('目标', '目标')).toEqual({});
+    expect(buildOriginalInputConfig('目标')).toEqual({});
   });
 });
 

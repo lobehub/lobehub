@@ -33,6 +33,7 @@ const styles = stylex.create({
     transition: 'opacity 0.2s ease',
   },
   pill: {
+    fontSize: '12px',
     backgroundColor: cssVar.colorBgElevated,
     borderColor: cssVar.colorBorder,
     borderRadius: 999,
@@ -120,7 +121,7 @@ const CanvasPane = memo<CanvasPaneProps>(({ canvasId }) => {
       </Flexbox>
       {showPending && (
         <Flexbox horizontal align={'center'} gap={8} {...stylex.props(styles.pill)}>
-          <Loader2Icon size={14} {...stylex.props(styles.spin)} />
+          <Loader2Icon size="1em" {...stylex.props(styles.spin)} />
           <Text fontSize={12}>{t('canvas.generating', { version: data.latestVersion + 1 })}</Text>
         </Flexbox>
       )}

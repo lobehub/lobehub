@@ -18,6 +18,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 import { densityVars } from '@/styles/densityVars';
 
@@ -214,10 +215,10 @@ function ActivityRows({ activity, selected }: { activity: Activity; selected: bo
         <Icon
           className={cx(tableStyles.chevron, open && tableStyles.chevronOpen)}
           icon={ChevronRightIcon}
-          size={14}
+          size={ICON_SIZE.xs}
         />
         <span className={tableStyles.label} title={activity.label}>
-          {alert && <Icon className={tone} icon={TriangleAlertIcon} size={14} />}
+          {alert && <Icon className={tone} icon={TriangleAlertIcon} />}
           {activity.label}
         </span>
         <span className={tableStyles.num}>
@@ -263,10 +264,10 @@ export default function ActivityTable() {
     <Flexbox>
       {state.error && (
         <div className={tableStyles.alert} role={'alert'}>
-          <Icon icon={TriangleAlertIcon} size={14} />
+          <Icon icon={TriangleAlertIcon} />
           <Flexbox flex={1}>{t('backgroundActivity.unavailable')}</Flexbox>
           <Button
-            icon={<Icon icon={RefreshCwIcon} size={12} />}
+            icon={<Icon icon={RefreshCwIcon} />}
             size={'small'}
             onClick={() => void refreshActivities()}
           >
@@ -298,7 +299,7 @@ export default function ActivityTable() {
           {groups.map((group) => (
             <div key={group ?? 'shared'}>
               <div className={tableStyles.group}>
-                <Icon icon={group ? MessageSquareIcon : CpuIcon} size={13} />
+                <Icon icon={group ? MessageSquareIcon : CpuIcon} />
                 {group ? <TopicTitle id={group} /> : t('backgroundActivity.shared')}
               </div>
               {state.activities

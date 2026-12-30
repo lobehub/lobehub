@@ -10,10 +10,12 @@ import {
 } from '@/server/services/gateway/runtimeStatus';
 
 import { warnAttachmentFailures } from '../attachmentDelivery';
+import { MAX_IN_MEMORY_ATTACHMENT_BYTES } from '../loadAttachmentBuffer';
 import {
   type BotPlatformRuntimeContext,
   type BotProviderConfig,
   ClientFactory,
+  type ExtractFilesResult,
   messengerContentText,
   type PlatformClient,
   type PlatformMessenger,
@@ -22,7 +24,7 @@ import {
   type ValidationResult,
 } from '../types';
 import { formatUsageStats } from '../utils';
-import { SLACK_API_BASE, SlackApi } from './api';
+import { SLACK_API_BASE, SlackApi, SlackFileTooLargeError } from './api';
 import { SlackSocketModeConnection } from './gateway';
 import { markdownToSlackMrkdwn } from './markdownToMrkdwn';
 import { sendSlackAttachments } from './sendAttachments';
@@ -141,7 +143,7 @@ function createMessenger(config: BotProviderConfig, platformThreadId: string): P
 async function slackExtractFiles(
   api: SlackApi,
   message: Message,
-): Promise<AttachmentSource[] | undefined> {
+): Promise<AttachmentSource[] | ExtractFilesResult | undefined> {
   const attachments = (message as any).attachments as
     | Array<{
         height?: number;
@@ -158,6 +160,12 @@ async function slackExtractFiles(
   log('extractFiles: msgId=%s, attachments=%d', (message as any).id, attachments.length);
 
   const results: AttachmentSource[] = [];
+  // Files refused by the in-memory cap: told to the agent, not silently dropped.
+  const warnings: string[] = [];
+  const tooLargeWarning = (name: string | undefined, bytes: number) =>
+    `File "${name ?? 'attachment'}" (${(bytes / 1024 / 1024).toFixed(1)} MB) exceeds the ${
+      MAX_IN_MEMORY_ATTACHMENT_BYTES / 1024 / 1024
+    } MB attachment limit and could not be processed.`;
 
   for (const att of attachments) {
     if (!att.url) {
@@ -166,6 +174,11 @@ async function slackExtractFiles(
         att.type,
         att.name,
       );
+      continue;
+    }
+    if (att.size && att.size > MAX_IN_MEMORY_ATTACHMENT_BYTES) {
+      log('extractFiles: %s is %d bytes, over the cap; skipped', att.name, att.size);
+      warnings.push(tooLargeWarning(att.name, att.size));
       continue;
     }
     try {
@@ -183,10 +196,16 @@ async function slackExtractFiles(
         att.type,
       );
     } catch (error) {
+      if (error instanceof SlackFileTooLargeError) {
+        warnings.push(tooLargeWarning(att.name, error.bytes));
+      }
       log('extractFiles: downloadFile failed for %s: %O', att.name ?? 'attachment', error);
     }
   }
 
+  if (warnings.length > 0) {
+    return { files: results.length > 0 ? results : undefined, warnings };
+  }
   return results.length > 0 ? results : undefined;
 }
 
@@ -271,7 +290,9 @@ class SlackWebhookClient implements PlatformClient {
     return isSlackSubscribable(platformThreadId);
   }
 
-  async extractFiles(message: Message): Promise<AttachmentSource[] | undefined> {
+  async extractFiles(
+    message: Message,
+  ): Promise<AttachmentSource[] | ExtractFilesResult | undefined> {
     return slackExtractFiles(this.api, message);
   }
 
@@ -481,7 +502,9 @@ class SlackSocketModeClient implements PlatformClient {
     return isSlackSubscribable(platformThreadId);
   }
 
-  async extractFiles(message: Message): Promise<AttachmentSource[] | undefined> {
+  async extractFiles(
+    message: Message,
+  ): Promise<AttachmentSource[] | ExtractFilesResult | undefined> {
     return slackExtractFiles(this.api, message);
   }
 

@@ -1,10 +1,13 @@
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
+import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { GoalIdentifier, hasUnfinishedGoalProposal } from '@lobechat/builtin-tool-goal';
 import { LobeAgentManifest } from '@lobechat/builtin-tool-lobe-agent';
 import { MessageToolIdentifier } from '@lobechat/builtin-tool-message';
 import { ProjectIdentifier } from '@lobechat/builtin-tool-project';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
 import type { AgentGroupConfig } from '@lobechat/context-engine';
+import type { CompressedToolSelection } from '@lobechat/types';
+import { isNonEmptyString } from '@lobechat/utils/object';
 import debug from 'debug';
 import type { ModelAbilities } from 'model-bank';
 
@@ -43,6 +46,10 @@ const extractEditorTurnToolIds = (
   ) {
     out.push(record.actionType);
   }
+  // An attached vault credential selects the credentials tool, as the composer does.
+  if (record.type === 'action-tag' && record.actionCategory === 'credential') {
+    out.push(CredsIdentifier);
+  }
   if (
     includeAgentMentions &&
     record.type === 'mention' &&
@@ -64,6 +71,7 @@ const extractEditorTurnToolIds = (
 export interface HistoryTurnSelectionMessage {
   agentId?: string | null;
   compressedMessages?: ReadonlyArray<HistoryTurnSelectionMessage> | null;
+  compressedToolSelections?: ReadonlyArray<CompressedToolSelection>;
   content?: unknown;
   editorData?: Record<string, any> | null;
   metadata?: {
@@ -78,8 +86,9 @@ export interface HistoryTurnSelectionMessage {
  * The tools the user selected or triggered via @-mentions anywhere in this
  * topic so far: earlier user turns' persisted `metadata.selectedToolIds`
  * (falling back to composer `editorData` action tags / agent mentions and
- * serialized `<mention id="agt_..." />` tags for legacy rows), plus this
- * turn's selection. Deduplicated, in first-selected order.
+ * serialized `<mention id="agt_..." />` tags for legacy rows), including
+ * persisted selections projected from omitted compression members, plus
+ * this turn's selection. Deduplicated, in first-selected order.
  *
  * Keeping turn-selected tools in the operation's initial invocation set on
  * follow-up turns preserves the system prompt and `<available_tools>` prefix
@@ -104,8 +113,18 @@ export const collectSelectedToolIds = (
 ): string[] => {
   const includeAgentMentions = !options?.isGroupConversation;
   const ids: string[] = [];
+  const resolvedAgentId = options?.resolvedAgentId;
+  const matchesAgent = (agentId: string | null | undefined) =>
+    !resolvedAgentId || !isNonEmptyString(agentId) || agentId === resolvedAgentId;
 
   const visitMessage = (message: HistoryTurnSelectionMessage) => {
+    if (message.role === 'compressedGroup') {
+      // The omitted members precede the hydrated slice.
+      for (const selection of message.compressedToolSelections ?? []) {
+        if (!matchesAgent(selection.agentId)) continue;
+        for (const id of selection.selectedToolIds) ids.push(id);
+      }
+    }
     if (Array.isArray(message.compressedMessages)) {
       for (const member of message.compressedMessages) {
         if (member && typeof member === 'object') visitMessage(member);
@@ -113,19 +132,12 @@ export const collectSelectedToolIds = (
     }
     if (message.role !== 'user') return;
     if (message.metadata?.botSender || message.metadata?.externalOrigin) return;
-    if (
-      options?.resolvedAgentId &&
-      typeof message.agentId === 'string' &&
-      message.agentId.length > 0 &&
-      message.agentId !== options.resolvedAgentId
-    ) {
-      return;
-    }
+    if (!matchesAgent(message.agentId)) return;
 
     const persisted = message.metadata?.selectedToolIds;
     if (Array.isArray(persisted)) {
       for (const id of persisted) {
-        if (typeof id === 'string' && id.length > 0) ids.push(id);
+        if (isNonEmptyString(id)) ids.push(id);
       }
     }
     if (message.editorData && typeof message.editorData === 'object') {
@@ -153,7 +165,7 @@ export const collectSelectedToolIds = (
   return [
     ...new Set([
       ...ids,
-      ...current.filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ...current.filter(isNonEmptyString),
       ...(includeAgentMentions && options?.hasMentionedAgents ? [AGENT_MANAGEMENT_IDENTIFIER] : []),
     ]),
   ];
@@ -250,12 +262,19 @@ export const resolveOperationGroup = async (
     // it for whatever agentId the caller passed), so it must NOT alone
     // authorize the group-orchestration toolset — otherwise any run marked
     // `{ orchestrationRole: 'supervisor', groupId }` could dispatch members.
-    // Verify against the persisted, ownership-scoped membership instead.
-    if (appContext.orchestrationRole === 'supervisor') {
+    // Verify against the persisted, ownership-scoped membership instead. The
+    // roster decides even without the claim: resumed and queued supervisor
+    // runs do not carry it, and a `false` here walls the tools off entirely.
+    // Runs spawned by another operation never orchestrate, even when they run
+    // as the supervisor agent (a `callSubAgent` child inherits its agentId and
+    // groupId), and neither does an explicit member run.
+    const isSpawnedRun = !!appContext.isSubAgent || !!appContext.isolationThread;
+    const role = appContext.orchestrationRole;
+    if (role === 'supervisor' || (role === undefined && !isSpawnedRun)) {
       isGroupSupervisor = roster.some(
         (member) => member.agentId === resolvedAgentId && member.role === 'supervisor',
       );
-      if (!isGroupSupervisor)
+      if (!isGroupSupervisor && role === 'supervisor')
         log(
           'execAgent: orchestrationRole=supervisor but agent %s is not the supervisor of group %s — denying group tools',
           resolvedAgentId,

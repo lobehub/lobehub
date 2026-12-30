@@ -92,6 +92,20 @@ const shouldRetryStatus = async (request: Request, response: Response) => {
 };
 
 /**
+ * A `Request` follows the signal it was built with only while the `Request`
+ * itself is reachable: once it is garbage-collected, aborting the caller's
+ * signal no longer reaches `request.signal`, and a body that is still
+ * streaming never ends. Each response body therefore holds its request here
+ * for as long as the body can still be read.
+ */
+const liveRequests = new WeakMap<ReadableStream<Uint8Array>, Request>();
+
+const holdRequest = (response: Response, request: Request) => {
+  if (response.body) liveRequests.set(response.body, request);
+  return response;
+};
+
+/**
  * Wrap `fetch` with a per-attempt timeout (until the response headers arrive)
  * and retries with exponential backoff on 408/429/5xx, network failures and a
  * keyed POST's in-flight 409, honoring `Retry-After`. Network failures surface as `LobeHubConnectionError`
@@ -122,7 +136,8 @@ export const createTransport = (
       const controller = new AbortController();
       // Forwarded for the life of the response, not just until its headers:
       // aborting must also stop a body that is still streaming. The listener
-      // lives on this request's own signal, so it is collected with it.
+      // lives on this request's own signal, which `liveRequests` keeps
+      // reachable until the body is.
       const forwardAbort = () => controller.abort(callerSignal.reason);
       callerSignal.addEventListener('abort', forwardAbort, { once: true });
       let timedOut = false;
@@ -150,14 +165,15 @@ export const createTransport = (
         clearTimeout(timer);
       }
 
-      if (response && !(canRetry && (await shouldRetryStatus(current, response)))) return response;
+      if (response && !(canRetry && (await shouldRetryStatus(current, response))))
+        return holdRequest(response, request);
       if (!canRetry) throw failure;
 
       let delay = backoffDelay(attempt, options.random);
       if (response) {
         const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
         if (retryAfter !== undefined) {
-          if (retryAfter > MAX_RETRY_AFTER) return response;
+          if (retryAfter > MAX_RETRY_AFTER) return holdRequest(response, request);
           delay = retryAfter;
         }
         await response.body?.cancel().catch(() => {});

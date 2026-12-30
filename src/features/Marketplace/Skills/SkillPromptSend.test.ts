@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/store/channel', () => ({ channelActions: {} }));
+vi.mock('@/business/client/channel/actions', () => ({ openDirectAndSend: vi.fn() }));
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: vi.fn(),
 }));
