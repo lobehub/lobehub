@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import { GetViewResponseSchema } from '@lobechat/proto/agent-runtime/turn';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
@@ -76,13 +76,12 @@ beforeEach(async () => {
 });
 afterAll(() => clean(db));
 
-/** The model called a tool, and its call has a row. */
-const calls = async () => {
-  await message(ids.assistant, { content: '', tools: [call as never] });
+/** A row of a call, a little behind the one before it, as Go adds them for all calls at once. */
+const toolRow = async (id: string, callId: string, position = 0, intervention?: object) => {
   await db.insert(messages).values({
     content: '',
-    createdAt: new Date(Date.now() + 1000),
-    id: ids.tool,
+    createdAt: sql`now() + interval '1 second' + ${position} * interval '1 microsecond'`,
+    id,
     metadata: { operationId: ids.turn } as never,
     parentId: ids.assistant,
     role: 'tool',
@@ -92,12 +91,34 @@ const calls = async () => {
   await db.insert(messagePlugins).values({
     apiName: call.apiName,
     arguments: call.arguments,
-    id: ids.tool,
+    id,
     identifier: call.identifier,
-    intervention: { status: 'pending' } as never,
-    toolCallId: call.id,
+    intervention: intervention as never,
+    toolCallId: callId,
     userId: ids.user,
   });
+};
+/** What a call came back with, stored as Go does it. */
+const returns = (id: string, content: string) =>
+  message(id, {
+    content,
+    metadata: { operationId: ids.turn, toolExecutionTimeMs: 5 } as never,
+  });
+
+/** The model called a tool that has to be approved. */
+const calls = async () => {
+  await message(ids.assistant, { content: '', tools: [call as never] });
+  await toolRow(ids.tool, call.id, 0, { status: 'pending' });
+};
+const second = 'journal-tool-2';
+/** The model called two tools that the server runs at the same time. */
+const callsTwo = async () => {
+  await message(ids.assistant, {
+    content: '',
+    tools: [call as never, { ...call, id: 'call_2' } as never],
+  });
+  await toolRow(ids.tool, call.id, 0);
+  await toolRow(second, 'call_2', 1);
 };
 const answers = (content: string) =>
   db.insert(messages).values({
@@ -172,13 +193,82 @@ describe('a client that reads the events of a run from the server', () => {
     holds({ openCalls: [{ toolMessageId: ids.tool } as never], status: 'running' });
     const read = reader();
     expect(await read()).toEqual([...start, 'calls createTodos', 'stream_end']);
-    await message(ids.tool, { content: 'Created' });
+    await returns(ids.tool, 'Created');
     await answers('...');
     holds({ messageId: answerId, text: 'Do' });
     expect(await read()).toEqual(['call_1 worked: Created', 'step_start', 'stream_start', 'Do']);
     await message(answerId, { content: 'Done.' });
     await operation({ status: 'done' });
     expect(await read()).toEqual(['ne.', 'stream_end', 'agent_runtime_end done']);
+  });
+
+  it('gets the result of each tool when that tool is done, not before', async () => {
+    await callsTwo();
+    const read = reader();
+    expect(await read()).toEqual([...start, 'calls createTodos', 'stream_end']);
+    // The other one is done first.
+    await returns(second, 'Second');
+    expect(await read()).toEqual([]);
+    await returns(ids.tool, 'First');
+    expect(await read()).toEqual(['call_1 worked: First', 'call_2 worked: Second']);
+  });
+
+  it('gets the results of tools that return nothing or fail', async () => {
+    await callsTwo();
+    const read = reader();
+    await read();
+    await returns(ids.tool, '');
+    expect(await read()).toEqual(['call_1 worked: ']);
+    await db
+      .update(messagePlugins)
+      .set({ error: { message: 'Refused' } as never })
+      .where(eq(messagePlugins.id, second));
+    expect(await read()).toEqual(['call_2 failed: ']);
+  });
+
+  it('is told of a call that never got a result once the run is over', async () => {
+    await callsTwo();
+    const read = reader();
+    await read();
+    await operation({ status: 'interrupted' });
+    expect(await read()).toEqual([
+      'call_1 failed: ',
+      'call_2 failed: ',
+      'agent_runtime_end interrupted',
+    ]);
+  });
+
+  describe.each([
+    ['moved to the trash', (id: string) => message(id, { isDeleted: true })],
+    ['deleted for good', (id: string) => db.delete(messages).where(eq(messages.id, id))],
+  ])('when a message is %s while it reads', (_, remove) => {
+    it('gets the rest and the end', async () => {
+      await callsTwo();
+      await returns(ids.tool, 'First');
+      await returns(second, 'Second');
+      await answers('...');
+      holds({ messageId: answerId, text: 'Do' });
+      const read = reader();
+      expect((await read()).at(-1)).toBe('Do');
+
+      await remove(second);
+      holds({ messageId: answerId, text: 'Done' });
+      expect(await read()).toEqual(['ne']);
+      await remove(ids.tool);
+      await message(answerId, { content: 'Done.' });
+      await operation({ status: 'done' });
+      expect(await read()).toEqual(['.', 'stream_end', 'agent_runtime_end done']);
+      expect(await read()).toEqual([]);
+    });
+
+    it('gets the end without the message it read last', async () => {
+      holds({ text: 'Half' });
+      const read = reader();
+      await read();
+      await remove(ids.assistant);
+      await operation({ status: 'done' });
+      expect(await read()).toEqual(['agent_runtime_end done']);
+    });
   });
 
   it('is told why a run failed', async () => {

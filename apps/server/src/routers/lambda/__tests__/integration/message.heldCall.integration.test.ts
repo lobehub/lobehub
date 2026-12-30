@@ -3,9 +3,10 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, messagePlugins, messages, topics } from '@/database/schemas';
+import { agentOperations, messagePlugins, messages, topics, workspaces } from '@/database/schemas';
 import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
+import { assertUnheld } from '../../_helpers/legacyTurnGuard';
 import { messageRouter } from '../../message';
 import { cleanupTestUser, createTestContext, createTestUser } from './setup';
 
@@ -60,5 +61,24 @@ describe('a tool call decided by a client that runs its rounds itself', () => {
     await db.update(messagePlugins).set({ intervention: { ...asked, operationId } });
     await decide();
     expect((await stored()).intervention).toMatchObject({ status: 'approved' });
+  });
+
+  it('keeps waiting for a turn that somebody else of the workspace started', async () => {
+    const workspaceId = 'held-workspace';
+    const member = await createTestUser(db);
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'w', primaryOwnerId: userId, slug: workspaceId });
+    try {
+      await run('waiting_for_human');
+      for (const table of [topics, messages, messagePlugins, agentOperations])
+        await db.update(table).set({ workspaceId }).where(eq(table.userId, userId));
+      await expect(assertUnheld({ db, userId: member, workspaceId }, id)).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+      });
+    } finally {
+      await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
+      await cleanupTestUser(db, member);
+    }
   });
 });

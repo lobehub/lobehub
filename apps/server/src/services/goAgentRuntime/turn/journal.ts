@@ -23,14 +23,18 @@ const writtenRows = async (db: LobeChatDatabase, { id, topicId, userId }: HostOp
   topicId
     ? db
         .select({
+          /** In microseconds, by which the calls of one answer differ. */
+          at: sql<string>`(extract(epoch from ${messages.createdAt}) * 1000000)::bigint`,
           callId: messagePlugins.toolCallId,
           content: messages.content,
           createdAt: messages.createdAt,
           error: messagePlugins.error,
           id: messages.id,
+          metadata: messages.metadata,
           intervention: messagePlugins.intervention,
           reasoning: messages.reasoning,
           role: messages.role,
+          state: messagePlugins.state,
           tool: {
             apiName: messagePlugins.apiName,
             arguments: messagePlugins.arguments,
@@ -54,10 +58,14 @@ const writtenRows = async (db: LobeChatDatabase, { id, topicId, userId }: HostOp
 type Row = Awaited<ReturnType<typeof writtenRows>>[number];
 
 /**
- * An id says how much of the turn its reader has: `<message * 1000 + attempt>-<place in it>`. It
+ * An id says how much of the turn its reader has: `<message * 1000 + attempt>-<place in it>`, where
+ * a message counts as the time it was added. That stays the same when another one is deleted. It
  * has the form and the order of the ids the previous engine stores, which its clients rely on.
+ * Those clients compare ids as integers of any size.
  */
-const attempts = 1000;
+const attempts = 1000n;
+/** Behind everything. A turn that ended gets no more messages, but any it has can be deleted. */
+const theEnd = 10n ** 19n;
 /** Behind the length of a text, its id keeps a sum of it, to notice when another replaced it. */
 const sums = 0x1_0000;
 const place = {
@@ -75,6 +83,14 @@ const sumOf = (text: string) => {
   return sum;
 };
 const reach = (from: number, text: string) => from + text.length * sums + sumOf(text);
+
+/** By the same rule by which Go finds calls without a result, see `OpenCalls` in `watch.sql`. */
+const hasResult = ({ content, error, intervention, metadata, state }: Row) => {
+  if (intervention?.status === 'pending') return false;
+  if ((content && content !== LOADING_FLAT) || metadata?.toolExecutionTimeMs !== undefined)
+    return true;
+  return !!error && (state as { status?: string } | null)?.status !== 'pending';
+};
 
 const endReason = ({ status }: HostOperation) => (status === 'abandoned' ? 'error' : status);
 
@@ -98,14 +114,17 @@ export async function turnEvents(
   // that is stored as ended or as waiting.
   const operation = await findTurn(db, turnId);
   const rows = await writtenRows(db, operation);
-  const stops = isEnded(operation) || operation.status === 'waiting_for_human';
+  const ended = isEnded(operation);
+  const stops = ended || operation.status === 'waiting_for_human';
 
-  const [at, after = 0] = cursor.split('-').map(Number);
-  const had = { attempt: at % attempts, message: Math.floor(at / attempts), place: after };
+  const [major, minor = '0'] = cursor.split('-');
+  const at = BigInt(major);
+  const after = Number(minor);
+  const had = { attempt: at % attempts, message: at / attempts, place: after };
   const events: StreamEvent[] = [];
   let stepIndex = 0;
 
-  const tell = (message: number, attempt: number, where: number, part: Part, time?: Date) => {
+  const tell = (message: bigint, attempt: bigint, where: number, part: Part, time?: Date) => {
     const major = message * attempts + attempt;
     if (major < at || (major === at && where <= after)) return;
     events.push({
@@ -117,13 +136,13 @@ export async function turnEvents(
     });
   };
 
-  if (cursor === '0') tell(0, 0, 1, { data: {}, type: 'agent_runtime_init' }, operation.createdAt);
+  if (cursor === '0')
+    tell(0n, 0n, 1, { data: {}, type: 'agent_runtime_init' }, operation.createdAt);
 
   for (const [index, row] of rows.entries()) {
-    const message = index + 1;
-    const isLast = index === rows.length - 1;
-    const isPassed = !isLast || stops;
-    let attempt = had.message === message ? had.attempt : 0;
+    const message = BigInt(row.at);
+    const isPassed = stops || index < rows.length - 1;
+    let attempt = had.message === message ? had.attempt : 0n;
     if (row.role === 'assistant') {
       if (index > 0) stepIndex += 1;
       const shown = shownText(row, live, isPassed);
@@ -144,7 +163,7 @@ export async function turnEvents(
         let known = isHere ? Math.floor((had.place - from) / sums) : 0;
         if (isHere && had.place !== reach(from, text.slice(0, known))) {
           // The model was asked again, so the text began anew.
-          attempt += 1;
+          attempt += 1n;
           known = 0;
           show(place.stream, { data: {}, type: 'stream_end' });
         }
@@ -160,18 +179,17 @@ export async function turnEvents(
         });
       show(place.end, { data: { finalContent: shown.text, toolsCalling }, type: 'stream_end' });
     } else if (row.role === 'tool') {
-      const isOpen =
-        row.intervention?.status === 'pending' ||
-        live?.openCalls?.some((call) => call.toolMessageId === row.id) ||
-        (!isPassed && !row.content && !row.error);
-      if (isOpen) break;
+      // The rows of all calls are there before the first one starts, so one that follows says
+      // nothing. The results are told in the order of the calls, as an id tells one place.
+      const isDone = hasResult(row);
+      if (!isDone && !ended) break;
       tell(
         message,
         attempt,
         place.start,
         {
           data: {
-            isSuccess: !row.error,
+            isSuccess: isDone && !row.error,
             payload: { toolCalling: { ...row.tool, id: row.callId } },
             result: { content: row.content, ...(!!row.error && { error: row.error }) },
           },
@@ -184,7 +202,12 @@ export async function turnEvents(
 
   if (stops) {
     const owner = scope === 'owner';
-    tell(rows.length + 1, 0, place.start, {
+    // What follows a wait is added later than the wait was stored, and has to come behind its end.
+    const waitsSince = [
+      BigInt(operation.updatedAt.getTime()) * 1000n,
+      BigInt(rows.at(-1)?.at ?? 0),
+    ].reduce((a, b) => (a > b ? a : b));
+    tell(ended ? theEnd : waitsSince, attempts - 1n, place.start, {
       data: {
         finalState: {
           ...(owner && operation.cost && { cost: operation.cost }),
