@@ -61,6 +61,7 @@ func (e *engine) documentsBeforeSystem(s *state) *state {
 		return s
 	}
 	content := e.documentsAt("before-system", s.messages)
+	e.additions.system = append(e.additions.system, Part{Source: "AgentDocumentBeforeSystemInjector", Text: content})
 	s = s.clone()
 	s.messages = slices.Insert(s.messages, 0, any(e.documentsMessage(content, "agent-doc-before-system-")))
 	return s
@@ -71,6 +72,7 @@ func (e *engine) documentsReplaceSystem(s *state) *state {
 		return s
 	}
 	content := e.documentsAt("system-replace", s.messages)
+	e.additions.system = append(e.additions.system, Part{Source: "AgentDocumentSystemReplaceInjector", Text: content})
 	s = s.clone()
 	message := e.documentsMessage(content, "agent-doc-system-replace-")
 	if at := indexOfRole(s.messages, "system"); at >= 0 {

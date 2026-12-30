@@ -57,28 +57,15 @@ type Output struct {
 	Reset *HistoryReset
 	// Filled are the names of the placeholders in the request.
 	Filled map[string]bool
-	// SystemParts are the texts the system providers added, in pipeline
-	// order. Later stages can still change the system message.
-	SystemParts []SystemPart
-	// FirstUserParts are the texts the providers put before the first user
-	// message, such as the memories of the user, in pipeline order.
-	FirstUserParts []SystemPart
-}
 
-// SystemPart is the text one provider added to a message. Items name what
-// the text is made of where a provider says, such as each skill it lists.
-type SystemPart struct {
-	Source string
-	Text   string
-	Items  []SystemPart
+	additions additions
 }
 
 type engine struct {
-	env            Env
-	systemParts    []SystemPart
-	firstUserParts []SystemPart
+	env       Env
+	additions additions
 	// partItems are what the provider that runs now says its text holds.
-	partItems []SystemPart
+	partItems []Part
 	now       float64
 	params    params
 	variables *variables
@@ -155,6 +142,7 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 	if err != nil {
 		return Output{}, err
 	}
+	e.additions.variables = e.variables
 	s, err := runStages(stages, &state{messages: slices.Clone(e.params.messages), metadata: js.Obj()}, observe)
 	if err != nil {
 		return Output{}, err
@@ -166,8 +154,7 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 		Reset:    e.reset,
 		Filled:   e.variables.filled,
 
-		SystemParts:    e.systemParts,
-		FirstUserParts: e.firstUserParts,
+		additions: e.additions,
 	}, nil
 }
 
