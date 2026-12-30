@@ -304,8 +304,10 @@ func TestWatchedRequestHasOnlyTheWatch(t *testing.T) {
 			}
 		}
 	}
-	w.anthropicTime = time.Minute
-	if limit := w.headerLimit(context.WithValue(t.Context(), watchedKey{}, true), modelruntime.AnthropicClient); limit != time.Minute {
-		t.Errorf("configured: %s", limit)
+	for _, configured := range []time.Duration{time.Minute, headerTime} {
+		w.anthropicTime = configured
+		if limit := w.headerLimit(context.WithValue(t.Context(), watchedKey{}, true), modelruntime.AnthropicClient); limit != configured {
+			t.Errorf("configured %s: %s", configured, limit)
+		}
 	}
 }

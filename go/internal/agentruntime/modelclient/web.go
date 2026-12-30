@@ -145,14 +145,14 @@ const (
 
 // headerLimit is how long a request waits for its headers. Zero is no limit.
 func (w *web) headerLimit(ctx context.Context, kind modelruntime.Client) time.Duration {
-	limit := headerTime
+	limit, normal := headerTime, headerTime
 	switch kind {
 	case modelruntime.AnthropicClient:
-		limit = w.anthropicTime
+		limit, normal = w.anthropicTime, anthropicTime
 	case modelruntime.GoogleClient, modelruntime.AWSClient, modelruntime.AzureClient:
 		return 0
 	}
-	if ctx.Value(watchedKey{}) != nil && (limit == headerTime || limit == anthropicTime) { // Not a time that was configured.
+	if ctx.Value(watchedKey{}) != nil && limit == normal { // Not a time that was configured.
 		return requestTime
 	}
 	return limit
