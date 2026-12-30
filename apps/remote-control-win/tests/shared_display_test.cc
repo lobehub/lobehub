@@ -1,7 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "stream/SharedDisplay.h"
@@ -73,6 +78,69 @@ struct Watcher {
 };
 
 const CaptureOptions k720{1280, 720, 60, 8'000'000};
+
+// A display whose encoder hands out frames while holding its own lock, and takes that lock for a
+// keyframe or a bitrate, as DisplayStream does with encodeMutex_.
+struct LockingDisplay : DesktopPlatform {
+  struct Fake : Capture {
+    LockingDisplay *owner = nullptr;
+    std::function<void(EncodedFrame &&)> frames;
+    void RequestKeyframe() override { owner->Asked(); }
+    void SetBitrate(uint32_t) override { owner->Asked(); }
+    void Close() override {}
+  };
+  std::mutex encode;
+  std::atomic<bool> asking{false};
+  Fake *last = nullptr;
+
+  void Asked() {
+    asking = true;
+    std::lock_guard<std::mutex> lock(encode);
+  }
+  DisplayInfo MainDisplay() override { return {1920, 1080, 1920, 1080}; }
+  std::unique_ptr<Capture> OpenDisplay(const CaptureOptions &, std::function<void(EncodedFrame &&)> frames,
+                                       std::function<void(std::string)>, std::string &) override {
+    auto fake = std::make_unique<Fake>();
+    fake->owner = this;
+    fake->frames = std::move(frames);
+    last = fake.get();
+    return fake;
+  }
+  // A frame comes out of the encoder once a viewer is waiting for the encoder's lock.
+  void FrameWhileAsked() {
+    std::lock_guard<std::mutex> lock(encode);
+    while (!asking) std::this_thread::yield();
+    EncodedFrame frame;
+    frame.width = 1280;
+    frame.height = 720;
+    last->frames(std::move(frame));
+  }
+};
+
+// A viewer's request reaches the encoder while a frame is on its way out of it. Both finish: the
+// shared capture's lock is not held across the call into the encoder.
+void ExpectBothFinish(std::function<void(Capture &)> ask) {
+  auto display = std::make_shared<LockingDisplay>();
+  auto shared = std::make_shared<SharedDisplay>(*display);
+  auto frames = std::make_shared<std::atomic<int>>(0);
+  std::string error;
+  std::shared_ptr<Capture> capture(
+      shared->OpenDisplay(k720, [frames](EncodedFrame &&) { (*frames)++; }, [](std::string) {}, error));
+  ASSERT_TRUE(capture);
+  display->asking = false;
+  auto done = std::make_shared<std::promise<void>>();
+  auto finished = done->get_future();
+  // Everything the two threads use is shared with them, so threads stuck for good keep it alive.
+  std::thread([display, shared, capture, ask, done] {
+    std::thread asker([capture, ask] { ask(*capture); });
+    display->FrameWhileAsked();
+    asker.join();
+    done->set_value();
+  }).detach();
+  ASSERT_EQ(finished.wait_for(std::chrono::seconds(5)), std::future_status::ready)
+      << "the frame and the request wait on each other";
+  EXPECT_EQ(frames->load(), 1);
+}
 
 }  // namespace
 
@@ -149,4 +217,12 @@ TEST(SharedDisplay, AFailedOpenTellsTheOthers) {
   EXPECT_FALSE(b.capture);
   EXPECT_EQ(a.stops, std::vector<std::string>{"DuplicateOutput failed"});
   EXPECT_EQ(display.open, 0);
+}
+
+TEST(SharedDisplay, AKeyframeRequestDuringAFrameDoesNotDeadlock) {
+  ExpectBothFinish([](Capture &capture) { capture.RequestKeyframe(); });
+}
+
+TEST(SharedDisplay, ABitrateChangeDuringAFrameDoesNotDeadlock) {
+  ExpectBothFinish([](Capture &capture) { capture.SetBitrate(2'000'000); });
 }

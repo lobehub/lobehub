@@ -11,12 +11,16 @@ const char *kCaptureFailed = "The screen of the streamed PC could not be capture
 }  // namespace
 
 // The running capture and its viewers. Frames are handed out under `mutex`, so a viewer that
-// closes gets none after Close returns, as Capture promises. Captures are opened and closed outside
-// it: closing waits for the capture's threads, which take it to hand out frames.
+// closes gets none after Close returns, as Capture promises. Nothing calls into the capture while
+// holding it: the capture hands out frames from inside a lock of its own (its encoder's), which
+// closing, a keyframe and a bitrate take too, so a frame waiting for `mutex` and a call holding it
+// would wait on each other for good.
 struct SharedDisplay::Shared {
   DesktopPlatform &platform;
   std::mutex mutex;
-  std::unique_ptr<Capture> capture;
+  // Keeps calls into the capture in the order they were asked; never held by a frame.
+  std::mutex calls;
+  std::shared_ptr<Capture> capture;
   CaptureOptions options;
   std::vector<std::shared_ptr<Viewer>> viewers;
   // Bumped each time the capture is replaced or let go, so a late `stopped` from an old one is dropped.
@@ -34,6 +38,22 @@ struct SharedDisplay::Shared {
   }
 
   void Remove(const std::shared_ptr<Viewer> &viewer) { viewers.erase(std::remove(viewers.begin(), viewers.end(), viewer), viewers.end()); }
+
+  // Brings the running capture in line with its viewers: the lowest bitrate any of them asked for,
+  // and a keyframe. Called without `mutex`.
+  void Apply(bool bitrate, bool keyframe) {
+    std::lock_guard<std::mutex> ordered(calls);
+    std::shared_ptr<Capture> running;
+    uint32_t lowest = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (!capture || dead) return;
+      running = capture;
+      lowest = LowestBitrate();
+    }
+    if (bitrate) running->SetBitrate(lowest);
+    if (keyframe) running->RequestKeyframe();
+  }
 };
 
 class SharedDisplay::Subscription : public Capture {
@@ -42,19 +62,25 @@ class SharedDisplay::Subscription : public Capture {
   ~Subscription() override { Close(); }
 
   void RequestKeyframe() override {
-    std::lock_guard<std::mutex> lock(shared_->mutex);
-    if (!closed_ && shared_->capture && !shared_->dead) shared_->capture->RequestKeyframe();
+    {
+      std::lock_guard<std::mutex> lock(shared_->mutex);
+      if (closed_) return;
+    }
+    shared_->Apply(false, true);
   }
 
   void SetBitrate(uint32_t bitrate) override {
-    std::lock_guard<std::mutex> lock(shared_->mutex);
-    if (closed_) return;
-    viewer_->bitrate = bitrate;
-    if (shared_->capture && !shared_->dead) shared_->capture->SetBitrate(shared_->LowestBitrate());
+    {
+      std::lock_guard<std::mutex> lock(shared_->mutex);
+      if (closed_) return;
+      viewer_->bitrate = bitrate;
+    }
+    shared_->Apply(true, false);
   }
 
   void Close() override {
-    std::unique_ptr<Capture> last;
+    std::shared_ptr<Capture> last;
+    bool others = false;
     {
       std::lock_guard<std::mutex> lock(shared_->mutex);
       if (closed_) return;
@@ -64,11 +90,13 @@ class SharedDisplay::Subscription : public Capture {
         last = std::move(shared_->capture);
         shared_->generation++;
         shared_->dead = false;
-      } else if (shared_->capture && !shared_->dead) {
-        shared_->capture->SetBitrate(shared_->LowestBitrate());
+      } else {
+        others = true;
       }
     }
     if (last) last->Close();
+    // The others may take more now.
+    if (others) shared_->Apply(true, false);
   }
 
  private:
@@ -80,7 +108,7 @@ class SharedDisplay::Subscription : public Capture {
 SharedDisplay::SharedDisplay(DesktopPlatform &platform) : shared_(std::make_shared<Shared>(platform)) {}
 
 SharedDisplay::~SharedDisplay() {
-  std::unique_ptr<Capture> capture;
+  std::shared_ptr<Capture> capture;
   {
     std::lock_guard<std::mutex> lock(shared_->mutex);
     capture = std::move(shared_->capture);
@@ -108,24 +136,26 @@ std::unique_ptr<Capture> SharedDisplay::OpenDisplay(const CaptureOptions &option
                                                     std::function<void(std::string)> stopped, std::string &error) {
   auto viewer = std::make_shared<Viewer>(Viewer{std::move(frames), std::move(stopped), options.bitrate});
   CaptureOptions next = options;
-  std::unique_ptr<Capture> replaced;
+  std::shared_ptr<Capture> replaced;
   uint64_t opened = 0;
+  bool joined = false;
   {
     std::lock_guard<std::mutex> lock(shared_->mutex);
     shared_->viewers.push_back(viewer);
-    bool joinable = shared_->capture && !shared_->dead && shared_->options.width == options.width &&
-                    shared_->options.height == options.height && shared_->options.frameRate == options.frameRate;
-    if (joinable) {
-      shared_->capture->SetBitrate(shared_->LowestBitrate());
-      // The new viewer's decoder starts at a keyframe.
-      shared_->capture->RequestKeyframe();
-      return std::make_unique<Subscription>(shared_, viewer);
+    joined = shared_->capture && !shared_->dead && shared_->options.width == options.width &&
+             shared_->options.height == options.height && shared_->options.frameRate == options.frameRate;
+    if (!joined) {
+      // A first viewer, or one at another size: everyone moves to a capture opened for it.
+      next.bitrate = shared_->LowestBitrate();
+      replaced = std::move(shared_->capture);
+      shared_->dead = false;
+      opened = ++shared_->generation;
     }
-    // A first viewer, or one at another size: everyone moves to a capture opened for it.
-    next.bitrate = shared_->LowestBitrate();
-    replaced = std::move(shared_->capture);
-    shared_->dead = false;
-    opened = ++shared_->generation;
+  }
+  if (joined) {
+    // The new viewer's decoder starts at a keyframe.
+    shared_->Apply(true, true);
+    return std::make_unique<Subscription>(shared_, viewer);
   }
   // The old capture goes first: Windows duplicates an output once per process.
   if (replaced) replaced->Close();
