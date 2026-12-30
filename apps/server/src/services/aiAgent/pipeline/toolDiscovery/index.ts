@@ -73,6 +73,7 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
 import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
 import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
+import { timePart } from '@/server/utils/workTimings';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
 import { applyFrozenEvalManifests } from '../../evalGate/frozenManifests';
@@ -862,7 +863,9 @@ export const discoverTools = async (
           enabled.includes(LobeActivatorIdentifier) &&
           discovery.manifestMap[CredsIdentifier]?.type === 'builtin'))
     ) {
-      credentialFactsPromise = readCredentialFacts(deps);
+      credentialFactsPromise = timePart('tool_discovery credentials', () =>
+        readCredentialFacts(deps),
+      );
     }
 
     Object.assign(toolManifestMap, discovery.manifestMap);

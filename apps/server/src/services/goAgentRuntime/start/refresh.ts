@@ -28,11 +28,13 @@ import { bindActivatedDevice } from '@/server/services/agentRuntime/AgentRuntime
 import { computeDeviceContext } from '@/server/services/agentRuntime/AgentRuntimeService/runtimeFactory';
 import { stepChangedCredentials } from '@/server/services/agentRuntime/credentialFacts';
 import { redisService } from '@/server/services/redis';
+import { timeFunctions, timePart } from '@/server/utils/workTimings';
 
 import type { ContextLook, FinishedCall, MergeMaterials, RefreshMaterials } from '../host/refresh';
 import { type LiveFacts, openToolRun, sealToolRun, type ToolRunFacts } from '../host/runtime';
 import { sha256 } from '../host/seal';
 import { toolState } from '../host/toolRun';
+import { logWhenSlow, slowReadMs } from '../slowWork';
 import type { CollectedRun } from './collect';
 import { readConversation } from './conversation';
 import { noteFollowUpSettings } from './followUpSettings';
@@ -259,7 +261,9 @@ async function readLive(
     ...(asked?.documentReads ?? []).map(readBefore),
     ...(asked?.referring ?? []),
     ...(documents && !asked
-      ? await readConversation({ db, messageModel, userId: operation.userId }, state)
+      ? await timePart('conversation', () =>
+          readConversation({ db, messageModel, userId: operation.userId }, state),
+        )
       : []),
     ...(step.currentTodos
       ? [{ content: '', pluginState: { todos: { items: step.currentTodos } }, role: 'tool' }]
@@ -267,19 +271,21 @@ async function readLive(
     ...(call ? [resultMessage(call)] : []),
   ] as UIChatMessage[];
 
-  const providers = createServerContextFactProviders({ ctx, state });
+  const providers = timeFunctions(createServerContextFactProviders({ ctx, state }));
   let listed = false as boolean;
-  const wanted = await contextFactRequest({
-    activeDeviceId: resolveRunActiveDeviceId(state),
-    ctx,
-    enabledToolIds: asked?.enabledToolIds ?? [
-      ...new Set([...facts.enabledIds, ...(state.activatedStepTools ?? []).map(({ id }) => id)]),
-    ],
-    executionTarget: run.plan?.execution?.target,
-    messages,
-    state,
-    toolDiscoveryConfig: facts.discovery,
-  });
+  const wanted = await timePart('factRequest', () =>
+    contextFactRequest({
+      activeDeviceId: resolveRunActiveDeviceId(state),
+      ctx,
+      enabledToolIds: asked?.enabledToolIds ?? [
+        ...new Set([...facts.enabledIds, ...(state.activatedStepTools ?? []).map(({ id }) => id)]),
+      ],
+      executionTarget: run.plan?.execution?.target,
+      messages,
+      state,
+      toolDiscoveryConfig: facts.discovery,
+    }),
+  );
   if (
     call?.request.identifier === GroupAgentBuilderIdentifier &&
     call.request.apiName === GroupAgentBuilderApiName.createGroup &&
@@ -302,19 +308,23 @@ async function readLive(
         const { threadId, topicId } = operation;
         const agentDocumentIndex =
           topicId &&
-          (await redisService.agentDocumentIndex.get({
-            agentId,
-            threadId: threadId ?? undefined,
-            topicId,
-          }));
+          (await timePart('agentDocumentIndex', () =>
+            redisService.agentDocumentIndex.get({
+              agentId,
+              threadId: threadId ?? undefined,
+              topicId,
+            }),
+          ));
         // Without the list the turn started with, a new one would change the
         // beginning of the prompt.
         if (!agentDocumentIndex) return;
-        const documents = await createServerContextFactProviders({
-          ctx,
-          documentIndexTurn: pinnedTurn(agentDocumentIndex),
-          state: { ...state, binding: { ...state.binding, agentDocumentIndex } as never },
-        }).listAgentDocuments?.(agentId);
+        const documents = await timeFunctions(
+          createServerContextFactProviders({
+            ctx,
+            documentIndexTurn: pinnedTurn(agentDocumentIndex),
+            state: { ...state, binding: { ...state.binding, agentDocumentIndex } as never },
+          }),
+        ).listAgentDocuments?.(agentId);
         listed = true;
         return documents;
       }),
@@ -392,14 +402,16 @@ export async function shownFacts(db: LobeChatDatabase, turn: Turn, asked: Contex
     readLive(db, turn, run.live, { asked, documents: false, plans: true }),
     // Without a replacement those of the start stay.
     asked.facts.includes('additionalContexts')
-      ? redisService.agentRunContext.get(operation.id)
+      ? timePart('additionalContexts', () => redisService.agentRunContext.get(operation.id))
       : undefined,
     attachedFiles && asked.facts.includes('hiddenFiles')
-      ? listHiddenAttachments(
-          promptContext(db, turn),
-          run,
-          attachedFiles,
-          operation.agentId ?? undefined,
+      ? timePart('hiddenFiles', () =>
+          listHiddenAttachments(
+            promptContext(db, turn),
+            run,
+            attachedFiles,
+            operation.agentId ?? undefined,
+          ),
         )
       : undefined,
   ]);
@@ -425,12 +437,23 @@ export async function shownFacts(db: LobeChatDatabase, turn: Turn, asked: Contex
  * change any of it, so it is read after those. The sandbox is not part of this: it
  * changes without a call.
  */
-export const materialsRefresher =
+export const materialsRefresher = (db: LobeChatDatabase): RefreshMaterials => {
+  const refresh = readAfter(db);
+  return (call, deployment) =>
+    logWhenSlow(
+      'The facts were read slowly after a tool',
+      slowReadMs,
+      () => refresh(call, deployment),
+      () => ({ apiName: call.request.apiName, identifier: call.request.identifier }),
+    );
+};
+
+const readAfter =
   (db: LobeChatDatabase): RefreshMaterials =>
   async (call, deployment) => {
     const { late, operation, request, result, run } = call;
     if (!run.live) return;
-    const device = await pickedDevice(call);
+    const device = await timePart('pickedDevice', () => pickedDevice(call));
     if (device) await noteFollowUpSettings(db, operation.id, { deviceId: device.id! });
     const facts: LiveFacts = {
       ...run.live,
@@ -446,7 +469,7 @@ export const materialsRefresher =
             plans: !late && (request.identifier === LobeAgentIdentifier || !!result.state?.todos),
           })
         : ({} as LiveInput),
-      readPolicy(db, call, facts),
+      timePart('policy', () => readPolicy(db, call, facts)),
     ]);
 
     // Calls that ended meanwhile may have sent other values than this one knows.

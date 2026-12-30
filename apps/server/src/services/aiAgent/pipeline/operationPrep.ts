@@ -44,6 +44,7 @@ import { FileService } from '@/server/services/file';
 import { resolveMessageFileUrls } from '@/server/services/message/resolveMessageFileUrls';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+import { timePart } from '@/server/utils/workTimings';
 
 import { applyEvalGateToToolSet } from '../evalGate';
 import { pruneRegeneratedBranch } from '../pruneRegeneratedBranch';
@@ -633,7 +634,11 @@ export const prepareOperation = async (
     return task;
   };
 
-  const deviceSystemInfoPromise = started(fetchDeviceSystemInfoForTemplate(activeDeviceId));
+  const deviceSystemInfoPromise = started(
+    timePart('operation_prep device_system_info', () =>
+      fetchDeviceSystemInfoForTemplate(activeDeviceId),
+    ),
+  );
 
   // An eval attempt reads its persona from its own Memory entries (the case
   // fixture's), never the caller's. Checking the reference sits outside the
@@ -652,18 +657,18 @@ export const prepareOperation = async (
   const userPersonaPromise =
     globalMemoryEnabled && !input.evalMemory
       ? started(
-          (async () => {
+          timePart('operation_prep persona', async () => {
             try {
               return await new UserPersonaModel(deps.db, deps.userId).getLatestPersonaDocument();
             } catch (error) {
               log('execAgent: failed to fetch user persona: %O', error);
               return undefined;
             }
-          })(),
+          }),
         )
       : undefined;
 
-  const historyPromise = started(loadHistoryMessages());
+  const historyPromise = started(timePart('operation_prep history', loadHistoryMessages));
 
   const activeDocumentId = appContext?.scope !== 'page' ? appContext?.documentId : undefined;
   const activeDocumentRowPromise = activeDocumentId
@@ -685,22 +690,24 @@ export const prepareOperation = async (
   // Page-scoped context (the viewed task or goal) and the project the run is in.
   // Delegation rules name the task tool, so they follow its presence in the final set.
   const pageContextPromise = started(
-    Promise.all([
-      buildViewedTaskContextPrompt(deps, appContext, input.taskId),
-      buildViewedGoalOverview(deps, appContext),
-      appContext?.projectId
-        ? buildRunProjectContextPrompt(deps, appContext.projectId, resolvedAgentId, {
-            channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
-            coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
-          })
-        : // A coordinator in a Channel outside its project still relays hand-offs there.
-          !isolatedVisitorUserId && toolsResult.enabledToolIds?.includes(ChannelIdentifier)
-          ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
+    timePart('operation_prep page_context', () =>
+      Promise.all([
+        buildViewedTaskContextPrompt(deps, appContext, input.taskId),
+        buildViewedGoalOverview(deps, appContext),
+        appContext?.projectId
+          ? buildRunProjectContextPrompt(deps, appContext.projectId, resolvedAgentId, {
+              channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
+              coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
+            })
+          : // A coordinator in a Channel outside its project still relays hand-offs there.
+            !isolatedVisitorUserId && toolsResult.enabledToolIds?.includes(ChannelIdentifier)
+            ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
+            : undefined,
+        toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
+          ? buildArtboardCommentsPrompt(deps, topicId)
           : undefined,
-      toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
-        ? buildArtboardCommentsPrompt(deps, topicId)
-        : undefined,
-    ]),
+      ]),
+    ),
   );
 
   // On device runs, workspace init discovers home-directory skills. A bound directory
@@ -727,14 +734,16 @@ export const prepareOperation = async (
   const workspaceInitPromise = started<ResolvedWorkspaceInit>(
     visitorFence
       ? Promise.resolve({ workspace: { instructions: [], skills: [] } })
-      : resolveWorkspaceInit(deps, {
-          activeDeviceId: activeDeviceId ?? wakingDeviceId,
-          agencyConfig: agentConfig.agencyConfig ?? undefined,
-          desktopConnection: desktopConnectionForWorkspace,
-          deviceWaking: !activeDeviceId && !!wakingDeviceId,
-          selectedSkillIds: input.selectedSkillIds,
-          topicId,
-        }),
+      : timePart('operation_prep workspace', () =>
+          resolveWorkspaceInit(deps, {
+            activeDeviceId: activeDeviceId ?? wakingDeviceId,
+            agencyConfig: agentConfig.agencyConfig ?? undefined,
+            desktopConnection: desktopConnectionForWorkspace,
+            deviceWaking: !activeDeviceId && !!wakingDeviceId,
+            selectedSkillIds: input.selectedSkillIds,
+            topicId,
+          }),
+        ),
   );
 
   // Resolve learned expertise once so every step in this operation uses the exact same snapshot.
@@ -746,7 +755,7 @@ export const prepareOperation = async (
   const expertisePromise =
     !isolatedVisitorUserId && ctx.trigger !== RequestTrigger.Eval
       ? started(
-          (async () => {
+          timePart('operation_prep expertise', async () => {
             try {
               const expertiseModel = new ExpertiseModel(deps.db, deps.userId, deps.workspaceId);
               return await buildExpertiseContextSnapshot(expertiseModel, expertiseAgentId);
@@ -758,7 +767,7 @@ export const prepareOperation = async (
               );
               return undefined;
             }
-          })(),
+          }),
         )
       : undefined;
 
@@ -1023,22 +1032,24 @@ export const prepareOperation = async (
   // 18. Build OperationSkillSet via SkillEngine (see `buildOperationSkillSet`).
   const operationSkillSet = isolatedVisitorUserId
     ? undefined
-    : await buildOperationSkillSet(deps, {
-        activeDeviceId,
-        agentConfig,
-        agentPlugins,
-        autoSkillIds: ctx.autoSkillIds,
-        cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
-        implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
-        disabledPluginIds,
-        executionPlan,
-        prompt,
-        resolvedAgentId,
-        selectedSkillIds: collectSelectedSkillIds(historyMessages, input.selectedSkillIds),
-        shareGate,
-        taskId: input.taskId,
-        workspaceInit,
-      });
+    : await timePart('operation_prep skill_set', () =>
+        buildOperationSkillSet(deps, {
+          activeDeviceId,
+          agentConfig,
+          agentPlugins,
+          autoSkillIds: ctx.autoSkillIds,
+          cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
+          implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
+          disabledPluginIds,
+          executionPlan,
+          prompt,
+          resolvedAgentId,
+          selectedSkillIds: collectSelectedSkillIds(historyMessages, input.selectedSkillIds),
+          shareGate,
+          taskId: input.taskId,
+          workspaceInit,
+        }),
+      );
 
   await persistSelectedContext({
     message: !runFromHistory ? userMessage : undefined,
