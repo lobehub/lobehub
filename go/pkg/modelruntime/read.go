@@ -22,6 +22,9 @@ type ReadOptions struct {
 	Provider string
 	// Served is the channel that answered, when a gateway chose it.
 	Served *Channel
+	// Aliases are names that a gateway may put in an answer in place of the model
+	// that gave it.
+	Aliases []string
 	// Price replaces the one of the route, when a gateway said what it charges.
 	Price *Price
 	// Attempt and MaxAttempts are reported with an empty answer.
