@@ -67,11 +67,7 @@ describe('MessagesEngine — screen capture window', () => {
   it('sends only the newest captures of the running turn as images', async () => {
     const result = await new MessagesEngine(createParams({ messages: runMessages(7) })).process();
 
-    expect(imageUrls(result.messages)).toEqual([
-      'https://example.com/4.png',
-      'https://example.com/5.png',
-      'https://example.com/6.png',
-    ]);
+    expect(imageUrls(result.messages)).toEqual(['https://example.com/6.png']);
     const first = result.messages.find((m: any) => m.tool_call_id === 'call-0');
     expect(first?.content).toContain('[screen capture trimmed');
     expect(first?.content).toContain('/runs/0.png');

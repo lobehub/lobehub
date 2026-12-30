@@ -43,7 +43,7 @@ func attachedIDs(messages []any) []string {
 func stringify(messages []any) string { return string(js.Stringify(messages)) }
 
 func TestScreenCapturesUnderTheWindowStay(t *testing.T) {
-	for _, count := range []int{0, 1, 2, 5} {
+	for _, count := range []int{0, 1, 2} {
 		messages := captureRun(count)
 		if got := windowed(messages, nil); stringify(got.messages) != stringify(messages) {
 			t.Errorf("%d captures changed", count)
@@ -53,10 +53,11 @@ func TestScreenCapturesUnderTheWindowStay(t *testing.T) {
 
 func TestScreenCaptureWindowMovesInBatches(t *testing.T) {
 	for count, want := range map[int][]string{
-		5:  {"capture-0", "capture-1", "capture-2", "capture-3", "capture-4"},
-		6:  {"capture-4", "capture-5"},
-		9:  {"capture-4", "capture-5", "capture-6", "capture-7", "capture-8"},
-		10: {"capture-8", "capture-9"},
+		2: {"capture-0", "capture-1"},
+		3: {"capture-2"},
+		4: {"capture-2", "capture-3"},
+		5: {"capture-4"},
+		6: {"capture-4", "capture-5"},
 	} {
 		if got := attachedIDs(windowed(captureRun(count), nil).messages); !slices.Equal(got, want) {
 			t.Errorf("%d captures: %v", count, got)
@@ -104,7 +105,7 @@ func TestScreenCaptureWindowTrimsTheRunningTurn(t *testing.T) {
 func TestScreenCaptureWindowLeavesOtherResults(t *testing.T) {
 	other := capture(99).With("id", "other", "plugin", js.Obj("apiName", "readMessages", "identifier", "lobe-message"))
 	failed := func(n int) any { return capture(n).With("pluginError", js.Obj("message", "denied")) }
-	messages := append([]any{other, failed(100), failed(101)}, captureRun(5)...)
+	messages := append([]any{other, failed(100), failed(101)}, captureRun(2)...)
 	if got := windowed(messages, nil); stringify(got.messages) != stringify(messages) {
 		t.Error("other images or errors were trimmed or counted")
 	}

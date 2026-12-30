@@ -12,8 +12,10 @@ import (
 const (
 	computerUse = "builtin-computer-use"
 
-	keepRecentCaptures   = 2
-	captureTrimBatchSize = 4
+	// One or two captures stay attached. ScreenCaptureWindow.ts has the
+	// costs behind these.
+	keepRecentCaptures   = 1
+	captureTrimBatchSize = 2
 	trimmedCapturePrefix = "[screen capture trimmed"
 )
 

@@ -41,7 +41,7 @@ const processWith = (messages: any[], config = {}) =>
 
 describe('ScreenCaptureWindowProcessor', () => {
   it('leaves the history alone while captures fit in keep + batch - 1', async () => {
-    for (const count of [0, 1, 2, 5]) {
+    for (const count of [0, 1, 2]) {
       const messages = run(count);
       const result = await processWith(messages);
       expect(result.messages).toEqual(messages);
@@ -51,17 +51,20 @@ describe('ScreenCaptureWindowProcessor', () => {
   it('moves the cut only once every batch captures', async () => {
     const attachedFor = async (count: number) => attached((await processWith(run(count))).messages);
 
-    // keep 2, batch 4: nothing trimmed until 6 captures, then 4 at once.
-    expect(await attachedFor(5)).toHaveLength(5);
+    // keep 1, batch 2: nothing trimmed until 3 captures, then 2 at once.
+    expect(await attachedFor(2)).toEqual(['capture-0', 'capture-1']);
+    expect(await attachedFor(3)).toEqual(['capture-2']);
+    expect(await attachedFor(4)).toEqual(['capture-2', 'capture-3']);
+    expect(await attachedFor(5)).toEqual(['capture-4']);
     expect(await attachedFor(6)).toEqual(['capture-4', 'capture-5']);
-    expect(await attachedFor(9)).toEqual([
-      'capture-4',
-      'capture-5',
-      'capture-6',
-      'capture-7',
-      'capture-8',
-    ]);
-    expect(await attachedFor(10)).toEqual(['capture-8', 'capture-9']);
+  });
+
+  it('keeps one or two captures attached by default', async () => {
+    for (let count = 0; count <= 20; count++) {
+      const live = attached((await processWith(run(count))).messages).length;
+      expect(live).toBeLessThanOrEqual(Math.min(count, 2));
+      expect(live).toBeGreaterThanOrEqual(Math.min(count, 1));
+    }
   });
 
   it('never trims a capture back in as captures are added', async () => {
@@ -105,7 +108,7 @@ describe('ScreenCaptureWindowProcessor', () => {
       id: 'other',
       plugin: { apiName: 'readMessages', identifier: 'lobe-message' },
     };
-    const messages = [otherImage, ...run(5)];
+    const messages = [otherImage, ...run(2)];
     const result = await processWith(messages);
 
     expect(result.messages).toEqual(messages);
@@ -113,7 +116,7 @@ describe('ScreenCaptureWindowProcessor', () => {
 
   it('leaves error results alone and does not count them', async () => {
     const failed = (n: number) => capture(n, { pluginError: { message: 'denied' } });
-    const messages = [failed(100), failed(101), ...run(5)];
+    const messages = [failed(100), failed(101), ...run(2)];
     const result = await processWith(messages);
 
     expect(result.messages).toEqual(messages);

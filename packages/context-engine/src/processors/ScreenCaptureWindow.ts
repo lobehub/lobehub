@@ -27,13 +27,13 @@ export interface ScreenCaptureWindowConfig {
   enabled?: boolean;
   /**
    * Newest captures that always keep their images.
-   * @default 2
+   * @default 1
    */
   keepRecentCaptures?: number;
   /**
    * How many captures the cut moves at a time. The newest `keep` to
    * `keep + batch - 1` captures stay attached.
-   * @default 4
+   * @default 2
    */
   trimBatchSize?: number;
 }
@@ -57,10 +57,18 @@ const getIdentifier = (message: Message) =>
  * depends only on the history, and only moves forward as captures are added, so
  * every run of the pipeline on the same history gives the same bytes.
  *
- * Defaults keep 2, batch 4: 2 to 5 captures stay attached. With cache reads at
- * 0.1× and writes at 1.25× (Anthropic), a batch of 4 costs less per step than a
- * batch of 3. A batch of 3 is a little better where reads cost more (OpenAI: 0.5×)
- * or nothing is cached.
+ * Defaults keep 1, batch 2: 1 or 2 captures stay attached. Simulated input
+ * cost per step over an 80-step run (token-equivalents; 1532-token image, 300
+ * text tokens per step, 8k cached base):
+ *
+ *   Anthropic (read 0.1×, write 1.25×): no window 10441, keep 2 batch 1 7180,
+ *     keep 2 batch 4 5833, keep 1 batch 2 5054, keep 1 batch 1 4985
+ *   OpenAI (read 0.5×): no window 42064, keep 2 batch 4 14994, keep 1 batch 2 13336
+ *   No cache: keep 2 batch 4 27288, keep 1 batch 2 24398
+ *
+ * Keep 1 batch 1 is about 1% cheaper still, but keep 1 batch 2 leaves the
+ * previous screen attached half the time, so the model can compare the screen
+ * before and after an action.
  *
  * A trimmed capture gets the same placeholder as in StaleToolResultTrimProcessor
  * and loses `pluginState.images`, so MessageContentProcessor sends no image for
@@ -79,8 +87,8 @@ export class ScreenCaptureWindowProcessor extends BaseProcessor {
   constructor(config: ScreenCaptureWindowConfig = {}, options: ProcessorOptions = {}) {
     super(options);
     this.enabled = config.enabled ?? true;
-    this.keep = Math.max(0, Math.floor(config.keepRecentCaptures ?? 2));
-    this.batch = Math.max(1, Math.floor(config.trimBatchSize ?? 4));
+    this.keep = Math.max(0, Math.floor(config.keepRecentCaptures ?? 1));
+    this.batch = Math.max(1, Math.floor(config.trimBatchSize ?? 2));
   }
 
   protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
