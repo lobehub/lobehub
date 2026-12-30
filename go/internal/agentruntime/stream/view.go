@@ -178,6 +178,7 @@ func (l *live) show(u engine.Update) {
 		data = data.With("llmCallId", u.Call)
 	case "stream_retry":
 		l.settleCall("failed")
+		s.text, s.reasoning, s.tools = nil, nil, nil
 	case "stream_end":
 		l.settleCall("completed")
 		if text, ok := data.Get("finalContent").(string); ok {

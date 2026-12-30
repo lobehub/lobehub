@@ -256,4 +256,45 @@ describe('createGatewayMemberStreamHandler', () => {
 
     expect(store.completeOperation).toHaveBeenCalledWith('local-member-op');
   });
+
+  it('clears tool-only partial output on stream_retry so stale tool cards do not linger', () => {
+    const store = createStore({
+      [bucketKey]: [{ content: '', id: 'member-msg', role: 'assistant' }],
+    });
+    const handler = createGatewayMemberStreamHandler(() => store, {
+      context,
+      ensureGroupHydrated: vi.fn().mockResolvedValue(undefined),
+      liveMessageIds: new Set(),
+      memberOperationId: 'server-member-op',
+      parentOperationId: 'owner-op',
+      refreshGroup: vi.fn().mockResolvedValue(undefined),
+    });
+
+    handler(makeEvent('stream_start', { assistantMessage: { id: 'member-msg' } }));
+    handler(
+      makeEvent('stream_chunk', {
+        chunkType: 'tools_calling',
+        toolsCalling: [{ id: 'tc-1' }],
+      }),
+    );
+    handler(makeEvent('stream_retry', { attempt: 2, errorType: 'ProviderStreamInterrupted' }));
+    handler(makeEvent('stream_chunk', { chunkType: 'text', content: 'fresh reply' }));
+
+    expect(store.internal_dispatchMessage).toHaveBeenCalledWith(
+      {
+        id: 'member-msg',
+        type: 'updateMessage',
+        value: { content: '', reasoning: null, tools: [] },
+      },
+      { operationId: 'local-member-op' },
+    );
+    expect(store.internal_dispatchMessage).toHaveBeenLastCalledWith(
+      {
+        id: 'member-msg',
+        type: 'updateMessage',
+        value: { content: 'fresh reply' },
+      },
+      { operationId: 'local-member-op' },
+    );
+  });
 });
