@@ -451,14 +451,16 @@ describe('bindGatewayClientHandlers agent_run_request saved keys', () => {
       expect.objectContaining({ ...auth, ticket: 'ticket-1' }),
     );
     expect(redeem.managed).not.toHaveBeenCalled();
+    expect(call[0].getManagedAuthToken).toBeUndefined();
     expect(JSON.stringify(call)).toContain('"GITHUB_TOKEN":"own"');
   });
 
   it('redeems with the device identity on a managed computer', async () => {
-    await dispatch(undefined);
+    const call = await dispatch(undefined);
 
     expect(redeem.managed).toHaveBeenCalledWith(expect.objectContaining({ ticket: 'ticket-1' }));
     expect(redeem.own).not.toHaveBeenCalled();
+    expect(call[0].getManagedAuthToken?.()).toBe('token');
   });
 
   it('never redeems with an API key', async () => {

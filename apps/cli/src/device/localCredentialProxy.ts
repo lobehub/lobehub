@@ -9,6 +9,29 @@ import type {
   AgentRunCodexChatGPTLocalProxySecret,
 } from '@lobechat/types';
 
+import {
+  createLocalProxyTokenHolder,
+  createManagedAntigravityTokenRenewer,
+  DEFAULT_MAX_REPLAYABLE_BODY_BYTES,
+  LocalProxyRenewalFatalError,
+  type LocalProxyRenewContext,
+  type LocalProxyRenewedToken,
+  type LocalProxyRenewFn,
+  MANAGED_RENEW_RUN_CREDENTIAL_PATH,
+  readReplayableBody,
+  RENEWABLE_PLACEHOLDER_LIFETIME_MS,
+  type ReplayableRequestBody,
+} from './localCredentialProxyRenewal';
+
+export {
+  LocalProxyRenewalFatalError,
+  type LocalProxyRenewContext,
+  type LocalProxyRenewedToken,
+  type LocalProxyRenewFn,
+  MANAGED_RENEW_RUN_CREDENTIAL_PATH,
+  RENEWABLE_PLACEHOLDER_LIFETIME_MS,
+};
+
 /** The beta flag Anthropic requires on requests authenticated with a Claude OAuth token. */
 export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
 
@@ -339,25 +362,41 @@ export interface LocalCredentialProxyHandle {
   baseUrl: string;
   /** Stop accepting requests, abort in-flight upstream calls, and clear secrets from memory. */
   close: () => Promise<void>;
+  /** True when the proxy can renew its upstream access token mid-run. */
+  renewable?: boolean;
   /** Random per-run bearer token handed to the child CLI as `ANTHROPIC_AUTH_TOKEN`. */
   runToken: string;
 }
 
 export interface StartLocalCredentialProxyOptions {
+  /** Block a request on renewal once this close to upstream expiry (defaults to 2m). */
+  blockingRenewWindowMs?: number;
   /** Injectable per-account concurrency gate (tests). Defaults to the process-wide shared gate. */
   concurrencyGate?: AccountConcurrencyGate;
   /** Injectable `fetch` implementation (tests). Defaults to global `fetch`. */
   fetch?: typeof fetch;
+  /** Managed device live JWT getter used for mid-run upstream token renewal; never the child JWT. */
+  getManagedAuthToken?: () => string | undefined;
   /** Maximum queued `/v1/messages` requests per account before returning 429. Defaults to 8. */
   maxQueued?: number;
+  /** Maximum request body buffered in memory for transparent 401 replay (defaults to 4 MiB). */
+  maxReplayableBodyBytes?: number;
   /** Injectable clock (tests). Defaults to `Date.now`. */
   now?: () => number;
   /** Optional observer called when a rate-limit or upstream 401 report fires (tests/logging). */
   onRateLimitReport?: (event: LocalProxyRateLimitEvent) => void | Promise<void>;
+  /** Active operation ID, sent to the managed renewal endpoint so the server verifies the run. */
+  operationId?: string;
+  /** Start background renewal once this close to upstream expiry (defaults to 10m). */
+  proactiveRenewWindowMs?: number;
   /** Maximum ms a queued `/v1/messages` request waits for a concurrency slot. Defaults to 30s. */
   queueTimeoutMs?: number;
   /** Minimum ms between non-urgent rate-limit reports per account. Defaults to 60s. */
   rateLimitReportIntervalMs?: number;
+  /** Minimum ms between reactive upstream-401 renewal attempts (defaults to 15s). */
+  reactiveRenewCooldownMs?: number;
+  /** Injectable mid-run renewal callback (tests). Overrides the managed HTTP renewer when set. */
+  renewToken?: LocalProxyRenewFn;
   /** Run's `hetero-operation` JWT used to authenticate rate-limit reports back to LobeHub. */
   reportAuthToken?: string;
   /** LobeHub server origin for rate-limit telemetry (`POST /api/agent/cc-bundle-relay/usage`). */
@@ -580,6 +619,8 @@ interface LoopbackProxyProfile {
   expiresAtMs: number;
   maxConcurrency: number;
   onUpstreamResponse?: (status: number, headers: Headers) => void;
+  /** Optional mid-run upstream token renewer (e.g. short-lived Google OAuth access tokens). */
+  renew?: LocalProxyRenewFn;
   route: (method: string, pathname: string) => ProxyRoute;
   sendError: ProxyErrorWriter;
   token: string;
@@ -655,9 +696,19 @@ async function startLoopbackCredentialProxy(
   const concurrencyGate = options.concurrencyGate ?? defaultConcurrencyGate;
   const queueTimeoutMs = options.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS;
   const maxQueued = options.maxQueued ?? DEFAULT_MAX_QUEUED_PER_ACCOUNT;
-  const { accountKey, expiresAtMs, maxConcurrency, sendError, upstreamOrigin } = profile;
+  const maxReplayableBodyBytes =
+    options.maxReplayableBodyBytes ?? DEFAULT_MAX_REPLAYABLE_BODY_BYTES;
+  const { accountKey, maxConcurrency, renew, sendError, upstreamOrigin } = profile;
 
-  let upstreamToken: string | undefined = profile.token;
+  const tokenHolder = createLocalProxyTokenHolder({
+    blockingRenewWindowMs: options.blockingRenewWindowMs,
+    expiresAtMs: profile.expiresAtMs,
+    now,
+    proactiveRenewWindowMs: options.proactiveRenewWindowMs,
+    reactiveRenewCooldownMs: options.reactiveRenewCooldownMs,
+    renew,
+    token: profile.token,
+  });
   const runToken = randomBytes(32).toString('base64url');
   let expectedRunTokenHash: Buffer | undefined = sha256(runToken);
   let closed = false;
@@ -668,7 +719,7 @@ async function startLoopbackCredentialProxy(
     req.on('error', () => {});
     res.on('error', () => {});
 
-    if (closed || !upstreamToken || !expectedRunTokenHash) {
+    if (closed || !tokenHolder.currentToken() || !expectedRunTokenHash) {
       sendError(res, 401, 'auth', 'This LobeHub run has ended; its token no longer works.');
       return;
     }
@@ -698,7 +749,15 @@ async function startLoopbackCredentialProxy(
       return;
     }
 
-    if (now() >= expiresAtMs) {
+    let attemptedRenewal = false;
+    const ensureFreshOnce = async () => {
+      if (attemptedRenewal) return;
+      if (await tokenHolder.ensureFresh()) attemptedRenewal = true;
+    };
+
+    await ensureFreshOnce();
+    if (closed || !tokenHolder.currentToken() || res.destroyed) return;
+    if (tokenHolder.isExpired()) {
       sendError(res, 401, 'auth', 'This LobeHub run credential has expired.');
       return;
     }
@@ -735,21 +794,59 @@ async function startLoopbackCredentialProxy(
       }
 
       // Re-check liveness and expiry in case the request waited in the concurrency queue.
-      if (closed || !upstreamToken || res.destroyed || controller.signal.aborted) return;
-      if (now() >= expiresAtMs) {
+      await ensureFreshOnce();
+      if (closed || !tokenHolder.currentToken() || res.destroyed || controller.signal.aborted) {
+        return;
+      }
+      if (tokenHolder.isExpired()) {
         sendError(res, 401, 'auth', 'This LobeHub run credential has expired.');
         return;
       }
 
       const hasBody = method !== 'GET' && method !== 'HEAD';
-      const upstream = await fetchImpl(`${upstreamOrigin}${url.pathname}${url.search}`, {
-        ...(hasBody
-          ? { body: Readable.toWeb(req) as unknown as RequestInit['body'], duplex: 'half' }
-          : {}),
-        headers: profile.buildUpstreamHeaders(req, upstreamToken),
-        method,
-        signal: controller.signal,
-      } as RequestInit);
+      let bodyData: ReplayableRequestBody | undefined;
+      if (hasBody && tokenHolder.renewable) {
+        bodyData = await readReplayableBody(req, maxReplayableBodyBytes, controller.signal);
+        if (closed || !tokenHolder.currentToken() || res.destroyed || controller.signal.aborted) {
+          return;
+        }
+      }
+
+      const targetUrl = `${upstreamOrigin}${url.pathname}${url.search}`;
+      const sendUpstream = (token: string, attemptBody: ReplayableRequestBody | undefined) => {
+        const bodyInit = !hasBody
+          ? {}
+          : attemptBody?.buffered
+            ? { body: new Uint8Array(attemptBody.body) }
+            : {
+                body: Readable.toWeb(
+                  attemptBody ? attemptBody.stream : req,
+                ) as unknown as RequestInit['body'],
+                duplex: 'half' as const,
+              };
+        return fetchImpl(targetUrl, {
+          ...bodyInit,
+          headers: profile.buildUpstreamHeaders(req, token),
+          method,
+          signal: controller.signal,
+        } as RequestInit);
+      };
+
+      const firstToken = tokenHolder.currentToken();
+      if (!firstToken) return;
+      let upstream = await sendUpstream(firstToken, bodyData);
+
+      if (upstream.status === 401 && tokenHolder.renewable && !closed && !res.destroyed) {
+        const refreshed = await tokenHolder.renewAfterUnauthorized(firstToken);
+        const canReplay = !hasBody || bodyData?.buffered === true;
+        const nextToken = tokenHolder.currentToken();
+        if (refreshed && canReplay && nextToken && !closed && !res.destroyed) {
+          await upstream.body?.cancel().catch(() => {});
+          upstream = await sendUpstream(nextToken, bodyData);
+        }
+      }
+      // Drop any buffered request body before streaming the upstream response back.
+      bodyData = undefined;
 
       profile.onUpstreamResponse?.(upstream.status, upstream.headers);
 
@@ -837,7 +934,7 @@ async function startLoopbackCredentialProxy(
     close: () => {
       if (closePromise) return closePromise;
       closed = true;
-      upstreamToken = undefined;
+      tokenHolder.close();
       expectedRunTokenHash = undefined;
       activeProxies.delete(handle);
       for (const controller of inFlight) controller.abort();
@@ -848,6 +945,7 @@ async function startLoopbackCredentialProxy(
       });
       return closePromise;
     },
+    ...(tokenHolder.renewable ? { renewable: true } : {}),
     runToken,
   };
 
@@ -1004,12 +1102,24 @@ export async function startAntigravityOAuthLocalProxy(
     label: 'Antigravity',
     now: now(),
   });
+  const renew =
+    options.renewToken ??
+    (options.getManagedAuthToken && options.operationId && options.reportServerUrl
+      ? createManagedAntigravityTokenRenewer({
+          fetch: options.fetch,
+          getManagedAuthToken: options.getManagedAuthToken,
+          isValidServerUrl: isValidLocalProxyUpstreamBaseUrl,
+          operationId: options.operationId,
+          serverUrl: options.reportServerUrl,
+        })
+      : undefined);
 
   return startLoopbackCredentialProxy(
     {
       ...parsed,
       buildUpstreamHeaders: (req, token) =>
         forwardHeaders(req, { authorization: `Bearer ${token}` }),
+      ...(renew ? { renew } : {}),
       route: (method, pathname) => {
         if (!ANTIGRAVITY_RPC_PATH.test(pathname)) return { kind: 'missing' };
         if (method !== 'POST' && method !== 'GET') return { kind: 'method' };
