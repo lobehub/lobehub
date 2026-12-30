@@ -20,11 +20,11 @@ importers:
   .:
     dependencies:
       '@auv-js/cli':
-        specifier: 0.0.43
-        version: 0.0.43
+        specifier: 0.0.46
+        version: 0.0.46
       '@auv-js/sdk':
-        specifier: 0.0.43
-        version: 0.0.43
+        specifier: 0.0.46
+        version: 0.0.46
       '@lobechat/mcp-elicitation':
         specifier: workspace:*
         version: link:../../packages/mcp-elicitation
@@ -1225,53 +1225,53 @@ packages:
       zod:
         optional: true
 
-  '@auv-js/api-client@0.0.43':
-    resolution: {integrity: sha512-kBg6gINBDBX2U5EiU8LrmafNbtbtsxgoD/IHGEwMtyYflYQwMSLR91c7rkZFdFQokcvuQPPSnd58oYw5XyX7nw==}
+  '@auv-js/api-client@0.0.46':
+    resolution: {integrity: sha512-USaqAT7fl1tECk7zofY3LEkRi7XQpirsH4uDZkol1mGlXh/6l+orrCapyUznbLdAipO/F7QYN3bvVU1iOLpKwQ==}
 
-  '@auv-js/cli-darwin-arm64@0.0.43':
-    resolution: {integrity: sha512-SQ+w9bkVxHCnvBCCTkk8oOkipTxbwtEouixqyegArfxMU4yO5+/KBZSBtLH8JYO3bwsSJBJ7UZZE1xo5gxiZIw==}
+  '@auv-js/cli-darwin-arm64@0.0.46':
+    resolution: {integrity: sha512-XjD5FLAqWVG1/I6Z7pDevpOWLMmE2ppic0Pqvyd5ZsUmLT94RZz2EY/FIkGIJBk0Rb2fIpAgAcHwblPU+SKuWw==}
     engines: {node: '>=20.19.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@auv-js/cli-darwin-x64@0.0.43':
-    resolution: {integrity: sha512-vgznLFSW4fS5NEn5RReIUmQ+oZ4Nb7/BRbt9AQ2WxiQiVObZ0QuBbtWjzvk4vlMdt/BIqWCBV0lVjy1YEgCyMQ==}
+  '@auv-js/cli-darwin-x64@0.0.46':
+    resolution: {integrity: sha512-XmMLeWC4HfF/z9MwMhbbhw7HNGpDoc8j+QlpDUk2/r4E2ldg7sMQDz0VOZ2J3v8IEBWRwk5bcnp4M8XHT0k26A==}
     engines: {node: '>=20.19.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@auv-js/cli-linux-arm64-gnu@0.0.43':
-    resolution: {integrity: sha512-YaJoPFwcnc2PsBIqSHDqTGcBJeUb6rjXmUqCtXrjpBaKwVgt1wPaxrjBbi8pcBJNe7T0+z17GBdKQ/QQGKE1ug==}
+  '@auv-js/cli-linux-arm64-gnu@0.0.46':
+    resolution: {integrity: sha512-/UvgMlKYTsF6Ose3NuN/l3bwKryXgv3bYsJu9M8PHnJ0NRFzvZ+LqUhid+pTz25xzaX3+l1ALbRjEE5wBGZPlw==}
     engines: {node: '>=20.19.0'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@auv-js/cli-linux-x64-gnu@0.0.43':
-    resolution: {integrity: sha512-HhIplc4cCUySOpGMvvIZcqTvtqsILwkJUia3/gu7rJ5O3UvxM61LsJHabCtHImcyDnDVGesQSIbStmpxPSJ1hQ==}
+  '@auv-js/cli-linux-x64-gnu@0.0.46':
+    resolution: {integrity: sha512-f663bdDUIdVO0aen9VGyMxf3tYUxuYW6QjghUuTzXcczOFIokiJYGz1eEILos1QJAeyWhCs95A5Q3/1uchPayw==}
     engines: {node: '>=20.19.0'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@auv-js/cli-win32-arm64-msvc@0.0.43':
-    resolution: {integrity: sha512-HGrUS8kWGwSCiNz+M0ZdOB6HjkakUTMLtqEczCE0WYshBouoskoRoIVXIKQ6mEqvPev4ymeZmGuoZMXRgaH/0w==}
+  '@auv-js/cli-win32-arm64-msvc@0.0.46':
+    resolution: {integrity: sha512-iGh22xz52j6rgV/4BkUOeLdgPLUw7JnIkQHsrZ/0xzMfGqnphp9Kc9t0ydr7s4rMzxG0uFcq9BUMixCduBb7Mw==}
     engines: {node: '>=20.19.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@auv-js/cli-win32-x64-msvc@0.0.43':
-    resolution: {integrity: sha512-+5z6/Es88+kIzGWudGs8FTTx1fypzSEGzflZB7vmT+2IdGxnC7HowjZ9Mm8oFIPVGp9cEnvSBUNG5hk7lTIzTw==}
+  '@auv-js/cli-win32-x64-msvc@0.0.46':
+    resolution: {integrity: sha512-xHhBBu3AvwPjNltlT2QY8khBLaAr2yEt1hG6t7D5LvuC16qODpEAJB7tTrLayGYPMnGI17ZMILMMa4UtuOpNYA==}
     engines: {node: '>=20.19.0'}
     cpu: [x64]
     os: [win32]
 
-  '@auv-js/cli@0.0.43':
-    resolution: {integrity: sha512-tSsTI7mZOartjtLa1SXEcyJelK2y7vAtRA/hSCN+ubYl8OoOoM0U75fdsai3jxUI6xYfkYHG3xKWNWatijRQoQ==}
+  '@auv-js/cli@0.0.46':
+    resolution: {integrity: sha512-ykbzwNMiTuJNEnBMfNcBNftloyWdEbcE8dljZqpleFQS8R44W0cUOu1t7HK/abFC7xG9/MTFgi9Pwy9hDQ0TQQ==}
     hasBin: true
 
-  '@auv-js/sdk@0.0.43':
-    resolution: {integrity: sha512-IbNg+Wdh7FUiwS7fVNWGkN3U6Y+i0UtR6HdESq6JSibr/9yuRIezZIxwikdjsKrp+z4aDDEQV6H0SzFxxlDF4g==}
+  '@auv-js/sdk@0.0.46':
+    resolution: {integrity: sha512-LMdevZVlpLvWxSCUQn+A5Eauvj7DubzTX4QUqdFBOilIq2treyiEQoRGZl7RG/4Y09Ndq/1FlY/4rmyDWk5sfQ==}
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -9215,45 +9215,45 @@ snapshots:
     optionalDependencies:
       zod: 4.6.5
 
-  '@auv-js/api-client@0.0.43': {}
+  '@auv-js/api-client@0.0.46': {}
 
-  '@auv-js/cli-darwin-arm64@0.0.43':
+  '@auv-js/cli-darwin-arm64@0.0.46':
     optional: true
 
-  '@auv-js/cli-darwin-x64@0.0.43':
+  '@auv-js/cli-darwin-x64@0.0.46':
     optional: true
 
-  '@auv-js/cli-linux-arm64-gnu@0.0.43':
+  '@auv-js/cli-linux-arm64-gnu@0.0.46':
     optional: true
 
-  '@auv-js/cli-linux-x64-gnu@0.0.43':
+  '@auv-js/cli-linux-x64-gnu@0.0.46':
     optional: true
 
-  '@auv-js/cli-win32-arm64-msvc@0.0.43':
+  '@auv-js/cli-win32-arm64-msvc@0.0.46':
     optional: true
 
-  '@auv-js/cli-win32-x64-msvc@0.0.43':
+  '@auv-js/cli-win32-x64-msvc@0.0.46':
     optional: true
 
-  '@auv-js/cli@0.0.43':
+  '@auv-js/cli@0.0.46':
     dependencies:
       std-env: 4.2.0
     optionalDependencies:
-      '@auv-js/cli-darwin-arm64': 0.0.43
-      '@auv-js/cli-darwin-x64': 0.0.43
-      '@auv-js/cli-linux-arm64-gnu': 0.0.43
-      '@auv-js/cli-linux-x64-gnu': 0.0.43
-      '@auv-js/cli-win32-arm64-msvc': 0.0.43
-      '@auv-js/cli-win32-x64-msvc': 0.0.43
+      '@auv-js/cli-darwin-arm64': 0.0.46
+      '@auv-js/cli-darwin-x64': 0.0.46
+      '@auv-js/cli-linux-arm64-gnu': 0.0.46
+      '@auv-js/cli-linux-x64-gnu': 0.0.46
+      '@auv-js/cli-win32-arm64-msvc': 0.0.46
+      '@auv-js/cli-win32-x64-msvc': 0.0.46
 
-  '@auv-js/sdk@0.0.43':
+  '@auv-js/sdk@0.0.46':
     dependencies:
-      '@auv-js/api-client': 0.0.43
+      '@auv-js/api-client': 0.0.46
       '@bufbuild/protobuf': 2.13.0
       '@grpc/grpc-js': 1.14.4
       '@moeru/std': 0.1.0-beta.20
       date-fns: 4.4.0
-      es-toolkit: 1.52.0
+      es-toolkit: 1.53.2
       std-env: 4.2.0
       tinyexec: 1.3.1
 
