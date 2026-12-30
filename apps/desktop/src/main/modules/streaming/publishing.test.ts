@@ -1,38 +1,84 @@
 import { describe, expect, it } from 'vitest';
 
-import { publishesDesktop, WIN_STREAM_FLAG } from './publishing';
+import {
+  remoteControlCondition,
+  type RemoteControlFacts,
+  sameAccount,
+} from './native/remoteControlCondition';
+import { electronPublishesDesktop, publishesDesktop, remoteControlMetadata } from './publishing';
 
-// `has` looks at the native binding's own exports: the display stream is its VideoStream class.
-const addon = (supported: boolean, exports: string[] = ['VideoStream']) => ({
-  has: (name: string) => supported && exports.includes(name),
-  isSupported: () => supported,
+const ready: RemoteControlFacts = { accountMatches: true, otherProtocol: false, otherUser: false };
+
+describe('remoteControlCondition', () => {
+  it('is on only while the service runs for this account', () => {
+    expect(remoteControlCondition('running', ready)).toBe('on');
+    expect(remoteControlCondition('stopped', ready)).toBe('off');
+    expect(remoteControlCondition('missing', ready)).toBe('off');
+    expect(remoteControlCondition('unknown', ready)).toBe('off');
+    // Turned on while another LobeHub account was signed in: off for this one.
+    expect(remoteControlCondition('running', { ...ready, accountMatches: false })).toBe('off');
+  });
+
+  it('says why a running service cannot stream', () => {
+    expect(remoteControlCondition('running', { ...ready, otherUser: true })).toBe('otherUser');
+    expect(remoteControlCondition('running', { ...ready, otherProtocol: true })).toBe('outdated');
+  });
+});
+
+describe('sameAccount', () => {
+  const account = {
+    gatewayUrl: 'wss://gateway.lobehub.com',
+    serverUrl: 'https://app.lobehub.com',
+    userId: 'user-1',
+  };
+
+  it('compares the user and the origins of the server and the gateway', () => {
+    expect(
+      sameAccount(account, {
+        gatewayUrl: 'https://GATEWAY.lobehub.com:443/ws',
+        serverUrl: 'https://app.lobehub.com/',
+        userId: 'user-1',
+      }),
+    ).toBe(true);
+    expect(sameAccount(account, { ...account, userId: 'user-2' })).toBe(false);
+    expect(sameAccount(account, { ...account, serverUrl: 'http://10.0.0.85:3070' })).toBe(false);
+    expect(sameAccount(account, { ...account, gatewayUrl: 'ws://127.0.0.1:8795' })).toBe(false);
+    expect(sameAccount(account, undefined)).toBe(false);
+  });
 });
 
 describe('publishesDesktop', () => {
-  it('is true on a Mac', () => {
-    expect(publishesDesktop('darwin', {}, addon(false))).toBe(true);
+  it('publishes from a Mac', () => {
+    expect(publishesDesktop('darwin', 'off')).toBe(true);
   });
 
-  it('is false on Windows until the switch is on', () => {
-    expect(publishesDesktop('win32', {}, addon(true))).toBe(false);
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '0' }, addon(true))).toBe(false);
+  it('publishes from Windows only while remote control is on for this account', () => {
+    expect(publishesDesktop('win32', 'on')).toBe(true);
+    expect(publishesDesktop('win32', 'off')).toBe(false);
+    expect(publishesDesktop('win32', 'otherUser')).toBe(false);
+    expect(publishesDesktop('win32', 'outdated')).toBe(false);
   });
 
-  it('is true on Windows with the switch on and an addon that can stream the display', () => {
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, addon(true))).toBe(true);
+  it('never publishes from other platforms', () => {
+    expect(publishesDesktop('linux', 'on')).toBe(false);
   });
+});
 
-  it('stays false on Windows when the shell lacks the addon or its display stream', () => {
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, addon(false))).toBe(false);
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, addon(true, []))).toBe(false);
+describe('electronPublishesDesktop', () => {
+  it('leaves Windows to the service: the app itself publishes only on a Mac', () => {
+    expect(electronPublishesDesktop('darwin')).toBe(true);
+    expect(electronPublishesDesktop('win32')).toBe(false);
+    expect(electronPublishesDesktop('linux')).toBe(false);
   });
+});
 
-  it('is false, without throwing, on a shell whose addon predates has()', () => {
-    const old = { isSupported: () => true };
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, old as never)).toBe(false);
-  });
-
-  it('is false on Linux', () => {
-    expect(publishesDesktop('linux', { [WIN_STREAM_FLAG]: '1' }, addon(true))).toBe(false);
+describe('remoteControlMetadata', () => {
+  it('tells viewers why a Windows PC cannot be streamed', () => {
+    expect(remoteControlMetadata('win32', 'off')).toBe('off');
+    expect(remoteControlMetadata('win32', 'otherUser')).toBe('otherUser');
+    expect(remoteControlMetadata('win32', 'on')).toBeUndefined();
+    expect(remoteControlMetadata('win32', 'outdated')).toBeUndefined();
+    expect(remoteControlMetadata('darwin', 'off')).toBeUndefined();
+    expect(remoteControlMetadata('linux', 'off')).toBeUndefined();
   });
 });

@@ -20,6 +20,7 @@ extension DesktopPublisher {
         var sources = ControlMessage.Sources(display: .init(available: true), simulators: simulators,
                                              simulatorsUnavailableReason: reason)
         sources.windows = true
+        sources.dragOut = true
         if let android {
           sources.android = android.phones
           sources.androidUnavailableReason = android.reason

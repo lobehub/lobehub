@@ -1318,6 +1318,24 @@ export default class GatewayConnectionService extends ServiceModule {
     return this.app.storeManager.get('gatewayKeepAwake', true);
   }
 
+  /**
+   * Sends this machine's registration again while signed in: what it reports about itself changed
+   * (remote control turned on or off on Windows), and other devices read it from the registry.
+   */
+  async refreshDeviceRegistration() {
+    const session = this.session;
+    if (!session?.userId) return;
+    const token = await this.resolvePersonalToken(session);
+    if (!token) return;
+    const identity = await this.resolveDeviceIdentity(session.userId);
+    await registerBeforeConnect(
+      this.deviceRegistrar,
+      identity,
+      { serverUrl: session.serverUrl, token },
+      logger,
+    );
+  }
+
   setKeepAwake(enabled: boolean) {
     this.app.storeManager.set('gatewayKeepAwake', enabled);
     logger.info(`Keep awake while connected: ${enabled}`);

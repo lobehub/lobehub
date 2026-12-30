@@ -1,5 +1,6 @@
-import { app } from 'electron';
+import { app, powerMonitor, safeStorage } from 'electron';
 
+import { ProxyUrlBuilder } from '@/modules/networkProxy/urlBuilder';
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import {
   createNativeStreaming,
@@ -7,6 +8,26 @@ import {
   type NativeStreaming,
 } from '@/modules/streaming/native/nativeStreaming';
 import { isAppRestarting } from '@/modules/streaming/native/quitIntent';
+import { type RemoteControlAccount } from '@/modules/streaming/native/remoteControlCondition';
+import {
+  createRemoteControlHost,
+  type RemoteControlHost,
+  type RemoteControlIssue,
+} from '@/modules/streaming/native/remoteControlHost';
+import {
+  createWindowsRemoteControl,
+  type WindowsRemoteControl,
+} from '@/modules/streaming/native/remoteControlLink';
+import {
+  type RemoteControlServiceState,
+  remoteControlServiceState,
+} from '@/modules/streaming/native/remoteControlService';
+import {
+  createRemoteControlSetup,
+  type EnableResult,
+  remoteControlDir,
+  type RemoteControlSetup,
+} from '@/modules/streaming/native/remoteControlSetup';
 import { openNativeViewer, spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
@@ -17,6 +38,7 @@ import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
+import { resolveUILocale } from '@/utils/system-language';
 
 import { ControllerModule, IpcMethod } from './index';
 
@@ -27,6 +49,9 @@ export default class StreamingCtr extends ControllerModule {
 
   private runtime?: StreamingRuntime;
   private native?: NativeStreaming;
+  private remoteControl?: WindowsRemoteControl;
+  private remoteControlSetup?: RemoteControlSetup;
+  private remoteControlHost?: RemoteControlHost;
 
   private get streaming() {
     this.runtime ??= new StreamingRuntime(this.app);
@@ -39,6 +64,7 @@ export default class StreamingCtr extends ControllerModule {
    */
   afterAppReady() {
     if (nativeStreamEnabled()) this.startNativeHelper();
+    if (process.platform === 'win32') this.startWindowsRemoteControl();
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
     setStreamingServer((client) =>
       this.streaming.serve(client, () =>
@@ -83,6 +109,119 @@ export default class StreamingCtr extends ControllerModule {
     this.streaming.attachNative(native);
     native.supervisor.start();
     app.on('before-quit', () => native.supervisor.prepareQuit(isAppRestarting()));
+  }
+
+  /**
+   * The Windows remote control service (apps/remote-control-win), when the user turned it on: its
+   * publisher streams this PC over a gateway connection of its own. The app proves its pipe, then
+   * hands it the sign-in and the unattended viewers and answers its consent requests.
+   */
+  private startWindowsRemoteControl() {
+    const store = this.app.storeManager;
+    const remote = createWindowsRemoteControl({
+      appVersion: app.getVersion(),
+      authorize: this.streaming.authorizeDesktop,
+      locale: () => resolveUILocale(store.get('locale', 'auto') as string),
+      log: (message) => logger.info(message),
+      onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
+      onStateChange: () => this.remoteControlHost?.changed(),
+      proxy: () => {
+        // What the app's own gateway connection goes through (Settings › Network proxy).
+        const proxy = store.get('networkProxy');
+        return proxy?.enableProxy && proxy.proxyServer && proxy.proxyPort
+          ? ProxyUrlBuilder.build(proxy)
+          : undefined;
+      },
+      secret: () => this.remoteControlSecret(),
+      viewers: () => store.get('streamingUnattendedViewers', {}),
+    });
+    this.streaming.attachNative(remote);
+    this.remoteControl = remote;
+    const pinned = () => store.get('remoteControlAccount') as RemoteControlAccount | undefined;
+    const host = createRemoteControlHost({
+      log: (message) => logger.info(message),
+      pinned,
+      remote,
+      reregister: () =>
+        void this.app.getService(GatewayConnectionService)?.refreshDeviceRegistration(),
+      secret: () => this.remoteControlSecret(),
+    });
+    this.remoteControlHost = host;
+    this.remoteControlSetup = createRemoteControlSetup({
+      account: () => remote.account(),
+      appDir: remoteControlDir(process.resourcesPath),
+      pinned,
+      refresh: host.refresh,
+      reregister: async () => host.reregister(),
+      saveInstall: (secret, account) => {
+        if (!safeStorage.isEncryptionAvailable()) return;
+        store.set('remoteControlPipeSecret', safeStorage.encryptString(secret).toString('base64'));
+        store.set('remoteControlAccount', account);
+      },
+      secret: () => this.remoteControlSecret(),
+    });
+    // Switching to another Windows user locks this session; coming back unlocks it.
+    powerMonitor.on('lock-screen', host.changed);
+    powerMonitor.on('unlock-screen', host.changed);
+    void host.refresh().then((state) => logger.info(`remote control service: ${state}`));
+    remote.supervisor.start();
+    app.on('before-quit', () => remote.supervisor.prepareQuit(isAppRestarting()));
+  }
+
+  private remoteControlSecret() {
+    const saved = this.app.storeManager.get('remoteControlPipeSecret');
+    if (!saved || !safeStorage.isEncryptionAvailable()) return undefined;
+    try {
+      return safeStorage.decryptString(Buffer.from(saved, 'base64'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Windows remote control: whether this PC supports it, its service, and who may say Yes to UAC. */
+  @IpcMethod()
+  async getRemoteControlStatus(): Promise<{
+    admin: boolean;
+    connected: boolean;
+    issue?: RemoteControlIssue;
+    startsWithoutPrompt: boolean;
+    state: RemoteControlServiceState;
+    supported: boolean;
+  }> {
+    const setup = this.remoteControlSetup;
+    const host = this.remoteControlHost;
+    if (!setup || !host)
+      return {
+        admin: false,
+        connected: false,
+        startsWithoutPrompt: false,
+        state: 'missing',
+        supported: false,
+      };
+    const [state, admin] = await Promise.all([host.refresh(), setup.isAdmin()]);
+    return {
+      admin,
+      connected: this.remoteControl?.supervisor.isReady ?? false,
+      ...host.status(state),
+      state,
+      supported: true,
+    };
+  }
+
+  /** Turns remote control on: starts the service again, or installs it through one UAC prompt. */
+  @IpcMethod()
+  async enableRemoteControl(): Promise<EnableResult> {
+    if (!this.remoteControlSetup) return { ok: false, reason: 'unsupported' };
+    const result = await this.remoteControlSetup.enable();
+    logger.info(`turning remote control on: ${'reason' in result ? result.reason : 'on'}`);
+    return result;
+  }
+
+  /** Turns remote control off without UAC: the service stays installed and stopped. */
+  @IpcMethod()
+  async disableRemoteControl(): Promise<{ state: RemoteControlServiceState }> {
+    if (!this.remoteControlSetup) return { state: remoteControlServiceState() };
+    return { state: await this.remoteControlSetup.disable() };
   }
 
   /**

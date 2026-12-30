@@ -104,6 +104,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   private let clipboardQueue = DispatchQueue(label: "lobehub.stream.clipboard")
   private var clipboard: ClipboardServer!
   private var files: FileReceiver!
+  private var dragOut: DragOutSender!
   /// Windows streamed beside the selected source, for a viewer that said `windows: true`.
   private var windowStreams: WindowStreams!
   /// Input for windows streamed on their own, when no window or desktop is selected.
@@ -158,7 +159,12 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.onClipboard = { [weak self] data, binary in
       self?.clipboardQueue.async { self?.clipboard.onMessage(data, binary: binary) }
     }
-    session.onFiles = { [weak self] data, binary in self?.files.onMessage(data, binary: binary) }
+    dragOut = DragOutSender(queue: DispatchQueue(label: "lobehub.stream.drag-out"),
+                            allowed: { access.desktopAllowed && (access.streamingDesktop || !access.streamedWindows.isEmpty) },
+                            send: { [session] data, binary in session.sendFiles(data, binary: binary) })
+    session.onFiles = { [weak self] data, binary in
+      if !binary, DragOutMessage.isDragOut(data) { self?.dragOut.onMessage(data) } else { self?.files.onMessage(data, binary: binary) }
+    }
   }
 
   /// The person at this Mac took the streamed windows back (menu bar): they return where they were
@@ -182,6 +188,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     }
     clipboardQueue.sync { clipboard.close() }
     files.close()
+    dragOut.close()
   }
 
   // MARK: - Control
@@ -608,6 +615,8 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   private func applyInput(_ message: InputMessage) {
+    // A drag that starts during this press may be taken out of the picture (DragOutSender).
+    if case let .mouse(mouse) = message, mouse.button == .left { dragOut.pressed(mouse.phase == .down) }
     if let windowId = message.windowId.map(UInt32.init) {
       guard desktopAllowed, let input = windowInput ?? active?.input, windowStreams.frame(of: windowId) != nil else { return }
       let someoneHere = localActive

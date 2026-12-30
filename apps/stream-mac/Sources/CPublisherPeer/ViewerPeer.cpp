@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr const char *kLabels[LSP_CHANNEL_COUNT] = {"clipboard", "control", "files", "input", "pointer", "stats"};
+constexpr const char *kLabels[LSP_CHANNEL_COUNT] = {"clipboard", "control", "files", "input", "pointer", "stats", "rdp-v1"};
 
 thread_local std::string viewerError;
 
@@ -102,6 +102,9 @@ lsv_viewer *lsv_create(const lsp_ice_server *servers, int count, const char *bin
         if (once->exchange(true)) return;
         if (viewer->live && viewer->callbacks.on_channel_open) viewer->callbacks.on_channel_open(viewer->callbacks.user, channelId);
       };
+      channel->onClosed([viewer, channelId] {
+        if (viewer->live && viewer->callbacks.on_channel_close) viewer->callbacks.on_channel_close(viewer->callbacks.user, channelId);
+      });
       channel->onOpen(opened);
       if (channel->isOpen()) opened();
       channel->onMessage(

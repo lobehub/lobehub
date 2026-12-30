@@ -14,7 +14,7 @@
   "features.contextUsage.title": "展示上下文情况",
   "features.desktopSplitView.desc": "在桌面端并排显示两个标签页，支持独立导航和拖拽调整分栏宽度。",
   "features.desktopSplitView.title": "标签页分栏",
-  "features.deviceStreaming.desc": "在这里查看并操作你的另一台 Mac：它的桌面，或在对话旁打开 iOS Simulator。那台 Mac 需要运行 LobeHub Desktop 并登录同一账号。",
+  "features.deviceStreaming.desc": "在这里查看并操作你的另一台电脑：它的桌面，或在对话旁打开 Mac 上的 iOS Simulator。那台电脑需要运行 LobeHub Desktop 并登录同一账号。",
   "features.deviceStreaming.title": "远程查看",
   "features.groupChat.desc": "启用多代理协同群聊功能。",
   "features.groupChat.title": "群聊（多代理）",

@@ -45,9 +45,13 @@ import { useTranslation } from 'react-i18next';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
 import HostPermissionsButton from '@/features/DeviceStreaming/HostPermissionsButton';
+import RemoteControlRow from '@/features/DeviceStreaming/RemoteControl/RemoteControlRow';
+import { useRemoteControlStatus } from '@/features/DeviceStreaming/RemoteControl/useRemoteControlStatus';
 import UnattendedViewers from '@/features/DeviceStreaming/UnattendedViewers';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
+import { useUserStore } from '@/store/user';
+import { labPreferSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
 import { formatSize } from '@/utils/format';
 import { isMacOS } from '@/utils/platform';
@@ -263,22 +267,40 @@ interface DeviceOverviewProps {
 const KeepAwakeCard = () => {
   const { t } = useTranslation('setting');
   const { enabled, isLoading, setKeepAwake } = useGatewayKeepAwake();
+  // Windows remote control sits behind the Remote view lab, like viewing other devices; once
+  // installed it stays here, so it can be turned off with the lab off too.
+  const remoteView = useUserStore(labPreferSelectors.enableDeviceStreaming);
 
   return (
     <DetailCard icon={MonitorIcon} title={t('devices.thisComputer')}>
-      <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
-        <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
-          <Text weight={500}>{t('devices.keepAwake.title')}</Text>
-          <Text fontSize={12} type={'secondary'}>
-            {t('devices.keepAwake.desc')}
-          </Text>
+      <Flexbox gap={20}>
+        <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+          <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
+            <Text weight={500}>{t('devices.keepAwake.title')}</Text>
+            <Text fontSize={12} type={'secondary'}>
+              {t('devices.keepAwake.desc')}
+            </Text>
+          </Flexbox>
+          <Switch
+            checked={!!enabled}
+            disabled={isLoading}
+            onChange={(checked) => void setKeepAwake(checked)}
+          />
         </Flexbox>
-        <Switch
-          checked={!!enabled}
-          disabled={isLoading}
-          onChange={(checked) => void setKeepAwake(checked)}
-        />
+        <RemoteControlRow labEnabled={remoteView} />
       </Flexbox>
+    </DetailCard>
+  );
+};
+
+/** This PC's "Always allow" viewers, while Windows remote control is on. */
+const WindowsUnattendedViewersCard = ({ rowClassName }: { rowClassName: string }) => {
+  const { t } = useTranslation('device');
+  const { data } = useRemoteControlStatus();
+  if (!data?.supported || data.state !== 'running') return null;
+  return (
+    <DetailCard icon={ScreenShareIcon} padded={false} title={t('streaming.unattended.titlePc')}>
+      <UnattendedViewers rowClassName={rowClassName} />
     </DetailCard>
   );
 };
@@ -535,6 +557,9 @@ const DeviceOverview = ({
         >
           <UnattendedViewers rowClassName={styles.row} />
         </DetailCard>
+      )}
+      {isDesktop && isCurrent && !isMacOS() && (
+        <WindowsUnattendedViewersCard rowClassName={styles.row} />
       )}
 
       {device.scope === 'personal' && !!device.sharedWorkspaces?.length && (

@@ -10,6 +10,7 @@ public enum ViewerLinkFrame: Equatable, Sendable {
   /// One Opus packet and its RTP timestamp.
   case audio(timestamp: UInt32, packet: Data)
   case clipboard(binary: Bool, data: Data)
+  case rdp(Data)
   case files(binary: Bool, data: Data)
   /// An access unit of one streamed window (protocol `window-stream`), by its window id.
   case windowVideo(windowId: UInt32, video: ViewerLinkVideo)
@@ -24,6 +25,7 @@ public enum ViewerLinkFrame: Equatable, Sendable {
     case let .video(video): kind = 2; body = video.encoded()
     case let .audio(timestamp, packet): kind = 3; body.append(u32: timestamp); body.append(packet)
     case let .clipboard(binary, data): kind = 4; body.append(binary ? 1 : 0); body.append(data)
+    case let .rdp(data): kind = 7; body = data
     case let .files(binary, data): kind = 5; body.append(binary ? 1 : 0); body.append(data)
     case let .windowVideo(windowId, video): kind = 6; body.append(u32: windowId); body.append(video.encoded())
     }
@@ -55,6 +57,9 @@ public enum ViewerLinkFrame: Equatable, Sendable {
       guard let flag = body.first else { throw ViewerLinkError.badFrame }
       let data = Data(body.dropFirst())
       return kind == 4 ? .clipboard(binary: flag == 1, data: data) : .files(binary: flag == 1, data: data)
+    case 7:
+      guard (5...16389).contains(body.count) else { throw ViewerLinkError.badFrame }
+      return .rdp(body)
     case 6:
       guard body.count >= 4 else { throw ViewerLinkError.badFrame }
       return .windowVideo(windowId: body.u32(at: body.startIndex), video: try ViewerLinkVideo(Data(body.dropFirst(4))))

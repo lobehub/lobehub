@@ -23,7 +23,7 @@ export default {
     'Show two desktop tabs side by side, with independent navigation and a resizable divider.',
   'features.desktopSplitView.title': 'Split tab view',
   'features.deviceStreaming.desc':
-    'View and control another of your Macs from here: its desktop, or an iOS Simulator beside the conversation. That Mac needs LobeHub Desktop signed in to the same account.',
+    "View and control another of your computers from here: its desktop, or a Mac's iOS Simulator beside the conversation. That computer needs LobeHub Desktop signed in to the same account.",
   'features.deviceStreaming.title': 'Remote view',
   'features.harnessSettings.desc':
     'Show the engine settings of agents and topics. Hiding them changes nothing for agents and topics that already use the new engine.',

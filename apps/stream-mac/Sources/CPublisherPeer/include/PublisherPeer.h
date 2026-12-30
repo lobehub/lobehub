@@ -23,7 +23,8 @@ typedef enum {
   LSP_CHANNEL_INPUT = 3,
   LSP_CHANNEL_POINTER = 4,
   LSP_CHANNEL_STATS = 5,
-  LSP_CHANNEL_COUNT = 6,
+  LSP_CHANNEL_RDP = 6, // optional, Windows publishers only
+  LSP_CHANNEL_COUNT = 7,
 } lsp_channel;
 
 typedef enum { LSP_CODEC_H264 = 0, LSP_CODEC_H265 = 1 } lsp_codec;
@@ -51,6 +52,8 @@ typedef struct {
   void (*on_keyframe_request)(void *user);
   /** The viewer sent a PLI or FIR for a window stream added with lsp_add_stream. */
   void (*on_stream_keyframe_request)(void *user, uint32_t ssrc);
+  /** A channel closed: the viewer closed it, or the connection went. */
+  void (*on_channel_close)(void *user, lsp_channel channel);
 } lsp_callbacks;
 
 /** "bind_address" may be NULL (every interface) or one local address, such as 127.0.0.1. */
@@ -95,6 +98,11 @@ bool lsp_send_audio_stream(lsp_publisher *publisher, uint32_t ssrc, const uint8_
 /** One 20 ms Opus packet. */
 bool lsp_send_audio(lsp_publisher *publisher, const uint8_t *data, size_t size, int64_t capture_us);
 bool lsp_send(lsp_publisher *publisher, lsp_channel channel, const uint8_t *data, size_t size, bool binary);
+/**
+ * Opens an optional channel (LSP_CHANNEL_RDP, reliable and ordered) on a connected publisher, in
+ * band, without a new offer. 0 when it is opening or already open; on_channel_open follows.
+ */
+int lsp_open_channel(lsp_publisher *publisher, lsp_channel channel);
 bool lsp_channel_open(lsp_publisher *publisher, lsp_channel channel);
 bool lsp_video_open(lsp_publisher *publisher);
 /** The selected pair's candidate lines. Returns 0 once ICE has settled, -1 before. */

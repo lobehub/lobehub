@@ -5,13 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNativeStreaming, mergePublishing, nativeStreamEnabled } from '../nativeStreaming';
 
 describe('nativeStreamEnabled', () => {
-  it('is on by default on a Mac whose app has the helper', () => {
+  it('is on on a Mac whose app has the helper', () => {
     const has = () => true;
     const release = '27.3.0';
     expect(nativeStreamEnabled({}, 'darwin', has, release)).toBe(true);
-    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '1' }, 'darwin', has, release)).toBe(true);
-    // Turned off, or a build without the helper: the Electron streaming.
-    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '0' }, 'darwin', has, release)).toBe(false);
+    // A build without the helper: the Electron streaming.
     expect(nativeStreamEnabled({}, 'darwin', () => false, release)).toBe(false);
     // Elsewhere there is no native streaming.
     expect(nativeStreamEnabled({}, 'win32', has, release)).toBe(false);

@@ -21,11 +21,20 @@ export interface NativeHelperSupervisorDeps {
     viewerName: string,
     credential: string | undefined,
   ) => Promise<DesktopConsentResult>;
+  /**
+   * Whether a helper of another version is retired. The Windows service keeps its publisher up to
+   * date itself (from this app's folder), so there the app takes whichever runs.
+   */
+  checkHelperVersion?: boolean;
   connect: () => Promise<HelperLink | undefined>;
+  /** The app's language, sent with the hello. */
+  locale?: () => string | undefined;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
   onPermissionNeeded: (permission: HelperPermission) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  /** Ready or not, detached, or found speaking another protocol. */
+  onStateChange?: () => void;
   /** Another Mac allowed this device from now on: keep the credential it issued. */
   onViewerCredential: (deviceId: string, credential: string) => void;
   /** How long to wait between connection attempts. */
@@ -66,6 +75,11 @@ export class NativeHelperSupervisor {
   /** Whether stream opens currently reach the helper. */
   get isReady() {
     return this.ready;
+  }
+
+  /** The last helper that answered spoke another protocol than this app. */
+  get speaksOtherProtocol() {
+    return this.otherProtocol;
   }
 
   start() {
@@ -158,8 +172,10 @@ export class NativeHelperSupervisor {
       if (message) this.onMessage(link, message);
     });
     link.onClose(() => this.detach(link));
+    const locale = this.deps.locale?.();
     link.send({
       appVersion: this.deps.appVersion,
+      ...(locale ? { locale } : {}),
       protocol: NATIVE_HELPER_PROTOCOL,
       type: 'hello',
     });
@@ -173,6 +189,19 @@ export class NativeHelperSupervisor {
   private onMessage(link: HelperLink, message: HelperToApp) {
     switch (message.type) {
       case 'welcome': {
+        if (message.protocol !== NATIVE_HELPER_PROTOCOL && this.deps.checkHelperVersion === false) {
+          // The Windows service's publisher: the service swaps in the one this app brought once
+          // nobody watches (or this app is the older one). Hang up and ask again later.
+          if (!this.otherProtocol) {
+            this.deps.log(
+              `remote control publisher speaks protocol ${message.protocol}, this app ${NATIVE_HELPER_PROTOCOL}: waiting for one that matches`,
+            );
+          }
+          this.otherProtocol = true;
+          this.deps.onStateChange?.();
+          link.close();
+          return;
+        }
         if (message.protocol !== NATIVE_HELPER_PROTOCOL) {
           // It retires and hangs up. The first may be one left from before an update; when the
           // one this app starts speaks another protocol too (a core update changed it without a
@@ -186,8 +215,14 @@ export class NativeHelperSupervisor {
           this.otherProtocol = true;
           return;
         }
-        this.otherProtocol = false;
-        if (message.helperVersion !== this.deps.appVersion) {
+        if (this.otherProtocol) {
+          this.otherProtocol = false;
+          this.deps.onStateChange?.();
+        }
+        if (
+          this.deps.checkHelperVersion !== false &&
+          message.helperVersion !== this.deps.appVersion
+        ) {
           this.deps.log(
             `native streaming helper ${message.helperVersion} is outdated, retiring it`,
           );
@@ -196,7 +231,9 @@ export class NativeHelperSupervisor {
         return;
       }
       case 'gateway-status': {
+        if (this.ready === message.ready) return;
         this.ready = message.ready;
+        this.deps.onStateChange?.();
         return;
       }
       case 'consent-request': {
@@ -231,6 +268,7 @@ export class NativeHelperSupervisor {
     this.link = undefined;
     this.ready = false;
     this.deps.onPublishing([]);
+    this.deps.onStateChange?.();
     if (!this.quitting) this.retry();
   }
 }

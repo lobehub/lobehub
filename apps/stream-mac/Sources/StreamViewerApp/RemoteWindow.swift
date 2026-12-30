@@ -38,6 +38,20 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var keysNotice: SystemKeysNotice?
   private let cursors = RemoteCursors()
   private var lastCursor: ControlMessage.Cursor?
+  var waitingForDesktop = false
+  var rdp: RdpClient?
+  var rdpClipboard: Timer?
+  var rdpView = RdpViewState()
+  var rdpDrops = RdpDrops()
+  let dropTargets = DropTargetPresenter()
+  /// The account the PC named for its Remote Desktop sign-in (sources.rdpAccount).
+  var rdpAccount: String?
+  var rdpDragOut: RdpDragOutState?
+  var rdpDragOutNext = 0
+  var rdpDragOutsInFlight: [Int: RdpDragOutState] = [:]
+  /// The Mac's sources said it sends files dragged out of its picture.
+  var hostDragsOut = false
+  var pasteboardChange = 0
   let link: ViewerLinkClient
   let deviceId: String
   let relayOnly: Bool
@@ -96,9 +110,22 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       toast.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
       toast.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
     ])
-    view.onInput = { [session] in session.input($0) }
+    view.onInput = { [weak self] message in
+      guard let self else { return }
+      if let rdp {
+        // Windows is dragging dropped files to where they were let go: the pointer stays put till then.
+        if message.movesPointer, rdpDrops.holdsPointer(at: Date()) { return }
+        if case let .key(key) = message, key.code == "KeyV", key.phase == .down { sendCopiedText() }
+        rdp.input(message)
+      } else if !waitingForDesktop {
+        session.input(message)
+      }
+    }
     view.onNeedKeyframe = { [link] in link.requestKeyframe() }
-    view.onDropFiles = { [session] urls, point in session.drop(urls, x: point.x, y: point.y) }
+    view.onDropFiles = { [weak self] urls, point in
+      guard let self else { return }
+      if self.rdp != nil { self.copyForRdp(urls, at: point) } else { self.session.drop(urls, x: point.x, y: point.y) }
+    }
     outline.isHidden = true
     outline.frame = view.bounds
     outline.autoresizingMask = [.width, .height]
@@ -116,8 +143,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title, at: self.screenTopLeft(of: entry))
     }
     view.onChord = { [weak self] in
-      // The outlines are of the whole screen's windows; every one of them is already up.
-      guard let self, case .display = self.showing, self.outline.isHidden else { return }
+      // The outlines are of the whole screen's windows; every one of them is already up. A Windows
+      // PC has no single windows to pop out.
+      guard let self, self.rdp == nil, case .display = self.showing, self.outline.isHidden, self.bar.windowPicker != .hidden else { return }
       self.outlineAsked = .pointer
       Self.log.info("outline: chord, asking for the windows")
       self.send(["type": "list-windows"])
@@ -136,7 +164,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       outline.dismiss()
       return
     }
-    guard case .display = showing else { return }
+    guard case .display = showing, bar.windowPicker != .hidden else { return }
     outlineAsked = .all
     send(["type": "list-windows"])
   }
@@ -183,12 +211,22 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     link.onSystemKeys = { taken, missing in deliver { $0.systemKeysAnswered(taken, missing) } }
     view.onPointerInside = { [weak self] _ in self?.updateSystemKeys() }
     wireToolbar()
+    wireRdp()
+    wireRdpDragOut()
+    wireDropTargets()
     session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
     session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
-    session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other Mac in time, so nothing was pasted.")) }
+    session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other computer in time, so nothing was pasted.")) }
   }
 
   @MainActor private func showVideo(_ unit: ViewerLinkVideo) {
+    // In high-performance mode the RDP picture is shown; back from it, the stream resumes on a keyframe.
+    guard rdp == nil else { return }
+    if waitingForDesktop {
+      guard unit.key else { return }
+      waitingForDesktop = false
+      setStatus(nil)
+    }
     view.show(unit)
     // The new source's picture is up: the cover goes once the window has its shape.
     if view.covered, let size = uncoverAt, view.picture == size {
@@ -203,8 +241,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     if framesShown == 1 {
       setStatus(nil)
       reopen.connected()
-      // The first Mac this one ever shows: what is worth knowing, once.
-      if case .display = showing, WelcomeSheet.take() { WelcomeSheet.show(over: window, name: window.title) }
+      // The first Mac this one ever shows: what is worth knowing, once. Most of it is about popping
+      // windows out, which a Windows PC has none of: it waits for a Mac.
+      if case .display = showing, bar.windowPicker != .hidden, WelcomeSheet.take() { WelcomeSheet.show(over: window, name: window.title) }
     }
   }
 
@@ -228,10 +267,19 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   }
 
   private func control(_ message: ControlMessage) {
+    // About dropped files, the controls that come while RDP is up too (RemoteWindow+DropTarget).
+    if takeDropAnswer(message) || takeDragOutAnswer(message) { return }
+    guard rdp == nil else { return }
     switch message {
     case let .sources(sources):
+      bar.windowsHost = sources.platform == "win32"
+      if let account = sources.rdpAccount { rdpAccount = account }
+      hostDragsOut = sources.dragOut == true
+      updateHostDragOut()
       toolbar.show(sources: sources)
-      bar.sources = .init(quality: sources.quality, scale: sources.scale)
+      bar.sources = .init(quality: sources.quality, scale: sources.scale, files: sources.files, windows: sources.windows)
+      view.acceptsFiles = bar.takesFiles
+      applyKeyMapping(platform: sources.platform)
       refreshToolbar()
       // Another app of this session (a proxy) said hello too: what is shown here stays.
       guard !selectedOnce else { return }
@@ -305,7 +353,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       switch result.outcome {
       case .unlocked: showToast(String(localized: "Unlocked."))
       case .stillLocked: askToUnlock(again: true)
-      case .notAllowed: showToast(String(localized: "That Mac does not let LobeHub unlock it."))
+      case .notAllowed: showToast(String(localized: "That computer does not let LobeHub unlock it."))
       }
     case let .error(error): showError(error)
     case let .deviceBody(message):
@@ -323,7 +371,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       lastCursor = cursor
       showCursor()
     case let .peerActivity(activity):
-      if activity.active { showToast(String(localized: "Someone is using that Mac right now.")) }
+      if activity.active { showToast(String(localized: "Someone is using that computer right now.")) }
     case let .audio(audio):
       bar.sound = audio.enabled
       session.setSound(audio.enabled)
@@ -405,7 +453,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     guard !unlockShown else { return }
     unlockShown = true
     let alert = NSAlert()
-    alert.messageText = again ? String(localized: "That password did not unlock it.") : String(localized: "That Mac is locked.")
+    alert.messageText = again ? String(localized: "That password did not unlock it.") : String(localized: "That computer is locked.")
     alert.informativeText = String(localized: "Enter its login password to unlock it. LobeHub types it there and does not keep it.")
     let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
     alert.accessoryView = field
@@ -434,8 +482,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   private func clipboardFailed(_ reason: ClipboardSyncFailure, _ message: String?) {
     switch reason {
-    case .tooLarge: showToast(String(localized: "What was copied is over 10 MB, so it stayed on its Mac."))
-    case .outdated: showToast(String(localized: "The other Mac runs an older LobeHub: copying there does not reach this Mac."))
+    case .tooLarge: showToast(String(localized: "What was copied is over 10 MB, so it stayed where it was copied."))
+    case .outdated: showToast(String(localized: "The other computer runs an older LobeHub: copying there does not reach this Mac."))
     case .failed: showToast(message ?? String(localized: "The clipboard could not be shared."))
     }
   }
@@ -452,6 +500,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     switch next {
     case "connecting": if framesShown == 0 { setStatus(T("streaming.status.connecting", ["name": window.title])) }
     case "ended":
+      endRdp()
+      bar.rdpAvailable = false
+      refreshToolbar()
       if reopen.shouldReopen(after: reason) {
         // The other Mac's helper made way for a new one: open again and show what was shown.
         setStatus(T("streaming.status.reconnecting"))
@@ -509,7 +560,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public func windowDidBecomeKey(_ notification: Notification) {
     view.pointerInside = view.bounds.contains(view.convert(window.mouseLocationOutsideOfEventStream, from: nil))
     // What is copied crosses over only when sync is on for this Mac (the Electron viewer's choice).
-    session.setInStream(clipboardSyncOn)
+    session.setInStream(rdp == nil && clipboardSyncOn)
+    sendCopiedText()
     updateSystemKeys()
   }
 
@@ -559,6 +611,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public func windowWillClose(_ notification: Notification) {
     guard !isClosed else { return }
     isClosed = true
+    endRdp()
     updateSystemKeys()
     if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }
     statsTimer?.invalidate()

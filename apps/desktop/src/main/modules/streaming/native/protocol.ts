@@ -16,6 +16,11 @@ const gatewayConfigSchema = z.object({
   serverUrl: z.string().min(1),
   token: z.string().min(1),
   userId: z.string().min(1),
+  /**
+   * Windows: LobeHub's own proxy (http(s)://[user:password@]host:port), which its gateway
+   * connection goes through; the publisher runs as SYSTEM and sees no proxy of the user's.
+   */
+  proxy: z.string().min(1).optional(),
 });
 /** What the helper needs to connect to Device Gateway as this device. */
 export type HelperGatewayConfig = z.infer<typeof gatewayConfigSchema>;
@@ -31,9 +36,25 @@ const sourceSchema = z.union([
   z.object({ kind: z.enum(['android', 'simulator', 'window']), name: z.string() }),
 ]);
 
+const hex32 = z.string().regex(/^[\da-f]{64}$/);
+
 /** App → helper. */
 export const appToHelperSchema = z.discriminatedUnion('type', [
-  z.object({ appVersion: z.string(), protocol: z.number().int(), type: z.literal('hello') }),
+  z.object({
+    appVersion: z.string(),
+    /** LobeHub's language, for what the Windows publisher shows on screen (its presence pill). */
+    locale: z.string().max(35).optional(),
+    protocol: z.number().int(),
+    type: z.literal('hello'),
+  }),
+  /**
+   * Windows: the app's first message, a fresh random nonce. The pipe's name could have been taken
+   * by another process before the service's publisher started, so nothing else (the sign-in above
+   * all) goes out before the publisher proves it holds the secret this app gave the service.
+   */
+  z.object({ nonce: hex32, type: z.literal('challenge') }),
+  /** Windows: the app's answer to the publisher's nonce: HMAC-SHA256 of "app:" + nonce, hex. */
+  z.object({ mac: hex32, type: z.literal('challenge-proof') }),
   /** Signed in (or the token was refreshed); absent when signed out. */
   z.object({ config: gatewayConfigSchema.optional(), type: z.literal('gateway') }),
   /** The unattended viewers allowed on this Mac (hashes only), for when the app is away. */
@@ -72,6 +93,11 @@ export type AppToHelper = z.infer<typeof appToHelperSchema>;
 
 /** Helper → app. */
 export const helperToAppSchema = z.discriminatedUnion('type', [
+  /**
+   * Windows: HMAC-SHA256 of the challenge's nonce (its hex text) under the install's secret, hex,
+   * and the publisher's own nonce, which the app answers with a challenge-proof.
+   */
+  z.object({ mac: hex32, nonce: hex32, type: z.literal('challenge-response') }),
   z.object({
     helperVersion: z.string(),
     pid: z.number().int(),

@@ -245,3 +245,11 @@ extension InputMessage {
     }
   }
 }
+
+/// Keys the helper catches for the window in front and hands to it (SystemKeys), marked in the
+/// event's source user data so its own tap lets them through. AppKit drops a key posted to an app
+/// with the auto-repeat flag set, so a held key's repeat goes without the flag, under its own mark.
+public enum RepostedKey {
+  public static let mark: Int64 = 0x4c4f4245 // 'LOBE'
+  public static let repeatMark: Int64 = 0x4c4f4252 // 'LOBR'
+}
