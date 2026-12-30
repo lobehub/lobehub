@@ -13,7 +13,7 @@ export const STORAGE_URL = `http://127.0.0.1:${STORAGE_PORT}`;
  * declares most variables as empty strings, so an empty value counts as unset; whatever the caller
  * set is kept.
  */
-export const withEvalDefaults = (env: Env): Env => {
+export const withEvalDefaults = <T extends Env>(env: T): T => {
   const port = env.PORT || '3210';
   const url = `http://localhost:${port}`;
   const defaults = (values: Env) =>

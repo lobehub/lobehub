@@ -50,7 +50,7 @@ export const serve = async () => {
   if (env.S3_ENDPOINT === STORAGE_URL) serveStorage();
 
   const server = spawn(process.execPath, [START_SERVER], {
-    env: { ...env, DATABASE_DRIVER: env.DATABASE_DRIVER || 'node' } as NodeJS.ProcessEnv,
+    env: { ...env, DATABASE_DRIVER: env.DATABASE_DRIVER || 'node' },
     stdio: 'inherit',
   });
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
