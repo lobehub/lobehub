@@ -21,6 +21,7 @@ import {
   CheckIcon,
   EyeOffIcon,
   GlobeIcon,
+  LogOutIcon,
   MoreHorizontalIcon,
   PanelRightOpenIcon,
   PencilIcon,
@@ -30,6 +31,8 @@ import { type CSSProperties, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import PrivateLockIcon from '@/components/PrivateLockIcon';
+import CodexLoginTag from '@/features/CodexHostedLogin/CodexLoginTag';
+import type { CodexLoginControl } from '@/features/CodexHostedLogin/useCodexLoginControl';
 import { formatPercent, usageLevel } from '@/features/DeviceManager/DeviceHealth/format';
 import { usageTextColor } from '@/features/DeviceManager/DeviceHealth/shared';
 import { UsageBar } from '@/features/DeviceManager/DeviceHealth/UsageMeter';
@@ -189,14 +192,17 @@ interface AccountRowProps {
   account: QuotaAccount & { provider: SubscriptionProvider };
   /** This account's side panel is open. */
   active?: boolean;
+  /** The Codex login LobeHub keeps for the viewer, when it is on this account. */
+  cloudLogin?: CodexLoginControl;
   /** Open this account's side panel. */
   onOpen: () => void;
 }
 
-const AccountRow = ({ account, active, onOpen }: AccountRowProps) => {
+const AccountRow = ({ account, active, cloudLogin, onOpen }: AccountRowProps) => {
   const { t } = useTranslation('setting');
   const { compact, tokens } = useDensity();
   const { t: tCommon } = useTranslation('common');
+  const { t: tChat } = useTranslation('chat');
   const [
     useFetchQuotaReadings,
     renameQuotaAccount,
@@ -370,6 +376,7 @@ const AccountRow = ({ account, active, onOpen }: AccountRowProps) => {
                 {name}
               </Text>
               {isPrivate && <PrivateLockIcon />}
+              {cloudLogin && <CodexLoginTag login={cloudLogin} />}
             </Flexbox>
           )}
           <Text ellipsis fontSize={12} type={'secondary'}>
@@ -448,6 +455,16 @@ const AccountRow = ({ account, active, onOpen }: AccountRowProps) => {
               onClick: startEdit,
             },
             ...visibilityItems,
+            ...(cloudLogin
+              ? [
+                  {
+                    icon: <Icon icon={LogOutIcon} />,
+                    key: 'signOutCloud',
+                    label: tChat('codexLogin.signOut.menu'),
+                    onClick: cloudLogin.signOut,
+                  },
+                ]
+              : []),
           ]}
         >
           <ActionIcon icon={MoreHorizontalIcon} size={'small'} title={tCommon('more')} />

@@ -526,7 +526,6 @@ export default {
   'codexLogin.row.expired': '{{account}} · login expired',
   'codexLogin.row.signedOut':
     'Sign in once to use Codex in the cloud sandbox and on all your cloud machines.',
-  'codexLogin.row.title': 'Codex in the cloud',
   'codexLogin.setting.title': 'Cloud login',
   'codexLogin.signIn': 'Sign in to Codex',
   'codexLogin.signInAgain': 'Sign in again',
@@ -534,7 +533,11 @@ export default {
   'codexLogin.signOut.desc':
     'Codex in the cloud sandbox and on your cloud machines stops using this account. Runs already in progress may finish.',
   'codexLogin.signOut.failed': "Couldn't sign out. Try again.",
+  'codexLogin.signOut.menu': 'Sign out of the cloud login',
   'codexLogin.signOut.title': 'Sign out of Codex?',
+  'codexLogin.tag.desc':
+    'LobeHub keeps this login. You run Codex with it in the cloud sandbox and on all your cloud machines; other members cannot use it.',
+  'codexLogin.tag.expired': 'Cloud login expired',
   'compressedHistory': 'Compressed history',
   'compression.cancel': 'Uncompress',
   'compression.cancelConfirm':
