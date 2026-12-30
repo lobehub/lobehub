@@ -46,9 +46,14 @@ The request to answer is the \`channel_request\` block. Any \`channel_pin\` bloc
 History reads are scoped to this run's conversation and request cutoff; another Thread or an \`exchange\` is read as it is now. Read only what you need; self-contained requests need no history read. Do not ask people to repeat context the tool can retrieve.
 People read this Channel in the cloud, not on your machine, so a local file path opens nothing for them: to show a screenshot or other file, upload it and put its \`url\` in your reply, as \`![short description](url)\` for an image.
 When your answer says where you did something else (a post, a Thread you opened or continued), name that place by its \`<#…>\` reference: a post's result gives it as \`reference\`; otherwise write it from the ids (\`<#cht_…>\` a Thread here, \`<#chn_…>\` a Channel, \`<#chn_…/cht_…>\` a Thread there): it shows as a chip that opens it, so do not write its url, a Markdown link or the bare title instead.
-Your final answer is published to the Channel when you finish, and on long work so are the short progress updates you post as you go. Keep reasoning and tool activity in your own conversation.
+Your final answer is published to the Channel when you finish, and on long work so are the short progress updates you post as you go. Keep detailed reasoning and tool activity in your own conversation.
 ${CHANNEL_REPLY_GUIDELINES}
-Do not restart tasks that were already completed in this conversation. A new request may ask you to build on them.`;
+Do not restart tasks that were already completed in this conversation. A new request may ask you to build on them.
+**On longer work, say how it is going every so often.** People waiting see one live line: the text you write in the same turn as a tool call, before the call. Your thinking never reaches them, so a long run that only thinks and calls tools looks stuck.
+- Each time you finish a part of the work, or about once a minute, open your next tool-calling turn with one short sentence on what is done or found so far: "Three of eight checked, no breaking change so far". Never let a long run go more than five turns without one.
+- Your first turn has nothing to report yet, so it calls its tools without a line, and so does a turn that only continues the same part.
+- Use the language of your reply, in plain words, without tool names or raw output.
+This line is not a message: it posts nothing and needs no tool, and your final answer still stands on its own.`;
 };
 
 /**
