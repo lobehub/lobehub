@@ -168,7 +168,8 @@ class Agent(BaseAgent):
             await self.stop()
             raise
 
-    async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+    def request(self, instruction: str, environment: BaseEnvironment) -> dict[str, Any]:
+        """What ``eval.cjs run`` is asked. An option that was not given is left out: LobeHub takes no null for it."""
         account = self.task_file(environment, self.account_path)
         request = {
             "account": json.loads(account) if account else None,
@@ -181,6 +182,10 @@ class Agent(BaseAgent):
             "title": self.title,
             "tools": self.tools,
         }
+        return {key: value for key, value in request.items() if value is not None}
+
+    async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        request = self.request(instruction, environment)
         try:
             await docker("exec", "-i", self.lobehub, *ENTRY, "run", input=json.dumps(request))
             result = await self.collect(context)

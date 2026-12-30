@@ -1,3 +1,5 @@
+import path from 'node:path/posix';
+
 import * as schemas from '@lobechat/database/schemas';
 import { asc, eq, getTableColumns, is } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -82,6 +84,26 @@ const offerModels = async (api: Api, offered: Record<string, string[]>) => {
   }
 };
 
+export const writeFiles = async (api: Api, files: Record<string, string>, agentId: string) => {
+  const folders = new Set(Object.keys(files).map((file) => path.dirname(file)));
+  folders.delete('.');
+  for (const folder of folders) {
+    await api('mutation', 'agentDocument.mkdirDocumentByPath', {
+      agentId,
+      path: `./${folder}`,
+      recursive: true,
+    });
+  }
+  for (const [file, content] of Object.entries(files)) {
+    await api('mutation', 'agentDocument.writeDocumentByPath', {
+      agentId,
+      content,
+      createMode: 'if-missing',
+      path: `./${file}`,
+    });
+  }
+};
+
 const withDatabase = async <T>(work: (db: NodePgDatabase) => Promise<T>) => {
   const db = drizzle(process.env.DATABASE_URL!);
   try {
@@ -106,14 +128,7 @@ export const fillAccount = async (api: Api, account: Account, agentId: string) =
     }),
   );
   if (models) await offerModels(api, models);
-  for (const [path, content] of Object.entries(files)) {
-    await api('mutation', 'agentDocument.writeDocumentByPath', {
-      agentId,
-      content,
-      createMode: 'if-missing',
-      path: `./${path}`,
-    });
-  }
+  await writeFiles(api, files, agentId);
 };
 
 /** The tables as they are now, without embeddings. */

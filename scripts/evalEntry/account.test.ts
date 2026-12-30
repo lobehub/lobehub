@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { toRows, USER_ID } from './account';
+import { toRows, USER_ID, writeFiles } from './account';
 
 describe('toRows', () => {
   it('gives rows to the account and fills in the agent that is asked', () => {
@@ -25,5 +25,18 @@ describe('toRows', () => {
     expect(() => toRows('agents', [{ system_role: 'x' }], 'agt_1')).toThrow(
       'LobeHub\'s table "agents" has no column "system_role".',
     );
+  });
+});
+
+describe('writeFiles', () => {
+  it('makes the folders first, since a file is not written without them', async () => {
+    const api = vi.fn();
+    await writeFiles(api, { 'notes/a.md': 'A', 'notes/b.md': 'B', 'plan.md': 'P' }, 'agt_1');
+    expect(api.mock.calls.map(([, procedure, input]) => [procedure, input.path])).toEqual([
+      ['agentDocument.mkdirDocumentByPath', './notes'],
+      ['agentDocument.writeDocumentByPath', './notes/a.md'],
+      ['agentDocument.writeDocumentByPath', './notes/b.md'],
+      ['agentDocument.writeDocumentByPath', './plan.md'],
+    ]);
   });
 });
