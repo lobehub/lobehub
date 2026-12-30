@@ -21,8 +21,11 @@ export interface TopicHarnessFacts {
 export interface HarnessChoice {
   /** When the choice was made. Missing when nobody recorded it. */
   at?: string;
-  /** Whether the setting of the agent decided, or the topic itself. */
-  by: 'agent' | 'topic';
+  /**
+   * Whether the setting of the agent decided, or the topic itself. `rollout`: nobody chose, the
+   * topic was brought to the engine by the share of topics that get it.
+   */
+  by: 'agent' | 'rollout' | 'topic';
   harness: AgentHarness;
 }
 
@@ -36,10 +39,18 @@ const isoOf = (at: Date | number | string | null | undefined) => {
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
 };
 
-/** Which of the three options an agent has. One that was never set is on `always-old`. */
-export const agentHarnessMode = (setting?: AgentHarnessSetting | null): AgentHarnessMode => {
-  if (setting?.newTopicHarness !== 'go-v1') return 'always-old';
-  return setting.harnessForAllTopics ? 'always-new' : 'new-topics';
+/**
+ * Which of the three options an agent has, undefined when nobody chose one. That is not
+ * `always-old`: its topics use the previous engine as well, but take part in the rollout, see
+ * `./rollout`.
+ */
+export const agentHarnessMode = (
+  setting?: AgentHarnessSetting | null,
+): AgentHarnessMode | undefined => {
+  if (setting?.newTopicHarness === 'go-v1')
+    return setting.harnessForAllTopics ? 'always-new' : 'new-topics';
+  if (setting?.newTopicHarness || setting?.newTopicHarnessChange || setting?.allTopicsHarnessChange)
+    return 'always-old';
 };
 
 /** The last time an agent decided for all of its topics, also when it no longer does. */
@@ -73,7 +84,11 @@ export const chooseTopicHarness = (
 
   const last = metadata?.harnessUpgrade;
   const ofTopic: HarnessChoice = last
-    ? { at: last.at, by: 'topic', harness: last.to ?? 'go-v1' }
+    ? {
+        at: last.at,
+        by: last.source === 'rollout' ? 'rollout' : 'topic',
+        harness: last.to ?? 'go-v1',
+      }
     : { at: isoOf(createdAt), by: 'topic', harness: metadata?.harness ?? 'legacy' };
 
   const change = lastAllTopicsChange(agent);
@@ -85,9 +100,10 @@ export const chooseTopicHarness = (
   };
 
   // An agent that decides for all topics leaves out only those that were switched since. Neither
-  // the engine a topic was created with nor one the agent itself brought is such a switch.
+  // the engine a topic was created with nor one the agent or the rollout brought is such a switch.
   const decidesForAll = agentHarnessMode(agent) !== 'new-topics';
-  if (decidesForAll && (!last || last.source === 'agent')) return ofAgent;
+  if (decidesForAll && (!last || last.source === 'agent' || last.source === 'rollout'))
+    return ofAgent;
 
   // The latest wins. This line is the whole rule: to let one side always win, change it here.
   return timeOf(ofTopic.at) > timeOf(ofAgent.at) ? ofTopic : ofAgent;
@@ -99,3 +115,5 @@ export const chooseTopicHarness = (
  */
 export const SWITCH_TO_PREVIOUS_HINT =
   'You can also switch this conversation to the previous engine.';
+
+export * from './rollout';

@@ -318,7 +318,7 @@ describe('run protocol negotiation', () => {
     TIMEOUT,
   );
 
-  it('rejects OpenResponses before opening an SSE stream on an incompatible conversation', async () => {
+  it('refuses an OpenResponses stream only in a conversation of the Go engine, and says why', async () => {
     const app = new Hono();
     app.use('*', async (c, next) => {
       c.set('userId' as never, USER as never);
@@ -329,13 +329,9 @@ describe('run protocol negotiation', () => {
     await db
       .insert(topics)
       .values({ agentId, id: topicId, userId: USER, metadata: { harness: 'go-v1' } });
-    for (const previous of [topicId, undefined]) {
-      if (!previous)
-        await db
-          .update(agents)
-          .set({ chatConfig: { newTopicHarness: 'go-v1' } })
-          .where(eq(agents.id, agentId));
-      const result = await app.request('/', {
+    await preferGo();
+    const stream = (previous?: string) =>
+      app.request('/', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -345,10 +341,24 @@ describe('run protocol negotiation', () => {
           stream: true,
         }),
       });
-      expect(result.status).toBe(412);
-      expect(result.headers.get('content-type')).not.toContain('event-stream');
-    }
+    const refused = await stream(topicId);
+    expect(refused.status).toBe(412);
+    expect(refused.headers.get('content-type')).not.toContain('event-stream');
+    const text = await refused.text();
+    expect(text).toContain('This API cannot continue a conversation');
+    // There is no app to update.
+    expect(text).not.toContain('update the app');
     expect(modelCall).not.toHaveBeenCalled();
+
+    // A new one begins on the previous engine, as it does without a stream.
+    const opened = await stream();
+    expect(opened.status).toBe(200);
+    expect(opened.headers.get('content-type')).toContain('event-stream');
+    await opened.text();
+    const all = await db.select().from(topics).where(eq(topics.userId, USER));
+    const fresh = all.find(({ id }) => id !== topicId);
+    expect(fresh).toBeDefined();
+    expect(fresh?.metadata?.harness).toBeUndefined();
   });
 
   it('keeps an authorized Go operation readable but refuses legacy interventions and stream', async () => {

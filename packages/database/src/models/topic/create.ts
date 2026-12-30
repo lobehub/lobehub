@@ -3,7 +3,13 @@ import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { agents, topics } from '../../schemas';
-import { bindsToGo, lacksGo, servesGo } from '../../utils/agentEngine';
+import {
+  bindsToGo,
+  lacksGo,
+  newTopicRollout,
+  servesGo,
+  takesPartInRollout,
+} from '../../utils/agentEngine';
 import { resolveBuilderTopicVisibility } from '../../utils/builderTopicVisibility';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { withoutBranch } from '../../utils/turnBranch';
@@ -26,20 +32,29 @@ export function newTopicMetadata(
     agentId,
     followAgentEngine,
     groupId,
-  }: Pick<CreateTopicParams, 'agentId' | 'followAgentEngine' | 'groupId'>,
+    id,
+  }: Pick<CreateTopicParams, 'agentId' | 'followAgentEngine' | 'groupId'> & { id: string },
   metadata?: ChatTopicMetadata,
 ) {
   if (lacksGo() && metadata?.harness) {
-    const { harness: _harness, ...rest } = metadata;
-    return rest;
+    const { harness: _harness, harnessUpgrade, ...rest } = metadata;
+    // Without the engine nobody brought it anywhere.
+    return harnessUpgrade?.source === 'rollout' || !harnessUpgrade
+      ? rest
+      : { ...rest, harnessUpgrade };
   }
   if (!agentId || !servesGo() || metadata?.harness === 'go-v1') return metadata;
   // A group is run by its supervisor, which only the previous engine has.
   if (!followAgentEngine || groupId) return metadata;
+  const rollout = newTopicRollout(followAgentEngine, id);
   const binding = sql<ChatTopicMetadata | null>`(
-    select '{"harness":"go-v1"}'::jsonb from ${agents}
+    select ${
+      rollout
+        ? sql`case when ${bindsToGo} then '{"harness":"go-v1"}'::jsonb else ${JSON.stringify(rollout)}::jsonb end`
+        : sql`'{"harness":"go-v1"}'::jsonb`
+    } from ${agents}
     where ${and(eq(agents.id, agentId), buildWorkspaceWhere(scope, agents))}
-      and ${bindsToGo}
+      and ${rollout ? sql`(${bindsToGo} or ${takesPartInRollout})` : bindsToGo}
   )`;
   return metadata
     ? sql<ChatTopicMetadata>`${JSON.stringify(metadata)}::jsonb || coalesce(${binding}, '{}'::jsonb)`
@@ -76,7 +91,7 @@ export const create = async (
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
     {
       ...params,
-      metadata: newTopicMetadata(ctx, { ...params, followAgentEngine }, metadata),
+      metadata: newTopicMetadata(ctx, { ...params, followAgentEngine, id }, metadata),
       agentId: params.agentId || null,
       groupId: params.groupId || null,
       id,
@@ -113,20 +128,21 @@ export const batchInsert = async (
   ctx.db
     .insert(topics)
     .values(
-      topicParams.map((params) =>
-        buildWorkspacePayload(
+      topicParams.map((params) => {
+        const id = params.id || ctx.genId();
+        return buildWorkspacePayload(
           { userId: ctx.userId, workspaceId: ctx.workspaceId },
           {
             agentId: params.agentId || null,
             favorite: params.favorite,
             groupId: params.sessionId ? null : params.groupId,
-            id: params.id || ctx.genId(),
-            metadata: newTopicMetadata(ctx, params),
+            id,
+            metadata: newTopicMetadata(ctx, { ...params, id }),
             sessionId: params.groupId ? null : params.sessionId,
             title: params.title,
             trigger: params.trigger,
           },
-        ),
-      ),
+        );
+      }),
     )
     .returning();

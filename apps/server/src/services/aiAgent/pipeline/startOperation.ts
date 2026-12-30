@@ -1,4 +1,4 @@
-import type { ExecAgentResult, LobeAgentChatConfig } from '@lobechat/types';
+import type { ExecAgentResult, LobeAgentChatConfig, RunEngineNote } from '@lobechat/types';
 import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
@@ -64,6 +64,8 @@ export interface StartOperationInput {
   disabledPluginIds?: string[];
   discordContext?: any;
   enableExpertise: boolean;
+  /** Why the run has its engine. Only logged. */
+  engineNote?: RunEngineNote;
   evalContext?: InternalExecAgentParams['evalContext'];
   evalRuntime?: InternalExecAgentParams['evalRuntime'];
   hooks?: InternalExecAgentParams['hooks'];

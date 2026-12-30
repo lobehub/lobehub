@@ -45,7 +45,7 @@ import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.tes
 const { gate, vault } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   return {
-    gate: { open: true },
+    gate: { open: true, rollout: { 'existing-topics': 0, 'new-topics': 0 } },
     vault: {
       decrypt: async (text: string) => ({ plaintext: text.slice(7), wasAuthentic: true }),
       encrypt: async (text: string) => 'sealed:' + text,
@@ -69,6 +69,7 @@ vi.mock('@/database/core/db-adaptor', async () => {
   return { getServerDB: open };
 });
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  agentRuntimeRollout: () => gate.rollout,
   isAgentRuntimeOpenForNewTopics: async () => gate.open,
   isAgentRuntimeSwitchUnreadable: () => false,
 }));
@@ -381,6 +382,7 @@ const startedOn = async (start: () => Promise<Started>) => {
 beforeEach(async () => {
   deployGo();
   gate.open = true;
+  gate.rollout = { 'existing-topics': 0, 'new-topics': 0 };
   vi.spyOn(AgentRuntimeService.prototype, 'createOperation').mockImplementation(
     async ({ operationId }) => ({ autoStarted: true, operationId, success: true }),
   );
@@ -406,6 +408,32 @@ describe('an agent that starts its topics on the Go engine', () => {
     expect(await startedOn(start)).toBe(engine);
     expect(counted).toEqual([reason]);
   });
+});
+
+describe('an agent nobody chose an engine for', () => {
+  beforeEach(async () => {
+    await db.update(agents).set({ chatConfig: {} }).where(eq(agents.id, agentId));
+  });
+
+  it.each(cases)('$name → legacy, without a share', async ({ start }) => {
+    expect(await startedOn(start)).toBe('legacy');
+    expect(counted).toEqual([]);
+  });
+
+  // Released clients draw as well, see `rollout.integration.test.ts`. The engine still refuses them.
+  it.each(cases.filter(({ reason }) => reason !== 'old_client'))(
+    '$name → $engine, with a share of all',
+    async ({ engine, start }) => {
+      gate.rollout['new-topics'] = 100;
+      expect(await startedOn(start)).toBe(engine);
+      expect(counted).toEqual(engine === 'go-v1' ? ['rollout'] : []);
+      expect((await newTopic())!.metadata?.harnessUpgrade).toEqual(
+        engine === 'go-v1'
+          ? { at: expect.any(String), by: 'new-topics', source: 'rollout', to: 'go-v1' }
+          : undefined,
+      );
+    },
+  );
 });
 
 describe('while no new topic may start there', () => {

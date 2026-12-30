@@ -1,4 +1,9 @@
-import { type AgentHarnessSetting, chooseTopicHarness } from '@lobechat/const/harness';
+import {
+  type AgentHarnessSetting,
+  chooseTopicHarness,
+  isUndecidedTopic,
+  type RolloutShare,
+} from '@lobechat/const/harness';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
@@ -14,7 +19,7 @@ import {
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { channelBinding, senderScope } from '../channelBinding';
-import { roundOf } from '../nextEngine';
+import { rolloutRound, roundOf } from '../nextEngine';
 
 type Owner = { userId: string; workspaceId?: string };
 
@@ -30,8 +35,15 @@ export async function lockTopic(
   {
     binding,
     mainSpine,
+    rollout,
     setting,
-  }: { binding: unknown; mainSpine: boolean; setting?: AgentHarnessSetting | null },
+  }: {
+    binding: unknown;
+    mainSpine: boolean;
+    /** The share that brings the topic, if still nobody chose for it. */
+    rollout?: RolloutShare;
+    setting?: AgentHarnessSetting | null;
+  },
 ) {
   const { appContext, shareGate } = params;
   const channel = channelBinding(owner, binding);
@@ -61,13 +73,16 @@ export async function lockTopic(
   // A child goes on with the round of its parent, whatever was chosen since.
   if (params.turnSource?.kind !== 'child') {
     const choice = chooseTopicHarness(setting, topic);
+    // Another send may have brought it meanwhile, or its user switched it.
+    const isBrought = !!rollout && !!topic.agentId && isUndecidedTopic(setting, topic);
     // Nor does a round that was reserved here before that, which its id tells for good.
-    if (choice.harness !== 'go-v1' && !params.reservedOperationId)
+    if (!isBrought && choice.harness !== 'go-v1' && !params.reservedOperationId)
       throw new TRPCError({
         code: 'CONFLICT',
         message: 'The engine of the conversation changed. Retry this send.',
       });
-    if (choice.harness === 'go-v1' && metadata?.harness !== 'go-v1')
+    if (isBrought) await topicModel.recordHarness(appContext!.topicId!, rolloutRound(rollout));
+    else if (choice.harness === 'go-v1' && metadata?.harness !== 'go-v1')
       await topicModel.recordHarness(appContext!.topicId!, roundOf(choice, topic.agentId));
   }
   if (!mainSpine) return;

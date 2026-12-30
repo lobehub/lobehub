@@ -29,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
@@ -113,6 +114,8 @@ export interface AgentRunOrigin {
   editingAgentId?: string;
   /** Group a group-builder run configures. */
   editingGroupId?: string;
+  /** Why the run has its engine. Only logged. */
+  engineNote?: RunEngineNote;
   groupId?: string;
   // --- Run tree ---
   lineage?: AgentRunLineage;

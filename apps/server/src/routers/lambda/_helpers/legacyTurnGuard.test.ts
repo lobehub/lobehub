@@ -3,12 +3,14 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  agentRuntimeRollout,
   isAgentRuntimeOpenForNewTopics,
   isAgentRuntimeSwitchUnreadable,
 } from '@/business/server/agent-run/agentRuntimeAccess';
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, messages, threads, topics, users } from '@/database/schemas';
 import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
+import { useCounted } from '@/server/utils/agentRuntimeHostObservation.testHelper';
 
 import {
   assertLegacyMessageTargets,
@@ -19,6 +21,7 @@ import {
 } from './legacyTurnGuard';
 
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  agentRuntimeRollout: vi.fn(() => ({ 'existing-topics': 0, 'new-topics': 0 })),
   isAgentRuntimeOpenForNewTopics: vi.fn(),
   isAgentRuntimeSwitchUnreadable: vi.fn(),
 }));
@@ -51,6 +54,7 @@ const write = (target: { agentId?: string; threadId?: string } = {}) =>
   assertLegacyMessageTargets(ctx, [{ topicId, ...target }]);
 
 const refused = { cause: undefined, code: 'PRECONDITION_FAILED' };
+const refusedApi = { cause: { data: { code: 'GoEngineRefused' } }, code: 'PRECONDITION_FAILED' };
 const handedOver = {
   cause: {
     data: { ...pending, code: 'GATEWAY_REQUIRED', engine: 'go-v1', writeAccepted: false },
@@ -58,6 +62,7 @@ const handedOver = {
   code: 'PRECONDITION_FAILED',
 };
 
+const counted = useCounted();
 useGoDeployment();
 beforeEach(async () => {
   vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(true);
@@ -146,7 +151,7 @@ describe('a round the client runs itself', () => {
       .update(topics)
       .set({ metadata: { harness: 'go-v1' } })
       .where(eq(topics.id, topicId));
-    await expect(assertLegacyTopic(db, topicId)).rejects.toMatchObject(refused);
+    await expect(assertLegacyTopic(db, topicId)).rejects.toMatchObject(refusedApi);
   });
 
   it('refuses a client that cannot follow once somebody switched the topic', async () => {
@@ -161,7 +166,7 @@ describe('a round the client runs itself', () => {
       await seed(metadata);
       await say();
       await expect(begin()).rejects.toMatchObject(handedOver);
-      await expect(assertLegacyTopic(db, topicId)).rejects.toMatchObject(refused);
+      await expect(assertLegacyTopic(db, topicId)).rejects.toMatchObject(refusedApi);
       expect(await metadataOf()).toEqual(metadata);
       await db.delete(agents).where(eq(agents.id, agentId));
       await db.delete(topics).where(eq(topics.id, topicId));
@@ -183,6 +188,41 @@ describe('a round the client runs itself', () => {
       await expect(begin()).resolves.toBe('agent');
       expect(await metadataOf()).toMatchObject({ harness: 'legacy', harnessUpgrade });
     }
+  });
+
+  it('stays here in a topic of the rollout, which goes back to the Go engine afterwards', async () => {
+    const harnessUpgrade = {
+      at: '2026-12-29T00:00:00.000Z',
+      by: 'new-topics',
+      source: 'rollout',
+      to: 'go-v1',
+    };
+    await seed({ harness: 'go-v1', harnessUpgrade, turnBranch: branch });
+    await say();
+    for (const clientCapabilities of [undefined, ['go-v1']])
+      await expect(begin({ clientCapabilities })).resolves.toBe('agent');
+    expect(counted.fallbacks).toEqual(['client_run', 'client_run']);
+    await expect(assertLegacyTopic(db, topicId)).resolves.toBeUndefined();
+    await expect(write()).resolves.toBeUndefined();
+    // Only the branch is gone, which the next round there begins again.
+    expect(await metadataOf()).toMatchObject({ harness: 'go-v1', harnessUpgrade });
+    expect(await metadataOf()).not.toHaveProperty('turnBranch');
+  });
+
+  it('brings no topic to the Go engine, whatever the share', async () => {
+    vi.mocked(agentRuntimeRollout).mockReturnValue({ 'existing-topics': 100, 'new-topics': 100 });
+    await seed({});
+    await expect(begin({ clientCapabilities: ['go-v1'] })).resolves.toBe('agent');
+    await expect(assertLegacyTopic(db, topicId)).resolves.toBeUndefined();
+    expect(await metadataOf()).toEqual({});
+    expect(counted.fallbacks).toEqual([]);
+  });
+
+  it('says to a caller of the API that the conversation cannot go on there, not to update an app', async () => {
+    await seed({ harness: 'go-v1' });
+    const error = await assertLegacyTopic(db, topicId).catch((thrown) => thrown);
+    expect(error.message).toContain('This API cannot continue a conversation');
+    expect(error.message).not.toMatch(/update the app|refresh/i);
   });
 
   it('gives an unused topic to a client that cannot follow', async () => {

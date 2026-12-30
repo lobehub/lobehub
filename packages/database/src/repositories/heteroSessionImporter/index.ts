@@ -11,6 +11,7 @@ import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { newTopicMetadata } from '../../models/topic/create';
 import { agents, messagePlugins, messages, threads, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import type { FollowAgentEngine } from '../../utils/agentEngine';
 import { idGenerator } from '../../utils/idGenerator';
 import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
 import { withoutEngine } from '../../utils/turnBranch';
@@ -22,7 +23,7 @@ const IMPORT_CLIENT_ID_PREFIXES = ['claude-code-session-', 'codex-session-'];
 export interface ImportHeteroSessionsParams {
   agentId: string;
   /** See `CreateTopicParams.followAgentEngine`. */
-  followAgentEngine?: boolean;
+  followAgentEngine?: FollowAgentEngine;
   groupId?: string | null;
   /** normalized payloads produced by `@lobechat/heterogeneous-agents/transcript` */
   sessions: HeteroSessionImportPayload[];
@@ -113,7 +114,7 @@ export class HeteroSessionImporterRepo {
     {
       followAgentEngine,
       heteroType,
-    }: { followAgentEngine?: boolean; heteroType?: string | null } = {},
+    }: { followAgentEngine?: FollowAgentEngine; heteroType?: string | null } = {},
   ): Promise<HeteroSessionImportResult> =>
     this.db.transaction(async (tx) => {
       // the source transcript's last raw-record timestamp — the picker compares it
@@ -191,7 +192,7 @@ export class HeteroSessionImporterRepo {
           // The agent picks the engine of the topic, not the imported metadata.
           metadata: newTopicMetadata(
             { userId: this.userId, workspaceId: this.workspaceId },
-            { agentId, followAgentEngine, groupId },
+            { agentId, followAgentEngine, groupId, id: topicId },
             { ...withoutEngine(session.metadata), ...metadataPatch },
           ),
           // An imported CLI session has no pinned model — the transcript's own

@@ -10,6 +10,13 @@ import { shareChatService } from '@/services/shareChat';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
+/** What a topic records once the Go engine took its round. */
+export const admittedHarness = ({
+  engine,
+  harnessUpgrade,
+}: Pick<ExecAgentResult, 'engine' | 'harnessUpgrade'>) =>
+  engine === 'go-v1' ? { harness: engine, ...(harnessUpgrade && { harnessUpgrade }) } : undefined;
+
 /**
  * The answer of a start says which engine took it. Another tab, a workspace editor or the agent may
  * have switched the topic: then what this client knows about it is read again.
@@ -17,7 +24,7 @@ import type { ChatStore } from '@/store/chat/store';
 export function rememberAdmittedHarness(
   state: ChatStore,
   context: Pick<ConversationContext, 'agentId' | 'agentShareId' | 'groupId' | 'topicId'>,
-  result: Pick<ExecAgentResult, 'engine' | 'topicId'>,
+  result: Pick<ExecAgentResult, 'engine' | 'harnessUpgrade' | 'topicId'>,
 ) {
   const { topicId } = result;
   if (context.agentShareId || !topicId || context.topicId !== topicId) return;
@@ -30,7 +37,7 @@ export function rememberAdmittedHarness(
     state.internal_dispatchTopic({
       id: topicId,
       type: 'updateTopic',
-      value: { metadata: { ...topic.metadata, harness: 'go-v1' } },
+      value: { metadata: { ...topic.metadata, ...admittedHarness(result) } },
     });
 }
 

@@ -12,12 +12,16 @@ import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { opensOnGo, servesGo } from '@/database/utils/agentEngine';
 import { hasGoHistory } from '@/database/utils/turnBranch';
-import { clientUpgradeMessage } from '@/server/services/goAgentRuntime/admissionError';
+import {
+  clientUpgradeMessage,
+  GoAgentRuntimeRefusedError,
+} from '@/server/services/goAgentRuntime/admissionError';
 import {
   engineJudge,
   nextEngineOf,
   readTopicEngine,
 } from '@/server/services/goAgentRuntime/nextEngine';
+import { countRolloutFallback } from '@/server/utils/agentRuntimeHostObservation';
 
 import { assertNoVisitorTargets } from './shareVisitorTargetGuard';
 
@@ -79,7 +83,9 @@ type GuardContext = { db: LobeChatDatabase; userId: string; workspaceId?: string
 
 /**
  * Whether a caller that runs the agent itself has to leave the next round of a topic to the Go
- * engine. A caller that cannot follow that engine keeps a topic only the agent wants to move.
+ * engine. A caller that cannot follow that engine keeps a topic only the agent wants to move, and
+ * every caller one that the rollout brought: nobody chose that engine, so a round it cannot have is
+ * no reason to refuse the message. Such a round brings no topic there either.
  */
 const goTakesNext = async (db: LobeChatDatabase, topicId: string, canFollow: boolean) => {
   if (!servesGo()) return;
@@ -90,8 +96,10 @@ const goTakesNext = async (db: LobeChatDatabase, topicId: string, canFollow: boo
     const next = judge({ ...stored.topic, metadata });
     // The same as in `resolveRunEngine`. A topic somebody switched is taken before its first Go round.
     const isMovedByAgent = next.choice.by === 'agent' && metadata?.harness !== 'go-v1';
-    const isKept = next.engine === 'go-v1' && isMovedByAgent && !canFollow;
+    const isBrought = next.choice.by === 'rollout';
+    const isKept = next.engine === 'go-v1' && (isBrought || (isMovedByAgent && !canFollow));
     return {
+      isBrought: isKept && isBrought,
       // A topic that is kept off the engine must not say that it is on it.
       round: isKept ? undefined : next.round,
       takes: next.engine === 'go-v1' && !isKept,
@@ -100,14 +108,17 @@ const goTakesNext = async (db: LobeChatDatabase, topicId: string, canFollow: boo
 };
 
 /**
- * Refuse a run whose caller drives it and reads its answer, in a topic the Go engine has next. One
- * that only the agent wants to move stays on the previous engine for it.
+ * Refuse a run whose caller drives it and reads its answer, in a topic somebody chose the Go engine
+ * for. One that only its agent or the rollout moves stays on the previous engine for this round.
  */
 export async function assertLegacyTopic(db: LobeChatDatabase, topicId: string) {
   const judge = await goTakesNext(db, topicId, false);
   if (!judge) return;
   const stored = await readTopicEngine(db, topicId);
-  if (judge(stored?.topic.metadata ?? null).takes) requiresGateway();
+  if (judge(stored?.topic.metadata ?? null).takes)
+    throw new GoAgentRuntimeRefusedError(
+      'This API cannot continue a conversation that uses the new agent engine.',
+    );
 }
 
 interface LegacyRound {
@@ -158,6 +169,7 @@ export async function beginLegacyRound(
     return resolve(true);
   }
 
+  if (next?.isBrought) countRolloutFallback('client_run');
   if (!knowsGo) return mode;
   const held = await topicModel.leaveGo(topicId, next?.round);
   if (servesGo() && held.includes(threadId ?? null) && !(await runsItself()))

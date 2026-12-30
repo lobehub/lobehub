@@ -31,7 +31,10 @@ const { database, gate } = vi.hoisted(() => {
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
   return {
     database: { current: undefined as unknown },
-    gate: { state: 'open' as 'closed' | 'open' | 'unreadable' },
+    gate: {
+      rollout: { 'existing-topics': 0, 'new-topics': 0 },
+      state: 'open' as 'closed' | 'open' | 'unreadable',
+    },
   };
 });
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -39,6 +42,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   serverDB: undefined,
 }));
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  agentRuntimeRollout: () => gate.rollout,
   isAgentRuntimeOpenForNewTopics: async () => gate.state === 'open',
   isAgentRuntimeSwitchUnreadable: () => gate.state === 'unreadable',
 }));

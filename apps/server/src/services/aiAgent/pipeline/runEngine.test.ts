@@ -17,6 +17,7 @@ import { resolveRunAgent } from './runInit';
 import { resolveRunStartingModel } from './topicModelPin';
 
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  agentRuntimeRollout: vi.fn(() => ({ 'existing-topics': 0, 'new-topics': 0 })),
   isAgentRuntimeOpenForNewTopics: vi.fn(),
   isAgentRuntimeSwitchUnreadable: vi.fn(),
 }));
@@ -42,7 +43,7 @@ const runOf = (params: Partial<InternalExecAgentParams>) =>
     } as unknown as ExecAgentTurnDeps,
     { appContext: { topicId: 'tpc' }, prompt: 'Hi', ...params } as InternalExecAgentParams,
     {
-      runFacts: { invalidateTopic } as unknown as RunFacts,
+      runFacts: { anonymousId: () => 'run', invalidateTopic } as unknown as RunFacts,
       throwIfExecutionAborted: async () => {},
     },
   );
@@ -267,10 +268,9 @@ describe('resolveRunEngine', () => {
       });
     });
 
-    it('asks nothing about Go for an agent that is not set to it', async () => {
+    it('asks nothing about models for an agent that is not set to Go, while no share is set', async () => {
       agent({ chatConfig: {} });
-      expect(await engineOf(fresh)).toBe('legacy');
-      expect(isAgentRuntimeOpenForNewTopics).not.toHaveBeenCalled();
+      expect(await runOf(fresh)).toMatchObject({ engine: 'legacy', note: undefined });
       expect(resolveProviderRelay).not.toHaveBeenCalled();
     });
   });

@@ -262,6 +262,29 @@ export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
   return rest;
 };
 
+/**
+ * Why a run has its engine. Both engines write it in the line `agent.run` that ends a run, so that
+ * runs of the rollout can be compared with those of the same kind that it did not bring. It decides
+ * nothing.
+ */
+export interface RunEngineNote {
+  /**
+   * `draw_hit`: the topic drew with this round, and the share brought it to the Go engine.
+   * `draw_miss`: it drew and stayed on the previous engine. Chance alone tells these two apart, so
+   * they are the runs to compare.
+   * `rollout`: a later round of a topic that a share brought.
+   * `rollout_fallback`: such a round, kept on the previous engine.
+   * `chosen`: somebody chose the Go engine, for the agent or in the topic.
+   */
+  by: 'chosen' | 'draw_hit' | 'draw_miss' | 'rollout' | 'rollout_fallback';
+  /** What kept the round of a `rollout_fallback` off the Go engine. */
+  fallback?: string;
+  /** The share at the time of a draw, from 0 to 100. */
+  percent?: number;
+  /** The share that was drawn against, or that brought the topic. */
+  share?: 'existing-topics' | 'new-topics';
+}
+
 // ******* Runtime Biz Error ******* //
 export const AgentRuntimeErrorType = {
   AgentRuntimeError: 'AgentRuntimeError', // Agent Runtime module runtime error
