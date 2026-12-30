@@ -7,6 +7,7 @@ import type {
 import { and, count, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
+import { uniqueImportClientIds } from '@/utils/uniqueImportClientIds';
 
 import { newTopicMetadata } from '../../models/topic/create';
 import { agents, messagePlugins, messages, threads, topics } from '../../schemas';
@@ -305,7 +306,10 @@ export class HeteroSessionImporterRepo {
       topicId: string;
     },
   ): Promise<{ inserted: number; skipped: number }> => {
-    const { agentId, clientIdToDbId, importMessages, threadId, topicId } = params;
+    const { agentId, clientIdToDbId, threadId, topicId } = params;
+    // The parsers already send unique ids; desktop apps released before that
+    // still send repeats, and two rows of one id would share a primary key.
+    const importMessages = uniqueImportClientIds(params.importMessages);
 
     const fresh = importMessages.filter((m) => !clientIdToDbId.has(m.clientId));
     const skipped = importMessages.length - fresh.length;

@@ -1,6 +1,8 @@
 import type { TRPCError } from '@trpc/server';
 import { getHTTPStatusCodeFromError } from '@trpc/server/http';
 
+import { toLoggableDatabaseError } from './databaseErrorLog';
+
 /**
  * Routers can stamp this key on `error.cause` to tell the HTTP handler to
  * skip logging the error — used for expected user-channel 4xx failures
@@ -53,7 +55,8 @@ const truncate = (value: string) =>
  * conflict, a missing row), not a fault: it gets one `warn` line with the code
  * and the server-authored message, and never the cause, whose chain can carry
  * user content (a Drizzle error keeps the statement's bound values). 5xx
- * errors keep the full error at `error` level.
+ * errors keep the full error at `error` level, minus the bound values of a
+ * failed query.
  */
 export const createTRPCErrorLogger =
   (endpoint: string) =>
@@ -70,5 +73,5 @@ export const createTRPCErrorLogger =
     }
 
     console.info(`Error in tRPC handler (${endpoint}) on path: ${path}, type: ${type}`);
-    console.error(error);
+    console.error(toLoggableDatabaseError(error));
   };
