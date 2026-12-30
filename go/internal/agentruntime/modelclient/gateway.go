@@ -1,12 +1,19 @@
 package modelclient
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
+	"net/http/httptrace"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -28,6 +35,10 @@ const (
 	// namesHeader lists other names of the model of a call. Errors use the one that
 	// was selected instead. Without it they stay as they are.
 	namesHeader = "Agent-Runtime-Model-Names"
+	// interruptionHeader asks the gateway to end an answer that its vendor broke off
+	// with a mark, and says in the answer that it would.
+	interruptionHeader = "Agent-Runtime-Interruption"
+	marked             = "marked"
 	// autoModel is what the user selects to have the deployment choose a model. The
 	// gateway names it instead of the one it chose.
 	autoModel = "auto"
@@ -35,6 +46,10 @@ const (
 	// do not agree on what a revision is.
 	moves = 5
 )
+
+// interrupted ends an answer that a vendor broke off. No format of an answer has
+// a NUL followed by this.
+var interrupted = []byte("\x00agent-runtime-gateway:interrupted\x00")
 
 // billed sends a request the deployment pays for through its model gateway.
 func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
@@ -63,13 +78,20 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 			return nil, err
 		}
 		asks(request, converted)
-		answer, err := u.web.do(ctx, u.web.host, converted.Client, next)
+		var sent atomic.Bool
+		traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
+		answer, err := u.web.do(traced, u.web.host, converted.Client, next)
 		if err != nil {
-			return nil, u.unanswered(ctx, ch, converted, err)
+			return nil, gone(ctx, sent.Load(), err)
 		}
 		kind := answer.Header.Get(gatewayHeader)
 		if kind == "" {
 			defer func() { _ = answer.Body.Close() }()
+			if sent, away := nobodyThere(answer); away {
+				return nil, gone(ctx, sent, errors.New(answer.Status))
+			}
+			body := &gatewayBody{ReadCloser: answer.Body}
+			answer.Body = body
 			options := u.reading(request, ch)
 			options.Aliases = []string{autoModel, route.GetModel()}
 			// The gateway goes on with the next channel by itself when the body suits it.
@@ -81,12 +103,15 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 				options.Price = u.charged(request, route, answer.Header)
 			}
 			completion, err := converted.Read(ctx, answer, options, emit)
+			if err != nil && body.lost != nil && answer.Header.Get(interruptionHeader) == marked {
+				return completion, gone(ctx, true, body.lost)
+			}
 			return completion, renamed(err, request.Model, otherNames(request, route, answer.Header))
 		}
 		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
 		_ = answer.Body.Close()
 		if err != nil {
-			return nil, u.unanswered(ctx, ch, converted, plain(err))
+			return nil, gone(ctx, true, err)
 		}
 		value, _ := js.Parse(string(text))
 		said := js.AsObject(value)
@@ -110,6 +135,80 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		u.moved.put(key, route, 1)
 	}
 	return nil, misfit("the model gateway named another route %d times", moves)
+}
+
+// gone is the error of a request whose connection to the gateway failed. The
+// next one reaches another instance of it.
+func gone(ctx context.Context, sent bool, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var socket *net.OpError
+	if errors.As(err, &socket) && socket.Err != nil {
+		err = fmt.Errorf("%s %w", socket.Op, socket.Err) // Without our addresses.
+	}
+	return engine.GatewayGone(sent, plain(err))
+}
+
+// nobodyThere reports whether an answer is from what stands in front of the
+// gateway, and whether the gateway may have had the request. An answer of a
+// vendor names its channel.
+func nobodyThere(answer *http.Response) (sent, away bool) {
+	if _, named := answer.Header[channelHeader]; named {
+		return false, false
+	}
+	switch answer.StatusCode {
+	case http.StatusBadGateway, http.StatusGatewayTimeout:
+		return true, true
+	case http.StatusServiceUnavailable:
+		return false, true
+	}
+	return false, false
+}
+
+// gatewayBody takes the mark off the end of an answer. A vendor that broke off
+// reads the same as a connection that did.
+type gatewayBody struct {
+	io.ReadCloser
+	// lost is set when the connection to the gateway failed.
+	lost error
+	// ready is to be passed on, and kept may be the beginning of the mark.
+	buffer, ready, kept []byte
+	last                error
+}
+
+func (b *gatewayBody) Read(p []byte) (int, error) {
+	for len(b.ready) == 0 && b.last == nil {
+		b.buffer = slices.Grow(append(b.buffer[:0], b.kept...), max(len(p), 1))
+		size := len(b.buffer)
+		n, err := b.ReadCloser.Read(b.buffer[size : size+max(len(p), 1)])
+		all := b.buffer[:size+n]
+		b.ready, b.kept, b.last = all, nil, err
+		switch {
+		case err == nil:
+			at := len(all) - marksEnd(all)
+			b.ready, b.kept = all[:at], bytes.Clone(all[at:])
+		case errors.Is(err, io.EOF) && bytes.HasSuffix(all, interrupted):
+			b.ready, b.last = all[:len(all)-len(interrupted)], io.ErrUnexpectedEOF
+		case !errors.Is(err, io.EOF) && !errors.Is(err, errIdle):
+			b.lost = err
+		}
+	}
+	n := copy(p, b.ready)
+	if b.ready = b.ready[n:]; len(b.ready) > 0 {
+		return n, nil
+	}
+	return n, b.last
+}
+
+// marksEnd is how many bytes at the end of a text can begin the mark.
+func marksEnd(text []byte) int {
+	for n := min(len(interrupted), len(text)); n > 0; n-- {
+		if bytes.HasPrefix(interrupted, text[len(text)-n:]) {
+			return n
+		}
+	}
+	return 0
 }
 
 // charged is the price the gateway charges a call by, nil to go by the route.
@@ -201,7 +300,7 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 		"Authorization": authorization, "Agent-Runtime-Turn-Id": request.Turn, "Agent-Runtime-Llm-Call-Id": request.LLMCall,
 		"Agent-Runtime-Step": strconv.Itoa(request.Step), "Agent-Runtime-Trigger": trigger, "Agent-Runtime-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
 		"Agent-Runtime-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
-		"Agent-Runtime-Model": route.GetModel(), "Agent-Runtime-Upstream-Url": r.URL,
+		"Agent-Runtime-Model": route.GetModel(), "Agent-Runtime-Upstream-Url": r.URL, interruptionHeader: marked,
 	} {
 		if value != "" {
 			out.Header.Set(name, value)

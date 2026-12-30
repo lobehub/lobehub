@@ -176,6 +176,16 @@ repeated, while its content cannot be stored. A turn that cannot read its
 content is tried again with growing pauses, and can be stopped at any time
 without the bucket.
 
+A model request whose connection to the model gateway fails goes out again under
+a new `llmCallId`, and the answer starts over: another instance of the host can
+serve it. That is no attempt of the model. A gateway that had the request may
+have asked a vendor, so that happens at most five times in a row. One that cannot
+be reached is asked for ten minutes, with pauses of up to five seconds. The worker sends
+`Agent-Runtime-Interruption: marked`. A gateway that answers with the same header
+ends an answer that its vendor broke off with a mark, and a connection that ends without
+one is the gateway's. An answer without the header does not go out again once it
+began, because nobody can tell who broke it off.
+
 `Start` accepts up to 128 MiB. A worker allows four times that size for a large
 turn, and takes several of them together only while they fit into two thirds of
 `GOMEMLIMIT`, or of 2 GiB without it. Set that variable below the memory limit
@@ -315,7 +325,7 @@ these names to a number that means something else in one engine.
 - No label holds an ID or a model. A provider or trigger that is not in the list becomes `other`.
 - `agent_runtime_notifications_failed_total` counts every `PUBLISH` that a Go service sends itself. One in a script fails with its script, and is not in it.
 - `agent_runtime_gateway_running` and `agent_runtime_gateway_retained` count the whole cluster in every replica. Use `max`, not `sum`.
-- A model call that a device answers counts like any other. It is no attempt while it waits for a client, or when the host left it and it goes out again.
+- A model call that a device answers counts like any other. It is no attempt while it waits for a client, or when the host left it and it goes out again. The same goes for one that its model gateway left.
 - A human answer continues the same run here and begins a new one in the previous engine, so compare rates of failure rather than numbers of runs.
 
 All three write JSON lines to the standard error output, with the levels of pino

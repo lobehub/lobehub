@@ -124,6 +124,7 @@ func TestPriceOfABilledCall(t *testing.T) {
 // A refusal of the vendor has no price, which is nothing to warn about.
 func TestARefusalHasNoPrice(t *testing.T) {
 	u, _ := gated(t, func(out http.ResponseWriter, _ *http.Request) {
+		out.Header().Set("Agent-Runtime-Channel-Id", "c-v1")
 		refuse(out, http.StatusServiceUnavailable, "overloaded")
 	})
 	log := logged(u)
