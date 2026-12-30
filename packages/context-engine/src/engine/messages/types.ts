@@ -189,6 +189,9 @@ export interface AgentGroupConfig {
   /** Mapping from agentId to agent info (name, role) */
   agentMap?: Record<string, AgentInfo>;
 
+  /** The group's own point of context compression, as a share of the window (0–1) */
+  compressionThreshold?: number;
+
   // ========== Group context injection (for current agent's identity) ==========
   /** Current agent's ID (the one who will respond) */
   currentAgentId?: string;

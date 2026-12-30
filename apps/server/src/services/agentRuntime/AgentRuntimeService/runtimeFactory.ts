@@ -275,6 +275,8 @@ export async function createAgentRuntime(
     compressionConfig: {
       enabled: world?.agent?.chatConfig?.enableContextCompression ?? true,
       maxWindowToken: contextWindowTokens ?? undefined,
+      // A group sets its own point of compression for everyone who speaks in it.
+      thresholdRatio: world?.group?.compressionThreshold,
     },
     dynamicInterventionAudits: serverInterventionAudits({
       db: deps.serverDB,

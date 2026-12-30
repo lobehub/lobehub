@@ -422,6 +422,7 @@ export async function completeGroupActionMember(
       success: !failed,
       error: failed ? formatErrorForMetadata(finalState?.error) : undefined,
       state: {
+        endedAt: Date.now(),
         model: finalState?.modelRuntimeConfig?.model,
         status: failed ? 'error' : 'completed',
         threadId,
@@ -481,7 +482,7 @@ export async function fillGroupTool(
     toolMessageId: groupToolMessageId,
     result: {
       content,
-      state: { expectedMembers, status: 'completed' },
+      state: { endedAt: Date.now(), expectedMembers, status: 'completed' },
       success: true,
     },
   });

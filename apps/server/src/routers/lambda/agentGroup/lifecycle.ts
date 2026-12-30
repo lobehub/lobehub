@@ -1,4 +1,9 @@
-import { AgentPluginEntrySchema, InsertChatGroupSchema } from '@lobechat/types';
+import {
+  AgentPluginEntrySchema,
+  GroupFlowSchema,
+  GroupRunLimitsSchema,
+  InsertChatGroupSchema,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 import { z } from 'zod';
@@ -264,11 +269,45 @@ export const lifecycleRouter = router({
         }
       }
 
+      // The client sends the whole config it has. Its copy may be from before the
+      // leader changed the flow in a conversation, so these two only change through
+      // `updateGroupFlow`.
+      const { flow: _flow, limits: _limits, ...config } = input.value.config ?? {};
+      const current = input.value.config && (await ctx.chatGroupModel.findById(input.id))?.config;
+
       return ctx.chatGroupModel.update(input.id, {
         ...input.value,
         config: ctx.agentGroupService.normalizeGroupConfig(
-          input.value.config as ChatGroupConfig | null,
+          input.value.config
+            ? ({
+                ...config,
+                ...(current?.flow && { flow: current.flow }),
+                ...(current?.limits && { limits: current.limits }),
+              } as ChatGroupConfig)
+            : null,
         ),
+      });
+    }),
+  /** Change the steps the group works through, or what one run may use up. */
+  updateGroupFlow: agentGroupProcedureWrite
+    .input(
+      z.object({
+        flow: GroupFlowSchema.nullish(),
+        id: z.string(),
+        limits: GroupRunLimitsSchema.nullish(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      await assertCanEditResource({
+        db: ctx.serverDB,
+        resourceId: input.id,
+        resourceType: 'agentGroup',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return ctx.chatGroupModel.mergeConfig(input.id, {
+        ...(input.flow !== undefined && { flow: input.flow }),
+        ...(input.limits !== undefined && { limits: input.limits }),
       });
     }),
   deleteGroup: agentGroupProcedureWrite

@@ -9,6 +9,7 @@ import {
   normalizeInboxAgentMeta,
   normalizeInboxAgentTitle,
 } from '../utils/inboxAgent';
+import { isListedMembership } from '../utils/groupMembership';
 import { notTrashed } from '../utils/softDelete';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
@@ -182,7 +183,7 @@ export class TopicShareModel {
         })
         .from(chatGroupsAgents)
         .innerJoin(agents, eq(chatGroupsAgents.agentId, agents.id))
-        .where(eq(chatGroupsAgents.chatGroupId, share.groupId))
+        .where(and(eq(chatGroupsAgents.chatGroupId, share.groupId), isListedMembership()))
         .orderBy(asc(chatGroupsAgents.order))
         .limit(4);
 

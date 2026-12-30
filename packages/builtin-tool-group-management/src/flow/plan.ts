@@ -1,0 +1,256 @@
+import type { GroupFlowHoldReason, GroupFlowStep } from '@lobechat/types';
+
+import { findStepNumber } from './run';
+import type {
+  FlowRefusal,
+  FlowRun,
+  PlanFlowStepContext,
+  PlanFlowStepRequest,
+  PlanFlowStepResult,
+} from './types';
+
+const refuse = (refusal: FlowRefusal): PlanFlowStepResult => ({ ok: false, refusal });
+
+const hold = (reason: GroupFlowHoldReason, message: string, stepId?: string): PlanFlowStepResult =>
+  refuse({
+    code: 'hold',
+    hold: reason,
+    message: `${message} Write this to the user in your own words and end your turn. Do not call runFlowStep again before the user answers.`,
+    stepId,
+  });
+
+const label = (steps: GroupFlowStep[], stepId: string) => {
+  const number = findStepNumber(steps, stepId);
+  return `step ${number} "${steps[number - 1]?.title ?? stepId}"`;
+};
+
+/** Accept a step's id, or its number as people say it ("step 3"). */
+export const resolveStep = (
+  steps: GroupFlowStep[],
+  reference: string,
+): GroupFlowStep | undefined => {
+  const value = String(reference).trim();
+  return (
+    steps.find((step) => step.id === value) ??
+    (/^\d+$/.test(value) ? steps[Number(value) - 1] : undefined) ??
+    steps.find((step) => step.title === value)
+  );
+};
+
+const overLimit = (
+  run: FlowRun,
+  limits: PlanFlowStepContext['limits'],
+): 'cost' | 'duration' | undefined => {
+  if (limits?.maxCost && run.cost >= limits.maxCost) return 'cost';
+  if (limits?.maxDuration && run.duration >= limits.maxDuration * 60_000) return 'duration';
+  return undefined;
+};
+
+/**
+ * Decide what a `runFlowStep` call may start. The leader proposes, this holds
+ * it to the flow: order, how often work is sent back, the limits, and every
+ * point where the user has the word.
+ */
+export const planFlowStep = (
+  request: PlanFlowStepRequest,
+  context: PlanFlowStepContext,
+): PlanFlowStepResult => {
+  const { flowSteps, limits, memberIds, run, stepByStep, userSpokeAt = 0 } = context;
+  if (flowSteps.length === 0)
+    return refuse({
+      code: 'noFlow',
+      message:
+        'This group has no flow yet. Set one up with updateFlow first, or dispatch members with the other tools.',
+    });
+
+  const resolveMembers = (step: GroupFlowStep, requested?: string[]) => {
+    const agentIds = requested?.length ? requested : (step.agentIds ?? []);
+    return { agentIds, missing: agentIds.filter((id) => !memberIds.includes(id)) };
+  };
+  const missingMembers = (missing: string[], step: GroupFlowStep) =>
+    refuse({
+      code: 'unknownMember',
+      message:
+        missing.length > 0
+          ? `Not in this group: ${missing.join(', ')}. Pick members of the group for "${step.title}", or change the step with updateFlow.`
+          : `"${step.title}" has nobody to do it. Name a member with updateFlow first.`,
+    });
+
+  const start = (
+    step: GroupFlowStep,
+    steps: GroupFlowStep[],
+    extra: { attempt: number; isNewRun: boolean; limitLifted?: boolean; retry?: boolean },
+    agentIds?: string[],
+  ): PlanFlowStepResult => {
+    const members =
+      step.type === 'agents' ? resolveMembers(step, agentIds) : { agentIds: [], missing: [] };
+    if (step.type === 'agents' && (members.missing.length > 0 || members.agentIds.length === 0))
+      return missingMembers(members.missing, step);
+    return {
+      ok: true,
+      plan: {
+        agentIds: [...new Set(members.agentIds)],
+        attempt: extra.attempt,
+        index: steps.findIndex((item) => item.id === step.id),
+        isNewRun: extra.isNewRun,
+        limitLifted: !!extra.limitLifted,
+        only: !!request.only,
+        retry: !!extra.retry,
+        step,
+        steps,
+      },
+    };
+  };
+
+  const last = run?.executions.at(-1);
+  const spoke = !!last && userSpokeAt > (last.endedAt ?? last.startedAt);
+
+  // ---------- a new run ----------
+  const startOver =
+    !run || !last || request.newRun || request.only || (run.status === 'completed' && spoke);
+  if (startOver) {
+    if (last && last.status === 'pending' && !spoke)
+      return refuse({
+        code: 'busy',
+        message: `${label(last.steps, last.stepId)} is still running. Wait for its result.`,
+      });
+    if (last && !spoke)
+      return refuse({
+        code: 'finished',
+        message:
+          run!.status === 'completed'
+            ? 'This run is complete. Give the user the result. Start another run only when the user asks for it.'
+            : 'A run is under way. Go on with it, or ask the user before starting over.',
+      });
+    const step = request.stepId ? resolveStep(flowSteps, request.stepId) : flowSteps[0];
+    if (!step)
+      return refuse({
+        code: 'unknownStep',
+        message: `No step "${request.stepId}". Steps: ${flowSteps.map((item, i) => `${i + 1}. ${item.title} (${item.id})`).join('; ')}`,
+      });
+    return start(step, flowSteps, { attempt: 1, isNewRun: true }, request.agentIds);
+  }
+
+  // ---------- going on with the run ----------
+  // Steps added or changed since are picked up, as long as the current one still exists.
+  const steps = flowSteps.some((step) => step.id === last.stepId) ? flowSteps : last.steps;
+  const currentIndex = steps.findIndex((step) => step.id === last.stepId);
+  const current = steps[currentIndex];
+  const next = steps[currentIndex + 1];
+  const requested = request.stepId ? resolveStep(steps, request.stepId) : undefined;
+  if (request.stepId && !requested)
+    return refuse({
+      code: 'unknownStep',
+      message: `No step "${request.stepId}". Steps: ${steps.map((item, i) => `${i + 1}. ${item.title} (${item.id})`).join('; ')}`,
+    });
+
+  if (last.status === 'pending' && !spoke) {
+    return refuse({
+      code: 'busy',
+      message:
+        current.type === 'leader'
+          ? `${label(steps, current.id)} is yours: write its result to the user first, then go on.`
+          : `${label(steps, current.id)} is still running. Wait for its result.`,
+    });
+  }
+
+  const attemptsOf = (stepId: string) =>
+    Math.max(
+      0,
+      ...run.executions.filter((item) => item.stepId === stepId).map((item) => item.attempt),
+    );
+  const limitLifted =
+    run.limitLifted || (run.limitAskedAt !== undefined && userSpokeAt > run.limitAskedAt);
+  const go = (step: GroupFlowStep, options: { agentIds?: string[]; retry?: boolean } = {}) => {
+    const exceeded = overLimit(run, limits);
+    if (exceeded && !limitLifted)
+      return hold(
+        exceeded,
+        exceeded === 'cost'
+          ? `The run has cost $${run.cost.toFixed(3)}, over the limit of $${limits!.maxCost}. Tell the user where the work stands and ask whether to go on.`
+          : `The run has worked for ${Math.round(run.duration / 60_000)} minutes, over the limit of ${limits!.maxDuration}. Tell the user where the work stands and ask whether to go on.`,
+        step.id,
+      );
+    const attempt = attemptsOf(step.id);
+    return start(
+      step,
+      steps,
+      { attempt: options.retry ? attempt : attempt + 1, isNewRun: false, limitLifted, retry: options.retry },
+      options.agentIds,
+    );
+  };
+
+  // Someone did not finish: the user picks between again, someone else, or going on without.
+  if (last.status !== 'completed') {
+    const failed = last.members.filter((member) => member.status !== 'completed');
+    if (!spoke)
+      return hold(
+        'error',
+        `${failed.length} member(s) of ${label(steps, current.id)} did not finish: ${failed.map((member) => member.agentId).join(', ')}. Say who got stuck and why, and ask whether to try again, give it to someone else, or go on without it.`,
+        current.id,
+      );
+    if (!requested || requested.id === current.id)
+      return go(current, {
+        agentIds: request.agentIds?.length
+          ? request.agentIds
+          : failed.map((member) => member.agentId),
+        retry: true,
+      });
+    return go(requested, { agentIds: request.agentIds });
+  }
+
+  if (last.verdict === 'unknown' && !spoke)
+    return hold(
+      'unclear',
+      `${label(steps, current.id)} did not say whether the work passes. Show the user what it found and ask how to go on.`,
+      current.id,
+    );
+
+  if (last.verdict === 'fail' && !spoke) {
+    const onFail = current.onFail;
+    const rejections = run.steps.find((item) => item.step.id === current.id)?.rejections ?? 1;
+    const target = onFail && steps.find((step) => step.id === onFail.backTo);
+    if (!target || rejections > onFail!.maxRetries)
+      return hold(
+        'rejected',
+        target
+          ? `${label(steps, current.id)} still does not pass after ${onFail!.maxRetries} round(s) of rework. Say what is missing and ask how to go on.`
+          : `${label(steps, current.id)} does not pass. Say what is missing and ask how to go on.`,
+        current.id,
+      );
+    // Sending work back is the flow's own rule, whatever step was named.
+    return go(target);
+  }
+
+  if (requested && requested.id !== next?.id) {
+    if (!spoke)
+      return refuse({
+        code: 'invalid',
+        message: next
+          ? `The next step is ${label(steps, next.id)}. Only the user can ask to redo or skip a step.`
+          : 'That was the last step. Only the user can ask to redo one.',
+      });
+    return go(requested, { agentIds: request.agentIds });
+  }
+
+  if (!next)
+    return refuse({
+      code: 'finished',
+      message: 'That was the last step. The run is complete: give the user the result.',
+    });
+
+  if (current.type === 'confirm' && !spoke)
+    return hold(
+      'confirm',
+      `${label(steps, current.id)} waits for the user. Say what is ready and ask whether to go on.`,
+      current.id,
+    );
+  if (stepByStep && !spoke)
+    return hold(
+      'stepByStep',
+      `This flow stops after every step. Say what ${label(steps, current.id)} delivered and ask whether to go on with ${label(steps, next.id)}.`,
+      current.id,
+    );
+
+  return go(next, { agentIds: request.agentIds });
+};

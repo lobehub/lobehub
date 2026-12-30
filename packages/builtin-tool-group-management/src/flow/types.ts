@@ -1,0 +1,151 @@
+import type { GroupFlowHoldReason, GroupFlowStep, GroupRunLimits } from '@lobechat/types';
+
+/** One member's part in one `runFlowStep` call. */
+export interface FlowMemberResult {
+  agentId: string;
+  content: string;
+  cost?: number;
+  /** Tool message that carries the result. */
+  messageId: string;
+  status: 'completed' | 'error' | 'pending';
+  threadId?: string;
+}
+
+/**
+ * A message of the topic, reduced to what the flow needs. Built from database
+ * rows on the server and from the loaded conversation on the client, so both
+ * read the same run.
+ */
+export interface FlowSourceMessage {
+  agentId?: string | null;
+  content?: string | null;
+  createdAt: number;
+  id: string;
+  /** Set on the hidden per-member rows under a step with several members. */
+  memberAnchor?: { agentId?: string; index?: number };
+  /** Model spend recorded on an assistant message, in USD. */
+  cost?: number;
+  parentId?: string | null;
+  /** `pluginState` of a `runFlowStep` tool message. */
+  pluginState?: Record<string, any> | null;
+  role: string;
+  updatedAt?: number;
+}
+
+export type FlowVerdict = 'pass' | 'fail' | 'unknown';
+
+/** One `runFlowStep` call that started a step. */
+export interface FlowExecution {
+  agentIds: string[];
+  attempt: number;
+  cost: number;
+  endedAt?: number;
+  id: string;
+  limitLifted?: boolean;
+  members: FlowMemberResult[];
+  note?: string;
+  only?: boolean;
+  operationId?: string;
+  retry?: boolean;
+  startedAt: number;
+  status: 'completed' | 'error' | 'pending';
+  stepId: string;
+  steps: GroupFlowStep[];
+  /** Only for steps with `passCriteria`. */
+  verdict?: FlowVerdict;
+}
+
+export type FlowStepStatus =
+  | 'completed'
+  | 'error'
+  | 'pending'
+  | 'rejected'
+  | 'running'
+  | 'skipped'
+  | 'waiting';
+
+export interface FlowStepRun {
+  /** Members that count for the step's result: the latest attempt, failures replaced by retries. */
+  members: FlowMemberResult[];
+  attempts: number;
+  cost: number;
+  duration: number;
+  executions: FlowExecution[];
+  /** How often the step's verdict was "not passed". */
+  rejections: number;
+  status: FlowStepStatus;
+  step: GroupFlowStep;
+  verdict?: FlowVerdict;
+}
+
+export type FlowRunStatus = 'completed' | 'running' | 'stopped' | 'waiting';
+
+export interface FlowRun {
+  cost: number;
+  /** The step the run stands at. */
+  currentIndex: number;
+  /** Time spent working, ms. Waiting for the user is left out. */
+  duration: number;
+  endedAt?: number;
+  executions: FlowExecution[];
+  /** Why the run waits for the user. Only with `status: 'waiting'`. */
+  hold?: GroupFlowHoldReason;
+  id: string;
+  /** Ids of every tool message of the run, refused calls included. */
+  messageIds: string[];
+  /** When the leader last had to ask about a limit. */
+  limitAskedAt?: number;
+  /** The user let the run go past a limit. */
+  limitLifted: boolean;
+  /** Set for a trial of a single step. */
+  onlyStepId?: string;
+  startedAt: number;
+  status: FlowRunStatus;
+  steps: FlowStepRun[];
+}
+
+export interface PlanFlowStepRequest {
+  /** Run only these members of the step, or put them in for members who failed. */
+  agentIds?: string[];
+  /** Start over instead of going on. */
+  newRun?: boolean;
+  /** Run this step alone, as a trial. */
+  only?: boolean;
+  /** Step to run. Absent = the next one. */
+  stepId?: string;
+}
+
+export interface PlanFlowStepContext {
+  flowSteps: GroupFlowStep[];
+  limits?: GroupRunLimits | null;
+  memberIds: string[];
+  /** Latest run of the topic, if any. */
+  run?: FlowRun;
+  stepByStep?: boolean;
+  /** Time of the user's latest message, ms. */
+  userSpokeAt?: number;
+}
+
+export interface PlannedFlowStep {
+  agentIds: string[];
+  attempt: number;
+  index: number;
+  isNewRun: boolean;
+  limitLifted: boolean;
+  only: boolean;
+  retry: boolean;
+  step: GroupFlowStep;
+  steps: GroupFlowStep[];
+}
+
+export type FlowRefusal =
+  /** The user has to say something first. */
+  | { code: 'hold'; hold: GroupFlowHoldReason; message: string; stepId?: string }
+  | {
+      code: 'busy' | 'finished' | 'invalid' | 'noFlow' | 'unknownMember' | 'unknownStep';
+      message: string;
+    };
+
+export type PlanFlowStepResult =
+  | { ok: true; plan: PlannedFlowStep }
+  | { ok: false; refusal: FlowRefusal };

@@ -44,9 +44,11 @@ function expected(): Array<
     ['publishGroupToWorkspace', 'mutation', 13],
     ['releaseGroupLock', 'mutation', 13],
     ['removeAgentsFromGroup', 'mutation', 13],
+    ['setGroupLeader', 'mutation', 13],
     ['setGroupVisibility', 'mutation', 13],
     ['transferGroup', 'mutation', 13],
     ['updateAgentInGroup', 'mutation', 13],
     ['updateGroup', 'mutation', 13],
+    ['updateGroupFlow', 'mutation', 13],
   ];
 }

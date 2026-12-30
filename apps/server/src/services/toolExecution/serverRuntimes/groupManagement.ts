@@ -12,6 +12,7 @@
  *   - broadcast  → N in-group members (tools disabled), resume/finish
  *   - delegate   → one in-group member, finish (supervisor hands off)
  *   - executeAgentTask(s) → isolated thread member(s), resume/finish
+ *   - runFlowStep → the members of one flow step, isolated, resume (see GroupFlowService)
  *
  * Mirrors the client GroupOrchestrationRuntime semantics, but the supervisor's
  * own operation IS the orchestration loop — no separate driver.
@@ -23,13 +24,16 @@ import type {
   ExecuteTaskParams,
   ExecuteTasksParams,
   InterruptParams,
+  RunFlowStepParams,
   SpeakParams,
   SummarizeParams,
+  UpdateFlowParams,
   VoteParams,
 } from '@lobechat/builtin-tool-group-management';
 import { GroupManagementIdentifier } from '@lobechat/builtin-tool-group-management';
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 
+import { GroupFlowService } from '../../groupFlow';
 import type { ToolExecutionContext } from '../types';
 import type { ServerRuntimeRegistration } from './types';
 
@@ -197,6 +201,30 @@ class GroupManagementExecutionRuntime {
       state: { status: 'pending', tasks: tasks.map((t) => t.agentId), type: 'executeAgentTasks' },
       success: true,
     };
+  };
+
+  // ==================== Flow ====================
+
+  runFlowStep = async (
+    params: RunFlowStepParams,
+    ctx: ToolExecutionContext,
+  ): Promise<BuiltinServerRuntimeOutput> => {
+    const service = GroupFlowService.fromToolContext(ctx);
+    if (!service) return AGENT_MEMBER_UNAVAILABLE;
+    return service.runStep(params, ctx);
+  };
+
+  updateFlow = async (
+    params: UpdateFlowParams,
+    ctx: ToolExecutionContext,
+  ): Promise<BuiltinServerRuntimeOutput> => {
+    const service = GroupFlowService.fromToolContext(ctx);
+    if (!service)
+      return buildError(
+        'The flow can only be changed from a conversation in the group.',
+        'NO_GROUP_CONTEXT',
+      );
+    return service.updateFlow(params);
   };
 
   // ==================== Not yet implemented on the server ====================

@@ -1,0 +1,440 @@
+import type { GroupFlowStep } from '@lobechat/types';
+import { describe, expect, it } from 'vitest';
+
+import { diffFlowConfig, normalizeFlowSteps } from './config';
+import { planFlowStep } from './plan';
+import { buildMemberInstruction } from './prompt';
+import { deriveFlowRuns } from './run';
+import type { FlowSourceMessage, PlanFlowStepRequest } from './types';
+import { parseVerdict, stripVerdict } from './verdict';
+
+const LEADER = 'agt_leader';
+const members = ['agt_a', 'agt_b', 'agt_writer', 'agt_checker'];
+const steps: GroupFlowStep[] = [
+  { agentIds: ['agt_a', 'agt_b'], id: 'collect', title: 'Collect', type: 'agents' },
+  { agentIds: ['agt_writer'], id: 'draft', title: 'Draft', type: 'agents' },
+  {
+    agentIds: ['agt_checker'],
+    id: 'check',
+    onFail: { backTo: 'draft', maxRetries: 1 },
+    passCriteria: 'every price has a source',
+    title: 'Check',
+    type: 'agents',
+  },
+  { id: 'approve', title: 'Approve', type: 'confirm' },
+  { id: 'publish', title: 'Publish', type: 'leader' },
+];
+
+/** Plays the leader and the members against the real planner, message by message. */
+class Conversation {
+  messages: FlowSourceMessage[] = [];
+  limits: { maxCost?: number; maxDuration?: number } = {};
+  stepByStep = false;
+  steps = steps;
+  private clock = 1000;
+  private seq = 0;
+
+  private push(message: Omit<FlowSourceMessage, 'createdAt' | 'id'>) {
+    this.clock += 1000;
+    this.seq += 1;
+    const row = { ...message, createdAt: this.clock, id: `m${this.seq}`, updatedAt: this.clock };
+    this.messages.push(row);
+    return row;
+  }
+
+  user(content: string) {
+    return this.push({ content, role: 'user' });
+  }
+
+  leader(content: string) {
+    return this.push({ agentId: LEADER, content, role: 'assistant' });
+  }
+
+  run(active?: boolean) {
+    return deriveFlowRuns(this.messages, {
+      active,
+      now: this.clock,
+      stepByStep: this.stepByStep,
+    }).at(-1);
+  }
+
+  plan(request: PlanFlowStepRequest = {}) {
+    return planFlowStep(request, {
+      flowSteps: this.steps,
+      limits: this.limits,
+      memberIds: members,
+      run: this.run(),
+      stepByStep: this.stepByStep,
+      userSpokeAt: this.messages.findLast((message) => message.role === 'user')?.createdAt,
+    });
+  }
+
+  /** Call the tool; members answer with what `results` says, in order. */
+  call(
+    request: PlanFlowStepRequest = {},
+    results?: { content?: string; cost?: number; status?: 'completed' | 'error' }[],
+  ) {
+    const runId = this.run()?.id;
+    const result = this.plan(request);
+    if (!result.ok) {
+      const { refusal } = result;
+      this.push({
+        agentId: LEADER,
+        content: refusal.message,
+        pluginState: refusal.code === 'hold' ? { flow: { hold: refusal.hold, runId } } : {},
+        role: 'tool',
+      });
+      return refusal.code === 'hold' ? `hold:${refusal.hold}` : refusal.code;
+    }
+    const { plan } = result;
+    const row = this.push({
+      agentId: LEADER,
+      content: '',
+      pluginState: {
+        flow: {
+          agentIds: plan.agentIds,
+          attempt: plan.attempt,
+          limitLifted: plan.limitLifted,
+          only: plan.only,
+          retry: plan.retry,
+          runId: plan.isNewRun ? `run-${this.seq}` : runId,
+          stepId: plan.step.id,
+          steps: plan.steps,
+        },
+        status: 'pending',
+      },
+      role: 'tool',
+    });
+    if (plan.step.type !== 'agents') row.content = 'ok';
+    else if (results) this.finish(row, plan.agentIds, results);
+    return `${plan.step.id}#${plan.attempt}`;
+  }
+
+  finish(
+    row: FlowSourceMessage,
+    agentIds: string[],
+    results: { content?: string; cost?: number; status?: 'completed' | 'error' }[],
+  ) {
+    const state = (result: (typeof results)[number]) => ({
+      status: result.status ?? 'completed',
+      totalCost: result.cost,
+    });
+    if (agentIds.length === 1) {
+      row.content = results[0].content ?? 'done';
+      row.pluginState = { ...row.pluginState, ...state(results[0]) };
+    } else {
+      for (const [index, result] of results.entries())
+        this.push({
+          content: result.content ?? 'done',
+          memberAnchor: { agentId: agentIds[index], index },
+          parentId: row.id,
+          pluginState: state(result),
+          role: 'tool',
+        });
+      row.content = 'All done';
+      row.pluginState = { ...row.pluginState, status: 'completed' };
+    }
+    this.clock += 1000;
+    row.updatedAt = this.clock;
+  }
+}
+
+const toCheck = () => {
+  const chat = new Conversation();
+  chat.user('write it');
+  chat.call({}, [{ content: 'facts A', cost: 0.1 }, { content: 'facts B', cost: 0.2 }]);
+  chat.call({}, [{ content: 'draft v1' }]);
+  return chat;
+};
+
+describe('flow run', () => {
+  it('goes through every step and stops for the user before the last one', () => {
+    const chat = toCheck();
+    expect(chat.call({}, [{ content: 'fine\n<verdict>pass</verdict>' }])).toBe('check#1');
+    expect(chat.call()).toBe('approve#1');
+    chat.leader('Ready. Publish it?');
+    expect(chat.run(false)).toMatchObject({ currentIndex: 3, hold: 'confirm', status: 'waiting' });
+    // The leader can not answer for the user.
+    expect(chat.call()).toBe('hold:confirm');
+
+    chat.user('go on');
+    expect(chat.call()).toBe('publish#1');
+    chat.leader('Here is the report.');
+    const run = chat.run(false)!;
+    expect(run.status).toBe('completed');
+    expect(run.steps.map((item) => item.status)).toEqual(Array.from({ length: 5 }).fill('completed'));
+    expect(run.steps[4].members[0].content).toBe('Here is the report.');
+    expect(run.cost).toBeCloseTo(0.3);
+    expect(chat.call()).toBe('finished');
+  });
+
+  it('starts another run when the user brings new work after the last one ended', () => {
+    const chat = new Conversation();
+    chat.steps = steps.slice(0, 2);
+    chat.user('first');
+    chat.call({}, [{}, {}]);
+    chat.call({}, [{}]);
+    chat.user('second');
+    expect(chat.call({}, [{}, {}])).toBe('collect#1');
+    expect(deriveFlowRuns(chat.messages, { active: false }).map((run) => run.status)).toEqual([
+      'completed',
+      'stopped',
+    ]);
+  });
+
+  it('refuses a second call while members work, and one for a step out of order', () => {
+    const chat = new Conversation();
+    chat.user('write it');
+    expect(chat.call()).toBe('collect#1');
+    expect(chat.run(true)!.status).toBe('running');
+    expect(chat.call()).toBe('busy');
+
+    const other = toCheck();
+    expect(other.call({ stepId: 'publish' })).toBe('invalid');
+    expect(other.call({ stepId: '3' }, [{ content: '<verdict>pass</verdict>' }])).toBe('check#1');
+  });
+
+  it('sends rejected work back, whatever step was named, then asks after the last round', () => {
+    const chat = toCheck();
+    chat.call({}, [{ content: 'price missing\n<verdict>fail</verdict>' }]);
+    expect(chat.run(false)!.steps[2]).toMatchObject({ rejections: 1, status: 'rejected' });
+    expect(chat.call({ stepId: 'approve' }, [{ content: 'draft v2' }])).toBe('draft#2');
+    expect(chat.run(false)!.steps.map((item) => item.status)).toEqual([
+      'completed',
+      'completed',
+      'pending',
+      'pending',
+      'pending',
+    ]);
+    expect(chat.call({}, [{ content: 'still\n<verdict>fail</verdict>' }])).toBe('check#2');
+    expect(chat.call()).toBe('hold:rejected');
+    expect(chat.run(false)).toMatchObject({ hold: 'rejected', status: 'waiting' });
+    chat.user('take it as it is');
+    expect(chat.call({ stepId: 'approve' })).toBe('approve#1');
+  });
+
+  it('tells the writer what was wrong and shows the last version', () => {
+    const chat = toCheck();
+    chat.call({}, [{ content: 'Pagelet price has no source\n<verdict>fail</verdict>' }]);
+    const run = chat.run()!;
+    const result = chat.plan();
+    if (!result.ok) throw new Error('refused');
+    const text = buildMemberInstruction({
+      agentId: 'agt_writer',
+      getName: (id) => id,
+      plan: result.plan,
+      run,
+      userRequests: ['write it'],
+    });
+    expect(text).toContain('facts A');
+    expect(text).toContain('facts B');
+    expect(text).toContain('<your_last_version>\ndraft v1');
+    expect(text).toContain('Pagelet price has no source');
+    expect(text).not.toContain('<verdict>');
+  });
+
+  it('keeps a step from reading what it is not meant to see', () => {
+    const chat = toCheck();
+    chat.steps = steps.map((step) => (step.id === 'check' ? { ...step, inputs: ['draft'] } : step));
+    const result = chat.plan();
+    if (!result.ok) throw new Error('refused');
+    const text = buildMemberInstruction({
+      agentId: 'agt_checker',
+      getName: (id) => id,
+      plan: result.plan,
+      run: chat.run(),
+      userRequests: ['write it'],
+    });
+    expect(text).toContain('draft v1');
+    expect(text).not.toContain('facts A');
+    expect(text).toContain('<verdict>pass</verdict>');
+  });
+
+  it('asks when a member fails, then runs only that member again', () => {
+    const chat = new Conversation();
+    chat.user('write it');
+    chat.call({}, [{ content: 'facts A' }, { content: 'boom', status: 'error' }]);
+    expect(chat.run(false)).toMatchObject({ hold: 'error', status: 'waiting' });
+    expect(chat.call()).toBe('hold:error');
+    chat.user('try again');
+    const plan = chat.plan();
+    expect(plan.ok && plan.plan).toMatchObject({ agentIds: ['agt_b'], attempt: 1, retry: true });
+    expect(chat.call({}, [{ content: 'facts B' }])).toBe('collect#1');
+    expect(chat.run()!.steps[0].members.map((member) => member.content)).toEqual([
+      'facts A',
+      'facts B',
+    ]);
+    expect(chat.call({}, [{}])).toBe('draft#1');
+  });
+
+  it('lets the user replace a member who failed, or go on without them', () => {
+    const failed = () => {
+      const chat = new Conversation();
+      chat.user('write it');
+      chat.call({}, [{}, { status: 'error' }]);
+      chat.user('…');
+      return chat;
+    };
+    const replace = failed().plan({ agentIds: ['agt_writer'] });
+    expect(replace.ok && replace.plan.agentIds).toEqual(['agt_writer']);
+    const skip = failed().plan({ stepId: 'draft' });
+    expect(skip.ok && skip.plan.step.id).toBe('draft');
+    expect(failed().call({ agentIds: ['agt_stranger'] })).toBe('unknownMember');
+  });
+
+  it('stops at the cost limit until the user agrees, then does not ask again in this run', () => {
+    const chat = new Conversation();
+    chat.limits = { maxCost: 0.25 };
+    chat.user('write it');
+    chat.call({}, [{ cost: 0.1 }, { cost: 0.2 }]);
+    expect(chat.call()).toBe('hold:cost');
+    expect(chat.run(false)).toMatchObject({ hold: 'cost', status: 'waiting' });
+    expect(chat.call()).toBe('hold:cost');
+    chat.user('go on');
+    expect(chat.call({}, [{ cost: 1 }])).toBe('draft#1');
+    expect(chat.call({}, [{ content: '<verdict>pass</verdict>' }])).toBe('check#1');
+  });
+
+  it('counts working time against the limit, not the time the user takes', () => {
+    const chat = new Conversation();
+    chat.limits = { maxDuration: 0.01 };
+    chat.steps = [steps[3], steps[1]];
+    chat.user('go');
+    chat.call();
+    for (let i = 0; i < 20; i += 1) chat.user('hm');
+    expect(chat.run(false)!.duration).toBe(0);
+    expect(chat.call({}, [{}])).toBe('draft#1');
+  });
+
+  it('runs step by step when asked to', () => {
+    const chat = new Conversation();
+    chat.stepByStep = true;
+    chat.user('write it');
+    chat.call({}, [{}, {}]);
+    expect(chat.run(false)).toMatchObject({ hold: 'stepByStep', status: 'waiting' });
+    expect(chat.call()).toBe('hold:stepByStep');
+    chat.user('next');
+    expect(chat.call({}, [{}])).toBe('draft#1');
+  });
+
+  it('redoes an earlier step and everything after it once the user asks', () => {
+    const chat = toCheck();
+    expect(chat.call({ stepId: 'collect' })).toBe('invalid');
+    chat.user('collect again');
+    expect(chat.call({ stepId: 'collect' }, [{}, {}])).toBe('collect#2');
+    expect(chat.call({}, [{}])).toBe('draft#2');
+  });
+
+  it('tries a single step on its own', () => {
+    const chat = toCheck();
+    chat.user('try only the check');
+    expect(chat.call({ only: true, stepId: 'draft' }, [{}])).toBe('draft#1');
+    expect(chat.run(false)).toMatchObject({ onlyStepId: 'draft', status: 'completed' });
+  });
+
+  it('asks when a check gives no verdict', () => {
+    const chat = toCheck();
+    chat.call({}, [{ content: 'looks ok I guess' }]);
+    expect(chat.call()).toBe('hold:unclear');
+    chat.user('fine, go on');
+    expect(chat.call()).toBe('approve#1');
+  });
+
+  it('counts a run that was cut off as stopped and can pick it up again', () => {
+    const chat = new Conversation();
+    chat.user('write it');
+    chat.call();
+    expect(chat.run(false)).toMatchObject({ status: 'stopped' });
+    chat.user('go on');
+    const plan = chat.plan();
+    expect(plan.ok && plan.plan).toMatchObject({ agentIds: ['agt_a', 'agt_b'], retry: true });
+  });
+
+  it('is complete when the user agrees to a last step that asks them', () => {
+    const chat = new Conversation();
+    chat.steps = [steps[1], steps[3]];
+    chat.user('write it');
+    chat.call({}, [{}]);
+    chat.call();
+    expect(chat.run(false)!.status).toBe('waiting');
+    chat.user('good');
+    expect(chat.run(false)!.status).toBe('completed');
+  });
+
+  it('makes the leader deliver its own step before going on', () => {
+    const chat = new Conversation();
+    chat.steps = [steps[4], steps[1]];
+    chat.user('write it');
+    expect(chat.call()).toBe('publish#1');
+    expect(chat.call()).toBe('busy');
+    chat.leader('my part');
+    expect(chat.call({}, [{}])).toBe('draft#1');
+  });
+});
+
+describe('verdict', () => {
+  it('reads the last verdict and hides it from people', () => {
+    expect(parseVerdict('<verdict>fail</verdict> then <verdict> PASS </verdict>')).toBe('pass');
+    expect(parseVerdict('all good\n\n**Verdict: pass**')).toBe('pass');
+    expect(parseVerdict('the verdict: pass or fail is up to you\nhm')).toBe('unknown');
+    expect(stripVerdict('ok\n\n<verdict>pass</verdict>')).toBe('ok');
+    expect(stripVerdict('ok\n**Verdict: pass**')).toBe('ok');
+  });
+});
+
+describe('flow config', () => {
+  it('turns step numbers into ids and fills in what is missing', () => {
+    const { errors, steps: result } = normalizeFlowSteps(
+      [
+        { agentIds: ['agt_a'], title: 'Collect' },
+        { agentIds: ['agt_writer'], id: 'draft', title: 'Draft' },
+        {
+          agentIds: ['agt_checker'],
+          inputs: [1, 'draft'],
+          onFail: { backTo: 2 },
+          passCriteria: 'has sources',
+          title: 'Check',
+        },
+        { title: 'Approve', type: 'confirm' },
+      ],
+      members,
+    );
+    expect(errors).toEqual([]);
+    expect(result[0]).toEqual({ agentIds: ['agt_a'], id: 'step-1', title: 'Collect', type: 'agents' });
+    expect(result[2]).toMatchObject({
+      inputs: ['step-1', 'draft'],
+      onFail: { backTo: 'draft', maxRetries: 2 },
+    });
+  });
+
+  it('names what is wrong', () => {
+    const { errors } = normalizeFlowSteps(
+      [
+        { agentIds: ['agt_x'], title: 'A' },
+        { agentIds: [], title: 'B', type: 'agents' },
+        { agentIds: ['agt_a'], onFail: { backTo: 9 }, passCriteria: 'x', title: 'C' },
+      ],
+      members,
+    );
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toContain('agt_x');
+  });
+
+  it('lists what an edit changed', () => {
+    const after = steps
+      .filter((step) => step.id !== 'publish')
+      .map((step) => (step.id === 'check' ? { ...step, passCriteria: 'official price' } : step));
+    const changes = diffFlowConfig(
+      { flow: { steps }, limits: { maxCost: 2 } },
+      { flow: { stepByStep: true, steps: [...after, { id: 'n', title: 'New', type: 'leader' }] }, limits: { maxCost: 1 } },
+    );
+    expect(changes.map((change) => change.kind)).toEqual([
+      'changed',
+      'added',
+      'removed',
+      'stepByStep',
+      'limit',
+    ]);
+    expect(diffFlowConfig({ flow: { steps } }, { flow: { steps } })).toEqual([]);
+  });
+});

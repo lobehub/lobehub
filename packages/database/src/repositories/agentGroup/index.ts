@@ -1,6 +1,7 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import type { AgentGroupDetail, AgentGroupMember, AgentPluginEntry } from '@lobechat/types';
 import { cleanObject } from '@lobechat/utils';
+import { TRPCError } from '@trpc/server';
 import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../../models/agentCopyJob';
@@ -15,7 +16,11 @@ import type {
 import { agents, chatGroups, chatGroupsAgents, sessionGroups } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { withoutHarness } from '../../utils/agentEngine';
-import { GROUP_SUPERVISOR_ROLE, resolveGroupMembershipType } from '../../utils/groupMembership';
+import {
+  GROUP_STANDBY_LEADER_ROLE,
+  GROUP_SUPERVISOR_ROLE,
+  resolveGroupMembershipType,
+} from '../../utils/groupMembership';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
 import { turnDeleteFilter } from '../../utils/turnDeletion';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -144,8 +149,13 @@ export class AgentGroupRepository {
     // 3. Extract agent items with isSupervisor flag and find supervisor
     const agentItems: AgentGroupMember[] = [];
     let supervisorAgentId: string | undefined;
+    // Set while somebody else leads; the group's synthetic leader is no member then.
+    const standbyLeader = groupAgentsWithDetails.find(
+      (row) => row.role === GROUP_STANDBY_LEADER_ROLE,
+    )?.agent;
 
     for (const row of groupAgentsWithDetails) {
+      if (row.agent.id === standbyLeader?.id) continue;
       const isSupervisor = row.role === 'supervisor';
       if (isSupervisor) {
         supervisorAgentId = row.agent.id;
@@ -159,8 +169,34 @@ export class AgentGroupRepository {
         cleanObject({
           ...row.agent,
           isSupervisor,
-          // Inject builtin agent slug for supervisor
-          slug: isSupervisor ? BUILTIN_AGENT_SLUGS.groupSupervisor : row.agent.slug,
+          // Inject builtin agent slug for the synthetic supervisor. An agent the
+          // user put in charge keeps its own: it is the same agent elsewhere.
+          slug:
+            isSupervisor && !standbyLeader && row.agent.virtual !== false
+              ? BUILTIN_AGENT_SLUGS.groupSupervisor
+              : row.agent.slug,
+        }) as AgentGroupMember,
+      );
+    }
+
+    // The agent in charge is gone (deleted, or moved to another workspace):
+    // the group's own leader takes over again.
+    if (!supervisorAgentId && standbyLeader) {
+      await this.db
+        .update(chatGroupsAgents)
+        .set({ enabled: true, order: -1, role: GROUP_SUPERVISOR_ROLE, updatedAt: new Date() })
+        .where(
+          and(
+            eq(chatGroupsAgents.chatGroupId, groupId),
+            eq(chatGroupsAgents.agentId, standbyLeader.id),
+          ),
+        );
+      supervisorAgentId = standbyLeader.id;
+      agentItems.unshift(
+        cleanObject({
+          ...standbyLeader,
+          isSupervisor: true,
+          slug: BUILTIN_AGENT_SLUGS.groupSupervisor,
         }) as AgentGroupMember,
       );
     }
@@ -208,6 +244,114 @@ export class AgentGroupRepository {
       agents: agentItems,
       supervisorAgentId,
     } as AgentGroupDetail;
+  }
+
+  /**
+   * Put an agent in charge of the group, or the group's own synthetic leader
+   * with `null`. Only who leads from now on changes: topics keep the messages
+   * of whoever led them before.
+   *
+   * The synthetic leader is kept on the roster as a standby. Any other leader who
+   * steps down stays in the group as a member.
+   */
+  async setLeader(groupId: string, agentId: string | null): Promise<{ leaderAgentId: string }> {
+    return this.db.transaction(async (trx) => {
+      // Locks the group, so two switches at once can not leave two leaders.
+      const [group] = await trx
+        .select({ id: chatGroups.id, userId: chatGroups.userId, visibility: chatGroups.visibility })
+        .from(chatGroups)
+        .where(and(eq(chatGroups.id, groupId), this.scope.groupOwnership()))
+        .for('update');
+      if (!group) throw new TRPCError({ code: 'NOT_FOUND', message: 'Group not found' });
+
+      const roster = await trx
+        .select({
+          agentId: chatGroupsAgents.agentId,
+          order: chatGroupsAgents.order,
+          role: chatGroupsAgents.role,
+          virtual: agents.virtual,
+        })
+        .from(chatGroupsAgents)
+        .innerJoin(agents, eq(chatGroupsAgents.agentId, agents.id))
+        .where(eq(chatGroupsAgents.chatGroupId, groupId));
+      const current = roster.find((row) => row.role === GROUP_SUPERVISOR_ROLE);
+      // Whoever leads while a synthetic leader stands by was picked by the user.
+      const syntheticId =
+        roster.find((row) => row.role === GROUP_STANDBY_LEADER_ROLE)?.agentId ??
+        (current && current.virtual !== false ? current.agentId : undefined);
+
+      const targetId = agentId ?? syntheticId ?? null;
+      if (current && targetId === current.agentId) return { leaderAgentId: current.agentId };
+
+      if (agentId && agentId !== syntheticId) {
+        const [agent] = await trx
+          .select({ slug: agents.slug, virtual: agents.virtual, visibility: agents.visibility })
+          .from(agents)
+          .where(and(eq(agents.id, agentId), this.scope.agentOwnership()));
+        if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+        // A virtual agent belongs to the one group it was built for; builtins
+        // are virtual too and lead nothing.
+        if (agent.virtual && !roster.some((row) => row.agentId === agentId))
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'This agent belongs to another group',
+          });
+        // Everybody who opens the group talks to its leader.
+        if (agent.visibility === 'private' && group.visibility !== 'private')
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'A private agent can not lead a group other people can open',
+          });
+      }
+
+      const at = (id: string) =>
+        and(eq(chatGroupsAgents.chatGroupId, groupId), eq(chatGroupsAgents.agentId, id));
+
+      if (current) {
+        const lastOrder = roster.reduce((max, row) => Math.max(max, row.order ?? 0), -1);
+        await trx
+          .update(chatGroupsAgents)
+          .set(
+            current.agentId === syntheticId
+              ? { enabled: false, role: GROUP_STANDBY_LEADER_ROLE, updatedAt: new Date() }
+              : { order: lastOrder + 1, role: 'participant', updatedAt: new Date() },
+          )
+          .where(at(current.agentId));
+      }
+
+      let leaderAgentId = targetId;
+      if (!leaderAgentId) {
+        const [created] = await trx
+          .insert(agents)
+          .values({
+            title: 'Supervisor',
+            userId: this.userId,
+            virtual: true,
+            visibility: group.visibility,
+            workspaceId: this.workspaceId ?? null,
+          })
+          .returning({ id: agents.id });
+        leaderAgentId = created.id;
+      }
+
+      await trx
+        .insert(chatGroupsAgents)
+        .values({
+          agentId: leaderAgentId,
+          chatGroupId: groupId,
+          enabled: true,
+          order: -1,
+          role: GROUP_SUPERVISOR_ROLE,
+          userId: this.userId,
+          workspaceId: this.workspaceId ?? null,
+        })
+        .onConflictDoUpdate({
+          set: { enabled: true, order: -1, role: GROUP_SUPERVISOR_ROLE, updatedAt: new Date() },
+          target: [chatGroupsAgents.chatGroupId, chatGroupsAgents.agentId],
+        });
+
+      return { leaderAgentId };
+    });
   }
 
   /**

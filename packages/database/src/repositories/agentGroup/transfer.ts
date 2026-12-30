@@ -27,6 +27,7 @@ import {
   threads,
   topics,
 } from '../../schemas';
+import { remapFlowAgents } from '../../utils/groupFlow';
 import { resolveGroupMembershipType } from '../../utils/groupMembership';
 import { GROUP_HAS_INACCESSIBLE_MEMBER } from './constants';
 import type { AgentGroupScope } from './scope';
@@ -347,6 +348,17 @@ export const transferGroupToWorkspace = async (
           );
       }
     }
+
+    if (sourceGroup.config?.flow && agentRemapPairs.length > 0)
+      await trx
+        .update(chatGroups)
+        .set({
+          config: remapFlowAgents(
+            sourceGroup.config,
+            new Map(agentRemapPairs.map((pair) => [pair.sourceAgentId, pair.newAgentId])),
+          ),
+        })
+        .where(eq(chatGroups.id, groupId));
 
     // `updatedAt` is read here, BEFORE the ownership update: the update below
     // does not preserve it, so `$onUpdate` stamps every group topic with the

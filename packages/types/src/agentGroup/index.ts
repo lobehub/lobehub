@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import type { AgentItem } from '../agent';
+import type { GroupFlow, GroupRunLimits } from './flow';
+import { GroupFlowSchema, GroupRunLimitsSchema } from './flow';
+
+export * from './flow';
 
 export interface LobeChatGroupMetaConfig {
   avatar?: string;
@@ -12,7 +16,11 @@ export interface LobeChatGroupMetaConfig {
 
 export interface LobeChatGroupChatConfig {
   allowDM?: boolean;
+  /** Fixed steps the group works through. Absent = the leader decides freely. */
+  flow?: GroupFlow | null;
   forkedFromIdentifier?: string;
+  /** What a single run may use up before the leader has to ask. */
+  limits?: GroupRunLimits | null;
   openingMessage?: string;
   openingQuestions?: string[];
   personal?: boolean;
@@ -26,7 +34,9 @@ export type LobeChatGroupConfig = LobeChatGroupChatConfig;
 // Zod schema for ChatGroupConfig (database insert)
 export const ChatGroupConfigSchema = z.object({
   allowDM: z.boolean().optional(),
+  flow: GroupFlowSchema.nullish(),
   forkedFromIdentifier: z.string().optional(),
+  limits: GroupRunLimitsSchema.nullish(),
   openingMessage: z.string().optional(),
   openingQuestions: z.array(z.string()).optional(),
   personal: z.boolean().optional(),

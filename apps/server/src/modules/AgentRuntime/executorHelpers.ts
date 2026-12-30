@@ -528,7 +528,7 @@ export const buildServerAgentMemberRunner = (
   if (!agentId || !topicId || !groupId) return undefined;
 
   return {
-    run: async ({ members, mode, onComplete, disableTools, timeout }) => {
+    run: async ({ members, mode, onComplete, disableTools, state: extraState, timeout }) => {
       const agentMap = (
         state.world?.group as { agentMap?: Record<string, { name: string }> } | undefined
       )?.agentMap;
@@ -567,7 +567,7 @@ export const buildServerAgentMemberRunner = (
             }),
             parentId: parentMessageId,
             plugin: chatToolPayload as any,
-            pluginState: { expectedMembers, onComplete, status: 'pending' },
+            pluginState: { ...extraState, expectedMembers, onComplete, status: 'pending' },
             role: 'tool',
             threadId: state.origin?.threadId,
             tool_call_id: chatToolPayload.id,
@@ -590,6 +590,7 @@ export const buildServerAgentMemberRunner = (
       try {
         if (existingToolMessage) {
           await ctx.messageModel.updatePluginState(groupTool.id, {
+            ...extraState,
             expectedMembers,
             onComplete,
             status: 'pending',

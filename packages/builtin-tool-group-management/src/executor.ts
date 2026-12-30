@@ -12,8 +12,10 @@ import type {
   ExecuteTaskParams,
   ExecuteTasksParams,
   InterruptParams,
+  RunFlowStepParams,
   SpeakParams,
   SummarizeParams,
+  UpdateFlowParams,
   VoteParams,
 } from '@lobechat/builtin-tool-group-management';
 import {
@@ -254,6 +256,28 @@ class GroupManagementExecutor extends BaseExecutor<typeof GroupManagementApiName
       success: true,
     };
   };
+
+  /**
+   * Flow runs live on the server: it keeps the order, the limits and the points
+   * where the user decides. A run in the browser has no such keeper.
+   */
+  runFlowStep = async (
+    _params: RunFlowStepParams,
+    _ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => ({
+    content:
+      'The flow can not run here: this conversation runs in the browser, and flow runs need the server. Do not retry. Work through the steps yourself with executeAgentTask(s), or tell the user.',
+    success: false,
+  });
+
+  updateFlow = async (
+    _params: UpdateFlowParams,
+    _ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => ({
+    content:
+      'The flow can not be changed from here: this conversation runs in the browser. Do not retry. The user can edit it in the flow panel next to the conversation.',
+    success: false,
+  });
 
   vote = async (_params: VoteParams, _ctx: BuiltinToolContext): Promise<BuiltinToolResult> => {
     // TODO: Implement voting mechanism

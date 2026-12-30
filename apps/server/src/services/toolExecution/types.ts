@@ -134,6 +134,12 @@ export interface ServerAgentMemberRunParams {
    * without another supervisor turn — for `skipCallSupervisor` / delegate).
    */
   onComplete: 'resume' | 'finish';
+  /**
+   * Extra `pluginState` for the group tool message. It is there from the moment
+   * the members start and stays through the completion backfill, so the reader
+   * knows what the call stands for while it is still running.
+   */
+  state?: Record<string, unknown>;
   /** Per-member execution timeout (ms), applied to isolated tasks. */
   timeout?: number;
 }
