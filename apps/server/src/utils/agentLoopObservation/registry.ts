@@ -72,6 +72,8 @@ export interface AgentLoopObservers {
   heartbeat?: (intervalMs: number) => void;
   /** One I/O call, in the async context that made it, inside a step or not. */
   io?: (resource: IoResource, ms: number) => void;
+  /** A model keeps a run waiting. Once for each kind of wait that begins. */
+  modelWait?: (summary: Record<string, unknown>) => void;
   run?: (summary: Record<string, unknown>) => void;
   step?: (summary: Record<string, unknown>) => void;
 }

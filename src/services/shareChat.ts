@@ -3,6 +3,7 @@ import type {
   ExecAgentClientIds,
   ExecAgentResult,
   FollowUpBehavior,
+  ModelWait,
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
@@ -120,6 +121,8 @@ export interface ShareChatServiceApi {
   ) => Promise<{
     engine?: AgentHarness;
     gatewayUrl?: string;
+    /** `null` when nothing keeps it waiting, absent when that is not known. */
+    modelWait?: ModelWait | null;
     operationId?: string;
     scope?: string;
     token: string;

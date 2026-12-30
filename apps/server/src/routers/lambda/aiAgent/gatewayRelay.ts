@@ -14,6 +14,7 @@ import { issueGatewayTicket } from '@/server/modules/GoAgentRuntime/tickets';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
 import { openTurn } from '@/server/services/goAgentRuntime/turn/access';
 import { threadTurn } from '@/server/services/goAgentRuntime/turn/view';
+import { redisService } from '@/server/services/redis';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
@@ -186,6 +187,10 @@ export const gatewayRelayRouter = router({
         throw ownedByAnother();
       }
 
-      return { token: await signUserJWT(ctx.userId) };
+      const [modelWait, token] = await Promise.all([
+        redisService.modelWait.get(runningOperation.operationId),
+        signUserJWT(ctx.userId),
+      ]);
+      return { ...(modelWait !== undefined && { modelWait }), token };
     }),
 });

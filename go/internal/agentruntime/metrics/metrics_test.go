@@ -46,11 +46,11 @@ func scrape(t *testing.T, r *observe.Registry) map[string]float64 {
 func TestTheStreamThatBothEnginesReport(t *testing.T) {
 	var stream struct {
 		Events []struct {
-			Kind, Provider, Status, Reason, Trigger, Attribution string
-			FirstMs, TookMs, WallMs                              int
-			Attempts, Steps                                      int
-			Complete                                             bool
-			Cost                                                 float64
+			Kind, Provider, Status, Reason, Trigger, Attribution, Stage string
+			FirstMs, TookMs, WallMs                                     int
+			Attempts, Steps                                             int
+			Complete                                                    bool
+			Cost                                                        float64
 		}
 		Expected map[string]float64
 		Absent   []string
@@ -69,6 +69,8 @@ func TestTheStreamThatBothEnginesReport(t *testing.T) {
 		switch e.Kind {
 		case "reply":
 			m.Replied(Reply{Provider: e.Provider, First: ms(e.FirstMs), Took: ms(e.TookMs), Attempts: e.Attempts, Complete: e.Complete})
+		case "wait":
+			m.Waited(e.Provider, e.Stage)
 		case "tools":
 			m.Tools(ms(e.TookMs))
 		case "step":

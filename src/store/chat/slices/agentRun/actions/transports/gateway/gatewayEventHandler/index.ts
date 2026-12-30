@@ -37,6 +37,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { turnApplied } from '@/utils/turnBrowserTiming';
 
 import { applyMessagePatch } from '../messagePatch';
+import { createModelWaitTracker } from '../modelWait';
 import {
   findTerminalAssistantError,
   isCompletedRuntimeEnd,
@@ -212,6 +213,8 @@ export const createGatewayEventHandler = (
     readStored: (id) => dbMessageSelectors.getDbMessageById(id)(get()),
     refetch: () => refreshMessagesFromDb({ skipWorks: true }),
   }));
+
+  const trackWait = createModelWaitTracker(get, () => [operationId, currentAssistantMessageId]);
 
   const applyPushedSnapshot = (
     messages: UIChatMessage[],
@@ -419,6 +422,8 @@ export const createGatewayEventHandler = (
       // A relayed attempt this tab still runs for the run is moot now.
       llmRelayExecutor.cancelOperation(event.operationId || gatewayOperationId);
     }
+
+    enqueue(() => trackWait(event));
 
     switch (event.type) {
       case 'stream_start': {

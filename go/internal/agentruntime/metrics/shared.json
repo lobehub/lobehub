@@ -125,6 +125,7 @@
       "waiting_for_client",
       "waiting_for_human"
     ],
+    "stage": ["first_chunk", "stream_idle", "too_slow"],
     "status": [
       "abandoned",
       "done",
@@ -219,6 +220,10 @@
         600,
         1800
       ]
+    },
+    "lobehub_agent_model_waits_total": {
+      "type": "counter",
+      "labels": ["provider", "stage"]
     },
     "lobehub_agent_run_cost_usd": {
       "type": "histogram",

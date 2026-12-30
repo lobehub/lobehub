@@ -157,6 +157,27 @@ describe('Go visitor routing', () => {
   });
 });
 
+it('takes a silent model from the ticket only if it is of the run that is asked about', async () => {
+  const wait = { at: 2, elapsedMs: 1, since: 1, state: 'first_chunk' as const };
+  const read = async (llmCallId: string) => {
+    vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValueOnce({
+      modelWait: { ...wait, llmCallId },
+      token: 'ticket',
+    });
+    return (await refreshOperationTicket('topic', undefined, 'legacy', 'op_1')).modelWait;
+  };
+  await expect(read('op_1:0:g:1')).resolves.toMatchObject(wait);
+  await expect(read('op_10:0:g:1')).resolves.toBeUndefined();
+  // Nothing keeps it waiting, which is more than not to know.
+  vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValueOnce({
+    modelWait: null,
+    token: 'ticket',
+  });
+  await expect(refreshOperationTicket('topic', undefined, 'legacy', 'op_1')).resolves.toMatchObject(
+    { modelWait: null },
+  );
+});
+
 it('asks for the original thread and operation when refreshing a Go ticket', async () => {
   vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValueOnce({
     engine: 'go-v1',

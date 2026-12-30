@@ -4,6 +4,7 @@ import type {
   ChatTopicMetadata,
   ConversationContext,
   ExecAgentResult,
+  ModelWait,
 } from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
@@ -75,6 +76,7 @@ export const refreshOperationTicket = async (
   const refreshed: {
     gatewayUrl?: string;
     engine?: AgentHarness;
+    modelWait?: ModelWait | null;
     token: string;
     scope?: string;
     operationId?: string;
@@ -93,7 +95,11 @@ export const refreshOperationTicket = async (
     agentShareId && engine === 'go-v1'
       ? requireOperationGateway(engine, agentShareId, refreshed)
       : undefined;
+  const { modelWait } = refreshed;
   return {
+    /** Of the previous engine: the view of a Go turn has its own. The topic may run something else. */
+    modelWait:
+      !modelWait || modelWait.llmCallId?.startsWith(`${operationId}:`) ? modelWait : undefined,
     token: refreshed.token,
     observer: refreshed.scope === 'workspace' || !!visitorGateway,
     visitorGateway,

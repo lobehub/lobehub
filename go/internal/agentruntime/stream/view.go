@@ -88,6 +88,8 @@ type state struct {
 	step            int
 	// open are the calls a browser may run or answer.
 	open []*js.Object
+	// wait says that the model keeps people waiting, or is nil.
+	wait *js.Object
 }
 
 // Show takes what the engine says. It never waits.
@@ -170,7 +172,7 @@ func (l *live) show(u engine.Update) {
 	}
 	switch u.Kind {
 	case "stream_start":
-		s.call, s.text, s.reasoning, s.tools = u.Call, nil, nil, nil
+		s.call, s.text, s.reasoning, s.tools, s.wait = u.Call, nil, nil, nil, nil
 		s.model, s.provider = data.Get("model"), data.Get("provider")
 		l.calls = append(l.calls, &agentruntimev1.LlmCallTiming{LlmCallId: u.Call, IterationNo: uint32(u.Step), State: "sent", StartedAtMs: time.Now().UnixMilli()})
 		data = data.With("llmCallId", u.Call)
@@ -200,6 +202,12 @@ func (l *live) show(u engine.Update) {
 		return
 	case "tool_end":
 		l.closeCall(data)
+	case "step_complete":
+		if wait := js.AsObject(data.Get("modelWait")); wait != nil {
+			if s.wait = wait; wait.Get("state") == "resumed" || wait.Get("state") == "ended" {
+				s.wait = nil
+			}
+		}
 	case "compression_start", "compression_complete":
 		// The stored messages changed.
 		l.status(s.status)
@@ -384,6 +392,10 @@ func (h *Hub) Read(turn, visibility string, after uint64) *agentruntimev1.GetVie
 		open[i] = call
 	}
 	data.Set("openCalls", open)
+	if s.wait != nil {
+		since, _ := s.wait.Get("since").(float64)
+		data.Set("modelWait", s.wait.With("elapsedMs", max(0, float64(time.Now().UnixMilli())-since)))
+	}
 	shown := any(data)
 	if visibility != "owner" {
 		shown = redact.Redact(data)
