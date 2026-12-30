@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   findById: vi.fn(),
   findByTaskId: vi.fn(),
   getComments: vi.fn(),
+  lookup: vi.fn(),
   resolve: vi.fn(),
   setCredentialAllowance: vi.fn(),
 }));
@@ -21,6 +22,10 @@ vi.mock('@/database/models/task', () => ({
   TaskModel: vi.fn().mockImplementation(function () {
     return mocks;
   }),
+}));
+
+vi.mock('@/server/services/managedDeviceCredential/market', () => ({
+  lookupManagedCredential: mocks.lookup,
 }));
 
 vi.mock('@/database/models/brief', () => ({
@@ -58,6 +63,7 @@ describe('task credential allowance', () => {
     vi.clearAllMocks();
     mocks.findByTaskId.mockResolvedValue([]);
     mocks.getComments.mockResolvedValue([]);
+    mocks.lookup.mockImplementation(async (_user, _workspace, key) => ({ id: 1, key }));
     mocks.resolve.mockResolvedValue({ ...task });
     mocks.setCredentialAllowance.mockResolvedValue({ ...task });
   });
@@ -157,11 +163,38 @@ describe('task credential allowance', () => {
     );
   });
 
-  it('refuses names a managed computer would never accept', async () => {
+  it('allows a credential saved by hand, whose key is derived from its name', async () => {
+    const key = 'develop-center-cli-token-x7k2m9';
+    await caller().setCredentialAllowance({ id: 'T-1', keys: [key] });
+    expect(mocks.lookup).toHaveBeenCalledWith('owner', 'ws_1', key, { includePrivate: true });
+    expect(mocks.setCredentialAllowance).toHaveBeenCalledWith(
+      'task_1',
+      expect.objectContaining({ keys: [key] }),
+    );
+  });
+
+  it('refuses a key the runs could not get, by name, and saves nothing', async () => {
+    mocks.lookup.mockImplementation(async (_user, _workspace, key) =>
+      key === 'DC_CLI_TOKEN' ? { id: 1, key } : null,
+    );
+    const refused = caller().setCredentialAllowance({
+      id: 'T-1',
+      keys: ['DC_CLI_TOKEN', 'my-file-x7k2m9'],
+    });
+    await expect(refused).rejects.toThrow(/cannot use my-file-x7k2m9\./);
+    await expectCode(refused, 'BAD_REQUEST');
+
+    mocks.lookup.mockResolvedValue({ id: 1 });
     await expectCode(
-      caller().setCredentialAllowance({ id: 'T-1', keys: ['LD_PRELOAD'] }),
+      caller().setCredentialAllowance({ id: 'T-1', keys: ['lobehub-device-unlock-mac'] }),
       'BAD_REQUEST',
     );
+    mocks.lookup.mockRejectedValue(new Error('down'));
+    await expectCode(
+      caller().setCredentialAllowance({ id: 'T-1', keys: ['DC_CLI_TOKEN'] }),
+      'SERVICE_UNAVAILABLE',
+    );
+    expect(mocks.setCredentialAllowance).not.toHaveBeenCalled();
   });
 
   it('reports the allowance, whether it still reaches the runs, and who may change it', async () => {

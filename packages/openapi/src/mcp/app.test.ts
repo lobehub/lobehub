@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { eq } from 'drizzle-orm';
 import OpenAI from 'openai';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -106,6 +107,7 @@ vi.mock('@/server/services/document', () => ({
 
 const { getTestDB } = await import('@/database/core/getTestDB');
 const {
+  agentOperations,
   agents,
   apiKeys,
   files,
@@ -532,6 +534,21 @@ describe('/mcp tools', () => {
     expect(filtered.data.agents).toEqual([]);
   });
 
+  it('finds and reads an agent by the name the product shows, even with a blank title', async () => {
+    await serverDB.update(agents).set({ name: 'Alice', title: '' }).where(eq(agents.id, agentId));
+    const client = await connect(KEYS.full);
+
+    const found = await callJson(client, 'list_agents', { keyword: 'alice' });
+    expect(found.data.agents).toEqual([
+      expect.objectContaining({ id: agentId, name: 'Alice', title: '' }),
+    ]);
+    const agent = await callJson(client, 'get_agent', { agentId });
+    expect(agent.data).toMatchObject({ id: agentId, name: 'Alice', title: '' });
+
+    const { resources } = await client.listResources();
+    expect(resources.find(({ uri }) => uri === `lobehub://agents/${agentId}`)?.name).toBe('Alice');
+  });
+
   it("does not read another user's agent", async () => {
     const client = await connect(KEYS.full);
     expect((await callJson(client, 'get_agent', { agentId })).data).toMatchObject({
@@ -568,6 +585,108 @@ describe('/mcp tools', () => {
     const refused = await callJson(client, 'get_topic', { topicId: strangerTopicId });
     expect(refused.isError).toBe(true);
     expect(errorText(refused)).toMatch(/^40[34]/);
+  });
+
+  // Regression: the search matched on ownership alone, which both kinds of topic pass.
+  it('leaves share visitor and Channel run messages out of the search', async () => {
+    await serverDB.insert(topics).values([
+      { id: 'tpc_visitor', senderId: 'visitor', userId: OWNER },
+      { id: 'tpc_channel', trigger: 'channel', userId: OWNER },
+    ]);
+    const message = (content: string, topic: string | null, minute: number) => ({
+      content,
+      createdAt: new Date(Date.UTC(2026, 0, 2, 0, minute)),
+      role: 'user' as const,
+      topicId: topic,
+      userId: OWNER,
+    });
+    await serverDB
+      .insert(messages)
+      .values([
+        message('Roadmap note without a topic', null, 0),
+        message('Roadmap question from a visitor', 'tpc_visitor', 1),
+        message('Roadmap request from a Channel', 'tpc_channel', 2),
+      ]);
+    const client = await connect(KEYS.chatOnly);
+    const search = async (limit?: number) => {
+      const hits = await callJson(client, 'search_messages', { keyword: 'roadmap', limit });
+      return hits.data.messages.map((hit: any) => hit.content);
+    };
+
+    expect(await search()).toEqual(['Roadmap note without a topic', 'Plan the roadmap for Q3']);
+    // The newer hidden messages must not use up the limit.
+    expect(await search(1)).toEqual(['Roadmap note without a topic']);
+  });
+
+  it('narrows topics to an agent and to a status, and says which are pinned', async () => {
+    const topic = (id: string, values: Partial<typeof topics.$inferInsert> = {}) => ({
+      agentId,
+      id,
+      title: id,
+      userId: OWNER,
+      ...values,
+    });
+    await serverDB.insert(topics).values([
+      topic('tpc_running', { favorite: true, status: 'running' }),
+      // A run the server started: the persisted status stays `active`.
+      topic('tpc_server_run', {
+        metadata: { runningOperation: { assistantMessageId: 'msg', operationId: 'op_live' } },
+        status: 'active',
+      }),
+      topic('tpc_waiting', { status: 'waitingForHuman' }),
+      topic('tpc_no_status'),
+    ]);
+    await serverDB.insert(agentOperations).values({
+      id: 'op_live',
+      startedAt: new Date(),
+      status: 'running',
+      topicId: 'tpc_server_run',
+      userId: OWNER,
+    });
+    const client = await connect(KEYS.chatOnly);
+    const search = async (args: Record<string, unknown>) => {
+      const { data } = await callJson(client, 'search_topics', { agentId, ...args });
+      return { ids: data.topics.map(({ id }: any) => id).sort(), ...data };
+    };
+
+    const all = await search({});
+    expect(all.total).toBe(4);
+    expect(all.topics[0]).toMatchObject({ favorite: true, id: 'tpc_running', status: 'running' });
+    expect(Object.fromEntries(all.topics.map(({ id, status }: any) => [id, status]))).toEqual({
+      tpc_no_status: 'active',
+      tpc_running: 'running',
+      tpc_server_run: 'running',
+      tpc_waiting: 'waitingForHuman',
+    });
+
+    const running = await search({ statuses: ['running'] });
+    expect(running).toMatchObject({ ids: ['tpc_running', 'tpc_server_run'], total: 2 });
+    const idle = await search({ statuses: ['active'] });
+    expect(idle).toMatchObject({ ids: ['tpc_no_status'], total: 1 });
+    const several = await search({ statuses: ['running', 'waitingForHuman'] });
+    expect(several.total).toBe(3);
+
+    const read = await callJson(client, 'get_topic', { topicId: 'tpc_server_run' });
+    expect(read.data.topic).toMatchObject({ favorite: false, status: 'running' });
+
+    // Archived topics (`completed` in the app's data) stay out until asked for, pinned or not.
+    await serverDB
+      .insert(topics)
+      .values([
+        topic('tpc_completed', { favorite: true, status: 'completed' }),
+        topic('tpc_archived', { status: 'archived' }),
+      ]);
+    expect(await search({})).toMatchObject({ ids: all.ids, total: 4 });
+    expect(await search({ statuses: ['completed', 'archived'] })).toMatchObject({
+      ids: ['tpc_archived', 'tpc_completed'],
+      total: 2,
+    });
+
+    const unknown = await client.callTool({
+      arguments: { statuses: ['paused'] },
+      name: 'search_topics',
+    });
+    expect(unknown.isError).toBe(true);
   });
 
   it('rejects invalid arguments', async () => {

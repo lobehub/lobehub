@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { INBOX_SESSION_ID } from '@lobechat/const';
@@ -24,13 +27,18 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { BRIEF_CARD_INSTRUCTION } from '@/server/services/brief/surface';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { taskChannelDeliveryRun } from '@/server/services/task/channelDelivery';
 import { resolveMissingTaskModelConfig } from '@/server/services/task/modelSnapshot';
 import { createTaskRunHooks } from '@/server/services/task/runHooks';
+import { getBriefMode } from '@/server/services/taskLifecycle/synthesize';
 import { readTaskSkillIds } from '@/server/services/userSkill';
 
+import { hostCommandId } from '../goAgentRuntime/identity';
+import { wasAccepted } from '../goAgentRuntime/start/command';
 import { buildTaskPrompt } from './buildTaskPrompt';
 import { taskRunCredentialMetadata } from './credentialAllowance';
 import {
@@ -56,6 +64,8 @@ interface TopicRetarget {
 export interface RunTaskParams {
   /** Extra builtin tools this run mounts for the task, e.g. the Goal report tool. */
   additionalPluginIds?: string[];
+  /** Canonical cron time or heartbeat lease token. Internal scheduler input only. */
+  automationOccurrence?: string;
   continueTopicId?: string;
   /** Explicit device target for this run only. The Task itself does not retain the binding. */
   deviceId?: string;
@@ -71,6 +81,11 @@ export interface RunTaskParams {
   onOperationCreated?: (operationId: string) => Promise<void>;
   /** Provider for `model`. Omitted means it resolves like a model-only Task override. */
   provider?: string;
+  /**
+   * The runner's user started this run themselves in LobeHub, not an Agent, a dependency or an API
+   * call on their behalf. Set only by `task.run` for a person session.
+   */
+  startedByPerson?: boolean;
   taskId: string;
   /**
    * What triggered this run. Defaults to `'manual'` — the ad-hoc "run now"
@@ -183,6 +198,7 @@ export class TaskRunnerService {
       model,
       onOperationCreated,
       provider,
+      startedByPerson,
       trigger = 'manual',
     } = params;
 
@@ -197,6 +213,26 @@ export class TaskRunnerService {
         code: 'PRECONDITION_FAILED',
         message: 'Restore this archived task before running it',
       });
+    }
+
+    const occurrence =
+      trigger === 'schedule' || trigger === 'heartbeat' ? params.automationOccurrence : undefined;
+    const turnSource = {
+      kind: 'task' as const,
+      sourceId: JSON.stringify([task.id, trigger, occurrence ?? randomUUID()]),
+    };
+    if (occurrence && readGoAgentRuntimeDeployment()) {
+      // Check before transitioning the task: a retry after a successful
+      // completion must not set it back to running or count a second topic.
+      const accepted = await wasAccepted(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        hostCommandId(turnSource, task.assigneeAgentId ?? ''),
+      );
+      if (accepted)
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'This automation occurrence was already accepted.',
+        });
     }
 
     // Track whether *this* invocation transitioned the task to 'running'. The
@@ -346,17 +382,14 @@ export class TaskRunnerService {
       // Default mode is 'auto' — brief synthesis happens programmatically in
       // TaskLifecycleService.synthesizeTopicBrief. 'agent' is an explicit
       // escape hatch that re-mounts the legacy createBrief tool surface.
-      const briefMode = (
-        (task.config as { brief?: { mode?: string } } | null)?.brief?.mode === 'agent'
-          ? 'agent'
-          : 'auto'
-      ) as 'agent' | 'auto';
+      const briefMode = getBriefMode(task);
       const pluginIds: string[] = [];
       // Mount BriefIdentifier (createBrief + requestCheckpoint) only in the
       // legacy 'agent' path; in 'auto' the agent must not also call
       // createBrief or we'd double up.
       if (briefMode === 'agent' && !reviewConfig?.enabled && checkpoint.onAgentRequest !== false) {
-        pluginIds.push(BriefIdentifier);
+        // With the card tool, since createBrief can carry a card this run drew.
+        pluginIds.push(BriefIdentifier, A2uiIdentifier);
       }
       // The Acceptance runs inside the Task, so the builder needs listCriteria +
       // submitEvidence for the whole run — not only in the post-run evidence
@@ -372,6 +405,15 @@ export class TaskRunnerService {
       // A task whose results post to a Channel is told so, and may answer with a card.
       const channelDelivery = taskChannelDeliveryRun(taskConfig);
       if (channelDelivery) pluginIds.push(...channelDelivery.additionalPluginIds);
+      // Otherwise the brief written after the run can carry a card. Not for a run that gets no
+      // such brief (a review or a Goal reports it), nor an external agent, which has no card tool.
+      const drawsBriefCard =
+        !channelDelivery &&
+        briefMode === 'auto' &&
+        !reviewConfig?.enabled &&
+        trigger !== 'goal' &&
+        !(await this.agentModel.getAgentAgencyConfig(agentRef))?.heterogeneousProvider;
+      if (drawsBriefCard) pluginIds.push(A2uiIdentifier);
 
       // The pin never follows later Agent changes, so a stale pin is corrected
       // here. A model-only override drops the previous provider and resolves one
@@ -438,6 +480,7 @@ export class TaskRunnerService {
       log('runTask: %s (continue=%s, model=%s)', taskIdentifier, continueTopicId, model);
 
       const result = await aiAgentService.execAgent({
+        turnSource,
         // What started this run, on the operation itself: a tool deciding whether
         // an unattended run is the owner's own automation reads it from there.
         onOperationCreated: async (operationId) => {
@@ -445,10 +488,16 @@ export class TaskRunnerService {
             operationId,
             {
               ...taskRunMetadata(task.id, trigger),
-              // Keys the responsible person allowed on the Task, for a tick of the Task as it is.
+              // Keys the responsible person allowed on the Task, for a tick of the Task as it is,
+              // or their own trial run of it. A continued topic or another device or model is not
+              // the run a tick would do.
               ...taskRunCredentialMetadata(task, {
                 context: promptContext,
                 extraPrompt,
+                startedBy:
+                  startedByPerson && !continueTopicId && !deviceId && !model
+                    ? this.userId
+                    : undefined,
                 trigger,
               }),
             },
@@ -456,7 +505,7 @@ export class TaskRunnerService {
           await onOperationCreated?.(operationId);
         },
         ...(isSlug ? { slug: agentRef } : { agentId: agentRef }),
-        additionalPluginIds: pluginIds,
+        additionalPluginIds: [...new Set(pluginIds)],
         ...(typeof taskConfig.model === 'string' && { model: taskConfig.model }),
         ...(typeof taskConfig.provider === 'string' && { provider: taskConfig.provider }),
         hooks: createTaskRunHooks({
@@ -470,6 +519,7 @@ export class TaskRunnerService {
         ...(attachmentFileIds.length > 0 ? { fileIds: attachmentFileIds } : {}),
         ...(maxSteps ? { maxSteps } : {}),
         ...(channelDelivery && { instructions: channelDelivery.instructions }),
+        ...(drawsBriefCard && { instructions: BRIEF_CARD_INSTRUCTION }),
         prompt,
         taskId: task.id,
         title: extraPrompt ? extraPrompt.slice(0, 100) : task.name || task.identifier,

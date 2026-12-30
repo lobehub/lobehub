@@ -1,12 +1,11 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
-import { Button, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, Empty, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import {
   CloudOffIcon,
-  LoaderCircleIcon,
   MonitorOffIcon,
   RotateCwIcon,
   SquareTerminalIcon,
@@ -40,18 +39,18 @@ const shellName = (shell: string) => shell.split(/[/\\]/).at(-1) || shell;
 interface StateProps {
   action?: ReactNode;
   description?: string;
-  icon: LucideIcon;
-  spin?: boolean;
+  /** Left out while waiting: the loader stands in its place. */
+  icon?: LucideIcon;
   title: string;
 }
 
-const TerminalState = memo<StateProps>(({ action, description, icon, spin, title }) => (
+const TerminalState = memo<StateProps>(({ action, description, icon, title }) => (
   <Flexbox align={'center'} flex={1} justify={'center'} padding={24}>
     <Empty
       action={action}
       description={description}
-      icon={spin ? undefined : icon}
-      image={spin ? <Icon spin icon={icon} size={ICON_DISPLAY_SIZE.sm} /> : undefined}
+      icon={icon}
+      image={icon ? undefined : <Spin size={ICON_DISPLAY_SIZE.sm} variant={'network'} />}
       title={title}
     />
   </Flexbox>
@@ -98,16 +97,12 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
   const renderAvailability = () => {
     switch (availability) {
       case 'checking': {
-        return (
-          <TerminalState spin icon={LoaderCircleIcon} title={t('devices.terminal.checking')} />
-        );
+        return <TerminalState title={t('devices.terminal.checking')} />;
       }
       case 'waking': {
         return (
           <TerminalState
-            spin
             description={t('devices.terminal.wakingDesc')}
-            icon={LoaderCircleIcon}
             title={t('devices.terminal.waking')}
           />
         );
@@ -191,9 +186,7 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
         );
       }
       default: {
-        return (
-          <TerminalState spin icon={LoaderCircleIcon} title={t('devices.terminal.connecting')} />
-        );
+        return <TerminalState title={t('devices.terminal.connecting')} />;
       }
     }
   };
@@ -207,6 +200,9 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
 
   return (
     <Flexbox gap={8}>
+      <Text fontSize={12} type={'secondary'}>
+        {t('devices.terminal.hint')}
+      </Text>
       <TerminalWindow
         connection={connection}
         restartDisabled={!gateOpen || state.status === 'opening'}
@@ -216,9 +212,6 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
       >
         {renderBody()}
       </TerminalWindow>
-      <Text fontSize={12} type={'secondary'}>
-        {t('devices.terminal.hint')}
-      </Text>
     </Flexbox>
   );
 });

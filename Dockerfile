@@ -106,6 +106,7 @@ RUN pnpm exec esbuild scripts/elasticsearchSync/cli.ts --bundle --platform=node 
 RUN pnpm exec esbuild scripts/elasticsearchCleanupIneligibleMessages/cli.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-ineligible-message-cleanup.cjs --external:pg --external:drizzle-orm '--external:drizzle-orm/*'
 RUN pnpm exec esbuild scripts/pgSearchCleanup/index.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-pg-search-cleanup.cjs --external:pg
 RUN pnpm exec esbuild scripts/s3OrphanCleanup/index.ts --bundle --platform=node --format=cjs --outfile=/app/s3-orphan-cleanup.cjs --external:pg
+RUN pnpm exec esbuild scripts/evalEntry/index.ts --bundle --platform=node --format=cjs --outfile=/app/eval.cjs --external:pg
 
 # The server bundle inlines every JS dependency; only the native and binary packages listed in
 # apps/server/honoExternals.ts stay external. The migration and search scripts load pg and
@@ -152,6 +153,7 @@ COPY --from=builder /app/fts-search-elasticsearch-sync.cjs /app/fts-search-elast
 COPY --from=builder /app/fts-search-ineligible-message-cleanup.cjs /app/fts-search-ineligible-message-cleanup.cjs
 COPY --from=builder /app/fts-search-pg-search-cleanup.cjs /app/fts-search-pg-search-cleanup.cjs
 COPY --from=builder /app/s3-orphan-cleanup.cjs /app/s3-orphan-cleanup.cjs
+COPY --from=builder /app/eval.cjs /app/eval.cjs
 
 COPY --from=builder /deps/node_modules /app/node_modules
 

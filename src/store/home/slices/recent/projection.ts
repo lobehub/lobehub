@@ -35,13 +35,25 @@ export const createRecentQueryKey = (
   { types = 'sidebar', view }: Omit<RecentListParams, 'limit'> = {},
 ): string => `${types}/${view ?? 'any'}/limit:${limit}`;
 
+/** Every query of the `sidebar` feed, whatever its limit and view. */
+export const isSidebarRecentQueryKey = (queryKey: string): boolean =>
+  queryKey.startsWith('sidebar/');
+
+export interface RecentRow extends RecentItem {
+  /**
+   * Client only: the topic behind this row is still being created by its first
+   * send, so `id` is a placeholder nothing can be renamed or deleted by.
+   */
+  creating?: boolean;
+}
+
 /**
  * Recent documents / tasks / topics, one entry per query: the sidebar asks for
  * `pageSize + 1` chats and pages, the drawer for 50, Home chat mode for its
  * own topics and the tray for every type. localStorage keeps their first frame
  * instant.
  */
-export const recentListResource = defineReplica<RecentListParams, RecentItem[]>({
+export const recentListResource = defineReplica<RecentListParams, RecentRow[]>({
   key: ({ limit, types, view }) => createRecentQueryKey(limit, { types, view }),
   name: 'recentList',
   storage: 'localStorage',

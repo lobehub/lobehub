@@ -183,16 +183,17 @@ export class AgentAccountRestService extends BaseService {
 
   /**
    * A routing handle is unique deployment-wide and some providers hand out a
-   * finite pool, so "already bound" and "no number left" are 409s the caller
-   * can act on. A request no state would admit — mounting on a managed
-   * provider, patching a provider-owned field — is a 400. Neither is a 500.
+   * finite pool, so "already bound", "no number left" and "this person has as
+   * many as allowed" are 409s the caller can act on. A request no state would
+   * admit — mounting on a managed provider, patching a provider-owned field —
+   * is a 400. Neither is a 500.
    */
   private toServiceError(error: unknown): unknown {
     if (!isAgentAccountError(error)) return error;
 
-    return error.reason === 'conflict'
-      ? this.createConflictError(error.message)
-      : this.createValidationError(error.message);
+    return error.reason === 'invalid'
+      ? this.createValidationError(error.message)
+      : this.createConflictError(error.message);
   }
 
   /** Patch the non-secret fields; `status` moves through revoke, not here. */

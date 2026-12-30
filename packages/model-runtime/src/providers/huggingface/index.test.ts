@@ -162,18 +162,24 @@ describe('LobeHuggingFaceAI', () => {
           temperature: 0.7,
           top_p: 0.9,
         };
+        const { signal } = new AbortController();
 
-        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance);
-
-        expect(mockClient.chatCompletionStream).toHaveBeenCalledWith({
-          endpointUrl: 'https://api.example.com/test-model',
-          max_tokens: 2048,
-          messages: payload.messages,
-          model: 'test-model',
-          stream: true,
-          temperature: 0.7,
-          top_p: 0.9,
+        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance, {
+          signal,
         });
+
+        expect(mockClient.chatCompletionStream).toHaveBeenCalledWith(
+          {
+            endpointUrl: 'https://api.example.com/test-model',
+            max_tokens: 2048,
+            messages: payload.messages,
+            model: 'test-model',
+            stream: true,
+            temperature: 0.7,
+            top_p: 0.9,
+          },
+          { signal },
+        );
       });
 
       it('should handle undefined baseURL', () => {
@@ -188,12 +194,18 @@ describe('LobeHuggingFaceAI', () => {
           model: 'test-model',
         };
 
-        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance);
+        params.customClient!.createChatCompletionStream(
+          mockClient,
+          payload as any,
+          mockInstance,
+          {},
+        );
 
         expect(mockClient.chatCompletionStream).toHaveBeenCalledWith(
           expect.objectContaining({
             endpointUrl: undefined,
           }),
+          { signal: undefined },
         );
       });
 
@@ -215,12 +227,18 @@ describe('LobeHuggingFaceAI', () => {
           ...topPInput,
         };
 
-        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance);
+        params.customClient!.createChatCompletionStream(
+          mockClient,
+          payload as any,
+          mockInstance,
+          {},
+        );
 
         expect(mockClient.chatCompletionStream).toHaveBeenCalledWith(
           expect.objectContaining({
             top_p: expected,
           }),
+          { signal: undefined },
         );
       });
     });

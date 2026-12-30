@@ -304,7 +304,7 @@ Client messages that target an op: verify the connection is subscribed to it (el
      resolved the same way `shareChat.refreshGatewayToken` resolves it (reuse its helper),
      without requiring a running operation.
      Keep `refreshGatewayToken` untouched (v1 path).
-3. `src/services/aiAgent.ts` `issueGatewayUserToken()` and `src/services/shareChat.ts`
+3. `src/services/gatewayToken.ts` `issueGatewayUserToken()` and `src/services/shareChat.ts`
    `issueGatewayUserToken(agentShareId)` wrappers.
 4. Tests for both procedures and the init body.
 
@@ -375,7 +375,7 @@ Behavior:
   removed. Web takes v2 wherever `serverConfig.agentGatewayProtocol === 2`._
 - `GatewayActionImpl.createClient(options, ctx)` — when the flag is on, return
   `createOperationClient(getMux(identity), operationId, {...})` where `identity` is
-  `'owner'` (getToken = `aiAgentService.issueGatewayUserToken`) or `share:${agentShareId}`
+  `'owner'` (getToken = `issueGatewayUserToken`) or `share:${agentShareId}`
   (getToken = `shareChatService.issueGatewayUserToken(agentShareId)`); one
   `GatewayMuxClient` per identity per page (module-level registry). Flag off ⇒ v1
   `AgentStreamClient` exactly as today.

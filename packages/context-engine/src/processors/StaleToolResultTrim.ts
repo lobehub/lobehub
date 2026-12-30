@@ -4,6 +4,7 @@ import debug from 'debug';
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
 import { toEpochMs } from '../utils/toEpochMs';
+import { trimStaleScreenCapture } from './staleScreenCapture';
 import { webResultExcerpt } from './webResultExcerpt';
 
 declare module '../types' {
@@ -1174,6 +1175,9 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
         rule: 'staleMessageImages',
       };
     }
+
+    const staleCapture = trimStaleScreenCapture(identifier, message);
+    if (staleCapture) return { content: staleCapture, rule: 'staleScreenCapture' };
 
     if (
       identifier &&

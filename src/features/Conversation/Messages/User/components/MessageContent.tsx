@@ -63,7 +63,8 @@ const UserMessageContent = memo<UIChatMessage>(
     return (
       <Flexbox gap={8} id={id}>
         {selections && selections.length > 0 && <PageSelections selections={selections} />}
-        {textBody && <CollapsibleContent>{textBody}</CollapsibleContent>}
+        {/* A Channel prompt clamps its own request, leaving its context fold out of the clamp. */}
+        {channelPrompt ? textBody : textBody && <CollapsibleContent>{textBody}</CollapsibleContent>}
         {imageList && imageList?.length > 0 && (
           <ImageFileListViewer items={imageList} messageId={id} />
         )}

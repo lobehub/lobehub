@@ -47,6 +47,21 @@ describe('mobile settings Header', () => {
     expect(within(screen.getByRole('banner')).getByText(title)).toBeInTheDocument();
   });
 
+  it.each([
+    ['oauth-apps', 'auth:tab.oauthApps'],
+    ['credential', 'setting:tab.creds'],
+    ['environments', 'setting:tab.environmentsAndCreds'],
+    ['labs', 'labs:title'],
+  ])('resolves the personal %s title', (tab, title) => {
+    render(
+      <MemoryRouter initialEntries={[`/settings/${tab}`]}>
+        <Header />
+      </MemoryRouter>,
+    );
+
+    expect(within(screen.getByRole('banner')).getByText(title)).toBeInTheDocument();
+  });
+
   it('recognizes a query-selected workspace provider and titles it', () => {
     render(
       <MemoryRouter initialEntries={['/acme/settings/provider?active=provider&provider=openai']}>

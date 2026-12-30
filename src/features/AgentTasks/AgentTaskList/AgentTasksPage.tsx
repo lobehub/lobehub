@@ -349,13 +349,8 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
       : undefined,
   );
   // The one read of the project list for this page; rows map ids through its cache.
-  const {
-    enabled: projectsEnabled,
-    error: projectsError,
-    projects,
-    retry: retryProjects,
-  } = useTaskProjectList();
-  const canGroupByProject = projectsEnabled && !projectId;
+  const { error: projectsError, projects, retry: retryProjects } = useTaskProjectList();
+  const canGroupByProject = !projectId;
   const viewOptions = useMemo(() => {
     const options = dropMissingLabelGroupings(
       normalizeTaskListViewOptions(rawViewOptions),

@@ -69,7 +69,8 @@ export interface RelayBatchUploaderOptions {
  *   reaches the server in order; a transient failure retries the same `seq`,
  *   which the server dedupes
  * - an empty batch is sent after 10 s without output, so a model that is
- *   still loading is not taken for a lost executor
+ *   still loading is not taken for a lost executor; it says whether the
+ *   provider sent anything in the meantime ({@link heard})
  * - any refusal (`409` claimed elsewhere, `410` closed, `cancel: true` on the
  *   ack, …) is reported once through `onRejected` and ends the upload
  */
@@ -83,6 +84,7 @@ export class RelayBatchUploader {
   private sending: Promise<void> = Promise.resolve();
   private rejected: RelayUploadRejection | undefined;
   private finished = false;
+  private providerAlive = false;
   /** Aborts the upload request in flight once the uploader is disposed. */
   private readonly inFlight = new AbortController();
 
@@ -108,6 +110,11 @@ export class RelayBatchUploader {
     }, LLM_RELAY_HEARTBEAT_MS / 2);
 
     return true;
+  }
+
+  /** The provider sent something. The next heartbeat says so, if there is no output before it. */
+  heard() {
+    this.providerAlive = true;
   }
 
   push(chunk: RelayProtocolChunk) {
@@ -183,8 +190,10 @@ export class RelayBatchUploader {
       chunks,
       clientId: this.options.clientId,
       ...(final && { final }),
+      ...(this.providerAlive && !final && chunks.length === 0 && { providerAlive: true }),
       seq: this.seq,
     };
+    this.providerAlive = false;
     this.lastSentAt = Date.now();
     this.sending = this.sending.then(() => this.send(batch));
     return this.sending;

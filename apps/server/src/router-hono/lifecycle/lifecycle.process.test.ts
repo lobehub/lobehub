@@ -1,8 +1,11 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { once } from 'node:events';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
+import { openInternalTls } from '@lobechat/proto/tls';
+import { createTestCa, createTlsDir } from '@lobechat/proto/tls.testHelper';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const fixture = fileURLToPath(new URL('fixtures/standalone-server.mts', import.meta.url));
@@ -12,8 +15,9 @@ afterEach(() => {
   children.clear();
 });
 
-async function launch({ drainDelayMs = 500, timeoutMs = 20_000 } = {}) {
-  const child = fork(fixture, [String(drainDelayMs), String(timeoutMs)], {
+async function launch({ drainDelayMs = 500, port = 0, timeoutMs = 20_000, tlsDir = '' } = {}) {
+  const child = fork(fixture, [String(drainDelayMs), String(timeoutMs), String(port)], {
+    env: { ...process.env, INTERNAL_TLS_DIR: tlsDir },
     execArgv: ['--import', 'tsx', '--no-warnings'],
     silent: true,
   });
@@ -22,12 +26,12 @@ async function launch({ drainDelayMs = 500, timeoutMs = 20_000 } = {}) {
   child.stdout!.on('data', (chunk) => (output += chunk));
   child.stderr!.on('data', (chunk) => (output += chunk));
   const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>;
-  const [{ applicationPort, internalPort, managementPort }] = (await Promise.race([
+  const [{ applicationPort, internalPort, internalTlsPort, managementPort }] = (await Promise.race([
     once(child, 'message'),
     exited.then(([code, signal]) => {
       throw new Error(`fixture exited before listening: ${code ?? signal}\n${output}`);
     }),
-  ])) as [{ applicationPort: number; internalPort: number; managementPort: number }];
+  ])) as [Record<`${'application' | 'internal' | 'internalTls' | 'management'}Port`, number>];
 
   const probe = async (path: string) => {
     const response = await fetch(`http://127.0.0.1:${managementPort}${path}`);
@@ -48,7 +52,7 @@ async function launch({ drainDelayMs = 500, timeoutMs = 20_000 } = {}) {
       });
       req.end();
     });
-  return { child, exited, get, internalPort, output: () => output, probe };
+  return { child, exited, get, internalPort, internalTlsPort, output: () => output, probe };
 }
 
 describe('Kubernetes lifecycle in a real process', { timeout: 20_000 }, () => {
@@ -126,6 +130,28 @@ describe('Kubernetes lifecycle in a real process', { timeout: 20_000 }, () => {
     expect(await exited).toEqual([0, null]);
   });
 
+  it('answers callers with a certificate just as long', async () => {
+    const ca = await createTestCa();
+    const { child, exited, get, internalPort, internalTlsPort } = await launch({
+      drainDelayMs: 100,
+      tlsDir: createTlsDir(await ca.production('lobehub'), ca),
+    });
+    const caller = openInternalTls(createTlsDir(await ca.production('oidc'), ca));
+    const ask = async () => (await caller.fetch(`https://localhost:${internalTlsPort}/`)).text();
+    expect(await ask()).toBe('caller oidc');
+    expect(await (await get('/', internalPort)).body).toBe('internal');
+    const stream = await get('/stream');
+
+    child.kill('SIGTERM');
+    await vi.waitFor(() => expect(get('/refused')).rejects.toMatchObject({ code: 'ECONNREFUSED' }));
+    expect(await ask()).toBe('caller oidc');
+
+    child.send('finish');
+    await stream.body;
+    expect(await exited).toEqual([0, null]);
+    caller.close();
+  });
+
   it('exits 0 after the drain delay when idle', async () => {
     const { child, exited } = await launch({ drainDelayMs: 200 });
     child.kill('SIGTERM');
@@ -143,5 +169,35 @@ describe('Kubernetes lifecycle in a real process', { timeout: 20_000 }, () => {
       'shutdown timed out after 1000 ms with 1 request(s) still open and 1 after() task(s) unfinished; exiting 1 and abandoning them',
     );
     await expect(stream.body).rejects.toThrow();
+  });
+});
+
+describe('errors nothing caught, in a real process', { timeout: 20_000 }, () => {
+  it.each([
+    ['/uncaught', '[process] uncaughtException:', 'connection dropped'],
+    ['/unhandled', '[process] unhandledRejection:', 'nobody awaited this'],
+  ])('logs the one from %s and keeps serving', async (path, prefix, message) => {
+    const { child, get, output } = await launch();
+    const stream = await get('/stream');
+
+    const failing = await get(path);
+    await failing.body;
+    await vi.waitFor(() => expect(output()).toContain(prefix));
+
+    expect(output()).toContain(message);
+    child.send('finish');
+    expect(await stream.body).toBe('data: open\n\ndata: complete\n\n');
+    expect(await (await get('/')).body).toBe('ok');
+  });
+
+  it('still exits when the port is already in use', async () => {
+    const taken = createServer().listen(0, '127.0.0.1');
+    await once(taken, 'listening');
+    try {
+      const { port } = taken.address() as AddressInfo;
+      await expect(launch({ port })).rejects.toThrow(/exited before listening[\s\S]*EADDRINUSE/);
+    } finally {
+      taken.close();
+    }
   });
 });

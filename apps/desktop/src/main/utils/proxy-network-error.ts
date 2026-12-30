@@ -1,3 +1,5 @@
+import { isLocalNetworkDenial } from './localNetworkDenial';
+
 // Local mirror of `@lobechat/types`' ChatErrorType RemoteServer* members —
 // the desktop tsconfig doesn't expose `@lobechat/types` (runtime stub leak risk).
 export type ProxyNetworkErrorType =
@@ -6,7 +8,8 @@ export type ProxyNetworkErrorType =
   | 'RemoteServerDNSFailed'
   | 'RemoteServerConnectionRefused'
   | 'RemoteServerCertInvalid'
-  | 'RemoteServerUnreachable';
+  | 'RemoteServerUnreachable'
+  | 'RemoteServerLocalNetworkDenied';
 
 const MATCHERS: [RegExp, ProxyNetworkErrorType][] = [
   [/INTERNET_DISCONNECTED/i, 'RemoteServerOffline'],
@@ -19,7 +22,12 @@ const MATCHERS: [RegExp, ProxyNetworkErrorType][] = [
   [/CERT_|_CERT|SSL_|_SSL|CERTIFICATE/i, 'RemoteServerCertInvalid'],
 ];
 
-export const classifyProxyNetworkError = (reason: string): ProxyNetworkErrorType => {
+export const classifyProxyNetworkError = (
+  reason: string,
+  url?: string,
+  platform: NodeJS.Platform = process.platform,
+): ProxyNetworkErrorType => {
+  if (isLocalNetworkDenial(reason, url, platform)) return 'RemoteServerLocalNetworkDenied';
   for (const [pattern, errorType] of MATCHERS) {
     if (pattern.test(reason)) return errorType;
   }

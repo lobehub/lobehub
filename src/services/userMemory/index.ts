@@ -97,14 +97,6 @@ class UserMemoryService {
     return lambdaClient.userMemories.toolSearchMemory.query(params);
   };
 
-  /**
-   * Retrieve memories for a specific topic
-   * Uses the topic's historySummary as the search query
-   */
-  retrieveMemoryForTopic = async (topicId: string): Promise<SearchMemoryResult> => {
-    return lambdaClient.userMemories.retrieveMemoryForTopic.query({ topicId });
-  };
-
   searchMemory = async (params: SearchMemoryParams): Promise<SearchMemoryResult> => {
     return lambdaClient.userMemories.toolSearchMemory.query(params);
   };

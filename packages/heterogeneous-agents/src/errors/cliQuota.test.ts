@@ -26,9 +26,21 @@ describe('classifyCliQuotaMessage', () => {
     ).toEqual({ kind: 'credit_limit' });
   });
 
+  it.each([
+    'Credit balance is too low',
+    'API Error: 402 Your eligible USD balance cannot cover this request',
+    '预扣费额度失败, 用户剩余额度: ＄0.02',
+    'turn failed: Insufficient Balance',
+  ])('reads an empty balance as a credit limit: %s', (message) => {
+    expect(classifyCliQuotaMessage(message)).toEqual({ kind: 'credit_limit' });
+  });
+
   it('names the window CC reports in prose', () => {
     expect(
       classifyCliQuotaMessage("You've hit your session limit · resets 6:30pm (Asia/Shanghai)"),
+    ).toEqual({ kind: 'usage_limit', rateLimitType: 'five_hour' });
+    expect(
+      classifyCliQuotaMessage("You've hit your 5-hour limit · resets 2026-12-26T20:00:00Z"),
     ).toEqual({ kind: 'usage_limit', rateLimitType: 'five_hour' });
     expect(classifyCliQuotaMessage("You've hit your weekly limit · resets Jul 3 at 1pm")).toEqual({
       kind: 'usage_limit',

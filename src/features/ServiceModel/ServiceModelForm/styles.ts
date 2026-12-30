@@ -14,6 +14,7 @@ export const styles = stylex.create({
     fontSize: cssVar.fontSizeSM,
     fontWeight: 500,
     lineHeight: 1.5,
+    whiteSpace: 'nowrap',
   },
   sectionDesc: {
     color: cssVar.colorTextTertiary,

@@ -8,6 +8,7 @@ import {
   type SoftDeleteOptions,
   trashStamp,
 } from '../../utils/softDelete';
+import { deleteTurnSource } from '../../utils/turnDeletion';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { TopicModelContext } from './context';
 
@@ -188,9 +189,11 @@ export const purge = async (ctx: TopicModelContext, ids: string[]): Promise<stri
   if (ids.length === 0) return [];
   // Only rows still stamped: a restore that commits between the registry
   // read and this delete must win, not be hard-deleted as a stale purge.
-  const rows = await ctx.db
-    .delete(topics)
-    .where(and(inArray(topics.id, ids), ctx.trashScope(), isTrashed(topics.isDeleted)))
-    .returning({ id: topics.id });
+  const rows = await deleteTurnSource(
+    ctx.db,
+    topics,
+    and(inArray(topics.id, ids), ctx.trashScope(), isTrashed(topics.isDeleted)),
+    (tx, filter) => tx.delete(topics).where(filter).returning({ id: topics.id }),
+  );
   return rows.map((row) => row.id);
 };

@@ -22,6 +22,7 @@ import { MessageModel } from '@/database/models/message';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { mapAgentInterventionStateTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import type { AiAgentService } from '@/server/services/aiAgent';
 import type { AgentShareGate } from '@/server/services/aiAgent/shareGate/types';
@@ -30,6 +31,9 @@ import {
   TopicStartReservationError,
   TopicStartTopicNotFoundError,
 } from '@/server/services/aiAgent/topicStartReservation';
+import { dispatchTurnResolution } from '@/server/services/goAgentRuntime/turn/decide';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 
 import { mergeContinuationUserInterventionConfig } from './continuationInterventionConfig';
 
@@ -471,6 +475,18 @@ export const dispatchClaimedAgentIntervention = async (
   } = {},
 ): Promise<{ execution?: ExecAgentResult; status: AgentInterventionReviewStatus }> => {
   const { runtimeAction } = resolution;
+  if (isTurn(runtimeAction.operationId) && readGoAgentRuntimeDeployment()) {
+    const { execution, status } = await dispatchTurnResolution(
+      turnServices(ctx.serverDB),
+      resolution,
+      { accepts: options, actorId: ctx.userId, visitor: !!ctx.shareGate },
+    ).catch((error) => {
+      throw mapDispatchError(error);
+    });
+    if (!execution) return { status };
+    const token = await ctx.aiAgentService.signStreamToken(ctx.shareGate?.visitorUserId);
+    return { execution: { ...execution, token }, status };
+  }
   let execution: ExecAgentResult | undefined;
   const publishedStatus = publishedStatusForRuntimeAction(runtimeAction);
   const dispatchProbe = await probeRuntimeActionDispatch(resolution, ctx);

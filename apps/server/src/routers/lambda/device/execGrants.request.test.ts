@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { execGrantsRouter } from './execGrants';
 
-const { grants, notify } = vi.hoisted(() => ({
+const { findOperation, grants, notify } = vi.hoisted(() => ({
+  findOperation: vi.fn(),
   grants: new Map<string, any>(),
   notify: vi.fn(async () => {}),
 }));
@@ -40,6 +41,11 @@ const devices: Record<string, { userId: string; visibility: 'private' | 'public'
   'private-of-b': { userId: 'member-b', visibility: 'private' },
   'public-of-b': { userId: 'member-b', visibility: 'public' },
 };
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: class {
+    findOwnOperationById = findOperation;
+  },
+}));
 vi.mock('@/database/models/device', () => ({
   DeviceModel: class {
     async findWorkspaceDeviceById(deviceId: string) {
@@ -160,6 +166,40 @@ describe('device exec requests', () => {
       oidcAuth: { operation_id: 'op-1' },
     }).requestDeviceExec({ deviceId: 'public-of-b' });
     expect(again).toMatchObject({ requestId: (first as any).requestId });
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the authenticated Cloud operation in the approval request', async () => {
+    findOperation.mockResolvedValue({
+      id: 'op-channel',
+      metadata: {},
+      status: 'running',
+      userId: 'member-a',
+      workspaceId: 'ws-1',
+    });
+    const auth = {
+      device_exec_operation_id: 'op-channel',
+      device_exec_workspace_id: 'ws-1',
+      purpose: 'cli-sandbox',
+      sub: 'member-a',
+    };
+    const first = await caller('member-a', 'member', { oidcAuth: auth }).requestDeviceExec({
+      command: 'ls',
+      deviceId: 'public-of-b',
+    });
+    expect(first).toMatchObject({ status: 'pending' });
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agt-1',
+        channelId: 'chn-1',
+        operationId: 'op-channel',
+      }),
+    );
+    await expect(
+      caller('member-a', 'member', {
+        oidcAuth: { ...auth, device_exec_workspace_id: 'ws-other' },
+      }).requestDeviceExec({ deviceId: 'public-of-b' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(notify).toHaveBeenCalledTimes(1);
   });
 

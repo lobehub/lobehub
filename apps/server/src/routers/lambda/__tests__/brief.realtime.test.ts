@@ -44,6 +44,58 @@ const { briefRouter } = await import('../brief');
 
 const caller = () => briefRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
 
+describe('briefRouter.create card', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const create = (component: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    caller().create({
+      summary: 's',
+      surface: {
+        operations: [
+          {
+            updateComponents: { components: [{ id: 'root', ...component }], surfaceId: 'rate' },
+            version: '1.0',
+          },
+        ],
+      },
+      title: 't',
+      type: 'insight',
+      ...extra,
+    } as any);
+  const stat = { component: 'Stat', label: 'Failure rate', value: '4.2%' };
+
+  it('stores the checked card in metadata.surface', async () => {
+    await create(stat);
+    expect(model.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: { surface: expect.objectContaining({ surfaceId: 'rate' }) },
+      }),
+    );
+    expect(model.create).toHaveBeenCalledWith(
+      expect.not.objectContaining({ surface: expect.anything() }),
+    );
+  });
+
+  it('refuses a card with an input as a bad request', async () => {
+    await expect(
+      create({ component: 'TextField', label: 'Reason', value: '' }),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringContaining('remove TextField (root)'),
+    });
+    expect(model.create).not.toHaveBeenCalled();
+  });
+
+  it('stores noChange as info, without the card', async () => {
+    await create(stat, { noChange: true, priority: 'normal' });
+    expect(model.create).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { noChange: true }, priority: 'info' }),
+    );
+  });
+});
+
 describe('briefRouter realtime notices', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -1,4 +1,4 @@
-import type { BriefDecisionDraft, BriefDecisionRef } from './brief/decision';
+import type { BriefDecisionDraft, BriefDecisionPoint, BriefDecisionRef } from './brief/decision';
 
 /**
  * A `decision` message: a round of things an Agent needs its requester to settle, posted with
@@ -68,6 +68,10 @@ export interface ChannelDecision {
 export interface ChannelDecisionActionInput {
   key: string;
   label: string;
+  /** What picking it means, in one line. */
+  note?: string;
+  /** What follows once it is picked. */
+  points?: BriefDecisionPoint[];
   /** `comment` asks the person for text; defaults to `resolve`. */
   type?: 'comment' | 'resolve';
 }
@@ -81,6 +85,8 @@ export interface ChannelDecisionItemInput {
   /** `execute` only: the full instruction the Agent doing it receives. */
   instruction?: string;
   kind: ChannelDecisionItemKind;
+  /** `decide` only: what happens if the answer is no, the risk and the like, one line each. */
+  points?: BriefDecisionPoint[];
   /** `decide` only: the action key the Agent advises. */
   recommendedAction?: string;
   /** `execute` only: Agents suggested for the work, the sender first. */
@@ -93,6 +99,8 @@ export interface ChannelDecisionItemInput {
   suggestion?: string;
   /** `decide`: the background the person needs. `execute`: what the work is about. */
   summary?: string;
+  /** `decide` only: the A2UI messages of one display-only card, kept as `metadata.surface`. */
+  surface?: { operations: Record<string, unknown>[] };
   /** The question to settle, or the work to do. */
   title: string;
 }

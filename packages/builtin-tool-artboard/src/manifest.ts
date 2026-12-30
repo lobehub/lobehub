@@ -196,7 +196,8 @@ export const ArtboardManifest: BuiltinToolManifest = {
       serializeBy: 'id',
     },
     {
-      description: 'Read one file of an artboard, to edit it with exact text.',
+      description:
+        'Read one file of an artboard: the text of a page, stylesheet or SVG, to edit it with exact text; an image is shown to you, with a file id and a link to download it.',
       name: ArtboardApiName.readArtboardFile,
       parameters: {
         additionalProperties: false,

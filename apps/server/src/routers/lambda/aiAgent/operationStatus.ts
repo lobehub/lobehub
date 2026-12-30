@@ -12,6 +12,9 @@ import {
   assertOperationStreamReadable,
   assertOperationVisibleToCaller,
 } from '@/server/routers/lambda/_helpers/operationReadGuard';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { turnEvents } from '@/server/services/goAgentRuntime/turn/journal';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 
 import { aiAgentBaseProcedure, aiAgentProcedure } from './procedures';
 import { createUiMessageFileUrlResolver } from './utils';
@@ -99,6 +102,9 @@ export const operationStatusRouter = router({
   getOperationStreamHistory: aiAgentBaseProcedure
     .input(GetOperationStreamHistorySchema)
     .query(async ({ input, ctx }) => {
+      if (isTurn(input.operationId))
+        return turnEvents(turnServices(ctx.serverDB), ctx, input.operationId, input);
+
       await assertOperationStreamReadable({
         db: ctx.serverDB,
         operationId: input.operationId,

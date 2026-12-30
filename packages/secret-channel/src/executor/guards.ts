@@ -26,8 +26,11 @@ export const checkSecureFieldTarget = (focused: FocusedElementInfo | undefined):
   };
 };
 
-/** Programs that read a password from the terminal with echo turned off. */
-export const TERMINAL_PASSWORD_PROGRAMS: readonly string[] = [
+/**
+ * Programs known to read a password without showing it. Not a list of what is allowed: any other
+ * command at a hidden prompt can be asked for too, and the card then says it is not one of these.
+ */
+const PASSWORD_PROGRAMS = new Set([
   'sudo',
   'su',
   'ssh',
@@ -41,13 +44,19 @@ export const TERMINAL_PASSWORD_PROGRAMS: readonly string[] = [
   'pinentry',
   'pinentry-curses',
   'pinentry-tty',
-];
+]);
 
 export interface TerminalStateInfo {
   /** Whether the tty echoes input (termios ECHO). */
   echo: boolean;
   /** Executable name or path of the terminal's foreground process group leader. */
   foregroundCommand: string;
+  /**
+   * Whether the tty hands input over line by line (termios ICANON). A program asking for a password
+   * hides the input and still reads a line; a shell editing its command line, an editor or a pager
+   * hides it too but reads key by key and draws what is typed itself.
+   */
+  lineMode: boolean;
 }
 
 const basename = (command: string): string => {
@@ -55,18 +64,26 @@ const basename = (command: string): string => {
   return first.slice(first.lastIndexOf('/') + 1);
 };
 
+/** Whether `command` is a program known to read passwords, rather than one the person must judge. */
+export const isPasswordProgram = (command: string): boolean =>
+  PASSWORD_PROGRAMS.has(basename(command));
+
+/**
+ * Whether the terminal waits at a hidden prompt. Which command may have the secret is the person's
+ * call: the request names it, and one that is not sudo or ssh takes a paired client to answer.
+ */
 export const checkTerminalPasswordTarget = (state: TerminalStateInfo | undefined): GuardResult => {
   if (!state) return { ok: false, reason: 'The terminal state could not be read.' };
-  const program = basename(state.foregroundCommand);
-  if (!TERMINAL_PASSWORD_PROGRAMS.includes(program))
-    return {
-      ok: false,
-      reason: `The terminal is running \`${program || 'unknown'}\`, not a password prompt such as sudo.`,
-    };
+  const program = basename(state.foregroundCommand) || 'unknown';
   if (state.echo)
     return {
       ok: false,
-      reason: 'The terminal is echoing input, so it is not at a password prompt yet.',
+      reason: `The terminal is running \`${program}\`, which shows what is typed, so it is not a password prompt (yet).`,
+    };
+  if (!state.lineMode && !isPasswordProgram(program))
+    return {
+      ok: false,
+      reason: `The terminal is running \`${program}\`, which reads key by key like a shell or an editor, so it is not a password prompt.`,
     };
   return { ok: true };
 };

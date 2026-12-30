@@ -9,7 +9,7 @@ import { toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { t } from 'i18next';
 
-import { type RealtimeTopic, useRealtimeTopic } from '@/libs/realtime';
+import type { RealtimeTopic } from '@/libs/realtime';
 import { cacheScope, createReplicaSlice, recordLens, revalidateReplica } from '@/libs/replica';
 import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { useClientDataSWR } from '@/libs/swr';
@@ -182,6 +182,17 @@ export class TaskDetailSliceActionImpl {
     this.#get = get;
     this.#detail = createReplicaSlice(taskDetailResource, {
       actionPrefix: 'taskDetail',
+      live: {
+        activeWhile: hasInFlightActivity,
+        fallbackMs: TASK_DETAIL_POLL_INTERVAL,
+        // Not relaxed for push: a task's status also moves through steps that announce no run
+        // (scheduling, review, verification), so the poll stays the guarantee.
+        liveMs: TASK_DETAIL_POLL_INTERVAL,
+        // A run settling is shown at once instead of on the next poll. A subtask's run reports
+        // under the subtask, so any run transition re-reads a detail that still has work in
+        // flight; a burst folds into one read.
+        topics: (_id, detail) => (hasInFlightActivity(detail) ? [ANY_RUN] : []),
+      },
       // Persist canonical entries through the replica; applied responses also
       // refresh aliases, instruction revisions and completed-run reconciliation.
       fetcher: (id) => this.#loadTaskDetail(id),
@@ -1024,22 +1035,12 @@ export class TaskDetailSliceActionImpl {
       async () => (await this.#hydrateTaskRef(taskRef!)) ?? this.#resolveViaDetail(taskRef!),
     );
     const taskId = knownId;
-    const shouldPoll = useTaskStore((state) =>
-      hasInFlightActivity(taskId ? state.taskDetailMap[taskId] : undefined),
-    );
     const sync = this.#detail.useSync(taskId, {
       onError: (error) => {
         if (taskId && (error as { code?: string } | undefined)?.code === 'TASK_NOT_FOUND')
           this.internal_dispatchTaskDetail({ id: taskId, type: 'deleteTaskDetail' });
       },
-      // Not relaxed for push: a task's status also moves through steps that announce no run
-      // (scheduling, review, verification), so the poll stays the guarantee.
-      refreshInterval: shouldPoll ? TASK_DETAIL_POLL_INTERVAL : 0,
     });
-    // A run settling is shown at once instead of on the next poll. A subtask's run reports under
-    // the subtask, so any run transition re-reads a detail that still has work in flight; the
-    // hook coalesces a burst into one read.
-    useRealtimeTopic(shouldPoll ? ANY_RUN : null, () => sync.revalidate());
     return {
       ...sync,
       error: resolution.error ?? sync.error,

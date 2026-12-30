@@ -15,6 +15,15 @@ declare global {
        * least 32 characters. To rotate a token, list the caller twice.
        */
       INTERNAL_RPC_TOKENS?: string;
+      /**
+       * The folder with `tls.crt`, `tls.key` and `ca.crt`, by which LobeHub's services know each
+       * other. With it, this server answers the same calls on a port where callers show a
+       * certificate, and shows its own to services whose address begins with `https://`.
+       * `INTERNAL_RPC_PORT` and its tokens are then only for callers that do not have one yet.
+       */
+      INTERNAL_TLS_DIR?: string;
+      /** The port for callers with a certificate, 8443 by default. */
+      INTERNAL_TLS_PORT?: string;
     }
   }
 }
@@ -35,17 +44,25 @@ const callers = z.string().transform((value, context) => {
 });
 
 export const getInternalRpcEnv = () => {
-  const port = process.env.INTERNAL_RPC_PORT?.trim() || undefined;
+  const dir = process.env.INTERNAL_TLS_DIR?.trim() || undefined;
+  const tokens = process.env.INTERNAL_RPC_TOKENS;
+  // With a certificate, nobody needs to have a token. Then their port stays closed.
+  const port =
+    dir && !tokens?.trim() ? undefined : process.env.INTERNAL_RPC_PORT?.trim() || undefined;
 
   return createEnv({
     runtimeEnv: {
       INTERNAL_RPC_PORT: port,
       // A deployment can have the credentials before it opens the port.
-      INTERNAL_RPC_TOKENS: port ? (process.env.INTERNAL_RPC_TOKENS ?? '') : undefined,
+      INTERNAL_RPC_TOKENS: port ? (tokens ?? '') : undefined,
+      INTERNAL_TLS_DIR: dir,
+      INTERNAL_TLS_PORT: (dir && process.env.INTERNAL_TLS_PORT?.trim()) || undefined,
     },
     server: {
       INTERNAL_RPC_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
       INTERNAL_RPC_TOKENS: callers.default([]),
+      INTERNAL_TLS_DIR: z.string().optional(),
+      INTERNAL_TLS_PORT: z.coerce.number().int().min(1).max(65_535).default(8443),
     },
   });
 };

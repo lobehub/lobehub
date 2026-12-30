@@ -53,7 +53,34 @@ The catalogue lives in `API_ERROR_CODES` (`src/common/errors.ts`) and is publish
 | `upstream_error`       | 500      | An upstream provider failed while serving the request.                                                  |
 | `service_unavailable`  | 503      | A dependency is temporarily unavailable.                                                                |
 
-`POST /api/v1/responses` speaks OpenResponses, so its HTTP errors keep the protocol's body — `{ "error": { "type", "message", "code", "param" }, "requestId" }` — with `code` taken from the same catalogue. The heterogeneous-agent relays (`/anthropic`, `/openai`) keep their vendors' error bodies; they still carry `X-Request-Id`.
+`POST /api/v1/responses` speaks OpenResponses, so its HTTP errors keep the protocol's body — `{ "error": { "type", "message", "code", "param" }, "requestId" }` — with `code` taken from the same catalogue. The OpenAI- and Anthropic-compatible routes (`/openai/*`, `/anthropic/*`) answer in their vendor's error shape — OpenAI's `{ "error": { "message", "type", "param", "code" }, "requestId" }`, Anthropic's `{ "type": "error", "error": { "type", "message" }, "request_id" }` — and runtime failures add `x-should-retry`; they still carry `X-Request-Id`.
+
+## OpenAI- and Anthropic-compatible endpoints
+
+A LobeHub API key (or OAuth token) can drive the caller's own enabled chat models through the vendor SDKs. Calls run on the caller's provider settings and credits, like the chat UI; nothing is stored as a conversation.
+
+| SDK       | Base URL                    | Endpoints                                                    |
+| --------- | --------------------------- | ------------------------------------------------------------ |
+| OpenAI    | `<origin>/api/v1/openai/v1` | `GET /models`, `GET /models/{id}`, `POST /chat/completions`  |
+| Anthropic | `<origin>/api/v1/anthropic` | `GET /v1/models`, `GET /v1/models/{id}`, `POST /v1/messages` |
+
+- Model ids are `<provider>/<model>` (`lobehub/deepseek-flash`, `openrouter/openai/gpt-4o`). A bare model id takes the first enabled provider that offers it. Providers only the caller's device reaches (a local Ollama) are not listed.
+- Any enabled chat model answers on either protocol: `/v1/messages` is not limited to Claude.
+- Anthropic SDKs and Claude Code may send the key as `x-api-key` (accepted on `/anthropic/*` only) or `Authorization: Bearer`. Restricted keys need `model:invoke`; listing also accepts `model:read`.
+- Both endpoints stream with `stream: true`. Chat Completions sends reasoning as `reasoning_content` and usage with `stream_options.include_usage`.
+
+```ts
+const openai = new OpenAI({
+  apiKey: LOBEHUB_API_KEY,
+  baseURL: 'https://app.lobehub.com/api/v1/openai/v1',
+});
+await openai.chat.completions.create({
+  messages: [{ content: 'Hi', role: 'user' }],
+  model: 'lobehub/deepseek-flash',
+});
+```
+
+`/openai/v1/responses` and operation-token calls to `/anthropic/v1/messages` are the heterogeneous-agent relays: they accept only the operation token a server-default agent run is given.
 
 ## Pagination
 

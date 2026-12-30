@@ -143,7 +143,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [macos-latest, macos-15-intel, windows-2025, ubuntu-latest]
+        os: [xcode-27, macos-26-intel, windows-2025, ubuntu-latest]
     steps:
       - uses: actions/checkout@v7
 

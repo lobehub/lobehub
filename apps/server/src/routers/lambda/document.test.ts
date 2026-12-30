@@ -55,6 +55,15 @@ vi.mock('@/server/services/file', () => ({
     return { getFileAccessUrl: mocks.getFileAccessUrl };
   }),
 }));
+const { leaveBlockedPageRoom, resolvePageAccess } = vi.hoisted(() => ({
+  leaveBlockedPageRoom: vi.fn(),
+  resolvePageAccess: vi.fn(),
+}));
+vi.mock('@/server/services/pageCollab', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolvePageAccess,
+}));
+vi.mock('@/server/services/pageCollab/singleWriter', () => ({ leaveBlockedPageRoom }));
 vi.mock('./_helpers/knowledgeBaseAccess', () => ({
   assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
   getRestrictedKnowledgeBaseIds: vi.fn(),
@@ -78,7 +87,10 @@ describe('document source URL resolution', () => {
     };
     mocks.getDocumentById.mockResolvedValue(doc);
     mocks.getFileAccessUrl.mockRejectedValue(new Error('Storage is unavailable'));
-    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual(doc);
+    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual({
+      ...doc,
+      size: { bodyBytes: 6, limit: null, plan: undefined, state: 'ok' },
+    });
     expect(mocks.getFileAccessUrl).not.toHaveBeenCalled();
   });
 
@@ -103,7 +115,10 @@ describe('document source URL resolution', () => {
   it('preserves an absolute web source', async () => {
     const doc = { id: 'doc-1', source: 'https://example.com/report', sourceType: 'web' };
     mocks.getDocumentById.mockResolvedValue(doc);
-    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual(doc);
+    await expect((await caller()).getDocumentById({ id: 'doc-1' })).resolves.toEqual({
+      ...doc,
+      size: { bodyBytes: 0, limit: null, plan: undefined, state: 'ok' },
+    });
     expect(mocks.getFileAccessUrl).not.toHaveBeenCalled();
   });
 });
@@ -337,5 +352,30 @@ describe('Markdown writes drop the heading that repeats the title', () => {
       'doc-1',
       expect.objectContaining({ content, editorData }),
     );
+  });
+});
+
+describe('leaveBlockedRoom', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  // A blocked room is read-only; its members trim the page alone on the stored body.
+  it('drops the blocked room of a page the caller can edit', async () => {
+    resolvePageAccess.mockResolvedValue('edit');
+    leaveBlockedPageRoom.mockResolvedValue({ dropped: true });
+
+    await expect((await caller()).leaveBlockedRoom({ id: 'doc-1' })).resolves.toEqual({
+      dropped: true,
+    });
+    expect(resolvePageAccess).toHaveBeenCalledWith(expect.anything(), 'user-1', 'doc-1');
+    expect(leaveBlockedPageRoom).toHaveBeenCalledWith(expect.anything(), 'doc-1');
+  });
+
+  it('refuses a member who can only view the page', async () => {
+    resolvePageAccess.mockResolvedValue('view');
+
+    await expect((await caller()).leaveBlockedRoom({ id: 'doc-1' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(leaveBlockedPageRoom).not.toHaveBeenCalled();
   });
 });

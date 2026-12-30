@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
+
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -268,11 +271,28 @@ export function registerLifecycleCommands(task: Command) {
   task
     .command('comment <id>')
     .description('Add a comment to a task')
-    .requiredOption(
+    .option(
       '-m, --message <text>',
       'Comment content (markdown). Mention a member with <mention name="Name" id="user_xxx" /> to notify them (ids from `lh workspace member list`); a plain "@Name" is only text',
     )
-    .action(async (id: string, options: { message: string }) => {
+    .option(
+      '-F, --message-file <path>',
+      'Read the comment from a file ("-" for stdin). Use it for several lines or a long text: on Windows the command line cuts --message at its first line break and holds 8191 characters',
+    )
+    .action(async (id: string, options: { message?: string; messageFile?: string }) => {
+      if (options.message !== undefined && options.messageFile !== undefined)
+        throw new Error('Pass either --message or --message-file, not both.');
+      const content =
+        options.messageFile === undefined
+          ? options.message
+          : options.messageFile === '-'
+            ? await text(process.stdin)
+            : readFileSync(options.messageFile, 'utf8');
+      if (!content?.trim())
+        throw new Error(
+          'The comment is empty. Pass it with --message <text> or --message-file <path|->.',
+        );
+
       const client = await getTrpcClient();
       const topicId = process.env.LOBEHUB_TOPIC_ID?.trim() || undefined;
       const authorAgentId = process.env.LOBEHUB_AGENT_ID?.trim() || undefined;
@@ -287,7 +307,7 @@ export function registerLifecycleCommands(task: Command) {
 
       await client.task.addComment.mutate({
         authorAgentId,
-        content: options.message,
+        content,
         id,
         topicId,
       });

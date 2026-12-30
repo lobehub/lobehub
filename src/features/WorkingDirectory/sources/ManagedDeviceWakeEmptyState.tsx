@@ -1,12 +1,6 @@
 import { ICON_DISPLAY_SIZE } from '@lobechat/const/iconSize';
-import { Button, Empty, Icon } from '@lobehub/ui';
-import {
-  CloudIcon,
-  CloudOffIcon,
-  LoaderCircleIcon,
-  MonitorOffIcon,
-  RefreshCwIcon,
-} from 'lucide-react';
+import { Button, Empty, Icon, Spin } from '@lobehub/ui';
+import { CloudIcon, CloudOffIcon, MonitorOffIcon, RefreshCwIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext } from 'react-router';
@@ -77,7 +71,7 @@ export const ManagedDeviceWakeEmptyState = memo<ManagedDeviceWakeEmptyStateProps
         return (
           <Empty
             description={t(copy.wakingDesc)}
-            image={<Icon spin icon={LoaderCircleIcon} size={ICON_DISPLAY_SIZE.sm} />}
+            image={<Spin size={ICON_DISPLAY_SIZE.sm} variant={'network'} />}
             title={
               deviceName
                 ? t('workingPanel.localFile.cloudWaking.titleNamed', { name: deviceName })

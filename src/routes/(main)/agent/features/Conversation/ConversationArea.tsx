@@ -12,6 +12,9 @@ import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import GuestRunHint from '@/features/ChannelRunTopics/GuestRunHint';
+import { renderReadOnlyMessage } from '@/features/ChannelRunTopics/renderReadOnlyMessage';
+import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
@@ -20,6 +23,7 @@ import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMe
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
 import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
@@ -138,6 +142,10 @@ const Conversation = memo(() => {
   // read-only — the parent agent drives their execution, so hide the input.
   const isSubagentThread = useChatStore(threadSelectors.isActiveThreadSubagent);
 
+  // A guest's Channel run is read here and continued by the guest in the Channel: the server
+  // refuses every write to it.
+  const guestRun = useGuestRun(context.topicId);
+
   // Auto-reconnect to running Gateway operation on topic load
   const runningOperation = useChatStore((s) =>
     context.topicId
@@ -155,6 +163,7 @@ const Conversation = memo(() => {
       !isGenerating &&
       !runningOperation &&
       !isSubagentThread &&
+      !guestRun &&
       !isHeterogeneousAgent &&
       !context.threadId,
     topicId: context.topicId,
@@ -191,6 +200,12 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: context.agentId,
+    conversationKey: chatKey,
+    enabled: !isSubagentThread && !guestRun && !topicPending,
+    topicId: context.topicId ?? undefined,
+  });
   const { reportActivity } = useConversationManagedDeviceKeepAlive({
     agentId: context.agentId,
     topicId: context.topicId,
@@ -203,8 +218,15 @@ const Conversation = memo(() => {
         topicDetailSendGuard,
         businessAnalyticsHooks,
         chatFollowUpHooks,
+        nextMessageSuggestionHooks,
       ),
-    [slugRouteSendGuard, topicDetailSendGuard, businessAnalyticsHooks, chatFollowUpHooks],
+    [
+      slugRouteSendGuard,
+      topicDetailSendGuard,
+      businessAnalyticsHooks,
+      chatFollowUpHooks,
+      nextMessageSuggestionHooks,
+    ],
   );
 
   return (
@@ -236,11 +258,15 @@ const Conversation = memo(() => {
               <ChatList
                 enableTopicFind
                 printable
+                disableActionsBar={!!guestRun}
                 headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
+                itemContent={guestRun ? renderReadOnlyMessage : undefined}
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}
                 footerSlot={
-                  skillCapture.suggestion ? (
+                  guestRun ? (
+                    <GuestRunHint run={guestRun} />
+                  ) : skillCapture.suggestion ? (
                     <SkillCaptureBar
                       agentId={context.agentId!}
                       mutate={skillCapture.mutate}
@@ -272,7 +298,7 @@ const Conversation = memo(() => {
           )}
         </Flexbox>
       </SplitDropZone>
-      {!isSubagentThread && !topicPending && (
+      {!isSubagentThread && !guestRun && !topicPending && (
         <div
           style={{ display: 'contents' }}
           onKeyDownCapture={reportActivity}

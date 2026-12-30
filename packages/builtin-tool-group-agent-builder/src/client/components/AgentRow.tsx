@@ -1,10 +1,11 @@
 'use client';
 
 import { ToolResultRow, ToolResultText } from '@lobechat/shared-tool-ui/tool-result';
-import { Avatar, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Avatar from '@/components/Avatar';
 import ToolTag from '@/features/ToolTag';
 
 export interface AgentRowProps {

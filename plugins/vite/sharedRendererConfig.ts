@@ -3,6 +3,7 @@ import type { BuildOptions, ModulePreloadOptions, Plugin } from 'vite';
 
 import { canvasRuntime } from './canvasRuntime';
 import { viteCompletionSounds } from './completionSounds';
+import { highlighterFallback } from './highlighterFallback';
 import { lobeIconImports } from './lobeIconImports';
 import { lobeUiImports } from './lobeUiImports';
 import { viteMarkdownImport } from './markdownImport';
@@ -517,6 +518,7 @@ export function sharedRendererPlugins(options: SharedRendererOptions) {
   return [
     canvasRuntime(),
     viteCompletionSounds(),
+    highlighterFallback(),
     viteMarkdownImport(),
     viteNodeModuleStub(),
     vitePlatformResolve(options.platform),
@@ -561,10 +563,16 @@ export const isReactProfilingBuild = () => process.env.LOBE_REACT_PROFILING === 
  * API and still imports `react-dom` for the shared internals, so `createPortal`
  * and `flushSync` callers keep using the same renderer instance.
  */
-export const sharedRendererAlias = () =>
-  isReactProfilingBuild()
+export const sharedRendererAlias = () => [
+  // loro-crdt's browser build fetches its WebAssembly with a synchronous XHR and the
+  // bundler build imports it as an ES module, which dependency pre-bundling breaks.
+  // The base64 build inlines it, so it loads with the chunk that imports it: only
+  // the page editor's room (`src/features/PageEditor/collab/loroCollab.ts`).
+  { find: /^loro-crdt$/, replacement: 'loro-crdt/base64' },
+  ...(isReactProfilingBuild()
     ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }]
-    : [];
+    : []),
+];
 
 export function sharedRendererDefine(options: { isElectron: boolean; isMobile: boolean }) {
   const nextPublicDefine = Object.fromEntries(

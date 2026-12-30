@@ -196,6 +196,10 @@ export interface AgentItem {
   chatConfig?: LobeAgentChatConfig | null;
   clientId?: string | null;
   createdAt: Date;
+  /** The agent that created this one; empty when a person did. */
+  createdByAgentId?: string | null;
+  /** The run in which `createdByAgentId` created this agent. */
+  createdByOperationId?: string | null;
   description?: string | null;
   editorData?: any | null;
   fewShots?: any | null;

@@ -89,6 +89,21 @@ describe('StreamingSessionManager', () => {
       ]);
     });
 
+    it("hands the streaming process the plan's relay limits from the gateway", () => {
+      const relayQuota = { bitrateMbps: 8, fileBytes: 52_428_800, remainingBytes: 1_000 };
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayQuota,
+        sessionId,
+      });
+      expect(hosts[0].commands).toEqual([
+        { iceServers: ICE, relayQuota, role: 'viewer', type: 'start' },
+      ]);
+    });
+
     it('starts only the session asked for it through the relay', () => {
       const relayed = manager.openViewer('mac', { relayOnly: true });
       const direct = manager.openViewer('mini');
@@ -535,5 +550,29 @@ describe('StreamingSessionManager', () => {
     manager.stopAll('signed_out');
     expect(ended.at(-1)).toEqual({ reason: 'signed_out', sessionId });
     expect(gateway.sent.at(-1)).toEqual({ kind: 'close', sessionId, targetDeviceId: 'mac' });
+  });
+
+  it('turns down an open on a desktop that does not publish, without starting a host', () => {
+    const quiet = new FakeGateway();
+    const started: FakeHost[] = [];
+    const off = new StreamingSessionManager({
+      canPublish: () => false,
+      createHost: () => {
+        const host = new FakeHost();
+        started.push(host);
+        return host;
+      },
+    });
+    off.attachGateway(quiet);
+    quiet.deliver({ fromDeviceId: 'viewer', iceServers: ICE, kind: 'open', sessionId: 's1' });
+    expect(started).toEqual([]);
+    expect(quiet.sent).toEqual([
+      {
+        kind: 'reject',
+        payload: { reason: 'publishing_unavailable' },
+        sessionId: 's1',
+        targetDeviceId: 'viewer',
+      },
+    ]);
   });
 });

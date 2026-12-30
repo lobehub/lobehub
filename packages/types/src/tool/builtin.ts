@@ -6,6 +6,7 @@ import { type RuntimeStepContext } from '../stepContext';
 import { type PluginApiWorkConfig, PluginApiWorkConfigSchema } from './builtinWork';
 import { type HumanInterventionConfig, type HumanInterventionPolicy } from './intervention';
 import { HumanInterventionConfigSchema, HumanInterventionPolicySchema } from './intervention';
+import type { BuiltinToolResolveContext } from './resolveContext';
 
 export * from './builtinIntervention';
 export * from './builtinWork';
@@ -167,6 +168,16 @@ export interface LobeChatPluginApi {
    */
   humanIntervention?: ExtendedHumanInterventionConfig;
   /**
+   * How the call is answered while it waits for a person. `form`: only on the tool's own card,
+   * where they do something first (fill in, sign in). It is never approved from a batch action, a
+   * notification or "don't ask again", and the card brings its own buttons: submit lets the call
+   * run, skip declines it.
+   *
+   * Framework-only config like `humanIntervention`: it never reaches the
+   * LLM-facing tool spec.
+   */
+  interventionSurface?: 'form';
+  /**
    * Calls to this API one operation may run, counted across every LLM turn and
    * regardless of arguments. Calls past it are answered with a rejected tool
    * result telling the model to work with what it already has, instead of
@@ -225,6 +236,7 @@ export const LobeChatPluginApiSchema = z.object({
   defaultTimeoutMs: z.number().int().positive().optional(),
   description: z.string(),
   humanIntervention: ExtendedHumanInterventionConfigSchema.optional(),
+  interventionSurface: z.literal('form').optional(),
   name: z.string(),
   ordered: z.boolean().optional(),
   parameters: z.record(z.string(), z.any()),
@@ -300,69 +312,6 @@ export const BuiltinToolManifestSchema = z.object({
   systemRole: z.string(),
   type: z.literal('builtin').optional(),
 });
-
-/**
- * Runtime context handed to a builtin tool's manifest resolver so the tool can
- * self-trim per conversation context instead of relying on scattered, hard-coded
- * filters in the consuming layers (agentConfigResolver / toolSetComposer).
- *
- * Mirror of the builtin-agent `runtime: (ctx) => config` pattern, but for tools.
- * Extend this with new signals (e.g. isDesktop, isPageEditorReady, groupId) as
- * more tools migrate their context-based trimming here.
- */
-export interface BuiltinToolResolveContext {
-  /**
-   * IM platform the run originates from (bot conversations only). Lets platform-
-   * aware tools trim APIs the platform can't fulfil — e.g. the `lobe-message`
-   * tool drops `readMessages` on WeChat, which has no history-read API and would
-   * otherwise throw `PlatformUnsupportedError` after the model dutifully calls it.
-   */
-  botPlatform?: {
-    /** Platform id (e.g. `wechat`, `discord`). */
-    id: string;
-    /**
-     * `lobe-message` API names this platform does not support. Sourced from the
-     * platform definition (`PlatformDefinition.unsupportedMessageApis`) so the
-     * manifest trim stays in lock-step with the runtime that throws.
-     */
-    unsupportedMessageApis?: string[];
-  };
-  /**
-   * Where this run executes, derived from the resolved `ExecutionPlan`. The
-   * routed desktop-local target stays `local`; other plans mirror their `kind`
-   * (`device` / `device-unrouted` / `sandbox` / `none`). Lets exec-capable tools (e.g. builtin-skills)
-   * rewrite their API descriptions per environment — most notably
-   * `device-unrouted`, where the user picked their local device but it is
-   * offline and commands silently fall back to the cloud sandbox. Kept as a
-   * plain union to avoid coupling the tool layer to the execution-plan types.
-   */
-  executionEnv?: 'device' | 'device-unrouted' | 'local' | 'none' | 'sandbox';
-  /**
-   * Why a `device-unrouted` plan failed to route, mirroring
-   * `ExecutionPlanUnroutedReason` (`src/helpers/executionTarget.ts`). Only set
-   * when `executionEnv` is `device-unrouted`. Offline reasons and
-   * still-selectable reasons (unbound / several devices online, where the
-   * remote-device picker is active) need different prompt wording.
-   */
-  executionEnvUnroutedReason?:
-    'ambiguous-online-devices' | 'bound-device-offline' | 'no-bound-device' | 'no-online-device';
-  /**
-   * True when running inside a sub-agent execution. A nested sub-agent must not
-   * be able to dispatch further sub-agents.
-   */
-  isSubAgent?: boolean;
-  /**
-   * The run gets one tool for documents and knowledge bases (see `areLibraryToolsMerged` in
-   * `@lobechat/mecha`): the documents tool covers both and the knowledge-base tool leaves the pool.
-   */
-  libraryToolsMerged?: boolean;
-  /**
-   * Conversation scope, e.g. 'main' | 'page' | 'task' | 'group' | 'group_agent'
-   * | 'thread' | 'sub_agent'. Kept as a string to avoid coupling the tool layer
-   * to the operation/message scope unions.
-   */
-  scope?: string;
-}
 
 /**
  * Context-aware manifest factory for a builtin tool. Return a trimmed manifest
@@ -1097,6 +1046,8 @@ export interface IBuiltinToolExecutor {
  * so additions stay non-breaking.
  */
 export interface ToolHookContext {
+  /** The agent the run belongs to, which may not be the active one by now. */
+  agentId?: string;
   /** API name being invoked (e.g. `'deleteTask'`). */
   apiName: string;
   /** Tool identifier (e.g. `'lobe-task'`). */
@@ -1113,11 +1064,8 @@ export interface ToolHookContext {
    */
   toolCallId?: string;
   /**
-   * Topic id of the run this tool call belongs to (the bound operation's topic),
-   * threaded from the event handler's conversation context. Prefer this over the
-   * globally-active topic so a hook's side effects land on the run's own topic
-   * even if the user has navigated away mid-run. Undefined when the run has no
-   * topic yet.
+   * Topic of the run this tool call belongs to, undefined when it has none yet. Prefer it
+   * over the active topic, which changes when the user navigates away mid-run.
    */
   topicId?: string;
 }

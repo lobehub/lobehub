@@ -62,6 +62,24 @@ describe('localSystemRuntime late-completion registration', () => {
   });
 });
 
+describe('localSystemRuntime device time', () => {
+  it.each([true, false])(
+    "passes on the device's own execution time (success: %s)",
+    async (success) => {
+      mockExecuteToolCall.mockResolvedValueOnce({
+        content: 'done',
+        deviceExecutionTime: 42,
+        success,
+      } as any);
+      const proxy = localSystemRuntime.factory(context()) as Record<string, (a: any) => any>;
+
+      const result = await proxy[LocalSystemApiName.writeFile]({ content: 'a', path: 'a.txt' });
+
+      expect(result.deviceExecutionTime).toBe(42);
+    },
+  );
+});
+
 describe('localSystemRuntime background task snapshot', () => {
   beforeEach(() => {
     vi.clearAllMocks();
