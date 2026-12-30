@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { saveDraft } from '@/features/ChatInput/draftStorage';
 import { aiAgentService } from '@/services/aiAgent';
+import { messageService } from '@/services/message';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -148,8 +149,11 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
 
     const handleCancel = async () => {
       const preCancelState = conversationStoreApi.getState();
+      const originContext = preCancelState.context;
+      const originContextKey = messageMapKey(originContext);
+      const originDbMessages = preCancelState.dbMessages ?? [];
       const preCancelMessage = run.userMessageId
-        ? (preCancelState.dbMessages ?? []).find((message) => message.id === run.userMessageId)
+        ? originDbMessages.find((message) => message.id === run.userMessageId)
         : undefined;
       if (run.userMessageId && !preCancelMessage) return;
 
@@ -166,40 +170,45 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
           return;
         }
         if (outcome.status === 'cancelled') {
-          const {
-            context,
-            dbMessages,
-            deleteMessage,
-            editor: storeEditor,
-            updateInputMessage,
-          } = conversationStoreApi.getState();
-          const activeEditor = editorOverride !== undefined ? editorOverride : storeEditor;
+          const latestState = conversationStoreApi.getState();
+          const sameConversation =
+            !!latestState.context && messageMapKey(latestState.context) === originContextKey;
+          const effectiveMessages = sameConversation
+            ? (latestState.dbMessages ?? [])
+            : originDbMessages;
+          const activeEditor = editorOverride !== undefined ? editorOverride : latestState.editor;
           const userMessageId = outcome.userMessageId;
           const pendingMessage =
             (userMessageId
-              ? (dbMessages ?? []).find((message) => message.id === userMessageId)
+              ? effectiveMessages.find((message) => message.id === userMessageId)
               : undefined) ?? preCancelMessage;
           const restored = pendingMessage ? buildRestoredInput(pendingMessage) : undefined;
           const isOnlyMessage =
-            !context.threadId && dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
+            !originContext.threadId &&
+            effectiveMessages.length === 1 &&
+            effectiveMessages[0]?.id === userMessageId;
           const targetContextKey = isOnlyMessage
-            ? messageMapKey({ ...context, topicId: null })
-            : messageMapKey(context);
+            ? messageMapKey({ ...originContext, topicId: null })
+            : originContextKey;
 
-          if (restored && activeEditor) {
-            if (restored.editorData) {
-              activeEditor.setJSONState(restored.editorData);
-            } else if (restored.markdown) {
-              activeEditor.setDocument('markdown', restored.markdown);
-            }
-
-            if (restored.editorData || restored.markdown) {
-              if (isOnlyMessage) {
-                saveDraft(targetContextKey, activeEditor.getJSONState());
-              } else {
-                updateInputMessage(restored.markdown);
-                activeEditor.focus();
+          if (restored) {
+            if (sameConversation && activeEditor) {
+              if (restored.editorData) {
+                activeEditor.setJSONState(restored.editorData);
+              } else if (restored.markdown) {
+                activeEditor.setDocument('markdown', restored.markdown);
               }
+
+              if (restored.editorData || restored.markdown) {
+                if (isOnlyMessage) {
+                  saveDraft(targetContextKey, activeEditor.getJSONState());
+                } else {
+                  latestState.updateInputMessage(restored.markdown);
+                  activeEditor.focus();
+                }
+              }
+            } else if (!sameConversation && restored.editorData) {
+              saveDraft(targetContextKey, restored.editorData);
             }
           }
 
@@ -216,7 +225,7 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
             await chatStore.removeTopic(topicId);
             // Sync ConversationStore's inputMessage after the topic switch so the
             // restored draft is immediately sendable without waiting for an edit.
-            if (restored?.markdown) {
+            if (sameConversation && restored?.markdown) {
               conversationStoreApi.getState().updateInputMessage(restored.markdown);
             }
           } else {
@@ -231,13 +240,19 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
                 },
               });
             }
-            if (userMessageId) await deleteMessage(userMessageId);
+            if (userMessageId) {
+              if (sameConversation) {
+                await latestState.deleteMessage(userMessageId);
+              } else {
+                await messageService.removeMessage(userMessageId, originContext);
+              }
+            }
             await Promise.all([
               chatStore.refreshTopic().catch(() => undefined),
               chatStore.refreshTopicDetail(topicId, true).catch(() => undefined),
             ]);
           }
-          onRestored?.(restored);
+          if (sameConversation) onRestored?.(restored);
           toast.success(t('input.concurrencyLimit.cancelled'));
         }
       } catch (error) {

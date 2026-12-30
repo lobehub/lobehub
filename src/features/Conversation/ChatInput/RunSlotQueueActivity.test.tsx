@@ -8,6 +8,7 @@ import RunSlotQueueActivity from './RunSlotQueueActivity';
 
 const {
   cancelQueuedRun,
+  removeMessage,
   saveDraft,
   toastError,
   toastInfo,
@@ -28,6 +29,7 @@ const {
     },
     updateInputMessage: vi.fn(),
   },
+  removeMessage: vi.fn(),
   saveDraft: vi.fn(),
   toastError: vi.fn(),
   toastInfo: vi.fn(),
@@ -62,6 +64,12 @@ vi.mock('@/features/ChatInput/draftStorage', () => ({
 vi.mock('@/services/aiAgent', () => ({
   aiAgentService: {
     cancelQueuedRun,
+  },
+}));
+
+vi.mock('@/services/message', () => ({
+  messageService: {
+    removeMessage,
   },
 }));
 
@@ -110,6 +118,7 @@ describe('RunSlotQueueActivity', () => {
   beforeEach(() => {
     useChatStore.setState(useChatStore.getInitialState());
     cancelQueuedRun.mockReset();
+    removeMessage.mockReset();
     saveDraft.mockReset();
     toastError.mockReset();
     toastInfo.mockReset();
@@ -283,6 +292,42 @@ describe('RunSlotQueueActivity', () => {
       expect(onRestored).toHaveBeenCalledWith(
         expect.objectContaining({ markdown: 'Drawer follow-up' }),
       );
+    });
+  });
+
+  it('keeps cancellation cleanup scoped to the originating topic if the user switches topics mid-flight', async () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    conversationState.dbMessages = [{ content: 'Topic A prompt', id: 'm1', role: 'user' }];
+
+    let resolveCancel!: (value: { status: string; userMessageId: string }) => void;
+    cancelQueuedRun.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCancel = resolve;
+        }),
+    );
+
+    const removeTopic = vi.fn().mockResolvedValue(undefined);
+    useChatStore.setState({ removeTopic });
+
+    render(<RunSlotQueueActivity />);
+    fireEvent.click(screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' }));
+
+    // Simulate user navigating to Topic B before cancelQueuedRun resolves
+    conversationState.context = { agentId: 'agt-1', threadId: undefined, topicId: 'tpc-2' };
+    conversationState.dbMessages = [
+      { content: 'Topic B msg 1', id: 'b1', role: 'user' },
+      { content: 'Topic B msg 2', id: 'b2', role: 'assistant' },
+    ];
+
+    resolveCancel({ status: 'cancelled', userMessageId: 'm1' });
+
+    await waitFor(() => {
+      expect(removeTopic).toHaveBeenCalledWith('tpc-1');
+      expect(conversationState.editor.setDocument).not.toHaveBeenCalled();
+      expect(conversationState.updateInputMessage).not.toHaveBeenCalled();
+      expect(conversationState.deleteMessage).not.toHaveBeenCalled();
+      expect(toastSuccess).toHaveBeenCalledWith('input.concurrencyLimit.cancelled');
     });
   });
 
