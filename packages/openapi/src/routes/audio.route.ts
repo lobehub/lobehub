@@ -153,7 +153,7 @@ app.post(
       'with `name` and optional `provider` (`minimax`, `fishaudio`, `elevenlabs`), `model`, `text`, `description`, or `voice_id`. ' +
       'Returns `{ voiceId, name, provider, model?, demoAudio? }`; pass `voiceId` as `voice` to `/api/v1/audio/speech`.',
     envelope: false,
-    errors: [400, 413, 429, 500],
+    errors: [400, 413, 501],
     operationId: 'audio.cloneVoice',
     requestBody: {
       content: {

@@ -291,7 +291,7 @@ export class AudioController extends BaseController {
           c,
           new ApiException(
             error.reason === 'invalid_params' ? 400 : 501,
-            error.reason === 'invalid_params' ? 'validation_error' : 'not_implemented',
+            error.reason === 'invalid_params' ? 'validation_error' : 'feature_unavailable',
             error.message,
           ),
         );
@@ -302,7 +302,7 @@ export class AudioController extends BaseController {
           c,
           new ApiException(
             status,
-            status === 429 ? 'rate_limit_error' : 'upstream_error',
+            status === 429 ? 'rate_limited' : 'upstream_error',
             error.message,
           ),
         );
