@@ -144,9 +144,12 @@ export const inspectorStyles = stylex.create({
     height: '28px',
     paddingInlineStart: '34px',
   },
-  // The row's :hover outranked this class, so a hovered active row shows the hover fill.
+  // The body row's :hover outranked this class, so a hovered active row shows the hover fill.
   rowActive: {
-    backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillQuaternary },
+    backgroundColor: {
+      'default': cssVar.colorFillSecondary,
+      ':is(tbody :hover)': cssVar.colorFillQuaternary,
+    },
     backgroundImage: 'none',
   },
   table: {
@@ -183,13 +186,16 @@ export const inspectorStyles = stylex.create({
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
   },
-  /** A body row (tbody tr). */
+  /** A body row; scoped to `tbody` like the original `.table tbody tr` rules. */
   tableRow: {
-    cursor: 'pointer',
-    outline: 'none',
-    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
-    backgroundImage: { 'default': null, ':hover': 'none' },
-    boxShadow: { 'default': null, ':focus-visible': `inset 0 0 0 2px ${cssVar.colorPrimary}` },
+    cursor: { 'default': null, ':is(tbody *)': 'pointer' },
+    outline: { 'default': null, ':is(tbody *)': 'none' },
+    backgroundColor: { 'default': null, ':is(tbody :hover)': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':is(tbody :hover)': 'none' },
+    boxShadow: {
+      'default': null,
+      ':is(tbody :focus-visible)': `inset 0 0 0 2px ${cssVar.colorPrimary}`,
+    },
   },
   tableEmpty: {
     position: 'absolute',
