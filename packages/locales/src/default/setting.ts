@@ -23,6 +23,9 @@ export default {
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
+  'systemAgent.channelSummary.modelDesc':
+    'Sums up a channel or thread when you use /summary. Only you see the summary.',
+  'systemAgent.channelSummary.title': 'Channel summary',
   'systemAgent.contextCompression.modelDesc':
     'Model that summarizes long conversations when the prompt cache has expired',
   'systemAgent.contextCompression.title': 'Context compression',

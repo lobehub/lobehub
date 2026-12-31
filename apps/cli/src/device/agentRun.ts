@@ -417,9 +417,9 @@ function startHeteroAgentRun(
     ...(extraArgs ?? []),
   ];
 
-  // Pre-seed this conversation's default remote device + cwd for Brain-Hand
-  // `lh device exec` runs so Turn-1 commands hit the user's selected Hand
-  // device and working directory without listing devices or repeating `--cwd`.
+  // Pre-seed this conversation's default remote device + cwd (+ opaque run-env
+  // ticket, cleared whenever the new turn has none) for Brain-Hand `lh device exec`
+  // runs so Turn-1 commands hit the user's selected Hand device directly.
   if (params.brainExec) {
     const sessionKey = resolveSessionKey({ LOBEHUB_TOPIC_ID: topicId });
     if (params.brainExec.mode === 'local-system' && params.brainExec.handDeviceId) {
@@ -430,6 +430,7 @@ function startHeteroAgentRun(
             params.brainExec.handWorkingDirectory ??
             params.brainExec.handSystemInfo?.homePath ??
             '',
+          envTicket: params.brainExec.handEnvTicket ?? '',
           workspaceId: params.brainExec.handDeviceWorkspaceId ?? '',
         },
         sessionKey,
@@ -439,12 +440,18 @@ function startHeteroAgentRun(
     }
   }
 
+  // Keep `handEnvTicket` out of the `lh hetero exec` stdin payload: `lh device exec`
+  // reads it from `sessionDevice` (mode 0600), and the Brain agent itself never needs it.
+  const stdinBrainExec = params.brainExec
+    ? (({ handEnvTicket: _handEnvTicket, ...rest }) => rest)(params.brainExec)
+    : undefined;
+
   // systemContext / image attachments turn the payload into a content-block
   // array: context block first, then the user's prompt, then images — mirrors
   // the desktop path. `lh hetero exec` coerces both shapes via
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
-    brainExec: params.brainExec,
+    brainExec: stdinBrainExec,
     builtinTools: params.builtinTools,
     callerTools: params.callerTools,
     collaborationMode: params.collaborationMode,

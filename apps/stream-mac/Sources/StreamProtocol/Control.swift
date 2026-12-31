@@ -58,6 +58,13 @@ public enum ControlMessage: Equatable, Sendable {
     public var id: Int
     public init(id: Int, copied: Bool, error: String? = nil) { self.id = id; self.copied = copied; self.error = error }
   }
+  /// Before signing in to Remote Desktop: the frame rate Windows composes the session at, 30 (its
+  /// own) or 60. The PC answers with the same type, `set` saying whether that rate is in effect.
+  public struct RdpFrameRate: Codable, Equatable, Sendable {
+    public var fps: Int
+    public var set: Bool?
+    public init(fps: Int, set: Bool? = nil) { self.fps = fps; self.set = set }
+  }
   public struct RdpDropped: Codable, Equatable, Sendable {
     public var dropped: Bool
     public var error: String?
@@ -75,6 +82,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var viewport: Viewport?
     /// The viewer can stream several windows at once (Windowing.swift).
     public var windows: Bool?
+    /// The viewer takes RDP-UDP on an rdp-udp track (a Windows publisher adds one for it).
+    public var rdpUdp: Bool?
   }
   public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
   public struct Audio: Codable, Equatable, Sendable {
@@ -106,6 +115,8 @@ public enum ControlMessage: Equatable, Sendable {
     /// From a Windows PC offering Remote Desktop: the account its sign-in starts with (the Microsoft
     /// account's email of who turned remote control on, or their Windows user name).
     public var rdpAccount: String?
+    /// True from a Windows PC that sets the frame rate of its Remote Desktop sessions (rdp-frame-rate).
+    public var rdpFrameRate: Bool?
     public var scale: Bool?
     public var simulators: [SimulatorEntry]
     public var simulatorsUnavailableReason: String?
@@ -198,6 +209,7 @@ public enum ControlMessage: Equatable, Sendable {
   case rdpDragOut(RdpDragOut)
   case rdpDragFiles(RdpDragFiles)
   case rdpDragCopied(RdpDragCopied)
+  case rdpFrameRate(RdpFrameRate)
   case hello(Hello)
   case select(Select)
   case listWindows
@@ -253,6 +265,7 @@ extension ControlMessage: Codable {
     case "rdp-drag-out": self = .rdpDragOut(try .init(from: decoder))
     case "rdp-drag-files": self = .rdpDragFiles(try .init(from: decoder))
     case "rdp-drag-copied": self = .rdpDragCopied(try .init(from: decoder))
+    case "rdp-frame-rate": self = .rdpFrameRate(try .init(from: decoder))
     case "hello": self = .hello(try .init(from: decoder))
     case "select": self = .select(try .init(from: decoder))
     case "list-windows": self = .listWindows
@@ -309,6 +322,7 @@ extension ControlMessage: Codable {
     case .rdpDragOut: "rdp-drag-out"
     case .rdpDragFiles: "rdp-drag-files"
     case .rdpDragCopied: "rdp-drag-copied"
+    case .rdpFrameRate: "rdp-frame-rate"
     case .hello: "hello"
     case .select: "select"
     case .listWindows: "list-windows"
@@ -363,6 +377,7 @@ extension ControlMessage: Codable {
     case let .rdpDragOut(p): p
     case let .rdpDragFiles(p): p
     case let .rdpDragCopied(p): p
+    case let .rdpFrameRate(p): p
     case let .hello(p): p
     case let .select(p): p
     case .listWindows, .bye: nil
@@ -420,6 +435,7 @@ extension ControlMessage: Validated {
     case let .rdpDragOut(p): (0...Int(Int32.max)).contains(p.id) && (0...16_384).contains(p.x) && (0...16_384).contains(p.y)
     case let .rdpDragFiles(p): (0...Int(Int32.max)).contains(p.id) && p.files.count <= 1000 && p.files.allSatisfy(\.isSafe)
     case let .rdpDragCopied(p): (0...Int(Int32.max)).contains(p.id) && (p.error?.within(512) ?? true)
+    case let .rdpFrameRate(p): p.fps == 30 || p.fps == 60
     case let .hello(p):
       (p.unattendedCredential?.within(128) ?? true) && p.viewerName.within(200)
         && (p.viewport.map { (1...16_384).contains($0.height) && (1...16_384).contains($0.width) } ?? true)

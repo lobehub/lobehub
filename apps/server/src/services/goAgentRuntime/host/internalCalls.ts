@@ -18,6 +18,7 @@ import {
 } from '@/server/services/contextReplay';
 import { narrowLegacyDocumentSources } from '@/server/services/contextReplay/legacySources';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
+import { mayPostToChannels } from '@/server/services/toolExecution/channelPostAccess';
 import {
   resolveLhServerUrl,
   signDeviceRunToken,
@@ -145,6 +146,7 @@ async function signDeviceRun(call: UnkeptCall) {
   const { db, operation, request, run } = call;
   const { deviceId } = signArguments.parse(JSON.parse(request.argumentsJson));
   const token = await signDeviceRunToken({
+    channelPost: mayPostToChannels(run.principal?.actor?.bot),
     deviceId,
     operationId: operation.id,
     shareVisitor: !!run.principal?.actor?.shareVisitor || (await answersSomeoneElse(call)),

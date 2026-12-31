@@ -1898,7 +1898,6 @@
   "inputQueue.alreadyDelivered": "すでにエージェントに送信済みです",
   "inputQueue.alreadyDelivering": "エージェントはすでにこのメッセージを受け取っています。エージェントが読むとチャットに表示されます。",
   "inputQueue.delete": "削除",
-  "inputQueue.deliveringHint": "エージェントに届いており、読むとチャットに表示されます",
   "inputQueue.edit": "編集",
   "inputQueue.enqueueRejected": "キューが満杯です。現在の実行が終了した後に再試行してください。",
   "inputQueue.queuedHint": "キューに追加されました — 次のターンを誘導します",

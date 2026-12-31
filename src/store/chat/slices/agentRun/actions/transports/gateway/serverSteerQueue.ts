@@ -439,7 +439,7 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
       );
       for (const message of delivered) {
         if (findQueued(get, contextKey, message.id)?.serverDelivery === 'server')
-          get().removeQueuedMessage(contextKey, message.id);
+          get().landQueuedMessage(contextKey, message.id);
       }
       const stillHeld = queueOf(get, contextKey).some(
         (message) => message.serverDelivery === 'server',
@@ -522,11 +522,14 @@ export const restoreServerQueuedMessages = async (
   if (!agentId || !topicId || !ownsTopicQueue(get, context)) return;
 
   const surface = { threadId: context.threadId ?? null, topicId };
+  const contextKey = messageMapKey(context);
+  // Known before the read counts too: one that left the queue meanwhile was
+  // read or taken back, and the answer can still list it.
+  const known = new Set(queueOf(get, contextKey).map((message) => message.id));
   const pending = await listWithRetry(surface);
   if (pending.length === 0) return;
 
-  const contextKey = messageMapKey(context);
-  const known = new Set(queueOf(get, contextKey).map((message) => message.id));
+  for (const message of queueOf(get, contextKey)) known.add(message.id);
   for (const entry of pending) {
     if (known.has(entry.id)) continue;
     get().enqueueMessage(contextKey, {
@@ -598,6 +601,7 @@ export const reclaimServerQueuedMessages = (get: Get, contextKey: string): Promi
           });
         // Delivered, or taken back by another tab. One still `delivering` stays
         // the server's until it lands or comes back.
+        else if (state === 'taken') get().landQueuedMessage(contextKey, message.id);
         else if (state !== 'delivering') get().removeQueuedMessage(contextKey, message.id);
       } catch (error) {
         // Still on the server, which delivers it on the conversation's next run.
@@ -641,7 +645,8 @@ export const withdrawQueuedMessage = async (
       get().updateQueuedMessage(contextKey, id, { serverDelivering: true });
       return false;
     }
-    get().removeQueuedMessage(contextKey, id);
+    if (state === 'taken') get().landQueuedMessage(contextKey, id);
+    else get().removeQueuedMessage(contextKey, id);
     return ownsWithdrawn(message, state);
   }
 

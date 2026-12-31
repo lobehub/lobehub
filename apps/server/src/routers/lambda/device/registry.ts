@@ -27,7 +27,10 @@ import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexD
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
 import { recordDevicesSeen } from '@/server/services/deviceGateway/lastSeen';
 import { filterAuthorizedDevicePresence } from '@/server/services/deviceGateway/scopedDevicePresence';
-import { redeemOwnRunCredentials } from '@/server/services/managedDeviceCredential/run';
+import {
+  redeemOwnHandExecEnv,
+  redeemOwnRunCredentials,
+} from '@/server/services/managedDeviceCredential/run';
 
 import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAgents';
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
@@ -476,7 +479,10 @@ export const registryRouter = router({
           code: 'FORBIDDEN',
           message: "Only the person's own login can receive the keys of a run",
         });
-      return { env: await redeemOwnRunCredentials(input.ticket, ctx.userId) };
+      const env = await redeemOwnRunCredentials(input.ticket, ctx.userId);
+      if (env) return { env };
+      const handEnv = await redeemOwnHandExecEnv(input.ticket, ctx.userId);
+      return handEnv ? { ...handEnv, env: handEnv.credentials ?? null } : { env: null };
     }),
 
   /**

@@ -1898,7 +1898,6 @@
   "inputQueue.alreadyDelivered": "Già inviato all'agente",
   "inputQueue.alreadyDelivering": "L'agente ha già questo messaggio. Comparirà nella chat quando l'agente lo leggerà.",
   "inputQueue.delete": "Elimina",
-  "inputQueue.deliveringHint": "Consegnato all'agente, comparirà nella chat quando lo leggerà",
   "inputQueue.edit": "Modifica",
   "inputQueue.enqueueRejected": "La coda è piena. Riprova dopo che l'esecuzione corrente è terminata.",
   "inputQueue.queuedHint": "In coda — guiderà il prossimo turno",

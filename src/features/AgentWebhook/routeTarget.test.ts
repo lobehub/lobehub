@@ -1,10 +1,13 @@
-import type { InboundWebhookRouteItem } from '@lobechat/types';
+import { INBOUND_WEBHOOK_DIRECT_CHANNEL, type InboundWebhookRouteItem } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
+  defaultDraftRoutes,
   type DeliveryTargetChannel,
+  directChannelTargetId,
   firstAvailableThreadId,
   isChannelFullyTaken,
+  isDirectChannelTaken,
   removeDraftRoute,
   routeTargetKey,
   setDraftRouteEnabled,
@@ -51,6 +54,19 @@ describe('takenRouteTargets', () => {
     );
 
     expect([...taken]).toEqual(['ch_2']);
+  });
+
+  it('marks direct Channel routes under both their channel id and the direct sentinel', () => {
+    const taken = takenRouteTargets({
+      routes: [route({ channelId: 'ch_dm', id: 'rt_dm', isDirect: true })],
+    });
+
+    expect(isDirectChannelTaken({ channelId: 'ch_dm', title: 'Agent' }, taken)).toBe(true);
+    expect(isDirectChannelTaken({ channelId: null, title: 'Agent' }, taken)).toBe(true);
+    expect(directChannelTargetId({ channelId: 'ch_dm', title: 'Agent' })).toBe('ch_dm');
+    expect(directChannelTargetId({ channelId: null, title: 'Agent' })).toBe(
+      INBOUND_WEBHOOK_DIRECT_CHANNEL,
+    );
   });
 });
 
@@ -167,5 +183,58 @@ describe('draft route helpers', () => {
 
     expect(updated).toHaveLength(1);
     expect(updated[0]).toMatchObject({ id: 'draft_1', instructions: 'Updated rule' });
+  });
+
+  it('seeds a default direct Channel draft route when available and handles blank instructions', () => {
+    expect(defaultDraftRoutes(undefined)).toEqual([]);
+    expect(defaultDraftRoutes({ available: false, channels: [], directChannel: null })).toEqual([]);
+    expect(
+      defaultDraftRoutes(
+        {
+          available: true,
+          channels: [],
+          directChannel: { channelId: null, title: 'Mail Bot' },
+        },
+        () => 'draft_dm',
+      ),
+    ).toEqual([
+      {
+        channelId: INBOUND_WEBHOOK_DIRECT_CHANNEL,
+        channelTitle: 'Mail Bot',
+        enabled: true,
+        id: 'draft_dm',
+        instructions: '',
+        isDirect: true,
+        projectId: null,
+        threadId: null,
+        threadTitle: null,
+      },
+    ]);
+
+    const updated = upsertDraftRoute(
+      [
+        {
+          channelId: INBOUND_WEBHOOK_DIRECT_CHANNEL,
+          channelTitle: 'Mail Bot',
+          enabled: true,
+          id: 'draft_dm',
+          instructions: 'Only VIP',
+          isDirect: true,
+          projectId: null,
+          threadId: null,
+          threadTitle: null,
+        },
+      ],
+      { channelId: 'ch_dm', instructions: '' },
+      { channelTitle: 'Mail Bot', isDirect: true, threadTitle: null },
+      () => 'draft_2',
+    );
+    expect(updated).toHaveLength(1);
+    expect(updated[0]).toMatchObject({
+      channelId: 'ch_dm',
+      id: 'draft_dm',
+      instructions: '',
+      isDirect: true,
+    });
   });
 });

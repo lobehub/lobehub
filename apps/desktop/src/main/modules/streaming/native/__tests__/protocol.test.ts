@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { appToHelperSchema, helperToAppSchema, parseHelperMessage } from '../protocol';
 
-// Shared with apps/stream-mac (StreamHelperTests) and apps/remote-control-win (helper_protocol_test):
+// Shared with apps/stream-mac (StreamHelperTests) and LobeHub Cloud's native/remote-control-win (helper_protocol_test):
 // a change on one side fails the other. helper-protocol-win holds what only Windows sends.
 const fixtureRoot = path.join(__dirname, '../__fixtures__');
 const fixtures = (dir: string, set = 'helper-protocol') => {

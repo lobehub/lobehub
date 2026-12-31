@@ -66,10 +66,12 @@ export interface InboundWebhookManageScope {
 /** What a generic webhook runs; every field optional on update. */
 export interface GenericWebhookChanges {
   autoApprove?: boolean;
-  /** Post each run's answer to a Channel or Thread; null stops posting. */
+  /** Legacy single-target setter; null clears an unconditional single target. */
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
+  /** Initial Channel delivery targets when creating a webhook. */
+  routes?: InboundWebhookChannelRouteInput[];
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;
 }
@@ -232,7 +234,8 @@ export class InboundWebhookManager {
       const { row, secret } = await createGenericWebhook(this.db, this.ownScope, input);
       await this.audit('webhook.created', row, {
         autoApprove: row.config.autoApprove,
-        ...(row.config.delivery && { channelId: row.config.delivery.channelId }),
+        ...(row.config.routes?.[0] && { channelId: row.config.routes[0].channelId }),
+        ...(row.config.routes?.length ? { routeCount: row.config.routes.length } : {}),
       });
       return { item: await this.item(row), secret };
     });
@@ -259,7 +262,15 @@ export class InboundWebhookManager {
       await this.audit('webhook.updated', updated, {
         ...(input.autoApprove !== undefined && { autoApprove: input.autoApprove }),
         ...(input.delivery !== undefined && {
-          channelId: updated.config.delivery?.channelId ?? null,
+          channelId:
+            input.delivery === null
+              ? null
+              : typeof input.delivery === 'object'
+                ? input.delivery.channelId
+                : (updated.config.routes?.at(-1)?.channelId ??
+                  updated.config.delivery?.channelId ??
+                  null),
+          routeCount: updated.config.routes?.length ?? 0,
         }),
         ...(paused !== undefined && { paused }),
       });
@@ -388,7 +399,7 @@ export class InboundWebhookManager {
       const row = await this.model.findById(id);
       if (!row || !canManageInboundWebhook(this.scope, row)) throw notFound();
       await this.assertAgentAccess(row.agentId, 'use');
-      return listInboundWebhookDeliveries(this.db, row, cursor);
+      return listInboundWebhookDeliveries(this.db, row, cursor, this.ownScope);
     });
   }
 

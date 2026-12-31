@@ -180,8 +180,25 @@ describe('dispatchHeteroAgent — Task run', () => {
       const { capabilities } = mocks.signHeteroOperationJWT.mock.calls[0][0];
       expect(capabilities.includes('channel:browse')).toBe(reads);
       expect(capabilities).not.toContain('channel:read');
+      expect(capabilities).toContain('channel:post');
       const [run] = mocks.dispatchAgentRun.mock.calls[0];
       expect((run.systemContext ?? '').includes('lh channel history --channel')).toBe(reads);
+      expect(run.systemContext).toContain('lh channel post');
     },
   );
+
+  it.each([
+    ['another agent', { userMessageMetadata: { agentSender: { agentId: 'a' } } }, true],
+    ['a bot’s owner', { botContext: { isOwner: true }, trigger: 'bot' }, true],
+    ['a bot’s guest', { botContext: { isOwner: false }, trigger: 'bot' }, false],
+    ['a webhook', { trigger: 'webhook' }, true],
+  ])('decides whether a run started by %s may post to Channels', async (_, facts, posts) => {
+    const ctx = { ...createCtx(deviceConfig), trigger: 'cli', ...facts };
+    await dispatchHeteroAgent(createDeps(), ctx as unknown as ExecRunContext, {
+      ...input,
+      operationTaskId: undefined,
+    });
+    const { capabilities } = mocks.signHeteroOperationJWT.mock.calls[0][0];
+    expect(capabilities.includes('channel:post')).toBe(posts);
+  });
 });

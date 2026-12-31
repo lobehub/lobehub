@@ -169,7 +169,8 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
       (row) =>
         row === DEFAULT_AGENT_ROW ||
         (!PERSONAL_SLOTS.has(row as UserServiceModelConfigKey) &&
-          !HIDDEN_SLOTS.has(row as UserServiceModelConfigKey)),
+          !HIDDEN_SLOTS.has(row as UserServiceModelConfigKey) &&
+          (enableChannels || row !== 'channelSummary')),
     ),
   }));
 

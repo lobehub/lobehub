@@ -376,6 +376,10 @@ export default {
   'agentDocument.portal.export': 'Export',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
+  'pendingSteer.hint': 'Read after the current step',
+  'pendingSteer.sendNow': 'Send now',
+  'pendingSteer.sendNowTooltip': 'Stop the current run and answer this right away',
+  'pendingSteer.stopping': 'Stopping the current run',
   'pendingUpload.cancel': 'Cancel',
   'pendingUpload.discard': 'Discard',
   'pendingUpload.retry': 'Retry',
@@ -1370,7 +1374,6 @@ export default {
   'input.warp': 'New line',
   'input.warpWithKey': 'Press <key/> to insert a line break',
   'inputQueue.delete': 'Delete',
-  'inputQueue.deliveringHint': 'With the agent, shows in the chat once it reads it',
   'inputQueue.edit': 'Edit',
   'inputQueue.enqueueRejected': 'Queue is full. Try again after the current run finishes.',
   'inputQueue.queuedHint': 'Sends when the current step finishes',

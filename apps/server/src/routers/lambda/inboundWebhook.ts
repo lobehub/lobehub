@@ -8,6 +8,7 @@ import {
   INBOUND_WEBHOOK_KINDS,
   InboundWebhookChannelDeliverySchema,
   InboundWebhookChannelRouteInputSchema,
+  MAX_INBOUND_WEBHOOK_ROUTES,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -84,7 +85,16 @@ export const inboundWebhookRouter = router({
   /** A custom webhook for an agent the caller may edit, with its key: the only time it is shown. */
   create: writeProcedure
     .use(withScopedPermission('agent:update'))
-    .input(z.object({ agentId: z.string().min(1), ...genericSettings }))
+    .input(
+      z.object({
+        agentId: z.string().min(1),
+        routes: z
+          .array(InboundWebhookChannelRouteInputSchema)
+          .max(MAX_INBOUND_WEBHOOK_ROUTES)
+          .optional(),
+        ...genericSettings,
+      }),
+    )
     .mutation(({ ctx, input }): Promise<InboundWebhookItemWithSecret> =>
       run(() => ctx.webhooks.create(input)),
     ),

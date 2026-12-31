@@ -80,6 +80,30 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   #expect(result?.failure == .noWindow)
 }
 
+@MainActor @Test func aWindowWithoutButtonsOfItsOwnShowsNoTrafficLights() {
+  // A PC's window keeps its own title bar buttons: window-frame comes without buttons.
+  let fusion = FusionWindow(windowId: 0x1234, title: "Notepad")
+  defer { fusion.window.close() }
+  fusion.follow(WindowFrame(x: 100, y: 100, width: 800, height: 600))
+  fusion.showButtons(nil)
+  for kind: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+    #expect(fusion.window.standardWindowButton(kind)?.isHidden != false)
+  }
+}
+
+@MainActor @Test func aNoticeLongerThanItsWindowLeavesTheWindowItsRemoteWidth() {
+  // A narrow window (a PC's Calculator, 323 points) must stay the remote window's shape: a wider
+  // window stretches the picture sideways.
+  let fusion = FusionWindow(windowId: 0x4242, title: "Calculator")
+  defer { fusion.window.close() }
+  fusion.follow(WindowFrame(x: 100, y: 100, width: 323, height: 534))
+  fusion.setNotice("Someone is using that Mac: its windows are not brought forward for you")
+  fusion.window.layoutIfNeeded()
+  fusion.follow(WindowFrame(x: 120, y: 100, width: 323, height: 534))
+  fusion.window.layoutIfNeeded()
+  #expect(fusion.window.frame.width == 323)
+}
+
 @MainActor @Test func putBackShowsOnlyWhileOptionCommandIsHeld() {
   let fusion = FusionWindow(windowId: 7, title: "Safari")
   defer { fusion.window.close() }

@@ -1,4 +1,5 @@
 #include "ViewerPeer.h"
+#include "RdpUdpRtp.h"
 
 #include <rtc/rtc.hpp>
 
@@ -44,6 +45,9 @@ struct lsv_viewer {
   std::shared_ptr<rtc::PeerConnection> pc;
   std::shared_ptr<rtc::Track> video;
   std::shared_ptr<rtc::Track> audio;
+  /** The publisher's rdp-udp track, and the next sequence number on it. */
+  std::shared_ptr<rtc::Track> rdpUdp;
+  uint16_t rdpUdpSequence = 0;
   std::shared_ptr<rtc::DataChannel> channels[LSP_CHANNEL_COUNT];
   std::mutex mutex;
   std::atomic<bool> live{true};
@@ -120,6 +124,30 @@ lsv_viewer *lsv_create(const lsp_ice_server *servers, int count, const char *bin
           });
     });
     pc->onTrack([viewer](std::shared_ptr<rtc::Track> track) {
+      // Its own: never the video track, whose RTCP (NACK, PLI) must not go there.
+      if (track->mid() == lobe_rdp_udp::kMid) {
+        {
+          std::lock_guard<std::mutex> lock(viewer->mutex);
+          viewer->rdpUdp = track;
+        }
+        track->onMessage(
+            [viewer](rtc::binary packet) {
+              const uint8_t *payload = nullptr;
+              size_t length = 0;
+              if (!viewer->live || !viewer->callbacks.on_rdp_udp) return;
+              if (lobe_rdp_udp::Unwrap(packet.data(), packet.size(), &payload, &length))
+                viewer->callbacks.on_rdp_udp(viewer->callbacks.user, payload, length);
+            },
+            nullptr);
+        auto once = std::make_shared<std::atomic<bool>>(false);
+        auto opened = [viewer, once] {
+          if (once->exchange(true)) return;
+          if (viewer->live && viewer->callbacks.on_rdp_udp_open) viewer->callbacks.on_rdp_udp_open(viewer->callbacks.user);
+        };
+        track->onOpen(opened);
+        if (track->isOpen()) opened();
+        return;
+      }
       auto media = track->mid() == "audio" ? LSV_MEDIA_AUDIO : LSV_MEDIA_VIDEO;
       {
         std::lock_guard<std::mutex> lock(viewer->mutex);
@@ -189,6 +217,28 @@ bool lsv_send_video_rtcp(lsv_viewer *viewer, const uint8_t *data, size_t size) {
   return sent;
 }
 
+bool lsv_send_rdp_udp(lsv_viewer *viewer, const uint8_t *data, size_t size) {
+  if (!viewer->live || size == 0 || size > lobe_rdp_udp::kMaxDatagram) return false;
+  std::shared_ptr<rtc::Track> track;
+  uint16_t sequence = 0;
+  {
+    // Not held while sending: onTrack, on libdatachannel's thread, takes it too.
+    std::lock_guard<std::mutex> lock(viewer->mutex);
+    track = viewer->rdpUdp;
+    sequence = viewer->rdpUdpSequence++;
+  }
+  if (!track || !track->isOpen()) return false;
+  auto packet = lobe_rdp_udp::Wrap(lobe_rdp_udp::kViewerSsrc, sequence, data, size);
+  bool sent = false;
+  viewerGuarded([&] { sent = track->send(packet.data(), packet.size()); });
+  return sent;
+}
+
+bool lsv_rdp_udp_open(lsv_viewer *viewer) {
+  std::lock_guard<std::mutex> lock(viewer->mutex);
+  return viewer->rdpUdp && viewer->rdpUdp->isOpen();
+}
+
 bool lsv_video_open(lsv_viewer *viewer) {
   std::lock_guard<std::mutex> lock(viewer->mutex);
   return viewer->video && viewer->video->isOpen();
@@ -216,11 +266,13 @@ void lsv_destroy(lsv_viewer *viewer) {
       if (channel) channel->resetCallbacks();
     if (viewer->video) viewer->video->resetCallbacks();
     if (viewer->audio) viewer->audio->resetCallbacks();
+    if (viewer->rdpUdp) viewer->rdpUdp->resetCallbacks();
   });
   viewerGuarded([&] { viewer->pc->resetCallbacks(); });
   for (auto &channel : viewer->channels) channel.reset();
   viewer->video.reset();
   viewer->audio.reset();
+  viewer->rdpUdp.reset();
   viewer->pc.reset();
   delete viewer;
 }

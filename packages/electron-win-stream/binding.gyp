@@ -24,6 +24,7 @@
               "native/DisplayStream.cc",
               "native/Duplication.cc",
               "native/HdrToSdr.cc",
+              "native/OpaqueBounds.cc",
               "native/Encoder.cc",
               "native/H264.cc",
               "native/VideoStreamWrap.cc"
