@@ -22,6 +22,7 @@ import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/for
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { announceRunChange } from '@/server/services/realtime/runNotices';
+import { redisService } from '@/server/services/redis';
 import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
@@ -336,6 +337,7 @@ export class TurnEvents {
       }),
     );
     await step('fee', () => settleAgentRunFee({ durationMs, operationId: id, reason, userId }));
+    await step('context', () => redisService.agentRunContext.discard(id));
     // Everything waiting on a decision ended with the turn.
     await step('reviews', () => closeReviews(db, operation));
     if (operation.status === 'done' && topicId && !parentOperationId && !scope.visitor)
