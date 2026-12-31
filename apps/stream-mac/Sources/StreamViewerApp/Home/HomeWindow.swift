@@ -64,7 +64,6 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     let toolbar = NSToolbar(identifier: "home")
     toolbar.delegate = self
     toolbar.displayMode = .iconOnly
-    toolbar.centeredItemIdentifiers = [.homeTabs]
     window.toolbar = toolbar
     sidebar.onSelect = { [weak self] id in
       self?.selected = id
@@ -215,7 +214,8 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
   // MARK: - NSToolbarDelegate
 
   public func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.homeTabs, .flexibleSpace, .homeSearch]
+    // The tabs start where the content does, right of the sidebar.
+    [.sidebarTrackingSeparator, .homeTabs, .flexibleSpace, .homeSearch]
   }
 
   public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -235,6 +235,7 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
       item.searchField.placeholderString = T("streaming.home.search")
       item.searchField.target = self
       item.searchField.action = #selector(searchChanged(_:))
+      item.preferredWidthForSearchField = 200
       return item
     default: return nil
     }
