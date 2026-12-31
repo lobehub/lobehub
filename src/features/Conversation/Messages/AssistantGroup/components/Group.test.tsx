@@ -165,8 +165,21 @@ vi.mock('./GroupItem', () => ({
 }));
 
 vi.mock('@/features/Conversation/Messages/components/ContentLoading', () => ({
-  default: ({ id, startTime }: { id: string; startTime?: number }) => (
-    <div data-id={id} data-start-time={startTime} data-testid="tail-running" />
+  default: ({
+    hideBackgroundRunHint,
+    id,
+    startTime,
+  }: {
+    hideBackgroundRunHint?: boolean;
+    id: string;
+    startTime?: number;
+  }) => (
+    <div
+      data-hide-hint={hideBackgroundRunHint}
+      data-id={id}
+      data-start-time={startTime}
+      data-testid="tail-running"
+    />
   ),
 }));
 
@@ -789,6 +802,15 @@ describe('Group', () => {
     );
 
     expect(screen.getByTestId('tail-running')).toHaveAttribute('data-id', 'assistant-1');
+  });
+
+  it('keeps the "running on the server" hint off the tail, the steps above show it runs', () => {
+    mockIsGenerating = true;
+    render(
+      <Group isLatestItem blocks={[blk(completedToolInput())]} id="assistant-1" messageIndex={0} />,
+    );
+
+    expect(screen.getByTestId('tail-running')).toHaveAttribute('data-hide-hint', 'true');
   });
 
   it('does not add a tail indicator when the inline segment ends on a LOADING_FLAT placeholder', () => {

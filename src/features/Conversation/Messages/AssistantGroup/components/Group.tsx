@@ -288,7 +288,7 @@ const Group = memo<GroupChildrenProps>(
           </Fragment>
         ))}
         {!foldProcess && lastView.showTailRunningIndicator && (
-          <ContentLoading id={lastView.id} startTime={lastBlockCreatedAt} />
+          <ContentLoading hideBackgroundRunHint id={lastView.id} startTime={lastBlockCreatedAt} />
         )}
         <ModelWaitNotice ids={messageIds} />
       </Flexbox>
