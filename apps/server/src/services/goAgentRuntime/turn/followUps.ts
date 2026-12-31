@@ -146,7 +146,7 @@ export class TurnFollowUps {
     const marked = await newestTurn(
       // What a turn was given is not kept any longer. It saves reading all of a long topic.
       gte(agentOperations.createdAt, new Date(Date.now() - 2 * steerKeptMs)),
-      sql`${agentOperations.metadata} #> '{turn,hostStore}' is not null`,
+      sql`COALESCE(${agentOperations.metadata} #>> '{turn,hostStore}', '') <> ''`,
     );
     return [...new Set([stores.main, ...(marked ? [stores.storeOf(marked)] : [])])];
   }
