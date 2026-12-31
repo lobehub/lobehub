@@ -24,18 +24,10 @@ describe('resolveWatchableShell', () => {
     ).toBe('sh-1');
   });
 
-  it('watches a background spawn', () => {
-    expect(
-      resolveWatchableShell(request, {
-        state: { commandId: 'sh-1', isBackground: true },
-        success: true,
-      }),
-    ).toBe('sh-1');
-  });
-
   it.each([
     ['the server did not ask', { ...request, completion: undefined }, { running: true }],
     ['the command already exited', request, { exitCode: 0, running: false }],
+    ['the command was started in the background', request, { isBackground: true }],
     [
       'it is not runCommand',
       { ...request, toolCall: { ...request.toolCall, apiName: 'readFile' } },

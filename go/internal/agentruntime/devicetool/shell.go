@@ -77,11 +77,12 @@ func settleTask(task *js.Object, state *js.Object, now float64) *js.Object {
 
 func isBool(value any) bool { _, ok := value.(bool); return ok }
 
-// watchedShell is the ID of a command that still runs and whose end the device
-// reports, or empty.
+// watchedShell is the ID of a command that outlived its call and whose end the
+// device reports, or empty. One started in the background is answered with its
+// ID at once: the model asked for the handle, not for the end.
 func watchedShell(state *js.Object) string {
 	if state.Get("completionWatch") != true || js.Truthy(state.Get("error")) || !js.Nullish(state.Get("exitCode")) || state.Get("success") == false ||
-		state.Get("isBackground") != true && state.Get("running") != true {
+		state.Get("isBackground") == true || state.Get("running") != true {
 		return ""
 	}
 	return js.AsString(state.Get("commandId"))
