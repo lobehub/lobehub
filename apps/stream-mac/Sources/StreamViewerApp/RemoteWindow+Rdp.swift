@@ -11,9 +11,22 @@ extension RemoteWindow {
         self.bar.rdpAvailable = available
         if !available { self.rdpUdpOpen = false; self.endRdp() }
         self.refreshToolbar()
+        self.rdpIfWanted()
       }
     }
     link.onRdpUdpOpen = { [weak self] in DispatchQueue.main.async { self?.rdpUdpOpen = true } }
+  }
+
+  /// The home page's High Performance: the Windows sign-in once the stream is up and the PC offers RDP.
+  public func requestRdp() {
+    wantsRdp = true
+    rdpIfWanted()
+  }
+
+  func rdpIfWanted() {
+    guard wantsRdp, bar.rdpAvailable, state == "connected", framesShown > 0 else { return }
+    wantsRdp = false
+    askForRdp()
   }
 
   /// The toolbar's high-performance toggle: into RDP (asking for the Windows sign-in), or back to the stream.

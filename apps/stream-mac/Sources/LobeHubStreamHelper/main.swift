@@ -186,6 +186,8 @@ do {
   try runtime.start()
   let peers = PeerCheck.forThisProcess()
   viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0, cdhashes: proxies.cdhashes) }) { viewers.attach($0) }
+  // LobeHub Remote (the template in LobeHub.app) finds this helper's viewer socket here.
+  if let host = HelperEndpoint.host(of: Bundle.main.bundleURL) { HelperEndpoint.write(viewerSocket: viewerSocket, host: host) }
 } catch HelperError.alreadyRunning {
   exit(0)
 } catch {

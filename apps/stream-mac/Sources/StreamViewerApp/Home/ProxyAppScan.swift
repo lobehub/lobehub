@@ -14,8 +14,10 @@ public struct ProxyAppInfo: Equatable, Sendable {
 
 /// Finds the viewer apps in ~/Applications/LobeHub Remote/<computer>/ by what their Info.plist says.
 public enum ProxyAppScan {
+  /// LOBEHUB_REMOTE_APPS moves it, as it moves where the helper makes them.
   public static var defaultRoot: URL {
-    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/LobeHub Remote", isDirectory: true)
+    if let path = ProcessInfo.processInfo.environment["LOBEHUB_REMOTE_APPS"] { return URL(fileURLWithPath: path, isDirectory: true) }
+    return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/LobeHub Remote", isDirectory: true)
   }
 
   public static func scan(root: URL = defaultRoot) -> [ProxyAppInfo] {

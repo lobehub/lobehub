@@ -62,6 +62,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   let deviceId: String
   let relayOnly: Bool
   var framesShown = 0
+  /// High Performance asked for before the stream was up (the home page's button, --rdp).
+  var wantsRdp = false
   /// The new source's size in pixels: its first picture of that size lifts the cover.
   var uncoverAt: CGSize?
   private var isClosed = false
@@ -248,6 +250,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       setStatus(nil)
       reopen.connected()
       recordVisit(highPerformance: false)
+      rdpIfWanted()
       // The first Mac this one ever shows: what is worth knowing, once. Most of it is about popping
       // windows out, which only a Windows 11 PC does too: the first PC gets a welcome of its own.
       if case .display = showing {
