@@ -85,7 +85,8 @@ export default {
     'This time, in step {{number}} “{{title}}”, let {{name}} take over from {{names}}.',
   'flow.say.rerunFrom': 'Run again from step {{number}} “{{title}}”, keep the results before it.',
   'flow.say.retry': 'In step {{number}} “{{title}}”, let {{names}} try again.',
-  'flow.say.runThrough': 'No need to confirm every step any more. Go on to the end.',
+  'flow.say.runThrough':
+    'Go on without waiting for me after each step. The steps stay as they are.',
   'flow.say.skip': 'Skip what failed and go on with step {{number}} “{{title}}”.',
   'flow.say.tryRun': 'Run the whole flow once.',
   'flow.say.tryStep': 'Try only step {{number}} “{{title}}”.',

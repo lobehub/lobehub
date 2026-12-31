@@ -83,7 +83,7 @@
   "flow.say.replace": "这次第 {{number}} 步「{{title}}」里，{{names}}的部分换{{name}}来做。",
   "flow.say.rerunFrom": "从第 {{number}} 步「{{title}}」重跑，前面的结果保留。",
   "flow.say.retry": "第 {{number}} 步「{{title}}」让{{names}}重试。",
-  "flow.say.runThrough": "后面不用每步都确认，一口气跑完。",
+  "flow.say.runThrough": "接着往下跑，做完一步不用停下来等我，步骤不变。",
   "flow.say.skip": "跳过没做成的部分，直接继续第 {{number}} 步「{{title}}」。",
   "flow.say.tryRun": "按流程完整跑一次。",
   "flow.say.tryStep": "只试跑第 {{number}} 步「{{title}}」。",

@@ -29,6 +29,8 @@ export interface FlowChangeLine {
   isProse?: boolean;
   key: string;
   label: string;
+  /** What a new step's result has to meet. */
+  passCriteria?: string;
   /** Step to open when the line is clicked. */
   stepId?: string;
   text?: string;
@@ -134,6 +136,7 @@ export const useFlowText = (groupId?: string, leaderId = '') => {
             agentIds: flowPeople(change.step, leaderId),
             key: `added-${change.step.id}`,
             label: t('flow.step.named', { number: change.index + 1, title: change.step.title }),
+            passCriteria: change.step.passCriteria,
             stepId: change.step.id,
             text: [people(change.step), summary(change.step, steps.after)]
               .filter(Boolean)

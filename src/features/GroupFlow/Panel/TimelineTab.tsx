@@ -52,6 +52,7 @@ const styles = stylex.create({
     fontSize: '16px',
     fontVariantNumeric: 'tabular-nums',
     fontWeight: 500,
+    whiteSpace: 'nowrap',
   },
   time: {
     flex: 'none',

@@ -12,6 +12,7 @@ export {
 } from './AgentSenderMessage';
 export { CompressedGroupRoleTransformProcessor } from './CompressedGroupRoleTransform';
 export { DisabledToolCallFilter } from './DisabledToolCallFilter';
+export { GroupFlowResultProcessor } from './GroupFlowResult';
 export { GroupMessageFlattenProcessor } from './GroupMessageFlatten';
 export {
   type GroupOrchestrationFilterConfig,

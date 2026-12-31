@@ -24,6 +24,7 @@ const styles = stylex.create({
   actions: { paddingBlock: '6px', paddingInline: '6px' },
   avatars: { display: 'inline-flex', marginInlineEnd: '6px', verticalAlign: 'middle' },
   before: { color: cssVar.colorTextQuaternary, textDecoration: 'line-through' },
+  criteria: { marginBlockStart: '4px' },
   label: { flex: 'none', maxWidth: '40%' },
   line: {
     minHeight: '36px',
@@ -162,6 +163,12 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
               <div {...stylex.props(styles.quiet, styles.summary)}>
                 <People agentIds={line.agentIds} groupId={groupId} />
                 {line.text}
+              </div>
+            )}
+            {line.passCriteria && (
+              <div {...stylex.props(styles.criteria)}>
+                <span {...stylex.props(styles.quiet)}>{t('flow.step.passes')}</span>
+                <ChangeText after={line.passCriteria} />
               </div>
             )}
           </div>
