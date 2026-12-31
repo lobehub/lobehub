@@ -1,6 +1,6 @@
 /**
  * Guidance for `builtin-computer-use`. The command lines in it are checked
- * against AUV 0.0.43, the release the desktop app ships (see
+ * against AUV 0.0.46, the release the desktop app ships (see
  * `systemRole.test.ts`); update both when the bundled AUV changes.
  */
 export const systemPrompt = `Use Computer Use (builtin-computer-use) for native computer interaction and application automation on the active desktop device. This tool is activated on demand for tasks that need application controls, mouse or keyboard input, or screenshots. Stay within the requested task; use dedicated web, file, and shell tools for work that does not require native UI interaction.

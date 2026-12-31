@@ -5,10 +5,10 @@ import { systemPrompt } from './systemRole';
 
 /**
  * The arguments each command the prompt shows accepts, as
- * `auv invoke <command> --help` of AUV 0.0.43 prints them. `positional` is how
+ * `auv invoke <command> --help` of AUV 0.0.46 prints them. `positional` is how
  * many bare arguments it takes (`Infinity` for a list of keys).
  */
-const AUV_0_0_43: Record<string, { options: string[]; positional: number; targets: string[] }> = {
+const AUV_0_0_46: Record<string, { options: string[]; positional: number; targets: string[] }> = {
   'application.activate': { options: [], positional: 0, targets: ['app'] },
   'display.list': { options: [], positional: 0, targets: [] },
   'input.clickPoint': {
@@ -74,11 +74,11 @@ describe('systemPrompt command examples', () => {
   });
 
   it.each(examples.map((argv) => [argv.slice(1).join(' '), argv]))(
-    'parses with AUV 0.0.43: %s',
+    'parses with AUV 0.0.46: %s',
     (_, argv) => {
       const [, command, ...rest] = argv;
-      const spec = AUV_0_0_43[command];
-      expect(spec, `${command} is not an AUV 0.0.43 command`).toBeDefined();
+      const spec = AUV_0_0_46[command];
+      expect(spec, `${command} is not an AUV 0.0.46 command`).toBeDefined();
 
       const positional: string[] = [];
       for (let index = 0; index < rest.length; index++) {
