@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -436,6 +437,43 @@ func TestSnapshots(t *testing.T) {
 	if ttl := w.db.TTL(t.Context(), s.Snapshots.key("u", "m1")).Val(); ttl < 59*time.Minute || ttl > time.Hour {
 		t.Fatal(ttl)
 	}
+}
+
+// trips counts how often Redis is waited for to read snapshots.
+type trips struct{ n atomic.Int64 }
+
+func (*trips) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (*trips) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
+
+func (c *trips) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		if cmds[0].Name() == "getex" {
+			c.n.Add(1)
+		}
+		return next(ctx, cmds)
+	}
+}
+
+// Most answers of a long topic have no snapshot, and each still has to be
+// looked for.
+func TestSnapshotsAreReadTogether(t *testing.T) {
+	w := newWorld(t)
+	s := w.side("a")
+	ids := make([]string, mostSnapshots)
+	for i := range ids {
+		ids[i] = fmt.Sprint("m", i)
+	}
+	_, err := s.Snapshots.Commit(t.Context(), "u", "m40", js.Obj("n", 1.0))
+	w.ok(err)
+	waited := &trips{}
+	w.db.AddHook(waited)
+	found, looked, err := s.Snapshots.Read(t.Context(), "u", ids, snapshotBytes)
+	w.ok(err)
+	w.equal(looked, len(ids))
+	w.equal(len(found), 1)
+	w.equal(found["m40"], `{"n":1}`)
+	w.equal(waited.n.Load(), int64(mostSnapshots/snapshotBatch))
 }
 
 func TestEstimateChangesNothing(t *testing.T) {

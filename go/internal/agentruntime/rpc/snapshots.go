@@ -41,10 +41,6 @@ func (s *Snapshots) Read(ctx context.Context, user string, ids []string, most in
 	size := 0
 	for looked < len(ids) && (most == 0 || size < most) {
 		batch := ids[looked:min(looked+snapshotBatch, len(ids))]
-		if most > 0 {
-			// The reply must not grow far beyond its limit.
-			batch = batch[:1]
-		}
 		read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 		replies, err := s.db.Pipelined(read, func(p redis.Pipeliner) error {
 			for _, id := range batch {
@@ -57,6 +53,12 @@ func (s *Snapshots) Read(ctx context.Context, user string, ids []string, most in
 			return nil, 0, err
 		}
 		for i, reply := range replies {
+			if most > 0 && size >= most {
+				// The reply must not grow far beyond its limit. The rest of the batch is
+				// read again.
+				break
+			}
+			looked++
 			text, err := reply.(*redis.StringCmd).Result()
 			if errors.Is(err, redis.Nil) {
 				continue
@@ -67,7 +69,6 @@ func (s *Snapshots) Read(ctx context.Context, user string, ids []string, most in
 			found[batch[i]] = text
 			size += len(text)
 		}
-		looked += len(batch)
 	}
 	return found, looked, nil
 }
