@@ -331,10 +331,17 @@ const styles = createStaticStyles(({ css }) => ({
     --home-portrait-overlap: -${MINIMAL_PORTRAIT_OVERLAP}px;
 
     display: flex;
+    /* Wrap the row only when a readable bubble and the portrait no longer fit. */
+    flex: 1 1
+      calc(
+        var(--home-portrait-width) + ${HOME_PORTRAIT_INSET + SPEECH_BUBBLE_MIN}px +
+          ${densityVars.sectionGap}
+      );
     gap: ${densityVars.sectionGap};
     align-items: flex-end;
 
     min-width: 0;
+    max-width: max-content;
     min-height: ${MINIMAL_PORTRAIT_ROW}px;
     margin-inline-start: auto;
 
