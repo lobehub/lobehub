@@ -73,10 +73,11 @@ export const gridStyles = stylex.create({
       ':hover': cssVar.colorText,
       ':is([data-active="true"])': cssVar.colorText,
     },
+    // The original scoped these reveals to the editable cell (`data-layout-cell`).
     opacity: {
       'default': 0.6,
-      ':focus-visible': 1,
-      ':is([data-active="true"])': 1,
+      ':is([data-layout-cell] :focus-visible)': 1,
+      ':is([data-layout-cell] [data-active="true"])': 1,
       [stylex.when.ancestor(':hover', editCellMarker)]: 1,
     },
     backgroundColor: {
