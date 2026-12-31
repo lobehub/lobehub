@@ -69,7 +69,9 @@ const config: ProjectConfig = {
     return {
       // The host wrapper lives outside `root`, where tsconfig paths do not apply, so
       // pin the StyleX anchor CSS to this revision (stylexEntryCss needs its marker).
-      alias: [{ find: '@/styles/stylex.css', replacement: path.join(root, 'src/styles/stylex.css') }],
+      alias: [
+        { find: '@/styles/stylex.css', replacement: path.join(root, 'src/styles/stylex.css') },
+      ],
       dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/css', '@stylexjs/stylex'],
       define: {
         '__CI__': 'false',
