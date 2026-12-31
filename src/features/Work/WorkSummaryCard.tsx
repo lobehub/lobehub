@@ -2,7 +2,9 @@
 
 import type { WorkSummaryItem } from '@lobechat/types';
 import { formatUsageValue } from '@lobechat/utils';
-import { Center, createStaticStyles, cx, Flexbox, Icon as LobeIcon, Text } from '@lobehub/ui';
+import { Center, Flexbox, Icon as LobeIcon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CircleDollarSignIcon, CoinsIcon, GitBranchIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,8 +16,8 @@ import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { useChatStore } from '@/store/chat';
 import { mcpAppSelectors, useMcpAppStore } from '@/store/mcpApp/store';
 import { useDensityTokens } from '@/styles/density';
-import { sidebarRow } from '@/styles/density.stylex';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 import { getWorkVersionTotalTokens } from '@/utils/workCumulativeUsage';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
@@ -35,198 +37,198 @@ import FileWorkActions from './FileWorkActions';
 import { openExternalWork } from './openExternalWork';
 import { useResourceDeletedPrompt } from './useResourceDeletedPrompt';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  card: css`
-    overflow: hidden;
-
-    width: 100%;
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgElevated};
-  `,
-  clickable: css`
-    cursor: pointer;
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  branch: css`
-    flex: 1 1 0;
-    min-width: 0;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  cost: css`
-    flex-shrink: 0;
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  description: css`
-    flex: 1 1 0;
-    min-width: 0;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  dot: css`
-    flex-shrink: 0;
-    font-size: 12px;
-    color: ${cssVar.colorTextQuaternary};
-  `,
-  identifier: css`
-    /* The short resource key keeps its width; the branch / description truncates first. */
-    flex: 0 0 auto;
-
-    max-width: 60%;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  identifierIcon: css`
-    flex-shrink: 0;
-  `,
-  cover: css`
-    flex-shrink: 0;
-    display: block;
-    border-radius: 4px;
-    object-fit: cover;
-  `,
-  coverFill: css`
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  `,
-  icon: css`
-    overflow: hidden;
-    flex-shrink: 0;
-
-    width: 36px;
-    height: 36px;
-    border-radius: 8px;
-
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  iconTile: css`
-    background: transparent;
-  `,
-  inlineBranch: css`
-    flex: 1 1 0;
-    min-width: 0;
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  inline: css`
-    overflow: hidden;
-
-    width: 100%;
-    padding-block: 8px;
-    padding-inline: 8px;
-    border-radius: 6px;
-
-    transition: background-color 0.12s ease;
-  `,
-  inlineClickable: css`
-    cursor: pointer;
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  inlineCost: css`
-    flex-shrink: 0;
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  inlineDescription: css`
-    flex: 1 1 0;
-    min-width: 0;
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  inlineDot: css`
-    flex-shrink: 0;
-    font-size: 11px;
-    color: ${cssVar.colorTextQuaternary};
-  `,
-  inlineIdentifier: css`
-    /* The short resource key keeps its width; the long description truncates first. */
-    flex: 0 0 auto;
-
-    max-width: 70%;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  meta: css`
-    min-width: 0;
-    line-height: 1.4;
-  `,
+const styles = stylex.create({
+  card: {
+    overflow: 'hidden',
+    width: '100%',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+  },
+  clickable: {
+    cursor: 'pointer',
+    backgroundColor: { 'default': cssVar.colorBgElevated, ':hover': cssVar.colorFillQuaternary },
+  },
+  branch: {
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: '0',
+    minWidth: 0,
+    fontSize: 12,
+    color: cssVar.colorTextTertiary,
+  },
+  cost: {
+    flexShrink: 0,
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: 12,
+    color: cssVar.colorTextTertiary,
+  },
+  description: {
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: '0',
+    minWidth: 0,
+    fontSize: 12,
+    color: cssVar.colorTextTertiary,
+  },
+  dot: {
+    flexShrink: 0,
+    fontSize: 12,
+    color: cssVar.colorTextQuaternary,
+  },
+  identifier: {
+    // The short resource key keeps its width; the branch / description truncates first.
+    flexGrow: '0',
+    flexShrink: '0',
+    flexBasis: 'auto',
+    maxWidth: '60%',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: 12,
+    color: cssVar.colorTextTertiary,
+  },
+  identifierIcon: {
+    flexShrink: 0,
+  },
+  cover: {
+    flexShrink: 0,
+    display: 'block',
+    borderRadius: 4,
+    objectFit: 'cover',
+  },
+  coverFill: {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+  },
+  icon: {
+    overflow: 'hidden',
+    flexShrink: 0,
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  iconTile: {
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  inlineBranch: {
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: '0',
+    minWidth: 0,
+    fontSize: 11,
+    color: cssVar.colorTextTertiary,
+  },
+  inline: {
+    overflow: 'hidden',
+    width: '100%',
+    paddingBlock: 8,
+    paddingInline: 8,
+    borderRadius: 6,
+    transitionProperty: 'background-color',
+    transitionDuration: '0.12s',
+    transitionTimingFunction: 'ease',
+  },
+  inlineClickable: {
+    cursor: 'pointer',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  inlineCost: {
+    flexShrink: 0,
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: 11,
+    color: cssVar.colorTextTertiary,
+  },
+  inlineDescription: {
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: '0',
+    minWidth: 0,
+    fontSize: 11,
+    color: cssVar.colorTextTertiary,
+  },
+  inlineDot: {
+    flexShrink: 0,
+    fontSize: 11,
+    color: cssVar.colorTextQuaternary,
+  },
+  inlineIdentifier: {
+    // The short resource key keeps its width; the long description truncates first.
+    flexGrow: '0',
+    flexShrink: '0',
+    flexBasis: 'auto',
+    maxWidth: '70%',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: 11,
+    color: cssVar.colorTextTertiary,
+  },
+  meta: {
+    minWidth: 0,
+    lineHeight: 1.4,
+  },
   /** Monospace text inside an identifier / branch group, truncating within it. */
-  metaText: css`
-    min-width: 0;
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: inherit;
-    color: inherit;
-  `,
-  inlineIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  inlineTitle: css`
-    min-width: 0;
-    font-size: 13px;
-    font-weight: 500;
-  `,
-  title: css`
-    min-width: 0;
-    font-size: 15px;
-    font-weight: 500;
-    line-height: 1.35;
-  `,
-  row: css`
-    overflow: hidden;
-
-    width: 100%;
-    padding-block: 5px;
-    padding-inline: ${sidebarRow.paddingInline};
-    border-radius: ${sidebarRow.radius};
-  `,
-  rowClickable: css`
-    cursor: pointer;
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  rowIcon: css`
-    flex-shrink: 0;
-    width: ${sidebarRow.iconBox};
-    height: ${sidebarRow.textLineHeight};
-    color: ${cssVar.colorTextTertiary};
-  `,
-  rowTitle: css`
-    min-width: 0;
-    font-size: ${sidebarRow.textFontSize};
-    line-height: ${sidebarRow.textLineHeight};
-    color: ${cssVar.colorText};
-  `,
-  rowMeta: css`
-    min-width: 0;
-    font-size: ${sidebarRow.metaFontSize};
-    line-height: 18px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-}));
+  metaText: {
+    minWidth: 0,
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: 'inherit',
+    color: 'inherit',
+  },
+  inlineIcon: {
+    flexShrink: 0,
+    color: cssVar.colorTextSecondary,
+  },
+  inlineTitle: {
+    minWidth: 0,
+    fontSize: 13,
+    fontWeight: 500,
+  },
+  title: {
+    minWidth: 0,
+    fontSize: 15,
+    fontWeight: 500,
+    lineHeight: 1.35,
+  },
+  row: {
+    overflow: 'hidden',
+    width: '100%',
+    paddingBlock: 5,
+    paddingInline: sidebarRow.paddingInline,
+    borderRadius: sidebarRow.radius,
+  },
+  rowClickable: {
+    cursor: 'pointer',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  rowIcon: {
+    flexShrink: 0,
+    width: sidebarRow.iconBox,
+    height: sidebarRow.textLineHeight,
+    color: cssVar.colorTextTertiary,
+  },
+  rowTitle: {
+    minWidth: 0,
+    fontSize: sidebarRow.textFontSize,
+    lineHeight: sidebarRow.textLineHeight,
+    color: cssVar.colorText,
+  },
+  rowMeta: {
+    minWidth: 0,
+    fontSize: sidebarRow.metaFontSize,
+    lineHeight: '18px',
+    color: cssVar.colorTextTertiary,
+  },
+});
 
 interface WorkMetaLineProps {
   branch: WorkBranch | null;
@@ -255,37 +257,39 @@ const WorkMetaLine = ({
   if (!identifier && !detail) return null;
 
   return (
-    <Flexbox horizontal align={'center'} className={styles.meta} gap={4}>
+    <Flexbox horizontal align={'center'} className={stylex.props(styles.meta).className} gap={4}>
       {identifier && (
         <Flexbox
           horizontal
           align={'center'}
-          className={inline ? styles.inlineIdentifier : styles.identifier}
+          className={stylex.props(inline ? styles.inlineIdentifier : styles.identifier).className}
           gap={3}
           title={identifier}
         >
           {IdentifierIcon && (
             <IdentifierIcon
-              className={styles.identifierIcon}
+              className={stylex.props(styles.identifierIcon).className}
               size={inline ? ICON_SIZE.xxs : ICON_SIZE.xs}
             />
           )}
-          <Text ellipsis className={styles.metaText}>
+          <Text ellipsis className={stylex.props(styles.metaText).className}>
             {identifier}
           </Text>
         </Flexbox>
       )}
-      {identifier && detail && <span className={inline ? styles.inlineDot : styles.dot}>·</span>}
+      {identifier && detail && (
+        <span {...stylex.props(inline ? styles.inlineDot : styles.dot)}>·</span>
+      )}
       {branch ? (
         <Flexbox
           horizontal
           align={'center'}
-          className={inline ? styles.inlineBranch : styles.branch}
+          className={stylex.props(inline ? styles.inlineBranch : styles.branch).className}
           gap={3}
           title={branch.base ? `${branch.head} → ${branch.base}` : branch.head}
         >
           <LobeIcon icon={GitBranchIcon} />
-          <Text ellipsis className={styles.metaText}>
+          <Text ellipsis className={stylex.props(styles.metaText).className}>
             {branch.head}
           </Text>
         </Flexbox>
@@ -293,8 +297,10 @@ const WorkMetaLine = ({
         description && (
           <Text
             ellipsis
-            className={inline ? styles.inlineDescription : styles.description}
             title={description}
+            className={
+              stylex.props(inline ? styles.inlineDescription : styles.description).className
+            }
           >
             {description}
           </Text>
@@ -394,7 +400,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           : null;
     const renderIcon = (size: number) =>
       coverUrl ? (
-        <img alt="" className={styles.cover} height={size} src={coverUrl} width={size} />
+        <img alt="" height={size} src={coverUrl} width={size} {...stylex.props(styles.cover)} />
       ) : linkAppIcon ? (
         <img alt="" height={size} src={linkAppIcon} width={size} />
       ) : (
@@ -468,18 +474,23 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         <Flexbox
           horizontal
           align={'flex-start'}
-          className={cx(styles.row, clickable && styles.rowClickable, className)}
+          {...sx(styles.row, clickable && styles.rowClickable, className)}
           gap={density.gap}
           onClick={clickable ? handleOpen : undefined}
         >
-          <Center className={styles.rowIcon} title={stateLabel}>
+          <Center className={stylex.props(styles.rowIcon).className} title={stateLabel}>
             {renderIcon(density.iconSize)}
           </Center>
           <Flexbox flex={1} style={{ minWidth: 0 }}>
-            <Text ellipsis className={styles.rowTitle} title={title}>
+            <Text ellipsis className={stylex.props(styles.rowTitle).className} title={title}>
               {title}
             </Text>
-            <Flexbox horizontal align={'center'} className={styles.rowMeta} gap={4}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.rowMeta).className}
+              gap={4}
+            >
               <WorkMetaLine
                 branch={branch}
                 description={description}
@@ -488,7 +499,12 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
                 variant={'card'}
               />
               {usage && (
-                <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
+                <Center
+                  horizontal
+                  className={stylex.props(styles.cost).className}
+                  gap={2}
+                  title={usageTitle}
+                >
                   <LobeIcon icon={usage.icon} />
                   {usage.value}
                 </Center>
@@ -504,20 +520,30 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         <Flexbox
           horizontal
           align={'center'}
-          className={cx(styles.inline, clickable && styles.inlineClickable, className)}
+          {...sx(styles.inline, clickable && styles.inlineClickable, className)}
           gap={10}
           onClick={clickable ? handleOpen : undefined}
         >
-          <Center className={styles.inlineIcon} title={stateLabel}>
+          <Center className={stylex.props(styles.inlineIcon).className} title={stateLabel}>
             {renderIcon(ICON_SIZE.md)}
           </Center>
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-              <Text ellipsis className={styles.inlineTitle} style={{ flex: 1 }} title={title}>
+              <Text
+                ellipsis
+                className={stylex.props(styles.inlineTitle).className}
+                style={{ flex: 1 }}
+                title={title}
+              >
                 {title}
               </Text>
               {usage && (
-                <Center horizontal className={styles.inlineCost} gap={2} title={usageTitle}>
+                <Center
+                  horizontal
+                  className={stylex.props(styles.inlineCost).className}
+                  gap={2}
+                  title={usageTitle}
+                >
                   <LobeIcon icon={usage.icon} />
                   {usage.value}
                 </Center>
@@ -536,7 +562,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
     }
 
     const usageLabel = usage && (
-      <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
+      <Center horizontal className={stylex.props(styles.cost).className} gap={2} title={usageTitle}>
         <LobeIcon icon={usage.icon} />
         {usage.value}
       </Center>
@@ -548,7 +574,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
       <Flexbox
         horizontal
         align={'center'}
-        className={cx(styles.card, clickable && styles.clickable, className)}
+        {...sx(styles.card, clickable && styles.clickable, className)}
         gap={12}
         onClick={clickable ? handleOpen : undefined}
       >
@@ -557,14 +583,14 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         ) : (
           <Flexbox
             align={'center'}
-            className={cx(styles.icon, isTileIcon && styles.iconTile)}
+            className={stylex.props(styles.icon, isTileIcon && styles.iconTile).className}
             justify={'center'}
             title={stateLabel}
           >
             {(coverUrl ?? linkAppIcon) ? (
-              <img alt="" className={styles.coverFill} src={coverUrl ?? linkAppIcon} />
+              <img alt="" src={coverUrl ?? linkAppIcon} {...stylex.props(styles.coverFill)} />
             ) : isTileIcon ? (
-              <Icon className={styles.coverFill} />
+              <Icon className={stylex.props(styles.coverFill).className} />
             ) : (
               <Icon size={ICON_SIZE.lg} />
             )}
@@ -572,7 +598,12 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         )}
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-            <Text ellipsis className={styles.title} style={{ flex: 1 }} title={title}>
+            <Text
+              ellipsis
+              className={stylex.props(styles.title).className}
+              style={{ flex: 1 }}
+              title={title}
+            >
               {title}
             </Text>
             {!filePreviewTarget && usageLabel}

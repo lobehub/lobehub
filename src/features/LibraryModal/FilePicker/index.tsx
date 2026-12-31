@@ -5,12 +5,12 @@ import {
   Button,
   Center,
   createModal,
-  createStaticStyles,
   Empty,
   Flexbox,
   Icon,
   useModalContext,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { t } from 'i18next';
 import { FileSearch, ServerCrash } from 'lucide-react';
 import { memo, useCallback } from 'react';
@@ -29,16 +29,15 @@ import ViewSwitcher from '../AssignKnowledgeBase/ViewSwitcher';
 import { type ViewMode } from '../AssignKnowledgeBase/ViewSwitcher';
 import { type AttachableFile, useLibraryFiles } from './useLibraryFiles';
 
-const styles = createStaticStyles(({ css }) => ({
-  grid: css`
-    overflow-y: auto;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-
-    padding-block: 4px;
-  `,
-}));
+const styles = stylex.create({
+  grid: {
+    overflowY: 'auto',
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: '8px',
+    paddingBlock: '4px',
+  },
+});
 
 interface FilePickerProps {
   onSelect: (attachments: ExistingEditorAttachment[]) => void;
@@ -147,7 +146,7 @@ const FilePicker = memo<FilePickerProps>(({ onSelect }) => {
           style={{ flex: 1, marginInline: -16 }}
         />
       ) : (
-        <div className={styles.grid}>
+        <div {...stylex.props(styles.grid)}>
           {files.map((file) => (
             <MasonryItem
               action={renderAction(file)}
