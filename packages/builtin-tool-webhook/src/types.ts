@@ -63,6 +63,8 @@ export interface WebhookSummary {
   } | null;
   /** The fixed URL callers POST to (the key travels in a header, never here). */
   endpoint: string | null;
+  /** Active routes left out of `routes` because the current user is not in their Channel. */
+  hiddenRouteCount?: number;
   id: string;
   /**
    * How the agent knows it, fixed for its life: made from the name at creation and carried by

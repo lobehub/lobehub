@@ -366,6 +366,18 @@ describe('webhook tool: results and errors', () => {
 });
 
 describe('webhook tool: Layer 2 Channel routes', () => {
+  it('tells the model how many active routes go to Channels the user is not in', async () => {
+    const { runtime, service } = setup();
+    service.list.mockResolvedValueOnce([
+      item({ canConfigure: false, hiddenRouteCount: 2 }),
+      item(),
+    ]);
+    const result = await runtime.listWebhooks();
+    expect(result.state.webhooks[0]).toMatchObject({ hiddenRouteCount: 2 });
+    expect(result.state.webhooks[1]).not.toHaveProperty('hiddenRouteCount');
+    expect(result.content).toContain('"hiddenRouteCount":2');
+  });
+
   it('attaches a route to the current Channel main timeline by default and preserves auto-approval', async () => {
     const { runtime, service } = setup({ channelId: 'chn_1', threadId: 'cht_1' });
     const result = await runtime.setWebhookRoute({

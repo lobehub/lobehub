@@ -164,6 +164,8 @@ export const singleChannelTargetOf = (item: InboundWebhookItem) => {
 /** Where results go: active routes, a single Channel target or the Topic. */
 export const targetOf = (item: InboundWebhookItem) => {
   const active = item.routes?.filter((route) => route.enabled) ?? [];
+  const total = active.length + (item.hiddenRouteCount ?? 0);
+  if (total > 1) return `${total} active Channel routes`;
   if (active.length === 1) {
     const route = active[0];
     if (route.isDirect) return 'Direct channel';
@@ -172,7 +174,7 @@ export const targetOf = (item: InboundWebhookItem) => {
       ? `Channel ${channel} · Thread ${route.threadTitle || route.threadId}`
       : `Channel ${channel}`;
   }
-  if (active.length > 1) return `${active.length} active Channel routes`;
+  if (total === 1) return '(hidden channel)';
   const delivery = singleChannelTargetOf(item);
   if (delivery) return delivery;
   if (item.source.kind === 'generic') {

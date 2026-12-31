@@ -62,6 +62,12 @@ describe('webhook tool manifest', () => {
     expect(WebhookManifest.systemRole).toContain('MCP Events tool');
   });
 
+  it('tells the model what the count of hidden routes means', () => {
+    expect(WebhookManifest.systemRole).toContain(
+      'hiddenRouteCount is how many more active Channels',
+    );
+  });
+
   it('tells the model the name is for people and the identifier is fixed', () => {
     expect(WebhookManifest.systemRole).toContain('identifier is fixed');
     expect(WebhookManifest.systemRole).toContain('<webhookEvent identifier=');

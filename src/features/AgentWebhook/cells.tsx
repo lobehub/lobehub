@@ -12,8 +12,8 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import {
+  AutomationStatusDot,
   AutomationStatusReason,
-  AutomationStatusTag,
 } from '@/features/Automations/AutomationStatus';
 import { EmptyValue, LastDeliveryCell } from '@/features/Automations/cells';
 import ChannelTarget, {
@@ -119,8 +119,8 @@ export const WebhookStatusCell = memo<{ item: InboundWebhookItem }>(({ item }) =
 
   return (
     <Flexbox gap={4} {...stylex.props(styles.statusCell)}>
-      <Flexbox horizontal gap={4} wrap={'wrap'}>
-        <AutomationStatusTag item={item} />
+      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+        <AutomationStatusDot item={item} />
         {autoApprove && <Tag color={'warning'}>{t('webhook.autoApproveTag')}</Tag>}
       </Flexbox>
       <AutomationStatusReason item={item} />
@@ -131,19 +131,23 @@ export const WebhookStatusCell = memo<{ item: InboundWebhookItem }>(({ item }) =
 WebhookStatusCell.displayName = 'AgentWebhookStatusCell';
 
 /**
- * Where a call's result is read: the active Channel routes (the first, and how many more), else
- * the Channel it posts to, else the Topic it runs in.
+ * Where a call's result is read: the active Channel routes (the first the viewer can see, and how
+ * many more, counting those in Channels they are not in), else the Channel it posts to, else the
+ * Topic it runs in.
  */
 export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item }) => {
   const { t } = useTranslation('agent');
   const channelsEnabled = useChannelsEnabled();
   const routes = channelsEnabled ? (item.routes?.filter((route) => route.enabled) ?? []) : [];
+  const total = routes.length + (channelsEnabled ? (item.hiddenRouteCount ?? 0) : 0);
 
-  if (routes.length > 0) {
-    const [first] = routes;
+  if (total > 0) {
+    const first = routes.at(0);
     return (
       <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-        {first.isDirect ? (
+        {!first ? (
+          <span {...stylex.props(styles.muted)}>{t('webhook.route.target.hidden')}</span>
+        ) : first.isDirect ? (
           <WorkspaceLink
             title={t('webhook.route.target.direct')}
             to={CHANNEL_URL(first.channelId, first.threadId, first.projectId)}
@@ -168,7 +172,7 @@ export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item })
             }
           />
         )}
-        {routes.length > 1 && <Tag size={'small'}>+{routes.length - 1}</Tag>}
+        {total > 1 && <Tag size={'small'}>+{total - 1}</Tag>}
       </Flexbox>
     );
   }

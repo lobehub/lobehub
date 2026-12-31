@@ -148,6 +148,7 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
     createdAt: item.createdAt,
     deliversTo,
     endpoint: item.endpoint,
+    ...(item.hiddenRouteCount ? { hiddenRouteCount: item.hiddenRouteCount } : {}),
     id: item.id,
     identifier: item.identifier,
     instructions: item.instructions,
