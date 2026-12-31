@@ -198,8 +198,11 @@ const stepOf = () => ({ ...maybe({ model: () => 'gpt', provider: () => 'openai',
 const FormerAuv = { ...AuvManifest, identifier: 'lobe-computer-use' };
 const COMMANDS = ['input.type', 'input.typeText', 'screen.', 'app', 'window.list.all', 'é'];
 const wrongCommand = () => {
-  const text = `error: unknown invoke command ${pick(COMMANDS)}; use \`auv invoke --help\``;
+  const unknown = `error: unknown invoke command ${pick(COMMANDS)}; use \`auv invoke --help\``;
+  const targeted = `error: ${pick(['Windows', 'Windows', 'Windows', 'windows'])} targeted keyboard input is not supported`;
+  const text = pick([unknown, unknown, targeted, targeted, `${unknown}\n${targeted}`, `${targeted}\n${unknown}`]);
   return pick([
+    () => ({ content: unknown, error: { message: targeted }, success: false }), () => ({ content: targeted, error: unknown, success: false }),
     () => ({ content: JSON.stringify({ argv: ['invoke', 'x'], exitCode: 2, stderr: text }), error: { message: text }, success: false }),
     () => ({ content: '', error: text, success: false }), () => ({ content: 'exit 2', error: text, success: false }), () => ({ content: null, error: { message: text }, success: false }),
     () => ({ content: text, success: false }), () => ({ content: text, success: true }), () => ({ content: '', error: { message: 'no display' }, success: false }),
