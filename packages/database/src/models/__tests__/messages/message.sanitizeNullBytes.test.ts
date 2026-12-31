@@ -298,4 +298,55 @@ describe('MessageModel null-byte and lone-surrogate sanitization', () => {
       .where(eq(messageTranslates.id, 'asst-parent'));
     expect(translated.content).toBe('译文');
   });
+
+  it('sanitizes plugin error and state on updateMessagePlugin and keeps a partial translate update tidy', async () => {
+    await serverDB.insert(messages).values([
+      {
+        content: 'to translate',
+        id: 'asst-translate-partial',
+        role: 'assistant',
+        topicId,
+        userId,
+      },
+      {
+        content: '',
+        id: 'tool-error-state',
+        role: 'tool',
+        topicId,
+        userId,
+      },
+    ]);
+    await serverDB.insert(messagePlugins).values({
+      apiName: 'exec',
+      arguments: '{}',
+      id: 'tool-error-state',
+      identifier: 'shell',
+      toolCallId: 'call-error-state-1',
+      type: 'default',
+      userId,
+    });
+
+    await messageModel.updateMessagePlugin('tool-error-state', {
+      error: { message: 'boom\u0000now', type: 'UnknownChatFetchError' } as any,
+      state: { output: 'st\u0000ate' },
+    });
+
+    const plugin = await readPlugin('tool-error-state');
+    expect(plugin.error).toEqual({ message: 'boomnow', type: 'UnknownChatFetchError' });
+    expect(plugin.state).toEqual({ output: 'state' });
+
+    await messageModel.updateTranslate('asst-translate-partial', {
+      content: '译文',
+      from: 'en',
+      to: 'zh-CN',
+    });
+    // A follow-up that leaves `content` out must not wipe the stored translation.
+    await messageModel.updateTranslate('asst-translate-partial', { from: 'en', to: 'ja' });
+    const [translated] = await serverDB
+      .select()
+      .from(messageTranslates)
+      .where(eq(messageTranslates.id, 'asst-translate-partial'));
+    expect(translated.content).toBe('译文');
+    expect(translated.to).toBe('ja');
+  });
 });
