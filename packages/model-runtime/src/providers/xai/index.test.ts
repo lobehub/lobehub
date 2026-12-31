@@ -263,6 +263,7 @@ describe('LobeXAI - custom features', () => {
             required: ['mimeType'],
             type: 'object',
           },
+          strict: false,
           type: 'function',
         },
         { type: 'web_search' },

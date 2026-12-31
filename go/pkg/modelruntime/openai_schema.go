@@ -1,6 +1,10 @@
 package modelruntime
 
-import "github.com/lobehub/lobehub/go/pkg/js"
+import (
+	"slices"
+
+	"github.com/lobehub/lobehub/go/pkg/js"
+)
 
 // Port of core/contextBuilders/normalizeToolSchema.ts and of the tool
 // conversion in core/protocols/openaiResponses/tools.ts.
@@ -101,7 +105,28 @@ var (
 	}
 )
 
-// breaksStrictMode reports a schema keyword OpenAI's strict mode cannot enforce.
+// tightened reports an object schema that OpenAI's strict mode would change:
+// it makes every property required and allows none that is not listed.
+func tightened(schema *js.Object) bool {
+	if schema.Has("additionalProperties") && schema.Get("additionalProperties") != false {
+		return true
+	}
+	properties := js.AsObject(schema.Get("properties"))
+	if properties == nil {
+		kinds, _ := js.AsArray(schema.Get("type"))
+		return schema.Get("type") == "object" || slices.Contains(kinds, any("object"))
+	}
+	required, _ := js.AsArray(schema.Get("required"))
+	for name := range properties.All() {
+		if !slices.Contains(required, any(name)) {
+			return true
+		}
+	}
+	return false
+}
+
+// breaksStrictMode reports a schema that OpenAI's strict mode cannot enforce as
+// it is written.
 func breaksStrictMode(value any) bool {
 	if items, ok := js.AsArray(value); ok {
 		for _, item := range items {
@@ -119,6 +144,9 @@ func breaksStrictMode(value any) bool {
 		if schema.Has(key) {
 			return true
 		}
+	}
+	if tightened(schema) {
+		return true
 	}
 	for _, key := range strictMaps {
 		for _, child := range js.AsObject(schema.Get(key)).All() {
