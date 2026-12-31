@@ -69,12 +69,10 @@ export const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingBlock: '10px',
-  },
-  // Every info row after the first one (`& + &` in the original).
-  infoRowDivided: {
-    borderBlockStartWidth: '1px',
-    borderBlockStartStyle: 'solid',
-    borderBlockStartColor: cssVar.colorBorderSecondary,
+    // `& + &`: the rows are the only children of their list, so every row after the first.
+    borderBlockStartWidth: { 'default': null, ':not(:first-child)': '1px' },
+    borderBlockStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
+    borderBlockStartColor: { 'default': null, ':not(:first-child)': cssVar.colorBorderSecondary },
   },
   infoValue: {
     overflow: 'hidden',
@@ -251,11 +249,8 @@ export const ConfirmCard = memo<ConfirmCardProps>(
 
         <Block padding={4} style={{ width: '100%' }} variant={'outlined'}>
           <Flexbox paddingInline={16}>
-            {infoRows.map((row, index) => (
-              <div
-                key={row.label}
-                {...stylex.props(styles.infoRow, index > 0 && styles.infoRowDivided)}
-              >
+            {infoRows.map((row) => (
+              <div key={row.label} {...stylex.props(styles.infoRow)}>
                 <Text type="secondary">{row.label}</Text>
                 <Text strong className={stylex.props(styles.infoValue).className} title={row.value}>
                   {row.value}

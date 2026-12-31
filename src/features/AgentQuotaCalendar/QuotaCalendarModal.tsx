@@ -70,14 +70,12 @@ const styles = stylex.create({
     display: 'grid',
     gridTemplateColumns: {
       'default': 'minmax(0, 1fr) minmax(0, 1fr)',
+      /* Nothing to pair the calendar with, so let it take the whole width. */
+      ':is([data-single="true"])': 'minmax(0, 1fr)',
       '@container quota-calendar (width < 900px)': 'minmax(0, 1fr)',
     },
     gap: densityTokens['--lobe-density-section-gap'],
     alignItems: 'start',
-  },
-  /* Nothing to pair the calendar with, so let it take the whole width. */
-  layoutSingle: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
   },
   root: {
     containerName: 'quota-calendar',
@@ -119,22 +117,20 @@ const styles = stylex.create({
     borderRadius: cssVar.borderRadius,
 
     fontSize: '12px',
+    /* Rate limited: the provider refused work that day — an error state, not heat. */
+    color: { 'default': null, ':is([data-rate-limited="true"])': cssVar.colorErrorText },
 
-    backgroundColor: cssVar.colorFillQuaternary,
+    opacity: { 'default': null, ':is([data-in-month="false"])': 0.35 },
+    backgroundColor: {
+      'default': cssVar.colorFillQuaternary,
+      ':is([data-rate-limited="true"])': cssVar.colorErrorBg,
+    },
     backgroundImage: 'none',
-  },
-  dayOutOfMonth: {
-    opacity: 0.35,
-  },
-  /* Rate limited: the provider refused work that day — an error state, not heat. */
-  dayRateLimited: {
-    color: cssVar.colorErrorText,
-    backgroundColor: cssVar.colorErrorBg,
-    backgroundImage: 'none',
-  },
-  /* Today is a marker, not an alarm — the lightest ring that still reads. */
-  dayToday: {
-    boxShadow: `inset 0 0 0 1px ${cssVar.colorPrimaryBorder}`,
+    /* Today is a marker, not an alarm — the lightest ring that still reads. */
+    boxShadow: {
+      'default': null,
+      ':is([data-today="true"])': `inset 0 0 0 1px ${cssVar.colorPrimaryBorder}`,
+    },
   },
   /* The date labels the cell; the number below it carries the information. */
   dayNumber: {
@@ -153,48 +149,42 @@ const styles = stylex.create({
     minHeight: '14px',
   },
   heatDot: {
-    position: 'absolute',
-    insetBlockStart: '6px',
-    insetInlineEnd: '6px',
+    position: { 'default': 'absolute', ':is([data-legend="true"])': 'relative' },
+    insetBlockStart: { 'default': '6px', ':is([data-legend="true"])': 'auto' },
+    insetInlineEnd: { 'default': '6px', ':is([data-legend="true"])': 'auto' },
+    flex: { 'default': null, ':is([data-legend="true"])': 'none' },
 
-    width: '4px',
-    height: '4px',
+    width: {
+      'default': '4px',
+      ':is([data-heat="2"])': '6px',
+      ':is([data-heat="3"])': '8px',
+      ':is([data-heat="4"])': '10px',
+    },
+    height: {
+      'default': '4px',
+      ':is([data-heat="2"])': '6px',
+      ':is([data-heat="3"])': '8px',
+      ':is([data-heat="4"])': '10px',
+    },
     borderRadius: '50%',
 
-    opacity: 0.45,
+    opacity: {
+      'default': 0.45,
+      ':is([data-heat="2"])': 0.65,
+      ':is([data-heat="3"])': 0.82,
+      ':is([data-heat="4"])': 1,
+    },
     backgroundColor: cssVar.colorSuccess,
     backgroundImage: 'none',
-  },
-  heatDot2: {
-    width: '6px',
-    height: '6px',
-    opacity: 0.65,
-  },
-  heatDot3: {
-    width: '8px',
-    height: '8px',
-    opacity: 0.82,
-  },
-  heatDot4: {
-    width: '10px',
-    height: '10px',
-    opacity: 1,
-  },
-  heatDotLegend: {
-    position: 'relative',
-    insetBlockStart: 'auto',
-    insetInlineEnd: 'auto',
-    flex: 'none',
   },
   legendSwatch: {
     width: '10px',
     height: '10px',
     borderRadius: '3px',
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage: 'none',
-  },
-  legendSwatchRateLimited: {
-    backgroundColor: cssVar.colorErrorBg,
+    backgroundColor: {
+      'default': cssVar.colorFillQuaternary,
+      ':is([data-rate-limited="true"])': cssVar.colorErrorBg,
+    },
     backgroundImage: 'none',
   },
   capacityRing: {
@@ -207,13 +197,11 @@ const styles = stylex.create({
     width: '54px',
     height: '54px',
 
-    color: cssVar.colorSuccess,
-  },
-  capacityRingWarning: {
-    color: cssVar.colorWarning,
-  },
-  capacityRingError: {
-    color: cssVar.colorError,
+    color: {
+      'default': cssVar.colorSuccess,
+      ':is([data-status="warning"])': cssVar.colorWarning,
+      ':is([data-status="error"])': cssVar.colorError,
+    },
   },
   capacityRingLabel: {
     position: 'absolute',
@@ -253,15 +241,11 @@ const styles = stylex.create({
   capacityFill: {
     height: '100%',
     borderRadius: 'inherit',
-    backgroundColor: cssVar.colorSuccess,
-    backgroundImage: 'none',
-  },
-  capacityFillWarning: {
-    backgroundColor: cssVar.colorWarning,
-    backgroundImage: 'none',
-  },
-  capacityFillError: {
-    backgroundColor: cssVar.colorError,
+    backgroundColor: {
+      'default': cssVar.colorSuccess,
+      ':is([data-status="warning"])': cssVar.colorWarning,
+      ':is([data-status="error"])': cssVar.colorError,
+    },
     backgroundImage: 'none',
   },
   capacityTrack: {
@@ -287,17 +271,18 @@ const styles = stylex.create({
     fontSize: '10px',
     fontVariantNumeric: 'tabular-nums',
     lineHeight: 1.2,
-    color: cssVar.colorTextSecondary,
+    color: {
+      'default': cssVar.colorTextSecondary,
+      ':is([data-rate-limited="true"])': cssVar.colorErrorText,
+    },
 
     /* "09:42 100%" is one unit — wrapping it splits the percentage in half. */
     whiteSpace: 'nowrap',
 
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage: 'none',
-  },
-  windowCellRateLimited: {
-    color: cssVar.colorErrorText,
-    backgroundColor: cssVar.colorErrorBg,
+    backgroundColor: {
+      'default': cssVar.colorFillQuaternary,
+      ':is([data-rate-limited="true"])': cssVar.colorErrorBg,
+    },
     backgroundImage: 'none',
   },
   windowGrid: {
@@ -332,32 +317,6 @@ const styles = stylex.create({
     textAlign: 'center',
   },
 });
-
-const HEAT_DOT_STYLES: Record<0 | 1 | 2 | 3 | 4, stylex.StyleXStyles | null> = {
-  0: null,
-  1: null,
-  2: styles.heatDot2,
-  3: styles.heatDot3,
-  4: styles.heatDot4,
-};
-
-const RING_STATUS_STYLES: Record<
-  ReturnType<typeof utilizationStatusOf>,
-  stylex.StyleXStyles | null
-> = {
-  error: styles.capacityRingError,
-  safe: null,
-  warning: styles.capacityRingWarning,
-};
-
-const FILL_STATUS_STYLES: Record<
-  ReturnType<typeof utilizationStatusOf>,
-  stylex.StyleXStyles | null
-> = {
-  error: styles.capacityFillError,
-  safe: null,
-  warning: styles.capacityFillWarning,
-};
 
 const burnStatusStyle = (exhausted: boolean, willExhaust: boolean) => {
   if (exhausted) return styles.statusExhausted;
@@ -581,7 +540,8 @@ const CapacityRing = memo<{ utilization: number }>(({ utilization }) => {
       aria-valuemin={0}
       aria-valuenow={Math.round(utilization)}
       role={'meter'}
-      {...stylex.props(styles.capacityRing, RING_STATUS_STYLES[utilizationStatusOf(utilization)])}
+      {...stylex.props(styles.capacityRing)}
+      data-status={utilizationStatusOf(utilization)}
     >
       <svg {...stylex.props(styles.capacityRingSvg)} viewBox={'0 0 54 54'}>
         <circle
@@ -621,7 +581,8 @@ const CapacityMeter = memo<{ utilization: number }>(({ utilization }) => (
     {...stylex.props(styles.capacityTrack)}
   >
     <div
-      {...sx(styles.capacityFill, FILL_STATUS_STYLES[utilizationStatusOf(utilization)], {
+      data-status={utilizationStatusOf(utilization)}
+      {...sx(styles.capacityFill, {
         width: `${Math.min(100, Math.max(0, utilization))}%`,
       })}
     />
@@ -681,11 +642,9 @@ const WindowHistory = memo<{
 
               const cell = (
                 <div
+                  data-rate-limited={stat.rateLimitedAt != null}
                   key={`${column.key}-${stat.resetsAt}`}
-                  {...stylex.props(
-                    styles.windowCell,
-                    stat.rateLimitedAt != null && styles.windowCellRateLimited,
-                  )}
+                  {...stylex.props(styles.windowCell)}
                 >
                   <Flexbox
                     horizontal
@@ -957,7 +916,7 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ agentId, deviceId, externalAcc
 
   return (
     <div {...stylex.props(styles.root)}>
-      <div {...stylex.props(styles.layout, !hasWindowColumn && styles.layoutSingle)}>
+      <div {...stylex.props(styles.layout)} data-single={!hasWindowColumn}>
         <Flexbox gap={16}>
           {/* The series switcher heads the window column, so the calendar beside
               it starts at the body top instead of below a full-width control. */}
@@ -1045,22 +1004,20 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ agentId, deviceId, externalAcc
 
               const day = (
                 <div
+                  data-in-month={cell.inMonth}
+                  data-rate-limited={rateLimited}
+                  data-today={cell.key === todayKey}
                   key={cell.key}
-                  {...stylex.props(
-                    styles.dayCell,
-                    !cell.inMonth && styles.dayOutOfMonth,
-                    rateLimited && styles.dayRateLimited,
-                    cell.key === todayKey && styles.dayToday,
-                  )}
+                  {...stylex.props(styles.dayCell)}
                 >
-                  <span {...stylex.props(styles.dayNumber, rateLimited && styles.inheritColor)}>
+                  <span
+                    data-day-number
+                    {...stylex.props(styles.dayNumber, rateLimited && styles.inheritColor)}
+                  >
                     {cell.date.date()}
                   </span>
                   {shouldShowHeatDot(heatLevel, rateLimited) && (
-                    <span
-                      aria-hidden
-                      {...stylex.props(styles.heatDot, HEAT_DOT_STYLES[heatLevel])}
-                    />
+                    <span aria-hidden data-heat={heatLevel} {...stylex.props(styles.heatDot)} />
                   )}
                   <span {...stylex.props(styles.dayFooter)}>
                     <span {...stylex.props(styles.cost)}>{primary}</span>
@@ -1072,7 +1029,10 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ agentId, deviceId, externalAcc
                     </span>
                   </span>
                   {secondary && (
-                    <span {...stylex.props(styles.tokens, rateLimited && styles.inheritColor)}>
+                    <span
+                      data-day-secondary
+                      {...stylex.props(styles.tokens, rateLimited && styles.inheritColor)}
+                    >
                       {secondary}
                     </span>
                   )}
@@ -1096,12 +1056,10 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ agentId, deviceId, externalAcc
               </Text>
               {[1, 2, 3, 4].map((level) => (
                 <span
+                  data-heat={level}
+                  data-legend={'true'}
                   key={level}
-                  {...stylex.props(
-                    styles.heatDot,
-                    HEAT_DOT_STYLES[level as 1 | 2 | 3 | 4],
-                    styles.heatDotLegend,
-                  )}
+                  {...stylex.props(styles.heatDot)}
                 />
               ))}
               <Text style={{ fontSize: 11 }} type={'secondary'}>
@@ -1109,7 +1067,7 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ agentId, deviceId, externalAcc
               </Text>
             </Flexbox>
             <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 11 }}>
-              <span {...stylex.props(styles.legendSwatch, styles.legendSwatchRateLimited)} />
+              <span data-rate-limited={'true'} {...stylex.props(styles.legendSwatch)} />
               <Icon color={cssVar.colorError} icon={BanIcon} />
               <Text style={{ fontSize: 11 }} type={'secondary'}>
                 {t('heteroAgent.claudeQuota.calendar.rateLimited')}

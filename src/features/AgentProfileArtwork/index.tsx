@@ -126,6 +126,8 @@ const styles = stylex.create({
       '@media (hover: none)': 1,
       [stylex.when.ancestor(':hover', artworkBackgroundMarker)]: 1,
       [stylex.when.ancestor(':focus-within', artworkBackgroundMarker)]: 1,
+      /* Shown while the cover generator it opened is open. */
+      ':is([data-open="true"])': 1,
     },
     backgroundColor: cssVar.colorBgElevated,
     backgroundImage: 'none',
@@ -143,6 +145,8 @@ const styles = stylex.create({
       '@media (hover: none)': 1,
       [stylex.when.ancestor(':hover', artworkBackgroundMarker)]: 1,
       [stylex.when.ancestor(':focus-within', artworkBackgroundMarker)]: 1,
+      /* Shown while the cover generator it opened is open. */
+      ':is([data-open="true"])': 1,
     },
     transition: `opacity ${cssVar.motionDurationFast}`,
   },
@@ -185,10 +189,6 @@ const styles = stylex.create({
 
     backgroundColor: cssVar.colorFillQuaternary,
     backgroundImage: 'none',
-  },
-  /* Shown while the cover generator it opened is open. */
-  revealed: {
-    opacity: 1,
   },
   studioBadge: {
     position: 'absolute',
@@ -304,7 +304,6 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     const backgroundGenerationActive = generation?.kind === 'background';
     const backgroundUrl = resolveAgentBackground(background);
     const isEmpty = !backgroundUrl && !backgroundGenerationActive;
-    const isCard = !!cardColor;
 
     const openBackgroundFilePicker = useCallback(() => {
       const input = backgroundInputRef.current;
@@ -407,14 +406,12 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           {...sx(
             artworkBackgroundMarker,
             styles.background,
-            isCard && styles.cardBackground,
-            isEmpty && (isCard ? styles.cardEmptyBackground : styles.compactBackground),
+            cardColor && styles.cardBackground,
+            isEmpty && (cardColor ? styles.cardEmptyBackground : styles.compactBackground),
             { backgroundImage: backgroundUrl ? `url(${backgroundUrl})` : undefined },
           )}
         >
-          {backgroundUrl ? (
-            <div {...stylex.props(styles.scrim, isCard && styles.cardScrim)} />
-          ) : null}
+          {backgroundUrl ? <div {...sx(styles.scrim, cardColor && styles.cardScrim)} /> : null}
           {generating === 'background' ? (
             <Center className={stylex.props(styles.generationFeedback).className}>
               <Flexbox align={'center'} gap={10}>
@@ -468,12 +465,9 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           {isEmpty && canEdit ? (
             <Center
               className={
-                stylex.props(
-                  styles.emptyBackgroundActions,
-                  isCard && styles.cardEmptyActions,
-                  generatorOpen && styles.revealed,
-                ).className
+                sx(styles.emptyBackgroundActions, cardColor && styles.cardEmptyActions).className
               }
+              data-open={generatorOpen}
             >
               <Flexbox align={'center'} gap={8}>
                 <Text className={stylex.props(styles.emptyBackgroundHint).className}>
@@ -503,15 +497,12 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             <Flexbox
               horizontal
               align={'center'}
+              className={
+                sx(styles.backgroundActions, cardColor && styles.cardBackgroundActions).className
+              }
+              data-open={generatorOpen}
               gap={2}
               style={{ display: backgroundUrl ? undefined : 'none' }}
-              className={
-                stylex.props(
-                  styles.backgroundActions,
-                  isCard && styles.cardBackgroundActions,
-                  generatorOpen && styles.revealed,
-                ).className
-              }
             >
               {canGenerate
                 ? renderCoverGenerator(

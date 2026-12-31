@@ -39,12 +39,9 @@ const styles = stylex.create({
   row: {
     paddingBlock: densityTokens['--lobe-density-content-gap'],
     paddingInline: densityTokens['--lobe-density-card-padding'],
-  },
-  // Every row but the last one.
-  rowDivider: {
-    borderBlockEndWidth: '1px',
-    borderBlockEndStyle: 'solid',
-    borderBlockEndColor: cssVar.colorBorderSecondary,
+    borderBlockEndWidth: { 'default': null, ':not(:last-child)': '1px' },
+    borderBlockEndStyle: { 'default': null, ':not(:last-child)': 'solid' },
+    borderBlockEndColor: { 'default': null, ':not(:last-child)': cssVar.colorBorderSecondary },
   },
   // Mirrors the `rowIcon` treatment of the Connections cards in shared.tsx so
   // the two sections on the detail page read as one visual language.
@@ -115,15 +112,13 @@ const CommandsSection = memo<CommandsSectionProps>(({ platform }) => {
         </Text>
       </Flexbox>
       <Block className={stylex.props(styles.card).className}>
-        {commands.map(({ icon, name }, index) => (
+        {commands.map(({ icon, name }) => (
           <Flexbox
             horizontal
             align="center"
+            className={stylex.props(styles.row).className}
             gap={16}
             key={name}
-            className={
-              stylex.props(styles.row, index < commands.length - 1 && styles.rowDivider).className
-            }
           >
             <Flexbox horizontal align="center" flex="none" gap={12}>
               <div {...stylex.props(styles.rowIcon)}>

@@ -82,16 +82,16 @@ const styles = stylex.create({
   // that opens it from the right.
   layout: {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 360px',
+    gridTemplateColumns: {
+      'default': 'minmax(0, 1fr) 360px',
+      // The preview is folded away or the window is narrow: a single column.
+      ':is([data-preview="closed"], [data-narrow="true"])': 'minmax(0, 1fr)',
+    },
     flex: '1',
     gap: 0,
     alignItems: 'stretch',
 
     width: '100%',
-  },
-  // The preview is folded away or the window is narrow: a single column.
-  layoutSingle: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
   },
   primary: {
     display: 'flex',
@@ -103,10 +103,10 @@ const styles = stylex.create({
     minWidth: 0,
     paddingBlockStart: densityTokens['--lobe-density-card-padding'],
     paddingBlockEnd: '24px',
-    paddingInlineEnd: '32px',
-  },
-  primarySingle: {
-    paddingInlineEnd: 0,
+    paddingInlineEnd: {
+      'default': '32px',
+      ':is([data-preview="closed"], [data-narrow="true"])': 0,
+    },
   },
   hero: {
     width: '100%',
@@ -1055,13 +1055,12 @@ const PlatformDetail = memo<PlatformDetailProps>(
             <div
               data-narrow={narrow}
               data-preview={previewInline ? 'open' : 'closed'}
-              // Folded preview (`data-preview='closed'`) or narrow window: one column.
-              {...stylex.props(styles.layout, !previewInline && styles.layoutSingle)}
+              {...stylex.props(styles.layout)}
             >
               <div
                 data-narrow={narrow}
                 data-preview={previewInline ? 'open' : 'closed'}
-                {...stylex.props(styles.primary, !previewInline && styles.primarySingle)}
+                {...stylex.props(styles.primary)}
               >
                 <div {...stylex.props(styles.hero)}>
                   <ChannelHero
