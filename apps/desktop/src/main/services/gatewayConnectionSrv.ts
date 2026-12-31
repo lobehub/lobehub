@@ -719,7 +719,12 @@ export default class GatewayConnectionService extends ServiceModule {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
     });
 
-    serveDeviceSessionsOf(client, scope);
+    serveDeviceSessionsOf(client, scope, async () => {
+      const session = this.session;
+      if (!session) return undefined;
+      const token = await this.resolvePersonalToken(session);
+      return token ? { serverUrl: session.serverUrl, token } : undefined;
+    });
 
     client.on('auth_expired', () => {
       if (scope) {

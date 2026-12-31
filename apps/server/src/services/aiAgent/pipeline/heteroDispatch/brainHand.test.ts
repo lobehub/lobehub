@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   gitWorkingTreeStatus: vi.fn(),
   initWorkspace: vi.fn(),
   isRunningOnTopic: vi.fn(),
+  issueHandExecEnvTicket: vi.fn(),
   mergeMetadata: vi.fn(),
   mutatePersonalDeviceWorkingDirs: vi.fn(),
   mutateWorkspaceDeviceWorkingDirs: vi.fn(),
@@ -73,6 +74,9 @@ vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
 }));
 vi.mock('@/server/services/deviceGateway/managedDeviceUnavailable', () => ({
   describeUnavailableManagedDevice: vi.fn(),
+}));
+vi.mock('@/server/services/managedDeviceCredential/run', () => ({
+  issueHandExecEnvTicket: mocks.issueHandExecEnvTicket,
 }));
 vi.mock('@/server/services/worktreeCleanup', () => ({
   restoreOwnedWorktreeBeforeServerRun: vi.fn(),
@@ -972,6 +976,58 @@ describe('dispatchBrainHandRun', () => {
       expect(mocks.queryDeviceSystemInfo).not.toHaveBeenCalled();
       expect(mocks.gitBranch).not.toHaveBeenCalled();
       expect(mocks.gitWorkingTreeStatus).not.toHaveBeenCalled();
+    });
+
+    it('strips agentEnv from the Brain dispatch and issues a Hand-scoped handEnvTicket onto brainExec', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.issueHandExecEnvTicket.mockResolvedValue('hand-env-ticket-123');
+      const { deps, prepared, run } = createBaseInput();
+      prepared.heteroParams = {
+        ...prepared.heteroParams,
+        agentEnv: { CUSTOM_KEY: 'custom-val', GITHUB_TOKEN: 'ghp_secret' },
+      } as any;
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: relayCredential,
+        },
+        cliDeviceWorkspaceId: 'ws_hand',
+        handPlan: { deviceId: 'dev_hand_cloud', kind: 'device', target: 'device' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toBeUndefined();
+      expect(mocks.issueHandExecEnvTicket).toHaveBeenCalledWith(deps.db, {
+        agentType: 'claude-code',
+        deviceId: 'dev_hand_cloud',
+        hasAgentEnv: true,
+        operationId: run.operationId,
+        userId: deps.userId,
+        workspaceId: 'ws_hand',
+      });
+      // mergeMetadata (heteroHand) must be persisted before issuing the Hand env ticket.
+      expect(mocks.mergeMetadata.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.issueHandExecEnvTicket.mock.invocationCallOrder[0],
+      );
+
+      const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(dispatched).not.toHaveProperty('agentEnv');
+      expect(dispatched).not.toHaveProperty('credentialTicket');
+      expect(dispatched.brainExec).toMatchObject({
+        handDeviceId: 'dev_hand_cloud',
+        handDeviceWorkspaceId: 'ws_hand',
+        handEnvTicket: 'hand-env-ticket-123',
+        mode: 'local-system',
+      });
+      expect(dispatched.systemPrompt).toContain('injected on the execution device');
     });
   });
 });

@@ -1,6 +1,6 @@
 import type { GatewayClient } from '@lobechat/device-gateway-client';
 
-import { serveExecSessionsOf } from './gatewayExecSession';
+import { type ExecSessionServerAuth, serveExecSessionsOf } from './gatewayExecSession';
 
 let streamingServer: ((client: GatewayClient) => void) | undefined;
 
@@ -17,7 +17,11 @@ export const setStreamingServer = (server: ((client: GatewayClient) => void) | u
  * connection, device streaming on the personal one only (Device Gateway relays streaming between
  * devices of one personal account).
  */
-export const serveDeviceSessionsOf = (client: GatewayClient, scope?: { workspaceId: string }) => {
-  serveExecSessionsOf(client);
+export const serveDeviceSessionsOf = (
+  client: GatewayClient,
+  scope?: { workspaceId: string },
+  getServerAuth?: () => Promise<ExecSessionServerAuth | undefined>,
+) => {
+  serveExecSessionsOf(client, getServerAuth);
   if (!scope) streamingServer?.(client);
 };
