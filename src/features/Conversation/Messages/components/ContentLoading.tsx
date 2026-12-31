@@ -27,6 +27,12 @@ const DEDICATED_OPERATION_LABELS = new Set<OperationType>([
 ]);
 
 interface ContentLoadingProps {
+  /**
+   * Show plain dots instead of "running on the server, you can leave". The hint
+   * is for a run with nothing on screen yet; below finished steps it only adds
+   * one more timer.
+   */
+  hideBackgroundRunHint?: boolean;
   id: string;
   /**
    * Anchor the elapsed-time counter to this timestamp instead of the operation's
@@ -38,12 +44,13 @@ interface ContentLoadingProps {
   startTime?: number;
 }
 
-const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOverride }) => {
+const ContentLoading = memo<ContentLoadingProps>((props) => {
+  const { hideBackgroundRunHint, id, startTime: startTimeOverride } = props;
   const { t } = useTranslation('chat');
   const runningOp = useChatStore(operationSelectors.getDeepestRunningOperationByMessage(id));
   // `ModelWaitNotice` says more, at the end of the answer.
   const isModelWaitShown = useChatStore(operationSelectors.isRunKeptWaitingByModel(id));
-  const showBackgroundRunHint = useShowBackgroundRunHint();
+  const showBackgroundRunHint = useShowBackgroundRunHint() && !hideBackgroundRunHint;
 
   const startTime =
     startTimeOverride !== undefined && Number.isFinite(startTimeOverride)
@@ -119,7 +126,7 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
       return t('operation.execHeterogeneousAgent', { name: getHeterogeneousAgentName() });
     }
 
-    // Surfaces that turned the hint off fall back to the plain dot loader.
+    // Without the hint, fall back to the plain dot loader.
     if (operationType === 'execServerAgentRuntime' && !showBackgroundRunHint) return undefined;
 
     if (DEDICATED_OPERATION_LABELS.has(operationType)) {
