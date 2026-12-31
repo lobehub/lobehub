@@ -121,6 +121,13 @@ const targetsOfRun = (run?: AgentOperationItem | null): string | undefined => {
   return run && !mayReport ? NO_TARGETS : undefined;
 };
 
+/**
+ * A run of the Runs API or the Responses API can have tools and a tool choice of its caller, which
+ * the webhook's own run would not have. What a batch says must not reach them.
+ */
+const isRunOfCaller = (run?: AgentOperationItem | null) =>
+  run?.trigger === RequestTrigger.Api || run?.trigger === 'openapi';
+
 export interface WebhookSteerRequest {
   /**
    * Where its results go ({@link channelTargetsOf}). Only a run this webhook started with the same
@@ -158,6 +165,7 @@ export const steerIntoLiveRun = async (
   // Both ways: a webhook without targets must not speak in a run that posts to another's Channel.
   const run = await operationsOf(db, claim).findById(operationId);
   if (targetsOfRun(run) !== request.channelTargets) return 'busy';
+  if (isRunOfCaller(run)) return 'busy';
 
   const entry: QueuedFollowUp = {
     createdAt: Date.now(),

@@ -333,6 +333,29 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('webhook calls during a
     expect(await wake()).toMatchObject({ outcome: 'steered' });
   });
 
+  it.each(['api', 'openapi'])(
+    'wait for a run of an API caller (%s), which can have tools of that caller',
+    async (trigger) => {
+      await db.delete(signals).where(eq(signals.userId, userId));
+      await db.insert(topics).values({ agentId, id: scope.topicId, userId });
+      await db.insert(agentOperations).values({
+        agentId,
+        id: 'op-caller',
+        status: 'running',
+        topicId: scope.topicId,
+        trigger,
+        userId,
+      });
+      await seed({ topicId: scope.topicId, topicMode: 'reuse' });
+      await call(1, {});
+      expect(await wake()).toEqual({ outcome: 'deferred' });
+      expect((await redisService.steerQueue.snapshot(scope)).waiting).toEqual([]);
+
+      await finish('op-caller');
+      expect(await wake()).toEqual({ outcome: 'processed' });
+    },
+  );
+
   it('count as delivered once a Go turn wrote them, while it still runs', async () => {
     const operationId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
     await seed({ topicId: scope.topicId, topicMode: 'reuse' });
