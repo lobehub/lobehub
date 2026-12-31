@@ -152,9 +152,6 @@ const styles = stylex.create({
   },
 });
 
-/** Info rows, shared with `UnattendedViewers` so its list reads like its sibling cards. */
-const rowClassName = stylex.props(overviewRowMarker, styles.row).className;
-
 interface DetailCardProps {
   children: ReactNode;
   extra?: ReactNode;
@@ -197,7 +194,7 @@ const InfoRow = ({
   <Flexbox
     horizontal
     align={'center'}
-    className={rowClassName}
+    className={stylex.props(overviewRowMarker, styles.row).className}
     distribution={'space-between'}
     gap={16}
   >
@@ -303,7 +300,7 @@ const KeepAwakeCard = () => {
 };
 
 /** This PC's "Always allow" viewers, while Windows remote control is on. */
-const WindowsUnattendedViewersCard = () => {
+const WindowsUnattendedViewersCard = ({ rowClassName }: { rowClassName?: string }) => {
   const { t } = useTranslation('device');
   const { data } = useRemoteControlStatus();
   if (!data?.supported || data.state !== 'running') return null;
@@ -563,10 +560,14 @@ const DeviceOverview = ({
           padded={false}
           title={tDevice('streaming.unattended.title')}
         >
-          <UnattendedViewers rowClassName={rowClassName} />
+          <UnattendedViewers rowClassName={stylex.props(overviewRowMarker, styles.row).className} />
         </DetailCard>
       )}
-      {isDesktop && isCurrent && !isMacOS() && <WindowsUnattendedViewersCard />}
+      {isDesktop && isCurrent && !isMacOS() && (
+        <WindowsUnattendedViewersCard
+          rowClassName={stylex.props(overviewRowMarker, styles.row).className}
+        />
+      )}
 
       {device.scope === 'personal' && !!device.sharedWorkspaces?.length && (
         <DetailCard icon={Share2Icon} padded={false} title={t('devices.share.detailLabel')}>
@@ -574,7 +575,7 @@ const DeviceOverview = ({
             <Flexbox
               horizontal
               align={'center'}
-              className={rowClassName}
+              className={stylex.props(overviewRowMarker, styles.row).className}
               gap={8}
               key={share.workspaceId}
             >
