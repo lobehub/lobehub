@@ -136,6 +136,47 @@ describe('Group steered continuations', () => {
     expect(screen.queryByTestId('process-fold')).not.toBeInTheDocument();
   });
 
+  it('retains the streamed answers and the steer bubble when both processes fold', () => {
+    mockIsGenerating = true;
+    // A single short line counts as tool progress until the run ends.
+    // Stream a separate answer after a settled tool, then finish its last line.
+    const result = blk({
+      id: 'b1',
+      tools: [{ apiName: 'readFile', id: 't2', result: { content: 'done' } } as any],
+    });
+    const turn = () => (
+      <Group
+        enableProcessFold
+        isLatestItem
+        blocks={chain1}
+        id="group-1"
+        messageIndex={0}
+        continuations={[
+          {
+            blocks: [
+              result,
+              blk({
+                content: mockIsGenerating ? '## Result\nComplete' : '## Result\nComplete.',
+                id: 'b2',
+              }),
+            ],
+            id: 'group-2',
+            steerUserId: 'steer-1',
+          },
+        ]}
+      />
+    );
+    const { rerender } = render(turn());
+    const answers = screen.getAllByTestId('answer-segment');
+    const steer = screen.getByTestId('steer-message');
+    mockIsGenerating = false;
+    rerender(turn());
+    expect(screen.getAllByTestId('process-fold')).toHaveLength(2);
+    expect(screen.getByTestId('steer-message')).toBe(steer);
+    expect(screen.getAllByTestId('answer-segment')[1]).toBe(answers[1]);
+    expect(screen.getAllByTestId('answer-segment')[3]).toBe(answers[3]);
+  });
+
   it('folds each turn separately and keeps every turn’s final answer outside its fold', () => {
     mockOperations = [];
 

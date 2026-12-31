@@ -13,7 +13,8 @@ const JUST_SENT_MS = 3000;
  * who scrolled up would otherwise not see where it went. Outside the virtual
  * list, whose last row may not be mounted then.
  */
-const PendingSteerFollow = memo(() => {
+const PendingSteerFollow = memo(({ spacerActive }: { spacerActive: boolean }) => {
+  const detached = useConversationStore((s) => s.autoScrollDetached);
   const newest = useQueueView().pending.at(-1)?.message.createdAt ?? 0;
   const setScrollState = useConversationStore((s) => s.setScrollState);
   const scrollToBottom = useConversationStore((s) => s.scrollToBottom);
@@ -24,9 +25,12 @@ const PendingSteerFollow = memo(() => {
     seenRef.current = Math.max(seenRef.current, newest);
     if (!isNew || Date.now() - newest > JUST_SENT_MS) return;
 
+    // An active pin already has room for the bubble. Following the bottom
+    // here would scroll to the end of the artificial spacer instead.
+    if (spacerActive && !detached) return;
     setScrollState({ autoScrollDetached: false });
-    scrollToBottom(false);
-  }, [newest, scrollToBottom, setScrollState]);
+    scrollToBottom(true);
+  }, [detached, newest, scrollToBottom, setScrollState, spacerActive]);
 
   return null;
 });

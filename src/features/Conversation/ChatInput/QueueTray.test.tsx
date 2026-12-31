@@ -1,21 +1,26 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { QueuedMessage } from '@/store/chat/slices/operation/types';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
+import { VLIST_CLASS_NAME } from '../ChatList/constants';
+import { animateSteerBubble } from '../utils/steerTransition';
+import * as deletion from './dissolveQueueRow';
 import QueueTray from './QueueTray';
 
 const context = { agentId: 'agt-1', topicId: 'tpc-1' };
 const key = messageMapKey(context);
+const getScrollElement = vi.fn<() => HTMLElement | null>();
 
 vi.mock('../hooks/useConversationResourceAccess', () => ({
   useConversationResourceAccess: () => ({ canUseResource: true }),
 }));
 
 vi.mock('../store', () => ({
-  useConversationStore: (selector: (s: unknown) => unknown) => selector({ context, editor: null }),
+  useConversationStore: (selector: (s: unknown) => unknown) =>
+    selector({ context, editor: null, virtuaScrollMethods: { getScrollElement } }),
 }));
 
 const serverQueued = (patch: Partial<QueuedMessage> = {}): QueuedMessage => ({
@@ -38,6 +43,122 @@ const actionLabels = ['inputQueue.edit', 'inputQueue.sendNow', 'inputQueue.delet
 describe('QueueTray', () => {
   beforeEach(() => {
     useChatStore.setState(useChatStore.getInitialState());
+  });
+
+  it('moves the clicked tray item into its optimistic bubble while the running agent stops', async () => {
+    const list = document.createElement('div');
+    list.className = VLIST_CLASS_NAME;
+    getScrollElement.mockReturnValue(list);
+    const stopped = Promise.withResolvers<boolean>();
+    const sendMessage = vi.fn(async ({ onMessageAccepted }) => onMessageAccepted());
+    useChatStore.getState().startOperation({ context, type: 'execAgentRuntime' });
+    useChatStore.setState({
+      cancelOperation: vi.fn(() => stopped.promise),
+      sendMessage,
+      withdrawQueuedMessage: vi.fn(async () => true),
+    });
+    setQueue([serverQueued({ followUpMode: 'queue' })]);
+    render(<QueueTray />);
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('inputQueue.sendNow'));
+    });
+
+    expect(screen.queryByLabelText('inputQueue.sendNow')).toBeNull();
+    expect(sendMessage).not.toHaveBeenCalled();
+    const preview = useChatStore.getState().dbMessagesMap[key].at(-1)!;
+    const node = document.createElement('div');
+    node.dataset.messageId = preview.id;
+    const animate = vi.fn(() => ({}));
+    Object.assign(node, { animate });
+    list.append(node);
+    animateSteerBubble(node);
+    expect(animate).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      stopped.resolve(true);
+    });
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ optimisticUserMessageId: preview.id }),
+    );
+  });
+
+  it('keeps the other rows in place when sending the middle item, then sends each remaining item once', async () => {
+    const stopped = Promise.withResolvers<boolean>();
+    const sendMessage = vi.fn(async ({ onMessageAccepted }) => onMessageAccepted());
+    useChatStore.getState().startOperation({ context, type: 'execAgentRuntime' });
+    useChatStore.setState({ cancelOperation: () => stopped.promise, sendMessage });
+    const buttons = () => screen.queryAllByLabelText('inputQueue.sendNow');
+    const queue = ['first', 'middle', 'last'].map((content): QueuedMessage => ({
+      content,
+      createdAt: Date.now(),
+      followUpMode: 'queue',
+      id: content,
+      interruptMode: 'soft',
+    }));
+    setQueue(queue);
+    render(<QueueTray />);
+    const [first, middle, last] = buttons();
+    await act(async () => {
+      fireEvent.click(middle);
+    });
+
+    expect(buttons()).toHaveLength(2);
+    expect(buttons()[0]).toBe(first);
+    expect(buttons()[1]).toBe(last);
+    expect(screen.queryByText('middle')).toBeNull();
+    expect(first).toBeDisabled();
+    expect(last).toBeDisabled();
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      stopped.resolve(true);
+    });
+    for (const button of [first, last]) {
+      await act(async () => {
+        fireEvent.click(button);
+      });
+    }
+    expect(buttons()).toHaveLength(0);
+    expect(sendMessage.mock.calls.map(([request]) => request.message)).toEqual([
+      'middle',
+      'first',
+      'last',
+    ]);
+  });
+
+  it('holds the last non-interactive row until the confirmed deletion has dissolved', async () => {
+    const finished = Promise.withResolvers<void>();
+    using dissolve = vi.spyOn(deletion, 'dissolveQueueRow').mockReturnValue(finished.promise);
+    setQueue([serverQueued({ followUpMode: 'queue', serverDelivery: undefined })]);
+    render(<QueueTray />);
+    const button = screen.getByLabelText('inputQueue.delete');
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    expect(dissolve).toHaveBeenCalledOnce();
+    expect(useChatStore.getState().queuedMessages[key] ?? []).toHaveLength(0);
+    expect(button).toBeDisabled();
+    expect(screen.getByLabelText('inputQueue.sendNow')).toBeDisabled();
+    await act(async () => {
+      finished.resolve();
+    });
+    expect(screen.queryByLabelText('inputQueue.delete')).toBeNull();
+  });
+
+  it('does not dissolve a row when withdrawal is refused', async () => {
+    using dissolve = vi.spyOn(deletion, 'dissolveQueueRow');
+    useChatStore.setState({ withdrawQueuedMessage: async () => false });
+    setQueue([serverQueued({ followUpMode: 'queue' })]);
+    render(<QueueTray />);
+    const button = screen.getByLabelText('inputQueue.delete');
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    expect(dissolve).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('inputQueue.delete')).toBe(button);
+    expect(button).toBeEnabled();
   });
 
   it('leaves a follow-up a run already took to the conversation until it is given back', () => {

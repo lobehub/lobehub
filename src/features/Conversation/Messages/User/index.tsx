@@ -28,6 +28,7 @@ import {
   messageStateSelectors,
   useConversationStore,
 } from '../../store';
+import { animateSteerBubble } from '../../utils/steerTransition';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
@@ -177,6 +178,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
       messageLeading={metadata?.steer ? <SteerMarker /> : undefined}
       placement={'right'}
+      ref={metadata?.steer ? animateSteerBubble : undefined}
       showAvatar={showSender}
       showTitle={showSender && !scmSource && !mcpSource}
       time={createdAt}
