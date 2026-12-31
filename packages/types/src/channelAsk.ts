@@ -15,6 +15,7 @@ export const CHANNEL_MESSAGE_KINDS = [
   'error',
   'deviceGrant',
   'deviceExecRequest',
+  'deviceStreamRequest',
   'agentAccess',
   'voice',
   'digest',
@@ -30,6 +31,8 @@ export const CHANNEL_MESSAGE_KINDS = [
  * - `deviceGrant`: an Agent's request to use a device (`metadata.deviceGrant`).
  * - `deviceExecRequest`: a member's request, made through their Agent, to run commands on a
  *   workspace device the reader manages (`metadata.deviceExecRequest`).
+ * - `deviceStreamRequest`: a colleague asking to watch or control the reader's own computer
+ *   (`metadata.deviceStreamRequest`).
  * - `agentAccess`: an Agent asking its owner to let someone use it (`metadata.agentAccess`).
  * - `voice`: a person's recorded voice note (`metadata.voice`, see `ChannelMessageVoice`); the
  *   audio is its one attachment and `content` its transcript, empty when nothing was said.

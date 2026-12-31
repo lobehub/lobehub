@@ -13,6 +13,7 @@ import type {
   ChannelConnectorRequest,
   ChannelDeviceExecRequestCard,
   ChannelDeviceGrantCard,
+  ChannelDeviceStreamRequestCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
 import type { ChannelPinnedMessage } from './channelPin';
@@ -909,6 +910,8 @@ export interface ChannelPublicMessage {
   deviceExecRequest?: ChannelDeviceExecRequestCard | null;
   /** An Agent's request card for the reader's private device, with the grant's current status. */
   deviceGrant?: ChannelDeviceGrantCard | null;
+  /** A colleague asking to watch or control the reader's computer, with its current status. */
+  deviceStreamRequest?: ChannelDeviceStreamRequestCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */
   editedAt?: Date | null;
   fileIds: string[];
