@@ -28,6 +28,13 @@ public final class ViewerLinkClient: @unchecked Sendable {
   /// Whether the helper took the system shortcuts for this app, else what is missing.
   public var onSystemKeys: ((Bool, String?) -> Void)?
   public var onClose: (() -> Void)?
+  /// The home page's list of computers (subscribeHome); nil devices with reason "unavailable" when unread.
+  public var onDevices: ((_ devices: [HomeDevice]?, _ signedIn: Bool, _ reason: String?) -> Void)?
+  public func subscribeHome() { socket.send(ViewerLinkMessage(type: "home").frame()) }
+  /// The home page opens a computer: the helper opens its viewer app (`rdp`: into High Performance).
+  public func openViewer(deviceId: String, name: String, rdp: Bool) {
+    socket.send(ViewerLinkMessage(type: "open-viewer", deviceId: deviceId, name: name, rdp: rdp ? true : nil).frame())
+  }
   /// The stream session the helper last said this app is in; the ended card shows it.
   public private(set) var sessionId: String?
 
@@ -95,6 +102,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
       case "control-open": onControlOpen?()
       case "link": if let link = message.link { onLink?(link) }
       case "stats": if let rtt = message.rttMs { onRtt?(rtt) }
+      case "devices": onDevices?(message.devices, message.signedIn ?? true, message.reason)
       case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
       case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }
       default: break

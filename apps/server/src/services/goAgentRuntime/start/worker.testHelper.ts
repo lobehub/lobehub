@@ -87,6 +87,7 @@ export async function openWorker({
   db,
   deviceUrl,
   env = {},
+  hosts = 1,
   redisUrl,
 }: {
   databaseUrl: string;
@@ -95,6 +96,8 @@ export async function openWorker({
   deviceUrl?: string;
   /** More settings of the engine. */
   env?: Record<string, string>;
+  /** Servers behind one address, which take the calls of the engine in turn. */
+  hosts?: number;
   redisUrl: string;
 }) {
   const place = mkdtempSync(path.join(tmpdir(), 'agent-runtime-worker-'));
@@ -166,8 +169,12 @@ export async function openWorker({
       INTERNAL_RPC_TOKENS: `agent-runtime=${hostToken}`,
     }),
   });
-  const offered = {
-    routes: [{ handle: passOn, method: 'POST /internal/llm/{protocol}' }],
+  const inTurn = <T>(answers: T[]) => {
+    let next = 0;
+    return () => answers[next++ % answers.length];
+  };
+  const offered = Array.from({ length: hosts }, () => ({
+    routes: [{ handle: passOn, method: 'POST /internal/llm/{protocol}' as const }],
     services: [
       rpcService(HostService, {
         implementation: hostService(db, deployment),
@@ -175,17 +182,15 @@ export async function openWorker({
       }),
     ],
     table: agentRuntimeAccessTable,
-  };
+  }));
   const calls = new Hono<{ Bindings: CallerBindings }>().use('*', requestScope());
   if (ca) {
-    const answer = createCertificateRpcHandler(offered);
-    calls.post('*', (c) => answer(c.req.raw, c.env.caller));
+    const answer = inTurn(offered.map(createCertificateRpcHandler));
+    calls.post('*', (c) => answer()(c.req.raw, c.env.caller));
   } else {
-    const answer = createRpcHandler({
-      ...offered,
-      credentials: [{ name: 'agent-runtime', token: hostToken }],
-    });
-    calls.post('*', (c) => answer(c.req.raw));
+    const credentials = [{ name: 'agent-runtime' as const, token: hostToken }];
+    const answer = inTurn(offered.map((own) => createRpcHandler({ ...own, credentials })));
+    calls.post('*', (c) => answer()(c.req.raw));
   }
   const own = { host: '127.0.0.1', keepAliveTimeoutMs: 65_000 };
   const host = createStandaloneServer(calls as unknown as Hono, {

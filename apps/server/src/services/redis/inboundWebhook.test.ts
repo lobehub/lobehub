@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { inboundWebhook } from './inboundWebhook';
 
-const { getAgentRuntimeRedisClient, getRedisServiceClient } = vi.hoisted(() => ({
-  getAgentRuntimeRedisClient: vi.fn(),
+const { getEngineRedisClient, getRedisServiceClient } = vi.hoisted(() => ({
+  getEngineRedisClient: vi.fn(),
   getRedisServiceClient: vi.fn(),
 }));
-vi.mock('./client', () => ({ getAgentRuntimeRedisClient, getRedisServiceClient }));
+vi.mock('./client', () => ({ getEngineRedisClient, getRedisServiceClient }));
 
 let domain: typeof inboundWebhook;
 const store = new Map<string, number>();
@@ -163,7 +163,7 @@ describe('merge windows of a webhook group', () => {
     const agentRuntime = { del: vi.fn(), eval: vi.fn(async () => 2500) };
     const main = { del: vi.fn(), eval: vi.fn(async () => -1) };
     getRedisServiceClient.mockResolvedValue(main);
-    getAgentRuntimeRedisClient.mockResolvedValue(agentRuntime);
+    getEngineRedisClient.mockResolvedValue(agentRuntime);
     expect(await enter()).toBe(2500);
     expect(agentRuntime.eval).toHaveBeenCalledWith(
       expect.any(String),
@@ -173,14 +173,14 @@ describe('merge windows of a webhook group', () => {
     );
     expect(main.eval).not.toHaveBeenCalled();
 
-    getAgentRuntimeRedisClient.mockResolvedValue(null);
+    getEngineRedisClient.mockResolvedValue(null);
     expect(await enter()).toBeUndefined();
     expect(main.eval).toHaveBeenCalledOnce();
   });
 
   it('still wakes while the Agent Runtime Redis is down', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    getAgentRuntimeRedisClient.mockRejectedValue(new Error('connection is reconnecting'));
+    getEngineRedisClient.mockRejectedValue(new Error('connection is reconnecting'));
     expect(await enter()).toBe(0);
     expect(await enter()).toBe(10_000);
   });

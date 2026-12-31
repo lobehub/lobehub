@@ -2,7 +2,7 @@ import { RedisKeys } from '@/server/modules/Redis';
 import { RedisKeyNamespace } from '@/server/modules/Redis/keys';
 
 import { claimRedisOnce, readThroughRedis } from './cache';
-import { getAgentRuntimeRedisClient, getRedisServiceClient } from './client';
+import { getEngineRedisClient, getRedisServiceClient } from './client';
 
 const client = () => getRedisServiceClient('inboundWebhook');
 
@@ -52,7 +52,7 @@ const agentRuntimeKey = (key: string) => `${RedisKeyNamespace.INBOUND_WEBHOOK}:$
  * a deployment without it.
  */
 const windowStore = async () => {
-  const agentRuntime = await getAgentRuntimeRedisClient();
+  const agentRuntime = await getEngineRedisClient();
   if (agentRuntime)
     return {
       del: (key: string) => agentRuntime.del(agentRuntimeKey(key)),

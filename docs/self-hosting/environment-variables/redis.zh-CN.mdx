@@ -88,7 +88,7 @@ LobeHub 使用 Redis 作为高性能缓存和会话存储服务。配置 Redis �
 ### `AGENT_RUNTIME_REDIS_URL`
 
 - 类型：可选
-- 描述：Go 版 Agent 引擎存放进行中运行的 Redis 的连接 URL，只能从内网访问。服务端把 Webhook 调用和 MCP 事件的合并窗口存在这里。`REDIS_*` 选项和 `REDIS_PREFIX` 键前缀都不作用于它，因此认证信息要写在 URL 里，需要 TLS 时使用 `rediss://`。这个 URL 里的账号可以和引擎用的不同，它需要能读写 `inbound-webhook:*` 键。
+- 描述：Go 版 Agent 引擎存放进行中运行的 Redis 的连接 URL，只能从内网访问。服务端把 Webhook 调用和 MCP 事件的合并窗口存在这里，也可以把该引擎进行中运行的相关数据存在这里。`REDIS_*` 选项和 `REDIS_PREFIX` 键前缀都不作用于它，因此认证信息要写在 URL 里，需要 TLS 时使用 `rediss://`。这个 URL 里的账号可以和引擎用的不同，它需要能读写 `inbound-webhook:*` 和 `agent:*` 键，并能使用发布订阅频道。
 - 默认值：合并窗口存放在 `REDIS_URL`；没有配置 `REDIS_URL` 时存放在每个服务进程的内存里
 - 示例：`rediss://lobehub:password@agent-runtime-redis.example.com:6379`
 

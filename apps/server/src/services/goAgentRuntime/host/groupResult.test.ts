@@ -185,7 +185,7 @@ async function now(members: Member[], order = members.map((_, index) => index)) 
   const services = { ...hostServices(db), attachTrace: vi.fn(), cancelTools: vi.fn(), followUps };
   const parentScope = { ...scope, parentDispatchId: 'dispatch' } as never;
   if (members.length > 1)
-    await groupStarted(services as never, 'dispatch', parentScope, {
+    await groupStarted(services as never, { id: ids.turn } as never, 'dispatch', parentScope, {
       members: members.map(({ reason }, index) => ({
         id: anchorOf(members, index),
         metadata: metadataOf(index),

@@ -14,6 +14,7 @@ import {
 import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
+import type { ENGINE_REDIS } from '@/server/services/redis/agentRuntimeHost';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import { recordTimings, timePart, type WorkTimings } from '@/server/utils/workTimings';
 
@@ -55,6 +56,12 @@ export interface AcceptedTurn extends TurnTrace {
   followUpSettings?: RunningTurn;
   generation: number;
   historyRev: number;
+  /**
+   * `agent-runtime` when what this server keeps about the turn is in the Redis of the engine.
+   * Absent when it is in `REDIS_URL`. Never changes, and a child has the one of its parent: see
+   * `HostStores`.
+   */
+  hostStore?: typeof ENGINE_REDIS;
   parentDispatchId?: string;
   /** When a child is stopped, as epoch milliseconds. */
   stopAtMs?: number;
@@ -183,6 +190,7 @@ async function send(
   client: Client,
   request: StartRequest,
   collected: WorkTimings,
+  hostStore: AcceptedTurn['hostStore'],
 ): Promise<boolean> {
   const startedAt = performance.now();
   const byteLength = measure(request);
@@ -196,6 +204,8 @@ async function send(
         // Who builds the first model request.
         firstRequestBy: request.context?.fresh ? 'engine' : 'host',
         handOverMs: Math.round(performance.now() - startedAt),
+        // Which Redis has what this server keeps about it.
+        hostStore: hostStore ?? 'main',
         operationId: turnId,
         parts: collected.parts,
       });
@@ -256,8 +266,9 @@ async function handOver(
       turnLog.info('The context of a turn was not collected', { operationId: turnId, ...timings });
   });
   // Somebody may have stopped it meanwhile. The engine would find out as well.
-  if (!waitsForGo(await readTurn(db, turnId))) return;
-  await send(client, request, collected);
+  const operation = await readTurn(db, turnId);
+  if (!waitsForGo(operation)) return;
+  await send(client, request, collected, acceptedTurn(operation)?.hostStore);
 }
 
 /** Starts a turn right after it was accepted, with all its process knows. */

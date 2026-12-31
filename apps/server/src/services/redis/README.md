@@ -40,7 +40,12 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `agentRuntimeHost`: what the replicas share about the tools they run for the Go agent engine — who runs a
   call, its reply for one hour, answers on their way to the process that waits for them, and
   cancellations as pub/sub messages. It takes the agent-runtime connection, because pub/sub needs
-  one of its own. A server without Redis uses process memory.
+  one of its own. A server without Redis uses process memory. Its keys are moving to the Redis of the
+  Go agent engine, turn by turn: `metadata.turn.hostStore` of a turn says where its keys are, and
+  `storeOf(turn)` is the only way to them. A turn that cannot reach its Redis fails with `Unavailable`
+  and is tried again; it never falls back to `REDIS_URL` or memory. Keys that belong to no turn stay
+  in `stores.main`. The connection is `getEngineHostRedisClient()`: values may be megabytes, so it
+  waits longer than `getEngineRedisClient()` does.
 - `linear`: single-use OAuth state for "Connect Linear" (ten minutes, deleted on first read).
 - `managedCredentialCommand`: a command and its credential reference (never the resolved env),
   bound to one device and principal for at most 60 seconds. Atomic `GETDEL` requires Redis 6.2+;
@@ -105,7 +110,10 @@ per-scope overrides. A read with a safe answer without Redis (`[]`, `0`, unknown
 A read whose caller must not take "no Redis" for "empty" uses `getPatientRedisServiceClient(scope)`,
 which reads through an open circuit. Add a separate connection only for a
 transport requirement such as pub/sub or blocking commands, or for another Redis instance:
-`getInternalRedisClient()` is the `CONFIG_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
+`getInternalRedisClient()` is the `CONFIG_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. `getEngineRedisClient()` (`modules/Redis/engine.ts`) is the
+`AGENT_RUNTIME_REDIS_URL` connection, to the Redis of the Go agent engine: no scope prefix either, one key
+per command (it may run in cluster mode), and tuned for small commands on request paths. It is not
+`getAgentRuntimeRedisClient()`, which connects to `REDIS_URL` for the previous engine. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.
 `cache.ts` holds the generic cache/claim policy (read-through caching, the atomic claim with its
 process-local fallback) internal to this directory: it is not re-exported, so callers cannot reach
@@ -130,6 +138,6 @@ This foundation does not migrate existing runtime, bot or OAuth stores.
 
 - `inboundWebhook`: delivery replay claims (24 hours), wake debounce (10 seconds), merge windows of a
   generic webhook's threads (10 seconds, in the Redis at `AGENT_RUNTIME_REDIS_URL` when that is set, over
-  `getAgentRuntimeRedisClient()`, else in the main one), manual checks
+  `getEngineRedisClient()`, else in the main one), manual checks
   (30 seconds), maintenance/sweep slots (one minute). Claims fall back to a process-local map;
   durable signal uniqueness remains the event deduplication boundary across instances.

@@ -1218,6 +1218,10 @@ export default {
     'I understand that other members will lose these files for good',
   'usage.files.cleanup.acknowledgeAll':
     'I understand this will permanently delete every file in this workspace',
+  'usage.files.cleanup.allFilesSelected_one': '{{formatted}} file selected',
+  'usage.files.cleanup.allFilesSelected_other': 'All {{formatted}} files selected',
+  'usage.files.cleanup.allMatchingFilesSelected_one': '{{formatted}} matching file selected',
+  'usage.files.cleanup.allMatchingFilesSelected_other': 'All {{formatted}} matching files selected',
   'usage.files.cleanup.allOnPageSelected_one': 'The {{formatted}} file on this page is selected.',
   'usage.files.cleanup.allOnPageSelected_other':
     'All {{formatted}} files on this page are selected.',
@@ -1252,6 +1256,10 @@ export default {
   'usage.files.cleanup.privateTitle_other':
     'Includes {{count}} private files that belong to other members',
   'usage.files.cleanup.progress': 'Deleting {{deleted}} of {{total}}',
+  'usage.files.cleanup.selectAllCount_one': 'Select {{formatted}} file',
+  'usage.files.cleanup.selectAllCount_other': 'Select all {{formatted}} files',
+  'usage.files.cleanup.selectAllMatchingCount_one': 'Select {{formatted}} matching file',
+  'usage.files.cleanup.selectAllMatchingCount_other': 'Select all {{formatted}} matching files',
   'usage.files.cleanup.selected': '{{count}} selected, {{size}}',
   'usage.files.cleanup.success_one': 'Deleted {{count}} file and freed {{size}}',
   'usage.files.cleanup.success_other': 'Deleted {{count}} files and freed {{size}}',
@@ -1547,4 +1555,5 @@ export default {
   'credits.modelPolicy.tiers.showLess': 'Show less',
   'credits.modelPolicy.tiers.title': 'Models by tier',
   'credits.modelPolicy.tiers.unavailable': 'Not available',
+  'webhookPlan.askOwner': 'Ask a workspace owner to upgrade the plan.',
 };

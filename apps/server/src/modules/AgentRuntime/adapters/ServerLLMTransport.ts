@@ -44,7 +44,7 @@ import {
   chatSpanName,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
+import { AgentRuntimeErrorType, RequestTrigger, shareSpendOrigin } from '@lobechat/types';
 import { type AiModelConfig } from 'model-bank';
 import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
@@ -101,6 +101,20 @@ const isWatchedProvider = (provider: string) => provider !== BRANDING_PROVIDER;
 
 const NETWORK_EMPTY_COMPLETION_MAX_RETRIES = 3;
 const NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS = NETWORK_EMPTY_COMPLETION_MAX_RETRIES + 1;
+const PROVIDER_STREAM_INTERRUPTED_MAX_RETRIES = 2;
+
+/**
+ * Once a first-party (`lobehub`) stream emits its first visible chunk,
+ * RouterRuntime commits the HTTP SSE response and can no longer silently fall
+ * back inside the single call. Give the step boundary a small retry budget for
+ * `ProviderStreamInterrupted` so a transient upstream disconnect retries the
+ * step cleanly instead of failing the turn on attempt 1.
+ */
+const isProviderStreamInterrupted = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false;
+  const { errorType, type } = error as { errorType?: unknown; type?: unknown };
+  return (errorType || type) === AgentRuntimeErrorType.ProviderStreamInterrupted;
+};
 
 /**
  * A stream that died on the transport before the model produced anything: no
@@ -177,9 +191,12 @@ class ServerLLMRetryPolicy implements LLMRetryPolicy {
 
   resolveRetryBudget(provider: string, error: unknown) {
     if (isRetryableNetworkEmptyCompletion(error)) return NETWORK_EMPTY_COMPLETION_MAX_RETRIES;
-    return (
-      resolveLlmRelayRetryBudget(error) ?? resolveLLMRetryBudget(provider, SERVER_LLM_RETRY_POLICY)
-    );
+    const relayBudget = resolveLlmRelayRetryBudget(error);
+    if (relayBudget !== undefined) return relayBudget;
+    if (provider === BRANDING_PROVIDER && isProviderStreamInterrupted(error)) {
+      return PROVIDER_STREAM_INTERRUPTED_MAX_RETRIES;
+    }
+    return resolveLLMRetryBudget(provider, SERVER_LLM_RETRY_POLICY);
   }
 
   async waitForRetry(delayMs: number): Promise<void> {

@@ -91,7 +91,7 @@ Point it at a non-cluster endpoint or a single-shard store; keys are not routed 
 ### `AGENT_RUNTIME_REDIS_URL`
 
 - Type: Optional
-- Description: Connection URL of the Redis that the Go agent engine keeps its running turns in, reachable only on the private network. The server keeps the merge windows of webhook calls and MCP events in it. The `REDIS_*` options and the `REDIS_PREFIX` key prefix do not apply to it, so include credentials in the URL and use `rediss://` for TLS. The account in this URL may differ from the engine's own; it needs access to the `inbound-webhook:*` keys.
+- Description: Connection URL of the Redis that the Go agent engine keeps its running turns in, reachable only on the private network. The server keeps the merge windows of webhook calls and MCP events in it, and can keep what it needs about the running turns of that engine there. The `REDIS_*` options and the `REDIS_PREFIX` key prefix do not apply to it, so include credentials in the URL and use `rediss://` for TLS. The account in this URL may differ from the engine's own; it needs access to the `inbound-webhook:*` and `agent:*` keys and to pub/sub channels.
 - Default: the merge windows are kept in `REDIS_URL`, and in the memory of each server process without that
 - Example: `rediss://lobehub:password@agent-runtime-redis.example.com:6379`
 

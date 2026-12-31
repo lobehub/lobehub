@@ -115,7 +115,9 @@ export type McpEventsToolErrorCode =
   | 'invalid_arguments' // 参数不符合 inputSchema
   | 'callback_unreachable' // server 连不上回调地址
   | 'channel_unsupported' // Channel 里不是由消息发起的运行不能订阅：不知道结果该发到哪个 Channel / Thread
-  | 'limit_reached' // 订阅数达到上限
+  | 'limit_reached' // topic 或连接器的订阅数达到上限
+  | 'plan_limit_reached' // 达到套餐允许的数量
+  | 'plan_unavailable' // 套餐不包含订阅
   | 'not_found' // 目标不存在，或不是当前 agent 下本人创建的订阅
   | 'rate_limited' // 检查过于频繁
   | 'unknown';
@@ -134,6 +136,8 @@ export const MCP_EVENTS_TOOL_ERROR_CODES: readonly McpEventsToolErrorCode[] = [
   'invalid_arguments',
   'limit_reached',
   'not_found',
+  'plan_limit_reached',
+  'plan_unavailable',
   'public_url_required',
   'rate_limited',
   'unknown',

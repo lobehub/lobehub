@@ -4,6 +4,7 @@ import type {
   GenericWebhookTopicMode,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
+  InboundWebhookPlanLimit,
   InboundWebhookRouteItem,
 } from '@lobechat/types';
 import {
@@ -25,6 +26,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import WebhookPlanUpgrade from '@/business/client/features/WebhookPlanUpgrade';
 import AsyncError from '@/components/AsyncError';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
@@ -35,6 +37,7 @@ import CloseOnNavigate from './CloseOnNavigate';
 import { useWebhookDeliveryTargets, webhookDeliveryTargets } from './deliveryTargets';
 import FormField from './FormField';
 import { KeyReveal } from './KeyReveal';
+import { planLimitTitle, readPlanLimit } from './planLimit';
 import RouteList from './RouteList';
 import { defaultDraftRoutes } from './routeTarget';
 import type { WebhookTopicOption } from './useWebhookTopics';
@@ -45,10 +48,12 @@ const styles = stylex.create({
 
 interface WebhookFormProps {
   agentId: string;
+  /** The plan refused the creation; the page behind can say so too. */
+  onRefused?: () => void;
   onSaved: (item: InboundWebhookItem) => void;
 }
 
-const WebhookForm = ({ agentId, onSaved }: WebhookFormProps) => {
+const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
   const { t } = useTranslation('agent');
   const { close } = useModalContext();
   // `null` before the user modifies the draft list: resolves to the default direct Channel once targets load.
@@ -68,12 +73,14 @@ const WebhookForm = ({ agentId, onSaved }: WebhookFormProps) => {
   const [saving, setSaving] = useState(false);
   /** Create failure, shown above the submit button: the modal stays open with the user's input. */
   const [error, setError] = useState<InlineErrorState | null>(null);
+  const [planLimit, setPlanLimit] = useState<InboundWebhookPlanLimit>();
   // Set once the new webhook exists; the modal then shows its URL and its key, this one time.
   const [created, setCreated] = useState<InboundWebhookItemWithSecret>();
 
   const submit = async () => {
     setSaving(true);
     setError(null);
+    setPlanLimit(undefined);
     try {
       const initialRoutes = channelsEnabled
         ? draftRoutes.map((draft) => ({
@@ -95,7 +102,11 @@ const WebhookForm = ({ agentId, onSaved }: WebhookFormProps) => {
       setCreated(next);
     } catch (err) {
       console.error(err);
-      setError(toInlineError(t('webhook.form.createFailed'), err));
+      const refusedBy = readPlanLimit(err);
+      if (refusedBy) {
+        setPlanLimit(refusedBy);
+        onRefused?.();
+      } else setError(toInlineError(t('webhook.form.createFailed'), err));
     } finally {
       setSaving(false);
     }
@@ -183,6 +194,12 @@ const WebhookForm = ({ agentId, onSaved }: WebhookFormProps) => {
         onTopicModeChange={setTopicMode}
       />
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
+      {planLimit && (
+        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
+          <InlineErrorText>{planLimitTitle(t, planLimit)}</InlineErrorText>
+          <WebhookPlanUpgrade code={planLimit.code} />
+        </Flexbox>
+      )}
       <Button
         block
         disabled={channelsEnabled && !targets.data && editedDraftRoutes === null}

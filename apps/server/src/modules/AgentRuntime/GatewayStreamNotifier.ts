@@ -296,12 +296,11 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // skipped for a caller that drains before its invocation ends.
     const barrier = event.type === 'stream_end' || event.type === 'message_patch';
     // `stream_start` names the assistant message the events after it render
-    // into, so none of them may reach the gateway first. A heterogeneous run
-    // publishes it in the same batch as the step's first output, and a chunk
-    // that overtook it was shown on the previous message (replaced only by a
-    // later refetch). Ordering is all it needs: the push stays unawaited, as
-    // it always was, so a step does not wait a gateway round trip for it.
-    const ordered = barrier || event.type === 'stream_start';
+    // into, and `stream_retry` resets partial streamed state before the
+    // replacement attempt begins, so neither may be overtaken by chunks from
+    // the adjacent attempt. Ordering is all they need: the push stays
+    // unawaited, as it always was, so a step does not wait a gateway round trip.
+    const ordered = barrier || event.type === 'stream_start' || event.type === 'stream_retry';
     // A heterogeneous run ends through this path (`heteroFinish` publishes its
     // `agent_runtime_end` as a stored event), not `publishAgentRuntimeEnd`, so
     // its terminal needs the same treatment: nothing else covers for a lost one

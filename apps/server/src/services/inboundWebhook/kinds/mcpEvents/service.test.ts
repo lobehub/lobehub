@@ -60,8 +60,10 @@ vi.mock('@/database/models/workspaceAuditLog', () => ({
 }));
 vi.mock('@/database/models/inboundWebhook', () => ({
   InboundWebhookLimitError: class extends Error {
-    constructor(scope: string) {
-      super(`Limit reached: ${scope}`);
+    readonly code: string;
+    constructor(reason: { code?: string }) {
+      super('Limit reached');
+      this.code = reason.code ?? 'limit_reached';
     }
   },
   InboundWebhookModel: class {
@@ -478,19 +480,27 @@ describe('creating an event subscription', () => {
   );
 
   it('creates the subscription under the limits of its scope', async () => {
-    const limits = { perMember: 3, topic: 1, user: 2 };
+    const limits = { topic: 1, user: 2, workspace: 3 };
     mocks.limits.mockResolvedValueOnce(limits);
     await service().subscribeEvent(args);
     expect(mocks.limits).toHaveBeenCalledWith({ userId: 'user', workspaceId: undefined });
     expect(mocks.create).toHaveBeenCalledWith(expect.anything(), limits);
   });
 
-  it('returns a quota error without calling the remote server or leaving a row', async () => {
-    mocks.create.mockRejectedValueOnce(new InboundWebhookLimitError('topic'));
-    await expect(service().subscribeEvent(args)).rejects.toMatchObject({ code: 'limit_reached' });
-    expect(mocks.subscribe).not.toHaveBeenCalled();
-    expect(mocks.rows.size).toBe(0);
-  });
+  // Only what the plan refuses may offer an upgrade; a full topic is a different limit.
+  it.each([
+    ['limit_reached', { limit: 10, scope: 'topic' }],
+    ['plan_limit_reached', { code: 'plan_limit_reached', limit: 3, scope: 'user' }],
+    ['plan_unavailable', { code: 'plan_unavailable', limit: 0, scope: 'user' }],
+  ] as const)(
+    'returns %s without calling the remote server or leaving a row',
+    async (code, reason) => {
+      mocks.create.mockRejectedValueOnce(new InboundWebhookLimitError(reason));
+      await expect(service().subscribeEvent(args)).rejects.toMatchObject({ code });
+      expect(mocks.subscribe).not.toHaveBeenCalled();
+      expect(mocks.rows.size).toBe(0);
+    },
+  );
 
   it.each([
     'http://lobehub.example.com',

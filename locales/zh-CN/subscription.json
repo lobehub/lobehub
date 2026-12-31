@@ -1158,6 +1158,10 @@
   "usage.files.cleanUnlinked": "清理未关联文件",
   "usage.files.cleanup.acknowledge": "我了解其他成员将永久失去这些文件",
   "usage.files.cleanup.acknowledgeAll": "我了解这会永久删除此工作区中的所有文件",
+  "usage.files.cleanup.allFilesSelected_one": "已选全部 {{formatted}} 个文件",
+  "usage.files.cleanup.allFilesSelected_other": "已选全部 {{formatted}} 个文件",
+  "usage.files.cleanup.allMatchingFilesSelected_one": "已选全部 {{formatted}} 个匹配文件",
+  "usage.files.cleanup.allMatchingFilesSelected_other": "已选全部 {{formatted}} 个匹配文件",
   "usage.files.cleanup.allOnPageSelected_one": "已选中当前页全部 {{formatted}} 个文件。",
   "usage.files.cleanup.allOnPageSelected_other": "已选中当前页全部 {{formatted}} 个文件。",
   "usage.files.cleanup.allSelected": "已选中 {{selected}} / {{total}} 个文件。",
@@ -1184,6 +1188,10 @@
   "usage.files.cleanup.privateTitle_one": "包含 {{count}} 个其他成员的私人文件",
   "usage.files.cleanup.privateTitle_other": "包含 {{count}} 个其他成员的私人文件",
   "usage.files.cleanup.progress": "正在删除 {{deleted}} / {{total}}",
+  "usage.files.cleanup.selectAllCount_one": "选择 {{formatted}} 个文件",
+  "usage.files.cleanup.selectAllCount_other": "选择全部 {{formatted}} 个文件",
+  "usage.files.cleanup.selectAllMatchingCount_one": "选择 {{formatted}} 个匹配文件",
+  "usage.files.cleanup.selectAllMatchingCount_other": "选择全部 {{formatted}} 个匹配文件",
   "usage.files.cleanup.selected": "已选 {{count}} 个，共 {{size}}",
   "usage.files.cleanup.success_one": "已删除 {{count}} 个文件，释放 {{size}}",
   "usage.files.cleanup.success_other": "已删除 {{count}} 个文件，释放 {{size}}",
@@ -1294,5 +1302,6 @@
   "usage.window.rule.planMonth": "每月额度",
   "usage.window.rule.planUltraWeek": "Pro 模型每周额度",
   "usage.window.spent": "已用完",
-  "usage.window.used": "已用 {{percent}}%"
+  "usage.window.used": "已用 {{percent}}%",
+  "webhookPlan.askOwner": "请联系工作区所有者升级套餐。"
 }
