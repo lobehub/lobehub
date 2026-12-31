@@ -85,6 +85,7 @@ int RunPublisher(HANDLE stopEvent, HANDLE retireEvent, HANDLE rdpEvent, HANDLE h
   options.connectionId = config->connectionId;
   options.hostname = HostName();
   options.platform = &desktop;
+  options.refusedGrantsFile = service::DataDir() / L"refused-grants.json";
   options.openInput = [] {
     auto bridge = std::make_shared<input::InputBridge>(input::OpenDesktopInput());
     return std::function<void(const stream::InputMessage &)>([bridge](const stream::InputMessage &message) { bridge->Apply(message); });

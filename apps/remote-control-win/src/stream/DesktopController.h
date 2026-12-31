@@ -19,6 +19,15 @@
 
 namespace lobe::stream {
 
+// What someone other than this PC's owner may do, on a grant the owner gave. Either way they get the
+// picture of the desktop and nothing beside it: no sound, files or Remote Desktop, and nothing of
+// this PC's clipboard.
+enum class GuestAccess {
+  View,
+  // The pointer and the keyboard too, and text put on the clipboard to be pasted.
+  Control,
+};
+
 struct ConsentAnswer {
   bool granted = false;
   // Handed to the viewer: the person at the PC allowed it from now on.
@@ -49,6 +58,8 @@ class DesktopController {
     std::optional<double> relayBitrateMbps;
     // The plan's largest file over the relay, in bytes, while the session goes through it.
     std::optional<int64_t> relayFileBytes;
+    // Set for a guest; nothing is one of the owner's own devices.
+    std::optional<GuestAccess> guest;
   };
 
   explicit DesktopController(Deps deps);

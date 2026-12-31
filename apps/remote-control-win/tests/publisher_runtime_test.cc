@@ -252,6 +252,7 @@ TEST(PublisherRuntime, SignsInOnlyThePinnedAccountAndServer) {
   fixture.sockets.last->events.opened();
   ASSERT_TRUE(fixture.sockets.WaitFor([&] { return !fixture.sockets.sent.empty(); }));
   EXPECT_EQ(json::parse(fixture.sockets.sent[0])["capabilities"]["streaming"]["desktop"], true);
+  EXPECT_EQ(json::parse(fixture.sockets.sent[0])["capabilities"]["streaming"]["guests"], true);
   fixture.sockets.last->events.message(R"({"type":"auth_success"})");
   ASSERT_TRUE(app.WaitFor("gateway-status", nullptr) && [&] {
     std::unique_lock<std::mutex> lock(app.mutex);

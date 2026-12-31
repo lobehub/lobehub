@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -15,6 +16,7 @@
 #include "stream/Desktop.h"
 #include "stream/DesktopController.h"
 #include "stream/PeerSession.h"
+#include "stream/RefusedGrants.h"
 
 namespace lobe::stream {
 
@@ -27,6 +29,8 @@ struct SessionTiming {
 // (apps/stream-mac HelperSessions.swift): an open starts a session (a viewer reopening replaces its
 // previous one), offer/answer/candidate signals reach its PeerConnection, and it ends when the peer
 // closes or rejects, never connects, stays disconnected, or the app or the person at the PC ends it.
+// A guest (someone the owner gave a grant) is let in by the grant instead of the question at the PC,
+// kept to what it allows, and ends with it.
 class SessionManager {
  public:
   struct Handlers {
@@ -43,12 +47,16 @@ class SessionManager {
     std::function<void(const std::string &)> log;
   };
 
-  SessionManager(DesktopPlatform &platform, Handlers handlers, SessionTiming timing = {}, std::string bindAddress = {});
+  SessionManager(DesktopPlatform &platform, Handlers handlers, SessionTiming timing = {}, std::string bindAddress = {},
+                 std::filesystem::path refusedGrantsFile = {});
   ~SessionManager();
 
   void Handle(gateway::StreamSignalDelivery delivery);
   // The app or the person at the PC ended it: the viewer is told.
   void End(const std::string &sessionId);
+  // The gateway connection is new, and with it the gateway's record of who is watching is gone: a grant
+  // taken back now would not reach a guest that streams on, so guests open again.
+  void GatewayConnected();
   // Ends every session and returns once each is closed.
   void EndAll(const std::string &reason);
   // The sessions a viewer has said hello on, oldest first.
@@ -65,11 +73,17 @@ class SessionManager {
     std::unique_ptr<DesktopController> controller;
     uint64_t connectTimer = 0;
     uint64_t disconnectTimer = 0;
+    std::optional<gateway::StreamGuest> guest;
+    uint64_t guestTimer = 0;
   };
 
   // All on queue_.
   void OnSignal(const gateway::StreamSignalDelivery &delivery);
   void Start(const gateway::StreamSignalDelivery &open);
+  // Why this open is not let in, before anything starts.
+  std::optional<std::string> Refusal(const gateway::StreamSignalDelivery &open);
+  // Ends the guest here when its grant runs out, whether or not the gateway can still be heard.
+  void WatchGuest(Session &session);
   void StateChanged(const std::string &sessionId, const std::string &state);
   void Finish(const std::string &sessionId, const std::string &reason, bool notifyPeer);
   void Send(const std::string &kind, nlohmann::json payload, const std::string &sessionId, const std::string &peer);
@@ -81,6 +95,7 @@ class SessionManager {
   Handlers handlers_;
   SessionTiming timing_;
   std::string bindAddress_;
+  RefusedGrants refusedGrants_;
   std::map<std::string, std::unique_ptr<Session>> sessions_;
   // Last, so it stops before the sessions are destroyed.
   SerialQueue queue_;

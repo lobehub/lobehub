@@ -34,6 +34,8 @@ std::optional<std::string> WebSocketUrl(std::string_view base, const Query &quer
 struct Capabilities {
   bool desktop = false;
   bool simulator = false;
+  // Keeps a guest to what its grant allows and ends it on time; the gateway sends guests nowhere else.
+  bool guests = false;
 };
 
 struct AuthMessage {
@@ -68,6 +70,16 @@ struct RelayQuota {
   std::optional<int64_t> remainingBytes;
 };
 
+// Someone else watching on a grant this PC's owner gave, as the gateway read it from their token.
+struct StreamGuest {
+  // Control only when the grant says exactly that; anything else is to watch.
+  bool control = false;
+  // Milliseconds since 1970; guest_renewed moves it on.
+  double expiresAt = 0;
+  std::string grantId;
+  std::optional<std::string> name;
+};
+
 // Gateway → device. fromDeviceId is stamped by the gateway, never trusted from the peer.
 struct StreamSignalDelivery {
   std::string fromDeviceId;
@@ -77,6 +89,8 @@ struct StreamSignalDelivery {
   std::optional<RelayQuota> relayQuota;
   std::optional<bool> relayUnavailable;
   std::string sessionId;
+  // On open and guest_renewed, when the viewer is not one of the owner's devices.
+  std::optional<StreamGuest> guest = std::nullopt;
 
   // payload.reason of a reject, from the peer or the gateway (busy, target_offline, …).
   std::optional<std::string> RejectReason() const;

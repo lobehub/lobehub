@@ -14,9 +14,9 @@ private final class Sent: @unchecked Sendable {
   func reason(_ session: String) -> String? { of("reject", session).first?.payload?["reason"]?.string }
 }
 
-private func make() -> (HelperSessions, Sent) {
+private func make(refusedGrantsFile: URL? = nil) -> (HelperSessions, Sent) {
   let sent = Sent()
-  return (HelperSessions(send: { sent.add($0) }), sent)
+  return (HelperSessions(send: { sent.add($0) }, refusedGrantsFile: refusedGrantsFile), sent)
 }
 
 private func guestSignal(_ session: String, _ kind: String = "open", seconds: Double = 300, grant: String = "g1") -> StreamSignalDelivery {
@@ -68,6 +68,40 @@ private func ownOpen(_ session: String) -> StreamSignalDelivery {
   // The owner agreed again: another grant.
   sessions.handle(guestSignal("s3", grant: "g2"))
   try await eventually { !sent.of("offer", "s3").isEmpty }
+}
+
+@Test func aGrantRefusedHereStaysRefusedInTheNextHelper() async throws {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent("lh-refused-\(UUID().uuidString).json")
+  defer { try? FileManager.default.removeItem(at: file) }
+  // Started before the first one refused anything, as a helper that takes over from it is.
+  let (next, nextSent) = make(refusedGrantsFile: file)
+  defer { next.endAll(reason: "test") }
+  let (sessions, sent) = make(refusedGrantsFile: file)
+  sessions.handle(guestSignal("s1"))
+  try await eventually { !sent.of("offer", "s1").isEmpty }
+  sessions.end(sessionId: "s1")
+  try await eventually { sent.reason("s1") == "disconnected_on_host" }
+  next.handle(guestSignal("s2"))
+  try await eventually { nextSent.reason("s2") == "disconnected_on_host" }
+  next.handle(guestSignal("s3", grant: "g2"))
+  try await eventually { !nextSent.of("offer", "s3").isEmpty }
+}
+
+@Test func refusedGrantsAreForgottenOnceNoGrantCanBeThatOldAndSurviveABrokenFile() throws {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent("lh-refused-\(UUID().uuidString).json")
+  defer { try? FileManager.default.removeItem(at: file) }
+  try Data("not json".utf8).write(to: file)
+  let first = RefusedGrants(file: file)
+  #expect(first.add("old", now: 0))
+  #expect(first.add("new", now: RefusedGrants.keptMilliseconds))
+  let second = RefusedGrants(file: file)
+  #expect(second.contains("old", now: RefusedGrants.keptMilliseconds))
+  #expect(!second.contains("old", now: RefusedGrants.keptMilliseconds + 1))
+  #expect(second.contains("new", now: RefusedGrants.keptMilliseconds + 1))
+  // Not saved, and refused all the same.
+  let unsaved = RefusedGrants(file: URL(fileURLWithPath: "/nowhere/refused.json"))
+  #expect(!unsaved.add("g", now: 0))
+  #expect(unsaved.contains("g", now: 0))
 }
 
 @Test func aNewGatewayConnectionEndsGuestsButNotTheOwnersDevices() async throws {

@@ -59,8 +59,9 @@ std::vector<Wire> EncodeContent(int64_t id, const ClipboardContent &content, std
 // sync thread.
 class ClipboardServer {
  public:
+  // `writeOnly` is for a guest: what it sends is put here to be pasted, and nothing copied here goes to it.
   ClipboardServer(Pasteboard *pasteboard, std::function<bool()> allowed, std::function<void(clipboard::Wire)> send,
-                  std::chrono::milliseconds interval = std::chrono::milliseconds(250));
+                  std::chrono::milliseconds interval = std::chrono::milliseconds(250), bool writeOnly = false);
   ~ClipboardServer();
 
   void OnMessage(const uint8_t *data, size_t size, bool binary);
@@ -91,6 +92,7 @@ class ClipboardServer {
   std::function<bool()> allowed_;
   std::function<void(clipboard::Wire)> send_;
   std::chrono::milliseconds interval_;
+  bool writeOnly_;
   std::optional<Pending> pending_;
   // Sync's state, shared with its thread.
   std::mutex mutex_;

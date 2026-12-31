@@ -90,7 +90,8 @@ add_library(remote_control_core STATIC
   src/service/Config.cc src/service/Install.cc src/service/Placement.cc src/service/Service.cc src/ui/PresencePill.cc
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc src/gateway/ProxyUrl.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
-  src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
+  src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/RefusedGrants.cc
+  src/stream/SessionManager.cc
   src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc src/stream/RdpTunnel.cc
   src/stream/DropProbe.cc
   src/media/WindowsCursor.cc src/media/WindowsDesktop.cc src/media/WindowsAudio.cc src/media/WindowsClipboard.cc
