@@ -10173,6 +10173,100 @@ export type PostApiV1AudioTranscriptionsResponses = {
 
 export type PostApiV1AudioTranscriptionsResponse = PostApiV1AudioTranscriptionsResponses[keyof PostApiV1AudioTranscriptionsResponses];
 
+export type PostApiV1AudioVoicesCloneData = {
+    body: {
+        /**
+         * Optional description of the voice.
+         */
+        description?: string;
+        /**
+         * Reference audio clip (mp3, wav, m4a, ogg).
+         */
+        file: Blob | File;
+        /**
+         * Optional target TTS model, e.g. `speech-2.8-turbo`.
+         */
+        model?: string;
+        /**
+         * Display name for the cloned voice.
+         */
+        name: string;
+        /**
+         * TTS provider id, e.g. `minimax`, `fishaudio`, `elevenlabs`.
+         */
+        provider?: string;
+        /**
+         * Optional transcript or preview text.
+         */
+        text?: string;
+        /**
+         * Optional custom voice id (for providers that accept one).
+         */
+        voice_id?: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+        /**
+         * Makes the request safe to retry: the first request with a key runs, and repeats with the same key and the same request within 24 hours get its stored response back (with `Idempotent-Replayed: true`). A repeat while the first is still running answers 409, and reusing a key for a different request (method, path or body) answers 422 (both `idempotency_conflict`). Server errors, 429s and streamed responses are not stored. Keys are scoped to the authenticated user, the credential (API key) and the resolved workspace. A request still running after 5 minutes releases its in-flight claim, after which a retry with the same key runs again.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/audio/voices/clone';
+};
+
+export type PostApiV1AudioVoicesCloneErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Payload too large
+     */
+    413: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+    /**
+     * Not available on this deployment
+     */
+    501: ApiError;
+};
+
+export type PostApiV1AudioVoicesCloneError = PostApiV1AudioVoicesCloneErrors[keyof PostApiV1AudioVoicesCloneErrors];
+
+export type PostApiV1AudioVoicesCloneResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        demoAudio?: string;
+        model?: string;
+        name: string;
+        provider: string;
+        voiceId: string;
+    };
+};
+
+export type PostApiV1AudioVoicesCloneResponse = PostApiV1AudioVoicesCloneResponses[keyof PostApiV1AudioVoicesCloneResponses];
+
 export type PostApiV1ChatData = {
     body: {
         frequency_penalty?: number;

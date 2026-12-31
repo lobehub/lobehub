@@ -248,6 +248,16 @@ components:
         - deleted
         - id
       additionalProperties: false
+    AgentInboxList:
+      type: object
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentInboxRun"
+      required:
+        - runs
+      additionalProperties: false
     AgentInboxRun:
       type: object
       properties:
@@ -274,16 +284,6 @@ components:
         - queuedAt
         - state
       additionalProperties: false
-    AgentInboxList:
-      type: object
-      properties:
-        runs:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentInboxRun"
-      required:
-        - runs
-      additionalProperties: false
     AgentInboxReplyResult:
       type: object
       properties:
@@ -303,6 +303,16 @@ components:
     AgentInboxDeclineResult:
       type: object
       properties: {}
+      additionalProperties: false
+    AgentInboxWebhookResult:
+      type: object
+      properties:
+        webhook:
+          anyOf:
+            - $ref: "#/components/schemas/AgentInboxWebhook"
+            - type: "null"
+      required:
+        - webhook
       additionalProperties: false
     AgentInboxWebhook:
       type: object
@@ -329,15 +339,24 @@ components:
         - createdAt
         - url
       additionalProperties: false
-    AgentInboxWebhookResult:
+    AgentLabelList:
       type: object
       properties:
-        webhook:
-          anyOf:
-            - $ref: "#/components/schemas/AgentInboxWebhook"
-            - type: "null"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentLabel"
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        total:
+          $ref: "#/components/schemas/PageTotal"
       required:
-        - webhook
+        - items
+        - hasMore
+        - nextCursor
+        - total
       additionalProperties: false
     AgentLabel:
       type: object
@@ -376,39 +395,24 @@ components:
         - updatedAt
         - usageCount
       additionalProperties: false
-    AgentLabelList:
+    AgentList:
       type: object
       properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentLabel"
         hasMore:
           $ref: "#/components/schemas/PageHasMore"
         nextCursor:
           $ref: "#/components/schemas/PageNextCursor"
+        agents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Agent"
         total:
           $ref: "#/components/schemas/PageTotal"
       required:
-        - items
         - hasMore
         - nextCursor
+        - agents
         - total
-      additionalProperties: false
-    AgentPlugin:
-      type: object
-      properties:
-        identifier:
-          type: string
-        mode:
-          type: string
-          enum:
-            - pinned
-            - auto
-            - disabled
-      required:
-        - identifier
-        - mode
       additionalProperties: false
     Agent:
       type: object
@@ -503,24 +507,123 @@ components:
         - title
         - updatedAt
       additionalProperties: false
-    AgentList:
+    AgentPlugin:
       type: object
       properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        agents:
+        identifier:
+          type: string
+        mode:
+          type: string
+          enum:
+            - pinned
+            - auto
+            - disabled
+      required:
+        - identifier
+        - mode
+      additionalProperties: false
+    AgentDetail:
+      type: object
+      properties:
+        agencyConfig:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+        avatar:
+          type:
+            - string
+            - "null"
+        chatConfig:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        createdByAgentId:
+          type:
+            - string
+            - "null"
+        description:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        model:
+          type:
+            - string
+            - "null"
+        name:
+          type:
+            - string
+            - "null"
+        params:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+        personal:
+          type: boolean
+        plugins:
           type: array
           items:
-            $ref: "#/components/schemas/Agent"
-        total:
-          $ref: "#/components/schemas/PageTotal"
+            $ref: "#/components/schemas/AgentPlugin"
+        provider:
+          type:
+            - string
+            - "null"
+        slug:
+          type:
+            - string
+            - "null"
+        systemRole:
+          type:
+            - string
+            - "null"
+        title:
+          type:
+            - string
+            - "null"
+        updatedAt:
+          type: string
+          format: date-time
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentFile"
+        knowledgeBases:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentKnowledgeBase"
       required:
-        - hasMore
-        - nextCursor
-        - agents
-        - total
+        - agencyConfig
+        - avatar
+        - chatConfig
+        - createdAt
+        - createdByAgentId
+        - description
+        - id
+        - model
+        - name
+        - params
+        - personal
+        - plugins
+        - provider
+        - slug
+        - systemRole
+        - title
+        - updatedAt
+        - files
+        - knowledgeBases
       additionalProperties: false
     AgentFile:
       type: object
@@ -639,123 +742,21 @@ components:
         - updatedAt
         - visibility
       additionalProperties: false
-    AgentDetail:
+    AgentAccountList:
       type: object
       properties:
-        agencyConfig:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        avatar:
-          type:
-            - string
-            - "null"
-        chatConfig:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        createdAt:
-          type: string
-          format: date-time
-        createdByAgentId:
-          type:
-            - string
-            - "null"
-        description:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        model:
-          type:
-            - string
-            - "null"
-        name:
-          type:
-            - string
-            - "null"
-        params:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        personal:
-          type: boolean
-        plugins:
+        accounts:
           type: array
           items:
-            $ref: "#/components/schemas/AgentPlugin"
-        provider:
-          type:
-            - string
-            - "null"
-        slug:
-          type:
-            - string
-            - "null"
-        systemRole:
-          type:
-            - string
-            - "null"
-        title:
-          type:
-            - string
-            - "null"
-        updatedAt:
-          type: string
-          format: date-time
-        files:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentFile"
-        knowledgeBases:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentKnowledgeBase"
+            $ref: "#/components/schemas/AgentAccount"
+        total:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
       required:
-        - agencyConfig
-        - avatar
-        - chatConfig
-        - createdAt
-        - createdByAgentId
-        - description
-        - id
-        - model
-        - name
-        - params
-        - personal
-        - plugins
-        - provider
-        - slug
-        - systemRole
-        - title
-        - updatedAt
-        - files
-        - knowledgeBases
+        - accounts
+        - total
       additionalProperties: false
-    AgentAccountCapabilities:
-      type: object
-      properties:
-        login:
-          type: boolean
-        receive:
-          type: boolean
-        send:
-          type: boolean
-        sign:
-          type: boolean
-      required:
-        - receive
-        - send
     AgentAccount:
       type: object
       properties:
@@ -868,21 +869,20 @@ components:
         - userId
         - workspaceId
       additionalProperties: false
-    AgentAccountList:
+    AgentAccountCapabilities:
       type: object
       properties:
-        accounts:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentAccount"
-        total:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
+        login:
+          type: boolean
+        receive:
+          type: boolean
+        send:
+          type: boolean
+        sign:
+          type: boolean
       required:
-        - accounts
-        - total
-      additionalProperties: false
+        - receive
+        - send
     AgentKnowledge:
       type: object
       properties:
@@ -1221,34 +1221,24 @@ components:
       required:
         - reply
       additionalProperties: false
-    ChatGroupMember:
+    ChatGroupList:
       type: object
       properties:
-        agentId:
-          type: string
-        enabled:
-          type:
-            - boolean
-            - "null"
-        order:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        role:
-          anyOf:
-            - type: string
-              enum:
-                - supervisor
-                - participant
-                - assistant
-            - type: "null"
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        chatGroups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatGroup"
+        total:
+          $ref: "#/components/schemas/PageTotal"
       required:
-        - agentId
-        - enabled
-        - order
-        - role
+        - hasMore
+        - nextCursor
+        - chatGroups
+        - total
       additionalProperties: false
     ChatGroup:
       type: object
@@ -1299,24 +1289,34 @@ components:
         - title
         - updatedAt
       additionalProperties: false
-    ChatGroupList:
+    ChatGroupMember:
       type: object
       properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        chatGroups:
-          type: array
-          items:
-            $ref: "#/components/schemas/ChatGroup"
-        total:
-          $ref: "#/components/schemas/PageTotal"
+        agentId:
+          type: string
+        enabled:
+          type:
+            - boolean
+            - "null"
+        order:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        role:
+          anyOf:
+            - type: string
+              enum:
+                - supervisor
+                - participant
+                - assistant
+            - type: "null"
       required:
-        - hasMore
-        - nextCursor
-        - chatGroups
-        - total
+        - agentId
+        - enabled
+        - order
+        - role
       additionalProperties: false
     CreatedChatGroupAgents:
       type: object
@@ -1678,67 +1678,18 @@ components:
         - url
         - visibility
       additionalProperties: false
-    DocumentCommentAuthor:
+    DocumentCommentThread:
       type: object
       properties:
-        avatar:
-          type:
-            - string
-            - "null"
-        fullName:
-          type:
-            - string
-            - "null"
-        id:
-          type:
-            - string
-            - "null"
-        status:
-          type: string
-          enum:
-            - active
-            - deactivated
-            - former
-          description: "`former`: no longer a workspace member; `deactivated`: the account
-            is gone."
-        username:
-          type:
-            - string
-            - "null"
-      required:
-        - avatar
-        - fullName
-        - id
-        - status
-        - username
-      additionalProperties: false
-    DocumentCommentSelectionAnchor:
-      type: object
-      properties:
-        end:
+        replyCount:
           type: integer
           minimum: 0
           maximum: 9007199254740991
-          description: "Offset just past the quote: `start + quote.length`."
-        prefix:
-          type: string
-          maxLength: 100
-        quote:
-          type: string
-          minLength: 1
-          maxLength: 2000
-          description: The selected text the comment is about.
-        start:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        suffix:
-          type: string
-          maxLength: 100
+        root:
+          $ref: "#/components/schemas/DocumentComment"
       required:
-        - end
-        - quote
-        - start
+        - replyCount
+        - root
       additionalProperties: false
     DocumentComment:
       type: object
@@ -1829,92 +1780,68 @@ components:
         - updatedAt
         - workspaceId
       additionalProperties: false
-    DocumentCommentThread:
+    DocumentCommentAuthor:
       type: object
       properties:
-        replyCount:
+        avatar:
+          type:
+            - string
+            - "null"
+        fullName:
+          type:
+            - string
+            - "null"
+        id:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - active
+            - deactivated
+            - former
+          description: "`former`: no longer a workspace member; `deactivated`: the account
+            is gone."
+        username:
+          type:
+            - string
+            - "null"
+      required:
+        - avatar
+        - fullName
+        - id
+        - status
+        - username
+      additionalProperties: false
+    DocumentCommentSelectionAnchor:
+      type: object
+      properties:
+        end:
           type: integer
           minimum: 0
           maximum: 9007199254740991
-        root:
-          $ref: "#/components/schemas/DocumentComment"
+          description: "Offset just past the quote: `start + quote.length`."
+        prefix:
+          type: string
+          maxLength: 100
+        quote:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: The selected text the comment is about.
+        start:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        suffix:
+          type: string
+          maxLength: 100
       required:
-        - replyCount
-        - root
+        - end
+        - quote
+        - start
       additionalProperties: false
-    EvalRunMetrics:
-      type: object
-      properties:
-        averageScore:
-          type: number
-        completedCases:
-          type: number
-        cost:
-          type: number
-        duration:
-          type: number
-        errorCases:
-          type: number
-        externalCases:
-          type: number
-        failedCases:
-          type: number
-        judgeErrorCases:
-          type: number
-        llmCalls:
-          type: number
-        passAllAt:
-          type: object
-          propertyNames:
-            type: string
-          additionalProperties:
-            type: number
-        passAllK:
-          type: number
-        passAnyAt:
-          type: object
-          propertyNames:
-            type: string
-          additionalProperties:
-            type: number
-        passAtK:
-          type: number
-        passedCases:
-          type: number
-        passRate:
-          type: number
-        perCaseCost:
-          type: number
-        perCaseLlmCalls:
-          type: number
-        perCaseSteps:
-          type: number
-        perCaseTokens:
-          type: number
-        perCaseToolCalls:
-          type: number
-        rubricScores:
-          type: object
-          propertyNames:
-            type: string
-          additionalProperties:
-            type: number
-        steps:
-          type: number
-        timeoutCases:
-          type: number
-        tokens:
-          type: number
-        toolCalls:
-          type: number
-        totalCases:
-          type: number
-        totalCost:
-          type: number
-        totalDuration:
-          type: number
-        totalTokens:
-          type: number
     EvalRun:
       type: object
       properties:
@@ -2021,37 +1948,129 @@ components:
         - targetAgentId
         - updatedAt
       additionalProperties: false
-    EvalRubricScore:
+    EvalRunMetrics:
       type: object
       properties:
-        reason:
+        averageScore:
+          type: number
+        completedCases:
+          type: number
+        cost:
+          type: number
+        duration:
+          type: number
+        errorCases:
+          type: number
+        externalCases:
+          type: number
+        failedCases:
+          type: number
+        judgeErrorCases:
+          type: number
+        llmCalls:
+          type: number
+        passAllAt:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties:
+            type: number
+        passAllK:
+          type: number
+        passAnyAt:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties:
+            type: number
+        passAtK:
+          type: number
+        passedCases:
+          type: number
+        passRate:
+          type: number
+        perCaseCost:
+          type: number
+        perCaseLlmCalls:
+          type: number
+        perCaseSteps:
+          type: number
+        perCaseTokens:
+          type: number
+        perCaseToolCalls:
+          type: number
+        rubricScores:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties:
+            type: number
+        steps:
+          type: number
+        timeoutCases:
+          type: number
+        tokens:
+          type: number
+        toolCalls:
+          type: number
+        totalCases:
+          type: number
+        totalCost:
+          type: number
+        totalDuration:
+          type: number
+        totalTokens:
+          type: number
+    EvalRunTopic:
+      type: object
+      properties:
+        createdAt:
           type: string
-        rubricId:
+          format: date-time
+        evalResult:
+          anyOf:
+            - $ref: "#/components/schemas/EvalStoredResult"
+            - type: "null"
+        input:
+          type: string
+        passed:
+          type:
+            - boolean
+            - "null"
+        runId:
           type: string
         score:
-          type: number
-        verdicts:
-          type: array
-          items:
-            type: object
-            properties:
-              reason:
-                type: string
-              rule:
-                type: string
-              verdict:
-                type: string
-                enum:
-                  - satisfied
-                  - unverifiable
-                  - violated
-            required:
-              - rule
-              - verdict
-            additionalProperties: false
+          type:
+            - number
+            - "null"
+        status:
+          anyOf:
+            - type: string
+              enum:
+                - pending
+                - running
+                - passed
+                - failed
+                - error
+                - timeout
+                - external
+                - completed
+                - judge_error
+            - type: "null"
+        testCaseId:
+          type: string
+        topicId:
+          type: string
       required:
-        - rubricId
+        - createdAt
+        - evalResult
+        - input
+        - passed
+        - runId
         - score
+        - status
+        - testCaseId
+        - topicId
       additionalProperties: false
     EvalStoredResult:
       type: object
@@ -2201,24 +2220,54 @@ components:
           additionalProperties: {}
         operationId:
           type: string
-    EvalRunTopic:
+    EvalRubricScore:
+      type: object
+      properties:
+        reason:
+          type: string
+        rubricId:
+          type: string
+        score:
+          type: number
+        verdicts:
+          type: array
+          items:
+            type: object
+            properties:
+              reason:
+                type: string
+              rule:
+                type: string
+              verdict:
+                type: string
+                enum:
+                  - satisfied
+                  - unverifiable
+                  - violated
+            required:
+              - rule
+              - verdict
+            additionalProperties: false
+      required:
+        - rubricId
+        - score
+      additionalProperties: false
+    EvalRunResult:
       type: object
       properties:
         createdAt:
           type: string
           format: date-time
-        evalResult:
-          anyOf:
-            - $ref: "#/components/schemas/EvalStoredResult"
-            - type: "null"
         input:
           type: string
         passed:
           type:
             - boolean
             - "null"
-        runId:
-          type: string
+        result:
+          anyOf:
+            - $ref: "#/components/schemas/EvalCaseResult"
+            - type: "null"
         score:
           type:
             - number
@@ -2243,57 +2292,13 @@ components:
           type: string
       required:
         - createdAt
-        - evalResult
         - input
         - passed
-        - runId
+        - result
         - score
         - status
         - testCaseId
         - topicId
-      additionalProperties: false
-    EvalThreadResult:
-      type: object
-      properties:
-        completionReason:
-          type: string
-        cost:
-          type: number
-        duration:
-          type: number
-        error:
-          type: string
-        llmCalls:
-          type: number
-        passed:
-          type: boolean
-        rubricScores:
-          type: array
-          items:
-            $ref: "#/components/schemas/EvalRubricScore"
-        score:
-          type: number
-        status:
-          type: string
-          enum:
-            - error
-            - external
-            - failed
-            - passed
-            - running
-            - timeout
-            - completed
-            - judge_error
-        steps:
-          type: number
-        threadId:
-          type: string
-        tokens:
-          type: number
-        toolCalls:
-          type: number
-      required:
-        - threadId
       additionalProperties: false
     EvalCaseResult:
       type: object
@@ -2347,53 +2352,96 @@ components:
         totalTokens:
           type: number
       additionalProperties: false
-    EvalRunResult:
+    EvalThreadResult:
+      type: object
+      properties:
+        completionReason:
+          type: string
+        cost:
+          type: number
+        duration:
+          type: number
+        error:
+          type: string
+        llmCalls:
+          type: number
+        passed:
+          type: boolean
+        rubricScores:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalRubricScore"
+        score:
+          type: number
+        status:
+          type: string
+          enum:
+            - error
+            - external
+            - failed
+            - passed
+            - running
+            - timeout
+            - completed
+            - judge_error
+        steps:
+          type: number
+        threadId:
+          type: string
+        tokens:
+          type: number
+        toolCalls:
+          type: number
+      required:
+        - threadId
+      additionalProperties: false
+    EvalBenchmark:
       type: object
       properties:
         createdAt:
           type: string
           format: date-time
-        input:
-          type: string
-        passed:
+        description:
           type:
-            - boolean
+            - string
             - "null"
-        result:
+        id:
+          type: string
+        identifier:
+          type: string
+        isSystem:
+          type: boolean
+        metadata:
           anyOf:
-            - $ref: "#/components/schemas/EvalCaseResult"
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
             - type: "null"
-        score:
+        name:
+          type: string
+        referenceUrl:
           type:
-            - number
+            - string
             - "null"
-        status:
-          anyOf:
-            - type: string
-              enum:
-                - pending
-                - running
-                - passed
-                - failed
-                - error
-                - timeout
-                - external
-                - completed
-                - judge_error
-            - type: "null"
-        testCaseId:
+        rubrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalBenchmarkRubric"
+        updatedAt:
           type: string
-        topicId:
-          type: string
+          format: date-time
       required:
         - createdAt
-        - input
-        - passed
-        - result
-        - score
-        - status
-        - testCaseId
-        - topicId
+        - description
+        - id
+        - identifier
+        - isSystem
+        - metadata
+        - name
+        - referenceUrl
+        - rubrics
+        - updatedAt
       additionalProperties: false
     EvalBenchmarkRubric:
       type: object
@@ -2638,54 +2686,6 @@ components:
         - name
         - type
         - weight
-      additionalProperties: false
-    EvalBenchmark:
-      type: object
-      properties:
-        createdAt:
-          type: string
-          format: date-time
-        description:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        identifier:
-          type: string
-        isSystem:
-          type: boolean
-        metadata:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        name:
-          type: string
-        referenceUrl:
-          type:
-            - string
-            - "null"
-        rubrics:
-          type: array
-          items:
-            $ref: "#/components/schemas/EvalBenchmarkRubric"
-        updatedAt:
-          type: string
-          format: date-time
-      required:
-        - createdAt
-        - description
-        - id
-        - identifier
-        - isSystem
-        - metadata
-        - name
-        - referenceUrl
-        - rubrics
-        - updatedAt
       additionalProperties: false
     EvalDataset:
       type: object
@@ -3109,6 +3109,34 @@ components:
         - totalThreads
         - runStatus
       additionalProperties: false
+    EvalBatchReportResult:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvalReportReceipt"
+        runId:
+          type: string
+        runStatus:
+          type: string
+          enum:
+            - idle
+            - pending
+            - running
+            - completed
+            - failed
+            - aborted
+            - external
+        success:
+          type: boolean
+          const: true
+      required:
+        - items
+        - runId
+        - runStatus
+        - success
+      additionalProperties: false
     EvalReportReceipt:
       type: object
       properties:
@@ -3142,33 +3170,24 @@ components:
         - topicId
         - totalThreads
       additionalProperties: false
-    EvalBatchReportResult:
+    InstalledPluginList:
       type: object
       properties:
-        items:
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        plugins:
           type: array
           items:
-            $ref: "#/components/schemas/EvalReportReceipt"
-        runId:
-          type: string
-        runStatus:
-          type: string
-          enum:
-            - idle
-            - pending
-            - running
-            - completed
-            - failed
-            - aborted
-            - external
-        success:
-          type: boolean
-          const: true
+            $ref: "#/components/schemas/InstalledPlugin"
+        total:
+          $ref: "#/components/schemas/PageTotal"
       required:
-        - items
-        - runId
-        - runStatus
-        - success
+        - hasMore
+        - nextCursor
+        - plugins
+        - total
       additionalProperties: false
     InstalledPlugin:
       type: object
@@ -3192,126 +3211,27 @@ components:
         - type
         - updatedAt
       additionalProperties: false
-    InstalledPluginList:
+    FileList:
       type: object
       properties:
         hasMore:
           $ref: "#/components/schemas/PageHasMore"
         nextCursor:
           $ref: "#/components/schemas/PageNextCursor"
-        plugins:
+        files:
           type: array
           items:
-            $ref: "#/components/schemas/InstalledPlugin"
+            $ref: "#/components/schemas/FileListItem"
         total:
           $ref: "#/components/schemas/PageTotal"
+        totalSize:
+          type: string
       required:
         - hasMore
         - nextCursor
-        - plugins
+        - files
         - total
-      additionalProperties: false
-    AsyncTaskError:
-      type: object
-      properties:
-        body:
-          anyOf:
-            - type: string
-            - type: object
-              properties:
-                detail:
-                  type: string
-                retryAt:
-                  type: string
-                  format: date-time
-              required:
-                - detail
-        name:
-          type: string
-      required:
-        - body
-        - name
-    FileAsyncTask:
-      type: object
-      properties:
-        count:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        error:
-          anyOf:
-            - $ref: "#/components/schemas/AsyncTaskError"
-            - type: "null"
-        id:
-          type: string
-        status:
-          anyOf:
-            - type: string
-              enum:
-                - error
-                - pending
-                - processing
-                - success
-            - type: "null"
-        type:
-          type: string
-          enum:
-            - chunk
-            - embedding
-      required:
-        - error
-        - status
-      additionalProperties: false
-    FileKnowledgeBaseRef:
-      type: object
-      properties:
-        avatar:
-          type:
-            - string
-            - "null"
-        description:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        name:
-          type: string
-      required:
-        - avatar
-        - description
-        - id
-        - name
-      additionalProperties: false
-    FileUser:
-      type: object
-      properties:
-        avatar:
-          type:
-            - string
-            - "null"
-        email:
-          type:
-            - string
-            - "null"
-        fullName:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        username:
-          type:
-            - string
-            - "null"
-      required:
-        - avatar
-        - email
-        - fullName
-        - id
-        - username
+        - totalSize
       additionalProperties: false
     FileListItem:
       type: object
@@ -3387,27 +3307,117 @@ components:
         - knowledgeBases
         - users
       additionalProperties: false
-    FileList:
+    FileAsyncTask:
       type: object
       properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        files:
-          type: array
-          items:
-            $ref: "#/components/schemas/FileListItem"
-        total:
-          $ref: "#/components/schemas/PageTotal"
-        totalSize:
+        count:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        error:
+          anyOf:
+            - $ref: "#/components/schemas/AsyncTaskError"
+            - type: "null"
+        id:
+          type: string
+        status:
+          anyOf:
+            - type: string
+              enum:
+                - error
+                - pending
+                - processing
+                - success
+            - type: "null"
+        type:
+          type: string
+          enum:
+            - chunk
+            - embedding
+      required:
+        - error
+        - status
+      additionalProperties: false
+    AsyncTaskError:
+      type: object
+      properties:
+        body:
+          anyOf:
+            - type: string
+            - type: object
+              properties:
+                detail:
+                  type: string
+                retryAt:
+                  type: string
+                  format: date-time
+              required:
+                - detail
+        name:
           type: string
       required:
-        - hasMore
-        - nextCursor
-        - files
-        - total
-        - totalSize
+        - body
+        - name
+    FileKnowledgeBaseRef:
+      type: object
+      properties:
+        avatar:
+          type:
+            - string
+            - "null"
+        description:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - avatar
+        - description
+        - id
+        - name
+      additionalProperties: false
+    FileUser:
+      type: object
+      properties:
+        avatar:
+          type:
+            - string
+            - "null"
+        email:
+          type:
+            - string
+            - "null"
+        fullName:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        username:
+          type:
+            - string
+            - "null"
+      required:
+        - avatar
+        - email
+        - fullName
+        - id
+        - username
+      additionalProperties: false
+    FileDetail:
+      type: object
+      properties:
+        file:
+          $ref: "#/components/schemas/File"
+        parsed:
+          $ref: "#/components/schemas/FileParseResult"
+      required:
+        - file
       additionalProperties: false
     File:
       type: object
@@ -3511,16 +3521,6 @@ components:
         - fileType
         - name
         - parseStatus
-      additionalProperties: false
-    FileDetail:
-      type: object
-      properties:
-        file:
-          $ref: "#/components/schemas/File"
-        parsed:
-          $ref: "#/components/schemas/FileParseResult"
-      required:
-        - file
       additionalProperties: false
     FileUrl:
       type: object
@@ -3692,6 +3692,29 @@ components:
         - success
         - total
       additionalProperties: false
+    FileSearchResult:
+      type: object
+      properties:
+        chunks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchChunk"
+          description: Matching chunks, most similar first.
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchFileResult"
+          description: The same chunks grouped by source file.
+        total:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+          description: Number of chunks returned.
+      required:
+        - chunks
+        - files
+        - total
+      additionalProperties: false
     SearchChunk:
       type: object
       properties:
@@ -3761,29 +3784,6 @@ components:
         - relevanceScore
         - topChunks
       additionalProperties: false
-    FileSearchResult:
-      type: object
-      properties:
-        chunks:
-          type: array
-          items:
-            $ref: "#/components/schemas/SearchChunk"
-          description: Matching chunks, most similar first.
-        files:
-          type: array
-          items:
-            $ref: "#/components/schemas/SearchFileResult"
-          description: The same chunks grouped by source file.
-        total:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-          description: Number of chunks returned.
-      required:
-        - chunks
-        - files
-        - total
-      additionalProperties: false
     FileSearchRequest:
       type: object
       properties:
@@ -3830,6 +3830,183 @@ components:
         - fileId
         - status
         - taskId
+      additionalProperties: false
+    GoalList:
+      type: object
+      properties:
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        goals:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalListItem"
+        total:
+          $ref: "#/components/schemas/PageTotal"
+      required:
+        - hasMore
+        - nextCursor
+        - goals
+        - total
+      additionalProperties: false
+    GoalListItem:
+      type: object
+      properties:
+        findingCount:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        goal:
+          $ref: "#/components/schemas/Goal"
+        pendingDecisions:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        signedOff:
+          type: boolean
+        taskDone:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        taskTotal:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        totalRunCost:
+          type: number
+        totalRunDuration:
+          type: number
+      required:
+        - findingCount
+        - goal
+        - pendingDecisions
+        - signedOff
+        - taskDone
+        - taskTotal
+        - totalRunCost
+        - totalRunDuration
+      additionalProperties: false
+    Goal:
+      type: object
+      properties:
+        agentId:
+          type:
+            - string
+            - "null"
+        archivedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        completedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        config:
+          anyOf:
+            - $ref: "#/components/schemas/GoalConfig"
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        deletedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        id:
+          type: string
+        isDeleted:
+          type:
+            - boolean
+            - "null"
+        maxRounds:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        maxTotalCost:
+          type:
+            - number
+            - "null"
+        projectId:
+          type:
+            - string
+            - "null"
+        requirement:
+          type:
+            - string
+            - "null"
+        startedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        status:
+          type: string
+          enum:
+            - draft
+            - planning
+            - running
+            - verifying
+            - review
+            - paused
+            - achieved
+            - failed
+            - canceled
+        subjectId:
+          type:
+            - string
+            - "null"
+        subjectType:
+          anyOf:
+            - type: string
+              enum:
+                - task
+                - topic
+                - standalone
+            - type: "null"
+        title:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        userId:
+          type: string
+        visibility:
+          type: string
+          enum:
+            - private
+            - public
+        workspaceId:
+          type:
+            - string
+            - "null"
+      required:
+        - agentId
+        - archivedAt
+        - completedAt
+        - config
+        - createdAt
+        - deletedAt
+        - id
+        - isDeleted
+        - maxRounds
+        - maxTotalCost
+        - projectId
+        - requirement
+        - startedAt
+        - status
+        - subjectId
+        - subjectType
+        - title
+        - updatedAt
+        - userId
+        - visibility
+        - workspaceId
       additionalProperties: false
     GoalConfig:
       type: object
@@ -4040,214 +4217,38 @@ components:
           additionalProperties: {}
           description: Coordinator-owned decomposition notes.
       additionalProperties: {}
-    Goal:
+    GoalGraphSnapshot:
       type: object
       properties:
-        agentId:
-          type:
-            - string
-            - "null"
-        archivedAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        completedAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        config:
-          anyOf:
-            - $ref: "#/components/schemas/GoalConfig"
-            - type: "null"
-        createdAt:
-          type: string
-          format: date-time
-        deletedAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        id:
-          type: string
-        isDeleted:
-          type:
-            - boolean
-            - "null"
-        maxRounds:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        maxTotalCost:
-          type:
-            - number
-            - "null"
-        projectId:
-          type:
-            - string
-            - "null"
-        requirement:
-          type:
-            - string
-            - "null"
-        startedAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        status:
-          type: string
-          enum:
-            - draft
-            - planning
-            - running
-            - verifying
-            - review
-            - paused
-            - achieved
-            - failed
-            - canceled
-        subjectId:
-          type:
-            - string
-            - "null"
-        subjectType:
-          anyOf:
-            - type: string
-              enum:
-                - task
-                - topic
-                - standalone
-            - type: "null"
-        title:
-          type: string
-        updatedAt:
-          type: string
-          format: date-time
-        userId:
-          type: string
-        visibility:
-          type: string
-          enum:
-            - private
-            - public
-        workspaceId:
-          type:
-            - string
-            - "null"
-      required:
-        - agentId
-        - archivedAt
-        - completedAt
-        - config
-        - createdAt
-        - deletedAt
-        - id
-        - isDeleted
-        - maxRounds
-        - maxTotalCost
-        - projectId
-        - requirement
-        - startedAt
-        - status
-        - subjectId
-        - subjectType
-        - title
-        - updatedAt
-        - userId
-        - visibility
-        - workspaceId
-      additionalProperties: false
-    GoalListItem:
-      type: object
-      properties:
-        findingCount:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalGraphDecision"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalGraphEdge"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalGraphEvent"
         goal:
           $ref: "#/components/schemas/Goal"
-        pendingDecisions:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        signedOff:
-          type: boolean
-        taskDone:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        taskTotal:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        totalRunCost:
-          type: number
-        totalRunDuration:
-          type: number
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalGraphNode"
+        workVersions:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalGraphWorkVersionLink"
       required:
-        - findingCount
+        - decisions
+        - edges
+        - events
         - goal
-        - pendingDecisions
-        - signedOff
-        - taskDone
-        - taskTotal
-        - totalRunCost
-        - totalRunDuration
-      additionalProperties: false
-    GoalList:
-      type: object
-      properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        goals:
-          type: array
-          items:
-            $ref: "#/components/schemas/GoalListItem"
-        total:
-          $ref: "#/components/schemas/PageTotal"
-      required:
-        - hasMore
-        - nextCursor
-        - goals
-        - total
-      additionalProperties: false
-    GoalDecisionOption:
-      type: object
-      properties:
-        alsoRetires:
-          type: array
-          items:
-            type: object
-            properties:
-              nodeId:
-                type: string
-              title:
-                type: string
-            required:
-              - nodeId
-              - title
-            additionalProperties: false
-        description:
-          type: string
-        effect:
-          type: string
-          enum:
-            - retry
-            - retire
-            - retry_after_reset
-        id:
-          type: string
-        label:
-          type: string
-      required:
-        - id
-        - label
+        - nodes
+        - workVersions
       additionalProperties: false
     GoalGraphDecision:
       type: object
@@ -4342,6 +4343,38 @@ components:
         - resolvedOptionId
         - status
         - updatedAt
+      additionalProperties: false
+    GoalDecisionOption:
+      type: object
+      properties:
+        alsoRetires:
+          type: array
+          items:
+            type: object
+            properties:
+              nodeId:
+                type: string
+              title:
+                type: string
+            required:
+              - nodeId
+              - title
+            additionalProperties: false
+        description:
+          type: string
+        effect:
+          type: string
+          enum:
+            - retry
+            - retire
+            - retry_after_reset
+        id:
+          type: string
+        label:
+          type: string
+      required:
+        - id
+        - label
       additionalProperties: false
     GoalGraphEdge:
       type: object
@@ -4631,39 +4664,6 @@ components:
         - nodeId
         - relation
         - workVersionId
-      additionalProperties: false
-    GoalGraphSnapshot:
-      type: object
-      properties:
-        decisions:
-          type: array
-          items:
-            $ref: "#/components/schemas/GoalGraphDecision"
-        edges:
-          type: array
-          items:
-            $ref: "#/components/schemas/GoalGraphEdge"
-        events:
-          type: array
-          items:
-            $ref: "#/components/schemas/GoalGraphEvent"
-        goal:
-          $ref: "#/components/schemas/Goal"
-        nodes:
-          type: array
-          items:
-            $ref: "#/components/schemas/GoalGraphNode"
-        workVersions:
-          type: array
-          items:
-            $ref: "#/components/schemas/GoalGraphWorkVersionLink"
-      required:
-        - decisions
-        - edges
-        - events
-        - goal
-        - nodes
-        - workVersions
       additionalProperties: false
     GoalGraph:
       type: object
@@ -5334,6 +5334,27 @@ components:
         - pointId
         - value
       additionalProperties: false
+    ImSendResult:
+      type: object
+      properties:
+        accepted:
+          type: boolean
+        operationId:
+          description: The agent run that will answer (null on an idempotent retry);
+            follow it with `GET /runs/{id}`.
+          type:
+            - string
+            - "null"
+        topicId:
+          type: string
+        userMessage:
+          $ref: "#/components/schemas/ImMessage"
+      required:
+        - accepted
+        - operationId
+        - topicId
+        - userMessage
+      additionalProperties: false
     ImMessage:
       type: object
       properties:
@@ -5387,27 +5408,6 @@ components:
         - id
         - role
       additionalProperties: false
-    ImSendResult:
-      type: object
-      properties:
-        accepted:
-          type: boolean
-        operationId:
-          description: The agent run that will answer (null on an idempotent retry);
-            follow it with `GET /runs/{id}`.
-          type:
-            - string
-            - "null"
-        topicId:
-          type: string
-        userMessage:
-          $ref: "#/components/schemas/ImMessage"
-      required:
-        - accepted
-        - operationId
-        - topicId
-        - userMessage
-      additionalProperties: false
     ImSyncResult:
       type: object
       properties:
@@ -5456,6 +5456,25 @@ components:
           maximum: 9007199254740991
       required:
         - unread
+      additionalProperties: false
+    KnowledgeBaseList:
+      type: object
+      properties:
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        knowledgeBases:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeBaseListItem"
+        total:
+          $ref: "#/components/schemas/PageTotal"
+      required:
+        - hasMore
+        - nextCursor
+        - knowledgeBases
+        - total
       additionalProperties: false
     KnowledgeBaseListItem:
       type: object
@@ -5518,24 +5537,13 @@ components:
         - visibility
         - accessType
       additionalProperties: false
-    KnowledgeBaseList:
+    KnowledgeBaseDetail:
       type: object
       properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        knowledgeBases:
-          type: array
-          items:
-            $ref: "#/components/schemas/KnowledgeBaseListItem"
-        total:
-          $ref: "#/components/schemas/PageTotal"
+        knowledgeBase:
+          $ref: "#/components/schemas/KnowledgeBase"
       required:
-        - hasMore
-        - nextCursor
-        - knowledgeBases
-        - total
+        - knowledgeBase
       additionalProperties: false
     KnowledgeBase:
       type: object
@@ -5590,14 +5598,6 @@ components:
         - updatedAt
         - visibility
       additionalProperties: false
-    KnowledgeBaseDetail:
-      type: object
-      properties:
-        knowledgeBase:
-          $ref: "#/components/schemas/KnowledgeBase"
-      required:
-        - knowledgeBase
-      additionalProperties: false
     KnowledgeBaseFileOperationResult:
       type: object
       properties:
@@ -5621,35 +5621,6 @@ components:
       required:
         - failed
         - successed
-      additionalProperties: false
-    SearchDocumentHit:
-      type: object
-      properties:
-        documentId:
-          type: string
-        fileId:
-          type:
-            - string
-            - "null"
-        knowledgeBaseId:
-          type: string
-        relevance:
-          type: number
-        snippet:
-          type: string
-        title:
-          type: string
-        updatedAt:
-          type: string
-          format: date-time
-      required:
-        - documentId
-        - fileId
-        - knowledgeBaseId
-        - relevance
-        - snippet
-        - title
-        - updatedAt
       additionalProperties: false
     KnowledgeBaseSearchResult:
       type: object
@@ -5680,6 +5651,35 @@ components:
         - total
         - documents
       additionalProperties: false
+    SearchDocumentHit:
+      type: object
+      properties:
+        documentId:
+          type: string
+        fileId:
+          type:
+            - string
+            - "null"
+        knowledgeBaseId:
+          type: string
+        relevance:
+          type: number
+        snippet:
+          type: string
+        title:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - documentId
+        - fileId
+        - knowledgeBaseId
+        - relevance
+        - snippet
+        - title
+        - updatedAt
+      additionalProperties: false
     KnowledgeBaseSearchRequest:
       type: object
       properties:
@@ -5696,38 +5696,6 @@ components:
           maximum: 50
       required:
         - query
-      additionalProperties: false
-    McpServerTool:
-      type: object
-      properties:
-        description:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-          format: uuid
-        inputSchema:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        name:
-          type: string
-        permission:
-          type: string
-          enum:
-            - auto
-            - disabled
-            - needs_approval
-      required:
-        - description
-        - id
-        - inputSchema
-        - name
-        - permission
       additionalProperties: false
     McpServer:
       type: object
@@ -5779,6 +5747,38 @@ components:
         - tools
         - updatedAt
       additionalProperties: false
+    McpServerTool:
+      type: object
+      properties:
+        description:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+          format: uuid
+        inputSchema:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+        name:
+          type: string
+        permission:
+          type: string
+          enum:
+            - auto
+            - disabled
+            - needs_approval
+      required:
+        - description
+        - id
+        - inputSchema
+        - name
+        - permission
+      additionalProperties: false
     McpServerSyncResult:
       type: object
       properties:
@@ -5818,17 +5818,6 @@ components:
         - inputSchema
         - name
       additionalProperties: false
-    ToolCallError:
-      type: object
-      properties:
-        message:
-          type: string
-        type:
-          type: string
-      required:
-        - message
-        - type
-      additionalProperties: false
     ToolCallResult:
       type: object
       properties:
@@ -5847,6 +5836,17 @@ components:
         - content
         - error
         - success
+      additionalProperties: false
+    ToolCallError:
+      type: object
+      properties:
+        message:
+          type: string
+        type:
+          type: string
+      required:
+        - message
+        - type
       additionalProperties: false
     McpServerResource:
       type: object
@@ -7677,152 +7677,6 @@ components:
         - to
         - userId
       additionalProperties: false
-    TopicSummary:
-      type: object
-      properties:
-        agentId:
-          type:
-            - string
-            - "null"
-        completedAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        content:
-          type:
-            - string
-            - "null"
-        cost:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        createdAt:
-          type: string
-          format: date-time
-        description:
-          type:
-            - string
-            - "null"
-        favorite:
-          type:
-            - boolean
-            - "null"
-        groupId:
-          type:
-            - string
-            - "null"
-        historySummary:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        metadata:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        mode:
-          type:
-            - string
-            - "null"
-        model:
-          type:
-            - string
-            - "null"
-        provider:
-          type:
-            - string
-            - "null"
-        sessionId:
-          type:
-            - string
-            - "null"
-        status:
-          anyOf:
-            - type: string
-              enum:
-                - active
-                - running
-                - waitingForHuman
-                - scheduled
-                - failed
-                - completed
-                - archived
-                - unread
-            - type: "null"
-        title:
-          type:
-            - string
-            - "null"
-        totalCost:
-          type:
-            - number
-            - "null"
-        totalInputTokens:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        totalOutputTokens:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        totalTokens:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        trigger:
-          type:
-            - string
-            - "null"
-        updatedAt:
-          type: string
-          format: date-time
-        usage:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-      required:
-        - agentId
-        - completedAt
-        - content
-        - cost
-        - createdAt
-        - description
-        - favorite
-        - groupId
-        - historySummary
-        - id
-        - metadata
-        - mode
-        - model
-        - provider
-        - sessionId
-        - status
-        - title
-        - totalCost
-        - totalInputTokens
-        - totalOutputTokens
-        - totalTokens
-        - trigger
-        - updatedAt
-        - usage
-      additionalProperties: false
     Message:
       type: object
       properties:
@@ -8094,6 +7948,152 @@ components:
         - updatedAt
         - usage
       additionalProperties: false
+    TopicSummary:
+      type: object
+      properties:
+        agentId:
+          type:
+            - string
+            - "null"
+        completedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        content:
+          type:
+            - string
+            - "null"
+        cost:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        description:
+          type:
+            - string
+            - "null"
+        favorite:
+          type:
+            - boolean
+            - "null"
+        groupId:
+          type:
+            - string
+            - "null"
+        historySummary:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        metadata:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+        mode:
+          type:
+            - string
+            - "null"
+        model:
+          type:
+            - string
+            - "null"
+        provider:
+          type:
+            - string
+            - "null"
+        sessionId:
+          type:
+            - string
+            - "null"
+        status:
+          anyOf:
+            - type: string
+              enum:
+                - active
+                - running
+                - waitingForHuman
+                - scheduled
+                - failed
+                - completed
+                - archived
+                - unread
+            - type: "null"
+        title:
+          type:
+            - string
+            - "null"
+        totalCost:
+          type:
+            - number
+            - "null"
+        totalInputTokens:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        totalOutputTokens:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        totalTokens:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        trigger:
+          type:
+            - string
+            - "null"
+        updatedAt:
+          type: string
+          format: date-time
+        usage:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+      required:
+        - agentId
+        - completedAt
+        - content
+        - cost
+        - createdAt
+        - description
+        - favorite
+        - groupId
+        - historySummary
+        - id
+        - metadata
+        - mode
+        - model
+        - provider
+        - sessionId
+        - status
+        - title
+        - totalCost
+        - totalInputTokens
+        - totalOutputTokens
+        - totalTokens
+        - trigger
+        - updatedAt
+        - usage
+      additionalProperties: false
     MessageSearchHit:
       type: object
       properties:
@@ -8347,6 +8347,20 @@ components:
         - modelIds
         - providerId
       additionalProperties: false
+    ModelReasoningConfigResult:
+      type: object
+      properties:
+        config:
+          $ref: "#/components/schemas/ModelReasoningConfig"
+        modelId:
+          type: string
+        providerId:
+          type: string
+      required:
+        - config
+        - modelId
+        - providerId
+      additionalProperties: false
     ModelReasoningConfig:
       type: object
       properties:
@@ -8365,20 +8379,6 @@ components:
           enum:
             - standard
             - pro
-      additionalProperties: false
-    ModelReasoningConfigResult:
-      type: object
-      properties:
-        config:
-          $ref: "#/components/schemas/ModelReasoningConfig"
-        modelId:
-          type: string
-        providerId:
-          type: string
-      required:
-        - config
-        - modelId
-        - providerId
       additionalProperties: false
     Notification:
       type: object
@@ -8801,6 +8801,25 @@ components:
         - clientSecret
         - id
       additionalProperties: false
+    PermissionList:
+      type: object
+      properties:
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+        total:
+          $ref: "#/components/schemas/PageTotal"
+      required:
+        - hasMore
+        - nextCursor
+        - permissions
+        - total
+      additionalProperties: false
     Permission:
       type: object
       properties:
@@ -8833,25 +8852,6 @@ components:
         - isActive
         - name
         - updatedAt
-      additionalProperties: false
-    PermissionList:
-      type: object
-      properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        permissions:
-          type: array
-          items:
-            $ref: "#/components/schemas/Permission"
-        total:
-          $ref: "#/components/schemas/PageTotal"
-      required:
-        - hasMore
-        - nextCursor
-        - permissions
-        - total
       additionalProperties: false
     Provider:
       type: object
@@ -8960,6 +8960,19 @@ components:
       required:
         - ok
       additionalProperties: false
+    RemoteModelList:
+      type: object
+      properties:
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteModel"
+        providerId:
+          type: string
+      required:
+        - models
+        - providerId
+      additionalProperties: false
     RemoteModel:
       type: object
       properties:
@@ -9022,19 +9035,6 @@ components:
           type: boolean
       required:
         - id
-      additionalProperties: false
-    RemoteModelList:
-      type: object
-      properties:
-        models:
-          type: array
-          items:
-            $ref: "#/components/schemas/RemoteModel"
-        providerId:
-          type: string
-      required:
-        - models
-        - providerId
       additionalProperties: false
     ProviderConfigResult:
       type: object
@@ -9103,250 +9103,6 @@ components:
       required:
         - interventionStatus
         - interventionTerminal
-      additionalProperties: false
-    ResponseError:
-      type: object
-      properties:
-        code:
-          type: string
-          enum:
-            - server_error
-            - invalid_request_error
-            - not_found
-            - model_error
-            - rate_limit_error
-        message:
-          type: string
-      required:
-        - code
-        - message
-      additionalProperties: false
-    ResponseOutputText:
-      type: object
-      properties:
-        annotations:
-          type: array
-          items:
-            anyOf:
-              - type: object
-                properties:
-                  end_index:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                  start_index:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                  title:
-                    type: string
-                  type:
-                    type: string
-                    const: url_citation
-                  url:
-                    type: string
-                required:
-                  - end_index
-                  - start_index
-                  - title
-                  - type
-                  - url
-                additionalProperties: false
-              - type: object
-                properties:
-                  file_id:
-                    type: string
-                  filename:
-                    type: string
-                  index:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                  type:
-                    type: string
-                    const: file_citation
-                required:
-                  - file_id
-                  - filename
-                  - index
-                  - type
-                additionalProperties: false
-        logprobs:
-          type: array
-          items:
-            type: object
-            properties:
-              bytes:
-                type: array
-                items:
-                  type: integer
-                  minimum: -9007199254740991
-                  maximum: 9007199254740991
-              logprob:
-                type: number
-              token:
-                type: string
-              top_logprobs:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    bytes:
-                      type: array
-                      items:
-                        type: integer
-                        minimum: -9007199254740991
-                        maximum: 9007199254740991
-                    logprob:
-                      type: number
-                    token:
-                      type: string
-                  required:
-                    - bytes
-                    - logprob
-                    - token
-                  additionalProperties: false
-            required:
-              - bytes
-              - logprob
-              - token
-              - top_logprobs
-            additionalProperties: false
-        text:
-          type: string
-        type:
-          type: string
-          const: output_text
-      required:
-        - annotations
-        - logprobs
-        - text
-        - type
-      additionalProperties: false
-    ResponseOutputMessage:
-      type: object
-      properties:
-        content:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResponseOutputText"
-        id:
-          type: string
-        role:
-          type: string
-          const: assistant
-        status:
-          type: string
-          enum:
-            - completed
-            - in_progress
-        type:
-          type: string
-          const: message
-      required:
-        - content
-        - id
-        - role
-        - status
-        - type
-      additionalProperties: false
-    ResponseFunctionCall:
-      type: object
-      properties:
-        arguments:
-          type: string
-        call_id:
-          type: string
-        id:
-          type: string
-        name:
-          type: string
-        status:
-          type: string
-          enum:
-            - completed
-            - in_progress
-        type:
-          type: string
-          const: function_call
-      required:
-        - arguments
-        - call_id
-        - id
-        - name
-        - status
-        - type
-      additionalProperties: false
-    ResponseFunctionCallOutput:
-      type: object
-      properties:
-        call_id:
-          type: string
-        id:
-          type: string
-        output:
-          type: string
-        status:
-          type: string
-          enum:
-            - completed
-            - in_progress
-        type:
-          type: string
-          const: function_call_output
-      required:
-        - call_id
-        - id
-        - output
-        - status
-        - type
-      additionalProperties: false
-    ResponseOutputItem:
-      oneOf:
-        - $ref: "#/components/schemas/ResponseOutputMessage"
-        - $ref: "#/components/schemas/ResponseFunctionCall"
-        - $ref: "#/components/schemas/ResponseFunctionCallOutput"
-    ResponseUsage:
-      type: object
-      properties:
-        input_tokens:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        input_tokens_details:
-          type: object
-          properties:
-            cached_tokens:
-              type: integer
-              minimum: 0
-              maximum: 9007199254740991
-          required:
-            - cached_tokens
-          additionalProperties: false
-        output_tokens:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        output_tokens_details:
-          type: object
-          properties:
-            reasoning_tokens:
-              type: integer
-              minimum: 0
-              maximum: 9007199254740991
-          required:
-            - reasoning_tokens
-          additionalProperties: false
-        total_tokens:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-      required:
-        - input_tokens
-        - input_tokens_details
-        - output_tokens
-        - output_tokens_details
-        - total_tokens
       additionalProperties: false
     ResponseObject:
       type: object
@@ -9578,6 +9334,265 @@ components:
         - usage
         - user
       additionalProperties: false
+    ResponseError:
+      type: object
+      properties:
+        code:
+          type: string
+          enum:
+            - server_error
+            - invalid_request_error
+            - not_found
+            - model_error
+            - rate_limit_error
+        message:
+          type: string
+      required:
+        - code
+        - message
+      additionalProperties: false
+    ResponseOutputItem:
+      oneOf:
+        - $ref: "#/components/schemas/ResponseOutputMessage"
+        - $ref: "#/components/schemas/ResponseFunctionCall"
+        - $ref: "#/components/schemas/ResponseFunctionCallOutput"
+    ResponseOutputMessage:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResponseOutputText"
+        id:
+          type: string
+        role:
+          type: string
+          const: assistant
+        status:
+          type: string
+          enum:
+            - completed
+            - in_progress
+        type:
+          type: string
+          const: message
+      required:
+        - content
+        - id
+        - role
+        - status
+        - type
+      additionalProperties: false
+    ResponseOutputText:
+      type: object
+      properties:
+        annotations:
+          type: array
+          items:
+            anyOf:
+              - type: object
+                properties:
+                  end_index:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  start_index:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  title:
+                    type: string
+                  type:
+                    type: string
+                    const: url_citation
+                  url:
+                    type: string
+                required:
+                  - end_index
+                  - start_index
+                  - title
+                  - type
+                  - url
+                additionalProperties: false
+              - type: object
+                properties:
+                  file_id:
+                    type: string
+                  filename:
+                    type: string
+                  index:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  type:
+                    type: string
+                    const: file_citation
+                required:
+                  - file_id
+                  - filename
+                  - index
+                  - type
+                additionalProperties: false
+        logprobs:
+          type: array
+          items:
+            type: object
+            properties:
+              bytes:
+                type: array
+                items:
+                  type: integer
+                  minimum: -9007199254740991
+                  maximum: 9007199254740991
+              logprob:
+                type: number
+              token:
+                type: string
+              top_logprobs:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    bytes:
+                      type: array
+                      items:
+                        type: integer
+                        minimum: -9007199254740991
+                        maximum: 9007199254740991
+                    logprob:
+                      type: number
+                    token:
+                      type: string
+                  required:
+                    - bytes
+                    - logprob
+                    - token
+                  additionalProperties: false
+            required:
+              - bytes
+              - logprob
+              - token
+              - top_logprobs
+            additionalProperties: false
+        text:
+          type: string
+        type:
+          type: string
+          const: output_text
+      required:
+        - annotations
+        - logprobs
+        - text
+        - type
+      additionalProperties: false
+    ResponseFunctionCall:
+      type: object
+      properties:
+        arguments:
+          type: string
+        call_id:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+            - completed
+            - in_progress
+        type:
+          type: string
+          const: function_call
+      required:
+        - arguments
+        - call_id
+        - id
+        - name
+        - status
+        - type
+      additionalProperties: false
+    ResponseFunctionCallOutput:
+      type: object
+      properties:
+        call_id:
+          type: string
+        id:
+          type: string
+        output:
+          type: string
+        status:
+          type: string
+          enum:
+            - completed
+            - in_progress
+        type:
+          type: string
+          const: function_call_output
+      required:
+        - call_id
+        - id
+        - output
+        - status
+        - type
+      additionalProperties: false
+    ResponseUsage:
+      type: object
+      properties:
+        input_tokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        input_tokens_details:
+          type: object
+          properties:
+            cached_tokens:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+          required:
+            - cached_tokens
+          additionalProperties: false
+        output_tokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        output_tokens_details:
+          type: object
+          properties:
+            reasoning_tokens:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+          required:
+            - reasoning_tokens
+          additionalProperties: false
+        total_tokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - input_tokens
+        - input_tokens_details
+        - output_tokens
+        - output_tokens_details
+        - total_tokens
+      additionalProperties: false
+    ResponseStreamEvent:
+      oneOf:
+        - $ref: "#/components/schemas/ResponseCreatedEvent"
+        - $ref: "#/components/schemas/ResponseInProgressEvent"
+        - $ref: "#/components/schemas/ResponseCompletedEvent"
+        - $ref: "#/components/schemas/ResponseFailedEvent"
+        - $ref: "#/components/schemas/ResponseIncompleteEvent"
+        - $ref: "#/components/schemas/ResponseOutputItemAddedEvent"
+        - $ref: "#/components/schemas/ResponseOutputItemDoneEvent"
+        - $ref: "#/components/schemas/ResponseContentPartAddedEvent"
+        - $ref: "#/components/schemas/ResponseContentPartDoneEvent"
+        - $ref: "#/components/schemas/ResponseOutputTextDeltaEvent"
+        - $ref: "#/components/schemas/ResponseOutputTextDoneEvent"
+        - $ref: "#/components/schemas/ResponseFunctionCallArgumentsDeltaEvent"
+        - $ref: "#/components/schemas/ResponseFunctionCallArgumentsDoneEvent"
     ResponseCreatedEvent:
       type: object
       properties:
@@ -9961,21 +9976,25 @@ components:
         - output_index
         - arguments
       additionalProperties: false
-    ResponseStreamEvent:
-      oneOf:
-        - $ref: "#/components/schemas/ResponseCreatedEvent"
-        - $ref: "#/components/schemas/ResponseInProgressEvent"
-        - $ref: "#/components/schemas/ResponseCompletedEvent"
-        - $ref: "#/components/schemas/ResponseFailedEvent"
-        - $ref: "#/components/schemas/ResponseIncompleteEvent"
-        - $ref: "#/components/schemas/ResponseOutputItemAddedEvent"
-        - $ref: "#/components/schemas/ResponseOutputItemDoneEvent"
-        - $ref: "#/components/schemas/ResponseContentPartAddedEvent"
-        - $ref: "#/components/schemas/ResponseContentPartDoneEvent"
-        - $ref: "#/components/schemas/ResponseOutputTextDeltaEvent"
-        - $ref: "#/components/schemas/ResponseOutputTextDoneEvent"
-        - $ref: "#/components/schemas/ResponseFunctionCallArgumentsDeltaEvent"
-        - $ref: "#/components/schemas/ResponseFunctionCallArgumentsDoneEvent"
+    RoleList:
+      type: object
+      properties:
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+        total:
+          $ref: "#/components/schemas/PageTotal"
+      required:
+        - hasMore
+        - nextCursor
+        - roles
+        - total
+      additionalProperties: false
     Role:
       type: object
       properties:
@@ -10009,23 +10028,23 @@ components:
         - name
         - updatedAt
       additionalProperties: false
-    RoleList:
+    RolePermissionList:
       type: object
       properties:
         hasMore:
           $ref: "#/components/schemas/PageHasMore"
         nextCursor:
           $ref: "#/components/schemas/PageNextCursor"
-        roles:
+        permissions:
           type: array
           items:
-            $ref: "#/components/schemas/Role"
+            $ref: "#/components/schemas/RolePermission"
         total:
           $ref: "#/components/schemas/PageTotal"
       required:
         - hasMore
         - nextCursor
-        - roles
+        - permissions
         - total
       additionalProperties: false
     RolePermission:
@@ -10052,25 +10071,6 @@ components:
         - id
         - isActive
         - name
-      additionalProperties: false
-    RolePermissionList:
-      type: object
-      properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        permissions:
-          type: array
-          items:
-            $ref: "#/components/schemas/RolePermission"
-        total:
-          $ref: "#/components/schemas/PageTotal"
-      required:
-        - hasMore
-        - nextCursor
-        - permissions
-        - total
       additionalProperties: false
     RolePermissionsUpdateResult:
       type: object
@@ -10120,25 +10120,6 @@ components:
         - topicId
         - userMessageId
       additionalProperties: false
-    RunContextSection:
-      type: object
-      properties:
-        format:
-          description: "How `value` is rendered: `json` (default, indented),
-            `compact_json`, or `text`."
-          type: string
-          enum:
-            - compact_json
-            - json
-            - text
-        tag:
-          type: string
-          pattern: ^[A-Za-z_][\w-]{0,63}$
-        value: {}
-      required:
-        - tag
-        - value
-      additionalProperties: false
     RunContext:
       type: object
       properties:
@@ -10183,6 +10164,25 @@ components:
         - content
         - name
       additionalProperties: false
+    RunContextSection:
+      type: object
+      properties:
+        format:
+          description: "How `value` is rendered: `json` (default, indented),
+            `compact_json`, or `text`."
+          type: string
+          enum:
+            - compact_json
+            - json
+            - text
+        tag:
+          type: string
+          pattern: ^[A-Za-z_][\w-]{0,63}$
+        value: {}
+      required:
+        - tag
+        - value
+      additionalProperties: false
     RunFunctionTool:
       type: object
       properties:
@@ -10202,83 +10202,6 @@ components:
       required:
         - name
         - type
-      additionalProperties: false
-    RunError:
-      type: object
-      properties:
-        message:
-          type: string
-        type:
-          type:
-            - string
-            - "null"
-      required:
-        - message
-        - type
-      additionalProperties: false
-    RunToolCall:
-      type: object
-      properties:
-        arguments:
-          type: string
-        id:
-          type: string
-        name:
-          type: string
-      required:
-        - arguments
-        - id
-        - name
-      additionalProperties: false
-    RunStatus:
-      type: string
-      enum:
-        - scheduled
-        - queued
-        - running
-        - waiting_for_human
-        - waiting_for_tool_results
-        - waiting_for_async_tool
-        - completed
-        - failed
-        - cancelled
-        - abandoned
-    RunUsage:
-      type: object
-      properties:
-        cachedInputTokens:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        inputTokens:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        llmCalls:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        outputTokens:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        toolCalls:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        totalTokens:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-      required:
-        - cachedInputTokens
-        - inputTokens
-        - llmCalls
-        - outputTokens
-        - toolCalls
-        - totalTokens
       additionalProperties: false
     Run:
       type: object
@@ -10424,34 +10347,82 @@ components:
         - trigger
         - usage
       additionalProperties: false
-    RunIntervention:
+    RunError:
       type: object
       properties:
+        message:
+          type: string
+        type:
+          type:
+            - string
+            - "null"
+      required:
+        - message
+        - type
+      additionalProperties: false
+    RunToolCall:
+      type: object
+      properties:
+        arguments:
+          type: string
         id:
           type: string
-        tool:
-          type: object
-          properties:
-            apiName:
-              type: string
-            arguments:
-              type: string
-            identifier:
-              type: string
-          required:
-            - apiName
-            - arguments
-            - identifier
-          additionalProperties: false
-        type:
+        name:
           type: string
-          enum:
-            - approval
-            - question
       required:
+        - arguments
         - id
-        - tool
-        - type
+        - name
+      additionalProperties: false
+    RunStatus:
+      type: string
+      enum:
+        - scheduled
+        - queued
+        - running
+        - waiting_for_human
+        - waiting_for_tool_results
+        - waiting_for_async_tool
+        - completed
+        - failed
+        - cancelled
+        - abandoned
+    RunUsage:
+      type: object
+      properties:
+        cachedInputTokens:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        inputTokens:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        llmCalls:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        outputTokens:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        toolCalls:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        totalTokens:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+      required:
+        - cachedInputTokens
+        - inputTokens
+        - llmCalls
+        - outputTokens
+        - toolCalls
+        - totalTokens
       additionalProperties: false
     RunEvent:
       oneOf:
@@ -11018,6 +10989,35 @@ components:
             - data
             - type
           additionalProperties: false
+    RunIntervention:
+      type: object
+      properties:
+        id:
+          type: string
+        tool:
+          type: object
+          properties:
+            apiName:
+              type: string
+            arguments:
+              type: string
+            identifier:
+              type: string
+          required:
+            - apiName
+            - arguments
+            - identifier
+          additionalProperties: false
+        type:
+          type: string
+          enum:
+            - approval
+            - question
+      required:
+        - id
+        - tool
+        - type
+      additionalProperties: false
     CancelRunResult:
       type: object
       properties:
@@ -11160,6 +11160,16 @@ components:
         - length
         - state
       additionalProperties: false
+    RunQueuedMessageList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunQueuedMessage"
+      required:
+        - items
+      additionalProperties: false
     RunQueuedMessage:
       type: object
       properties:
@@ -11183,16 +11193,6 @@ components:
         - fileIds
         - id
       additionalProperties: false
-    RunQueuedMessageList:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/RunQueuedMessage"
-      required:
-        - items
-      additionalProperties: false
     RemoveRunQueuedMessageResult:
       type: object
       properties:
@@ -11212,6 +11212,25 @@ components:
         - id
         - removed
         - state
+      additionalProperties: false
+    SessionGroupList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionGroup"
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        total:
+          $ref: "#/components/schemas/PageTotal"
+      required:
+        - items
+        - hasMore
+        - nextCursor
+        - total
       additionalProperties: false
     SessionGroup:
       type: object
@@ -11244,25 +11263,6 @@ components:
         - sort
         - updatedAt
         - visibility
-      additionalProperties: false
-    SessionGroupList:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/SessionGroup"
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        total:
-          $ref: "#/components/schemas/PageTotal"
-      required:
-        - items
-        - hasMore
-        - nextCursor
-        - total
       additionalProperties: false
     ReorderedSessionGroups:
       type: object
@@ -11302,6 +11302,20 @@ components:
         - accepted
         - scopeKey
         - workflowRunId
+      additionalProperties: false
+    AgentSignalReceiptList:
+      type: object
+      properties:
+        cursor:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        receipts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentSignalReceipt"
+      required:
+        - receipts
       additionalProperties: false
     AgentSignalReceipt:
       type: object
@@ -11812,20 +11826,6 @@ components:
         - topicId
         - userId
       additionalProperties: false
-    AgentSignalReceiptList:
-      type: object
-      properties:
-        cursor:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        receipts:
-          type: array
-          items:
-            $ref: "#/components/schemas/AgentSignalReceipt"
-      required:
-        - receipts
-      additionalProperties: false
     AgentSignalReceiptRollback:
       type: object
       properties:
@@ -11852,263 +11852,24 @@ components:
         - receiptId
         - status
       additionalProperties: false
-    TaskReviewConfig:
+    TaskList:
       type: object
       properties:
-        autoRetry:
-          type: boolean
-        enabled:
-          type: boolean
-        judge:
-          type: object
-          properties:
-            model:
-              type: string
-            provider:
-              type: string
-          additionalProperties: {}
-        maxIterations:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        rubrics:
+        hasMore:
+          $ref: "#/components/schemas/PageHasMore"
+        nextCursor:
+          $ref: "#/components/schemas/PageNextCursor"
+        tasks:
           type: array
           items:
-            type: object
-            properties:
-              config:
-                type: object
-                propertyNames:
-                  type: string
-                additionalProperties: {}
-              extractor:
-                type: object
-                propertyNames:
-                  type: string
-                additionalProperties: {}
-              id:
-                type: string
-              name:
-                type: string
-              threshold:
-                type: number
-              type:
-                type: string
-              weight:
-                type: number
-            required:
-              - config
-              - id
-              - name
-              - type
-            additionalProperties: {}
-      additionalProperties: {}
-    TaskConfig:
-      type: object
-      properties:
-        checkpoint:
-          type: object
-          properties:
-            onAgentRequest:
-              type: boolean
-            tasks:
-              type: object
-              properties:
-                afterIds:
-                  type: array
-                  items:
-                    type: string
-                afterTasks:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      id:
-                        type: string
-                      identifier:
-                        type: string
-                    required:
-                      - id
-                      - identifier
-                    additionalProperties: false
-                beforeIds:
-                  type: array
-                  items:
-                    type: string
-                beforeTasks:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      id:
-                        type: string
-                      identifier:
-                        type: string
-                    required:
-                      - id
-                      - identifier
-                    additionalProperties: false
-              additionalProperties: false
-            topic:
-              type: object
-              properties:
-                after:
-                  type: boolean
-                before:
-                  type: boolean
-              additionalProperties: false
-          additionalProperties: false
-        execution:
-          type: object
-          properties:
-            boundDeviceId:
-              type: string
-            repos:
-              type: array
-              items:
-                type: string
-            workingDirectory:
-              type: string
-            workingDirectoryConfig:
-              type: object
-              properties:
-                path:
-                  type: string
-                repoType:
-                  type: string
-              required:
-                - path
-              additionalProperties: false
-          additionalProperties: false
-        model:
-          type: string
-        provider:
-          type: string
-        review:
-          $ref: "#/components/schemas/TaskReviewConfig"
-        verify:
-          type: object
-          properties:
-            enabled:
-              type: boolean
-            maxIterations:
-              type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            requirement:
-              type: string
-            verifierAgentId:
-              type: string
-            verifyCriteriaIds:
-              type: array
-              items:
-                type: string
-            verifyRubricId:
-              type: string
-          additionalProperties: false
-      additionalProperties: {}
-    TaskContext:
-      type: object
-      properties:
-        cancellation:
-          type: object
-          properties:
-            requestedByOperationId:
-              type: string
-          additionalProperties: false
-        completion:
-          type: object
-          properties:
-            requestedByOperationId:
-              type: string
-          additionalProperties: false
-        delivery:
-          description: How the task's Channel delivery last went; `lastError` is set when
-            the Channel refused a run's post.
-          type: object
-          properties:
-            lastError:
-              anyOf:
-                - type: object
-                  properties:
-                    at:
-                      type: string
-                    code:
-                      type: string
-                      enum:
-                        - channel_unavailable
-                    message:
-                      type: string
-                  required:
-                    - at
-                    - code
-                  additionalProperties: false
-                - type: "null"
-          additionalProperties: false
-        lifecycle:
-          description: Lifecycle audit of the latest runs.
-          type: object
-          propertyNames:
-            type: string
-          additionalProperties: {}
-        origin:
-          description: Where the task was created from.
-          type: object
-          propertyNames:
-            type: string
-          additionalProperties: {}
-        scheduler:
-          description: Schedule and heartbeat bookkeeping.
-          type: object
-          propertyNames:
-            type: string
-          additionalProperties: {}
-        skip:
-          type: object
-          properties:
-            requestedByOperationId:
-              type: string
-          additionalProperties: false
-      additionalProperties: {}
-    TaskCredentialAllowance:
-      type: object
-      properties:
-        agentId:
-          type: string
-        allowedAt:
-          type: string
-        allowedBy:
-          type: string
-        contentHash:
-          type: string
-        keys:
-          type: array
-          items:
-            type: string
+            $ref: "#/components/schemas/TaskListItem"
+        total:
+          $ref: "#/components/schemas/PageTotal"
       required:
-        - agentId
-        - allowedAt
-        - allowedBy
-        - contentHash
-        - keys
-    TaskLabelRef:
-      type: object
-      properties:
-        color:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        name:
-          type: string
-        parentId:
-          type:
-            - string
-            - "null"
-      required:
-        - id
-        - name
+        - hasMore
+        - nextCursor
+        - tasks
+        - total
       additionalProperties: false
     TaskListItem:
       type: object
@@ -12343,24 +12104,263 @@ components:
         - workspaceId
         - labels
       additionalProperties: false
-    TaskList:
+    TaskConfig:
       type: object
       properties:
-        hasMore:
-          $ref: "#/components/schemas/PageHasMore"
-        nextCursor:
-          $ref: "#/components/schemas/PageNextCursor"
-        tasks:
+        checkpoint:
+          type: object
+          properties:
+            onAgentRequest:
+              type: boolean
+            tasks:
+              type: object
+              properties:
+                afterIds:
+                  type: array
+                  items:
+                    type: string
+                afterTasks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      identifier:
+                        type: string
+                    required:
+                      - id
+                      - identifier
+                    additionalProperties: false
+                beforeIds:
+                  type: array
+                  items:
+                    type: string
+                beforeTasks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      identifier:
+                        type: string
+                    required:
+                      - id
+                      - identifier
+                    additionalProperties: false
+              additionalProperties: false
+            topic:
+              type: object
+              properties:
+                after:
+                  type: boolean
+                before:
+                  type: boolean
+              additionalProperties: false
+          additionalProperties: false
+        execution:
+          type: object
+          properties:
+            boundDeviceId:
+              type: string
+            repos:
+              type: array
+              items:
+                type: string
+            workingDirectory:
+              type: string
+            workingDirectoryConfig:
+              type: object
+              properties:
+                path:
+                  type: string
+                repoType:
+                  type: string
+              required:
+                - path
+              additionalProperties: false
+          additionalProperties: false
+        model:
+          type: string
+        provider:
+          type: string
+        review:
+          $ref: "#/components/schemas/TaskReviewConfig"
+        verify:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            maxIterations:
+              type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            requirement:
+              type: string
+            verifierAgentId:
+              type: string
+            verifyCriteriaIds:
+              type: array
+              items:
+                type: string
+            verifyRubricId:
+              type: string
+          additionalProperties: false
+      additionalProperties: {}
+    TaskReviewConfig:
+      type: object
+      properties:
+        autoRetry:
+          type: boolean
+        enabled:
+          type: boolean
+        judge:
+          type: object
+          properties:
+            model:
+              type: string
+            provider:
+              type: string
+          additionalProperties: {}
+        maxIterations:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        rubrics:
           type: array
           items:
-            $ref: "#/components/schemas/TaskListItem"
-        total:
-          $ref: "#/components/schemas/PageTotal"
+            type: object
+            properties:
+              config:
+                type: object
+                propertyNames:
+                  type: string
+                additionalProperties: {}
+              extractor:
+                type: object
+                propertyNames:
+                  type: string
+                additionalProperties: {}
+              id:
+                type: string
+              name:
+                type: string
+              threshold:
+                type: number
+              type:
+                type: string
+              weight:
+                type: number
+            required:
+              - config
+              - id
+              - name
+              - type
+            additionalProperties: {}
+      additionalProperties: {}
+    TaskContext:
+      type: object
+      properties:
+        cancellation:
+          type: object
+          properties:
+            requestedByOperationId:
+              type: string
+          additionalProperties: false
+        completion:
+          type: object
+          properties:
+            requestedByOperationId:
+              type: string
+          additionalProperties: false
+        delivery:
+          description: How the task's Channel delivery last went; `lastError` is set when
+            the Channel refused a run's post.
+          type: object
+          properties:
+            lastError:
+              anyOf:
+                - type: object
+                  properties:
+                    at:
+                      type: string
+                    code:
+                      type: string
+                      enum:
+                        - channel_unavailable
+                    message:
+                      type: string
+                  required:
+                    - at
+                    - code
+                  additionalProperties: false
+                - type: "null"
+          additionalProperties: false
+        lifecycle:
+          description: Lifecycle audit of the latest runs.
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties: {}
+        origin:
+          description: Where the task was created from.
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties: {}
+        scheduler:
+          description: Schedule and heartbeat bookkeeping.
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties: {}
+        skip:
+          type: object
+          properties:
+            requestedByOperationId:
+              type: string
+          additionalProperties: false
+      additionalProperties: {}
+    TaskCredentialAllowance:
+      type: object
+      properties:
+        agentId:
+          type: string
+        allowedAt:
+          type: string
+        allowedBy:
+          type: string
+        contentHash:
+          type: string
+        keys:
+          type: array
+          items:
+            type: string
       required:
-        - hasMore
-        - nextCursor
-        - tasks
-        - total
+        - agentId
+        - allowedAt
+        - allowedBy
+        - contentHash
+        - keys
+    TaskLabelRef:
+      type: object
+      properties:
+        color:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        name:
+          type: string
+        parentId:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - name
       additionalProperties: false
     Task:
       type: object
@@ -12575,6 +12575,357 @@ components:
         - visibility
         - workspaceId
       additionalProperties: false
+    TaskDetail:
+      type: object
+      properties:
+        activities:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskDetailActivity"
+        agentId:
+          type:
+            - string
+            - "null"
+        archivedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        automationMode:
+          anyOf:
+            - type: string
+              enum:
+                - heartbeat
+                - schedule
+            - type: "null"
+        channelDelivery:
+          type: object
+          properties:
+            channelId:
+              type: string
+            lastError:
+              anyOf:
+                - type: object
+                  properties:
+                    at:
+                      type: string
+                    code:
+                      type: string
+                      const: channel_unavailable
+                    message:
+                      type: string
+                  required:
+                    - at
+                    - code
+                  additionalProperties: false
+                - type: "null"
+            threadId:
+              type:
+                - string
+                - "null"
+          required:
+            - channelId
+          additionalProperties: false
+        checkpoint:
+          type: object
+          properties:
+            onAgentRequest:
+              type: boolean
+            tasks:
+              type: object
+              properties:
+                afterIds:
+                  type: array
+                  items:
+                    type: string
+                afterTasks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      identifier:
+                        type: string
+                    required:
+                      - id
+                      - identifier
+                    additionalProperties: false
+                beforeIds:
+                  type: array
+                  items:
+                    type: string
+                beforeTasks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      identifier:
+                        type: string
+                    required:
+                      - id
+                      - identifier
+                    additionalProperties: false
+              additionalProperties: false
+            topic:
+              type: object
+              properties:
+                after:
+                  type: boolean
+                before:
+                  type: boolean
+              additionalProperties: false
+          additionalProperties: false
+        config:
+          $ref: "#/components/schemas/TaskConfig"
+        createdAt:
+          type: string
+          format: date-time
+        createdByUserId:
+          type:
+            - string
+            - "null"
+        dependencies:
+          type: array
+          items:
+            type: object
+            properties:
+              dependsOn:
+                type: string
+              dependsOnId:
+                type: string
+              type:
+                type: string
+            required:
+              - dependsOn
+              - type
+            additionalProperties: false
+        description:
+          type:
+            - string
+            - "null"
+        editorData: {}
+        error:
+          type:
+            - string
+            - "null"
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              content:
+                type: string
+              downloadUrl:
+                type: string
+              fileType:
+                type: string
+              id:
+                type: string
+              inaccessible:
+                type: boolean
+              name:
+                type: string
+              originalCharCount:
+                type: integer
+                minimum: -9007199254740991
+                maximum: 9007199254740991
+              size:
+                type: number
+              url:
+                type: string
+            required:
+              - fileType
+              - id
+              - name
+              - size
+              - url
+            additionalProperties: false
+        fusePause:
+          anyOf:
+            - type: object
+              properties:
+                cause:
+                  anyOf:
+                    - type: string
+                      enum:
+                        - insufficientBudget
+                        - paidModelRequired
+                    - type: "null"
+                consecutiveFailures:
+                  type: integer
+                  minimum: -9007199254740991
+                  maximum: 9007199254740991
+              required:
+                - cause
+                - consecutiveFailures
+              additionalProperties: false
+            - type: "null"
+        goal:
+          anyOf:
+            - type: object
+              properties:
+                id:
+                  type: string
+                title:
+                  type: string
+              required:
+                - id
+                - title
+              additionalProperties: false
+            - type: "null"
+        heartbeat:
+          type: object
+          properties:
+            interval:
+              anyOf:
+                - type: integer
+                  minimum: -9007199254740991
+                  maximum: 9007199254740991
+                - type: "null"
+            lastAt:
+              anyOf:
+                - type: string
+                  format: date-time
+                - type: "null"
+            scheduledAt:
+              anyOf:
+                - type: string
+                  format: date-time
+                - type: "null"
+            timeout:
+              anyOf:
+                - type: integer
+                  minimum: -9007199254740991
+                  maximum: 9007199254740991
+                - type: "null"
+          additionalProperties: false
+        id:
+          type: string
+        identifier:
+          type: string
+        instruction:
+          type: string
+        labels:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskLabelRef"
+        name:
+          type:
+            - string
+            - "null"
+        parent:
+          anyOf:
+            - type: object
+              properties:
+                agentId:
+                  type:
+                    - string
+                    - "null"
+                id:
+                  type: string
+                identifier:
+                  type: string
+                name:
+                  type:
+                    - string
+                    - "null"
+              required:
+                - identifier
+                - name
+              additionalProperties: false
+            - type: "null"
+        priority:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        projectId:
+          type:
+            - string
+            - "null"
+        schedule:
+          type: object
+          properties:
+            maxExecutions:
+              anyOf:
+                - type: integer
+                  minimum: -9007199254740991
+                  maximum: 9007199254740991
+                - type: "null"
+            notifyOnSuccess:
+              type: boolean
+            pattern:
+              type:
+                - string
+                - "null"
+            timezone:
+              type:
+                - string
+                - "null"
+          additionalProperties: false
+        startedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+        subtasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskDetailSubtask"
+        topicCount:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        updatedAt:
+          type: string
+          format: date-time
+        userId:
+          type:
+            - string
+            - "null"
+        verify:
+          anyOf:
+            - type: object
+              properties:
+                enabled:
+                  type: boolean
+                maxIterations:
+                  type: integer
+                  minimum: -9007199254740991
+                  maximum: 9007199254740991
+                requirement:
+                  type: string
+                verifierAgentId:
+                  type: string
+                verifyCriteriaIds:
+                  type: array
+                  items:
+                    type: string
+                verifyRubricId:
+                  type: string
+              additionalProperties: false
+            - type: "null"
+        visibility:
+          type: string
+          enum:
+            - private
+            - public
+        workspace:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskDetailWorkspaceNode"
+        workspaceId:
+          type:
+            - string
+            - "null"
+      required:
+        - identifier
+        - instruction
+        - status
     TaskDetailActivity:
       type: object
       properties:
@@ -13218,357 +13569,6 @@ components:
       required:
         - documentId
       additionalProperties: false
-    TaskDetail:
-      type: object
-      properties:
-        activities:
-          type: array
-          items:
-            $ref: "#/components/schemas/TaskDetailActivity"
-        agentId:
-          type:
-            - string
-            - "null"
-        archivedAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        automationMode:
-          anyOf:
-            - type: string
-              enum:
-                - heartbeat
-                - schedule
-            - type: "null"
-        channelDelivery:
-          type: object
-          properties:
-            channelId:
-              type: string
-            lastError:
-              anyOf:
-                - type: object
-                  properties:
-                    at:
-                      type: string
-                    code:
-                      type: string
-                      const: channel_unavailable
-                    message:
-                      type: string
-                  required:
-                    - at
-                    - code
-                  additionalProperties: false
-                - type: "null"
-            threadId:
-              type:
-                - string
-                - "null"
-          required:
-            - channelId
-          additionalProperties: false
-        checkpoint:
-          type: object
-          properties:
-            onAgentRequest:
-              type: boolean
-            tasks:
-              type: object
-              properties:
-                afterIds:
-                  type: array
-                  items:
-                    type: string
-                afterTasks:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      id:
-                        type: string
-                      identifier:
-                        type: string
-                    required:
-                      - id
-                      - identifier
-                    additionalProperties: false
-                beforeIds:
-                  type: array
-                  items:
-                    type: string
-                beforeTasks:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      id:
-                        type: string
-                      identifier:
-                        type: string
-                    required:
-                      - id
-                      - identifier
-                    additionalProperties: false
-              additionalProperties: false
-            topic:
-              type: object
-              properties:
-                after:
-                  type: boolean
-                before:
-                  type: boolean
-              additionalProperties: false
-          additionalProperties: false
-        config:
-          $ref: "#/components/schemas/TaskConfig"
-        createdAt:
-          type: string
-          format: date-time
-        createdByUserId:
-          type:
-            - string
-            - "null"
-        dependencies:
-          type: array
-          items:
-            type: object
-            properties:
-              dependsOn:
-                type: string
-              dependsOnId:
-                type: string
-              type:
-                type: string
-            required:
-              - dependsOn
-              - type
-            additionalProperties: false
-        description:
-          type:
-            - string
-            - "null"
-        editorData: {}
-        error:
-          type:
-            - string
-            - "null"
-        files:
-          type: array
-          items:
-            type: object
-            properties:
-              content:
-                type: string
-              downloadUrl:
-                type: string
-              fileType:
-                type: string
-              id:
-                type: string
-              inaccessible:
-                type: boolean
-              name:
-                type: string
-              originalCharCount:
-                type: integer
-                minimum: -9007199254740991
-                maximum: 9007199254740991
-              size:
-                type: number
-              url:
-                type: string
-            required:
-              - fileType
-              - id
-              - name
-              - size
-              - url
-            additionalProperties: false
-        fusePause:
-          anyOf:
-            - type: object
-              properties:
-                cause:
-                  anyOf:
-                    - type: string
-                      enum:
-                        - insufficientBudget
-                        - paidModelRequired
-                    - type: "null"
-                consecutiveFailures:
-                  type: integer
-                  minimum: -9007199254740991
-                  maximum: 9007199254740991
-              required:
-                - cause
-                - consecutiveFailures
-              additionalProperties: false
-            - type: "null"
-        goal:
-          anyOf:
-            - type: object
-              properties:
-                id:
-                  type: string
-                title:
-                  type: string
-              required:
-                - id
-                - title
-              additionalProperties: false
-            - type: "null"
-        heartbeat:
-          type: object
-          properties:
-            interval:
-              anyOf:
-                - type: integer
-                  minimum: -9007199254740991
-                  maximum: 9007199254740991
-                - type: "null"
-            lastAt:
-              anyOf:
-                - type: string
-                  format: date-time
-                - type: "null"
-            scheduledAt:
-              anyOf:
-                - type: string
-                  format: date-time
-                - type: "null"
-            timeout:
-              anyOf:
-                - type: integer
-                  minimum: -9007199254740991
-                  maximum: 9007199254740991
-                - type: "null"
-          additionalProperties: false
-        id:
-          type: string
-        identifier:
-          type: string
-        instruction:
-          type: string
-        labels:
-          type: array
-          items:
-            $ref: "#/components/schemas/TaskLabelRef"
-        name:
-          type:
-            - string
-            - "null"
-        parent:
-          anyOf:
-            - type: object
-              properties:
-                agentId:
-                  type:
-                    - string
-                    - "null"
-                id:
-                  type: string
-                identifier:
-                  type: string
-                name:
-                  type:
-                    - string
-                    - "null"
-              required:
-                - identifier
-                - name
-              additionalProperties: false
-            - type: "null"
-        priority:
-          anyOf:
-            - type: integer
-              minimum: -9007199254740991
-              maximum: 9007199254740991
-            - type: "null"
-        projectId:
-          type:
-            - string
-            - "null"
-        schedule:
-          type: object
-          properties:
-            maxExecutions:
-              anyOf:
-                - type: integer
-                  minimum: -9007199254740991
-                  maximum: 9007199254740991
-                - type: "null"
-            notifyOnSuccess:
-              type: boolean
-            pattern:
-              type:
-                - string
-                - "null"
-            timezone:
-              type:
-                - string
-                - "null"
-          additionalProperties: false
-        startedAt:
-          type: string
-          format: date-time
-        status:
-          type: string
-        subtasks:
-          type: array
-          items:
-            $ref: "#/components/schemas/TaskDetailSubtask"
-        topicCount:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        updatedAt:
-          type: string
-          format: date-time
-        userId:
-          type:
-            - string
-            - "null"
-        verify:
-          anyOf:
-            - type: object
-              properties:
-                enabled:
-                  type: boolean
-                maxIterations:
-                  type: integer
-                  minimum: -9007199254740991
-                  maximum: 9007199254740991
-                requirement:
-                  type: string
-                verifierAgentId:
-                  type: string
-                verifyCriteriaIds:
-                  type: array
-                  items:
-                    type: string
-                verifyRubricId:
-                  type: string
-              additionalProperties: false
-            - type: "null"
-        visibility:
-          type: string
-          enum:
-            - private
-            - public
-        workspace:
-          type: array
-          items:
-            $ref: "#/components/schemas/TaskDetailWorkspaceNode"
-        workspaceId:
-          type:
-            - string
-            - "null"
-      required:
-        - identifier
-        - instruction
-        - status
     TaskStatusUpdateResult:
       type: object
       properties:
@@ -14699,18 +14699,6 @@ components:
         - type
         - updatedAt
       additionalProperties: false
-    TrashResourceType:
-      type: string
-      enum:
-        - agent
-        - topic
-        - message
-        - widget
-        - dashboard
-        - channel
-        - channelThread
-        - task
-      description: Kind of the deleted resource.
     TrashItem:
       type: object
       properties:
@@ -14793,6 +14781,18 @@ components:
         - title
         - workspaceId
       additionalProperties: false
+    TrashResourceType:
+      type: string
+      enum:
+        - agent
+        - topic
+        - message
+        - widget
+        - dashboard
+        - channel
+        - channelThread
+        - task
+      description: Kind of the deleted resource.
     TrashCounts:
       type: object
       properties:
@@ -14992,6 +14992,17 @@ components:
           type: string
       required:
         - id
+      additionalProperties: false
+    UserSettings:
+      type: object
+      properties:
+        preference:
+          $ref: "#/components/schemas/UserPreference"
+        settings:
+          $ref: "#/components/schemas/UserSettingsValue"
+      required:
+        - preference
+        - settings
       additionalProperties: false
     UserPreference:
       type: object
@@ -15217,17 +15228,6 @@ components:
         - systemAgent
         - tool
         - tts
-      additionalProperties: false
-    UserSettings:
-      type: object
-      properties:
-        preference:
-          $ref: "#/components/schemas/UserPreference"
-        settings:
-          $ref: "#/components/schemas/UserSettingsValue"
-      required:
-        - preference
-        - settings
       additionalProperties: false
     UserProfile:
       type: object
@@ -15660,87 +15660,6 @@ components:
         - sources
         - summary
       additionalProperties: false
-    GenerationLayer:
-      type: object
-      properties:
-        height:
-          type:
-            - number
-            - "null"
-        thumbnailUrl:
-          type: string
-          description: Resized preview URL.
-        url:
-          type: string
-          description: Full-size layer URL (transparent PNG, except the background layer).
-        width:
-          type:
-            - number
-            - "null"
-      required:
-        - height
-        - thumbnailUrl
-        - url
-        - width
-      additionalProperties: false
-    GenerationAsset:
-      type: object
-      properties:
-        coverUrl:
-          description: Video cover image URL.
-          type:
-            - string
-            - "null"
-        duration:
-          description: Video length in seconds.
-          type:
-            - number
-            - "null"
-        height:
-          type:
-            - number
-            - "null"
-        layers:
-          description: 'Layers of a layer decomposition (`params.imageTask: "layers"`),
-            background first; `url` is their composite.'
-          type: array
-          items:
-            $ref: "#/components/schemas/GenerationLayer"
-        thumbnailUrl:
-          description: Resized preview URL.
-          type:
-            - string
-            - "null"
-        url:
-          description: Full-size asset URL.
-          type:
-            - string
-            - "null"
-        width:
-          type:
-            - number
-            - "null"
-      required:
-        - coverUrl
-        - duration
-        - height
-        - thumbnailUrl
-        - url
-        - width
-      additionalProperties: false
-    GenerationError:
-      type: object
-      properties:
-        message:
-          type: string
-          description: Human-readable failure reason.
-        name:
-          type: string
-          description: Error type, for example `ServerError` or `Timeout`.
-      required:
-        - message
-        - name
-      additionalProperties: false
     Generation:
       type: object
       properties:
@@ -15809,6 +15728,87 @@ components:
         - status
         - topicId
         - type
+      additionalProperties: false
+    GenerationAsset:
+      type: object
+      properties:
+        coverUrl:
+          description: Video cover image URL.
+          type:
+            - string
+            - "null"
+        duration:
+          description: Video length in seconds.
+          type:
+            - number
+            - "null"
+        height:
+          type:
+            - number
+            - "null"
+        layers:
+          description: 'Layers of a layer decomposition (`params.imageTask: "layers"`),
+            background first; `url` is their composite.'
+          type: array
+          items:
+            $ref: "#/components/schemas/GenerationLayer"
+        thumbnailUrl:
+          description: Resized preview URL.
+          type:
+            - string
+            - "null"
+        url:
+          description: Full-size asset URL.
+          type:
+            - string
+            - "null"
+        width:
+          type:
+            - number
+            - "null"
+      required:
+        - coverUrl
+        - duration
+        - height
+        - thumbnailUrl
+        - url
+        - width
+      additionalProperties: false
+    GenerationLayer:
+      type: object
+      properties:
+        height:
+          type:
+            - number
+            - "null"
+        thumbnailUrl:
+          type: string
+          description: Resized preview URL.
+        url:
+          type: string
+          description: Full-size layer URL (transparent PNG, except the background layer).
+        width:
+          type:
+            - number
+            - "null"
+      required:
+        - height
+        - thumbnailUrl
+        - url
+        - width
+      additionalProperties: false
+    GenerationError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Human-readable failure reason.
+        name:
+          type: string
+          description: Error type, for example `ServerError` or `Timeout`.
+      required:
+        - message
+        - name
       additionalProperties: false
     TaskTemplate:
       type: object
@@ -15903,50 +15903,6 @@ components:
         - interests
         - title
       additionalProperties: false
-    ConnectorToolPermission:
-      type: string
-      enum:
-        - auto
-        - disabled
-        - needs_approval
-      description: "`auto` runs without confirmation, `needs_approval` asks a human
-        before every call (and is refused by `POST /tools/call`), `disabled`
-        never runs."
-    ConnectorTool:
-      type: object
-      properties:
-        description:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        inputSchema:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-          description: JSON Schema of the tool arguments.
-        name:
-          type: string
-          description: Tool name, as `toolName` in `POST /tools/call`.
-        permission:
-          $ref: "#/components/schemas/ConnectorToolPermission"
-        requiresApproval:
-          type: boolean
-          description: "Whether a human must approve each call: `permission` is
-            `needs_approval`, or the server marks the tool for mandatory
-            approval."
-      required:
-        - description
-        - id
-        - inputSchema
-        - name
-        - permission
-        - requiresApproval
-      additionalProperties: false
     Connector:
       type: object
       properties:
@@ -16035,6 +15991,50 @@ components:
         - tools
         - updatedAt
       additionalProperties: false
+    ConnectorTool:
+      type: object
+      properties:
+        description:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        inputSchema:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+          description: JSON Schema of the tool arguments.
+        name:
+          type: string
+          description: Tool name, as `toolName` in `POST /tools/call`.
+        permission:
+          $ref: "#/components/schemas/ConnectorToolPermission"
+        requiresApproval:
+          type: boolean
+          description: "Whether a human must approve each call: `permission` is
+            `needs_approval`, or the server marks the tool for mandatory
+            approval."
+      required:
+        - description
+        - id
+        - inputSchema
+        - name
+        - permission
+        - requiresApproval
+      additionalProperties: false
+    ConnectorToolPermission:
+      type: string
+      enum:
+        - auto
+        - disabled
+        - needs_approval
+      description: "`auto` runs without confirmation, `needs_approval` asks a human
+        before every call (and is refused by `POST /tools/call`), `disabled`
+        never runs."
     ConnectorAuthorization:
       type: object
       properties:
@@ -16061,42 +16061,6 @@ components:
       required:
         - id
         - toolCount
-      additionalProperties: false
-    SkillManifest:
-      type: object
-      properties:
-        author:
-          anyOf:
-            - type: string
-            - type: object
-              properties:
-                name:
-                  type: string
-                url:
-                  type: string
-              required:
-                - name
-              additionalProperties: false
-          description: A name, or a `{ name, url }` object (marketplace skills).
-        description:
-          type: string
-        license:
-          type: string
-        name:
-          type: string
-        permissions:
-          type: array
-          items:
-            type: string
-        repository:
-          type: string
-        sourceUrl:
-          type: string
-        version:
-          type: string
-      required:
-        - description
-        - name
       additionalProperties: false
     SkillSummary:
       type: object
@@ -16138,20 +16102,41 @@ components:
         - source
         - updatedAt
       additionalProperties: false
-    SkillResource:
+    SkillManifest:
       type: object
       properties:
-        path:
+        author:
+          anyOf:
+            - type: string
+            - type: object
+              properties:
+                name:
+                  type: string
+                url:
+                  type: string
+              required:
+                - name
+              additionalProperties: false
+          description: A name, or a `{ name, url }` object (marketplace skills).
+        description:
           type: string
-          description: Virtual path inside the skill package, e.g. `scripts/run.py`.
-        size:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-          description: Size in bytes.
+        license:
+          type: string
+        name:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        repository:
+          type: string
+        sourceUrl:
+          type: string
+        version:
+          type: string
       required:
-        - path
-        - size
+        - description
+        - name
       additionalProperties: false
     Skill:
       type: object
@@ -16203,6 +16188,21 @@ components:
         - updatedAt
         - content
         - resources
+      additionalProperties: false
+    SkillResource:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Virtual path inside the skill package, e.g. `scripts/run.py`.
+        size:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Size in bytes.
+      required:
+        - path
+        - size
       additionalProperties: false
     SkillImportResult:
       type: object
@@ -16489,52 +16489,6 @@ components:
         - resourceType
         - userId
       additionalProperties: false
-    TransferParty:
-      type: object
-      properties:
-        avatar:
-          type:
-            - string
-            - "null"
-        fullName:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        username:
-          type:
-            - string
-            - "null"
-      required:
-        - avatar
-        - fullName
-        - id
-        - username
-      additionalProperties: false
-    TransferResourceSummary:
-      type: object
-      properties:
-        avatar:
-          type:
-            - string
-            - "null"
-        backgroundColor:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        title:
-          type:
-            - string
-            - "null"
-      required:
-        - avatar
-        - backgroundColor
-        - id
-        - title
-      additionalProperties: false
     TransferRequest:
       type: object
       properties:
@@ -16612,6 +16566,52 @@ components:
         - resourceId
         - resourceType
         - status
+      additionalProperties: false
+    TransferParty:
+      type: object
+      properties:
+        avatar:
+          type:
+            - string
+            - "null"
+        fullName:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        username:
+          type:
+            - string
+            - "null"
+      required:
+        - avatar
+        - fullName
+        - id
+        - username
+      additionalProperties: false
+    TransferResourceSummary:
+      type: object
+      properties:
+        avatar:
+          type:
+            - string
+            - "null"
+        backgroundColor:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        title:
+          type:
+            - string
+            - "null"
+      required:
+        - avatar
+        - backgroundColor
+        - id
+        - title
       additionalProperties: false
     TransferRequestOutcome:
       type: object
@@ -17123,6 +17123,141 @@ components:
         - id
         - reviewerUserId
         - round
+    Widget:
+      type: object
+      properties:
+        agentId:
+          description: Owning agent, when the widget lives on an agent.
+          type:
+            - string
+            - "null"
+        projectId:
+          description: Owning project, when the widget lives on a project.
+          type:
+            - string
+            - "null"
+        consecutiveFailures:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        createdAt:
+          type: string
+          format: date-time
+        description:
+          type:
+            - string
+            - "null"
+        draftVersionId:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        lastRunAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        lastRunError:
+          anyOf:
+            - type: object
+              properties:
+                code:
+                  type: string
+                  description: "`INVALID_OUTPUT`, `SANDBOX_ERROR`, `SANDBOX_BUSY`,
+                    `NON_ZERO_EXIT`, …"
+                message:
+                  type: string
+              required:
+                - code
+                - message
+            - type: "null"
+        lastRunStatus:
+          anyOf:
+            - type: string
+              enum:
+                - running
+                - succeeded
+                - partial
+                - failed
+                - timeout
+            - type: "null"
+        latestOutput:
+          anyOf:
+            - $ref: "#/components/schemas/WidgetOutput"
+            - type: "null"
+        latestOutputAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        metadata:
+          anyOf:
+            - type: object
+              propertyNames:
+                type: string
+              additionalProperties: {}
+            - type: "null"
+        nextRunAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        publishedVersionId:
+          type:
+            - string
+            - "null"
+        schedulePattern:
+          description: Cron pattern of the refresh schedule.
+          type:
+            - string
+            - "null"
+        scheduleTimezone:
+          type:
+            - string
+            - "null"
+        title:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        userId:
+          type: string
+          description: The creator.
+        visibility:
+          type: string
+          enum:
+            - private
+            - public
+          description: "`public` widgets are visible to the whole workspace; `private`
+            ones to the creator."
+        workspaceId:
+          type:
+            - string
+            - "null"
+      required:
+        - agentId
+        - projectId
+        - consecutiveFailures
+        - createdAt
+        - description
+        - draftVersionId
+        - id
+        - lastRunAt
+        - lastRunError
+        - lastRunStatus
+        - latestOutput
+        - latestOutputAt
+        - metadata
+        - nextRunAt
+        - publishedVersionId
+        - schedulePattern
+        - scheduleTimezone
+        - title
+        - updatedAt
+        - userId
+        - visibility
+        - workspaceId
     WidgetOutput:
       oneOf:
         - type: object
@@ -17331,7 +17466,32 @@ components:
             - type
       description: "One widget output document: a stat, list, series, table or
         free-form data."
-    Widget:
+    DashboardItemLayout:
+      type: object
+      properties:
+        h:
+          type: integer
+          minimum: 1
+          maximum: 48
+        w:
+          type: integer
+          minimum: 1
+          maximum: 48
+        x:
+          type: integer
+          minimum: 0
+          maximum: 96
+        y:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - h
+        - w
+        - x
+        - y
+      description: Grid placement in grid units.
+    WidgetDetail:
       type: object
       properties:
         agentId:
@@ -17443,6 +17603,32 @@ components:
           type:
             - string
             - "null"
+        dashboards:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              projectId:
+                type:
+                  - string
+                  - "null"
+              title:
+                type: string
+            required:
+              - id
+              - projectId
+              - title
+          description: The boards the widget is placed on.
+        draftVersion:
+          anyOf:
+            - $ref: "#/components/schemas/WidgetVersion"
+            - type: "null"
+        publishedVersion:
+          anyOf:
+            - $ref: "#/components/schemas/WidgetVersion"
+            - type: "null"
       required:
         - agentId
         - projectId
@@ -17466,31 +17652,9 @@ components:
         - userId
         - visibility
         - workspaceId
-    DashboardItemLayout:
-      type: object
-      properties:
-        h:
-          type: integer
-          minimum: 1
-          maximum: 48
-        w:
-          type: integer
-          minimum: 1
-          maximum: 48
-        x:
-          type: integer
-          minimum: 0
-          maximum: 96
-        y:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-      required:
-        - h
-        - w
-        - x
-        - y
-      description: Grid placement in grid units.
+        - dashboards
+        - draftVersion
+        - publishedVersion
     WidgetVersion:
       type: object
       properties:
@@ -17838,170 +18002,6 @@ components:
         - version
         - view
         - widgetId
-    WidgetDetail:
-      type: object
-      properties:
-        agentId:
-          description: Owning agent, when the widget lives on an agent.
-          type:
-            - string
-            - "null"
-        projectId:
-          description: Owning project, when the widget lives on a project.
-          type:
-            - string
-            - "null"
-        consecutiveFailures:
-          type: integer
-          minimum: -9007199254740991
-          maximum: 9007199254740991
-        createdAt:
-          type: string
-          format: date-time
-        description:
-          type:
-            - string
-            - "null"
-        draftVersionId:
-          type:
-            - string
-            - "null"
-        id:
-          type: string
-        lastRunAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        lastRunError:
-          anyOf:
-            - type: object
-              properties:
-                code:
-                  type: string
-                  description: "`INVALID_OUTPUT`, `SANDBOX_ERROR`, `SANDBOX_BUSY`,
-                    `NON_ZERO_EXIT`, …"
-                message:
-                  type: string
-              required:
-                - code
-                - message
-            - type: "null"
-        lastRunStatus:
-          anyOf:
-            - type: string
-              enum:
-                - running
-                - succeeded
-                - partial
-                - failed
-                - timeout
-            - type: "null"
-        latestOutput:
-          anyOf:
-            - $ref: "#/components/schemas/WidgetOutput"
-            - type: "null"
-        latestOutputAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        metadata:
-          anyOf:
-            - type: object
-              propertyNames:
-                type: string
-              additionalProperties: {}
-            - type: "null"
-        nextRunAt:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: "null"
-        publishedVersionId:
-          type:
-            - string
-            - "null"
-        schedulePattern:
-          description: Cron pattern of the refresh schedule.
-          type:
-            - string
-            - "null"
-        scheduleTimezone:
-          type:
-            - string
-            - "null"
-        title:
-          type: string
-        updatedAt:
-          type: string
-          format: date-time
-        userId:
-          type: string
-          description: The creator.
-        visibility:
-          type: string
-          enum:
-            - private
-            - public
-          description: "`public` widgets are visible to the whole workspace; `private`
-            ones to the creator."
-        workspaceId:
-          type:
-            - string
-            - "null"
-        dashboards:
-          type: array
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-              projectId:
-                type:
-                  - string
-                  - "null"
-              title:
-                type: string
-            required:
-              - id
-              - projectId
-              - title
-          description: The boards the widget is placed on.
-        draftVersion:
-          anyOf:
-            - $ref: "#/components/schemas/WidgetVersion"
-            - type: "null"
-        publishedVersion:
-          anyOf:
-            - $ref: "#/components/schemas/WidgetVersion"
-            - type: "null"
-      required:
-        - agentId
-        - projectId
-        - consecutiveFailures
-        - createdAt
-        - description
-        - draftVersionId
-        - id
-        - lastRunAt
-        - lastRunError
-        - lastRunStatus
-        - latestOutput
-        - latestOutputAt
-        - metadata
-        - nextRunAt
-        - publishedVersionId
-        - schedulePattern
-        - scheduleTimezone
-        - title
-        - updatedAt
-        - userId
-        - visibility
-        - workspaceId
-        - dashboards
-        - draftVersion
-        - publishedVersion
     WidgetRun:
       type: object
       properties:
@@ -34839,8 +34839,6 @@ paths:
                   minLength: 1
                   maxLength: 255
                 selectionAnchor:
-                  description: Anchor a root comment to a text selection. Replies inherit their
-                    thread anchor.
                   $ref: "#/components/schemas/DocumentCommentSelectionAnchor"
               required:
                 - content
@@ -66176,21 +66174,22 @@ paths:
                     - type: "null"
                 tool_choice:
                   anyOf:
-                    - type: string
-                      enum:
-                        - auto
-                        - required
-                        - none
-                    - type: object
-                      properties:
-                        name:
-                          type: string
-                        type:
-                          type: string
-                          const: function
-                      required:
-                        - name
-                        - type
+                    - anyOf:
+                        - type: string
+                          enum:
+                            - auto
+                            - required
+                            - none
+                        - type: object
+                          properties:
+                            name:
+                              type: string
+                            type:
+                              type: string
+                              const: function
+                          required:
+                            - name
+                            - type
                     - type: "null"
                 tools:
                   anyOf:
@@ -76890,8 +76889,7 @@ paths:
                   description: The agent the imported topic belongs to.
                 data:
                   anyOf:
-                    - description: What `GET /topics/{id}/export` answers.
-                      $ref: "#/components/schemas/ExportedTopic"
+                    - $ref: "#/components/schemas/ExportedTopic"
                     - minItems: 1
                       type: array
                       items:
@@ -95675,7 +95673,6 @@ paths:
                       maxLength: 2000
                     - type: "null"
                 layout:
-                  description: Placement on `dashboardId`.
                   $ref: "#/components/schemas/DashboardItemLayout"
                 metadata:
                   anyOf:
