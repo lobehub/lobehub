@@ -17,7 +17,6 @@ import (
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
-	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -621,21 +620,6 @@ func TestAMissingCatalogEndsTheTurn(t *testing.T) {
 	w.engine()
 	w.finished("error", "error")
 	w.equal(len(w.requests), 0)
-}
-
-func TestLostRights(t *testing.T) {
-	w := newWorld(t)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
-		w.mu.Lock()
-		w.denied = &store.Denied{Reason: "not a member"}
-		w.mu.Unlock()
-		return says("", `write {}`)(ctx, r)
-	}}
-	w.tools["write"] = gives("written")
-	w.start(w.request())
-	w.engine()
-	w.finished("error", "error")
-	w.equal(len(w.calls), 0)
 }
 
 func TestAsyncToolAnswersThroughASignal(t *testing.T) {

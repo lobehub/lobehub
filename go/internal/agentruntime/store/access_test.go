@@ -207,3 +207,56 @@ func TestAMentionedAgentWorksInItsOwnThread(t *testing.T) {
 		}
 	}
 }
+
+// A conversation that was deleted is told from rights that were lost. The previous
+// engine did not find the message to go on from, wherever that had gone.
+func TestWhatIsGoneIsNotALostRight(t *testing.T) {
+	for name, c := range map[string]struct {
+		change    string
+		workspace string
+		thread    string
+		gone      bool
+	}{
+		"nothing":                             {change: `SELECT 1`},
+		"the topic is in the trash":           {change: `UPDATE topics SET is_deleted = true WHERE id = 't'`, gone: true},
+		"the topic is deleted for good":       {change: `DELETE FROM topics WHERE id = 't'`, gone: true},
+		"the agent is in the trash":           {change: `UPDATE agents SET is_deleted = true WHERE id = 'a'`, gone: true},
+		"the thread is deleted":               {change: `DELETE FROM threads WHERE id = 'th'`, thread: "th", gone: true},
+		"the topic moved to a workspace":      {change: `UPDATE topics SET workspace_id = 'w' WHERE id = 't'`, gone: true},
+		"the topic of a workspace is deleted": {change: `DELETE FROM topics WHERE id = 'wt'`, workspace: "w", gone: true},
+		"the user left the workspace":         {change: `DELETE FROM workspace_members WHERE user_id = 'me'`, workspace: "w"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t)
+			s.exec(t, `INSERT INTO users (id) VALUES ('me'), ('peer')`)
+			s.exec(t, `INSERT INTO workspaces (id, name, slug, primary_owner_id) VALUES ('w', 'w', 'w', 'peer')`)
+			s.exec(t, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ('w', 'me', 'member')`)
+			s.exec(t, `INSERT INTO agents (id, user_id, workspace_id, visibility) VALUES ('a', 'me', NULL, 'private'), ('wa', 'peer', 'w', 'public')`)
+			s.exec(t, `INSERT INTO topics (id, user_id, workspace_id, agent_id) VALUES ('t', 'me', NULL, 'a'), ('wt', 'me', 'w', 'wa')`)
+			s.exec(t, `INSERT INTO threads (id, user_id, topic_id, agent_id, type) VALUES ('th', 'me', 't', 'a', 'continuation')`)
+			scope := &agentruntimev1.TurnScope{UserId: "me", AgentId: "a", TopicId: "t", ThreadId: given(c.thread)}
+			if c.workspace != "" {
+				scope.WorkspaceId, scope.AgentId, scope.TopicId = &c.workspace, "wa", "wt"
+			}
+			allowed := func() *Denied {
+				denied, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
+				check(t, err)
+				return denied
+			}
+			if denied := allowed(); denied != nil {
+				t.Fatalf("refused before: %+v", denied)
+			}
+			s.exec(t, c.change)
+			switch denied := allowed(); {
+			case name == "nothing":
+				if denied != nil {
+					t.Errorf("refused: %+v", denied)
+				}
+			case denied == nil:
+				t.Error("the turn goes on")
+			case denied.Gone != c.gone || denied.Quiet:
+				t.Errorf("got %+v", denied)
+			}
+		})
+	}
+}
