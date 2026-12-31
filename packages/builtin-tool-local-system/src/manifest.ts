@@ -238,7 +238,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 60_000,
       description:
-        'Start a terminal session to execute a shell command and return console output collected during the wait window (60 seconds by default, up to 600000ms via `timeout`). If the command is still running after the wait window, the result includes `shell_id` for later observation or termination.',
+        'Start a terminal session to execute a shell command and return console output collected during the wait window (60 seconds by default, up to 600000ms via `timeout`). If the command is still running after the wait window, the result includes `shell_id` for later observation or termination. The command gets no keyboard input: start a login, REPL or TUI with `lh term new --name <name> -- <command>` instead, so you can read its screen and answer it.',
       humanIntervention: 'required',
       name: LocalSystemApiName.runCommand,
       parameters: {
@@ -265,7 +265,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
           },
           run_in_background: {
             description:
-              'Set to true to return immediately after starting the terminal session. The result will include a `shell_id` for later observation or termination.',
+              'Set to true to return immediately with a `shell_id`, while the command keeps running. Read its first output with a short getCommandOutput. Nothing tells you when it ends, so run work whose result you need in the foreground with a long `timeout`. Not for programs that ask for input: use `lh term`.',
             type: 'boolean',
           },
           timeout: {

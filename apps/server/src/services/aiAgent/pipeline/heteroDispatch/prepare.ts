@@ -140,8 +140,7 @@ export const prepareHeteroRun = async (
     ),
     channel: isChannelOperation,
     channelsEnabled:
-      isUserTurn &&
-      !operationTaskId &&
+      (isUserTurn || !!operationTaskId) &&
       !shareGate &&
       (await isChannelEnabled(deps.userId).catch(() => false)),
     shareVisitor: !!shareGate,

@@ -12,6 +12,7 @@ import type {
 } from '@/types/index';
 
 import { hasRenderableReasoning } from '../../components/Reasoning';
+import { hasToolResultBody } from '../Tool/toolResultBody';
 import { areWorkflowToolsComplete } from '../toolDisplayNames';
 import { getBreakoutPredicate } from '../toolRenderRules';
 import type { GroupRenderSegment } from './segments';
@@ -306,6 +307,17 @@ export const isWorkflowSegmentChromeComplete = (
   (view.workflowChromeComplete || hasRenderedContentAfter(view.segments, index)) &&
   !hasPendingIntervention(blocks);
 
+/**
+ * Whether the tool's own row still spins and counts its time. A long command
+ * gets an empty result row before it is waited on, so having a `result` does
+ * not mean the tool is done.
+ */
+const isToolRowRunning = ({ intervention, result }: ChatToolPayloadWithResult): boolean =>
+  intervention?.status !== 'aborted' &&
+  intervention?.status !== 'rejected' &&
+  !result?.error &&
+  !hasToolResultBody(result);
+
 export const buildChainViews = (
   chains: GroupChainInput[],
   state: {
@@ -357,7 +369,7 @@ export const buildChainView = (
   // its own streaming header. Without this the user sees a blank gap below the
   // finished tool. Render the same "running" indicator used at turn start to
   // fill it. Multi-tool segments keep their own chrome; a tool still executing
-  // is covered by its own loading placeholder (areWorkflowToolsComplete=false).
+  // already spins and counts on its own row, so a second line would repeat it.
   // …unless that inline segment already ends on a LOADING_FLAT placeholder:
   // that block mounts MessageContent, which renders its OWN "…is running" line
   // (ContentBlock gates on text/LOADING_FLAT/tools), so the tail would stack a
@@ -376,6 +388,7 @@ export const buildChainView = (
     lastSegment?.kind === 'workflow' &&
     shouldInlineWorkflowSegment(lastSegment.blocks) &&
     areWorkflowToolsComplete(lastSegment.blocks.flatMap((block) => block.tools ?? [])) &&
+    !lastInlineBlock?.tools?.some(isToolRowRunning) &&
     !lastInlineRendersOwnLoading;
 
   return {

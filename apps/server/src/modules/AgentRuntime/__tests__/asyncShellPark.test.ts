@@ -37,7 +37,7 @@ const runningResult = (state: Record<string, unknown>) =>
   ({ content: '', executionTime: 10, state, success: true }) as any;
 
 describe('parkAsyncShell', () => {
-  it('parks a command started in the background', async () => {
+  it('parks a command that outlived its wait window', async () => {
     const { ctx, create, markOperationParked, scheduleShellExpiry } = buildCtx();
 
     const execution = await parkAsyncShell(
@@ -51,7 +51,7 @@ describe('parkAsyncShell', () => {
       runningResult({
         commandId: 'sh-1',
         completionWatch: true,
-        isBackground: true,
+        running: true,
         success: true,
       }),
     );
@@ -102,19 +102,14 @@ describe('parkAsyncShell', () => {
     );
   });
 
-  it('parks a foreground command that outlived its wait window', async () => {
-    const { ctx } = buildCtx();
-
-    const execution = await parkAsyncShell(
-      ctx,
-      { parentMessageId: 'msg_parent', state, toolCall },
-      runningResult({ commandId: 'sh-2', completionWatch: true, running: true, success: true }),
-    );
-
-    expect(execution?.result.deferred).toBe(true);
-  });
-
   it.each([
+    // The model asked for the handle. Parking hid it until the process exited,
+    // so a login could never show the user the code it was waiting for. An older
+    // device still promises to report such a command.
+    [
+      'the command was started in the background',
+      { commandId: 'sh-2', completionWatch: true, isBackground: true, success: true },
+    ],
     ['the command already exited', { commandId: 'sh-3', completionWatch: true, exitCode: 0 }],
     ['the command failed to spawn', { commandId: 'sh-3', completionWatch: true, error: 'ENOENT' }],
     ['it is not a shell result', { completionWatch: true, exitCode: 1 }],
@@ -166,7 +161,7 @@ describe('parkAsyncShell', () => {
         state,
         toolCall: { ...toolCall, apiName: 'getCommandOutput' },
       },
-      runningResult({ commandId: 'sh-4', completionWatch: true, isBackground: true }),
+      runningResult({ commandId: 'sh-4', completionWatch: true, running: true }),
     );
 
     expect(execution).toBeNull();
@@ -193,7 +188,7 @@ describe('parkAsyncShell background task snapshot', () => {
         backgroundTask,
         commandId: 'sh-1',
         completionWatch: true,
-        isBackground: true,
+        running: true,
         success: true,
       }),
     );

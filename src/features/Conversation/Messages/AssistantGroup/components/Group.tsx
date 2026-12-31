@@ -291,6 +291,7 @@ const Group = memo<GroupChildrenProps>(
         ))}
         {!foldProcess && lastView.showTailRunningIndicator && (
           <TailRunningIndicator
+            hideBackgroundRunHint
             id={lastView.id}
             isLatestItem={isLatestItem}
             rowId={id}

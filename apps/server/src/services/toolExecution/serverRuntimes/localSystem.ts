@@ -237,9 +237,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         const deviceWorkspaceId = await getDeviceWorkspaceId();
         // Only a command can outlive its call. The device may keep watching it
         // and report the final result later, which lets the transport park the
-        // run instead of the model polling.
+        // run instead of the model polling. A background start is answered with
+        // its `shell_id` at once, so nothing waits for its end.
         const completion =
-          api.name === LocalSystemApiName.runCommand
+          api.name === LocalSystemApiName.runCommand && finalArgs?.run_in_background !== true
             ? buildShellCompletion(context.toolCallId)
             : undefined;
         const execute = () =>

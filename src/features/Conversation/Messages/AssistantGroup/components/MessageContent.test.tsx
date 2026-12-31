@@ -5,6 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MessageAggregationContext } from '../../Contexts/MessageAggregationContext';
 import MessageContent from './MessageContent';
 
 let mockStoreContent = 'original full content';
@@ -23,7 +24,11 @@ vi.mock('@/features/Conversation/Markdown', () => ({
 }));
 
 vi.mock('@/features/Conversation/Messages/components/ContentLoading', () => ({
-  default: ({ id }: { id: string }) => <div data-testid="loading">{id}</div>,
+  default: ({ hideBackgroundRunHint, id }: { hideBackgroundRunHint?: boolean; id: string }) => (
+    <div data-hide-hint={hideBackgroundRunHint} data-testid="loading">
+      {id}
+    </div>
+  ),
 }));
 
 vi.mock('@/features/Conversation/Messages/components/RichContentRenderer', () => ({
@@ -122,6 +127,23 @@ describe('MessageContent', () => {
       imageUrl,
     );
     expect(screen.queryByTestId('markdown')).not.toBeInTheDocument();
+  });
+
+  it('says the run goes on in the background only for the first step of the turn', () => {
+    mockStoreContent = '';
+    mockStoreHasTools = false;
+
+    const { rerender } = render(<MessageContent id="step-1" />, {
+      wrapper: ({ children }) => (
+        <MessageAggregationContext value={{ assistantGroupId: 'step-1' }}>
+          {children}
+        </MessageAggregationContext>
+      ),
+    });
+    expect(screen.getByTestId('loading')).toHaveAttribute('data-hide-hint', 'false');
+
+    rerender(<MessageContent id="step-2" />);
+    expect(screen.getByTestId('loading')).toHaveAttribute('data-hide-hint', 'true');
   });
 
   describe('a bot that chose not to reply', () => {
