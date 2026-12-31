@@ -19,6 +19,7 @@ import {
 import {
   ChevronRightIcon,
   CloudIcon,
+  CodeXmlIcon,
   FolderCogIcon,
   GaugeIcon,
   LaptopIcon,
@@ -346,6 +347,8 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     return extras.length > 0 ? [...scopeDevices, ...extras] : scopeDevices;
   }, [adminCloudDevices.extraDevices, isWorkspace, scopeDevices]);
   const {
+    codingPlanCount,
+    codingPlanDevices,
     isSearching,
     keyword,
     managedCount,
@@ -506,9 +509,11 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
 
   const isCurrent = (id: string) => !!currentDeviceId && id === currentDeviceId;
 
-  // Tabs: personal scope splits Cloud vs Self-hosted when both exist; workspace
-  // scope also splits Self-hosted (public, quota-counted) vs Personal (private,
-  // unlimited) once any self-hosted device exists.
+  // Tabs: Coding Plan devices get their own tab whenever present so the Cloud
+  // tab stays 1:1 with the subscription quota; personal scope splits Cloud vs
+  // Self-hosted when both exist; workspace scope also splits Self-hosted
+  // (public, quota-counted) vs Personal (private, unlimited) once any
+  // self-hosted device exists.
   const [pickedTab, setTab] = useState<DeviceTab>();
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const handleRefresh = () => {
@@ -520,6 +525,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const showUsageTab =
     showManagedDeviceCreate && (managedCount > 0 || (isWorkspace && isManagedFeatured));
   const { activeTab, availableTabs, hasTabs } = resolveDeviceTabs({
+    codingPlanCount,
     managedCount,
     ownCount,
     pickedTab,
@@ -528,15 +534,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     showUsageTab,
   });
   const isUsageTab = activeTab === 'usage';
-  // Self-hosted workspace tabs already partition by visibility; only the Cloud
-  // tab mixes public and private machines and needs the visibility dropdown.
-  const showVisibilityFilter = isWorkspace && activeTab === 'cloud' && managedCount > 0;
+  // Self-hosted workspace tabs already partition by visibility; only managed
+  // cloud tabs can mix public and private machines and need the visibility dropdown.
+  const showVisibilityFilter =
+    isWorkspace &&
+    ((activeTab === 'cloud' && managedCount > 0) ||
+      (activeTab === 'codingPlan' && codingPlanCount > 0));
   const connectVisibility: DeviceVisibility | undefined = isWorkspace
     ? activeTab === 'own'
       ? 'public'
       : 'private'
     : undefined;
   const showCloud = activeTab === 'cloud' && managedDevices.length > 0;
+  const showCodingPlan = activeTab === 'codingPlan' && codingPlanDevices.length > 0;
   const showOwn = activeTab === 'own' && ownDevices.length > 0;
   const showPrivate = activeTab === 'private' && privateDevices.length > 0;
 
@@ -666,6 +676,21 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       };
     }
 
+    if (tabKey === 'codingPlan') {
+      return {
+        icon: <Icon icon={CodeXmlIcon} />,
+        key: 'codingPlan',
+        label: (
+          <Tooltip title={t('devices.sections.codingPlanHint')}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t('devices.sections.codingPlan')}
+              <span className={styles.sectionCount}>{codingPlanDevices.length}</span>
+            </Flexbox>
+          </Tooltip>
+        ),
+      };
+    }
+
     if (tabKey === 'own') {
       return {
         icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
@@ -788,7 +813,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       loading={<DeviceGridSkeleton />}
       onRetry={() => mutate()}
     >
-      {showCloud || showOwn || showPrivate ? (
+      {showCloud || showCodingPlan || showOwn || showPrivate ? (
         <Flexbox gap={16}>
           {showCloud && (
             <Flexbox gap={12}>
@@ -817,6 +842,17 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             </Flexbox>
           )}
 
+          {showCodingPlan && (
+            <Flexbox gap={12}>
+              {!hasTabs && (
+                <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                  {t('devices.sections.codingPlanHint')}
+                </Text>
+              )}
+              <DeviceGrid>{codingPlanDevices.map(renderDevice)}</DeviceGrid>
+            </Flexbox>
+          )}
+
           {showOwn && (
             <DeviceGrid>
               {ownDevices.map(renderDevice)}
@@ -839,7 +875,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           icon={SearchXIcon}
           style={{ paddingBlock: 48 }}
         />
-      ) : activeTab === 'cloud' ? (
+      ) : activeTab === 'cloud' || activeTab === 'codingPlan' ? (
         <Empty
           description={t('visibilityFilter.empty', { ns: 'common' })}
           style={{ paddingBlock: 48 }}
