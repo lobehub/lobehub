@@ -1555,4 +1555,5 @@ export default {
   'credits.modelPolicy.tiers.showLess': 'Show less',
   'credits.modelPolicy.tiers.title': 'Models by tier',
   'credits.modelPolicy.tiers.unavailable': 'Not available',
+  'webhookPlan.askOwner': 'Ask a workspace owner to upgrade the plan.',
 };

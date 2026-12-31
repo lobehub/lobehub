@@ -1244,6 +1244,16 @@ export default {
   'webhook.panel.statusPaused': 'Paused',
   'webhook.panel.tabs.calls': 'Calls',
   'webhook.panel.tabs.config': 'Configuration',
+  'webhook.planLimit.reachedHint':
+    'Delete one that is no longer used to create another. Existing ones keep working.',
+  'webhook.planLimit.unavailable': "Your plan doesn't include webhooks",
+  'webhook.planLimit.unavailableDesc':
+    'Upgrade to give this agent a URL that other systems can call.',
+  'webhook.planLimit.unavailableExisting': "You can't create new ones. Existing ones keep working.",
+  'webhook.planLimit.userReached':
+    "You've reached your plan's limit of {{limit}} webhooks and event subscriptions",
+  'webhook.planLimit.workspaceReached':
+    "This workspace has reached its plan's limit of {{limit}} webhooks and event subscriptions",
   'webhook.paused': 'Webhook paused. Calls are refused until you resume it',
   'webhook.resumed': 'Webhook resumed',
   'webhook.rotate.content':

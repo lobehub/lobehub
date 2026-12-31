@@ -261,6 +261,8 @@ describe('MCP Events execution: results', () => {
     'callback_unreachable',
     'channel_unsupported',
     'limit_reached',
+    'plan_limit_reached',
+    'plan_unavailable',
   ])('returns a stable %s error code in state and the error envelope', async (code) => {
     const { events, runtime } = createRuntime();
     events.listEventTypes.mockRejectedValue(Object.assign(new Error('A readable error'), { code }));

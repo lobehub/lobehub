@@ -323,7 +323,7 @@ export class McpEventsService {
       )) as InboundWebhookViewOf<'mcp_events'>;
     } catch (error) {
       if (error instanceof InboundWebhookLimitError)
-        throw new McpEventsServiceError('limit_reached', error.message);
+        throw new McpEventsServiceError(error.code, error.message);
       throw error;
     }
     try {

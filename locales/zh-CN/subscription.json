@@ -1302,5 +1302,6 @@
   "usage.window.rule.planMonth": "每月额度",
   "usage.window.rule.planUltraWeek": "Pro 模型每周额度",
   "usage.window.spent": "已用完",
-  "usage.window.used": "已用 {{percent}}%"
+  "usage.window.used": "已用 {{percent}}%",
+  "webhookPlan.askOwner": "请联系工作区所有者升级套餐。"
 }

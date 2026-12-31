@@ -380,5 +380,4 @@ describe('readers and writers that know one account', () => {
         ?.status,
     ).toBe('FAILED');
   });
-
 });

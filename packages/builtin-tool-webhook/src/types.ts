@@ -175,7 +175,9 @@ export type WebhookToolErrorCode =
   | 'forbidden' // only the creator (or a workspace admin, to pause/delete) may do this
   | 'not_found' // no such custom webhook of this agent (an MCP Events subscription id included)
   | 'not_in_channel' // a Channel destination outside a Channel run (or a Thread outside a Thread)
-  | 'rate_limited' // too many webhooks
+  | 'plan_limit_reached' // as many webhooks as the plan allows exist
+  | 'plan_unavailable' // the plan does not include webhooks
+  | 'rate_limited' // too many calls or routes
   | 'unknown';
 export interface WebhookToolErrorState {
   error: { code: WebhookToolErrorCode; message: string };
@@ -187,6 +189,8 @@ export const WEBHOOK_TOOL_ERROR_CODES: readonly WebhookToolErrorCode[] = [
   'forbidden',
   'not_found',
   'not_in_channel',
+  'plan_limit_reached',
+  'plan_unavailable',
   'rate_limited',
   'unknown',
 ];
