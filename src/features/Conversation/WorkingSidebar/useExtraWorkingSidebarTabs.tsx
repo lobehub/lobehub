@@ -72,7 +72,7 @@ export const useExtraWorkingSidebarTabs = ({
             },
           ]
         : []),
-      ...businessTabs.map((tab) => ({ icon: PanelsTopLeftIcon, ...tab })),
+      ...businessTabs.map((tab) => ({ ...tab, icon: tab.icon ?? PanelsTopLeftIcon })),
     ],
     [activeAgentId, businessTabs, isClaudeCode, memoryDirectory, remoteDeviceId, t],
   );

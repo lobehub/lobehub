@@ -24,6 +24,8 @@ export interface HeterogeneousAgentBuildPlanParams {
   args: string[];
   /** CLI version spawn preflight detected, when known. */
   cliVersion?: string;
+  /** Directory the CLI runs in (Codex pins a resumed thread to it). */
+  cwd?: string;
   helpers: HeterogeneousAgentBuildPlanHelpers;
   /**
    * Optional path to an MCP config JSON written by the controller (e.g. for

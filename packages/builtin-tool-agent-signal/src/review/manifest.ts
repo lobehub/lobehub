@@ -1,14 +1,14 @@
 import { AGENT_SIGNAL_REVIEW_IDENTIFIER } from '../shared/identifiers';
 import { createAgentSignalManifest } from '../shared/manifest';
-import { RESOURCE_TOOL_APIS, REVIEW_TOOL_APIS } from '../shared/schemas';
+import { REVIEW_RESOURCE_TOOL_APIS, REVIEW_TOOL_APIS } from '../shared/schemas';
 import { systemPrompt } from './systemRole';
 
 /**
- * Nightly-review tool surface: shared resource tools + proposal lifecycle + the
- * non-actionable idea recorder. Hidden, server-executed builtin tool.
+ * Nightly-review tool surface: skill reads + memory writes, the Skill Curator
+ * hand-off, proposal lifecycle and the non-actionable idea recorder. Hidden, server-executed builtin tool.
  */
 export const agentSignalReviewManifest = createAgentSignalManifest({
-  apis: [...RESOURCE_TOOL_APIS, ...REVIEW_TOOL_APIS],
+  apis: [...REVIEW_RESOURCE_TOOL_APIS, ...REVIEW_TOOL_APIS],
   description: 'Read evidence and apply safe resource operations for the nightly self-review.',
   identifier: AGENT_SIGNAL_REVIEW_IDENTIFIER,
   systemRole: systemPrompt,

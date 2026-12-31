@@ -1,6 +1,7 @@
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
+import { isOwnFileProxyUrl } from '@/helpers/fileLinkOrigin';
 import { fileService } from '@/services/file';
 
 import { getRegisteredAttachment, registerAttachment } from './attachmentRegistry';
@@ -14,7 +15,7 @@ export const needsImageRehost = (src: string): boolean => {
   try {
     const url = resolveImageUrl(src);
     if (!['http:', 'https:'].includes(url.protocol)) return false;
-    return url.origin !== window.location.origin || !url.pathname.startsWith('/f/');
+    return !isOwnFileProxyUrl(url);
   } catch {
     return false;
   }

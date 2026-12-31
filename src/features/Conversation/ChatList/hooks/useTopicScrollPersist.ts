@@ -2,6 +2,11 @@ import type { RefObject } from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import type { VListHandle } from 'virtua';
 
+import {
+  CONVERSATION_SCROLL_CLAIM_EVENT,
+  MESSAGE_LOCATE_POSITION_EVENT,
+} from '@/features/Portal/TopicComments/messageLocator';
+
 import { AT_BOTTOM_THRESHOLD } from '../components/AutoScroll/const';
 import type { ResolvedMessageDeepLink } from '../utils/messageDeepLink';
 import {
@@ -26,6 +31,10 @@ const BOTTOM_SETTLE_QUIET_MS = 150;
 // Upper bound while a streaming reply keeps growing; auto-scroll follows after.
 const BOTTOM_SETTLE_MAX_MS = 1000;
 const USER_SCROLL_INPUT_EVENTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const;
+const DEEP_LINK_SETTLE_STOP_EVENTS = [
+  ...USER_SCROLL_INPUT_EVENTS,
+  CONVERSATION_SCROLL_CLAIM_EVENT,
+] as const;
 
 interface ScrollPosition {
   anchorId?: string;
@@ -103,6 +112,16 @@ const findDeepLinkElement = (
     (element) => element.dataset.messageId === displayMessageId,
   );
   return displayMessageElement ? { element: displayMessageElement, exact: false } : undefined;
+};
+
+const readCenteredScrollTop = (element: HTMLElement, scroller: HTMLElement): number | undefined => {
+  if (typeof scroller.getBoundingClientRect !== 'function') return undefined;
+  const scrollerRect = scroller.getBoundingClientRect();
+  if (scrollerRect.height <= 0) return undefined;
+  const elementRect = element.getBoundingClientRect();
+  const offsetTop = scroller.scrollTop + elementRect.top - scrollerRect.top;
+  const centerInset = Math.max(0, (scrollerRect.height - elementRect.height) / 2);
+  return Math.max(0, Math.round(offsetTop - centerInset));
 };
 
 /**
@@ -322,8 +341,62 @@ export const useTopicScrollPersist = ({
           targetDeepLink.displayMessageId,
         );
         if (targetMatch?.exact) {
+          const scroller = getScroller();
+          // Let keyword search jumps position the matched text directly on the
+          // first frame instead of flashing the top of a long message first.
+          if (scroller) {
+            const positionEvent = new CustomEvent(MESSAGE_LOCATE_POSITION_EVENT, {
+              cancelable: true,
+              detail: {
+                element: targetMatch.element,
+                messageId: targetDeepLink.id,
+                scroller,
+              },
+            });
+            window.dispatchEvent(positionEvent);
+            if (positionEvent.defaultPrevented) {
+              targetDeepLink.onHandled?.(targetDeepLink);
+              finalize(false);
+              return;
+            }
+          }
+
           targetMatch.element.scrollIntoView({ block: 'center' });
           targetDeepLink.onHandled?.(targetDeepLink);
+
+          // virtua's scrollToIndex re-applies row-center on every item resize within
+          // 150ms, which can yank a freshly expanded multi-step workflow away from an
+          // early nested step. Settle directly against the target element's centered
+          // scrollTop until layout stabilizes or the user scrolls.
+          const initialTarget = scroller
+            ? readCenteredScrollTop(targetMatch.element, scroller)
+            : undefined;
+          if (scroller && initialTarget !== undefined) {
+            scroller.scrollTop = initialTarget;
+            settleScrollTarget({
+              aimAt: (target) => {
+                scroller.scrollTop = target;
+              },
+              initialTarget,
+              isStale: () => restoreSequenceRef.current !== restoreSequence,
+              maxMs: BOTTOM_SETTLE_MAX_MS,
+              onDone: () => finalize(false),
+              quietMs: BOTTOM_SETTLE_QUIET_MS,
+              readTarget: () => {
+                const latest = findDeepLinkElement(
+                  container,
+                  targetDeepLink.id,
+                  targetDeepLink.displayMessageId,
+                );
+                return latest?.exact ? readCenteredScrollTop(latest.element, scroller) : undefined;
+              },
+              scroller,
+              // Yield when keyword jump scrolling claims the scroller so deep-link settling does not pull scrollTop back to the top of a long message.
+              stopEvents: DEEP_LINK_SETTLE_STOP_EVENTS,
+            });
+            return;
+          }
+
           finalize(false);
           return;
         }

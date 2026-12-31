@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { extractBearerToken, getUserAuth } from '../auth';
 
-vi.mock('next/headers', () => ({
-  headers: vi.fn(() => new Headers()),
+vi.mock('@/server/utils/requestScope', () => ({
+  requestHeaders: vi.fn(() => new Headers()),
 }));
 
 vi.mock('@/auth', () => ({

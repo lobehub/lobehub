@@ -35,26 +35,27 @@ import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeP
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 import { powerSaveBlocker } from 'electron';
 
-import { isDev } from '@/const/env';
 import { getDesktopEnv } from '@/env';
-import { getDesktopDeviceMetadata } from '@/utils/deviceMetadata';
 import { createLogger } from '@/utils/logger';
-import { getDesktopUserAgent } from '@/utils/user-agent';
 import { safeGetPath } from '@/utils/user-path';
 
+import { gatewayClientOptions } from './gatewayClientOptions';
 import type {
   AgentRunHandler,
   ConnectedHandler,
   DeviceRegistrar,
   McpCallHandler,
   MessageApiHandler,
+  PersonalSharedWorkspacesProvider,
+  RpcConnectionScope,
   RpcHandler,
   ToolCallHandler,
   WorkspaceDeviceChecker,
   WorkspaceTokenProvider,
 } from './gatewayConnectionHandlers';
-import { discoverDeviceGateway } from './gatewayDiscovery';
-import { serveExecSessionsOf } from './gatewayExecSession';
+import { registerBeforeConnect } from './gatewayDeviceRegistration';
+import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
+import { describeResolutionFailure, discoverDeviceGateway } from './gatewayDiscovery';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
@@ -63,6 +64,10 @@ import {
   WorkspaceTokenTracker,
 } from './gatewayTokenFreshness';
 import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
+import {
+  restoreWorkspaceShareEnrollments,
+  WorkspaceEnrollmentStore,
+} from './gatewayWorkspaceRestore';
 import { ServiceModule } from './index';
 
 export type { WorkspaceDeviceRegistration } from './gatewayConnectionHandlers';
@@ -93,21 +98,6 @@ interface GatewaySession {
 const CANCELLED: GatewayConnectResult = {
   error: 'Connection attempt was superseded',
   success: false,
-};
-
-const describeResolutionFailure = (
-  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
-): GatewayConnectionError => {
-  switch (resolution.reason) {
-    case 'discovery_failed': {
-      return { code: 'config_unavailable', detail: resolution.detail };
-    }
-    case 'invalid_advertised_url':
-    case 'invalid_manual':
-    case 'invalid_override': {
-      return { code: 'invalid_gateway_url', detail: resolution.detail };
-    }
-  }
 };
 
 /**
@@ -164,12 +154,14 @@ export default class GatewayConnectionService extends ServiceModule {
   private metricsSampler: { deviceId: string; sampler: DeviceMetricsSampler } | null = null;
   private workspaceTokenProvider: WorkspaceTokenProvider | null = null;
   private workspaceDeviceChecker: WorkspaceDeviceChecker | null = null;
+  private personalSharedWorkspacesProvider: PersonalSharedWorkspacesProvider | null = null;
 
   /** Live workspace-share connections, keyed by workspaceId. */
   private workspaceClients = new Map<string, GatewayClient>();
   private workspaceTokens = new WorkspaceTokenTracker();
   /** Serializes enrollment restores per session so reconnect churn can't double-open sockets. */
   private workspaceRestoreFor: GatewaySession | null = null;
+  private workspaceRestorePromise: Promise<void> | null = null;
   /**
    * Set once an `auth_failed` has already triggered a token refresh for the
    * current personal connection. Unlike `auth_expired`, `auth_failed` is
@@ -298,6 +290,16 @@ export default class GatewayConnectionService extends ServiceModule {
     this.workspaceDeviceChecker = checker;
   }
 
+  /**
+   * Set the server-side shared-workspaces reader for this personal device, so
+   * shares registered from another desktop install (e.g. Stable vs Canary) or
+   * another channel are restored even when missing from this install's local
+   * store.
+   */
+  setPersonalSharedWorkspacesProvider(provider: PersonalSharedWorkspacesProvider) {
+    this.personalSharedWorkspacesProvider = provider;
+  }
+
   // ─── Device ID ───
 
   /** Ensure a stored fallback id (pre-login device id until `resolveDeviceIdentity`). */
@@ -406,13 +408,28 @@ export default class GatewayConnectionService extends ServiceModule {
     // Workspace identities are per machine, so a pre-scoping record still
     // identifies this computer; whether it is restored is decided on connect.
     const accountKey = this.toAccountKey(serverUrl, userId);
-    const workspaceIds = new Set([
-      ...(accountKey ? this.getPersistedWorkspaceEnrollments(accountKey) : []),
-      ...this.getLegacyWorkspaceEnrollments(),
+    const localWorkspaceIds = new Set([
+      ...(accountKey ? this.workspaceEnrollments.getPersisted(accountKey) : []),
+      ...this.workspaceEnrollments.getLegacy(),
     ]);
-    for (const workspaceId of workspaceIds) {
+    for (const workspaceId of localWorkspaceIds) {
       const identity = await this.resolveWorkspaceDeviceIdentity(workspaceId);
       if (identity.deviceId === deviceId) return true;
+    }
+
+    // Fall back to the server's sharedWorkspaces list when local persistence
+    // has not recorded the share yet (e.g. shared from another install).
+    if (userId && serverUrl && this.personalSharedWorkspacesProvider) {
+      const personalIdentity = await this.resolveDeviceIdentity(userId);
+      const serverWorkspaceIds = await this.personalSharedWorkspacesProvider(
+        personalIdentity.deviceId,
+        serverUrl,
+      ).catch(() => undefined);
+      for (const workspaceId of serverWorkspaceIds ?? []) {
+        if (localWorkspaceIds.has(workspaceId)) continue;
+        const identity = await this.resolveWorkspaceDeviceIdentity(workspaceId);
+        if (identity.deviceId === deviceId) return true;
+      }
     }
 
     return false;
@@ -428,6 +445,15 @@ export default class GatewayConnectionService extends ServiceModule {
   async connect(): Promise<GatewayConnectResult> {
     if (this.pendingConnect) return this.pendingConnect;
     if (this.status === 'connected' || this.status === 'connecting') {
+      // The personal socket can already be healthy while a workspace share
+      // socket is missing (never persisted on this install) or closed (after
+      // auth failure or replacement). Reconcile workspace shares in place
+      // without disturbing the personal connection.
+      if (this.session) {
+        await this.restoreWorkspaceEnrollments(this.session).catch((err) => {
+          logger.warn('Workspace enrollment restore failed (non-fatal):', err);
+        });
+      }
       return { success: true };
     }
     // A user-initiated connect always gets a fresh retry budget — only the
@@ -529,11 +555,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const [serverUrl, token] = await Promise.all([
       this.serverUrlProvider(),
-      resolveFreshPersonalToken({
-        logger,
-        tokenProvider: this.tokenProvider,
-        tokenRefresher: this.tokenRefresher,
-      }),
+      this.resolvePersonalToken(),
     ]);
     if (this.isStale(generation)) return CANCELLED;
 
@@ -592,20 +614,17 @@ export default class GatewayConnectionService extends ServiceModule {
       const identity = await this.resolveDeviceIdentity(userId);
       if (this.isStale(generation)) return CANCELLED;
       this.connectedDeviceId = identity.deviceId;
-      await this.deviceRegistrar?.(
-        {
-          architecture: os.arch(),
-          deviceId: identity.deviceId,
-          hostname: os.hostname(),
-          identitySource: identity.identitySource,
-          metadata: getDesktopDeviceMetadata(),
-          platform: process.platform,
-        },
+      const refused = await registerBeforeConnect(
+        this.deviceRegistrar,
+        identity,
         { serverUrl, token },
-      ).catch((err) => {
-        logger.warn(`Device registration failed (non-fatal): ${(err as Error).message}`);
-      });
+        logger,
+      );
       if (this.isStale(generation)) return CANCELLED;
+      if (refused) {
+        const error = { code: 'device_limit_reached', detail: refused.message } as const;
+        return this.failConnect(generation, error, refused.message);
+      }
       await this.startMetricsSampler(identity.deviceId);
     }
 
@@ -613,24 +632,15 @@ export default class GatewayConnectionService extends ServiceModule {
     if (this.isStale(generation)) return CANCELLED;
 
     const client = new GatewayClient({
-      channel: isDev ? 'desktop-dev' : 'desktop',
-      connectionId: this.getConnectionId(),
-      deviceId: this.getDeviceId(),
-      gatewayUrl,
-      getToken: () =>
-        this.isCurrentSession(session)
-          ? resolveFreshPersonalToken({
-              expectedUserId: session.userId,
-              logger,
-              tokenProvider: this.tokenProvider,
-              tokenRefresher: this.tokenRefresher,
-            })
-          : Promise.resolve(null),
-      logger,
-      serverUrl: session.serverUrl,
-      token,
-      userAgent: getDesktopUserAgent(),
+      getToken: () => this.resolvePersonalToken(session),
       userId: userId || undefined,
+      ...gatewayClientOptions(session, {
+        connectionId: this.getConnectionId(),
+        deviceId: this.getDeviceId(),
+        getPersonalToken: () => this.resolvePersonalToken(session),
+        logger,
+        token,
+      }),
     });
 
     this.setupClientEvents(client);
@@ -646,6 +656,16 @@ export default class GatewayConnectionService extends ServiceModule {
     });
 
     return { success: true };
+  }
+
+  private async resolvePersonalToken(session?: GatewaySession): Promise<string | null> {
+    if (session && !this.isCurrentSession(session)) return null;
+    return resolveFreshPersonalToken({
+      expectedUserId: session?.userId,
+      logger,
+      tokenProvider: this.tokenProvider,
+      tokenRefresher: this.tokenRefresher,
+    });
   }
 
   private failConnect(
@@ -669,7 +689,8 @@ export default class GatewayConnectionService extends ServiceModule {
    * scope skips global status broadcasting and refreshes its token by
    * re-minting a workspace connect token instead of refreshing the user token.
    */
-  private setupClientEvents(client: GatewayClient, scope?: { workspaceId: string }) {
+  private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
+    if (this.session?.endpoint.engine === 'go-v1') client.setCapabilities({ terminalRpc: true });
     if (scope) {
       client.on('status_changed', (status) => {
         logger.info(`Workspace ${scope.workspaceId} connection status: ${status}`);
@@ -692,13 +713,13 @@ export default class GatewayConnectionService extends ServiceModule {
       void this.handleSystemInfoRequest(client, request);
     });
 
-    client.on('rpc_request', (request) => this.handleRpcRequest(client, request));
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
 
     client.on('agent_run_request', (request) => {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
     });
 
-    serveExecSessionsOf(client);
+    serveDeviceSessionsOf(client, scope);
 
     client.on('auth_expired', () => {
       if (scope) {
@@ -773,7 +794,9 @@ export default class GatewayConnectionService extends ServiceModule {
     if (!session) throw new Error('Device gateway is not connected');
 
     const identity = await this.openWorkspaceClient(params.workspaceId, params.token, session);
-    if (session.accountKey) this.persistWorkspaceEnrollment(session.accountKey, params.workspaceId);
+    if (session.accountKey) {
+      this.workspaceEnrollments.persist(session.accountKey, params.workspaceId);
+    }
     logger.info(`Enrolled into workspace ${params.workspaceId} as device ${identity.deviceId}`);
     return identity;
   }
@@ -786,11 +809,11 @@ export default class GatewayConnectionService extends ServiceModule {
   async unenrollWorkspace(params: UnenrollWorkspaceParams): Promise<{ success: boolean }> {
     await this.closeWorkspaceClient(params.workspaceId);
     if (this.session?.accountKey) {
-      this.removePersistedWorkspaceEnrollment(this.session.accountKey, params.workspaceId);
+      this.workspaceEnrollments.removePersisted(this.session.accountKey, params.workspaceId);
     }
     // The workspace identity is per machine, so a revoke also settles a
     // pre-scoping record of the same workspace.
-    this.removeLegacyWorkspaceEnrollment(params.workspaceId);
+    this.workspaceEnrollments.removeLegacy(params.workspaceId);
     logger.info(`Unenrolled from workspace ${params.workspaceId}`);
     return { success: true };
   }
@@ -839,10 +862,6 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     const client = new GatewayClient({
-      channel: isDev ? 'desktop-dev' : 'desktop',
-      connectionId: this.getConnectionId(),
-      deviceId: identity.deviceId,
-      gatewayUrl: session.endpoint.url,
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
         initialToken: token,
@@ -850,16 +869,18 @@ export default class GatewayConnectionService extends ServiceModule {
         mintToken: () =>
           this.workspaceTokenProvider?.(workspaceId, session.serverUrl) ?? Promise.resolve(null),
       }),
-      logger,
-      serverUrl: session.serverUrl,
-      token,
-      userAgent: getDesktopUserAgent(),
-      userId: undefined,
-      workspaceId,
+      ...gatewayClientOptions(session, {
+        connectionId: this.getConnectionId(),
+        deviceId: identity.deviceId,
+        getPersonalToken: () => this.resolvePersonalToken(session),
+        logger,
+        token,
+        workspaceId,
+      }),
     });
     this.workspaceTokens.set(client, token);
 
-    this.setupClientEvents(client, { workspaceId });
+    this.setupClientEvents(client, { deviceId: identity.deviceId, workspaceId });
     this.workspaceClients.set(workspaceId, client);
 
     await client.connect();
@@ -939,145 +960,75 @@ export default class GatewayConnectionService extends ServiceModule {
   }
 
   /**
-   * Re-open the share connections this account persisted in a previous run.
-   * Before reconnecting, confirm the derived workspace deviceId still has a
-   * registered row — the share may have been revoked while the app was offline
-   * (the server can't deliver `unenrollWorkspace` to a dead socket), and
-   * reconnecting anyway would resurrect the device as a ghost in the workspace
-   * pool.
+   * Re-open the share connections for this account: both what this install
+   * persisted locally and any workspaces the server currently records as shared
+   * from this personal device (`sharedWorkspaces`).
+   *
+   * Before reconnecting a locally persisted record, confirm the derived
+   * workspace deviceId still has a registered row — the share may have been
+   * revoked while the app was offline (the server can't deliver
+   * `unenrollWorkspace` to a dead socket), and reconnecting anyway would
+   * resurrect the device as a ghost in the workspace pool.
    *
    * Records from before enrollments were scoped carry no account. One is
    * adopted only when the server shows the signed-in user enrolled that row;
    * otherwise it is left alone, so another account's share is never reopened
    * under this login.
    */
-  private async restoreWorkspaceEnrollments(session: GatewaySession) {
+  private restoreWorkspaceEnrollments(session: GatewaySession): Promise<void> {
     const { accountKey } = session;
-    if (!accountKey) return;
-    if (this.workspaceRestoreFor && this.isSameSession(this.workspaceRestoreFor, session)) return;
-    this.workspaceRestoreFor = session;
-
-    try {
-      const owned = this.getPersistedWorkspaceEnrollments(accountKey);
-      const candidates = [
-        ...owned.map((workspaceId) => ({ legacy: false, workspaceId })),
-        ...this.getLegacyWorkspaceEnrollments()
-          .filter((workspaceId) => !owned.includes(workspaceId))
-          .map((workspaceId) => ({ legacy: true, workspaceId })),
-      ];
-
-      for (const { legacy, workspaceId } of candidates) {
-        if (!this.isCurrentSession(session)) return;
-        // Already live (e.g. personal reconnect after auth refresh) — leave it.
-        if (this.workspaceClients.has(workspaceId)) continue;
-
-        try {
-          const identity = await this.resolveWorkspaceDeviceIdentity(workspaceId);
-
-          const registration = await this.workspaceDeviceChecker?.(
-            workspaceId,
-            identity.deviceId,
-            session.serverUrl,
-          );
-          if (!this.isCurrentSession(session)) return;
-
-          if (legacy) {
-            if (
-              !registration?.registered ||
-              !session.userId ||
-              registration.enrollerUserId !== session.userId
-            ) {
-              logger.info(
-                `Workspace share ${workspaceId} predates account scoping and is not this account's, leaving it untouched`,
-              );
-              continue;
-            }
-            this.adoptLegacyWorkspaceEnrollment(accountKey, workspaceId);
-          } else if (registration?.registered === false) {
-            logger.info(
-              `Workspace share ${workspaceId} was revoked while offline, clearing local enrollment`,
-            );
-            this.removePersistedWorkspaceEnrollment(accountKey, workspaceId);
-            continue;
-          }
-
-          const token = await this.workspaceTokenProvider?.(workspaceId, session.serverUrl);
-          if (!this.isCurrentSession(session)) return;
-          if (!token) {
-            logger.warn(`No connect token for workspace ${workspaceId}, skipping restore`);
-            continue;
-          }
-
-          await this.openWorkspaceClient(workspaceId, token, session);
-          logger.info(`Restored workspace share connection: ${workspaceId}`);
-        } catch (error) {
-          // Degraded by design: keep the record and retry on the next connect
-          // rather than silently dropping the share on a transient failure.
-          logger.warn(`Failed to restore workspace share ${workspaceId} (non-fatal):`, error);
-        }
-      }
-    } finally {
-      if (this.workspaceRestoreFor === session) this.workspaceRestoreFor = null;
+    if (!accountKey) return Promise.resolve();
+    if (
+      this.workspaceRestoreFor &&
+      this.isSameSession(this.workspaceRestoreFor, session) &&
+      this.workspaceRestorePromise
+    ) {
+      return this.workspaceRestorePromise;
     }
+
+    this.workspaceRestoreFor = session;
+    const run = this.doRestoreWorkspaceEnrollments(session, accountKey).finally(() => {
+      if (this.workspaceRestoreFor === session) {
+        this.workspaceRestoreFor = null;
+        this.workspaceRestorePromise = null;
+      }
+    });
+    this.workspaceRestorePromise = run;
+    return run;
+  }
+
+  private async doRestoreWorkspaceEnrollments(session: GatewaySession, accountKey: string) {
+    const personalDeviceId =
+      this.connectedDeviceId ??
+      (session.userId ? (await this.resolveDeviceIdentity(session.userId)).deviceId : null);
+    if (!this.isCurrentSession(session)) return;
+
+    await restoreWorkspaceShareEnrollments({
+      accountKey,
+      enrollments: this.workspaceEnrollments,
+      getExistingClient: (id) => this.workspaceClients.get(id),
+      isCurrentSession: () => this.isCurrentSession(session),
+      logger,
+      openWorkspaceClient: (id, token) => this.openWorkspaceClient(id, token, session),
+      personalDeviceId,
+      personalSharedWorkspacesProvider: this.personalSharedWorkspacesProvider,
+      resolveWorkspaceDeviceIdentity: (id) => this.resolveWorkspaceDeviceIdentity(id),
+      serverUrl: session.serverUrl,
+      userId: session.userId,
+      workspaceDeviceChecker: this.workspaceDeviceChecker,
+      workspaceTokenProvider: this.workspaceTokenProvider,
+    });
   }
 
   // ─── Workspace Enrollment Persistence ───
 
+  private get workspaceEnrollments() {
+    return new WorkspaceEnrollmentStore(this.app.storeManager);
+  }
+
   private toAccountKey(serverUrl: string | undefined, userId: string | null | undefined) {
     const serverKey = serverUrl ? deviceGatewayServerKey(serverUrl) : undefined;
     return serverKey && userId ? `${serverKey}#${userId}` : undefined;
-  }
-
-  private getEnrollmentsByAccount(): Record<string, string[]> {
-    const stored = this.app.storeManager.get('gatewayWorkspaceEnrollmentsByAccount');
-    return stored && typeof stored === 'object' ? stored : {};
-  }
-
-  private getPersistedWorkspaceEnrollments(accountKey: string): string[] {
-    const stored = this.getEnrollmentsByAccount()[accountKey];
-    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : [];
-  }
-
-  private setPersistedWorkspaceEnrollments(accountKey: string, workspaceIds: string[]) {
-    const { [accountKey]: _previous, ...rest } = this.getEnrollmentsByAccount();
-    this.app.storeManager.set(
-      'gatewayWorkspaceEnrollmentsByAccount',
-      workspaceIds.length > 0 ? { ...rest, [accountKey]: workspaceIds } : rest,
-    );
-  }
-
-  private persistWorkspaceEnrollment(accountKey: string, workspaceId: string) {
-    const current = this.getPersistedWorkspaceEnrollments(accountKey);
-    if (current.includes(workspaceId)) return;
-    this.setPersistedWorkspaceEnrollments(accountKey, [...current, workspaceId]);
-  }
-
-  private removePersistedWorkspaceEnrollment(accountKey: string, workspaceId: string) {
-    const current = this.getPersistedWorkspaceEnrollments(accountKey);
-    if (!current.includes(workspaceId)) return;
-    this.setPersistedWorkspaceEnrollments(
-      accountKey,
-      current.filter((id) => id !== workspaceId),
-    );
-  }
-
-  private getLegacyWorkspaceEnrollments(): string[] {
-    const stored = this.app.storeManager.get('gatewayWorkspaceEnrollments');
-    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : [];
-  }
-
-  private removeLegacyWorkspaceEnrollment(workspaceId: string) {
-    const current = this.getLegacyWorkspaceEnrollments();
-    if (!current.includes(workspaceId)) return;
-    const rest = current.filter((id) => id !== workspaceId);
-    if (rest.length > 0) this.app.storeManager.set('gatewayWorkspaceEnrollments', rest);
-    else this.app.storeManager.delete('gatewayWorkspaceEnrollments');
-  }
-
-  /** Move a pre-scoping record to the account the server confirmed owns it. */
-  private adoptLegacyWorkspaceEnrollment(accountKey: string, workspaceId: string) {
-    this.persistWorkspaceEnrollment(accountKey, workspaceId);
-    this.removeLegacyWorkspaceEnrollment(workspaceId);
   }
 
   // ─── Auth Expired / Failed Handling ───
@@ -1187,7 +1138,11 @@ export default class GatewayConnectionService extends ServiceModule {
 
   // ─── Generic Device RPC ───
 
-  private async handleRpcRequest(client: GatewayClient, request: RpcRequestMessage) {
+  private async handleRpcRequest(
+    client: GatewayClient,
+    request: RpcRequestMessage,
+    scope?: RpcConnectionScope,
+  ) {
     const { method, params, requestId } = request;
     logger.info(`Received rpc_request: method=${method}, requestId=${requestId}`);
 
@@ -1200,7 +1155,7 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     try {
-      const data = await this.rpcHandler(method, params);
+      const data = await this.rpcHandler(method, params, scope);
       client.sendRpcResponse({ requestId, result: { data, success: true } });
     } catch (error) {
       logger.error(`rpc_request method=${method} failed:`, serializeWireError(error));
@@ -1361,6 +1316,24 @@ export default class GatewayConnectionService extends ServiceModule {
 
   getKeepAwake(): boolean {
     return this.app.storeManager.get('gatewayKeepAwake', true);
+  }
+
+  /**
+   * Sends this machine's registration again while signed in: what it reports about itself changed
+   * (remote control turned on or off on Windows), and other devices read it from the registry.
+   */
+  async refreshDeviceRegistration() {
+    const session = this.session;
+    if (!session?.userId) return;
+    const token = await this.resolvePersonalToken(session);
+    if (!token) return;
+    const identity = await this.resolveDeviceIdentity(session.userId);
+    await registerBeforeConnect(
+      this.deviceRegistrar,
+      identity,
+      { serverUrl: session.serverUrl, token },
+      logger,
+    );
   }
 
   setKeepAwake(enabled: boolean) {

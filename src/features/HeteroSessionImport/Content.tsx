@@ -273,7 +273,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
   if (phase === 'scanning')
     return (
       <Flexbox align="center" gap={16} justify="center" style={{ height: CONTENT_HEIGHT }}>
-        <Spin size="large" />
+        <Spin size="large" variant="network" />
         <Text type="secondary">{t('heteroImport.scanning')}</Text>
       </Flexbox>
     );

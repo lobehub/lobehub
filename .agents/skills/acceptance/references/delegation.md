@@ -126,8 +126,13 @@ runner mutates its browser, fixtures and owned services; checker reads artifacts
 Assemble the existing report schema, with media-dependent results provisional until
 the assigned inspection arrives. Apply case-specific findings without reopening
 unaffected inputs. Code repair belongs to the primary; re-run only its affected
-cases on the supplied repaired revision. Save new captures separately and preserve
-unaffected evidence's original provenance. A missing required artifact or inspection
+cases on the supplied repaired revision. Save new captures separately: within an unpublished round, keep unaffected
+cases with their original provenance; in a follow-up round after publication,
+omit unaffected checks from both `plan[]` and `cases[]` regardless of
+`userReview` state so the acceptance page preserves their earlier-round evidence
+and provenance automatically, and never copy earlier-round artifacts into
+`assets/` except an unchanged `before` baseline paired with fresh `after`
+evidence. A missing required artifact or inspection
 holds the handoff incomplete even if the execution command succeeded.
 
 Publish only after the primary resolves findings and sends the publication gate.

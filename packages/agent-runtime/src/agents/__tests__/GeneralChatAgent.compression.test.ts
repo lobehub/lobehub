@@ -197,6 +197,7 @@ describe('Post-Context-Engine compression flow', () => {
         existingSummary: undefined,
         keepRecentTokens: 8_000,
         messages: state.messages,
+        parentMessageId: 'asst-created-1',
       },
       type: 'compress_context',
     });

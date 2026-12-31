@@ -15,7 +15,7 @@ export const mixedTools = defineCase({
       durationMs: 150,
     }),
     toolStep({
-      identifier: 'lobe-calculator',
+      identifier: 'builtin-calculator',
       apiName: 'calculate',
       arguments: JSON.stringify({ expr: '2+2' }),
       result: { value: 4 },

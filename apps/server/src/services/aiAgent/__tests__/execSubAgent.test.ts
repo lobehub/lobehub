@@ -356,7 +356,7 @@ describe('AiAgentService.execSubAgent', () => {
 
       await service.execVirtualSubAgent({
         agentId: 'agent-1',
-        eval: { context, maxSteps: 20, runtime },
+        eval: { context, maxSteps: 20, preserveThinkingOverride: null, runtime },
         instruction: 'collect the posts',
         parentMessageId: 'tool-msg-1',
         parentOperationId: 'parent-op-1',
@@ -369,6 +369,7 @@ describe('AiAgentService.execSubAgent', () => {
           evalContext: context,
           evalRuntime: runtime,
           maxSteps: 20,
+          preserveThinkingOverride: null,
         }),
       );
     });
@@ -421,6 +422,17 @@ describe('AiAgentService.execSubAgent', () => {
   });
 
   describe('execAgent failure handling', () => {
+    // The caller takes an error for a child that does not run: it removes the
+    // row the child reports to, and may start another one.
+    it('does not report a running child as failed when its run ID could not be saved', async () => {
+      vi.spyOn(service, 'execAgent').mockResolvedValue(createSuccessfulExecAgentResult());
+      mockThreadModel.attachRunOperation.mockRejectedValueOnce(new Error('connection lost'));
+
+      await expect(
+        service.execVirtualSubAgent({ ...createSubAgentParams(), parentOperationId: 'parent-op' }),
+      ).resolves.toMatchObject({ operationId: 'op-123', success: true, threadId: 'thread-123' });
+    });
+
     it('should update Thread status to failed when execAgent fails', async () => {
       vi.spyOn(service, 'execAgent').mockResolvedValue(
         createFailedExecAgentResult('Agent execution failed'),

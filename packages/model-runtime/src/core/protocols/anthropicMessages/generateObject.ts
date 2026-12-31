@@ -9,6 +9,7 @@ import { systemPromptText as joinSystemPrompts } from '../../../utils/systemProm
 import { buildAnthropicInitialUsage } from '../../usageConverters/anthropic';
 import { withUsageCost } from '../../usageConverters/utils/withUsageCost';
 import { buildAnthropicMessages, buildAnthropicTools } from './messages';
+import { withAcceptedToolUseIds } from './toolUseId';
 
 const log = debug('lobe-model-runtime:anthropic:generate-object');
 
@@ -58,7 +59,9 @@ export const buildAnthropicGenerateObjectRequest = async (
   // would otherwise skip the strip and 400 on a trailing assistant turn.
   const anthropicMessages = stripUnsupportedClaudeAssistantPrefill(
     config?.requestModel ?? model,
-    await buildAnthropicMessages(user_messages),
+    await buildAnthropicMessages(
+      withAcceptedToolUseIds(user_messages, model, config?.requestModel ?? model),
+    ),
   );
 
   log('converted %d messages to Anthropic format', anthropicMessages.length);

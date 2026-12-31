@@ -185,6 +185,39 @@ describe('ArtboardService comment delivery', () => {
     expect(await asUser().countUndeliveredComments(artboard.id)).toBe(0);
   });
 
+  it('closes its question once the user has answered and the agent replies', async () => {
+    const { artboard } = await create();
+    const question = await asAgent().askQuestion(artboard.id, { content: '入口放哪？' });
+    await asUser().replyComment(question.id, { clientId: 'c1', content: '标题旁' });
+
+    const reply = await asAgent().replyComment(question.id, { content: '已放到标题旁' });
+
+    expect(reply.resolvedThread).toBe(true);
+    expect((await threadOf(artboard.id, question.id)).resolvedAt).not.toBeNull();
+    expect((await asUser().read(artboard.id)).artboard.content.questions).toEqual([]);
+  });
+
+  it('keeps its question open when the agent adds to it before the user answers', async () => {
+    const { artboard } = await create();
+    const question = await asAgent().askQuestion(artboard.id, { content: '入口放哪？' });
+
+    const reply = await asAgent().replyComment(question.id, { content: '补充：手机上也要考虑' });
+
+    expect(reply.resolvedThread).toBe(false);
+    expect((await threadOf(artboard.id, question.id)).resolvedAt).toBeNull();
+  });
+
+  it('leaves a thread the user opened for the agent to resolve itself', async () => {
+    const { artboard } = await create();
+    const thread = await asUser().addComment(artboard.id, { clientId: 'c1', content: '按钮太小' });
+    await asUser().replyComment(thread.id, { clientId: 'c2', content: '再大一点' });
+
+    const reply = await asAgent().replyComment(thread.id, { content: '已放大' });
+
+    expect(reply.resolvedThread).toBe(false);
+    expect((await threadOf(artboard.id, thread.id)).resolvedAt).toBeNull();
+  });
+
   it('keeps a question the user resolved without answering away from the agent', async () => {
     const { artboard } = await create();
     const question = await asAgent().askQuestion(artboard.id, { content: '入口放哪？' });
@@ -269,6 +302,29 @@ describe('ArtboardService.unreadCommentNotices', () => {
       { id: artboard.id, threads: 2, title: '画板' },
     ]);
     expect(await asUser().unreadCommentNotices('tpc_other')).toEqual([]);
+  });
+});
+
+describe('ArtboardService.checkNotices', () => {
+  it('lists the artboards of a conversation left with errors, one line per error', async () => {
+    const { artboard, journey } = await create();
+
+    expect(await asUser().checkNotices(topicId)).toEqual([
+      {
+        errors: [
+          `- error: journey board ${journey.id} "首页" has no acceptance check: set its expected result`,
+        ],
+        id: artboard.id,
+        title: '画板',
+      },
+    ]);
+    expect(await asUser().checkNotices('tpc_other')).toEqual([]);
+
+    // An open round waits for the user: it is not an error the agent has to fix.
+    await asUser().update(artboard.id, artboard.revision, [
+      { boardId: journey.id, expected: '看到首页', type: 'setCheck' },
+    ]);
+    expect(await asUser().checkNotices(topicId)).toEqual([]);
   });
 });
 

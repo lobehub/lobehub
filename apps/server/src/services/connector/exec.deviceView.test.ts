@@ -5,7 +5,6 @@ import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveMcpDeviceFeatures } from '@/server/services/deviceGateway/deviceChannels';
 import { resolveBoundMcpDevice } from '@/server/services/mcp/deviceTunnel';
 import { getMcpParamsFingerprint } from '@/server/services/mcp/deviceView';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { redisService } from '@/server/services/redis';
 
 import { callConnectorToolById, readConnectorUiResourceById } from './exec';
@@ -27,7 +26,6 @@ vi.mock('@/server/services/mcp/deviceTunnel', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveBoundMcpDevice: vi.fn(),
 }));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: vi.fn() }));
 vi.mock('./tokens', () => ({
   ensureFreshConnectorToken: vi.fn(async (c) => c),
   ensureFreshLinkToken: vi.fn(async (_c, link) => link),
@@ -112,7 +110,6 @@ const sent = () => vi.mocked(deviceGateway.executeMcpCall).mock.calls[0][0];
 describe("callConnectorToolById — an MCP App view's call relayed to a device", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(isMcpAppsEnabled).mockResolvedValue(true);
     vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(['apps']);
     vi.mocked(resolveBoundMcpDevice).mockImplementation(async ({ binding }) => ({
       clientKinds: ['cli'],
@@ -229,13 +226,6 @@ describe("callConnectorToolById — an MCP App view's call relayed to a device",
     expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
 
-  it("refuses a view's call while MCP Apps are off", async () => {
-    vi.mocked(isMcpAppsEnabled).mockResolvedValue(false);
-
-    await expect(call()).rejects.toHaveProperty('code', 'FORBIDDEN');
-    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
-  });
-
   it('opens a thread entrypoint on the bound device, and its view is relayed back from there', async () => {
     const result = (await call({
       fromApp: undefined,
@@ -265,6 +255,14 @@ describe("callConnectorToolById — an MCP App view's call relayed to a device",
     expect(sent().params.mcpCall).toEqual({ mcpApps: true });
     expect(result.state.mcpApp).toMatchObject({ relayDeviceId: 'nas' });
   });
+
+  it('runs a model call plainly on a device that has not said what it serves', async () => {
+    vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(undefined);
+
+    await call({ fromApp: undefined, server: undefined, toolName: 'look' });
+
+    expect(sent().params).not.toHaveProperty('mcpCall');
+  });
 });
 
 describe("readConnectorUiResourceById — a device-run connector's view", () => {
@@ -281,7 +279,6 @@ describe("readConnectorUiResourceById — a device-run connector's view", () => 
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(isMcpAppsEnabled).mockResolvedValue(true);
     vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(['apps']);
     vi.mocked(resolveBoundMcpDevice).mockImplementation(async ({ binding }) => ({
       clientKinds: ['cli'],
@@ -323,5 +320,26 @@ describe("readConnectorUiResourceById — a device-run connector's view", () => 
   it("fails as a precondition on a device client that can't serve views", async () => {
     vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue([]);
     await expect(read()).rejects.toHaveProperty('code', 'PRECONDITION_FAILED');
+  });
+
+  it('keeps no answer for a device that has not said what it serves, so the next read asks again', async () => {
+    const kept = vi.fn();
+    vi.mocked(redisService.mcpDeviceRelay.rememberTarget).mockImplementation(async (_, fetch) => {
+      const target = await fetch();
+      kept(target);
+      return target;
+    });
+    vi.mocked(resolveMcpDeviceFeatures).mockResolvedValueOnce(undefined);
+    const tooOld = vi.mocked(resolveMcpDeviceFeatures).mockResolvedValueOnce([]);
+
+    const unanswered = await read().catch((error) => error);
+    expect(unanswered.code).toBe('PRECONDITION_FAILED');
+    expect(kept).not.toHaveBeenCalled();
+    expect(tooOld).toHaveBeenCalledTimes(1);
+
+    const refused = await read().catch((error) => error);
+    expect(refused.message).not.toBe(unanswered.message);
+
+    await expect(read()).resolves.toHaveProperty('contents');
   });
 });

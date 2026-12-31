@@ -10,6 +10,23 @@ export const PLUGIN_CATEGORIES: Exclude<`${McpCategory}`, 'all' | 'discover'>[] 
 ).filter((category) => category !== McpCategory.All && category !== McpCategory.Discover);
 export const IDENTIFIER_REGEX = /^[\da-z][\d_a-z-]*$/;
 
+/** Dedicated, personal-only Market OAuth provider isolated from Skill/workspace GitHub tokens. */
+export const GITHUB_PUBLISHER_PROVIDER_ID = 'github-publisher' as const;
+
+/**
+ * Minimum GitHub OAuth scopes needed to verify ownership of public repositories
+ * (identity, organization membership/admin checks for org repos and moves, and email).
+ */
+export const GITHUB_PUBLISH_SCOPES = ['read:org', 'read:user', 'user:email'] as const;
+
+/** Additional GitHub OAuth scope needed only when publishing or claiming from a private repo. */
+export const GITHUB_PRIVATE_REPO_SCOPE = 'repo' as const;
+
+export const getGithubPublishScopes = (includePrivateRepos = false): string[] =>
+  includePrivateRepos
+    ? [...GITHUB_PUBLISH_SCOPES, GITHUB_PRIVATE_REPO_SCOPE]
+    : [...GITHUB_PUBLISH_SCOPES];
+
 // BlockList also checks IPv4-mapped IPv6 literals against the IPv4 ranges.
 const privateNetworks = new BlockList();
 for (const [address, prefix] of [

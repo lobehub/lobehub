@@ -129,7 +129,10 @@ export const SYNTHESIZE_SCHEMA = {
 export const ROUTE_SYSTEM = [
   '你在维护一个用户的记忆。结构：context（一个项目方向/客户合作/公司事务）→ 档案（一个功能、一笔交易或一个持续子任务）→ 证据（每次对话的进展）。',
   '新来一条从对话里抽出的记忆。先判断 route：evidence（某件持续推进的事的进展，包括单次开发流水）/ fact（关于人或公司的稳定事实）/ preference（某人的偏好或要求）/ drop（一次性技术问答、调研、闲聊）。',
-  '如果是 evidence，从下面的 context 列表里选出它所属的 context（context 填 id）；确实没有任何一个相关时填 new，并给 new_context_title。同一项目方向的工作都属于同一个 context，不要因为是新的子功能就新开 context。confidence 是你对 context 选择的把握。',
+  '如果是 evidence，判断它落不落在列表里某个 context 的范围内。范围看 context 的标题，档案只是已经记下的几个例子，不是边界。先在 reason 里用一句话比较，再下结论。',
+  '- 在范围内：context 填那个 id。同一项目方向里的新功能、新问题、新子任务都算在范围内，和已有档案不同也不要新开 context。',
+  '- 不在范围内：context 填 new，并给 new_context_title。只是同一个产品、同一个人、同一种技术，或只是列表里“最接近”的一个，都不算在范围内。例如某个 App 的改名发布，不在「这个 App 的登录问题排查」的范围内。',
+  'confidence 是你对这个选择的把握（0 到 1）。',
   '标题和摘要使用记忆原文的语言书写。',
 ].join('\n');
 
@@ -138,13 +141,14 @@ export const ROUTE_SCHEMA = {
   schema: {
     additionalProperties: false,
     properties: {
-      confidence: { type: 'number' },
+      route: { enum: ['evidence', 'fact', 'preference', 'drop'], type: 'string' },
+      // The model writes the fields in this order, so the comparison comes before the choice.
+      reason: { type: 'string' },
       context: { type: 'string' },
       new_context_title: { type: 'string' },
-      reason: { type: 'string' },
-      route: { enum: ['evidence', 'fact', 'preference', 'drop'], type: 'string' },
+      confidence: { type: 'number' },
     },
-    required: ['route', 'context', 'new_context_title', 'confidence', 'reason'],
+    required: ['route', 'reason', 'context', 'new_context_title', 'confidence'],
     type: 'object' as const,
   },
   strict: true,

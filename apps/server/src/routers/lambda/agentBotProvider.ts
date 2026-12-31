@@ -311,7 +311,7 @@ export const agentBotProviderRouter = router({
       // Stop running client and invalidate cached bot
       if (routing) {
         const service = new GatewayService();
-        await service.stopClient(routing.platform, routing.applicationId, ctx.userId);
+        await service.stopClient(routing.platform, routing.applicationId);
         await getBotMessageRouter().invalidateBot(routing.platform, routing.applicationId);
       }
 

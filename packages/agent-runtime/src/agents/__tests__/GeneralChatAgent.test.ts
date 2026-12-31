@@ -3602,7 +3602,7 @@ describe('GeneralChatAgent', () => {
       apiName: 'calculate',
       arguments: `{"expression":"${id}"}`,
       id,
-      identifier: 'lobe-calculator',
+      identifier: 'builtin-calculator',
       intervention: { status },
       result: { content: '', id: `tool-msg-${id}` },
       result_msg_id: `tool-msg-${id}`,
@@ -3662,14 +3662,14 @@ describe('GeneralChatAgent', () => {
           apiName: 'calculate',
           arguments: '{"expression":"call-b"}',
           id: 'call-b',
-          identifier: 'lobe-calculator',
+          identifier: 'builtin-calculator',
           type: 'builtin',
         },
         {
           apiName: 'calculate',
           arguments: '{"expression":"call-c"}',
           id: 'call-c',
-          identifier: 'lobe-calculator',
+          identifier: 'builtin-calculator',
           type: 'builtin',
         },
       ]);
@@ -3778,7 +3778,7 @@ describe('GeneralChatAgent', () => {
         apiName: 'calculate',
         arguments: '{"expression":"1+1"}',
         id: 'call-b',
-        identifier: 'lobe-calculator',
+        identifier: 'builtin-calculator',
         type: 'builtin',
       };
 

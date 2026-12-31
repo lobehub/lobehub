@@ -130,6 +130,7 @@ export class MessageTransformer {
           'inputVideoTokens',
           'inputToolTokens',
           'inputWriteCacheTokens',
+          'inputWriteCacheTokens1h',
           'outputAudioTokens',
           'outputImageTokens',
           'outputReasoningTokens',

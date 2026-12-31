@@ -1,4 +1,7 @@
-/** The first local run on a machine a topic was moved to restores its context. */
+/**
+ * The first local run on a machine a topic was moved to, or in a directory it
+ * never ran in on this machine, restores its context.
+ */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -158,5 +161,63 @@ describe('heterogeneousAgentExecutor after a machine move', () => {
       ([, patch]: [string, Record<string, unknown>]) => patch.heteroSessionId === 'cc-on-b',
     );
     expect(persisted?.[1]).toHaveProperty('heteroSessionCarryover', undefined);
+  });
+});
+
+describe('heterogeneousAgentExecutor after a directory switch on the same machine', () => {
+  let ipc: ReturnType<typeof setupIpcCapture>;
+
+  // Ran in /repo, then the picker switched the topic to /worktree-b.
+  const switched = {
+    heteroSessionIdByWorkingDirectory: { '/Users/me/repo': 'thread-in-repo' },
+    workingDirectory: '/Users/me/worktree-b',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    ipc = setupIpcCapture();
+    mockStartSession.mockImplementation(async (params: any) => {
+      ipc.setAgentType('ipc-sess-1', params.agentType ?? 'claude-code');
+      return { sessionId: 'ipc-sess-1' };
+    });
+    mockSendPrompt.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    delete (globalThis as any).window;
+  });
+
+  it('hands an agent starting fresh in the new directory the recent turns', async () => {
+    await executeHeterogeneousAgent(() => storeWith(switched), {
+      ...defaultParams,
+      heterogeneousProvider: { command: 'codex', type: 'codex' },
+      workingDirectory: '/Users/me/worktree-b',
+    });
+
+    expect(mockSendPrompt.mock.calls[0][0].systemContext).toContain(
+      '<user>\nFix the build on my laptop\n</user>',
+    );
+  });
+
+  it('adds no copied history once the directory has a session of its own', async () => {
+    await executeHeterogeneousAgent(
+      () =>
+        storeWith({
+          ...switched,
+          heteroSessionIdByWorkingDirectory: {
+            ...switched.heteroSessionIdByWorkingDirectory,
+            '/Users/me/worktree-b': 'thread-in-b',
+          },
+        }),
+      {
+        ...defaultParams,
+        heterogeneousProvider: { command: 'codex', type: 'codex' },
+        workingDirectory: '/Users/me/worktree-b',
+      },
+    );
+
+    expect(mockSendPrompt.mock.calls[0][0].systemContext ?? '').not.toContain(
+      '<previous_conversation>',
+    );
   });
 });

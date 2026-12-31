@@ -195,6 +195,19 @@ describe('findCurrentTurnPendingToolMessages', () => {
       expect(result[0].parentId).toBe('g1');
     });
 
+    it('ignores a card an earlier step of the same group left undecided', () => {
+      expect(
+        findCurrentTurnPendingToolMessages([
+          group('g1', [[tool('stale', 'pending')], [tool('a', 'approved')], []]),
+        ]),
+      ).toEqual([]);
+      expect(
+        findCurrentTurnPendingToolMessages([
+          group('g1', [[tool('stale', 'pending')], [tool('a', 'pending')]]),
+        ]).map((r) => r.tool_call_id),
+      ).toEqual(['a']);
+    });
+
     it('returns [] when the latest group has every intervention resolved, even if an older group is pending', () => {
       const result = findCurrentTurnPendingToolMessages([
         group('g0', [[tool('old', 'pending')]]),

@@ -17,10 +17,6 @@ vi.mock('react-router', () => ({
   useNavigate: () => mockNavigate,
 }));
 
-vi.mock('next/link', () => ({
-  default: vi.fn(({ children }) => <div>{children}</div>),
-}));
-
 vi.mock('@/hooks/useQueryRoute', () => ({
   useQueryRoute: vi.fn(() => ({
     push: vi.fn(),

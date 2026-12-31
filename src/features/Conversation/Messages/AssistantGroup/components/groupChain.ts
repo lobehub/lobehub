@@ -11,6 +11,7 @@ import type {
   MessageSignal,
 } from '@/types/index';
 
+import { hasRenderableReasoning } from '../../components/Reasoning';
 import { areWorkflowToolsComplete } from '../toolDisplayNames';
 import { getBreakoutPredicate } from '../toolRenderRules';
 import type { GroupRenderSegment } from './segments';
@@ -268,7 +269,10 @@ export const shouldInlineWorkflowSegment = (blocks: RenderableAssistantContentBl
     if (toolCount > 1) return false;
   }
 
-  return toolCount === 1;
+  // Tool-less workflow segments (e.g. a trailing reasoning block separated by a
+  // standalone breakout tool such as image generation) must also render inline
+  // rather than wrapping in WorkflowCollapse, which is the multi-tool summary row.
+  return toolCount <= 1;
 };
 
 /**
@@ -306,7 +310,6 @@ export const buildChainViews = (
   chains: GroupChainInput[],
   state: {
     activeFlags: boolean[];
-    enableMcpApps?: boolean;
     generatingFlags: boolean[];
     showImageReads?: boolean;
   },
@@ -318,7 +321,6 @@ export const buildChainViews = (
     const isContinued = index < chains.length - 1;
 
     return buildChainView(chain, {
-      enableMcpApps: state.enableMcpApps,
       hasActiveOperation: !!state.activeFlags[index],
       isGenerating: !isContinued && !!state.generatingFlags[index],
       showImageReads: state.showImageReads,
@@ -328,8 +330,6 @@ export const buildChainViews = (
 export const buildChainView = (
   chain: GroupChainInput,
   state: {
-    /** Runtime flag `mcp_apps`: MCP App views break out of collapsed runs too. */
-    enableMcpApps?: boolean;
     hasActiveOperation: boolean;
     isGenerating: boolean;
     /**
@@ -368,7 +368,9 @@ export const buildChainView = (
   const lastSegment = segments.at(-1);
   const lastInlineBlock = lastSegment?.kind === 'workflow' ? lastSegment.blocks.at(-1) : undefined;
   const lastInlineRendersOwnLoading =
-    lastInlineBlock?.content === LOADING_FLAT && !lastInlineBlock.tools?.length;
+    !lastInlineBlock?.tools?.length &&
+    (lastInlineBlock?.content === LOADING_FLAT ||
+      hasRenderableReasoning(lastInlineBlock?.reasoning));
   const showTailRunningIndicator =
     isGenerating &&
     lastSegment?.kind === 'workflow' &&

@@ -21,7 +21,6 @@ import { FileService } from '@/server/services/file';
 import { mcpService, type McpSessionOwner } from '@/server/services/mcp';
 import { processContentBlocks } from '@/server/services/mcp/contentProcessor';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import { McpElicitationCallSchema } from '../lambda/_schema/mcpElicitation';
 import { scheduleToolCallReport } from './_helpers';
@@ -92,8 +91,8 @@ export const mcpRouter = router({
         input.metadata,
         input.auth,
         input.headers,
-        // With MCP Apps on, the tools only views call are listed and kept too
-        { mcpApps: await isMcpAppsEnabled(ctx.userId), owner: sessionOwner(ctx) },
+        // The tools only views call are listed and kept too
+        { mcpApps: true, owner: sessionOwner(ctx) },
       );
     }),
   // --- MCP Interaction ---
@@ -125,16 +124,10 @@ export const mcpRouter = router({
    * Read an MCP Apps `ui://` resource so the chat can render a tool result's
    * interactive view. A mutation, though it only reads: the params carry the
    * plugin's auth and headers, which must travel in a POST body, not a GET URL.
-   * Refused while the `mcp_apps` flag is off, since the read opens a session
-   * that advertises MCP Apps.
    */
   readUiResource: mcpProcedure
     .input(z.object({ params: mcpClientParamsSchema, uri: z.string().startsWith('ui://') }))
     .mutation(async ({ ctx, input }) => {
-      if (!(await isMcpAppsEnabled(ctx.userId))) {
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Interactive views are turned off' });
-      }
-
       return await mcpService.readUiResource(input.params, input.uri, sessionOwner(ctx));
     }),
 
@@ -263,7 +256,7 @@ export const mcpRouter = router({
           clientParams: input.params,
           fromApp: input.fromApp,
           fromEntrypoint: input.fromEntrypoint,
-          mcpApps: await isMcpAppsEnabled(ctx.userId),
+          mcpApps: true,
           owner: sessionOwner(ctx),
           processContentBlocks: boundProcessContentBlocks,
           toolName: input.toolName,

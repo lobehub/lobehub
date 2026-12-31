@@ -52,6 +52,7 @@ const input = () =>
       executionPlan: undefined,
       onlineDevices: [],
       tools: [],
+      toolManifestMap: {},
       toolsEngine: undefined,
       toolsResult: { enabledToolIds: [] },
     },

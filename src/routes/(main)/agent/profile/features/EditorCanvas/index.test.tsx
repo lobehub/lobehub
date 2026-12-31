@@ -95,6 +95,7 @@ vi.mock('@lobehub/editor/react', () => ({
 vi.mock('@lobehub/editor', () => ({
   ReactMentionPlugin: vi.fn(),
   ReactTablePlugin: vi.fn(),
+  ReactTocPlugin: vi.fn(),
   ReactToolbarPlugin: vi.fn(),
 }));
 

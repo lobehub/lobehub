@@ -20,7 +20,6 @@ vi.mock('@/server/services/discover', () => ({
     return { callCloudMcpEndpoint: mocks.callCloudMcpEndpoint };
   }),
 }));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { executeMcpCall: vi.fn(), isConfigured: false },
 }));

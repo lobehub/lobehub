@@ -44,6 +44,7 @@ export interface HeteroDispatchDeps {
 }
 
 export interface HeteroDispatchInput {
+  apiKeyId?: string;
   builtinTools?: HeteroBuiltinTools;
   callerContexts?: RuntimeAdditionalContextFragment[];
   callerTools?: HeteroCallerTool[];
@@ -60,6 +61,7 @@ export interface HeteroDispatchInput {
   markTopicRunning?: boolean;
   maxSteps?: number;
   memberDeviceOverride?: Pick<LobeAgentAgencyConfig, 'boundDeviceId' | 'executionTarget'>;
+  oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   operationTaskId?: string;
   parentOperationId?: string;

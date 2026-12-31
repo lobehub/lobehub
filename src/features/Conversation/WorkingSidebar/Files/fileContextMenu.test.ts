@@ -1,5 +1,8 @@
 import type { TFunction } from 'i18next';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { canGoNative } from '@/libs/contextMenu/canGoNative';
+import { toNativeTemplate } from '@/libs/contextMenu/toNativeTemplate';
 
 import { buildFileContextMenu, type FileMenuEnv, type FileMenuTarget } from './fileContextMenu';
 
@@ -22,8 +25,22 @@ const root: FileMenuTarget = { kind: 'root' };
 const keys = (target: FileMenuTarget, env: FileMenuEnv) =>
   buildFileContextMenu(target, env, vi.fn(), t).map((item) => item?.key);
 
+const flattenEntries = (
+  items: ReturnType<typeof buildFileContextMenu>,
+): ReturnType<typeof buildFileContextMenu> =>
+  items.flatMap((item) => {
+    if (!item || item.type === 'divider') return [];
+    const children =
+      'children' in item && Array.isArray(item.children) ? flattenEntries(item.children) : [];
+    return [item, ...children];
+  });
+
 describe('buildFileContextMenu', () => {
-  it('gives every entry both a web icon and a native SF Symbol', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('gives every entry (including submenu items) both a web icon and a native SF Symbol', () => {
     const targets: FileMenuTarget[] = [
       file,
       folder,
@@ -33,9 +50,9 @@ describe('buildFileContextMenu', () => {
     ];
     for (const env of [localEnv, remoteEnv, { ...localEnv, canPublish: true }]) {
       for (const target of targets) {
-        const entries = buildFileContextMenu(target, env, vi.fn(), t).filter(
-          (item) => item && item.type !== 'divider',
-        );
+        const raw = buildFileContextMenu(target, env, vi.fn(), t);
+        expect(canGoNative(raw)).toBe(true);
+        const entries = flattenEntries(raw);
         expect(entries.length).toBeGreaterThan(0);
         for (const entry of entries) {
           expect(entry, String(entry?.key)).toHaveProperty('icon');
@@ -46,8 +63,9 @@ describe('buildFileContextMenu', () => {
     }
   });
 
-  it('builds the local file menu', () => {
-    expect(keys(file, localEnv)).toEqual([
+  it('builds the local file menu with a Copy path submenu', () => {
+    const items = buildFileContextMenu(file, localEnv, vi.fn(), t);
+    expect(items.map((item) => item?.key)).toEqual([
       'open',
       'divider-show-in-system',
       'show-in-system',
@@ -57,13 +75,53 @@ describe('buildFileContextMenu', () => {
       'copy',
       'paste',
       'duplicate',
-      'divider-copy-absolute-path',
-      'copy-absolute-path',
-      'copy-relative-path',
+      'divider-copy-path',
+      'copy-path',
       'divider-rename',
       'rename',
       'trash',
     ]);
+    const copyPathMenu = items.find((item) => item?.key === 'copy-path') as {
+      children?: { key?: string; label?: string; sfSymbol?: string }[];
+      label?: string;
+    };
+    expect(copyPathMenu).toMatchObject({ label: 'workingPanel.files.copyAbsolutePath' });
+    expect(copyPathMenu.children).toMatchObject([
+      {
+        key: 'copy-absolute-path',
+        label: 'workingPanel.files.copyPathMenu.absolute',
+        sfSymbol: 'link',
+      },
+      {
+        key: 'copy-relative-path',
+        label: 'workingPanel.files.copyPathMenu.relative',
+        sfSymbol: 'arrow.turn.down.right',
+      },
+    ]);
+
+    const { template } = toNativeTemplate(items);
+    const nativeCopyPath = template.find((entry) => entry.type === 'submenu');
+    expect(nativeCopyPath).toMatchObject({
+      label: 'workingPanel.files.copyAbsolutePath',
+      sfSymbol: 'link',
+      submenu: [
+        { label: 'workingPanel.files.copyPathMenu.absolute', sfSymbol: 'link', type: 'normal' },
+        {
+          label: 'workingPanel.files.copyPathMenu.relative',
+          sfSymbol: 'arrow.turn.down.right',
+          type: 'normal',
+        },
+      ],
+      type: 'submenu',
+    });
+  });
+
+  it('keeps copy path actions flat on mobile surfaces', () => {
+    vi.stubGlobal('__MOBILE__', true);
+    const items = buildFileContextMenu(file, localEnv, vi.fn(), t);
+    expect(items.map((item) => item?.key)).toContain('copy-absolute-path');
+    expect(items.map((item) => item?.key)).toContain('copy-relative-path');
+    expect(items.map((item) => item?.key)).not.toContain('copy-path');
   });
 
   it('builds the local folder menu with create entries and "Open in System"', () => {
@@ -80,9 +138,8 @@ describe('buildFileContextMenu', () => {
       'copy',
       'paste',
       'duplicate',
-      'divider-copy-absolute-path',
-      'copy-absolute-path',
-      'copy-relative-path',
+      'divider-copy-path',
+      'copy-path',
       'divider-rename',
       'rename',
       'trash',
@@ -118,9 +175,8 @@ describe('buildFileContextMenu', () => {
       'copy',
       'paste',
       'duplicate',
-      'divider-copy-absolute-path',
-      'copy-absolute-path',
-      'copy-relative-path',
+      'divider-copy-path',
+      'copy-path',
       'divider-rename',
       'rename',
       'trash',
@@ -133,9 +189,8 @@ describe('buildFileContextMenu', () => {
       'copy',
       'paste',
       'duplicate',
-      'divider-copy-absolute-path',
-      'copy-absolute-path',
-      'copy-relative-path',
+      'divider-copy-path',
+      'copy-path',
       'divider-rename',
       'rename',
       'trash',
@@ -167,9 +222,8 @@ describe('buildFileContextMenu', () => {
   it('leaves only path and review entries on a row git reports deleted', () => {
     expect(keys({ isDeleted: true, isDirty: true, kind: 'file' }, localEnv)).toEqual([
       'show-in-review',
-      'divider-copy-absolute-path',
-      'copy-absolute-path',
-      'copy-relative-path',
+      'divider-copy-path',
+      'copy-path',
     ]);
   });
 
@@ -185,7 +239,7 @@ describe('buildFileContextMenu', () => {
   it('runs the matching action on click', () => {
     const run = vi.fn();
     const items = buildFileContextMenu(folder, localEnv, run, t);
-    for (const item of items) {
+    for (const item of flattenEntries(items)) {
       if (item && 'onClick' in item && item.onClick) (item.onClick as () => void)();
     }
     expect(run.mock.calls.map(([action]) => action)).toEqual([

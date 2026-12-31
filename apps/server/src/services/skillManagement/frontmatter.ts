@@ -60,7 +60,9 @@ const FRONTMATTER_BLOCK_PATTERN = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
  * - The trimmed stable skill name.
  */
 export const validateSkillName = (value: string): string => {
-  const name = value.trim();
+  // Callers pass tool or API input straight through; a missing name must fail
+  // as an invalid name, not as a TypeError from `.trim()`.
+  const name = typeof value === 'string' ? value.trim() : '';
 
   if (
     !name ||

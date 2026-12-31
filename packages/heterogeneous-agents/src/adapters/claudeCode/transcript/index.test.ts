@@ -95,6 +95,30 @@ describe('parseClaudeCodeSession', () => {
     expect(assistant.parentClientId).toBe(`claude-code-u1`);
   });
 
+  it('imports a progress update as text and a reasoning summary as reasoning', () => {
+    const importOne = (thinkingDisplay?: string) =>
+      parseClaudeCodeSession(
+        [
+          userRecord('u1', null, 'hi'),
+          assistantRecord(
+            'a1',
+            'u1',
+            'msg_1',
+            { signature: 'sig==', thinking: 'Reading the file.\n\n', type: 'thinking' },
+            { thinkingDisplay },
+          ),
+          assistantRecord('a2', 'a1', 'msg_1', { text: 'Done.', type: 'text' }),
+        ].join('\n'),
+      )!.messages.find((message) => message.role === 'assistant')!;
+
+    expect(importOne('updates').content).toBe('Reading the file.\n\nDone.');
+    expect(importOne('updates').reasoning).toBeUndefined();
+    for (const display of ['summarized', undefined]) {
+      expect(importOne(display).content).toBe('Done.');
+      expect(importOne(display).reasoning).toEqual({ content: 'Reading the file.\n\n' });
+    }
+  });
+
   it('skips signature-only empty thinking blocks instead of writing empty reasoning', () => {
     const transcript = [
       userRecord('u1', null, 'hello'),
@@ -143,6 +167,31 @@ describe('parseClaudeCodeSession', () => {
     expect(assistant.tools).toHaveLength(2);
     for (const toolMessage of toolMessages)
       expect(toolMessage.parentClientId).toBe(assistant.clientId);
+  });
+
+  it('gives each step its own result when the provider repeats a tool id', () => {
+    const use = (input: string) => ({
+      id: 'Bash:0',
+      input: { input },
+      name: 'Bash',
+      type: 'tool_use',
+    });
+    const parsed = parseClaudeCodeSession(
+      [
+        userRecord('u1', null, 'go'),
+        assistantRecord('a1', 'u1', 'msg_1', use('one')),
+        toolResultRecord('r1', 'a1', 'Bash:0', 'one done'),
+        assistantRecord('a2', 'r1', 'msg_2', use('two')),
+        toolResultRecord('r2', 'a2', 'Bash:0', 'two done'),
+        assistantRecord('a3', 'r2', 'msg_3', { text: 'finished', type: 'text' }),
+      ].join('\n'),
+    )!;
+
+    expect(new Set(parsed.messages.map((m) => m.clientId)).size).toBe(6);
+    expect(parsed.messages.filter((m) => m.role === 'tool').map((m) => m.content)).toEqual([
+      'one done',
+      'two done',
+    ]);
   });
 
   it('walks the trunk through meta records and picks the last-prompt leaf', () => {

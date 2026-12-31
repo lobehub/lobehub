@@ -47,7 +47,8 @@ export interface RevokedDocumentReadIds {
  * - every binding of the agent is deleted or lost read access, or the binding
  *   id no longer exists ({@link revokedAgentDocumentRefs});
  * - a `docs_*` id whose `documents` row no longer exists at all (permanently
- *   deleted, e.g. trash emptied — no tombstone is left to check).
+ *   deleted, e.g. trash emptied — no tombstone is left to check);
+ * - the document is `private` and other people can see this conversation.
  *
  * A revoked `docs_*` page that is still a knowledge-base item stays visible
  * through `readKnowledge`, which would still return it today, but not through
@@ -58,7 +59,10 @@ export interface RevokedDocumentReadIds {
 export const findRevokedDocumentReads = async (
   model: Pick<
     AgentDocumentModel,
-    'listBindingStatesByRefs' | 'listExistingDocumentIds' | 'listKnowledgeBaseMemberIds'
+    | 'listBindingStatesByRefs'
+    | 'listExistingDocumentIds'
+    | 'listHiddenDocumentIds'
+    | 'listKnowledgeBaseMemberIds'
   >,
   agentId: string,
   refs: readonly string[],
@@ -67,18 +71,24 @@ export const findRevokedDocumentReads = async (
   if (ids.length === 0) return { agentDocumentReadIds: [], documentIds: [] };
 
   const documentIds = ids.filter((ref) => ref.startsWith('docs_'));
-  const [bindings, existing] = await Promise.all([
+  const [bindings, existing, hidden] = await Promise.all([
     model.listBindingStatesByRefs(agentId, ids),
     documentIds.length > 0 ? model.listExistingDocumentIds(documentIds) : [],
+    model.listHiddenDocumentIds(ids, agentId),
   ]);
 
   const existingIds = new Set(existing);
   const revoked = new Set(revokedAgentDocumentRefs(ids, bindings));
   for (const id of documentIds) if (!existingIds.has(id)) revoked.add(id);
+  // The knowledge-base tools refuse these too, so no read route keeps them.
+  const hiddenIds = new Set(hidden);
+  for (const id of hiddenIds) revoked.add(id);
   if (revoked.size === 0) return { agentDocumentReadIds: [], documentIds: [] };
 
   const knowledgeBaseMembers = new Set(
-    await model.listKnowledgeBaseMemberIds([...revoked].filter((id) => existingIds.has(id))),
+    await model.listKnowledgeBaseMemberIds(
+      [...revoked].filter((id) => existingIds.has(id) && !hiddenIds.has(id)),
+    ),
   );
   const sorted = [...revoked].sort();
   return {

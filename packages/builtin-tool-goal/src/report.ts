@@ -1,6 +1,6 @@
 import type { BuiltinToolManifest, GoalReportMetadata } from '@lobechat/types';
 
-export const GoalReportIdentifier = 'lobe-goal-report';
+export const GoalReportIdentifier = 'builtin-goal-report';
 export const GoalReportApiName = {
   readGoalGraph: 'readGoalGraph',
   submitGoalReport: 'submitGoalReport',

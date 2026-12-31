@@ -6,6 +6,7 @@ import {
   docsFilePath,
   docsPagePath,
   driveCategoryPath,
+  isDocsPath,
   resolveDocsSection,
   resolveResourceRoute,
 } from './paths';
@@ -21,6 +22,12 @@ describe('resolveResourceRoute', () => {
 
   it('lists every file at the drive root', () => {
     expect(route('/resource/drive')).toEqual({ category: FilesTabs.All, kind: 'drive' });
+  });
+
+  it('opens the unlinked files view, with or without a workspace prefix', () => {
+    expect(route('/resource/drive/unlinked')).toEqual({ kind: 'driveUnlinked' });
+    expect(route('/team/resource/drive/unlinked/')).toEqual({ kind: 'driveUnlinked' });
+    expect(resolveDocsSection('/resource/drive/unlinked')).toBe('drive');
   });
 
   it.each([
@@ -43,8 +50,21 @@ describe('resolveResourceRoute', () => {
     expect(route('/resource/works', 'works=task')).toEqual({ galleryKey: 'task', kind: 'works' });
   });
 
+  it('resolves 附件与生成 and its tab, falling back to 全部', () => {
+    expect(route('/team/resource/attachments', 'tab=channel')).toEqual({
+      kind: 'attachments',
+      tab: 'channel',
+    });
+    expect(route('/resource/attachments', 'tab=bogus')).toEqual({
+      kind: 'attachments',
+      tab: 'all',
+    });
+  });
+
   it.each([
     ['/resource/all', '/resource/drive'],
+    ['/resource/sandbox-storage', '/resource/drive'],
+    ['/team/resource/sandbox-storage', '/resource/drive'],
     ['/resource/images', '/resource/drive/images'],
     ['/team/resource/documents', '/resource/drive/documents'],
     ['/resource/page', '/resource'],
@@ -82,10 +102,14 @@ describe('resolveDocsSection', () => {
     ['/resource/library', 'library'],
     ['/resource/library/kb-1/folder', 'library'],
     ['/resource/works', 'works'],
-    ['/resource/sandbox-storage', 'sandboxStorage'],
-    ['/team/resource/sandbox-storage', 'sandboxStorage'],
+    ['/team/resource/attachments', 'attachments'],
   ])('maps %s to %s', (pathname, section) => {
     expect(resolveDocsSection(pathname)).toBe(section);
+  });
+
+  it('returns null for retired sandbox-storage paths', () => {
+    expect(resolveDocsSection('/resource/sandbox-storage')).toBeNull();
+    expect(resolveDocsSection('/team/resource/sandbox-storage')).toBeNull();
   });
 
   it('treats business Works routes as part of Works', () => {
@@ -123,5 +147,14 @@ describe('resolveResourceRoute — opened items', () => {
 
   it('keeps the bare legacy /resource/page going home', () => {
     expect(route('/resource/page')).toEqual({ kind: 'redirect', to: '/resource' });
+  });
+});
+
+describe('isDocsPath', () => {
+  it('matches the page and what is under it, with or without a workspace prefix', () => {
+    expect(isDocsPath('/resource/reports', '/resource/reports')).toBe(true);
+    expect(isDocsPath('/team/resource/reports/1/', '/resource/reports')).toBe(true);
+    expect(isDocsPath('/resource/reports-old', '/resource/reports')).toBe(false);
+    expect(isDocsPath('/reports', '/resource/reports')).toBe(false);
   });
 });

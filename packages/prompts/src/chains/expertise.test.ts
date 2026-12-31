@@ -1,15 +1,64 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  chainExpertiseDeduplication,
   chainExpertiseDomainDraft,
   chainExpertiseRejectionIngestion,
   chainExpertiseTopicIngestion,
+  EXPERTISE_DEDUPLICATION_JSON_SCHEMA,
+  EXPERTISE_DEDUPLICATION_PROMPT_VERSION,
   EXPERTISE_DOMAIN_DRAFT_JSON_SCHEMA,
   EXPERTISE_DOMAIN_DRAFT_PROMPT_VERSION,
   EXPERTISE_REJECTION_INGESTION_JSON_SCHEMA,
   EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA,
   EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION,
 } from './expertise';
+
+describe('chainExpertiseDeduplication', () => {
+  it('lists each lesson on its own line with what bounds it, leaving out what is missing', () => {
+    const { messages } = chainExpertiseDeduplication({
+      domainTitle: 'Delivery',
+      lessons: [
+        {
+          code: 'P-01',
+          limits: 'Not for drafts',
+          rule: 'Applies to: test reports',
+          title: 'State what is unverified',
+          why: 'A partial pass misleads',
+        },
+        {
+          code: 'P-02',
+          limits: null,
+          rule: null,
+          title: 'Say where the work stopped',
+          why: null,
+        },
+      ],
+    });
+
+    expect(EXPERTISE_DEDUPLICATION_PROMPT_VERSION).toBe('v2');
+    expect(messages[1].content).toBe(
+      [
+        'DOMAIN',
+        'Delivery',
+        '',
+        'LESSONS',
+        '{"code":"P-01","title":"State what is unverified","rule":"Applies to: test reports","limits":"Not for drafts","why":"A partial pass misleads"}',
+        '{"code":"P-02","title":"Say where the work stopped"}',
+      ].join('\n'),
+    );
+  });
+
+  it('has every duplicate judged on its own before it may be folded away', () => {
+    const group = EXPERTISE_DEDUPLICATION_JSON_SCHEMA.schema.properties.groups.items;
+    // The model writes fields in this order, so the instruction comes before the verdict.
+    expect(group.properties.duplicates.items.required).toEqual([
+      'code',
+      'instruction',
+      'nothingLost',
+    ]);
+  });
+});
 
 describe('chainExpertiseDomainDraft', () => {
   it('keeps the prompt contract, schema, and version together', () => {
@@ -50,6 +99,7 @@ describe('chainExpertiseTopicIngestion', () => {
     expect(Object.keys(observation.properties)).not.toContain('existingCode');
     expect(observation.required).toContain('existingLessonCode');
     expect(observation.required).toContain('quote');
+    expect(observation.required).toContain('attachBasis');
   });
 
   it('keeps filtering policy, input serialization, schema, and version together', () => {
@@ -58,12 +108,20 @@ describe('chainExpertiseTopicIngestion', () => {
       domains: [{ domainFilter: '比喻写作', id: 'domain-1' }],
     });
 
-    expect(EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION).toBe('v3');
+    expect(EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION).toBe('v4');
     expect(EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA.name).toBe('expertise_topic_ingestion');
     expect(result.messages[0].content).toContain('domainFilter and outOfScope');
     expect(result.messages[0].content).toContain('matches=false');
     expect(result.messages[0].content).toContain('one-off fact');
-    expect(result.messages[0].content).toContain('Attaching to an existing lesson is the default');
+    // v4: attaching needs a named basis, a correction is never a pass, and a platform failure
+    // is not the user's fault.
+    expect(result.messages[0].content).not.toContain(
+      'Attaching to an existing lesson is the default',
+    );
+    expect(result.messages[0].content).toContain('attachBasis');
+    expect(result.messages[0].content).toContain('A correction is never a pass');
+    expect(result.messages[0].content).toContain('failed at the platform');
+    expect(result.messages[0].content).toContain('One correction yields at most one new lesson');
     expect(result.messages[0].content).toContain(
       'existingLessonCode holds a lesson code and nothing else',
     );

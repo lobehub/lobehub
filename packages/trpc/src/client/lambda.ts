@@ -1,3 +1,4 @@
+import { CLIENT_CAPABILITIES_HEADER } from '@lobechat/const';
 import { isRemoteServerNetworkError } from '@lobechat/types';
 import { type TRPCClientError, type TRPCLink } from '@trpc/client';
 import {
@@ -230,6 +231,8 @@ const linkOptions = {
     const { workTypeOptInHeaders } = await import('@/services/workTypeOptIn');
     Object.assign(headers as Record<string, string>, workTypeOptInHeaders());
 
+    (headers as Record<string, string>)[CLIENT_CAPABILITIES_HEADER] = 'go-v1';
+
     log('Headers: %O', headers);
     return headers;
   },
@@ -249,7 +252,11 @@ const initialLoadProcedures = new Set(['user.getUserState', 'config.getGlobalCon
 // `project.detail` joins topic agents and reads members, tasks, works and
 // reviews; batched, it held the project's topic list sent beside it and a
 // project topic opened on a blank pane until the detail answered.
+// `file.listOrphanedFiles` reads every tool call the account ever made to tell
+// which files are still shown, which takes minutes on a busy account; the drive
+// asks for it beside its list, so batched it kept the drive on its skeleton.
 const slowProcedures = new Set([
+  'file.listOrphanedFiles',
   'market.getAssistantList',
   'message.getMessages',
   'project.detail',
@@ -262,8 +269,10 @@ const slowProcedures = new Set([
 // its own request instead of the shared queue.
 const latencyCriticalProcedures = new Set([
   'aiAgent.refreshGatewayToken',
-  // The share-visitor mirror of the same reconnect handshake.
-  'shareChat.refreshGatewayToken',
+  // The rows of the drive, a library and the Docs home: the page is a skeleton
+  // until they answer, so no sidebar or badge read may hold them.
+  'file.getKnowledgeItems',
+  'file.homeItems',
   // Decides whether entering a workspace opens its onboarding page. Entering a
   // workspace revalidates every SWR key at once; batched, this read waited for
   // the slowest home read and the admin stayed on the home page.

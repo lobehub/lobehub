@@ -88,6 +88,21 @@ describe('resolveRunAgentConfig', () => {
     expect(agentConfig.chatConfig?.toolMode).toBe('agent');
   });
 
+  it.each([true, false, null, undefined])(
+    'carries a preserveThinking override of %s on the run snapshot',
+    async (preserveThinkingOverride) => {
+      const { agentConfig } = await resolveRunAgentConfig(
+        { ...deps, resolveAgentConfigOrThrow: async () => builtinRow() },
+        {
+          identifier: 'agent-task-recommender',
+          preserveThinkingOverride,
+          throwIfExecutionAborted: async () => {},
+        },
+      );
+      expect(agentConfig.preserveThinkingOverride).toBe(preserveThinkingOverride);
+    },
+  );
+
   it('keeps a builtin runtime execution target over a saved member device override', async () => {
     // A workspace member pinned this agent to their local device …
     getPreference.mockResolvedValue({

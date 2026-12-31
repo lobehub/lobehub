@@ -210,7 +210,7 @@ describe.skipIf(process.platform === 'win32')(
       const relay = await startMockExecRelay();
       try {
         relay.setOnOpen((msg) => {
-          handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} }, [tmp]);
+          void handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} }, [tmp]);
         });
 
         const bridge = await createExecSocketBridge({
@@ -427,6 +427,39 @@ describe('bridge open token', () => {
       await relay.close();
       rmSync(tmp, { force: true, recursive: true });
     }
+  });
+});
+
+describe('bridge cancellation', () => {
+  it('ends a token still waiting for approval when the bridge is aborted', async () => {
+    let tokenSignal: AbortSignal | undefined;
+    const tokenRequested = Promise.withResolvers<void>();
+    const controller = new AbortController();
+    const errors: string[] = [];
+
+    const done = runExecStdioBridge({
+      deviceId: 'bridge-dev',
+      gatewayUrl: 'http://127.0.0.1:9',
+      input: new PassThrough(),
+      logger: { error: (msg) => errors.push(msg), info: () => {} },
+      output: new PassThrough(),
+      signal: controller.signal,
+      token: (signal) => {
+        tokenSignal = signal;
+        tokenRequested.resolve();
+        return new Promise<string>((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      },
+      workspaceId: 'ws-1',
+    });
+
+    await tokenRequested.promise;
+    controller.abort();
+    await done;
+
+    expect(tokenSignal?.aborted).toBe(true);
+    expect(errors).toEqual([]);
   });
 });
 

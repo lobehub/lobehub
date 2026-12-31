@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OpenAIChatMessage, UserMessageContentPart } from '../../types';
 import { imageUrlToBase64 } from '../../utils/imageToBase64';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { buildAnthropicMessages } from '../protocols/anthropicMessages/messages';
 import {
   clearInlineImageCache,
@@ -11,6 +12,7 @@ import {
   OVERSIZED_IMAGE_PLACEHOLDER,
   planImageOmissions,
   setInlineImageNormalizer,
+  UNAVAILABLE_IMAGE_PLACEHOLDER,
 } from './inlineImageBudget';
 
 vi.mock('../../utils/imageToBase64', async (importOriginal) => ({
@@ -200,6 +202,32 @@ describe('inlineImagesWithinBudget', () => {
 describe('buildAnthropicMessages image budget', () => {
   beforeEach(() => {
     clearInlineImageCache();
+  });
+
+  it.each([
+    [new Error('Failed to download file: HTTP 404'), UNAVAILABLE_IMAGE_PLACEHOLDER],
+    [new RemoteBinaryTooLargeError(10), OVERSIZED_IMAGE_PLACEHOLDER],
+  ])('keeps the conversation going when an earlier image fails: %s', async (error, text) => {
+    vi.mocked(imageUrlToBase64).mockImplementation(async (url) => {
+      if (url.endsWith('dead')) throw error;
+      return { base64: 'QUJD', mimeType: 'image/png' };
+    });
+    const source = { data: 'QUJD', media_type: 'image/png', type: 'base64' };
+
+    const result = await buildAnthropicMessages([
+      {
+        content: [imagePart('https://example.com/dead'), imagePart('https://example.com/ok')],
+        role: 'user',
+      },
+      { content: 'ok', role: 'assistant' },
+      { content: 'next', role: 'user' },
+    ]);
+
+    expect(result[0].content).toEqual([
+      { text, type: 'text' },
+      { source, type: 'image' },
+    ]);
+    expect(result).toHaveLength(3);
   });
 
   it('keeps an image-heavy conversation under the request budget', async () => {

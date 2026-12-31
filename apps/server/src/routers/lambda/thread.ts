@@ -1,3 +1,4 @@
+import { omitServerOwnedMessageMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -136,7 +137,11 @@ export const threadRouter = router({
         input.id,
       );
 
-      const message = await ctx.messageModel.create({ ...input.message, threadId: thread.id });
+      const message = await ctx.messageModel.create({
+        ...input.message,
+        metadata: omitServerOwnedMessageMetadata(input.message.metadata),
+        threadId: thread.id,
+      });
 
       return { messageId: message?.id, threadId: thread.id };
     }),

@@ -9,8 +9,11 @@ import { useTranslation } from 'react-i18next';
 
 import { useAcceptanceOrigin } from '@/features/Acceptance/origin';
 
+import { useBoardNotice } from '../Board/useBoardNotice';
+import { useSubmitBatch } from '../Board/useSubmitBatch';
 import { announceFinalized } from '../data/announceFinalized';
 import { finalizeBoard } from '../data/finalizeBoard';
+import { summarizeRounds } from '../data/submitBatch';
 import { useBoardModel } from '../data/useBoardModel';
 import type { BoardModel } from '../model';
 import PendingItem from './PendingItem';
@@ -60,29 +63,45 @@ const issueText = (board: BoardModel, t: TFunction<'project'>, issue: StructureI
       })
     : t(`artboard.finalize.issue.${issue.code}`);
 
-const FinalizeContent = ({ artboardId }: { artboardId: string }) => {
+const FinalizeBody = ({ board }: { board: BoardModel }) => {
   const { t } = useTranslation('project');
   const { close } = useModalContext();
   const origin = useAcceptanceOrigin();
-  const board = useBoardModel(artboardId);
+  const submitBatch = useSubmitBatch(board);
+  const report = useBoardNotice(board.artboard);
   const [saving, setSaving] = useState(false);
-  if (!board) return null;
+  const [submitting, setSubmitting] = useState(false);
+  const rounds = summarizeRounds(board.openRounds);
+  const canSubmit = rounds.total > 0 && rounds.undecided === 0;
+
+  const submit = async () => {
+    setSubmitting(true);
+    try {
+      await submitBatch(board.openRounds.map((round) => round.id));
+      close();
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const issues = checkFinalizeReadiness(board.artboard.content);
   const structureIssues = issues.filter(isStructureIssue);
   const checks = board.journeyBoards.filter((item) => item.type !== 'decision');
   const { artboard } = board;
+  const artboardId = artboard.id;
 
   const confirm = async () => {
     setSaving(true);
     try {
       const result = await finalizeBoard({
-        announce: (acceptanceId) =>
-          announceFinalized({
+        announce: async (acceptanceId) => {
+          const { outgoing, status } = await announceFinalized({
             acceptanceUrl: `${origin}/acceptance/${acceptanceId}`,
             artboard,
             count: checks.length,
-          }),
+          });
+          report(status, outgoing, t('artboard.finalize.notifyFailed'));
+        },
         artboardId,
         revision: artboard.revision,
       });
@@ -135,6 +154,13 @@ const FinalizeContent = ({ artboardId }: { artboardId: string }) => {
               {board.blockers.map((blocker) => (
                 <PendingItem blocker={blocker} key={blocker.id} onDiscuss={close} />
               ))}
+              {canSubmit && (
+                <Flexbox horizontal justify="flex-end">
+                  <Button loading={submitting} variant={'primary'} onClick={submit}>
+                    {t('artboard.submit.action')}
+                  </Button>
+                </Flexbox>
+              )}
             </Flexbox>
           )}
           {checks.length > 0 && (
@@ -182,6 +208,11 @@ const FinalizeContent = ({ artboardId }: { artboardId: string }) => {
       </Flexbox>
     </>
   );
+};
+
+const FinalizeContent = ({ artboardId }: { artboardId: string }) => {
+  const board = useBoardModel(artboardId);
+  return board ? <FinalizeBody board={board} /> : null;
 };
 
 export default FinalizeContent;

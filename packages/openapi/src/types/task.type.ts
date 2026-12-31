@@ -289,6 +289,16 @@ export const TaskContextSchema = z
   .catchall(z.unknown())
   .meta({ id: 'TaskContext' });
 
+const TaskCredentialAllowanceSchema = z
+  .object({
+    agentId: z.string(),
+    allowedAt: z.string(),
+    allowedBy: z.string(),
+    contentHash: z.string(),
+    keys: z.array(z.string()),
+  })
+  .meta({ id: 'TaskCredentialAllowance' });
+
 const taskRowShape = {
   accessedAt: dateTimeSchema,
   archivedAt: dateTimeSchema.nullable(),
@@ -301,6 +311,8 @@ const taskRowShape = {
   createdAt: dateTimeSchema,
   createdByAgentId: z.string().nullable(),
   createdByUserId: z.string(),
+  /** Saved credentials the Task's own ticks may use, set only by its responsible person in LobeHub. */
+  credentialAllowance: TaskCredentialAllowanceSchema.nullable(),
   currentTopicId: z.string().nullable(),
   deletedAt: dateTimeSchema.nullable(),
   description: z.string().nullable(),
@@ -719,6 +731,7 @@ export const TaskRunStartedSchema = z
     autoStarted: z.boolean(),
     createdAt: dateTimeSchema,
     createdThreadId: z.string().optional(),
+    engine: z.enum(['legacy', 'go-v1']).optional(),
     error: z.string().optional(),
     errorData: z
       .object({
@@ -730,8 +743,18 @@ export const TaskRunStartedSchema = z
       })
       .strict()
       .optional(),
+    generation: z.number().int().nonnegative().optional(),
     groupMemberContinuation: z.boolean().optional(),
+    harnessUpgrade: z
+      .object({
+        at: z.string(),
+        by: z.string(),
+        source: z.enum(['agent', 'dc', 'rollout', 'user']),
+        to: z.enum(['go-v1', 'legacy']).optional(),
+      })
+      .optional(),
     heteroType: z.string().nullable().optional(),
+    historyRev: z.number().int().nonnegative().optional(),
     memberOperationId: z.string().optional(),
     message: z.string(),
     messageId: z.string().optional(),
@@ -747,6 +770,7 @@ export const TaskRunStartedSchema = z
     timestamp: dateTimeSchema,
     token: z.string().optional(),
     topicId: z.string(),
+    turnId: z.string().min(1).optional(),
     userMessageId: z.string(),
   } satisfies Record<keyof ExecAgentResult | 'taskId' | 'taskIdentifier', z.ZodType>)
   .strict()

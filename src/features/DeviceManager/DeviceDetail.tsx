@@ -2,7 +2,7 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isCodingPlanDevice, isManagedCloudDevice } from '@lobechat/types';
 import {
   ActionIcon,
   Button,
@@ -29,6 +29,7 @@ import {
   InfoIcon,
   LockIcon,
   PencilIcon,
+  ScreenShareIcon,
   SquareTerminalIcon,
   TerminalIcon,
   XIcon,
@@ -43,6 +44,7 @@ import ManagedDeviceConnectTab, {
 import ManagedDeviceResizeAction from '@/business/client/features/ManagedDeviceResizeAction';
 import { ICON_SIZE } from '@/const/iconSize';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
+import { useRemoteView } from '@/features/DeviceStreaming/useRemoteView';
 import { openAddWorkingDirModal } from '@/features/WorkingDirectory';
 import { lambdaQuery } from '@/libs/trpc/client';
 import { deviceService } from '@/services/device';
@@ -56,7 +58,7 @@ import DeviceOverview from './DeviceOverview';
 import DeviceTerminal from './DeviceTerminal';
 import FieldLabel from './FieldLabel';
 import { getDeviceIcon } from './getDeviceIcon';
-import ManagedDeviceBadge from './ManagedDeviceBadge';
+import ManagedDeviceBadge, { CodingPlanDeviceBadge } from './ManagedDeviceBadge';
 import {
   getManagedDeviceStatus,
   managedStatusLabelKey,
@@ -138,6 +140,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   const isEditableRow = useCanEditDevice()(device);
   const canEdit = isEditableRow && isConfirmed;
   const canOperate = useCanOperateDevice()(device) && isConfirmed;
+  const remoteView = useRemoteView(device);
   // Health monitoring and the directory settings are separate jobs; a tab each
   // keeps the charts from pushing the directories below the fold. The active
   // tab lives in `?tab=` so a view can be linked, reloaded and reached with
@@ -367,6 +370,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
               <CopyButton content={device.deviceId} size={'small'} />
             </Flexbox>
             {isManagedCloudDevice(device) && <ManagedDeviceBadge />}
+            {isCodingPlanDevice(device) && <CodingPlanDeviceBadge />}
             {isCurrent && <Tag size={'small'}>{t('devices.currentBadge')}</Tag>}
             {device.scope === 'workspace' && device.visibility === 'private' && (
               <Tag icon={<Icon icon={LockIcon} />} size={'small'}>
@@ -376,6 +380,19 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
           </Flexbox>
         </Flexbox>
         {isManagedCloudDevice(device) && canEdit && <ManagedDeviceResizeAction device={device} />}
+        {remoteView.visible && (
+          <Button
+            icon={ScreenShareIcon}
+            title={t(
+              device.platform === 'win32'
+                ? 'device:streaming.remoteViewDescPc'
+                : 'device:streaming.remoteViewDesc',
+            )}
+            onClick={() => void remoteView.open()}
+          >
+            {t('device:streaming.remoteView')}
+          </Button>
+        )}
       </Flexbox>
 
       <Tabs

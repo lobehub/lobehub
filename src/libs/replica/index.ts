@@ -7,6 +7,7 @@ import {
   type ReplicaPagedData,
   type ReplicaResource,
   type ReplicaScope,
+  type ReplicaState,
   type ReplicaStorage,
 } from 'local-replica';
 import {
@@ -15,11 +16,13 @@ import {
   createSWRDriver,
   type SWRLikeMutate,
 } from 'local-replica/zustand';
+import { useEffect, useRef } from 'react';
 
 import { mutate, useClientDataSWR } from '@/libs/swr';
 import { getCacheScope, isScopeTrusted, useCacheScope } from '@/libs/swr/useCacheScope';
 
 import { notifyReplicaDevtools, registerReplicaDevtools } from './devtools';
+import { createLiveWrites, type ReplicaLiveOptions, withLive } from './live';
 import { AppIndexedDBStorage, AppLocalStorage } from './storage';
 
 /**
@@ -175,25 +178,97 @@ export const revalidateReplica = (
     isReplicaSyncKey(queryKey, resource.name, { key, scope: resource.scope.get() }),
   );
 
-/** `createReplicaSlice` bound to the app's SWR driver. */
+/**
+ * `createReplicaSlice` bound to the app's SWR driver. With `live`, the slice's `useSync` also
+ * listens to server push and owns its polling (see {@link ReplicaLiveOptions}); views then call
+ * `useSync(params)` without a `refreshInterval`.
+ */
 export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
   resource: ReplicaResource<TParams, TData, TFetched>,
-  options: Omit<CreateReplicaSliceOptions<TStore, TParams, TData, TFetched>, 'driver'>,
+  {
+    live,
+    ...options
+  }: Omit<CreateReplicaSliceOptions<TStore, TParams, TData, TFetched>, 'driver'> & {
+    live?: ReplicaLiveOptions<TParams, TData>;
+  },
 ) => {
   const { get, set, stateKey, view } = options;
-  const slice = createCoreReplicaSlice(resource, {
+  const writes = live ? createLiveWrites() : undefined;
+  const core = createCoreReplicaSlice(resource, {
     driver: replicaSWRDriver,
     ...options,
     set: (partial, replace, action) => {
       set(partial, replace, action);
       notifyReplicaDevtools();
+      writes?.notify();
     },
   });
+  const slice = live && writes ? withLive(core, { get, live, resource, view, writes }) : core;
 
   registerReplicaDevtools(resource, { get, slice, stateKey, view });
-  return slice;
+
+  const useSync: typeof slice.useSync = (params, syncOptions) => {
+    const sync = slice.useSync(params, syncOptions);
+    const enabled = syncOptions?.enabled !== false;
+    const dedupingInterval = syncOptions?.dedupingInterval ?? 0;
+    const key = enabled && params ? resource.key(params) : undefined;
+    const query = enabled && params ? resource.query(params) : undefined;
+
+    const replicaState =
+      dedupingInterval && key !== undefined && query !== undefined
+        ? (get() as Record<string, ReplicaState<TData> | undefined>)[stateKey as string]
+        : undefined;
+    const entry = key !== undefined ? replicaState?.entries[key] : undefined;
+    const hasQueryMismatch = entry !== undefined && entry.query !== query;
+
+    // Only touch `sync.isValidating` on a shared-slot query mismatch: SWR tracks
+    // property reads on its return object, so reading it unconditionally would
+    // subscribe every caller to validation re-renders.
+    const isValidatingRef = useRef(false);
+    isValidatingRef.current = hasQueryMismatch ? sync.isValidating : false;
+    const revalidateRef = useRef(sync.revalidate);
+    revalidateRef.current = sync.revalidate;
+
+    useEffect(() => {
+      if (!dedupingInterval || key === undefined || query === undefined) return;
+      const currentState = (get() as Record<string, ReplicaState<TData> | undefined>)[
+        stateKey as string
+      ];
+      const currentEntry = currentState?.entries[key];
+      // Shared-slot replicas map multiple filter queries (`query`) onto one
+      // store entry (`key`), while SWR dedupes by full params. Switching A -> B
+      // -> A inside `dedupingInterval` leaves the slot on B because SWR skips
+      // both `fetcher` and `onSuccess` for A. Force a revalidation whenever the
+      // slot holds another query and SWR did not already start a request.
+      // `slice.useSync` runs `ensureScope(scope)` in `useLayoutEffect` before
+      // this effect, so stale-scope entries are already cleared here.
+      if (currentEntry !== undefined && currentEntry.query !== query && !isValidatingRef.current) {
+        void revalidateRef.current();
+      }
+    }, [dedupingInterval, key, query]);
+
+    return sync;
+  };
+
+  return {
+    ...slice,
+    useSync,
+  } as WithLiveSyncOptions<typeof core>;
 };
 
+/**
+ * A live slice's `useSync` also takes `live: false`: a caller that only shows the value reads it
+ * without polling or holding a stream open.
+ */
+type WithLiveSyncOptions<TSlice> = TSlice extends {
+  useSync: (params: infer TParams, options?: infer TOptions) => infer TResult;
+}
+  ? Omit<TSlice, 'useSync'> & {
+      useSync: (params: TParams, options?: TOptions & { live?: boolean }) => TResult;
+    }
+  : TSlice;
+
+export type { ReplicaLiveOptions } from './live';
 export { AppIndexedDBStorage, AppLocalStorage } from './storage';
 export * from 'local-replica';
 export {

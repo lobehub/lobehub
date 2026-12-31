@@ -318,7 +318,10 @@ export interface SetTaskScheduleParams {
   identifier: string;
   /** Cap on the number of scheduled executions; null = unlimited. */
   maxExecutions?: number | null;
-  /** Whether a successful scheduled run notifies the owner (default true). Failures always notify. */
+  /**
+   * Whether a successful scheduled run notifies the owner. Default true, or false when
+   * `channelDelivery` is set (the answer already posts to the Channel). Failures always notify.
+   */
   notifyOnSuccess?: boolean;
   /** Cron expression for scheduled mode. Pass null to clear. */
   schedulePattern?: string | null;

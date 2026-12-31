@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { render, screen } from '@testing-library/react';
-import { createElement, type ReactNode } from 'react';
+import { createElement, type CSSProperties, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ActionBarContext } from './context';
@@ -23,10 +23,16 @@ vi.mock('../ActionBar/config', async () => {
 });
 
 vi.mock('@lobehub/editor/react', () => ({
-  ChatInputActions: ({ items }: { items: { children?: ReactNode; key: string }[] }) =>
+  ChatInputActions: ({
+    items,
+    style,
+  }: {
+    items: { children?: ReactNode; key: string }[];
+    style?: CSSProperties;
+  }) =>
     createElement(
       'div',
-      {},
+      { 'data-testid': 'chat-input-actions', style },
       items.map((item) => createElement('div', { key: item.key }, item.children)),
     ),
 }));
@@ -74,5 +80,11 @@ describe('ActionToolbar', () => {
     render(createElement(ActionToolbar));
 
     expect(screen.getByTestId('probe').dataset.size).toBe('none');
+  });
+
+  it('does not add inline left padding so the host action bar owns outer inset', () => {
+    render(createElement(ActionToolbar));
+
+    expect(screen.getByTestId('chat-input-actions').style.paddingLeft).toBe('');
   });
 });

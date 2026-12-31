@@ -4,8 +4,7 @@ import type {
   UserMemoryInsert,
 } from '@lobechat/types';
 import { IdentityTypeEnum, RelationshipEnum } from '@lobechat/types';
-import type { AnyColumn } from 'drizzle-orm';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 
 import { merge } from '@/utils/merge';
 
@@ -18,7 +17,7 @@ import type {
   IdentityEntryPayload,
   UpdateIdentityEntryParams,
 } from './types';
-import { coerceDate } from './utils';
+import { coerceDate, isPlainRecord, mergeMetadataKeysSql } from './utils';
 
 const normalizeRelationshipValue = (input: unknown): RelationshipEnum | null => {
   if (typeof input !== 'string') return null;
@@ -35,17 +34,6 @@ const normalizeIdentityTypeValue = (input: unknown): IdentityTypeEnum | null => 
     ? (normalized as IdentityTypeEnum)
     : null;
 };
-
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
-
-/**
- * Shallow-merge supplied metadata keys over the stored object inside the UPDATE itself, so
- * concurrent partial updates of different keys cannot overwrite each other with a stale read.
- * A stored value that is not a JSON object is treated as empty.
- */
-const mergeMetadataKeysSql = (column: AnyColumn, supplied: Record<string, unknown>) =>
-  sql`(CASE WHEN jsonb_typeof(${column}) = 'object' THEN ${column} ELSE '{}'::jsonb END) || ${JSON.stringify(supplied)}::jsonb`;
 
 export const addIdentityEntry = async (
   ctx: UserMemoryModelContext,

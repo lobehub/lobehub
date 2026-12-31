@@ -7,6 +7,7 @@ import { agentSteerQueueRouter } from '../agentSteerQueue';
 
 const mocks = vi.hoisted(() => ({
   append: vi.fn(),
+  status: vi.fn(),
   entryState: vi.fn(),
   isRunningOperationAlive: vi.fn(),
   list: vi.fn(),
@@ -58,7 +59,10 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 const serverDB = {
   select: () => ({
     from: () => ({
-      where: () => ({ orderBy: () => ({ limit: async () => mocks.liveCandidates() }) }),
+      where: () => ({
+        limit: async () => [{ status: mocks.status() }],
+        orderBy: () => ({ limit: async () => mocks.liveCandidates() }),
+      }),
     }),
   }),
 };
@@ -85,6 +89,7 @@ describe('agentSteerQueueRouter.append', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.liveCandidates.mockReturnValue([{ id: 'op-1' }]);
+    mocks.status.mockReturnValue('done');
     mocks.isRunningOperationAlive.mockResolvedValue(true);
     mocks.append.mockResolvedValue(1);
     mocks.remove.mockResolvedValue(true);
@@ -303,6 +308,19 @@ describe('agentSteerQueueRouter.append', () => {
       'q-1',
     );
   });
+
+  it.each(['interrupted', 'error'])(
+    'takes a late append back when a run ends with %s',
+    async (status) => {
+      mocks.status.mockReturnValue(status);
+      mocks.isRunningOperationAlive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await expect(caller().append(appendInput)).resolves.toEqual({
+        queued: false,
+        reason: 'idle',
+      });
+      expect(mocks.remove).toHaveBeenCalled();
+    },
+  );
 
   it('reports queued when the drain already took the entry it tried to take back', async () => {
     mocks.isRunningOperationAlive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);

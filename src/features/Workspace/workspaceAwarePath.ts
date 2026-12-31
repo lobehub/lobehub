@@ -68,6 +68,7 @@ export const WORKSPACE_SETTINGS_TABS: ReadonlySet<string> = new Set([
   // Legacy alias: integrations moved to `/marketplace/connector`; the routers
   // keep a redirect, and the install callbacks still return here.
   'integrations',
+  'invoices',
   'labels',
   'labs',
   'members',

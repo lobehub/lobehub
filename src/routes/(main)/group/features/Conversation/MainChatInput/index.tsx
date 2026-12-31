@@ -5,6 +5,9 @@ import { memo } from 'react';
 import { type ActionKeys } from '@/features/ChatInput';
 import { ChatInput } from '@/features/Conversation';
 import { useChatStore } from '@/store/chat';
+import { isMobileSurface } from '@/utils/mobileSurface';
+
+import { useGroupMentionItems } from './useGroupMentionItems';
 
 const leftActions: ActionKeys[] = [
   'search',
@@ -15,6 +18,9 @@ const leftActions: ActionKeys[] = [
   '---',
   ['typo', 'params', 'clear'],
 ];
+
+// A phone keeps them behind one "+" like the single chat, so the input row stays short.
+const mobileLeftActions: ActionKeys[] = ['plus', 'voiceDictation'];
 
 const rightActions: ActionKeys[] = ['model', 'voiceMessage', 'contextWindow'];
 const sendButtonProps = { shape: 'round' } as const;
@@ -28,10 +34,13 @@ const sendButtonProps = { shape: 'round' } as const;
  * Only adds MessageFromUrl for desktop mode.
  */
 const MainChatInput = memo(() => {
+  const mentionItems = useGroupMentionItems();
+
   return (
     <ChatInput
       skipScrollMarginWithList
-      leftActions={leftActions}
+      leftActions={isMobileSurface() ? mobileLeftActions : leftActions}
+      mentionItems={mentionItems}
       rightActions={rightActions}
       sendButtonProps={sendButtonProps}
       onEditorReady={(instance) => {

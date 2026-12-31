@@ -1,43 +1,53 @@
 import { DEFAULT_LANG } from '@/const/locale';
 import { applyBrandStrings } from '@/locales/brandPostProcessor';
-import { type Locales, type NS } from '@/locales/resources';
+import { type Locales } from '@/locales/resources';
 import { normalizeLocale } from '@/locales/resources';
-import { unwrapESMModule } from '@/utils/esm/unwrapESMModule';
-import { loadI18nNamespaceModuleWithFallback } from '@/utils/i18n/loadI18nNamespaceModule';
+
+type ServerNamespace = 'auth' | 'metadata';
+type NamespaceModule = { default: Record<string, string> };
+
+// Only the SPA HTML shells translate on the server. A templated import through the `@` alias
+// survives the server bundle unresolved and fails at runtime, so the files are globbed instead.
+const defaultLoaders = import.meta.glob<NamespaceModule>([
+  '../../../packages/locales/src/default/auth.ts',
+  '../../../packages/locales/src/default/metadata.ts',
+]);
+const localeLoaders = import.meta.glob<NamespaceModule>([
+  '../../../locales/*/auth.json',
+  '../../../locales/*/metadata.json',
+]);
+
+const loadDefault = (ns: ServerNamespace) =>
+  defaultLoaders[`../../../packages/locales/src/default/${ns}.ts`]();
+
+const loadLocale = (ns: ServerNamespace, locale: string) => {
+  if (locale === DEFAULT_LANG) return loadDefault(ns);
+
+  const load = localeLoaders[`../../../locales/${locale}/${ns}.json`];
+  if (load) return load();
+
+  console.warn(`Translation file for ${locale}/${ns} not found, falling back to default`);
+  return loadDefault(ns);
+};
 
 export const getLocale = async (hl?: string): Promise<Locales> => {
   if (hl) return normalizeLocale(hl) as Locales;
   return DEFAULT_LANG as Locales;
 };
 
-export const translation = async (ns: NS = 'common', hl: string) => {
+export const translation = async (ns: ServerNamespace, hl: string) => {
   let defaultI18ns: Record<string, string> = {};
   let i18ns: Record<string, string> = {};
   const lng = await getLocale(hl);
 
-  const loadTranslations = async (locale: string) => {
-    return loadI18nNamespaceModuleWithFallback({
-      defaultLang: DEFAULT_LANG,
-      lng: locale,
-      normalizeLocale,
-      ns,
-      onFallback: () => {
-        console.warn(`Translation file for ${locale}/${ns} not found, falling back to default`);
-      },
-    });
-  };
-
   try {
-    const defaultTranslationsPromise = loadTranslations(DEFAULT_LANG);
-    const localeTranslationsPromise =
-      lng === DEFAULT_LANG ? defaultTranslationsPromise : loadTranslations(lng);
     const [defaultTranslations, localeTranslations] = await Promise.all([
-      defaultTranslationsPromise,
-      localeTranslationsPromise,
+      loadDefault(ns),
+      loadLocale(ns, lng),
     ]);
 
-    defaultI18ns = unwrapESMModule(defaultTranslations);
-    i18ns = unwrapESMModule(localeTranslations);
+    defaultI18ns = defaultTranslations.default;
+    i18ns = localeTranslations.default;
   } catch (e) {
     console.error('Error while reading translation file', e);
   }

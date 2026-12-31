@@ -87,6 +87,7 @@ export class ServerContextBuilder implements ContextBuilder {
       contextAccounting,
       messages: result.processedMessages,
       contextReplaySnapshot: result.contextReplaySnapshot,
+      ...(result.executionModel && { executionModel: result.executionModel }),
       getToolActivationContext: result.getToolActivationContext,
       modelParameters: {
         ...result.resolvedExtendParams,

@@ -42,6 +42,8 @@ const fileState = vi.hoisted(() => ({
   restoreChatContextSelections: restoreChatContextSelectionsMock,
 }));
 
+const recentTopicMock = vi.hoisted(() => ({ confirm: vi.fn(), discard: vi.fn() }));
+
 const homeState = vi.hoisted(() => ({
   agentGroups: [],
   homeInputLoading: false,
@@ -55,6 +57,7 @@ const homeState = vi.hoisted(() => ({
   sendAsGroup: vi.fn(),
   sendAsResearch: vi.fn(),
   sendAsWrite: vi.fn(),
+  startRecentTopic: vi.fn(() => recentTopicMock),
   ungroupedAgents: [] as any[],
 }));
 
@@ -171,6 +174,9 @@ describe('Home InputArea useSend', () => {
     routerMock.push.mockReset();
     routerMock.replace.mockReset();
     sendMessageMock.mockReset();
+    homeState.startRecentTopic.mockClear();
+    recentTopicMock.confirm.mockReset();
+    recentTopicMock.discard.mockReset();
     clearContentMock.mockReset();
     clearChatUploadFileListMock.mockReset();
     clearChatUploadFileListMock.mockImplementation(
@@ -202,7 +208,7 @@ describe('Home InputArea useSend', () => {
     activeWorkspaceSlugMock.value = null;
   });
 
-  it('routes cold homepage sends to the created topic instead of relying on ChatHydration timing', async () => {
+  it('opens cold homepage sends in place and routes them to the created topic', async () => {
     const { result } = renderHook(() => useSend());
     const params: Parameters<SendButtonHandler>[0] = {
       clearContent: vi.fn(),
@@ -222,7 +228,8 @@ describe('Home InputArea useSend', () => {
         onTopicCreated: expect.any(Function),
       }),
     );
-    expect(routerMock.push).toHaveBeenCalledWith('/agent/agt_inbox');
+    // In place, beside the Home sidebar: the draft page names its agent until the topic exists.
+    expect(routerMock.push).toHaveBeenCalledWith('/topic?agent=agt_inbox', { replace: true });
 
     const sentPayload = sendMessageMock.mock.calls[0][0];
 
@@ -233,7 +240,37 @@ describe('Home InputArea useSend', () => {
       await sentPayload.onTopicCreated('tpc_created');
     });
 
-    expect(routerMock.replace).toHaveBeenCalledWith('/agent/agt_inbox/tpc_created');
+    expect(routerMock.replace).toHaveBeenCalledWith('/topic/tpc_created', {
+      flushSync: true,
+      query: { agent: 'agt_inbox' },
+      replace: true,
+    });
+  });
+
+  it('lists the conversation in Recent from the send until its topic exists', async () => {
+    let settle!: () => void;
+    sendMessageMock.mockReturnValue(new Promise<void>((resolve) => (settle = resolve)));
+    const { result } = renderHook(() => useSend());
+
+    await act(async () => {
+      await result.current.send({
+        clearContent: vi.fn(),
+        editor: {} as Parameters<SendButtonHandler>[0]['editor'],
+        getEditorData: () => undefined,
+        getMarkdownContent: () => 'hello',
+      });
+    });
+    expect(homeState.startRecentTopic).toHaveBeenCalledWith({
+      agentId: 'agt_inbox',
+      message: 'hello',
+    });
+    expect(recentTopicMock.discard).not.toHaveBeenCalled();
+
+    sendMessageMock.mock.calls[0][0].onTopicCreated('tpc_created');
+    expect(recentTopicMock.confirm).toHaveBeenCalledWith('tpc_created');
+
+    await act(async () => settle());
+    expect(recentTopicMock.discard).toHaveBeenCalledTimes(1);
   });
 
   describe('when the server refuses the run after Home navigated away', () => {
@@ -350,7 +387,7 @@ describe('Home InputArea useSend', () => {
         message: 'hello custom agent',
       }),
     );
-    expect(routerMock.push).toHaveBeenCalledWith('/agent/agt_custom');
+    expect(routerMock.push).toHaveBeenCalledWith('/topic?agent=agt_custom', { replace: true });
   });
 
   it('captures the active workspace slug in default homepage sends', async () => {

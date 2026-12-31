@@ -32,6 +32,7 @@ import {
   MonitorIcon,
   PlayIcon,
   PowerIcon,
+  ScreenShareIcon,
   ServerCogIcon,
   ServerIcon,
   Share2Icon,
@@ -43,13 +44,20 @@ import { useTranslation } from 'react-i18next';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
+import HostPermissionsButton from '@/features/DeviceStreaming/HostPermissionsButton';
+import RemoteControlRow from '@/features/DeviceStreaming/RemoteControl/RemoteControlRow';
+import { useRemoteControlStatus } from '@/features/DeviceStreaming/RemoteControl/useRemoteControlStatus';
+import UnattendedViewers from '@/features/DeviceStreaming/UnattendedViewers';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
+import { useUserStore } from '@/store/user';
+import { labPreferSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
 import { formatSize } from '@/utils/format';
+import { isMacOS } from '@/utils/platform';
 
 import Connections from './Connections';
-import { refreshDeviceList } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { BoundAgentList, RunningTopicList } from './DeviceActivity';
 import DeviceHealth, { HealthLegend } from './DeviceHealth';
 import {
@@ -259,22 +267,40 @@ interface DeviceOverviewProps {
 const KeepAwakeCard = () => {
   const { t } = useTranslation('setting');
   const { enabled, isLoading, setKeepAwake } = useGatewayKeepAwake();
+  // Windows remote control sits behind the Remote view lab, like viewing other devices; once
+  // installed it stays here, so it can be turned off with the lab off too.
+  const remoteView = useUserStore(labPreferSelectors.enableDeviceStreaming);
 
   return (
     <DetailCard icon={MonitorIcon} title={t('devices.thisComputer')}>
-      <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
-        <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
-          <Text weight={500}>{t('devices.keepAwake.title')}</Text>
-          <Text fontSize={12} type={'secondary'}>
-            {t('devices.keepAwake.desc')}
-          </Text>
+      <Flexbox gap={20}>
+        <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+          <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
+            <Text weight={500}>{t('devices.keepAwake.title')}</Text>
+            <Text fontSize={12} type={'secondary'}>
+              {t('devices.keepAwake.desc')}
+            </Text>
+          </Flexbox>
+          <Switch
+            checked={!!enabled}
+            disabled={isLoading}
+            onChange={(checked) => void setKeepAwake(checked)}
+          />
         </Flexbox>
-        <Switch
-          checked={!!enabled}
-          disabled={isLoading}
-          onChange={(checked) => void setKeepAwake(checked)}
-        />
+        <RemoteControlRow labEnabled={remoteView} />
       </Flexbox>
+    </DetailCard>
+  );
+};
+
+/** This PC's "Always allow" viewers, while Windows remote control is on. */
+const WindowsUnattendedViewersCard = ({ rowClassName }: { rowClassName: string }) => {
+  const { t } = useTranslation('device');
+  const { data } = useRemoteControlStatus();
+  if (!data?.supported || data.state !== 'running') return null;
+  return (
+    <DetailCard icon={ScreenShareIcon} padded={false} title={t('streaming.unattended.titlePc')}>
+      <UnattendedViewers rowClassName={rowClassName} />
     </DetailCard>
   );
 };
@@ -290,6 +316,7 @@ const DeviceOverview = ({
   isCurrent,
 }: DeviceOverviewProps) => {
   const { t } = useTranslation('setting');
+  const { t: tDevice } = useTranslation('device');
   const { data, error } = useDeviceMetricSeries(device.deviceId, device.scope);
   const usage = latestUsageView({ data, error });
   const latest = usage.loading ? null : usage.latest;
@@ -329,6 +356,7 @@ const DeviceOverview = ({
             deviceId: share.deviceId,
           });
           refreshDeviceList();
+          void refreshOwnDeviceQuota();
         } catch (error) {
           toast.error((error as Error).message);
           throw error;
@@ -518,6 +546,21 @@ const DeviceOverview = ({
       )}
 
       {isDesktop && isCurrent && <KeepAwakeCard />}
+
+      {/* This Mac's "Always allow" viewers for desktop streaming; only a Mac publishes. */}
+      {isDesktop && isCurrent && isMacOS() && (
+        <DetailCard
+          extra={<HostPermissionsButton />}
+          icon={ScreenShareIcon}
+          padded={false}
+          title={tDevice('streaming.unattended.title')}
+        >
+          <UnattendedViewers rowClassName={styles.row} />
+        </DetailCard>
+      )}
+      {isDesktop && isCurrent && !isMacOS() && (
+        <WindowsUnattendedViewersCard rowClassName={styles.row} />
+      )}
 
       {device.scope === 'personal' && !!device.sharedWorkspaces?.length && (
         <DetailCard icon={Share2Icon} padded={false} title={t('devices.share.detailLabel')}>

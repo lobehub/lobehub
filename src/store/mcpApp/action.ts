@@ -1,23 +1,18 @@
 import { useGlobalStore } from '@/store/global';
-import { getServerConfigStoreState, serverConfigSelectors } from '@/store/serverConfig';
 
 import {
   initialState,
   type McpAppConversationHost,
   type McpAppEntryState,
   type McpAppViewState,
+  type McpLinkApp,
   useMcpAppStore,
 } from './store';
 
-const enabled = () => {
-  const state = getServerConfigStoreState();
-  return !!state && serverConfigSelectors.enableMcpApps(state);
-};
 export const mcpAppTabKey = (id: string) => `mcp-app:${id}`;
 export class McpAppActionImpl {
   reset = () => useMcpAppStore.setState(initialState, false, 'mcpApp/reset');
   registerHost = (scope: string, host: McpAppConversationHost) => {
-    if (!enabled()) return () => {};
     useMcpAppStore.setState(
       (s) => ({ hosts: { ...s.hosts, [scope]: host } }),
       false,
@@ -35,7 +30,6 @@ export class McpAppActionImpl {
     };
   };
   registerPanel = (scope: string) => {
-    if (!enabled()) return () => {};
     useMcpAppStore.setState(
       (s) => ({ panels: { ...s.panels, [scope]: true } }),
       false,
@@ -49,7 +43,6 @@ export class McpAppActionImpl {
       );
   };
   registerView = (id: string, view: Omit<McpAppViewState, 'mode'>) => {
-    if (!enabled()) return;
     useMcpAppStore.setState(
       (s) => ({
         views: {
@@ -62,7 +55,6 @@ export class McpAppActionImpl {
     );
   };
   watchElicitation = (scope: string, deadline: number) => {
-    if (!enabled()) return;
     useMcpAppStore.setState(
       (s) => ({
         elicitationWatchUntil: {
@@ -85,7 +77,7 @@ export class McpAppActionImpl {
   place = (id: string, declared: 'inline' | 'fullscreen') => {
     const state = useMcpAppStore.getState();
     const view = state.views[id];
-    if (!enabled() || !view || view.placed) return;
+    if (!view || view.placed) return;
     const wanted = declared === 'fullscreen' || view.inPanel ? 'fullscreen' : 'inline';
     const mode = wanted === 'fullscreen' && state.panels[view.scope] ? 'fullscreen' : 'inline';
     const live = this.consumeLive(id);
@@ -104,7 +96,7 @@ export class McpAppActionImpl {
    */
   ownFrame = (id: string, owner: number) => {
     const view = useMcpAppStore.getState().views[id];
-    if (!enabled() || !view || view.frameOwner === owner) return;
+    if (!view || view.frameOwner === owner) return;
     useMcpAppStore.setState(
       (s) => ({ views: { ...s.views, [id]: { ...s.views[id], frameOwner: owner } } }),
       false,
@@ -126,7 +118,7 @@ export class McpAppActionImpl {
   reveal = (id: string) => {
     const state = useMcpAppStore.getState();
     const view = state.views[id];
-    if (enabled() && view?.mode === 'fullscreen' && state.panels[view.scope])
+    if (view?.mode === 'fullscreen' && state.panels[view.scope])
       useGlobalStore.getState().openWorkingSidebar(mcpAppTabKey(id));
   };
   /**
@@ -141,7 +133,7 @@ export class McpAppActionImpl {
   ) => {
     const state = useMcpAppStore.getState();
     const view = state.views[id];
-    if (!enabled() || !view) return;
+    if (!view) return;
     const move =
       !view.settled &&
       resolved !== view.mode &&
@@ -161,7 +153,7 @@ export class McpAppActionImpl {
       useGlobalStore.getState().openWorkingSidebar(mcpAppTabKey(id));
   };
   markLive = (id: string) => {
-    if (enabled() && !useMcpAppStore.getState().liveCalls[id])
+    if (!useMcpAppStore.getState().liveCalls[id])
       useMcpAppStore.setState(
         (s) => ({ liveCalls: { ...s.liveCalls, [id]: true } }),
         false,
@@ -181,7 +173,7 @@ export class McpAppActionImpl {
     );
   };
   consumeLive = (id: string) => {
-    const live = enabled() && useMcpAppStore.getState().liveCalls[id];
+    const live = useMcpAppStore.getState().liveCalls[id];
     if (live)
       useMcpAppStore.setState(
         (s) => ({ liveCalls: { ...s.liveCalls, [id]: false } }),
@@ -194,7 +186,6 @@ export class McpAppActionImpl {
     const state = useMcpAppStore.getState();
     const view = state.views[id];
     if (
-      !enabled() ||
       !view ||
       !view.availableModes?.includes(mode) ||
       (mode === 'fullscreen' && !state.panels[view.scope])
@@ -213,9 +204,8 @@ export class McpAppActionImpl {
    * its first call runs must not give the new call a number the old one has.
    */
   #lastEntryRequest = 0;
-  /** An entrypoint tab starts its `{}` tool call; returns the call's number, 0 when off. */
+  /** An entrypoint tab starts its `{}` tool call; returns the call's number. */
   startEntry = (id: string) => {
-    if (!enabled()) return 0;
     const request = ++this.#lastEntryRequest;
     useMcpAppStore.setState(
       (s) => ({ entries: { ...s.entries, [id]: { request, status: 'opening' } } }),
@@ -238,13 +228,23 @@ export class McpAppActionImpl {
       'mcpApp/settleEntry',
     );
   };
+  setLinkApps = (linkApps: McpLinkApp[]) =>
+    useMcpAppStore.setState({ linkApps }, false, 'mcpApp/setLinkApps');
+  showLink = (id: string, url: string) =>
+    useMcpAppStore.setState(
+      (s) => ({ links: { ...s.links, [id]: { id: (s.links[id]?.id ?? 0) + 1, url } } }),
+      false,
+      'mcpApp/showLink',
+    );
   /** The tab closed: opening it again calls the tool afresh. */
   forgetEntries = (ids: string[]) => {
     const gone = new Set(ids);
-    const { entries } = useMcpAppStore.getState();
+    const { entries, links } = useMcpAppStore.getState();
     if (!Object.keys(entries).some((id) => gone.has(id))) return;
+    const kept = <T>(all: Record<string, T>) =>
+      Object.fromEntries(Object.entries(all).filter(([id]) => !gone.has(id)));
     useMcpAppStore.setState(
-      { entries: Object.fromEntries(Object.entries(entries).filter(([id]) => !gone.has(id))) },
+      { entries: kept(entries), links: kept(links) },
       false,
       'mcpApp/forgetEntries',
     );

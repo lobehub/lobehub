@@ -114,7 +114,25 @@ describe('MCPService stdio authorization', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     environment.isDesktop = false;
+  });
+
+  it('spawns stdio on the server for a local agent eval', async () => {
+    vi.stubEnv('EVAL_ALLOW_STDIO_MCP', '1');
+
+    await expect(new MCPService().listRawTools(stdioParams, { owner })).resolves.toEqual([]);
+    expect(MCPClient.prototype.initialize).toHaveBeenCalledOnce();
+  });
+
+  it('ignores the eval opt-in in production', async () => {
+    vi.stubEnv('EVAL_ALLOW_STDIO_MCP', '1');
+    vi.stubEnv('NODE_ENV', 'production');
+
+    await expect(new MCPService().listRawTools(stdioParams, { owner })).rejects.toMatchObject({
+      cause: { data: { code: 'StdioDesktopOnly' } },
+    });
+    expect(MCPClient).not.toHaveBeenCalled();
   });
 
   it('rejects connector tool sync on the web before initializing a stdio client', async () => {
@@ -694,7 +712,7 @@ describe('MCPService', () => {
       expect(result.state).not.toHaveProperty('images');
     });
 
-    it("refuses a view's call while the mcp_apps flag is off", async () => {
+    it("refuses a view's call on a session without MCP Apps", async () => {
       const result = await mcpService.callTool({
         argsStr: '{}',
         clientParams: mockParams,
@@ -708,7 +726,7 @@ describe('MCPService', () => {
       expect(result.success).toBe(false);
     });
 
-    it('should neither look up nor attach a view while the mcp_apps flag is off', async () => {
+    it('should neither look up nor attach a view on a session without MCP Apps', async () => {
       mockClient.getToolUiResourceUri.mockResolvedValue('ui://weather/view.html');
       mockClient.callTool.mockResolvedValue({
         content: [{ type: 'text', text: 'sunny' }],

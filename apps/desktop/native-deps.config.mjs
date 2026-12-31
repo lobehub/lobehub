@@ -51,8 +51,10 @@ export const dependencyOptions = {
  * `build:native` script is what the packaging pipeline invokes — so renaming
  * or adding an addon package never requires touching this file.
  */
-export function discoverFirstPartyNativeAddons() {
-  const scopeDir = path.join(configDir, 'node_modules', '@lobechat');
+export function discoverFirstPartyNativeAddons({
+  scopeDir = path.join(configDir, 'node_modules', '@lobechat'),
+  targetPlatform = getTargetPlatform(),
+} = {}) {
   let entries;
   try {
     entries = fs.readdirSync(scopeDir);
@@ -60,7 +62,6 @@ export function discoverFirstPartyNativeAddons() {
     return [];
   }
 
-  const targetPlatform = getTargetPlatform();
   const addons = [];
   for (const entry of entries) {
     // pnpm renames displaced real directories (e.g. earlier copyModulesToSource
@@ -80,8 +81,9 @@ export function discoverFirstPartyNativeAddons() {
     if (Array.isArray(platforms) && !platforms.includes(targetPlatform)) continue;
 
     addons.push({
-      hasBuildScript: Boolean(packageJson.scripts?.['build:native']),
+      buildScript: packageJson.scripts?.['build:native'],
       name: packageJson.name,
+      packageDir: fs.realpathSync(packageDir),
     });
   }
   return addons;
@@ -89,11 +91,17 @@ export function discoverFirstPartyNativeAddons() {
 
 const firstPartyNativeAddons = discoverFirstPartyNativeAddons();
 
-export function buildFirstPartyNativeAddons() {
-  for (const addon of firstPartyNativeAddons) {
-    if (!addon.hasBuildScript) continue;
+export function buildFirstPartyNativeAddons(addons = firstPartyNativeAddons, execute = execSync) {
+  for (const addon of addons) {
+    if (!addon.buildScript) continue;
     console.info(`🔧 Building native addon ${addon.name}...`);
-    execSync(`pnpm --filter ${addon.name} build:native`, { cwd: configDir, stdio: 'inherit' });
+    // Run the addon's script itself instead of `pnpm --filter <name> build:native`:
+    // pnpm verifies dependencies before every script and reinstalls the workspace
+    // when packaging has already updated package.json (setDesktopVersion). That
+    // reinstall runs inside electron-builder, and on Windows it fails to remove a
+    // locked node_modules entry (ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR,
+    // Access is denied), breaking the whole desktop build.
+    execute(addon.buildScript, { cwd: addon.packageDir, stdio: 'inherit' });
   }
 }
 
@@ -109,6 +117,8 @@ export const nativeModules = [
   ...(isDarwin ? ['node-mac-permissions'] : []),
   '@lydell/node-pty',
   'get-windows',
+  // Device streaming transport (libdatachannel); prebuilds come as @node-datachannel/<platform>.
+  'node-datachannel',
   'node-screenshots',
 ];
 
@@ -136,11 +146,14 @@ export function getNativeModulesFilesConfig() {
 export function getAsarUnpackPatterns() {
   return [
     ...firstPartyNativeAddons.map((addon) => `node_modules/${addon.name}/build/Release/*.node`),
+    // Remote view drops files with this helper; an executable cannot run from inside the asar.
+    'node_modules/@lobechat/electron-mac-stream/build/Release/lobehub-drop',
     'node_modules/@lydell/node-pty-*/prebuilds/**/*.node',
     'node_modules/@lydell/node-pty-*/prebuilds/*/spawn-helper',
     'node_modules/font-list/libs/darwin/fontlist',
     'node_modules/get-windows/main',
     'node_modules/node-mac-permissions/build/Release/permissions.node',
+    'node_modules/@node-datachannel/*/*.node',
     'node_modules/node-screenshots-*/*.node',
   ];
 }

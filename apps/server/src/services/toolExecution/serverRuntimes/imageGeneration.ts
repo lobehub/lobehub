@@ -1,8 +1,10 @@
 import type { ImageGenerationModelSummary } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationExecutionRuntime } from '@lobechat/builtin-tool-image-generation/executionRuntime';
-import type { AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
+import { BRANDING_PROVIDER } from '@lobechat/business-const';
+import type { AiFullModelCard, ModelParamsSchema } from 'model-bank';
 
+import { isBusinessRoutedImageModel } from '@/business/server/image-generation/resolveImageModel';
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
 import { aiProviderRouter } from '@/server/routers/lambda/aiProvider';
 import { generationRouter } from '@/server/routers/lambda/generation';
@@ -10,10 +12,10 @@ import { generationTopicRouter } from '@/server/routers/lambda/generationTopic';
 import { imageRouter } from '@/server/routers/lambda/image';
 import { filterHiddenProviderModels } from '@/utils/aiProvider';
 
-import { buildToolSpendOrigin } from './spendOrigin';
+import { generationToolContext, listVisitorGenerationModels } from './generationTool';
 import { type ServerRuntimeRegistration } from './types';
 
-const normalizeModel = (model: AiProviderModelListItem): ImageGenerationModelSummary => ({
+const normalizeModel = (model: AiFullModelCard): ImageGenerationModelSummary => ({
   description: model.description,
   displayName: model.displayName,
   id: model.id,
@@ -29,28 +31,18 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
       throw new Error('userId is required for Image Generation tool execution');
     }
 
-    const callerContext = {
-      clientIp: context.clientIp,
-      spendOrigin: buildToolSpendOrigin(context),
-      userId: context.userId,
-      workspaceId: context.workspaceId,
-    };
-    const aiModelCaller = aiModelRouter.createCaller(callerContext);
-    const aiProviderCaller = aiProviderRouter.createCaller(callerContext);
+    const { callerContext, visibility, visitor } = generationToolContext(context, 'image');
+    const aiModelCaller = visitor ? undefined : aiModelRouter.createCaller(callerContext);
+    const aiProviderCaller = visitor ? undefined : aiProviderRouter.createCaller(callerContext);
     const generationCaller = generationRouter.createCaller(callerContext);
     const generationTopicCaller = generationTopicRouter.createCaller(callerContext);
     const imageCaller = imageRouter.createCaller(callerContext);
 
     return new ImageGenerationExecutionRuntime({
       createGenerationTopic: (type, title) =>
-        generationTopicCaller.createTopic({
-          title,
-          type,
-          ...(context.agentVisibility === 'private' || context.agentVisibility === 'public'
-            ? { visibility: context.agentVisibility }
-            : {}),
-        }),
-      createImage: (payload) => imageCaller.createImage(payload),
+        generationTopicCaller.createTopic({ title, type, ...visibility }),
+      createImage: (payload) =>
+        imageCaller.createImage(visitor ? { ...payload, provider: BRANDING_PROVIDER } : payload),
       getGenerationStatus: async ({ asyncTaskId, generationId }) => {
         const result = await generationCaller.getGenerationStatus({ asyncTaskId, generationId });
         return {
@@ -59,7 +51,17 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
           generationId,
         };
       },
+      isServerRoutedModel: isBusinessRoutedImageModel,
+      stopOnTerminalAccountError: context.acceptsImageToolErrorCard === true,
       listImageModels: async ({ provider, limit }) => {
+        if (visitor)
+          return listVisitorGenerationModels(
+            visitor.visitorUserId,
+            'image',
+            { provider, limit },
+            normalizeModel,
+          );
+        if (!aiProviderCaller || !aiModelCaller) throw new Error('Missing model caller');
         const runtimeState = await aiProviderCaller.getAiProviderRuntimeState({});
         const enabledProviders = provider
           ? runtimeState.enabledImageAiProviders.filter((item) => item.id === provider)

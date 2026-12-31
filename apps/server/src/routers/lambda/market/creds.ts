@@ -1,3 +1,4 @@
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import type { UserCredSummary } from '@lobechat/types';
 import { MarketAPIError, orgRefToPathSegment } from '@lobehub/market-sdk';
 import { TRPCError } from '@trpc/server';
@@ -25,6 +26,7 @@ import { SandboxExecutionBlockedError } from '@/server/services/sandbox/errors';
 import { resolveCredKey } from '@/server/utils/credKey';
 
 import { throwSandboxExecutionBlocked } from '../_helpers/sandboxExecutionBlocked';
+import { marketPathParam } from './pathParam';
 
 const log = debug('lambda-router:market:creds');
 
@@ -311,7 +313,7 @@ export const credsRouter = router({
 
   // Get skill credential status
   getSkillCredStatus: credsProcedure
-    .input(z.object({ skillIdentifier: z.string() }))
+    .input(z.object({ skillIdentifier: marketPathParam }))
     .query(async ({ ctx, input }) => {
       log('getSkillCredStatus input: %O', input);
 
@@ -424,6 +426,12 @@ export const credsRouter = router({
         });
       }
 
+      if (input.keys.some(isDeviceUnlockCredKey))
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'A device unlock password cannot be injected',
+        });
+
       // A browser tool can resume after the agent settings changed. Check
       // the actual injection keys again before creating a sandbox.
       if (input.agentId) {
@@ -533,7 +541,7 @@ export const credsRouter = router({
     .input(
       z.object({
         sandbox: z.boolean().optional().default(true),
-        skillIdentifier: z.string(),
+        skillIdentifier: marketPathParam,
       }),
     )
     .mutation(async ({ ctx, input }) => {

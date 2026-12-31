@@ -12,6 +12,8 @@ export interface WakeIdentity {
    */
   agentDescription?: string;
   agentName?: string;
+  /** How the agent talks, for the line that opens its reply. */
+  agentSpeakingStyle?: string;
   agentTitle?: string;
   /** What the owner is called in LobeHub: their full name and username. */
   ownerNames: string[];
@@ -38,7 +40,7 @@ const describeAgent = (agent: { description?: string | null; systemRole?: string
 };
 
 /**
- * Reads the agent's name, title and description and the owner's names, for the classifier to tell "the
+ * Reads the agent's name, title, description and speaking style and the owner's names, for the classifier to tell "the
  * assistant" and "the person who set it up" apart.
  *
  * Returns:
@@ -61,7 +63,7 @@ export const createWakeIdentityLoader = ({
 
     const [agent, user] = await Promise.all([
       db.query.agents.findFirst({
-        columns: { description: true, name: true, systemRole: true, title: true },
+        columns: { chatConfig: true, description: true, name: true, systemRole: true, title: true },
         where: eq(agents.id, agentId),
       }),
       db.query.users.findFirst({
@@ -73,6 +75,7 @@ export const createWakeIdentityLoader = ({
     const identity: WakeIdentity = {
       agentDescription: agent ? describeAgent(agent) : undefined,
       agentName: clean(agent?.name),
+      agentSpeakingStyle: clean(agent?.chatConfig?.speakingStyle),
       agentTitle: clean(agent?.title),
       ownerNames: [
         ...new Set([clean(user?.fullName), clean(user?.username)].filter((n): n is string => !!n)),

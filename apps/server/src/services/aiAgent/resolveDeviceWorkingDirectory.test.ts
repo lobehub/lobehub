@@ -1,3 +1,4 @@
+import { deriveWorktreePath } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -266,5 +267,118 @@ describe('repo identifiers are never a device cwd', () => {
         initialWorkingDirectory: 'lobehub/lobehub',
       }),
     ).toBe('lobehub/lobehub');
+  });
+});
+
+describe('resolveDeviceWorkingDirectoryConfig with a fixed directory', () => {
+  const base = {
+    deviceDefaultCwd: '/default',
+    deviceId: 'device-1',
+    fixedToAgentDirectory: true,
+    workingDirByDevice: { 'device-1': '/fixed' },
+  };
+
+  it('ignores a member-picked topic directory and initial directory', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        initialWorkingDirectory: '/initial',
+        topicWorkingDirectory: '/topic',
+      }),
+    ).toEqual({ path: '/fixed' });
+  });
+
+  it("keeps the topic's own worktree of the fixed repo", () => {
+    const worktree = { git: { activeWorktree: '/fixed/.wt/a' }, path: '/fixed' };
+    expect(
+      resolveDeviceWorkingDirectoryConfig({ ...base, topicWorkingDirectoryConfig: worktree }),
+    ).toEqual(worktree);
+  });
+
+  it('falls back to the device default when the agent has no pick', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        topicWorkingDirectory: '/topic',
+        workingDirByDevice: {},
+      }),
+    ).toEqual({ path: '/default' });
+  });
+});
+
+describe('fixed directory: alternate start paths', () => {
+  const base = {
+    deviceId: 'device-1',
+    fixedToAgentDirectory: true,
+    workingDirByDevice: { 'device-1': '/code/repo' },
+  };
+
+  it('drops a topic pin whose session path leaves the fixed repo', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        topicWorkingDirectoryConfig: { path: '/code/repo', sessionPath: '/other' },
+      }),
+    ).toEqual({ path: '/code/repo' });
+  });
+
+  it('drops a topic pin whose active worktree belongs to another repo', () => {
+    const other = deriveWorktreePath('/code/other', 'feat/x', { homeDir: '/Users/me' });
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        ...base,
+        topicWorkingDirectoryConfig: { git: { activeWorktree: other }, path: '/code/repo' },
+      }),
+    ).toEqual({ path: '/code/repo' });
+  });
+
+  it('keeps an app-made worktree of the fixed repo', () => {
+    const own = deriveWorktreePath('/code/repo', 'feat/x', { homeDir: '/Users/me' });
+    const pin = { git: { activeWorktree: own }, path: '/code/repo', sessionPath: own };
+    expect(
+      resolveDeviceWorkingDirectoryConfig({ ...base, topicWorkingDirectoryConfig: pin }),
+    ).toEqual(pin);
+  });
+});
+
+describe('fixed directory: member-written repos', () => {
+  it('cannot discard the fixed directory by listing it as a repo', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        deviceDefaultCwd: '/default',
+        deviceId: 'device-1',
+        fixedToAgentDirectory: true,
+        repos: ['/code/repo'],
+        workingDirByDevice: { 'device-1': '/code/repo' },
+      }),
+    ).toEqual({ path: '/code/repo' });
+  });
+});
+
+describe('an agent directory saved with the worktree of an earlier topic', () => {
+  const topicWorktree = '/Users/me/.lobehub/worktrees/repo-1a2b3c4d/202612212259-noble-otter';
+  const saved = {
+    git: { activeWorktree: topicWorktree, autoCreated: true, isWorktree: true },
+    path: '/repo',
+    repoType: 'git' as const,
+  };
+
+  it('starts a new topic in the source directory', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        deviceId: 'dev-1',
+        workingDirByDevice: { 'dev-1': saved },
+      }),
+    ).toEqual({ path: '/repo', repoType: 'git' });
+  });
+
+  it('keeps the worktree on the topic it was created for', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        deviceId: 'dev-1',
+        topicWorkingDirectoryConfig: saved,
+        workingDirByDevice: { 'dev-1': '/repo' },
+      }),
+    ).toBe(saved);
   });
 });

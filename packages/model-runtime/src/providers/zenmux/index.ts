@@ -1,8 +1,8 @@
 import { LOBE_DEFAULT_MODEL_LIST, ModelProvider } from 'model-bank';
-import urlJoin from 'url-join';
 
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime/createRuntime';
+import { joinBaseURL, rewriteBaseURLPath } from '../../utils/baseURL';
 import { detectModelProvider, processMultiProviderModelList } from '../../utils/modelParse';
 
 interface ZenMuxPricingEntry {
@@ -93,7 +93,9 @@ export const params = {
   },
   routers: (options) => {
     const baseURL = options.baseURL || DEFAULT_BASE_URL;
-    const userBaseURL = baseURL.replace(/\/v\d+[a-z]*\/?$/, '').replace(/\/api\/?$/, '');
+    const userBaseURL = rewriteBaseURLPath(baseURL, (path) =>
+      path.replace(/\/v\d+[a-z]*\/?$/, '').replace(/\/api\/?$/, ''),
+    );
 
     return [
       {
@@ -103,7 +105,7 @@ export const params = {
         ),
         options: {
           ...options,
-          baseURL: urlJoin(userBaseURL, '/api/anthropic'),
+          baseURL: joinBaseURL(userBaseURL, '/api/anthropic'),
         },
       },
       {
@@ -113,14 +115,14 @@ export const params = {
         ),
         options: {
           ...options,
-          baseURL: urlJoin(userBaseURL, '/api/vertex-ai'),
+          baseURL: joinBaseURL(userBaseURL, '/api/vertex-ai'),
         },
       },
       {
         apiType: 'openai',
         options: {
           ...options,
-          baseURL: urlJoin(userBaseURL, '/api/v1'),
+          baseURL: joinBaseURL(userBaseURL, '/api/v1'),
         },
       },
     ];

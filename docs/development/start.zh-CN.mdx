@@ -4,7 +4,7 @@ description: 了解 LobeHub 的技术栈和开发环境设置，快速上手开�
 tags:
   - LobeHub
   - 技术开发
-  - Next.js
+  - Hono
   - 国际化
   - 状态管理
 ---
@@ -36,11 +36,11 @@ tags:
 
 LobeHub 的核心技术栈如下：
 
-- **框架**：[Next.js](https://nextjs.org/) 16 + [React](https://react.dev/) 19，为项目提供服务端渲染、Router Handler 等关键功能。
+- **框架**：基于 [Vite](https://vite.dev/) 构建的 [React](https://react.dev/) 19 单页应用，由 [Hono](https://hono.dev/) 服务端（`apps/server`）提供服务，API 也由它承载。
 - **组件库**：[Ant Design (antd)](https://ant.design/) 作为基础组件库，[@lobehub/ui](https://github.com/lobehub/lobe-ui) 作为业务组件库。
 - **状态管理**：[zustand](https://github.com/pmndrs/zustand)，一款轻量级且易于使用的状态管理库。
 - **数据获取**：[SWR](https://swr.vercel.app/) 用于客户端数据获取。
-- **路由**：采用混合路由架构 —— [Next.js App Router](https://nextjs.org/) 处理静态页面（如认证页），[React Router DOM](https://reactrouter.com/) 承载主应用 SPA。
+- **路由**：[React Router](https://reactrouter.com/) 在浏览器中处理所有页面路由（包括认证页）；Hono 服务端为每个页面路径返回 HTML 外壳。
 - **API**：[tRPC](https://trpc.io/) 实现端到端类型安全的 API 通信。
 - **数据库**：[Drizzle ORM](https://orm.drizzle.team/) + PostgreSQL。
 - **国际化**：[react-i18next](https://react.i18next.com/) 实现多语言支持。
@@ -56,7 +56,7 @@ lobehub/
 ├── apps/
 │   ├── cli/               # LobeHub CLI
 │   ├── desktop/           # Electron 桌面应用
-│   └── server/            # 独立服务端（tRPC routers、services、modules）
+│   └── server/            # Hono 服务端（API 路由、tRPC routers、services、modules）
 ├── packages/              # 共享包（@lobechat/*）
 │   ├── database/          # 数据库 schemas、models、repositories
 │   ├── agent-runtime/     # Agent 运行时
@@ -67,16 +67,14 @@ lobehub/
 │   ├── builtin-tools/     # 内置工具注册表（inspectors、interventions 等）
 │   └── ...                # 更多共享包
 ├── src/                   # 主应用源码
-│   ├── app/               # Next.js App Router：后端 API 路由 + SPA/认证页 HTML 外壳服务
 │   ├── components/        # 可复用的 UI 组件
 │   ├── const/             # 应用常量和枚举
 │   ├── features/          # 业务功能模块，如 Agent 设置、插件开发弹窗等
 │   ├── helpers/           # 工具辅助函数
 │   ├── hooks/             # 全应用复用的自定义 Hooks
 │   ├── layout/            # 布局组件（AuthProvider、GlobalProvider 等）
-│   ├── libs/              # 第三方集成（better-auth、OIDC、tRPC 等）
+│   ├── libs/              # 第三方集成（better-auth、OIDC、MCP、SPA HTML 外壳等）
 │   ├── routes/            # SPA 页面片段，按平台分组（(main)/(mobile)/(desktop)/(popup)）
-│   ├── server/            # 尚未迁移到 apps/server 的剩余服务端模块
 │   ├── services/          # 客户端服务接口
 │   ├── spa/               # SPA 入口和 React Router 配置
 │   ├── store/             # zustand 状态管理

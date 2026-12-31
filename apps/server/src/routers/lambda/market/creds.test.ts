@@ -353,6 +353,16 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     expect(mockCredsInject).not.toHaveBeenCalled();
   });
 
+  it('refuses a Mac unlock password before contacting the sandbox or Market', async () => {
+    const { credsRouter } = await import('./creds');
+    const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
+    await expect(
+      caller.inject({ keys: ['FOO', 'lobehub-device-unlock-mac-1'], topicId: 'topic-1' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockResolveSandboxSessionConfig).not.toHaveBeenCalled();
+    expect(mockCredsInject).not.toHaveBeenCalled();
+  });
+
   // Regression: this route forwarded only keys/sandbox/topicId/userId and
   // signed no storage claim, so the client-executor path always injected into
   // a throwaway sandbox, never the topic's persistent environment or drive.

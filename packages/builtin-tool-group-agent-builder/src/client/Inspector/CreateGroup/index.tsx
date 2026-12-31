@@ -1,69 +1,30 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Avatar, createStaticStyles, cssVar, cx, Flexbox } from '@lobehub/ui';
-import { Check } from 'lucide-react';
+import { Avatar } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { shinyTextStyles } from '@/styles';
-
 import type { CreateGroupParams, CreateGroupState } from '../../../types';
-
-const styles = createStaticStyles(({ css, cssVar: cv }) => ({
-  root: css`
-    overflow: hidden;
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  `,
-  statusIcon: css`
-    flex-shrink: 0;
-    margin-block-end: -2px;
-  `,
-  title: css`
-    flex-shrink: 0;
-    color: ${cv.colorTextSecondary};
-    white-space: nowrap;
-  `,
-}));
 
 export const CreateGroupInspector = memo<
   BuiltinInspectorProps<CreateGroupParams, CreateGroupState>
->(({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState }) => {
+>(({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
   const { t } = useTranslation('plugin');
 
   const title = args?.title || partialArgs?.title;
   const avatar = args?.avatar || partialArgs?.avatar;
 
-  if (isArgumentsStreaming && !title) {
-    return (
-      <div className={styles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-group-agent-builder.apiName.createGroup')}
-        </span>
-      </div>
-    );
-  }
-
-  const isSuccess = pluginState?.success;
-
   return (
-    <Flexbox horizontal align={'center'} className={styles.root} gap={8}>
-      <span
-        className={cx(
-          styles.title,
-          (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-        )}
-      >
-        {t('builtins.lobe-group-agent-builder.apiName.createGroup')}:
-      </span>
-      {avatar && <Avatar avatar={avatar} shape={'square'} size={20} title={title || undefined} />}
-      {title && <span>{title}</span>}
-      {!isLoading && isSuccess && (
-        <Check className={styles.statusIcon} color={cssVar.colorSuccess} size="1em" />
-      )}
-    </Flexbox>
+    <InspectorRow
+      active={isArgumentsStreaming || isLoading}
+      subject={title}
+      title={t('builtins.builtin-group-agent-builder.apiName.createGroup')}
+      subjectIcon={
+        avatar && <Avatar avatar={avatar} shape={'square'} size={16} title={title || undefined} />
+      }
+    />
   );
 });
 

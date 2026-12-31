@@ -15,6 +15,7 @@ import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope } from '@/libs/replica';
+import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { agentSkillService } from '@/services/skill';
 
@@ -27,6 +28,7 @@ import {
   type AgentSkillListItem,
   agentSkillListResource,
 } from './projection';
+import { agentSkillsSelectors } from './selectors';
 
 vi.mock('@/services/skill', () => ({
   agentSkillService: {
@@ -40,6 +42,7 @@ vi.mock('@/services/skill', () => ({
     importFromZip: vi.fn(),
     list: vi.fn(),
     listResources: vi.fn(),
+    listVersions: vi.fn(),
     updateSkill: vi.fn(),
   },
 }));
@@ -83,6 +86,7 @@ describe('agentSkills replicas', () => {
   };
 
   beforeEach(() => {
+    resetCacheScopeBroadcast();
     useScope(`skill-user-${randomUUID()}:personal`);
     act(() => useToolStore.setState(initialAgentSkillsState));
   });
@@ -145,6 +149,7 @@ describe('agentSkills replicas', () => {
     vi.mocked(agentSkillService.list).mockResolvedValue({ data: [item], total: 1 });
     vi.mocked(agentSkillService.getById).mockResolvedValue(latest);
     vi.mocked(agentSkillService.listResources).mockResolvedValue(resources);
+    vi.mocked(agentSkillService.listVersions).mockResolvedValue([]);
     vi.mocked(agentSkillService.checkGitHubUpdates).mockResolvedValue({
       [item.id]: { status: 'current' },
     });
@@ -156,8 +161,26 @@ describe('agentSkills replicas', () => {
     expect(useToolStore.getState().agentSkillDetailMap[item.id]).toEqual({
       skillDetail: latest,
       resourceTree: resources,
+      versions: [],
     });
     expect(useToolStore.getState().gitHubUpdateMap.all[item.id]).toEqual({ status: 'current' });
+  });
+
+  // An app newer than its server asks for a procedure the server does not have.
+  it('still shows a skill whose versions cannot be read', async () => {
+    const item = skill('db-1');
+    vi.mocked(agentSkillService.getById).mockResolvedValue(item);
+    vi.mocked(agentSkillService.listResources).mockResolvedValue([]);
+    vi.mocked(agentSkillService.listVersions).mockRejectedValue(new Error('No procedure found'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    renderHook(() => useToolStore((s) => s.useFetchAgentSkillDetail)('db-1'), { wrapper });
+
+    await waitFor(() =>
+      expect(useToolStore.getState().agentSkillDetailMap['db-1']?.skillDetail).toEqual(item),
+    );
+    expect(useToolStore.getState().agentSkillDetailMap['db-1'].versions).toBeUndefined();
+    log.mockRestore();
   });
 
   it('paints a skill detail page (skill + resource tree) from the persisted copy', async () => {
@@ -167,6 +190,7 @@ describe('agentSkills replicas', () => {
     );
     vi.mocked(agentSkillService.getById).mockImplementation(pending);
     vi.mocked(agentSkillService.listResources).mockImplementation(pending);
+    vi.mocked(agentSkillService.listVersions).mockImplementation(pending);
 
     const sync = renderHook(() => useToolStore((s) => s.useFetchAgentSkillDetail)('db-1'), {
       wrapper,
@@ -185,6 +209,7 @@ describe('agentSkills replicas', () => {
     vi.mocked(agentSkillService.list).mockResolvedValue({ data: [], total: 0 });
     vi.mocked(agentSkillService.getById).mockResolvedValue(undefined);
     vi.mocked(agentSkillService.listResources).mockResolvedValue([]);
+    vi.mocked(agentSkillService.listVersions).mockResolvedValue([]);
 
     renderHook(() => useToolStore((s) => s.useFetchAgentSkillDetail)('missing'), { wrapper });
 
@@ -408,6 +433,32 @@ describe('agentSkills replicas', () => {
       });
 
       expect(useToolStore.getState().agentSkillListMap[AGENT_SKILL_LIST_KEY]).toBeUndefined();
+    });
+
+    it('drops an imperatively refreshed list on a workspace switch without a mounted hook', async () => {
+      // Regression: adding a Starter Agent in workspace A ran `refreshAgentSkills()`
+      // without `useFetchAgentSkills` mounted. Switching to personal mode left
+      // workspace A's server-confirmed skills in memory, making `ensureAgentMarketSkills`
+      // skip installing those skills in personal mode.
+      vi.mocked(agentSkillService.list).mockResolvedValueOnce({
+        data: [skill('skl-ws', 'pptx-generator')],
+        total: 1,
+      });
+      await act(() => useToolStore.getState().refreshAgentSkills());
+      expect(agentSkillsSelectors.isAgentSkillListSynced(useToolStore.getState())).toBe(true);
+
+      const personalScope = `skill-user-${randomUUID()}:personal`;
+      useScope(personalScope);
+      // Even before `broadcastCacheScope` runs, selectors reject the stale scope.
+      expect(agentSkillsSelectors.isAgentSkillListSynced(useToolStore.getState())).toBe(false);
+      expect(agentSkillsSelectors.getAgentSkills(useToolStore.getState())).toEqual([]);
+
+      act(() => broadcastCacheScope(personalScope));
+      expect(useToolStore.getState().agentSkillListMap[AGENT_SKILL_LIST_KEY]).toBeUndefined();
+
+      vi.mocked(agentSkillService.list).mockResolvedValueOnce({ data: [], total: 0 });
+      await act(() => useToolStore.getState().ensureAgentSkillsLoaded());
+      expect(agentSkillService.list).toHaveBeenCalledTimes(2);
     });
   });
 });

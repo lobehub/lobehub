@@ -36,7 +36,7 @@ describe('taskTemplate constants', () => {
 
   it('keeps video generation default-installed as a recommended builtin', () => {
     expect(RECOMMENDED_SKILLS).toContainEqual({
-      id: 'lobe-video-generation',
+      id: 'builtin-video-generation',
       type: RecommendedSkillType.Builtin,
     });
   });

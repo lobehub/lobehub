@@ -3,6 +3,7 @@ import type { DocumentItem } from '@lobechat/database/schemas';
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { DocumentSourceType, type LobeDocument } from '@/types/document';
 
 import { pageActions } from './action';
@@ -80,7 +81,8 @@ const syncCalls = async (name: 'pageDetail' | 'pageList' | 'pageSection' | 'page
     .mock.calls.filter(
       ([key]) => Array.isArray(key) && key[0] === 'replica:sync' && key[1] === name,
     )
-    .map(([key, fetcher]) => ({
+    .map(([key, fetcher, config]) => ({
+      config: config as { dedupingInterval?: number } | undefined,
       fetcher: fetcher as () => Promise<unknown>,
       key: key as unknown[],
     }));
@@ -429,5 +431,30 @@ describe('pageActions — refresh', () => {
     expect(mutate).toHaveBeenCalled();
     await vi.dynamicImportSettled();
     expect(refreshDocsHome).toHaveBeenCalledTimes(1);
+  });
+
+  it('dedupes low-frequency page list and section syncs across repeated mounts', async () => {
+    renderHook(() => {
+      pageActions.useFetchDocuments();
+      pageActions.useFetchPageSection({
+        limit: 10,
+        scope: 'mine',
+        sortBy: 'updatedAt',
+        type: 'all',
+      });
+      pageActions.useFetchPageSectionList({
+        scope: 'mine',
+        sortBy: 'updatedAt',
+        type: 'all',
+      });
+    });
+
+    const [listCall] = await syncCalls('pageList');
+    const [sectionCall] = await syncCalls('pageSection');
+    const [sectionListCall] = await syncCalls('pageSectionList');
+
+    expect(listCall.config?.dedupingInterval).toBe(SYNC_DEDUPE_MS.lowFrequencyNav);
+    expect(sectionCall.config?.dedupingInterval).toBe(SYNC_DEDUPE_MS.lowFrequencyNav);
+    expect(sectionListCall.config?.dedupingInterval).toBe(SYNC_DEDUPE_MS.lowFrequencyNav);
   });
 });

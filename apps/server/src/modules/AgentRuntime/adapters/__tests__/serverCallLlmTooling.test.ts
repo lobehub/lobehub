@@ -100,12 +100,12 @@ describe('resolveServerCallLlmTooling', () => {
     },
   );
 
-  it('defers the local system functions when a device is already routed at start', () => {
+  it('defers the local system functions when auto mode routed the device at start', () => {
     const result = resolveServerCallLlmTooling(
       { operationId: 'op-1', stepIndex: 0 },
       buildState({
         binding: { device: { id: 'device-1' } },
-        plan: { execution: { deviceId: 'device-1', kind: 'device', target: 'local' } },
+        plan: { execution: { deviceId: 'device-1', kind: 'device', target: 'auto' } },
         operationToolSet: {
           enabledToolIds: ['lobe-activator'],
           manifestMap: { 'lobe-local-system': LocalSystemManifest },

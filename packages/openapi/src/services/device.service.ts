@@ -3,11 +3,13 @@ import type { DeviceListItem } from '@lobechat/types';
 import { z } from 'zod';
 
 import { DeviceModel } from '@/database/models/device';
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import type { LobeChatDatabase } from '@/database/type';
 import { deviceRouter } from '@/server/routers/lambda/device';
 import { deviceMetricRouter } from '@/server/routers/lambda/deviceMetric';
 import {
   assertWorkspaceRootApproved,
+  canEditWorkspaceDevice,
   canOperateWorkspaceDevice,
 } from '@/server/routers/lambda/deviceWorkspaceGuard';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
@@ -201,6 +203,31 @@ export class DeviceRestService extends BaseService {
           ? 'Workspace viewers cannot operate this device'
           : 'Only the enrolling member or a workspace owner can operate this private device',
       );
+    }
+  }
+
+  /**
+   * Gate running a command on a workspace device the way the app does: a public
+   * device may be operated by every member, but a command runs with the
+   * machine's own privileges — the device's managers (its enroller, a workspace
+   * owner, and an admin on a public device) may always exec, anyone else needs
+   * an active grant in `device_exec_grants`.
+   */
+  private async assertExecAllowed(id: string) {
+    if (!this.workspaceId) return;
+
+    const row = await this.requireDeviceRow(id);
+    if (canEditWorkspaceDevice(this.actor.workspaceRole, this.userId, row.userId, row)) return;
+
+    const grants = new DeviceExecGrantModel(this.db, this.workspaceId);
+    const acquired = await grants.acquireActive(id, this.userId);
+    if (!acquired) {
+      throw this.createAuthorizationError(
+        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
+      );
+    }
+    if (!acquired.singleUse) {
+      await grants.touch(acquired.grant.id);
     }
   }
 
@@ -532,6 +559,7 @@ export class DeviceRestService extends BaseService {
 
   async runCommand(id: string, request: RunDeviceCommandRequest): Promise<DeviceCommandResponse> {
     await this.assertOperable(id);
+    await this.assertExecAllowed(id);
 
     const entry = {
       action: 'device.command_executed' as const,

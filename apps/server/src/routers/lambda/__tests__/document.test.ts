@@ -11,9 +11,13 @@ const mocks = vi.hoisted(() => ({
   assertKnowledgeBaseBrowsable: vi.fn(),
   assertCanEditResource: vi.fn(),
   assertCanPerformResourceAction: vi.fn(),
+  assertPersonalDocumentTransferWithinCountLimit: vi.fn(),
   businessFileTransferStorageCheck: vi.fn(),
   canPerformResourceAction: vi.fn(),
+  copyToWorkspace: vi.fn(),
+  countAuthoredDocumentsInSubtree: vi.fn(),
   countFileUsageInSubtree: vi.fn(),
+  countPersonalAuthoredDocuments: vi.fn(),
   createDocument: vi.fn(),
   deleteDocument: vi.fn(),
   deleteDocuments: vi.fn(),
@@ -21,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   findByIds: vi.fn(),
   findBySlug: vi.fn(),
   getAccessLevel: vi.fn(),
+  getDocumentForViewer: vi.fn(),
   getResourceMeta: vi.fn(),
   getWorkspaceUsersPermissions: vi.fn(),
   isAncestorOf: vi.fn(async () => false),
@@ -46,6 +51,11 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({
 vi.mock('@/business/server/lambda-routers/file', () => ({
   businessFileTransferStorageCheck: mocks.businessFileTransferStorageCheck,
 }));
+vi.mock('@/server/services/document/writeLimit', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  assertPersonalDocumentTransferWithinCountLimit:
+    mocks.assertPersonalDocumentTransferWithinCountLimit,
+}));
 vi.mock('@/database/models/chunk', () => ({
   ChunkModel: vi.fn(function () {
     return {};
@@ -56,7 +66,10 @@ vi.mock('@/database/models/document', async (importOriginal) => ({
     .DOCUMENT_TRANSFER_FOREIGN_ROWS,
   DocumentModel: vi.fn(function () {
     return {
+      copyToWorkspace: mocks.copyToWorkspace,
+      countAuthoredDocumentsInSubtree: mocks.countAuthoredDocumentsInSubtree,
       countFileUsageInSubtree: mocks.countFileUsageInSubtree,
+      countPersonalAuthoredDocuments: mocks.countPersonalAuthoredDocuments,
       findById: mocks.findById,
       findByIds: mocks.findByIds,
       findBySlug: mocks.findBySlug,
@@ -105,6 +118,10 @@ vi.mock('@/server/services/resourcePermission', () => ({
 }));
 vi.mock('@/server/services/workspacePermission', () => ({
   hasWorkspaceScopedPermission: vi.fn(),
+}));
+vi.mock('@/server/services/documentAccess', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  getDocumentForViewer: mocks.getDocumentForViewer,
 }));
 vi.mock('@/server/services/knowledgeBaseAccess', () => ({
   assertContentsNotInRestrictedKnowledgeBase: mocks.assertContentsNotInRestrictedKnowledgeBase,
@@ -170,7 +187,30 @@ describe('documentRouter transferDocument', () => {
 
     await caller.transferDocument({ documentId: 'doc-1', targetWorkspaceId: null });
 
+    expect(mocks.assertPersonalDocumentTransferWithinCountLimit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetUserId: 'member-1',
+        targetWorkspaceId: null,
+      }),
+    );
     expect(mocks.dropPageRooms).toHaveBeenCalledWith(['doc-1', 'doc-2']);
+  });
+
+  it('refuses copying a document tree to personal when the personal document count limit rejects', async () => {
+    mocks.assertPersonalDocumentTransferWithinCountLimit.mockRejectedValueOnce(
+      new TRPCError({ code: 'BAD_REQUEST', message: 'Document limit reached' }),
+    );
+    const caller = documentRouter.createCaller({
+      serverDB: {},
+      userId: 'member-1',
+      workspaceId: 'ws-1',
+      workspaceRole: 'member',
+    } as any);
+
+    await expect(
+      caller.copyDocumentToWorkspace({ documentId: 'doc-1', targetWorkspaceId: null }),
+    ).rejects.toThrow('Document limit reached');
+    expect(mocks.copyToWorkspace).not.toHaveBeenCalled();
   });
 
   it("lets a member move another creator's visible document between visible parents", async () => {
@@ -643,5 +683,56 @@ describe('documentRouter getFolderBreadcrumb', () => {
       { id: 'docs_root', name: 'Root', slug: 'root' },
     ]);
     expect(mocks.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe('documentRouter getDocumentById', () => {
+  const caller = () =>
+    documentRouter.createCaller({ serverDB: {}, userId: 'user-1', workspaceId: 'ws-1' } as any);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.assertContentsNotInRestrictedKnowledgeBase.mockResolvedValue(undefined);
+  });
+
+  // A reader shows the stored page's size notice from the server, the same
+  // measure a save reports, never the client's own serialization.
+  it('answers the stored page with its size', async () => {
+    const editorData = { root: { children: [], type: 'root' } };
+    mocks.getDocumentForViewer.mockResolvedValue({
+      content: '# Page',
+      editorData,
+      id: 'doc-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+
+    const doc = await caller().getDocumentById({ id: 'doc-1' });
+
+    expect(doc).toMatchObject({
+      id: 'doc-1',
+      size: {
+        bodyBytes: Buffer.byteLength(JSON.stringify(editorData)),
+        limit: null,
+        state: 'ok',
+      },
+    });
+  });
+
+  // A body in S3 is not read to be measured: its row carries its size.
+  it('measures a body stored in S3 by its recorded size', async () => {
+    mocks.getDocumentForViewer.mockResolvedValue({
+      bodyBytes: 900_000,
+      bodyKey: 'documents/doc-1/abc.json.gz',
+      content: '# Page',
+      editorData: { root: { children: [], type: 'root' } },
+      id: 'doc-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+
+    const doc = await caller().getDocumentById({ id: 'doc-1' });
+
+    expect(doc?.size).toMatchObject({ bodyBytes: 900_000 });
   });
 });

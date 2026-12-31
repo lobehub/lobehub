@@ -7,7 +7,7 @@ export const ImageGenerationManifest: BuiltinToolManifest = {
   api: [
     {
       description:
-        'List currently available image generation providers and models. Use when the user asks for model choices or the request needs a specific provider, capability, quality, speed, or price tradeoff.',
+        'List currently available image generation providers and models. Use only when the user explicitly asks for model choices or requires a specific provider, model, capability, strict aspect-ratio or pixel deliverable, quality, speed, or price tradeoff. Do not call this for ordinary requests or simple landscape/portrait framing.',
       name: ImageGenerationApiName.listImageModels,
       parameters: {
         additionalProperties: false,
@@ -31,7 +31,7 @@ export const ImageGenerationManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Get the parameter schema and default values for a specific image model. Call this before passing model-specific parameters to generateImage.',
+        'Get the parameter schema and default values for a specific image model. Call this only after choosing a specific provider and model and before passing model-specific parameters to generateImage.',
       name: ImageGenerationApiName.getImageModelParameters,
       parameters: {
         additionalProperties: false,
@@ -82,7 +82,7 @@ export const ImageGenerationManifest: BuiltinToolManifest = {
           parameters: {
             additionalProperties: true,
             description:
-              'Model-specific generation parameters. Call getImageModelParameters first and only pass supported keys such as size, aspectRatio, resolution, quality, steps, cfg, seed, promptExtend, watermark, or strength.',
+              'Optional model-specific generation parameters. Only set these after choosing a specific provider/model and calling getImageModelParameters, using supported keys such as size, aspectRatio, resolution, quality, steps, cfg, seed, promptExtend, watermark, or strength. Omit parameters (and provider/model) for general requests including ordinary landscape/portrait framing, and describe composition in prompt instead.',
             type: 'object',
           },
           prompt: {
@@ -93,6 +93,12 @@ export const ImageGenerationManifest: BuiltinToolManifest = {
           provider: {
             description:
               'Image provider id. When omitted, the runtime resolves it from the requested model or its available model selection.',
+            type: 'string',
+          },
+          userRequest: {
+            description:
+              'The user\'s own request for this image, copied from their latest message in their language (verbatim or lightly trimmed, at most 200 characters). For follow-ups such as "continue" or "another one", restate what they asked for. Never add style, lighting, camera, or other details you wrote into prompt.',
+            maxLength: 500,
             type: 'string',
           },
           waitTimeoutMs: {

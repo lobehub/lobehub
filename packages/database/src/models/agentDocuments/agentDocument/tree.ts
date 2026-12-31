@@ -3,7 +3,13 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { agentDocuments, documents } from '../../../schemas';
 import { nonNull } from '../../utils/rows';
 import type { AgentDocument } from '../types';
-import { agentDocOwnership, type AgentDocumentContext } from './context';
+import {
+  agentDocOwnership,
+  type AgentDocumentContext,
+  excludesPrivate,
+  isHiddenFromConversation,
+  withPrivateDocuments,
+} from './context';
 import { findByDocumentId } from './queries';
 import type { AgentDocumentQueryOptions } from './types';
 import { buildDeletedAtFilters, normalizeListOffset, toAgentDocument } from './utils';
@@ -155,6 +161,31 @@ export async function listByParent(
     .offset(normalizeListOffset(options?.cursor));
 
   return results.map(({ settings, doc }) => toAgentDocument(settings, doc));
+}
+
+/**
+ * The parent of one document, `private` ones included. A tree check that stopped at a hidden
+ * document would miss the ancestors above it. Only the id is exposed, never content.
+ */
+export async function findParentDocumentId(
+  ctx: AgentDocumentContext,
+  agentId: string,
+  documentId: string,
+): Promise<string | null> {
+  const document = await findByDocumentId(withPrivateDocuments(ctx), agentId, documentId);
+  return document?.parentId ?? null;
+}
+
+/** Whether anything below this document is hidden from this conversation. */
+export async function hasHiddenDescendants(
+  ctx: AgentDocumentContext,
+  agentId: string,
+  documentId: string,
+): Promise<boolean> {
+  if (!excludesPrivate(ctx)) return false;
+
+  const subtree = await listSubtreeByDocumentId(withPrivateDocuments(ctx), agentId, documentId);
+  return subtree.some(({ policy }) => isHiddenFromConversation(ctx, policy));
 }
 
 export async function listSubtreeByDocumentId(

@@ -207,6 +207,23 @@ describe('AgentSkillRegistryModel', () => {
     expect(await other.listVersions(skill.id)).toEqual([]);
   });
 
+  it('caps listVersions to the newest N versions when limit is given', async () => {
+    const skill = await registry.createOwned(owned(agentA, 'bom'));
+    const pkg = {
+      content: '# v2',
+      description: 'd',
+      manifest: { description: 'd', name: 'bom' },
+      resources: {},
+    };
+    await registry.publishVersion(skill.id, 1, pkg);
+    await registry.publishVersion(skill.id, 2, { ...pkg, content: '# v3' });
+
+    expect((await registry.listVersions(skill.id)).map((v) => v.version)).toEqual([3, 2, 1]);
+    expect((await registry.listVersions(skill.id, { limit: 2 })).map((v) => v.version)).toEqual([
+      3, 2,
+    ]);
+  });
+
   it('promotes an owned skill to the library and binds it back to its agent', async () => {
     const skill = await registry.createOwned(owned(agentA, 'bom'));
 

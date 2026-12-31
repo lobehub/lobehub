@@ -224,7 +224,6 @@ export interface PlanTodoConfig {
  */
 export interface MessagesEngineParams {
   contextReplay?: ContextReplayInput;
-  enableMcpAppContext?: boolean;
   // ========== Required parameters ==========
   /** Original message list */
   messages: UIChatMessage[];

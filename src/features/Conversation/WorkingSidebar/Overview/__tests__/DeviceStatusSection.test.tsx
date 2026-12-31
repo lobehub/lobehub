@@ -1,6 +1,9 @@
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render as renderWithoutStore, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ServerConfigStoreProvider } from '@/store/serverConfig/Provider';
 
 import DeviceStatusSection from '../DeviceStatusSection';
 
@@ -26,6 +29,8 @@ vi.mock('@/features/DeviceManager/DeviceActivity/RunningUsers', () => ({
 vi.mock('@/features/DeviceManager/useDeviceActivityText', () => ({
   useDeviceActivityText: () => 'activity-text',
 }));
+
+const render = (ui: ReactElement) => renderWithoutStore(ui, { wrapper: ServerConfigStoreProvider });
 
 const connected = { channels: [{ connectedAt: new Date().toISOString() }] };
 

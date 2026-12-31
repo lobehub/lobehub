@@ -96,6 +96,7 @@ export class AgentRuntimeCoordinator {
   async createAgentOperation(
     operationId: string,
     data: {
+      acceptsImageToolErrorCard?: boolean;
       acceptsMemberRuntimeEnd?: boolean;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
@@ -309,6 +310,18 @@ export class AgentRuntimeCoordinator {
    */
   async isStepLockHeld(operationId: string): Promise<boolean> {
     return this.stateManager.isStepLockHeld(operationId);
+  }
+
+  /**
+   * Record a device completion that found no placeholder for its call; returns
+   * when the first such miss happened (epoch ms).
+   */
+  async noteDeferredShellMiss(
+    operationId: string,
+    toolCallId: string,
+    ttlSeconds: number,
+  ): Promise<number> {
+    return this.stateManager.noteDeferredShellMiss(operationId, toolCallId, ttlSeconds);
   }
 
   /**

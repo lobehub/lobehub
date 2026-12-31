@@ -54,7 +54,7 @@ const isSyntheticGroupNode = (message: UIChatMessage) =>
  */
 const isPersistableContext = (context: ConversationContext) => {
   if (!context.agentId || !context.topicId) return false;
-  if (context.agentShareId || context.topicShareId) return false;
+  if (context.topicShareId) return false;
   if (context.messageReadMode === 'forward') return false;
   return messageMapKey(context) === canonicalBucketOf(context);
 };

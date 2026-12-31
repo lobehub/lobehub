@@ -304,4 +304,26 @@ describe('resolveAgentWorkingDirectoryConfig', () => {
       agentChoice,
     );
   });
+
+  it('does not hand the worktree of an earlier topic to a new one', () => {
+    expect(
+      resolveAgentWorkingDirectoryConfig({
+        agencyConfig: cfg({
+          executionTarget: 'local',
+          workingDirByDevice: {
+            cur: {
+              git: {
+                activeWorktree:
+                  '/Users/me/.lobehub/worktrees/repo-1a2b3c4d/202612212259-noble-otter',
+                autoCreated: true,
+              },
+              path: '/repo',
+              repoType: 'git',
+            },
+          },
+        }),
+        currentDeviceId: 'cur',
+      }),
+    ).toEqual({ path: '/repo', repoType: 'git' });
+  });
 });

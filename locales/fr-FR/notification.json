@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "Voir {{successor}}",
   "subscription_one_time_expired_legacy_title": "Votre plan {{plan}} a expiré",
   "subscription_one_time_expired_title": "Votre plan {{plan}} a expiré",
-  "subscription_one_time_expiring": "Lorsque votre forfait {{plan}} à usage unique prendra fin, votre compte passera au forfait Gratuit, avec des limites d'utilisation plus basses et sans machines cloud. Renouvelez {{plan}} sur la page des forfaits une fois qu'il aura pris fin pour retrouver ces avantages, y compris son temps d'exécution mensuel de machines cloud.",
   "subscription_one_time_expiring_action": "Voir les plans",
   "subscription_one_time_expiring_discontinued": "Lorsque votre forfait {{plan}} à usage unique prendra fin, votre compte passera au forfait Gratuit, avec des limites d'utilisation plus basses. {{plan}} n'est plus proposé ; une fois qu'il aura pris fin, consultez la page des forfaits pour voir les forfaits disponibles, qui incluent du temps d'exécution de machines cloud chaque mois.",
   "subscription_one_time_expiring_final_action": "Voir les plans",

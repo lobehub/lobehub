@@ -4,7 +4,6 @@ import {
   Brain,
   ChartColumnBigIcon,
   Coins,
-  CreditCard,
   EthernetPort,
   Gift,
   Image as ImageIcon,
@@ -15,6 +14,7 @@ import {
   MessagesSquareIcon,
   Palette as PaletteIcon,
   PieChart,
+  ReceiptText,
   UserCircle,
 } from 'lucide-react';
 
@@ -63,14 +63,14 @@ const BUSINESS_SETTINGS_COMMANDS: ContextCommand[] = [
     subPath: 'usage',
   },
   {
-    icon: CreditCard,
-    keywords: ['billing', 'payment', 'invoice', 'transaction'],
-    keywordsKey: 'cmdk.keywords.billing',
-    label: 'Billing',
-    labelKey: 'tab.billing',
+    icon: ReceiptText,
+    keywords: ['invoices', 'billing', 'receipt', 'payment', 'transaction'],
+    keywordsKey: 'cmdk.keywords.invoices',
+    label: 'Invoices',
+    labelKey: 'tab.invoices',
     labelNamespace: 'subscription',
-    path: '/settings/billing',
-    subPath: 'billing',
+    path: '/settings/invoices',
+    subPath: 'invoices',
   },
   {
     icon: Gift,

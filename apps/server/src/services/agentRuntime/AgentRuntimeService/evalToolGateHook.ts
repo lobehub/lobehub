@@ -1,4 +1,5 @@
 import type { ToolCallHookEvent } from '@lobechat/agent-runtime';
+import { normalizeBuiltinToolIdentifiers } from '@lobechat/types';
 
 import { type AgentHook } from '../hooks';
 import { EVAL_TOOL_GATE_HOOK_ID } from './constants';
@@ -15,7 +16,8 @@ export const EVAL_TOOL_BLOCKED_ERROR = 'external_tool_blocked_by_eval';
  * a tool re-activated from an earlier turn.
  */
 export const createEvalToolGateHook = (allowedTools: readonly string[]): AgentHook => {
-  const allowed = new Set(allowedTools);
+  // Old ids stay in: a case may bind a mock under one.
+  const allowed = new Set([...allowedTools, ...normalizeBuiltinToolIdentifiers(allowedTools)]);
   return {
     handler: async (event) => {
       const { apiName, identifier, mock } = event as unknown as ToolCallHookEvent;

@@ -169,9 +169,9 @@ const metaListIncludingHidden = (s: ToolStoreState): LobeToolMeta[] =>
 // Legacy exclusions for broad metadata inventories. Agent Profile visibility
 // is governed by `isProfileConfigurableBuiltinTool` instead.
 const EXCLUDED_TOOLS = new Set([
-  'lobe-agent-builder',
-  'lobe-group-agent-builder',
-  'lobe-group-management',
+  'builtin-agent-builder',
+  'builtin-group-agent-builder',
+  'builtin-group-management',
   'builtin-skills',
 ]);
 

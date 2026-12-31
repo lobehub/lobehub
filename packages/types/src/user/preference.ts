@@ -180,6 +180,7 @@ export interface WorkspaceUserPreference {
 
 export interface LobeUser {
   avatar?: string;
+  bio?: string | null;
   email?: string | null;
   firstName?: string | null;
   fullName?: string | null;
@@ -217,7 +218,8 @@ export type UserGuide = z.infer<typeof UserGuideSchema>;
 
 export const UserLabSchema = z.object({
   /**
-   * enable agent identity: give an agent its own mail address
+   * @deprecated Agent identity left Labs and is always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableAgentIdentity: z.boolean().optional(),
   /**
@@ -225,7 +227,8 @@ export const UserLabSchema = z.object({
    */
   enableAgentGraphConfig: z.boolean().optional(),
   /**
-   * enable artifact deployment features (publish artifacts to a hosted URL)
+   * @deprecated Artifact deployment left Labs and is always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableArtifactDeployment: z.boolean().optional(),
   /**
@@ -274,11 +277,21 @@ export const UserLabSchema = z.object({
    */
   enableIntegrations: z.boolean().optional(),
   /**
-   * show OAuth app management in personal and workspace settings
+   * nightly review: once a night, look back at each active agent's day, save the tool workflows
+   * it keeps repeating as skills, remember lasting preferences and suggest prompt changes. On
+   * unless explicitly `false` — unlike `enableSelfLearning`, which stays opt-in because it runs a
+   * model on every message. An explicit `enableSelfLearning: false` keeps only the skill saving.
+   * It left Labs: the switch is in the memory settings, and the stored key stays the same.
+   */
+  enableNightlyReview: z.boolean().optional(),
+  /**
+   * @deprecated OAuth apps left Labs and are always shown. Kept so a write from an
+   * older released client is not stripped by the schema.
    */
   enableOAuthApps: z.boolean().optional(),
   /**
-   * enable the project workspace experiment
+   * @deprecated Projects left Labs and are always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableProjects: z.boolean().optional(),
   /**
@@ -291,22 +304,33 @@ export const UserLabSchema = z.object({
    * enable the task delivery-acceptance (verify) config UI on the task detail
    */
   enableTaskVerify: z.boolean().optional(),
-  /** Capture a conversation turn as an eval test case (developer-facing). */
+  /**
+   * @deprecated Saving a turn as an eval case was removed. Kept so a write from an
+   * older released client is not stripped by the schema.
+   */
   enableEvalCapture: z.boolean().optional(),
   /**
    * show "Report a problem" in the topic menu, which sends where the topic is
    * (its ids and the client environment) to the support team
    */
   enableTopicBugReport: z.boolean().optional(),
+  /**
+   * always show the composer's context usage ring, and offer the `/context` panel in topics
+   * of the Go engine. When off, the ring appears once more than half of the window is used.
+   */
+  showContextUsage: z.boolean().optional(),
+  /** Show configuration controls only. Execution follows the shared agent and topic. */
+  showHarnessSettings: z.boolean().optional(),
   /** @deprecated Legacy client preference. Goals are available to everyone. */
   enableGoals: z.boolean().optional(),
   /** @deprecated Legacy alias for the Goals lab preference. */
   enableTopicAcceptance: z.boolean().optional(),
   /**
-   * expose a port on the working device through a tunnel link, so a dev server
-   * running there can be opened from this UI
+   * @deprecated Remote port links left Labs and are always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableDeviceTunnel: z.boolean().optional(),
+  enableDeviceStreaming: z.boolean().optional(),
 });
 
 export type UserLab = z.infer<typeof UserLabSchema>;
@@ -489,6 +513,7 @@ export type ReferralStatusString =
 export interface UserInitializationState {
   agentOnboarding?: UserAgentOnboarding;
   avatar?: string;
+  bio?: string | null;
   canEnablePWAGuide?: boolean;
   canEnableTrace?: boolean;
   /** Account creation time in ms since epoch. */

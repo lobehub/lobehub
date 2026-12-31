@@ -1,6 +1,6 @@
 import type { AgentInterventionStatus, AgentOperationStatus } from '@lobechat/types';
 import debug from 'debug';
-import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
 
 import { AgentInterventionModel } from '@/database/models/agentIntervention';
 import {
@@ -18,10 +18,16 @@ import {
   topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { goOperation, legacyOperation } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
+import { isTurn } from '../goAgentRuntime/turn/identity';
+import { turnServices } from '../goAgentRuntime/turn/services';
+import { stopTurn } from '../goAgentRuntime/turn/stop';
 import { AgentRuntimeService } from './AgentRuntimeService';
 import { GroupMemberAnchorNotFoundError } from './AgentRuntimeService/groupMember';
+import { endRunMeter } from './runMeterReport';
 
 const log = debug('lobe-server:parked-intervention-expiry');
 
@@ -104,6 +110,9 @@ type Candidate = Awaited<ReturnType<ParkedInterventionExpiry['listExpired']>>[nu
  * update throw `HumanApprovalAlreadyResolvedError`, and the run is left to the
  * continuation.
  *
+ * Go owns the runs of its engine: their cards and reviews are closed the same
+ * way, and the rest is left to a stop signal (see {@link stopParked}).
+ *
  * Runtime state in Redis is not touched: it expires two hours after the last
  * step (`AgentStateManager`), long before a run qualifies here.
  */
@@ -156,6 +165,8 @@ export class ParkedInterventionExpiry {
       .where(
         and(
           eq(agentOperations.status, 'waiting_for_human'),
+          // Only the Go engine can stop its own turns.
+          readGoAgentRuntimeDeployment() ? or(legacyOperation(), goOperation()) : legacyOperation(),
           lt(agentOperations.createdAt, staleBefore),
           lt(agentOperations.updatedAt, staleBefore),
         ),
@@ -193,7 +204,13 @@ export class ParkedInterventionExpiry {
       // group bridge, so it owns the run from here. Until that operation
       // exists the answer may still be in flight: leave the run alone.
       answeredByUser = cards.some(({ status }) => status !== 'pending' && status !== 'aborted');
-      if (answeredByUser && !(await this.hasLaterOperation(candidate))) return 'answered';
+      if (isTurn(operationId)) {
+        // A turn goes on under the same operation, so answers from before it
+        // last parked are among its cards. They are news only when no card is
+        // left that waits, or that an earlier sweep closed.
+        const waited = allCards.some(({ status }) => status === 'pending' || status === 'aborted');
+        if (answeredByUser && !waited) return 'answered';
+      } else if (answeredByUser && !(await this.hasLaterOperation(candidate))) return 'answered';
 
       try {
         await new MessageModel(
@@ -231,6 +248,8 @@ export class ParkedInterventionExpiry {
       await interventionModel.markBatchTerminal(operationId, batchId, 'session_ended');
     }
 
+    if (isTurn(operationId)) return this.stopParked(candidate, staleBefore);
+
     if (topicId) await this.releaseTopic(candidate);
     if (candidate.isGroupMember && !answeredByUser) await this.reportToSupervisor(candidate);
 
@@ -242,14 +261,44 @@ export class ParkedInterventionExpiry {
         and(
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'waiting_for_human'),
+          legacyOperation(),
           lt(agentOperations.updatedAt, staleBefore),
         ),
       )
       .returning({ id: agentOperations.id });
 
     if (claimed.length === 0) return 'answered';
+    // A run the user answered went on in its continuation, which this leaves alone.
+    // Close as `lost` so the meter ends at its last signal and never bills the
+    // 24h parked TTL as working time even if an earlier `waiting` signal failed.
+    await endRunMeter({ lost: true, operationId, reason: 'interrupted', userId });
     log('[%s] expired parked run on topic %s', operationId, topicId);
     return 'expired';
+  }
+
+  /**
+   * Go ends the operation, and what follows an end follows from its `finished`
+   * event. A stop that does not arrive leaves the run a candidate.
+   */
+  private async stopParked({ id, userId }: Candidate, staleBefore: Date) {
+    const [parked] = await this.db
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(
+        and(
+          eq(agentOperations.id, id),
+          eq(agentOperations.status, 'waiting_for_human'),
+          lt(agentOperations.updatedAt, staleBefore),
+        ),
+      );
+    if (!parked) return 'answered' as const;
+
+    await stopTurn(turnServices(this.db), id, {
+      actorId: userId,
+      reason: 'approval_expired',
+      signalId: `expired:${id}`,
+    });
+    return 'expired' as const;
   }
 
   /**

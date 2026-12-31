@@ -3,19 +3,17 @@ import { useEffect } from 'react';
 import { useChatStore } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { mcpAppActions } from '@/store/mcpApp/action';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { getLiveMcpAppToolCalls } from './mcpAppLiveCalls';
 import { useConversationStore, useConversationStoreApi } from './store';
 
 /** Conversation-only integration: reusable app views never import this host's store. */
 export const McpAppHostRegistration = () => {
-  const enabled = useServerConfigStore(serverConfigSelectors.enableMcpApps);
   const api = useConversationStoreApi();
   const scope = useConversationStore((s) => messageMapKey(s.context));
   const writable = useConversationStore((s) => s.composerTarget.writable);
   useEffect(() => {
-    if (!enabled || !writable) return;
+    if (!writable) return;
     const unregister = mcpAppActions.registerHost(scope, {
       agentId: api.getState().context.agentId,
       sendMessage: async (params) => {
@@ -48,6 +46,6 @@ export const McpAppHostRegistration = () => {
       unregister();
       mcpAppActions.forgetLive([...observed]);
     };
-  }, [api, enabled, scope, writable]);
+  }, [api, scope, writable]);
   return null;
 };

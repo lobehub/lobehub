@@ -9,13 +9,14 @@ import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
+import { overviewLayout } from './layout.stylex';
 import { overviewRowMarker } from './markers.stylex';
 
 export const rowStyles = stylex.create({
   actions: {
     position: 'absolute',
     insetBlockStart: '50%',
-    insetInlineEnd: '2px',
+    insetInlineEnd: overviewLayout.inline,
     transform: 'translateY(-50%)',
     display: 'flex',
     gap: '2px',
@@ -59,7 +60,7 @@ export const rowStyles = stylex.create({
     gap: sidebarRow.gap,
     minHeight: sidebarRow.height,
     paddingBlock: 0,
-    paddingInline: sidebarRow.paddingInline,
+    paddingInline: overviewLayout.inline,
     borderRadius: sidebarRow.radius,
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     transition: 'background-color 0.12s ease',

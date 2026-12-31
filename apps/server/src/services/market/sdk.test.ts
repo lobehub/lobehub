@@ -27,6 +27,36 @@ afterEach(() => {
 });
 
 describe('createMarketSDK', () => {
+  // The SDK owns path encoding for every caller that has no router-level check of its own.
+  describe('identifiers that would re-route the request', () => {
+    const PROBE = '../user/creds/kv?';
+
+    it('refuses a dot segment in a slash-separated plugin identifier', async () => {
+      const sdk = createMarketSDK();
+
+      await expect(sdk.plugins.getPluginManifest({ identifier: PROBE })).rejects.toMatchObject({
+        status: 400,
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps an agent identifier inside its own path segment', async () => {
+      await createMarketSDK().agents.getAgentDetail(PROBE);
+
+      expect(new URL(requestedUrls()[0]).pathname).toBe(
+        `/api/v1/agents/detail/${encodeURIComponent(PROBE)}`,
+      );
+    });
+
+    it('leaves an ordinary slash-separated plugin identifier unchanged', async () => {
+      await createMarketSDK().plugins.getPluginManifest({ identifier: 'lobehub/web-search' });
+
+      expect(new URL(requestedUrls()[0]).pathname).toBe(
+        '/api/v1/plugins/lobehub/web-search/manifest',
+      );
+    });
+  });
+
   describe('with MARKET_INTERNAL_URL', () => {
     beforeEach(() => {
       vi.stubEnv('MARKET_BASE_URL', PUBLIC);

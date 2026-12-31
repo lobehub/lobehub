@@ -351,10 +351,10 @@ describe('Browser', () => {
   describe('retrieveOrInitialize', () => {
     const firstFrameSignals = () => ({
       loadingScreenPainted: mockBrowserWindow.webContents.ipc.once.mock.calls.findLast(
-        ([channel]: [string]) => channel === 'desktop:loading-screen-painted',
+        ([channel]) => channel === 'desktop:loading-screen-painted',
       )?.[1],
       readyToShow: mockBrowserWindow.once.mock.calls.findLast(
-        ([event]: [string]) => event === 'ready-to-show',
+        ([event]) => event === 'ready-to-show',
       )?.[1],
     });
 

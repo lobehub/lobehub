@@ -4,6 +4,7 @@ import debug from 'debug';
 
 import type { MessageRowCache } from '@/database/models/message';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
+import { noteLlmWait } from '@/server/utils/agentLoopObservation';
 
 import { isSuccessLikeCompletionReason } from '../../CompletionLifecycle';
 import { stepChangedCredentials } from '../../credentialFacts';
@@ -78,7 +79,9 @@ export async function runAndReconcileStep(
   // classify here so the raw error doesn't reach Redis state, the
   // success-path trace finalize, or `persistCompletion`'s JSONB write.
   if (stepResult.newState.error) {
-    stepResult.newState.error = formatErrorForState(stepResult.newState.error);
+    stepResult.newState.error = formatErrorForState(stepResult.newState.error, {
+      configuredProvider: stepResult.newState.modelRuntimeConfig?.provider,
+    });
   }
   logToolCallPc(operationId, stepIndex, 'post.runtime_step_returned', () => ({
     errorCategory: stepResult.newState.error?.category ?? null,
@@ -148,6 +151,7 @@ export async function runAndReconcileStep(
       currentState,
     );
     if (parkedState) {
+      noteLlmWait();
       stepResult = { ...stepResult, newState: parkedState, nextContext: undefined };
     }
   }

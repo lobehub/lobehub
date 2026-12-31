@@ -477,13 +477,12 @@ describe('ExpertiseModel rule moves', () => {
 });
 
 describe('ExpertiseModel lesson writes', () => {
-  it('refuses to teach, revise, restore or retire outside the caller scope', async () => {
+  it('refuses to teach, revise or retire outside the caller scope', async () => {
     await seedDomain(foreignDomainId, { userId: otherUserId });
     const foreign = await seedLesson('P-01', { domainId: foreignDomainId });
 
     expect(await model().teachLesson({ domainId: foreignDomainId, text: 'x' })).toBeNull();
     expect(await model().reviseLesson(foreign.id, 'x')).toBeNull();
-    expect(await model().restoreLesson(foreign.id)).toBeNull();
     expect(await model().retireLesson(foreign.id)).toBeNull();
     expect(await model().lockLesson(foreign.id)).toBeUndefined();
     expect(await model().findLesson(foreign.id)).toBeUndefined();
@@ -554,20 +553,6 @@ describe('ExpertiseModel lesson writes', () => {
     ]);
   });
 
-  it('restores a retired rule, but not one a merge folded in', async () => {
-    await seedDomain(domainId);
-    const retired = await seedLesson('P-01', { retiredAt: new Date(), status: 'retired' });
-    const merged = await seedLesson('P-02', {
-      rejectedReason: 'merged-into:someone',
-      status: 'rejected',
-    });
-
-    expect(await model().restoreLesson(merged.id)).toBeNull();
-    expect(await model().restoreLesson(retired.id)).toEqual({ id: retired.id });
-    expect(await readLesson(retired.id)).toMatchObject({ retiredAt: null, status: 'active' });
-    expect((await readLesson(merged.id)).status).not.toBe('active');
-  });
-
   it('retires a rule and keeps its row', async () => {
     await seedDomain(domainId);
     const lesson = await seedLesson('P-01');
@@ -613,5 +598,63 @@ describe('ExpertiseModel lesson writes', () => {
 
     expect((await readLesson(open.id)).direction).toBe('positive');
     expect((await readLesson(set.id)).direction).toBe('negative');
+  });
+});
+
+describe('ExpertiseModel hit decisions', () => {
+  const seedHit = async (ownerDomainId: string) => {
+    const [lesson] = await serverDB
+      .insert(expertiseLessons)
+      .values({
+        code: 'P-01',
+        domainId: ownerDomainId,
+        polarity: 'rule',
+        sections: [{ body: 'P-01', key: 'rule' }],
+        title: 'P-01',
+      })
+      .returning();
+    const [run] = await serverDB
+      .insert(expertiseRuns)
+      .values({
+        actorId: 'agent-1',
+        actorType: 'agent',
+        domainId: ownerDomainId,
+        runIndex: 1,
+        subjectId: 'topic-1',
+        subjectType: 'topic',
+      })
+      .returning();
+    const [hit] = await serverDB
+      .insert(expertiseHits)
+      .values({ domainId: ownerDomainId, lessonId: lesson.id, outcome: 'pass', runId: run.id })
+      .returning();
+    return hit;
+  };
+
+  it('records, replaces and clears a verdict on a hit the caller owns', async () => {
+    await seedDomain(domainId);
+    const hit = await seedHit(domainId);
+
+    expect(await model().setHitDecision(hit.id, 'incident')).toMatchObject({
+      id: hit.id,
+      userDecision: 'incident',
+      userDecisionAt: expect.any(Date),
+    });
+    expect(await model().setHitDecision(hit.id, 'reject')).toMatchObject({
+      userDecision: 'reject',
+    });
+    expect(await model().setHitDecision(hit.id, null)).toMatchObject({
+      userDecision: null,
+      userDecisionAt: null,
+    });
+  });
+
+  it('does not reach a hit in another user’s domain', async () => {
+    await seedDomain(foreignDomainId, { userId: otherUserId });
+    const hit = await seedHit(foreignDomainId);
+
+    expect(await model().setHitDecision(hit.id, 'agree')).toBeNull();
+    const [row] = await serverDB.select().from(expertiseHits).where(eq(expertiseHits.id, hit.id));
+    expect(row.userDecision).toBeNull();
   });
 });

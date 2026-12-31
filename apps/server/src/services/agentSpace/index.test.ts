@@ -23,6 +23,7 @@ const batch = (result: {
   migrated?: number;
   skipped?: boolean;
 }) => ({
+  adopted: 0,
   ejected: 0,
   migrated: 0,
   skipped: false,
@@ -37,7 +38,11 @@ describe('migrateAgentSpace', () => {
   it('runs without consulting the agent_knowledge_space flag', async () => {
     migrateBatch.mockResolvedValueOnce(batch({ done: true, migrated: 4 }));
 
-    await expect(migrateAgentSpace(params)).resolves.toEqual({ ejected: 0, migrated: 4 });
+    await expect(migrateAgentSpace(params)).resolves.toEqual({
+      adopted: 0,
+      ejected: 0,
+      migrated: 4,
+    });
     expect(migrateBatch).toHaveBeenCalledWith('agt_1');
   });
 
@@ -46,21 +51,33 @@ describe('migrateAgentSpace', () => {
       .mockResolvedValueOnce(batch({ done: false, ejected: 2, migrated: 200 }))
       .mockResolvedValueOnce(batch({ done: true, migrated: 3 }));
 
-    await expect(migrateAgentSpace(params)).resolves.toEqual({ ejected: 2, migrated: 203 });
+    await expect(migrateAgentSpace(params)).resolves.toEqual({
+      adopted: 0,
+      ejected: 2,
+      migrated: 203,
+    });
     expect(migrateBatch).toHaveBeenCalledTimes(2);
   });
 
   it('stops when another batch holds the agent', async () => {
     migrateBatch.mockResolvedValue(batch({ done: false, skipped: true }));
 
-    await expect(migrateAgentSpace(params)).resolves.toEqual({ ejected: 0, migrated: 0 });
+    await expect(migrateAgentSpace(params)).resolves.toEqual({
+      adopted: 0,
+      ejected: 0,
+      migrated: 0,
+    });
     expect(migrateBatch).toHaveBeenCalledTimes(1);
   });
 
   it('bounds the work of one access', async () => {
     migrateBatch.mockResolvedValue(batch({ done: false, migrated: 200 }));
 
-    await expect(migrateAgentSpace(params)).resolves.toEqual({ ejected: 0, migrated: 1000 });
+    await expect(migrateAgentSpace(params)).resolves.toEqual({
+      adopted: 0,
+      ejected: 0,
+      migrated: 1000,
+    });
     expect(migrateBatch).toHaveBeenCalledTimes(5);
   });
 });

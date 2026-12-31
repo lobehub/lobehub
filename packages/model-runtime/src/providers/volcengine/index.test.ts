@@ -137,13 +137,21 @@ describe('LobeVolcengineAI - custom features', () => {
     it.each(['doubao-seed-2-1-pro-260628', 'deepseek-v4-pro-260425'])(
       'drops a thinking type Ark does not accept, for %s',
       async (model) => {
+        const responsesCreate = vi
+          .spyOn(instance['client'].responses, 'create')
+          .mockResolvedValue(new ReadableStream() as any);
+
         await instance.chat({
           messages: [{ content: 'Hello', role: 'user' }],
           model,
           thinking: { type: 'adaptive' },
         });
 
-        const calledPayload = (instance['client'].chat.completions.create as any).mock.calls[0][0];
+        // Doubao Seed goes through Responses, the DeepSeek family through Chat Completions.
+        const create = model.startsWith('doubao-seed')
+          ? responsesCreate
+          : instance['client'].chat.completions.create;
+        const calledPayload = (create as any).mock.calls[0][0];
         expect(calledPayload).not.toHaveProperty('thinking');
       },
     );

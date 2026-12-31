@@ -86,7 +86,7 @@ const provenanceOf = (run: AgentWorkRunContext, toolName: string) => ({
 });
 
 /**
- * Text limits of an agent-written Work, shared by `lh work` and the `lobe-work`
+ * Text limits of an agent-written Work, shared by `lh work` and the `builtin-work`
  * tool so a model cannot store unbounded text on a card or a share profile.
  */
 const AGENT_WORK_TEXT_LIMITS = { caption: 500, description: 2000, title: 200 } as const;
@@ -258,6 +258,12 @@ export const createAgentWork = async (
     agentEditable: true,
     changeType: alreadyCreated ? 'updated' : 'created',
     description: input.description ?? null,
+    ...((input.coveredPaths?.length || input.linkKind) && {
+      metadata: {
+        ...(input.coveredPaths?.length && { coveredPaths: input.coveredPaths }),
+        ...(input.linkKind && { linkKind: input.linkKind }),
+      },
+    }),
     resourceId,
     resourceType: 'link',
     title: input.title,
@@ -318,7 +324,7 @@ const findAgentManagedWork = async (ctx: WorkContext, run: AgentWorkRunContext, 
 };
 
 /**
- * Add a version to a Work the agent created (`lh work update`, `lobe-work`
+ * Add a version to a Work the agent created (`lh work update`, `builtin-work`
  * `updateWork`). Only Works stamped `agentEditable` at creation qualify;
  * fields left out keep their current values. A collection update replaces the
  * whole image list.
@@ -417,7 +423,7 @@ const isWorkReferenced = async (ctx: WorkContext, workId: string): Promise<boole
 };
 
 /**
- * Delete a Work the agent created by mistake (`lh work delete`, `lobe-work`
+ * Delete a Work the agent created by mistake (`lh work delete`, `builtin-work`
  * `deleteWork`). Removes the card and its versions; the files it points at
  * stay in the file store. A Work a goal node, delivery or project already holds
  * is refused: update it instead.

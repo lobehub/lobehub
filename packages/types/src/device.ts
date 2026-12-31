@@ -98,6 +98,7 @@ export {
   deriveWorktreePath,
   type DeriveWorktreePathOptions,
   isCentralWorktreePath,
+  isCheckoutOfSource,
 } from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {
@@ -255,6 +256,31 @@ export interface DeviceRunningSummary {
  */
 export const DEVICE_TERMINAL_METADATA_KEY = 'terminal';
 
+/**
+ * `metadata` key a macOS desktop client reports when it can publish its main display and
+ * Simulators to another desktop of the same account (device streaming).
+ */
+export const DEVICE_STREAMING_METADATA_KEY = 'streaming';
+
+/**
+ * `metadata` key a Windows desktop client reports with `'off'` while remote control is supported
+ * but not turned on (its service is not running). A viewer then explains how to turn it on, where a
+ * desktop without the key needs a newer LobeHub. Once on, it reports `streaming` instead.
+ */
+export const DEVICE_REMOTE_CONTROL_METADATA_KEY = 'remoteControl';
+
+export interface ManagedDeviceSpec {
+  cpuCores?: number;
+  memoryGiB?: number;
+  storageGiB?: number;
+}
+
+/** Lifecycle phase and configured hardware spec of one managed cloud device. */
+export interface ManagedDeviceRuntimeInfo {
+  phase?: ManagedDevicePhase;
+  spec?: ManagedDeviceSpec;
+}
+
 export interface DeviceListItem {
   architecture?: string | null;
   channels: DeviceChannel[];
@@ -283,6 +309,12 @@ export interface DeviceListItem {
    * answer).
    */
   managedPhase?: ManagedDevicePhase;
+  /**
+   * Managed cloud devices only: configured CPU, memory, and disk limits
+   * reported by the managed device provider so the card can show specs even
+   * while the machine is sleeping.
+   */
+  managedSpec?: ManagedDeviceSpec;
   /**
    * What the client reported about itself on its last connect — the desktop
    * app sends `appVersion` (plus runtime versions), the CLI `cliVersion`.
@@ -1012,6 +1044,9 @@ export type DeviceAppUpdateStateResult =
 
 export type DeviceAppUpdateInstallResult =
   { status: 'ok'; targetVersion: string } | { message: string; status: DeviceAppUpdateFailure };
+
+export type DeviceAppRestartResult =
+  { status: 'ok' } | { message: string; status: DeviceAppUpdateFailure };
 
 // ─── Interactive terminal (PTY) ───
 //

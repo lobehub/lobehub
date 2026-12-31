@@ -41,8 +41,10 @@ enum MemoryTabKey {
 
 const useActiveTabKey = () => {
   const { pathname } = useActiveLocation();
-  if (pathname === '/memory') return MemoryTabKey.Home;
-  return (pathname.split('/memory/').find(Boolean)! as MemoryTabKey) || MemoryTabKey.Home;
+  // `/memory/<section>`, or `/:workspaceSlug/memory/<section>` in a space.
+  const segments = pathname.split('/').filter(Boolean);
+  const section = segments[segments.lastIndexOf('memory') + 1];
+  return (section as MemoryTabKey) || MemoryTabKey.Home;
 };
 
 const Nav = memo(() => {

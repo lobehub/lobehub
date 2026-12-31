@@ -31,8 +31,9 @@ describe('assignMenuIds', () => {
     assignMenuIds(template);
 
     expect(template[0]?.id).toBe('app-0');
-    expect(template[0]?.submenu?.[0]?.id).toBe('app-0-0');
-    expect(template[0]?.submenu?.[2]?.id).toBe('prefs');
+    const submenu = template[0]?.submenu as MenuItemConstructorOptions[];
+    expect(submenu[0]?.id).toBe('app-0-0');
+    expect(submenu[2]?.id).toBe('prefs');
     expect(template[2]?.id).toBe('app-2');
   });
 });

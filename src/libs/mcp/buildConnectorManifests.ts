@@ -24,7 +24,6 @@ export function buildConnectorManifests(
    */
   connectors: (DecryptedConnector & { toolIdentifier?: string })[],
   tools: UserConnectorToolItem[],
-  mcpApps = false,
 ): ToolManifest[] {
   const toolsByConnector = new Map<string, UserConnectorToolItem[]>();
   for (const tool of tools) {
@@ -38,18 +37,15 @@ export function buildConnectorManifests(
   for (const connector of connectors) {
     // The listing and the permission mapping are the shared rule; the server
     // adds the endpoint and credentials the runtime needs to call it.
-    const manifest = buildConnectorManifest(
-      {
-        id: connector.id,
-        identifier: connector.identifier,
-        isEnabled: connector.isEnabled,
-        name: connector.name,
-        links: connector.links,
-        toolIdentifier: connector.toolIdentifier,
-        tools: toolsByConnector.get(connector.id) ?? [],
-      },
-      mcpApps,
-    );
+    const manifest = buildConnectorManifest({
+      id: connector.id,
+      identifier: connector.identifier,
+      isEnabled: connector.isEnabled,
+      name: connector.name,
+      links: connector.links,
+      toolIdentifier: connector.toolIdentifier,
+      tools: toolsByConnector.get(connector.id) ?? [],
+    });
     if (!manifest) continue;
 
     const reauthorizationRequired = needsConnectorReauthorization(connector.credentials);

@@ -9,7 +9,6 @@ import { canServeMcpAppHere, getMcpAppFromState, unwrapMcpToolState } from '@/li
 import dynamic from '@/libs/next/dynamic';
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors/gateway';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { dataSelectors, useConversationStore } from '../../../../../store';
 import CustomRender from './CustomRender';
@@ -23,15 +22,15 @@ interface ToolRenderProps {
   content: string;
   messageId?: string;
   plugin?: ChatPluginPayload;
+  pluginError?: any;
   pluginState?: any;
   showCustomToolRender?: boolean;
   toolCallId: string;
 }
 
 const ToolRender = memo<ToolRenderProps>(
-  ({ showCustomToolRender, content, messageId, plugin, pluginState, toolCallId }) => {
+  ({ showCustomToolRender, content, messageId, plugin, pluginError, pluginState, toolCallId }) => {
     const hasCustomRender = !!getBuiltinRender(plugin?.identifier, plugin?.apiName);
-    const enableMcpApps = useServerConfigStore(serverConfigSelectors.enableMcpApps);
     const [currentDeviceId, useFetchGatewayStableDeviceId] = useElectronStore((s) => [
       electronGatewaySelectors.gatewayStableDeviceId(s),
       s.useFetchGatewayStableDeviceId,
@@ -51,7 +50,7 @@ const ToolRender = memo<ToolRenderProps>(
     const resolvedState = payload?.pluginState ?? pluginState;
 
     // MCP Apps: the tool declared an interactive `ui://` view for its result
-    const mcpApp = enableMcpApps ? getMcpAppFromState(resolvedState) : undefined;
+    const mcpApp = getMcpAppFromState(resolvedState);
     // A view from a desktop's local MCP process: learn whether this is that desktop
     useFetchGatewayStableDeviceId(isDesktop && !!mcpApp?.deviceId);
 
@@ -70,6 +69,7 @@ const ToolRender = memo<ToolRenderProps>(
           content={resolvedContent}
           messageId={messageId}
           plugin={plugin}
+          pluginError={pluginError}
           pluginState={resolvedState}
           toolCallId={toolCallId}
         />
@@ -81,6 +81,7 @@ const ToolRender = memo<ToolRenderProps>(
         content={resolvedContent}
         identifier={plugin?.identifier}
         messageId={messageId}
+        pluginError={pluginError}
         pluginState={unwrapMcpToolState(resolvedState)}
         requestArgs={plugin?.arguments}
         toolCallId={toolCallId}

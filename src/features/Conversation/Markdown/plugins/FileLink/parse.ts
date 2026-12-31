@@ -1,17 +1,6 @@
-import { OFFICIAL_CLOUD_URL, OFFICIAL_URL } from '@lobechat/const';
+import { OFFICIAL_APP_ORIGINS } from '@/helpers/fileLinkOrigin';
 
 export const LOBE_FILE_LINK_TAG = 'lobeFileLink';
-
-/**
- * The hosts that serve the same cloud app: the `lobehub.com` gateway apex and
- * `app.lobehub.com`. File links keep whichever one was current when they were
- * written. Other `*.lobehub.com` hosts (staging, gateways) are different
- * backends and must not be treated as this app.
- */
-const OFFICIAL_APP_ORIGINS = new Set([
-  new URL(OFFICIAL_URL).origin,
-  new URL(OFFICIAL_CLOUD_URL).origin,
-]);
 
 // Matches this app's own file proxy path, e.g. `${APP_URL}/f/:fileId`
 // (see server/routers/lambda/file.ts -> getFileProxyUrl). This is deliberately
@@ -198,14 +187,12 @@ export const getFileLinkOpenAction = ({
 };
 
 /**
- * Whether the conversation is read through a share page (agent or topic
- * share). Its reader does not own the creator's files: the owner-scoped file
+ * Whether the conversation is read through a topic share page.
+ * Its reader does not own the creator's files: the owner-scoped file
  * store holds none of them (and is an empty stub during share SSR).
  */
-export const isShareVisitorContext = (context: {
-  agentShareId?: string | null;
-  topicShareId?: string | null;
-}): boolean => !!context.agentShareId || !!context.topicShareId;
+export const isShareVisitorContext = (context: { topicShareId?: string | null }): boolean =>
+  !!context.topicShareId;
 
 /**
  * Where the link points for this reader: the address as written for the

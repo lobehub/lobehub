@@ -24,20 +24,17 @@ const styles = stylex.create({
     fontSize: 13,
     gap: 12,
     height: 44,
-    insetBlockEnd: 'calc(12px + env(safe-area-inset-bottom, 0px))',
+    // Clears the toolbar, which holds the bottom center.
+    insetBlockEnd: 'calc(60px + env(safe-area-inset-bottom, 0px))',
     insetInlineStart: '50%',
     lineHeight: 1,
-    maxWidth: 'calc(100% - 248px)',
+    maxWidth: 'calc(100% - 24px)',
     paddingInlineEnd: 6,
     paddingInlineStart: 20,
     position: 'absolute',
     transform: 'translateX(-50%)',
     whiteSpace: 'nowrap',
     zIndex: 10,
-  },
-  raised: {
-    insetBlockEnd: 'calc(64px + env(safe-area-inset-bottom, 0px))',
-    maxWidth: 'calc(100% - 24px)',
   },
   title: {
     color: cssVar.colorText,
@@ -75,10 +72,10 @@ const styles = stylex.create({
   },
 });
 
-const SubmitBar = ({ narrow }: { narrow: boolean }) => {
+const SubmitBar = () => {
   const { t } = useTranslation('project');
   const board = useBoard();
-  const submitBatch = useSubmitBatch();
+  const submitBatch = useSubmitBatch(board);
   const { data: threads } = useArtboardComments(board.artboard.id);
   const [submitting, setSubmitting] = useState(false);
   const summary = useMemo(() => summarizeRounds(board.openRounds), [board.openRounds]);
@@ -132,7 +129,7 @@ const SubmitBar = ({ narrow }: { narrow: boolean }) => {
     parts.push({ key: 'comments', node: t('artboard.submit.comments', { count: comments }) });
 
   return (
-    <Flexbox horizontal {...stylex.props(styles.bar, narrow && styles.raised)}>
+    <Flexbox horizontal {...stylex.props(styles.bar)}>
       <span {...stylex.props(styles.title)}>
         {summary.total
           ? t('artboard.submit.title', { count: summary.total })

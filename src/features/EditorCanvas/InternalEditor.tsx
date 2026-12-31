@@ -14,14 +14,15 @@ import {
   ReactSlashOption,
   ReactSlashPlugin,
   ReactTablePlugin,
+  ReactTocPlugin,
   ReactToolbarPlugin,
   ReactVideoPlugin,
 } from '@lobehub/editor';
 import { Editor, useEditorState } from '@lobehub/editor/react';
-// oxlint-disable-next-line stylex-migration/no-emotion-styles -- list markers live in editor content DOM no prop reaches
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { cx } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
+import { HISTORY_MERGE_TAG } from 'lexical';
 import type { CSSProperties, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,14 +34,17 @@ import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTear
 import { type EditorCanvasProps } from './EditorCanvas';
 import InlineToolbar from './InlineToolbar';
 import LinearFilePlugin from './LinearFilePlugin';
+import { openLinkInNewTab } from './openLinkInNewTab';
 import { registerAttachmentClickOpen } from './registerAttachmentClickOpen';
 import { registerBlockDecoratorCaretGuard } from './registerBlockDecoratorCaretGuard';
 import { registerBlockDecoratorClickToWrite } from './registerBlockDecoratorClickToWrite';
 import { registerImageFilePastePreference } from './registerImageFilePastePreference';
 import { needsImageRehost, rehostImage } from './rehostImage';
+import { listMarkerStyles } from './richList/listMarkerStyles';
 import OrderedListNumberMenu from './richList/OrderedListNumberMenu';
-import { LIST_HEADING_ATTRIBUTE, ReactRichListPlugin } from './richList/RichListPlugin';
+import { ReactRichListPlugin } from './richList/RichListPlugin';
 import { useFileUpload, useImageUpload } from './useImageUpload';
+import VirtualizedEditor from './VirtualizedEditor';
 
 interface FileFilter {
   extensions: string[];
@@ -62,94 +66,6 @@ const fileNodeStyles = stylex.create({
   fileWrapper: { display: 'block', width: '100%', marginBlock: '8px' },
 });
 
-// A bullet item's marker at a given nesting depth. Lexical nests a list inside a
-// `.editor_listItemNested` item; items holding only a nested list, and check
-// list items, draw no bullet. `ul` outranks @lobehub/editor's own `-` marker rule.
-const bullet = (depth: number) =>
-  `${'.editor_listItemNested '.repeat(depth)}ul.editor_listUnordered > .editor_listItem:not(:has(ul), [role='checkbox'])::before`;
-
-// Notion-style list markers in the theme color: a solid disc, then a hollow
-// circle, then a square, repeating with depth; ordered list numbers match.
-// A text color applied to the item still colors its marker.
-const listMarkerStyles = createStaticStyles(({ css, cssVar }) => {
-  // Resolved on the item itself, where Lexical sets `--listitem-marker-color`.
-  const markerColor = `var(--listitem-marker-color, ${cssVar.colorPrimary})`;
-  const markerSize = '0.375em';
-
-  return {
-    content: css`
-      ol.editor_listOrdered > .editor_listItem::marker {
-        color: ${markerColor};
-      }
-
-      ${bullet(0)}, ${bullet(3)} {
-        content: '';
-
-        display: inline-block;
-
-        box-sizing: border-box;
-        width: ${markerSize};
-        height: ${markerSize};
-        margin-inline: -0.9em calc(0.9em - ${markerSize});
-        border-radius: 50%;
-
-        vertical-align: middle;
-
-        opacity: 1;
-        background: ${markerColor};
-      }
-
-      ${bullet(1)}, ${bullet(4)} {
-        border: 0.09em solid ${markerColor};
-        background: transparent;
-      }
-
-      ${bullet(2)}, ${bullet(5)} {
-        border: none;
-        border-radius: 0.06em;
-        background: ${markerColor};
-      }
-
-      /* A list item styled as a heading takes the heading's type scale
-         (@lobehub/editor's header styles); its marker scales with it. */
-      .editor_listItem[${LIST_HEADING_ATTRIBUTE}] {
-        margin-block-start: max(
-          calc(var(--lobe-markdown-header-multiple) * var(--lobe-markdown-margin-multiple) * 0.4em),
-          var(--lobe-markdown-font-size)
-        );
-        /* Indent by the body font, so heading items line up with plain ones. */
-        margin-inline-start: var(--lobe-markdown-font-size);
-        font-weight: bold;
-        line-height: 1.25;
-      }
-
-      .editor_listItem[${LIST_HEADING_ATTRIBUTE}='h1'] {
-        font-size: calc(
-          var(--lobe-markdown-font-size) * (1 + 1.5 * var(--lobe-markdown-header-multiple))
-        );
-      }
-
-      .editor_listItem[${LIST_HEADING_ATTRIBUTE}='h2'] {
-        font-size: calc(
-          var(--lobe-markdown-font-size) * (1 + var(--lobe-markdown-header-multiple))
-        );
-      }
-
-      .editor_listItem[${LIST_HEADING_ATTRIBUTE}='h3'] {
-        font-size: calc(
-          var(--lobe-markdown-font-size) * (1 + 0.5 * var(--lobe-markdown-header-multiple))
-        );
-      }
-
-      .editor_listItem[${LIST_HEADING_ATTRIBUTE}='h4'] {
-        font-size: calc(
-          var(--lobe-markdown-font-size) * (1 + 0.25 * var(--lobe-markdown-header-multiple))
-        );
-      }
-    `,
-  };
-});
-
 installTableObserverTeardownFix();
 
 /**
@@ -166,6 +82,9 @@ const STATIC_PLUGINS = [
   Editor.withProps(ReactMentionPlugin, { markdownWriter: writeTopicCommentMentionMarkdown }),
   ReactTablePlugin,
   ReactAlertPlugin,
+  // Indexes headings from the document, so the page outline also covers blocks a
+  // virtualized body has not mounted.
+  ReactTocPlugin,
   ReactFootnotePlugin,
   ReactChartPlugin,
   // After ReactListPlugin (in the rich plugins above), whose markdown it extends.
@@ -212,6 +131,20 @@ export interface InternalEditorProps extends EditorCanvasProps {
   contentChangeLockRef?: RefObject<boolean>;
 
   /**
+   * Report every update that touched nodes, without exporting the document to
+   * compare it with the previous one. Exporting a long page costs hundreds of
+   * milliseconds per keystroke; the caller decides later whether anything
+   * changed (the document store does at its deferred read), so an update that
+   * leaves the tree as it was is reported too.
+   *
+   * Until the first edit after a load, updates tagged `history-merge` are not
+   * reported: they are plugins normalizing the loaded body (caret anchors, code
+   * highlight, image sizes, a virtualized island's write-back), and reporting
+   * them would read and save the whole body right after it opened.
+   */
+  deferContentCompare?: boolean;
+
+  /**
    * Editor instance (required)
    */
   editor: IEditor;
@@ -227,6 +160,7 @@ const InternalEditor = memo<InternalEditorProps>(
     className,
     contentChangeLockRef,
     contentStyle,
+    deferContentCompare = false,
     disabled,
     editable = true,
     editor,
@@ -244,6 +178,8 @@ const InternalEditor = memo<InternalEditorProps>(
     slashItems,
     style,
     toolbarExtraItems,
+    variant,
+    virtualized,
   }) => {
     const { t } = useTranslation('file');
     const editorState = useEditorState(editor);
@@ -269,7 +205,8 @@ const InternalEditor = memo<InternalEditorProps>(
         maxWidth: '100%',
         minWidth: 0,
         opacity: disabled ? 0.65 : undefined,
-        overflow: allowContentBleed ? 'visible' : 'hidden',
+        // `clip`, not `hidden`: selecting text near the edge scrolls a hidden box sideways.
+        overflow: allowContentBleed ? 'visible' : 'clip',
         pointerEvents: disabled ? 'none' : undefined,
         width: '100%',
       }),
@@ -493,6 +430,8 @@ const InternalEditor = memo<InternalEditorProps>(
 
     // Use refs for stable references across re-renders
     const previousDocumentSnapshotRef = useRef<unknown>(undefined);
+    // Whether no edit has been reported since the last load (see `deferContentCompare`).
+    const awaitingFirstEditRef = useRef(true);
     const onContentChangeRef = useRef(onContentChange);
     onContentChangeRef.current = onContentChange;
 
@@ -505,30 +444,44 @@ const InternalEditor = memo<InternalEditorProps>(
       if (!lexicalEditor) return;
 
       // Initialize snapshot before registering listener
-      previousDocumentSnapshotRef.current = editor.getDocument('json');
+      if (!deferContentCompare) previousDocumentSnapshotRef.current = editor.getDocument('json');
 
-      const unregister = lexicalEditor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
-        // Skip selection-only / caret-movement updates — no content was mutated.
-        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
+      const unregister = lexicalEditor.registerUpdateListener(
+        ({ dirtyElements, dirtyLeaves, tags }) => {
+          // Skip selection-only / caret-movement updates — no content was mutated.
+          if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
 
-        const currentDocumentSnapshot = editor.getDocument('json');
+          if (deferContentCompare) {
+            if (contentChangeLockRef?.current) {
+              awaitingFirstEditRef.current = true;
+              return;
+            }
+            if (disabled) return;
+            if (awaitingFirstEditRef.current && tags.has(HISTORY_MERGE_TAG)) return;
+            awaitingFirstEditRef.current = false;
+            onContentChangeRef.current?.();
+            return;
+          }
 
-        if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
-          previousDocumentSnapshotRef.current = currentDocumentSnapshot;
+          const currentDocumentSnapshot = editor.getDocument('json');
 
-          // During document hydration (e.g. route switch), we only advance snapshot
-          // and skip external change callback to avoid false dirty checks.
-          if (contentChangeLockRef?.current) return;
-          if (disabled) return;
+          if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
+            previousDocumentSnapshotRef.current = currentDocumentSnapshot;
 
-          onContentChangeRef.current?.();
-        }
-      });
+            // During document hydration (e.g. route switch), we only advance snapshot
+            // and skip external change callback to avoid false dirty checks.
+            if (contentChangeLockRef?.current) return;
+            if (disabled) return;
+
+            onContentChangeRef.current?.();
+          }
+        },
+      );
 
       return () => {
         unregister();
       };
-    }, [contentChangeLockRef, disabled, editor]); // Only depend on stable refs and editor
+    }, [contentChangeLockRef, deferContentCompare, disabled, editor]); // Only depend on stable refs and editor
 
     return (
       <>
@@ -537,28 +490,41 @@ const InternalEditor = memo<InternalEditorProps>(
           style={wrapperStyle}
           onClick={(e) => {
             e.stopPropagation();
+            if (!editable && openLinkInNewTab(e)) return;
             e.preventDefault();
           }}
         >
-          <Editor
-            content={''}
-            editable={editable && !disabled}
-            editor={editor}
-            getPopupContainer={getPopupContainer}
-            // Custom plugins replace the built-in set, slash plugin included,
-            // so those callers keep `<Editor>`'s own menus.
-            mentionOption={customPlugins ? mentionOption : undefined}
-            placeholder={finalPlaceholder}
-            plugins={plugins}
-            slashOption={customPlugins && slashItems ? { items: slashItems } : undefined}
-            type={'text'}
-            style={{
-              paddingBottom: 32,
-              ...style,
-              ...contentStyle,
-            }}
-            {...(onPressEnter ? { onPressEnter } : {})}
-          />
+          {virtualized ? (
+            <VirtualizedEditor
+              editable={editable && !disabled}
+              editor={editor}
+              plugins={plugins}
+              scrollContainer={virtualized.scrollContainer}
+              style={{ paddingBottom: 32, ...style, ...contentStyle }}
+              variant={variant}
+            />
+          ) : (
+            <Editor
+              content={''}
+              editable={editable && !disabled}
+              editor={editor}
+              getPopupContainer={getPopupContainer}
+              // Custom plugins replace the built-in set, slash plugin included,
+              // so those callers keep `<Editor>`'s own menus.
+              mentionOption={customPlugins ? mentionOption : undefined}
+              placeholder={finalPlaceholder}
+              plugins={plugins}
+              slashOption={customPlugins && slashItems ? { items: slashItems } : undefined}
+              type={'text'}
+              variant={variant}
+              style={{
+                paddingBottom: 32,
+                ...style,
+                ...contentStyle,
+              }}
+              {...(onPressEnter ? { onPressEnter } : {})}
+            />
+          )}
         </div>
         {editable && !disabled && <OrderedListNumberMenu editor={editor} />}
       </>

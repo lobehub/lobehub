@@ -1,4 +1,5 @@
 import { readHeterogeneousErrorContext } from '@lobechat/heterogeneous-agents/errors';
+import { getErrorCodeSpec } from '@lobechat/model-runtime/errors';
 
 import {
   formatErrorForState,
@@ -7,6 +8,17 @@ import {
 
 import type { BotReplyLocale } from './platforms';
 import { renderAgentError } from './replyTemplate';
+
+/**
+ * A run refused before it starts, such as one whose run fee cannot be paid, is thrown
+ * as a `TRPCError` whose whole message is the error code. The normalizer reads codes
+ * only from `errorType`, so without this the refusal reads as an internal failure.
+ */
+const liftRefusalCode = (error: unknown): unknown => {
+  if (!(error instanceof Error)) return error;
+  const code = getErrorCodeSpec(error.message)?.code;
+  return code === error.message ? { errorType: code } : error;
+};
 
 /**
  * Render a thrown value as a user-facing IM failure reply.
@@ -31,7 +43,7 @@ export const renderThrownAgentError = (
   operationId: string | undefined,
   replyLocale?: BotReplyLocale,
 ): string => {
-  const formatted = formatErrorForState(error);
+  const formatted = formatErrorForState(liftRefusalCode(error));
 
   // An unclassified throw normalizes to a numeric `InternalServerError`, which
   // carries no spec and therefore no attribution — that is exactly the case

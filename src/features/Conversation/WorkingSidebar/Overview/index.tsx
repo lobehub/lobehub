@@ -1,5 +1,6 @@
 'use client';
 
+import { isDesktop } from '@lobechat/const';
 import type { DeviceGitLinkedPullRequest } from '@lobechat/types';
 import { Button, Center, Empty, Flexbox, toast } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
@@ -15,6 +16,7 @@ import {
   GitBranchIcon,
   GitForkIcon,
   LaptopIcon,
+  LibraryBigIcon,
 } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +30,7 @@ import WorktreeSwitcher from '@/features/ChatInput/ControlBar/WorktreeSwitcher';
 import { getAllWorkSummaries } from '@/features/Conversation/store/slices/data/workSummaries';
 import type { TopicPullRequestView } from '@/features/TopicPullRequests/pullRequestView';
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
+import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { gitService } from '@/services/git';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -39,12 +42,12 @@ import {
   useFetchGitWorktrees,
   useReviewPatches,
 } from '@/store/device';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useDensity } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
 import { SidebarRowSkeleton } from '../DeferredSkeleton';
+import type { SidebarTabDescriptor } from '../dynamicTabs';
 import GoalSection from '../GoalSection';
 import ProgressSection from '../ProgressSection';
 import { toLinkedPullRequest } from '../PullRequest/useSidebarPullRequests';
@@ -64,6 +67,7 @@ import PullRequestRow from './PullRequestRow';
 import PullRequestRowMenu from './PullRequestRowMenu';
 import { SectionHeader } from './SectionHeader';
 import { sectionProps } from './sectionStyles';
+import { SimulatorRow } from './SimulatorRow';
 import { TerminalRow } from './TerminalRow';
 
 const styles = stylex.create({
@@ -80,6 +84,8 @@ const styles = stylex.create({
 interface OverviewProps {
   active: boolean;
   agentId?: string;
+  /** Business tabs open from the start, listed with the resources. */
+  defaultBusinessTabs?: SidebarTabDescriptor[];
   /** Routes file / git RPCs; empty for "This device", which reads over IPC. */
   deviceId?: string;
   environmentAvailable: boolean;
@@ -111,6 +117,7 @@ const Overview = memo<OverviewProps>(
   ({
     active,
     agentId,
+    defaultBusinessTabs,
     deviceId,
     environmentAvailable,
     onDismissPullRequest,
@@ -129,7 +136,12 @@ const Overview = memo<OverviewProps>(
     const { t: tDevice } = useTranslation('device');
     const { tokens } = useDensity();
     const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
-    const tunnelsEnabled = useUserStore(labPreferSelectors.enableDeviceTunnel);
+    const agentLibraryEnabled = useServerConfigStore(
+      serverConfigSelectors.enableAgentKnowledgeSpace,
+    );
+    const localDeviceIds = useLocalMachineDeviceIds();
+    const isThisDevice = isDesktop && (!deviceId || localDeviceIds.includes(deviceId));
+    const otherDeviceId = isThisDevice ? undefined : deviceId;
     const topicId = useChatStore((s) => s.activeTopicId);
     const topicStatus = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.status);
     const topicMetadata = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.metadata);
@@ -448,15 +460,14 @@ const Overview = memo<OverviewProps>(
       </>
     );
 
-    const portSwitcher =
-      tunnelsEnabled && deviceId ? (
-        <PortSwitcher
-          active={active}
-          deviceId={deviceId}
-          topicId={topicId ?? undefined}
-          workingDirectory={workingDirectory}
-        />
-      ) : null;
+    const portSwitcher = otherDeviceId ? (
+      <PortSwitcher
+        active={active}
+        deviceId={otherDeviceId}
+        topicId={topicId ?? undefined}
+        workingDirectory={workingDirectory}
+      />
+    ) : null;
 
     const workspaceSection = repoType ? (
       isGitLoading ? (
@@ -479,7 +490,7 @@ const Overview = memo<OverviewProps>(
         {hasWorkspace && (
           <>
             <OverviewHeader
-              deviceId={deviceId}
+              deviceId={otherDeviceId}
               error={!!gitError}
               name={directoryName!}
               path={workingDirectory}
@@ -581,10 +592,30 @@ const Overview = memo<OverviewProps>(
           />
           {!isHetero && (
             <OverviewRow
-              icon={FileTextIcon}
+              icon={agentLibraryEnabled ? LibraryBigIcon : FileTextIcon}
               trailing={<ChevronRight />}
-              value={t('workingPanel.resources.filter.documents')}
+              value={t(
+                agentLibraryEnabled
+                  ? 'workingPanel.resources.filter.library'
+                  : 'workingPanel.resources.filter.documents',
+              )}
               onClick={() => onOpenTab('documents')}
+            />
+          )}
+          {defaultBusinessTabs?.map(({ icon, key, label }) => (
+            <OverviewRow
+              icon={icon}
+              key={key}
+              trailing={<ChevronRight />}
+              value={label}
+              onClick={() => onOpenTab(key)}
+            />
+          ))}
+          {(otherDeviceId || isThisDevice) && hasWorkspace && (
+            <SimulatorRow
+              active={active}
+              deviceId={otherDeviceId}
+              workingDirectory={workingDirectory!}
             />
           )}
           <TerminalRow />

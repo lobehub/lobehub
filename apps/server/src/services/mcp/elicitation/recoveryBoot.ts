@@ -5,13 +5,10 @@ import { startMcpRecoveryWorker } from './recoveryWorker';
 
 /**
  * Local queues lose timers on process restart, so a self-hosted server sweeps persisted MCP work
- * itself. Vercel and the durable queue mode recover through their queue instead.
+ * itself. The durable queue mode recovers through its queue instead.
  */
 const runsLocalMcpRecovery = () =>
-  process.env.NEXT_RUNTIME === 'nodejs' &&
-  !!process.env.DATABASE_URL &&
-  !process.env.VERCEL_ENV &&
-  process.env.AGENT_RUNTIME_MODE !== 'queue';
+  !!process.env.DATABASE_URL && process.env.AGENT_RUNTIME_MODE !== 'queue';
 
 let requested = false;
 

@@ -814,6 +814,25 @@ describe('replyTemplate', () => {
       expect(zh).not.toContain('暂时不可用');
     });
 
+    it('explains a used-up output limit instead of blaming an empty provider response', () => {
+      const en = renderAgentError('ModelOutputLimitReached', undefined, 'op-1');
+      expect(en).toContain('lower reasoning effort');
+      expect(en).not.toContain('empty response');
+      expect(renderAgentError('ModelOutputLimitReached', undefined, 'op-1', 'zh-CN')).toContain(
+        '调低推理强度',
+      );
+    });
+
+    it('does not suggest a retry when the relay breaks the tool call id', () => {
+      const type = 'ToolCallIdEmbedsThoughtSignature';
+      const en = renderAgentError(type, undefined, 'op-1', 'en-US', 'provider');
+      expect(en).toContain("retrying won't help");
+      expect(en).not.toContain('temporarily unavailable');
+      expect(renderAgentError(type, undefined, 'op-1', 'zh-CN', 'provider')).toContain(
+        '重试也没用',
+      );
+    });
+
     it('renders provider content-policy violations as content moderation blocks', () => {
       const en = renderAgentError(
         'ProviderContentPolicyViolation',

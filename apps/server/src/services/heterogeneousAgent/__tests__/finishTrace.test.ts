@@ -233,23 +233,27 @@ describe('HeterogeneousAgentService.heteroFinish — trace snapshot', () => {
     expect(order.indexOf('complete')).toBeLessThan(order.indexOf('partial removed'));
   });
 
-  it('leaves the trace alone on a cancelled finish', async () => {
-    const { finish, store } = setup();
+  it('writes the trace on a cancelled finish but keeps its sources for the terminal finish', async () => {
+    const { finish, releaseUpload, store } = setup();
 
-    await finish('cancelled');
+    const done = finish('cancelled');
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
+    releaseUpload();
+    await done;
 
-    expect(store.loadPartial).not.toHaveBeenCalled();
-    expect(store.save).not.toHaveBeenCalled();
+    expect(store.removePartial).not.toHaveBeenCalled();
   });
 
-  it('does not write the snapshot for a finish another operation superseded', async () => {
-    const { finish, store } = setup({
+  it('writes the snapshot of a finish another operation superseded, for its own row', async () => {
+    const { finish, releaseUpload, store } = setup({
       settle: { activeOperationId: 'op-newer', status: 'conflict' },
     });
 
-    await finish('success');
+    const done = finish('success');
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
+    releaseUpload();
+    await done;
 
-    expect(store.save).not.toHaveBeenCalled();
-    expect(store.removePartial).not.toHaveBeenCalled();
+    expect(store.removePartial).toHaveBeenCalledTimes(1);
   });
 });

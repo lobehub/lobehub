@@ -26,6 +26,10 @@ import type { LobeChatDatabase } from '@/database/type';
 import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
+import {
+  resolveVisitorDeviceRoute,
+  VISITOR_FENCE_OUTDATED,
+} from '@/server/services/deviceGateway/visitorRoute';
 import { FileService } from '@/server/services/file';
 import type { MarketService } from '@/server/services/market';
 import {
@@ -36,6 +40,7 @@ import {
 } from '@/server/services/sandbox';
 import type { SandboxInitialization } from '@/server/services/sandbox/environmentInit';
 import { SkillResourceService } from '@/server/services/skill/resource';
+import { resolveSkillZipUrl } from '@/server/services/skill/zipMaterializer';
 import { SkillRegistryService } from '@/server/services/skillRegistry';
 import { createSkillAuthoringService } from '@/server/services/skillRegistry/skillAuthoring';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
@@ -44,6 +49,7 @@ import {
   buildDeviceLhEnv,
   isLhCommand,
   preprocessLhCommand,
+  signDeviceRunToken,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
@@ -53,6 +59,7 @@ import { pageSandboxWrapper, type SandboxWrapper } from './pageSandboxSync';
 import { resolveContentWorkspaceId, resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { createSandboxMarketService } from './sandboxMarket';
 import { resolveSkillActivationResources } from './skillActivation';
+import type { SkillDeviceExecution } from './skillDevice';
 import { type ServerRuntimeRegistration } from './types';
 
 const log = debug('lobe-server:skills-runtime');
@@ -88,37 +95,6 @@ const isPrepareTimeout = (error?: string) =>
   (/"error"\s*:\s*"TIMEOUT"/.test(error) ||
     error.startsWith('DEVICE_RESPONSE_TIMEOUT') ||
     /aborted due to timeout/i.test(error));
-
-/**
- * Device-execution wiring for the exec APIs, present only when the run's
- * execution plan routed a device (`plan.kind === 'device'` — the aiAgent sets
- * `context.activeDeviceId` from exactly that condition). When present,
- * `execScript` runs ON the device instead of the cloud sandbox: skill archives
- * are prepared device-side via the `prepareSkillDirectory` RPC and the command
- * executes through the local-system tool over the device gateway.
- */
-interface SkillDeviceExecution {
-  deviceId: string;
-  executionTimeoutMs?: number;
-  /**
-   * The run's resolved Local Sandbox decision (`context.localSandbox`), the
-   * same value the local-system device-proxy applies to `runCommand`.
-   */
-  localSandbox?: boolean;
-  /** `context.localSandboxNetwork`; only meaningful with {@link localSandbox}. */
-  localSandboxNetwork?: boolean;
-  operationId?: string;
-  /**
-   * Filesystem skills already living on the device (project/device SKILL.md).
-   * execScript resolves their SKILL.md directory as cwd, mirroring the
-   * prepared-archive skills.
-   */
-  projectSkills?: { location: string; name: string }[];
-  /** Lazily resolved workspace principal — see `resolveRunWorkspaceId`. */
-  resolveWorkspaceId: () => Promise<string | undefined>;
-  /** cwd fallback when no activated skill resolves to a directory. */
-  workingDirectory?: string;
-}
 
 interface ActivatedSkillArchive {
   name: string;
@@ -342,13 +318,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // the creator's whole CLI surface. Nothing routes here today — the gate
     // strips `runCommand` / `execScript` before dispatch — so this is the
     // backstop for the day Agent Share grows an approval step and they open.
-    const result = await preprocessLhCommand(
-      lark.command,
-      this.userId,
+    const result = await preprocessLhCommand(lark.command, this.userId, {
+      agentId: this.agentId,
+      operationId: this.operationId,
+      shareVisitorBlocked: this.shareVisitorBlocked,
+      topicId: this.topicId,
       workspaceId,
-      this.shareVisitorBlocked,
-      this.operationId,
-    );
+    });
 
     return { command: result.command, error: result.error };
   };
@@ -552,14 +528,18 @@ class SkillServerRuntimeService implements SkillRuntimeService {
         continue;
       }
 
-      if (!skill.zipFileHash) continue;
-
-      const fileInfo = await this.fileModel.checkHash(skill.zipFileHash);
-      if (!fileInfo.isExist || !fileInfo.url) continue;
-
-      const fullUrl = await this.fileService.getFullFileUrl(fileInfo.url);
-      if (fullUrl) {
-        archives.push({ name: skill.name, url: fullUrl, zipHash: skill.zipFileHash });
+      const resolved = await resolveSkillZipUrl(
+        {
+          db: this.serverDB,
+          fileModel: this.fileModel,
+          fileService: this.fileService,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        },
+        skill,
+      );
+      if (resolved) {
+        archives.push({ name: skill.name, url: resolved.fullUrl, zipHash: resolved.zipHash });
         log('Resolved zipUrl for skill %s', skill.name);
       }
     }
@@ -597,6 +577,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       const archives = await this.resolveActivatedSkillArchives(activatedSkills);
       const archiveByName = new Map(archives.map((a) => [a.name.toLowerCase(), a]));
       const workspaceId = await device.resolveWorkspaceId();
+      const route = await resolveVisitorDeviceRoute(
+        this.serverDB,
+        { deviceId: device.deviceId, userId: this.userId, workspaceId },
+        device.visitor,
+      );
+      if (route.kind === 'refused') return fail(route.message);
+      const fence = route.kind === 'fenced' ? route.fence : undefined;
 
       // Resolve each activated skill to a device directory in activation
       // order; the LAST resolvable one wins as cwd — mirrors the sandbox
@@ -628,6 +615,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           archive.zipHash,
           deviceGateway.prepareSkillDirectory({
             deviceId: device.deviceId,
+            fence,
             url: archive.url,
             userId: this.userId,
             workspaceId,
@@ -664,6 +652,8 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           // not know — the client predates this RPC, hand back to the caller
           // for the sandbox fallback.
           if (prepared.error?.includes('Unknown device RPC method')) {
+            // A visitor's run never moves elsewhere: the client is too old to isolate it.
+            if (fence) return fail(VISITOR_FENCE_OUTDATED);
             log('Device %s predates prepareSkillDirectory, falling back', device.deviceId);
             return LEGACY_DEVICE_CLIENT;
           }
@@ -690,7 +680,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // A fenced run writes only to the agent's working directory: `runDir` is
       // the device's shared skill cache, which must stay out of the fence so a
       // fenced run cannot plant code a later unfenced run executes.
-      if (device.localSandbox && !device.workingDirectory) {
+      if (device.localSandbox && !device.workingDirectory && !fence) {
         return fail(
           'Local Sandbox requires a working directory. Set one for this agent (or topic) and run the command again.',
         );
@@ -698,9 +688,23 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // Content scope, NOT the gateway-addressing scope resolved above: a
       // workspace agent routed to the caller's own machine is still editing
       // workspace content.
+      const contentWorkspaceId = await this.resolveWorkspaceId();
       const deviceLhEnv = buildDeviceLhEnv({
+        agentId: this.agentId,
+        deviceId: device.deviceId,
+        model: device.model,
         operationId: device.operationId,
-        workspaceId: await this.resolveWorkspaceId(),
+        provider: device.provider,
+        // Inside a run `lh` uses only the run's own sign-in, never the device's login.
+        runToken: await signDeviceRunToken({
+          deviceId: device.deviceId,
+          operationId: device.operationId,
+          shareVisitor: this.shareVisitorBlocked,
+          userId: this.userId,
+          workspaceId: contentWorkspaceId,
+        }),
+        topicId: this.topicId,
+        workspaceId: contentWorkspaceId,
       });
       const response = await executeAuthorizedDeviceToolCall(
         this.serverDB,
@@ -708,6 +712,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           deviceId: device.deviceId,
           operationId: device.operationId,
           userId: this.userId,
+          visitor: device.visitor,
           workspaceId,
         },
         {
@@ -1084,11 +1089,14 @@ export const skillsRuntime: ServerRuntimeRegistration = {
           executionTimeoutMs: context.executionTimeoutMs,
           localSandbox: context.localSandbox,
           localSandboxNetwork: context.localSandboxNetwork,
+          model: context.model,
           operationId: context.operationId,
           projectSkills: resolvedProjectSkills,
+          provider: context.provider,
           // Same lazy workspace-principal recovery as the local-system runtime,
           // so workspace devices are addressed under the right gateway pool.
           resolveWorkspaceId: resolveDeviceWorkspaceId,
+          visitor: context.agentShareVisitor,
           workingDirectory: context.workingDirectory,
         }
       : undefined;
@@ -1142,7 +1150,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       sandboxSpecification: sandbox.specification,
       sandboxWorkingDir: sandbox.workingDir,
       serverDB: context.serverDB,
-      shareVisitorBlocked: !!context.agentShareVisitor,
+      shareVisitorBlocked: !!context.agentShareVisitor || !!context.answersSomeoneElse,
       skillModel,
       topicId: context.topicId,
       userId: context.userId,

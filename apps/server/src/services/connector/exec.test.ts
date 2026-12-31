@@ -25,9 +25,10 @@ vi.mock('@/server/services/mcp/contentProcessor', async (importOriginal) => ({
   ...(await importOriginal<typeof ContentProcessorModule>()),
   processContentBlocks,
 }));
-const mcpAppsEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: mcpAppsEnabled }));
-vi.mock('./tokens', () => ({ ensureFreshConnectorToken: vi.fn(async (c) => c) }));
+vi.mock('./tokens', () => ({
+  ensureFreshConnectorToken: vi.fn(async (c) => c),
+  ensureFreshLinkToken: vi.fn(async (_connector, link) => link),
+}));
 // The background tool-list refresh is exercised in refresh.test.ts. Here we only
 // verify the call site wires it up and stays isolated from it.
 vi.mock('./refresh', () => ({
@@ -72,7 +73,6 @@ const makeCtx = (connectors: any[], tools: any[], { agentVisible = true } = {}) 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mcpAppsEnabled.mockResolvedValue(false);
   vi.mocked(ensureFreshConnectorToken).mockImplementation(async (c: any) => c);
   (deviceGateway as any).isConfigured = false;
 });
@@ -268,15 +268,13 @@ describe('callConnectorToolById', () => {
     expect(resolveFileService).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])('passes the caller mcp_apps flag (%s) through', async (enabled) => {
-    mcpAppsEnabled.mockResolvedValueOnce(enabled);
+  it('calls on a session that announces MCP Apps', async () => {
     vi.mocked(mcpService.callTool).mockResolvedValue({ success: true });
     const ctx = { ...makeCtx([connector], [tool()]), userId: 'user-1' };
 
     await callConnectorToolById({ identifier: 'my-conn', toolName: 'do_thing' }, ctx);
 
-    expect(mcpAppsEnabled).toHaveBeenCalledWith('user-1');
-    expect(mcpService.callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: enabled }));
+    expect(mcpService.callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: true }));
   });
 
   it("runs the call on the caller's own MCP session, in the connector's workspace", async () => {
@@ -628,7 +626,6 @@ describe('readConnectorUiResourceById', () => {
   let SERVER: string;
 
   beforeEach(async () => {
-    mcpAppsEnabled.mockResolvedValue(true);
     SERVER = await getMcpServerFingerprint({ type: 'http', url: connector.mcpServerUrl! });
   });
 
@@ -641,19 +638,6 @@ describe('readConnectorUiResourceById', () => {
         makeCtx([connector], []),
       ),
     ).rejects.toHaveProperty('code', 'NOT_FOUND');
-    expect(ensureFreshConnectorToken).not.toHaveBeenCalled();
-    expect(mcpService.readUiResource).not.toHaveBeenCalled();
-  });
-
-  it('refuses to read a view while the mcp_apps flag is off', async () => {
-    mcpAppsEnabled.mockResolvedValue(false);
-    const ctx = { ...makeCtx([connector], []), userId: 'user-1' };
-
-    await expect(
-      readConnectorUiResourceById({ identifier: 'my-conn', server: SERVER, uri: 'ui://app' }, ctx),
-    ).rejects.toHaveProperty('code', 'FORBIDDEN');
-
-    expect(mcpAppsEnabled).toHaveBeenCalledWith('user-1');
     expect(ensureFreshConnectorToken).not.toHaveBeenCalled();
     expect(mcpService.readUiResource).not.toHaveBeenCalled();
   });
@@ -906,7 +890,6 @@ describe('agent-scoped connectors of an agent the caller cannot see', () => {
   });
 
   it('does not read their views', async () => {
-    mcpAppsEnabled.mockResolvedValue(true);
     const ctx = makeCtx([connector], [], { agentVisible: false });
 
     await expect(
@@ -978,6 +961,30 @@ describe('Market call reports', () => {
         success: false,
       }),
     );
+  });
+
+  describe('with several accounts', () => {
+    const links = ['me@home.example', 'me@work.example'].map((name, index) => ({
+      credentials: { accessToken: `tok-${index}`, type: 'oauth2' },
+      id: `lnk_${index}`,
+      name,
+      userConnectorId: 'c1',
+    }));
+
+    it('does not report a call that picked no account, which never reached the server', async () => {
+      const report = vi.fn();
+      const ctx = reportCtx({ ...marketplace, oidcConfig: { scheme: 'dcr' } }, report);
+      ctx.connectorModel.getLinkModel = () => ({ listByConnectorIds: async () => links });
+
+      const result = await callConnectorToolById(
+        { args: '{"q":1}', identifier: 'my-conn', toolName: 'do_thing' },
+        ctx,
+      );
+
+      expect(JSON.stringify(result)).toContain('me@work.example');
+      expect(mcpService.callTool).not.toHaveBeenCalled();
+      expect(report).not.toHaveBeenCalled();
+    });
   });
 
   it('reports a market-hosted (cloud) server as cloud', async () => {

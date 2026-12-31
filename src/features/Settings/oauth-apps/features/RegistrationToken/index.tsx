@@ -102,9 +102,9 @@ const RegistrationTokenButton = ({ size }: { size?: 'small' }) => {
   const handleClick = async () => {
     setLoading(true);
     try {
-      const { expiresAt, token } = await oauthAppService.createRegistrationToken();
+      const { expiresAt, issuer, token } = await oauthAppService.createRegistrationToken();
       showRegistrationTokenModal({
-        endpoint: getRegistrationEndpoint(resolveIssuer(configuredIssuer, appOrigin)),
+        endpoint: getRegistrationEndpoint(resolveIssuer(issuer ?? configuredIssuer, appOrigin)),
         expiresAt,
         needsApproval: openPlatform.registrationApproval,
         token,

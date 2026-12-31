@@ -76,6 +76,10 @@ vi.mock('@/features/EditorCanvas', () => ({
 vi.mock('@/features/AttachmentInput', () => ({ AttachmentUploadButton: () => null }));
 vi.mock('@/features/Conversation/ChatInput/OpStatusTray', () => ({ default: () => null }));
 vi.mock('@/features/Conversation/ChatInput/QueueTray', () => ({ default: () => null }));
+vi.mock('@/features/Conversation/ChatInput/RunSlotQueueActivity', () => ({
+  default: () => <div data-testid="run-slot-queue-activity" />,
+  selectWaitingRunSlot: () => () => undefined,
+}));
 vi.mock('@/features/Conversation/ChatInput/useConversationChatInputUiState', () => ({
   useConversationChatInputUiState: () => ({
     placeholderVariant: 'default',
@@ -148,5 +152,10 @@ describe('FeedbackInput', () => {
       forceRuntime: 'gateway',
       message: 'why so slow',
     });
+  });
+
+  it('renders RunSlotQueueActivity above the composer', () => {
+    render(<FeedbackInput defaultExpanded />);
+    expect(screen.getByTestId('run-slot-queue-activity')).toBeTruthy();
   });
 });

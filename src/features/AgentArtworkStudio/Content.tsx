@@ -1,6 +1,7 @@
 'use client';
 
 import type { AgentArtworkComposition, AgentArtworkStyle } from '@lobechat/prompts';
+import { artworkBackdropColor } from '@lobechat/prompts';
 import type { AgentProfile } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { memo, useCallback, useState } from 'react';
@@ -8,46 +9,19 @@ import { useTranslation } from 'react-i18next';
 
 import { ArtworkStudioContent, styleReferencesForArtworkStyle } from '@/features/ArtworkStudio';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
-import { cutOutFullBodyArtwork, resolveArtworkReferenceSource } from '@/services/artworkGeneration';
+import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
 import { agentArtworkSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useFileStore } from '@/store/file';
 
 import { generateCharacterSet } from './generateCharacterSet';
+import { useTransparentArtwork } from './useTransparentArtwork';
 
 const MAX_AVATAR_SIZE = 1024 * 1024;
 
 interface AgentArtworkStudioContentProps {
   agentId: string;
 }
-
-/**
- * Image models return an opaque JPEG, so the generated full-body artwork is cut
- * out and re-uploaded as a transparent PNG before it is stored — the home
- * surface composites it over its own background. A failed cut-out keeps the
- * original artwork rather than blocking the result.
- */
-const useTransparentFullBody = () => {
-  const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
-
-  return useCallback(
-    async (url: string) => {
-      const file = await cutOutFullBodyArtwork(url);
-      if (!file) return url;
-
-      try {
-        const result = await uploadWithProgress({ file });
-
-        return result?.url || url;
-      } catch (error) {
-        console.error('Failed to upload the transparent full-body artwork:', error);
-
-        return url;
-      }
-    },
-    [uploadWithProgress],
-  );
-};
 
 const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentId }) => {
   const { t } = useTranslation('setting');
@@ -65,7 +39,7 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
   const cancelAgentArtworkGeneration = useAgentStore((s) => s.cancelAgentArtworkGeneration);
   const updateAgentMetaById = useAgentStore((s) => s.updateAgentMetaById);
   const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
-  const toTransparentFullBody = useTransparentFullBody();
+  const { toTransparentAvatar, toTransparentFullBody } = useTransparentArtwork();
 
   const [uploading, setUploading] = useState(false);
   const [generatingTarget, setGeneratingTarget] = useState<AgentArtworkComposition | 'both'>();
@@ -112,11 +86,14 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
         title: meta.title,
       } as const;
 
+      const fixedBackdrop = artworkBackdropColor(nextStyle);
+
       setGeneratingTarget(composition ?? 'both');
       try {
         const result = await generateCharacterSet({
           composition,
           currentAvatarUrl: avatarSource.imageUrl,
+          finalizeAvatar: (url) => toTransparentAvatar(url, { fixedBackdrop }),
           generate: generateAgentArtwork,
           input: commonInput,
         });
@@ -124,7 +101,7 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
           await saveProfile({
             artworkDirection: direction?.trim() || undefined,
             artworkStyle: nextStyle,
-            fullBodyArtwork: await toTransparentFullBody(result.fullBodyUrl),
+            fullBodyArtwork: await toTransparentFullBody(result.fullBodyUrl, { fixedBackdrop }),
           });
         }
       } catch {
@@ -145,6 +122,7 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
       saveProfile,
       storedAvatar,
       systemRole,
+      toTransparentAvatar,
       toTransparentFullBody,
     ],
   );
@@ -165,7 +143,7 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
 
       setUploading(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({ file, ref: { kind: 'agent', type: 'avatar' } });
         if (!result?.url) throw new Error('Upload returned no URL');
         await saveProfile({ artworkReferenceImage: result.url });
       } catch (error) {
@@ -207,7 +185,7 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
 
       setUploading(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({ file, ref: { kind: 'agent', type: 'avatar' } });
         if (!result?.url) throw new Error('Upload returned no URL');
         await cancelAgentArtworkGeneration(agentId);
         if (composition === 'avatar') await updateAgentMetaById(agentId, { avatar: result.url });

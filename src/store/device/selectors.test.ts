@@ -1,8 +1,12 @@
-import { DEVICE_TERMINAL_METADATA_KEY, type DeviceListItem } from '@lobechat/types';
+import {
+  DEVICE_STREAMING_METADATA_KEY,
+  DEVICE_TERMINAL_METADATA_KEY,
+  type DeviceListItem,
+} from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import type { DeviceState } from './initialState';
-import { canHostTerminal, deviceSelectors } from './selectors';
+import { canHostStream, canHostTerminal, deviceSelectors } from './selectors';
 
 const device = (overrides: Partial<DeviceListItem>): DeviceListItem =>
   ({ channels: [], deviceId: 'dev-1', lastSeen: '', online: true, ...overrides }) as DeviceListItem;
@@ -50,6 +54,30 @@ describe('canHostTerminal', () => {
     // A gateway older than the connections field leaves this empty on live rows;
     // hiding the terminal from those deployments would be a regression.
     expect(canHostTerminal(device({ channels: [] }))).toBe(true);
+  });
+});
+
+describe('canHostStream', () => {
+  const metadata = { [DEVICE_STREAMING_METADATA_KEY]: '1' };
+  const mac = (overrides: Partial<DeviceListItem> = {}) =>
+    device({ channels: [channel('desktop')], metadata, scope: 'personal', ...overrides });
+
+  it('accepts a personal device online through a desktop that publishes streams', () => {
+    expect(canHostStream(mac())).toBe(true);
+    expect(canHostStream(mac({ channels: [channel('cli'), channel('desktop-dev')] }))).toBe(true);
+  });
+
+  it('rejects a desktop that did not report streaming, such as Windows or an older app', () => {
+    expect(canHostStream(mac({ metadata: { appVersion: '2.4.0' } }))).toBe(false);
+    expect(canHostStream(mac({ metadata: null }))).toBe(false);
+  });
+
+  it('rejects an offline device, one reached only by the CLI, and a workspace device', () => {
+    expect(canHostStream(mac({ online: false }))).toBe(false);
+    expect(canHostStream(mac({ channels: [channel('cli')] }))).toBe(false);
+    // A live row without connections is unknown for the terminal, but a stream needs the desktop.
+    expect(canHostStream(mac({ channels: [] }))).toBe(false);
+    expect(canHostStream(mac({ scope: 'workspace' }))).toBe(false);
   });
 });
 

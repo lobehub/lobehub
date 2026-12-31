@@ -13,19 +13,11 @@ vi.mock('@/services/aiAgent', () => ({
   aiAgentService: {
     execAgentTask: vi.fn(),
     interruptTask: vi.fn(),
-    issueGatewayUserToken: vi.fn(),
     refreshGatewayToken: vi.fn(),
   },
 }));
 
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: {
-    execAgentTask: vi.fn(),
-    interruptTask: vi.fn(),
-    issueGatewayUserToken: vi.fn(),
-    refreshGatewayToken: vi.fn(),
-  },
-}));
+vi.mock('@/services/gatewayToken', () => ({ issueGatewayUserToken: vi.fn() }));
 
 vi.mock('@/services/message', () => ({
   messageService: { getMessages: vi.fn().mockResolvedValue([]) },

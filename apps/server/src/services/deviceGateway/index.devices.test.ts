@@ -1,3 +1,4 @@
+import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
 import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -242,6 +243,40 @@ describe('DeviceGateway', () => {
       const result = await proxy.queryDeviceList('user-1');
 
       expect(result).toEqual([]);
+    });
+  });
+
+  describe('readDeviceList', () => {
+    it('answers null, not an empty pool, when the gateway cannot be read', async () => {
+      mockEnv.DEVICE_GATEWAY_URL = 'https://gateway.example.com';
+      mockEnv.DEVICE_GATEWAY_SERVICE_TOKEN = 'token';
+      mockClient.queryDeviceList.mockRejectedValue(new Error('fetch failed'));
+      vi.spyOn(console, 'warn').mockImplementation(function () {});
+
+      expect(await new DeviceGateway().readDeviceList('user-1', 'ws-1')).toBeNull();
+    });
+
+    it('answers null when no gateway is configured', async () => {
+      expect(await new DeviceGateway().readDeviceList('user-1')).toBeNull();
+    });
+
+    it('answers the online devices, empty when none is connected', async () => {
+      mockEnv.DEVICE_GATEWAY_URL = 'https://gateway.example.com';
+      mockEnv.DEVICE_GATEWAY_SERVICE_TOKEN = 'token';
+      mockClient.queryDeviceList.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          connectedAt: Date.parse('2025-01-15T10:30:00Z'),
+          deviceId: 'dev-1',
+          hostname: 'my-laptop',
+          platform: 'darwin',
+        },
+      ]);
+      const gateway = new DeviceGateway();
+
+      expect(await gateway.readDeviceList('user-1')).toEqual([]);
+      expect(await gateway.readDeviceList('user-1')).toEqual([
+        expect.objectContaining({ deviceId: 'dev-1', online: true }),
+      ]);
     });
   });
 
@@ -514,6 +549,7 @@ describe('DeviceGateway', () => {
       expect(MockGatewayHttpClient).toHaveBeenCalledTimes(1);
       expect(MockGatewayHttpClient).toHaveBeenCalledWith({
         gatewayUrl: 'https://gateway.example.com',
+        headers: { [CLIENT_VERSION_HEADER]: CURRENT_VERSION },
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: 'token',
       });

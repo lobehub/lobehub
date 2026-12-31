@@ -6,8 +6,10 @@ import type {
   ExternalAgentRegistration,
   ExternalAgentType,
   HeterogeneousAgentDescriptor,
+  HeterogeneousAgentInstallDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
+  HeterogeneousAgentUpdateDescriptor,
   LocalHeterogeneousAgentDescriptor,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentDescriptor,
@@ -48,8 +50,10 @@ export type {
   ExternalAgentRegistration,
   ExternalAgentType,
   HeterogeneousAgentDescriptor,
+  HeterogeneousAgentInstallDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
+  HeterogeneousAgentUpdateDescriptor,
   LocalHeterogeneousAgentDescriptor,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentDescriptor,
@@ -111,6 +115,23 @@ export const usesHeterogeneousSessionInitialModel = (type: string): boolean =>
  */
 export const usesHeterogeneousAgentSystemRole = (type: string | undefined): boolean =>
   !!type && !!getHarnessDefinition(type)?.appendsSystemPrompt;
+
+/** The one command a device may run by itself to install an agent's CLI, when it has one. */
+export const getHeterogeneousAgentRemoteInstall = (
+  type: string,
+): HeterogeneousAgentInstallDescriptor['remote'] => {
+  const install: HeterogeneousAgentInstallDescriptor | undefined =
+    getHeterogeneousAgentConfig(type)?.install;
+  return install?.remote;
+};
+
+/** How an agent's CLI updates, or `undefined` when it offers no update. */
+export const getHeterogeneousAgentUpdate = (
+  type: string,
+): HeterogeneousAgentUpdateDescriptor | undefined => {
+  const config = getHeterogeneousAgentConfig(type);
+  return config && 'update' in config ? config.update : undefined;
+};
 
 export const resolveHeterogeneousAgentCommand = (type: string, command?: string): string => {
   const configuredCommand = command?.trim();

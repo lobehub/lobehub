@@ -14,21 +14,9 @@ class EdgeConfig extends EdgeConfigReader {
 
 const env = vi.hoisted(() => ({
   INTERNAL_REDIS_URL: undefined as string | undefined,
-  VERCEL_EDGE_CONFIG: undefined as string | undefined,
 }));
 
-vi.mock('@/envs/app', () => ({ appEnv: env }));
 vi.mock('@/envs/redis', () => ({ redisEnv: env }));
-
-const vercel = vi.hoisted(() => ({
-  createClient: vi.fn(),
-  get: vi.fn(),
-  getAll: vi.fn(),
-}));
-
-vi.mock('@vercel/edge-config', () => ({
-  createClient: vercel.createClient,
-}));
 
 const redis = vi.hoisted(() => ({
   constructed: [] as { options: Record<string, unknown>; url: string }[],
@@ -61,18 +49,13 @@ vi.mock('ioredis', () => ({
 }));
 
 const REDIS_URL = 'rediss://default:secret@edge-config.internal:6379';
-const VERCEL_URL = 'https://edge-config.vercel.com/ecfg_x?token=y';
 
 beforeEach(() => {
   env.INTERNAL_REDIS_URL = undefined;
-  env.VERCEL_EDGE_CONFIG = undefined;
   redis.constructed.length = 0;
   redis.status = 'ready';
   redis.get.mockReset();
   redis.mget.mockReset();
-  vercel.get.mockReset();
-  vercel.getAll.mockReset();
-  vercel.createClient.mockReset().mockReturnValue({ get: vercel.get, getAll: vercel.getAll });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -83,20 +66,20 @@ afterEach(async () => {
 });
 
 describe('EdgeConfig without INTERNAL_REDIS_URL', () => {
-  it('reads Vercel Edge Config and never opens Redis', async () => {
-    env.VERCEL_EDGE_CONFIG = VERCEL_URL;
-    vercel.get.mockResolvedValue({ id: 1 });
-
-    expect(await new EdgeConfig().getValue('billboards')).toEqual({ id: 1 });
+  it('throws and never opens Redis', async () => {
+    await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow(
+      'INTERNAL_REDIS_URL is not set',
+    );
     expect(redis.constructed).toHaveLength(0);
   });
 
   it('treats a blank INTERNAL_REDIS_URL as unset', async () => {
     env.INTERNAL_REDIS_URL = '';
-    env.VERCEL_EDGE_CONFIG = VERCEL_URL;
-    vercel.get.mockResolvedValue(['a']);
 
-    expect(await new EdgeConfig().getValue('assistant_whitelist')).toEqual(['a']);
+    expect(EdgeConfig.isEnabled()).toBe(false);
+    await expect(new EdgeConfig().getValue('assistant_whitelist')).rejects.toThrow(
+      'INTERNAL_REDIS_URL is not set',
+    );
     expect(redis.constructed).toHaveLength(0);
   });
 });
@@ -110,8 +93,7 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
     expect(EdgeConfig.isEnabled()).toBe(true);
   });
 
-  it('prefers Redis over Vercel and reads all items with one MGET', async () => {
-    env.VERCEL_EDGE_CONFIG = VERCEL_URL;
+  it('reads all items with one MGET', async () => {
     redis.mget.mockResolvedValue([JSON.stringify(['bad']), JSON.stringify(['good'])]);
 
     const restrictions = await new EdgeConfig().getAgentRestrictions();
@@ -122,7 +104,6 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
       'edge-config:assistant_blacklist',
       'edge-config:assistant_whitelist',
     );
-    expect(vercel.createClient).not.toHaveBeenCalled();
   });
 
   it('parses a single item, including a JSON null', async () => {
@@ -156,7 +137,7 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
     );
   });
 
-  it('throws to the caller when a command fails or times out, like Vercel, and logs it', async () => {
+  it('throws to the caller when a command fails or times out, and logs it', async () => {
     redis.mget.mockRejectedValue(new Error('Command timed out'));
 
     // A failed read must not look like "no whitelist or blacklist": the caller decides.

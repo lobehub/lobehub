@@ -69,6 +69,7 @@ const systemProviders = new Set([
   'AgentDocumentSystemReplaceInjector',
 ]);
 const structuralProcessors = new Set([
+  'ConversationLiteralGuardProcessor',
   'PlaceholderMessageFilterProcessor',
   'HistoryTruncateProcessor',
   'ContextSelectionsInjector',
@@ -305,6 +306,7 @@ export class ContextReplayCoordinator {
           ),
         ),
         historyStartId: this.input.historyStartId,
+        ...(this.input.injectedSourcesOnly && { injectedSourcesOnly: true }),
         changes: canonicalChanges,
         invocationId: this.input.invocationId,
         parentSnapshotId: previous?.invocationId,

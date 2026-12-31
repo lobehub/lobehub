@@ -23,6 +23,7 @@ import type {
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
   LobeAgentChatConfig,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
@@ -83,7 +84,7 @@ export interface StepPresentationData {
   /** true = next step is LLM thinking; false = next step is tool execution */
   thinking: boolean;
   /** Tools the LLM decided to call (undefined if no tool calls) */
-  toolsCalling?: Array<{ apiName: string; arguments?: string; identifier: string }>;
+  toolsCalling?: Array<{ apiName: string; arguments?: string; id?: string; identifier: string }>;
   /** Results from tool execution (only for call_tool steps) */
   toolsResult?: Array<{
     apiName: string;
@@ -147,6 +148,7 @@ export type StepCompletionReason =
   | 'max_steps'
   | 'cost_limit'
   | 'tool_call_repeat_limit'
+  | 'tool_name_unresolved'
   | 'waiting_for_human'
   | 'waiting_for_async_tool'
   | 'waiting_for_client';
@@ -510,6 +512,13 @@ export interface OperationCreationParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The client starting this run renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   * Stored on `state.host.acceptsImageToolErrorCard`; a group member run
+   * inherits its supervisor's declaration when it declares none.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The client starting this run handles `member_runtime_end` (declared via
    * `aiAgent.execAgent`'s `streamFeatures`). Persisted on the op's metadata so
    * the Gateway stream notifier renames the group member terminals it mirrors
@@ -565,6 +574,8 @@ export interface OperationCreationParams {
     documentId?: string | null;
     editingAgentId?: string;
     editingGroupId?: string;
+    /** Why the run has its engine, stored on `state.origin.engineNote`. */
+    engineNote?: RunEngineNote;
     groupId?: string | null;
     isSubAgent?: boolean;
     /**
@@ -627,6 +638,11 @@ export interface OperationCreationParams {
    */
   connectorOwnershipNote?: string;
   /**
+   * The parked operation this one carries on after a person approved, rejected
+   * or answered. Only links the two as one run for measuring its time.
+   */
+  continuesOperationId?: string;
+  /**
    * Device-access policy decision computed once per turn by
    * `resolveDeviceAccessPolicy`. Forwarded into `state.principal.policy.deviceAccess`
    * so the dispatch site can include `reason` in the audit entry without
@@ -678,6 +694,8 @@ export interface OperationCreationParams {
     sourceOperationId: string;
     sourceToolMessageIds: string[];
   };
+  /** Owner-scoped execution without owner context or any share grant. */
+  isolatedVisitorUserId?: string;
   /**
    * The client that started this run can execute relayed LLM attempts
    * (`llm_execute`). Stored on `state.host.llmExecutor`; a sub-agent run
@@ -685,6 +703,8 @@ export interface OperationCreationParams {
    * channel (`channelOperationId`).
    */
   llmExecutor?: AgentRunLlmExecutor;
+  /** See `AgentState.maxLlmCalls`. */
+  maxLlmCalls?: number;
   maxSteps?: number;
   modelRuntimeConfig?: any;
   /** Marks the source claim non-rollbackable once deterministic runtime state is durable. */
