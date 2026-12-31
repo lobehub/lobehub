@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 /**
- * Windows remote control (apps/remote-control-win): lobehub-remote-control.exe and its Ed25519
+ * Windows remote control (LobeHub Cloud's native/remote-control-win): lobehub-remote-control.exe and its Ed25519
  * signature (.sig), shipped in resources/remote-control. The service installs it from there and
  * takes newer signed copies of the publisher from there too.
  *
@@ -19,9 +20,34 @@ export const REMOTE_CONTROL_FILES = [
   'lobehub-remote-control.exe.sig',
 ];
 
-/** Built on Windows unless LOBEHUB_RC_BUILD=0 (a quick local package without the C++ toolchain). */
-export const remoteControlBuildEnabled = (env = process.env, platform = process.platform) =>
-  platform === 'win32' && env.LOBEHUB_RC_BUILD !== '0';
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
+
+/**
+ * The program's sources: LOBEHUB_RC_SOURCE, else LobeHub Cloud's native/remote-control-win beside
+ * this checkout (where the desktop CI's Cloud overlay copies it, and where Cloud's lobehub submodule
+ * finds it).
+ */
+export const remoteControlSource = (repoRoot = REPO_ROOT, env = process.env) =>
+  env.LOBEHUB_RC_SOURCE || path.join(repoRoot, '..', 'native', 'remote-control-win');
+
+/**
+ * Built on Windows unless LOBEHUB_RC_BUILD=0 (a quick local package without the C++ toolchain), from
+ * LobeHub Cloud's sources. Without them the package ships no remote control, unless the build
+ * overlaid Cloud (CLOUD_DESKTOP=1): then the sources are missing by mistake and the build fails.
+ */
+export const remoteControlBuildEnabled = (
+  env = process.env,
+  platform = process.platform,
+  { exists = existsSync, repoRoot = REPO_ROOT } = {},
+) => {
+  if (platform !== 'win32' || env.LOBEHUB_RC_BUILD === '0') return false;
+  if (exists(path.join(remoteControlSource(repoRoot, env), 'CMakeLists.txt'))) return true;
+  if (env.CLOUD_DESKTOP === '1')
+    throw new Error(
+      'LobeHub Cloud is overlaid but its Windows remote control (native/remote-control-win) is missing',
+    );
+  return false;
+};
 
 /**
  * The program's four-part file version, which the service compares to decide whether LobeHub's copy
@@ -66,7 +92,7 @@ export const buildRemoteControlWin = async ({
   repoRoot,
   version,
 }) => {
-  const source = path.join(repoRoot, 'apps', 'remote-control-win');
+  const source = remoteControlSource(repoRoot, env);
   const build = path.join(source, 'build-package');
   const keys = keyPair(env);
   const run = (file, args) => execute(file, args, { cwd: source, stdio: 'inherit' });
@@ -77,6 +103,8 @@ export const buildRemoteControlWin = async ({
     'Bypass',
     '-File',
     path.join(source, 'scripts', 'build-deps.ps1'),
+    '-LobehubRoot',
+    repoRoot,
   ]);
   run('cmake', [
     '-S',
@@ -88,6 +116,7 @@ export const buildRemoteControlWin = async ({
     '-DLOBEHUB_RC_TESTS=OFF',
     `-DRC_VERSION=${remoteControlFileVersion(version)}`,
     `-DLOBEHUB_RC_PUBLIC_KEY=${keys?.publicKey ?? ''}`,
+    `-DLOBEHUB_ROOT=${repoRoot}`,
   ]);
   run('cmake', [
     '--build',

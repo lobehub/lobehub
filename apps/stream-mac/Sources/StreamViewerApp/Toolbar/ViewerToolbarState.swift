@@ -76,8 +76,10 @@ public struct ViewerToolbarState: Equatable {
   public var takesFiles: Bool { sources.files != false }
 
   public var windowPicker: WindowPicker {
-    // A Windows PC streams its desktop only; in high-performance mode RDP shows it.
-    guard sources.windows != false, !rdpAvailable, !rdpActive else { return .hidden }
+    // A PC streams its windows one by one only when it says so (Windows 11 22H2 and later); a Mac
+    // that predates the field streams them too. In high-performance mode RDP shows the PC.
+    let streamsWindows = windowsHost ? sources.windows == true : sources.windows != false
+    guard streamsWindows, !rdpActive else { return .hidden }
     return switch source {
     case .display: .shown(active: false)
     case .window: .shown(active: true)

@@ -16,6 +16,11 @@ public final class ViewerLinkClient: @unchecked Sendable {
   var onRdpAvailable: ((Bool) -> Void)?
   var onRdp: ((Data) -> Void)?
   func sendRdp(_ data: Data) { socket.send(.rdp(data)) }
+  /// RDP-UDP datagrams of this window's RDP connection, to and from the stream's rdp-udp track.
+  var onRdpUdp: ((Data) -> Void)?
+  /// The PC added the rdp-udp track: an RDP connection from now on may offer Windows UDP.
+  var onRdpUdpOpen: (() -> Void)?
+  func sendRdpUdp(_ data: Data) { socket.send(.rdpUdp(data)) }
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
   public var onLink: ((String) -> Void)?
   /// The stream's round trip, about once a second.
@@ -83,6 +88,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
       guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
       switch message.type {
       case "rdp-available", "rdp-unavailable": onRdpAvailable?(message.type == "rdp-available")
+      case "rdp-udp-open": onRdpUdpOpen?()
       case "state":
         if let id = message.sessionId { sessionId = id }
         onState?(message.state ?? "", message.reason)
@@ -94,6 +100,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
       default: break
       }
     case let .rdp(data): onRdp?(data)
+    case let .rdpUdp(data): onRdpUdp?(data)
     case let .video(video): onVideo?(video)
     case let .audio(timestamp, packet): onAudio?(timestamp, packet)
     case let .clipboard(binary, data): onClipboard?(data, binary)

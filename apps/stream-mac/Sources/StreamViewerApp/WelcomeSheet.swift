@@ -3,8 +3,8 @@ import AppKit
 /// The first time this Mac shows another one (design board "A 第一次连上时的欢迎面板"): a sheet over the
 /// viewer with the three things nobody finds alone — popping a window out with ⌥⌘, popped-out apps in
 /// the Dock, ⌘Tab and Spotlight, and shortcuts going to the other Mac. Once per Mac, never again.
-/// A PC has no single windows to pop out: the first PC gets its own, once too — Mac shortcuts sent as
-/// a PC's, files dragged in, and Remote Desktop where the PC offers it.
+/// The first PC gets its own, once too — popping its windows out where it streams them one by one
+/// (Windows 11), Mac shortcuts sent as a PC's, files dragged in, and Remote Desktop where it offers it.
 enum WelcomeSheet {
   enum Kind { case mac, pc }
 
@@ -28,21 +28,22 @@ enum WelcomeSheet {
 
   static func take(_ defaults: UserDefaults) -> Bool { take(.mac, defaults) }
 
-  static func rows(_ kind: Kind, rdp: Bool) -> [Row] {
+  static func rows(_ kind: Kind, rdp: Bool, windows: Bool = false) -> [Row] {
     switch kind {
     case .mac:
       return [Row(symbol: "macwindow.on.rectangle", color: .systemBlue, key: "popOut"),
               Row(symbol: "dock.rectangle", color: .systemGreen, key: "apps"),
               Row(symbol: "command", color: .systemOrange, key: "keys")]
     case .pc:
-      return [Row(symbol: "command", color: .systemOrange, key: "pcKeys"),
+      return (windows ? [Row(symbol: "macwindow.on.rectangle", color: .systemGreen, key: "pcPopOut")] : [])
+        + [Row(symbol: "command", color: .systemOrange, key: "pcKeys"),
               Row(symbol: "arrow.down.doc", color: .systemBlue, key: "pcFiles")]
         + (rdp ? [Row(symbol: "bolt.fill", color: .systemPurple, key: "pcRdp")] : [])
     }
   }
 
   @MainActor
-  static func show(over window: NSWindow, name: String, kind: Kind = .mac, rdp: Bool = false) {
+  static func show(over window: NSWindow, name: String, kind: Kind = .mac, rdp: Bool = false, windows: Bool = false) {
     let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
     let icon = NSImageView(image: NSApp.applicationIconImage)
     icon.imageScaling = .scaleProportionallyUpOrDown
@@ -59,7 +60,7 @@ enum WelcomeSheet {
     top.alignment = .centerY
     var rows: [NSView] = [top]
     let values = ["name": name]
-    for item in Self.rows(kind, rdp: rdp) {
+    for item in Self.rows(kind, rdp: rdp, windows: windows) {
       rows.append(separator())
       rows.append(row(symbol: item.symbol, color: item.color, title: T("streaming.welcome.\(item.key).title", values),
                       detail: T("streaming.welcome.\(item.key).detail", values)))

@@ -27,6 +27,7 @@ import {
   type EnableResult,
   remoteControlDir,
   type RemoteControlSetup,
+  remoteControlShipped,
 } from '@/modules/streaming/native/remoteControlSetup';
 import {
   openNativeViewer,
@@ -68,7 +69,8 @@ export default class StreamingCtr extends ControllerModule {
    */
   afterAppReady() {
     if (nativeStreamEnabled()) this.startNativeHelper();
-    if (process.platform === 'win32') this.startWindowsRemoteControl();
+    if (process.platform === 'win32' && remoteControlShipped(process.resourcesPath))
+      this.startWindowsRemoteControl();
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
     setStreamingServer((client) =>
       this.streaming.serve(client, () =>
@@ -126,7 +128,8 @@ export default class StreamingCtr extends ControllerModule {
   }
 
   /**
-   * The Windows remote control service (apps/remote-control-win), when the user turned it on: its
+   * The Windows remote control service (built from LobeHub Cloud; a package without it offers no
+   * remote control), when the user turned it on: its
    * publisher streams this PC over a gateway connection of its own. The app proves its pipe, then
    * hands it the sign-in and the unattended viewers and answers its consent requests.
    */

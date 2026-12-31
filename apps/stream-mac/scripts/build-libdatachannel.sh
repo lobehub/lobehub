@@ -6,7 +6,10 @@
 # Output: vendor/libdatachannel/{include,lib}. Idempotent: skips when the pinned build is present.
 set -euo pipefail
 VERSION="v0.24.6"
-STAMP="$VERSION-static"
+# Upstream libjuice 3cfafa916 (in libjuice v1.7.6, libdatachannel v0.24.9): without it a TURN server
+# that answers a retransmitted first Allocate twice makes libjuice give up the relay.
+JUICE_PATCH="$(cd "$(dirname "$0")" && pwd)/libjuice-duplicate-401.patch"
+STAMP="$VERSION-static-juice401"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/vendor/libdatachannel"
 SRC="$ROOT/vendor/src/libdatachannel-$VERSION"
@@ -22,6 +25,10 @@ done
 if [ ! -d "$SRC" ]; then
   git clone --quiet --depth 1 --branch "$VERSION" --recurse-submodules --shallow-submodules \
     https://github.com/paullouisageneau/libdatachannel.git "$SRC"
+fi
+# Already applied when it reverses cleanly (BSD patch -R would offer to apply it forward instead).
+if ! git -C "$SRC/deps/libjuice" apply --check --reverse "$JUICE_PATCH" 2>/dev/null; then
+  git -C "$SRC/deps/libjuice" apply "$JUICE_PATCH"
 fi
 BUILD="$SRC/build-static"
 cmake -S "$SRC" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DNO_EXAMPLES=ON -DNO_TESTS=ON \

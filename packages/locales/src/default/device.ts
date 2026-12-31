@@ -203,8 +203,12 @@ export default {
   'streaming.error.screen_recording_denied':
     'That Mac has not given LobeHub Screen Recording permission. System Settings is now open on it.',
   'streaming.error.source_stopped': 'What you were viewing has stopped',
+  'streaming.error.secure_desktop':
+    'The remote computer is waiting for someone to answer a prompt. Answer it from the whole desktop.',
   'streaming.error.source_unavailable': 'This is no longer available on the remote computer',
+  'streaming.error.too_many_windows': 'Up to 16 windows can be out at once. Put one back first.',
   'streaming.error.unknown': 'Something went wrong',
+  'streaming.error.window_unavailable': 'That window is no longer open on the remote computer',
   'streaming.error.windows_unavailable': "The remote computer's windows could not be listed",
   'streaming.files.dragOutFailed': "Couldn't bring the files over. {{reason}}",
   'streaming.files.cancel': 'Cancel',
@@ -390,6 +394,12 @@ export default {
   'streaming.rdp.droppedMany': 'Dropped {{count}} items on {{pc}}.',
   'streaming.rdp.ended': 'Left high-performance mode. Back to the normal stream…',
   'streaming.rdp.leave': 'Back to the normal stream',
+  'streaming.rdp.driverRestart':
+    "Windows' display driver restarted. Reconnecting high-performance mode…",
+  'streaming.rdp.fps60': 'Up to 60 frames per second (Windows uses 30 otherwise)',
+  'streaming.rdp.udp': 'Smoother on weak networks (UDP)',
+  'streaming.rdp.udpFallback':
+    'The UDP connection dropped. Reconnecting high-performance mode over TCP…',
   'streaming.rdp.failed':
     'Could not sign in. Check the certificate, Windows password, and remote access permissions.',
   'streaming.rdp.filesFailed':
@@ -482,6 +492,9 @@ export default {
   'streaming.welcome.pcKeys.detail':
     '⌘C, ⌘V and other ⌘ shortcuts arrive as Ctrl, ⌘Tab switches its apps and ⌘Space opens Start. To send the Windows key instead, pick it under the keyboard button in the toolbar. The first time, allow LobeHub to use Input Monitoring.',
   'streaming.welcome.pcKeys.title': 'Mac shortcuts work on {{name}}',
+  'streaming.welcome.pcPopOut.detail':
+    'Hold ⌥⌘ and point at a window in the picture, or use the window button in the toolbar. It becomes a window on this Mac and keeps its own title bar and buttons.',
+  'streaming.welcome.pcPopOut.title': 'Take one window out',
   'streaming.welcome.pcRdp.detail':
     'The bolt beside Fit in the toolbar switches to Remote Desktop: sharper text and smoother scrolling. You sign in to Windows, and the PC locks while you use it.',
   'streaming.welcome.pcRdp.title': 'Switch to Remote Desktop when it needs to be smoother',
