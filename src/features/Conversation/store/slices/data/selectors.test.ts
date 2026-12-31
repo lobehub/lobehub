@@ -277,3 +277,30 @@ describe('getRowTail', () => {
     });
   });
 });
+
+describe('hasOnlySteersBelow', () => {
+  const turn = (id: string) => ({ content: '', id, role: 'assistant' });
+  const steer = (id: string) => ({ content: id, id, metadata: { steer: true }, role: 'user' });
+  const read = (rowId: string, ...messages: unknown[]) =>
+    dataSelectors.hasOnlySteersBelow(rowId)(stateWith(messages));
+
+  it('holds for the last turn, once a follow-up sits below it', () => {
+    expect(read('a1', turn('a1'))).toBe(false);
+    expect(read('a1', turn('a1'), steer('s1'))).toBe(true);
+    expect(read('a1', turn('a1'), steer('s1'), steer('s2'))).toBe(true);
+    expect(read('a1', turn('a1'), { content: 'hi', id: 'u1', role: 'user' })).toBe(false);
+  });
+
+  it('does not hold for an older turn that was steered', () => {
+    const later = [{ content: 'hi', id: 'u1', role: 'user' }, turn('a2'), steer('s3')];
+
+    expect(read('a1', turn('a1'), steer('s1'), steer('s2'), turn('b1'), ...later)).toBe(false);
+    expect(read('a2', turn('a1'), steer('s1'), turn('b1'), ...later)).toBe(true);
+  });
+
+  // The answered follow-up is part of the row, which still works on its reply.
+  it('looks below the whole row when a follow-up in it was answered', () => {
+    expect(read('a1', turn('a1'), steer('s1'), turn('b1'))).toBe(false);
+    expect(read('a1', turn('a1'), steer('s1'), turn('b1'), steer('s2'))).toBe(true);
+  });
+});

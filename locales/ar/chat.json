@@ -1898,7 +1898,6 @@
   "inputQueue.alreadyDelivered": "تم الإرسال بالفعل إلى الوكيل",
   "inputQueue.alreadyDelivering": "الوكيل لديه هذه الرسالة بالفعل. ستظهر في المحادثة بمجرد أن يقرأها.",
   "inputQueue.delete": "حذف",
-  "inputQueue.deliveringHint": "لدى الوكيل، وتظهر في المحادثة بمجرد أن يقرأها",
   "inputQueue.edit": "تحرير",
   "inputQueue.enqueueRejected": "الطابور ممتلئ. حاول مرة أخرى بعد انتهاء التشغيل الحالي.",
   "inputQueue.queuedHint": "في الطابور — سيوجه الدور التالي",

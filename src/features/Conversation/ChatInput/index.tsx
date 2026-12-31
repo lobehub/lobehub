@@ -40,6 +40,7 @@ import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import WideScreenContainer from '../../WideScreenContainer';
 import { usePendingInterventions } from '../hooks/usePendingInterventions';
+import { useQueueView } from '../hooks/useQueueView';
 import { useRecoverClientMcpSteps } from '../hooks/useRecoverClientMcpSteps';
 import InterventionBar from '../InterventionBar';
 import { McpElicitationConnectionError } from '../InterventionBar/McpElicitationForm';
@@ -308,9 +309,8 @@ const ChatInput = memo<ChatInputProps>(
     const contextList = useFileStore(fileChatSelectors.chatContextSelections(contextKey));
 
     // Queue state
-    const hasQueuedMessages = useChatStore(
-      (s) => operationSelectors.queuedMessageCount(context)(s) > 0,
-    );
+    // Follow-ups that join the running turn show in the conversation, not here.
+    const hasQueuedMessages = useQueueView().tray.length > 0;
 
     // Detect whether TodoProgress will render (mirrors its own gating) so we
     // can square the top corners of OpStatusTray when it sits flush below.

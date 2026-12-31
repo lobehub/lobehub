@@ -1898,7 +1898,6 @@
   "inputQueue.alreadyDelivered": "已發送至 Agent",
   "inputQueue.alreadyDelivering": "代理已收到此訊息。代理讀取後，訊息會顯示在聊天中。",
   "inputQueue.delete": "刪除",
-  "inputQueue.deliveringHint": "已交給代理，讀取後會顯示在聊天中",
   "inputQueue.edit": "編輯",
   "inputQueue.enqueueRejected": "隊列已滿。請在當前執行完成後再試。",
   "inputQueue.queuedHint": "已排隊——將在下一回合執行",
