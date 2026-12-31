@@ -37,6 +37,20 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   #expect(state(.display).windowPicker == .shown(active: false))
 }
 
+@Test func aPcThatStreamsItsWindowsOffersThemBesideRemoteDesktop() {
+  var pc = state(.display)
+  pc.windowsHost = true
+  pc.sources = .init(quality: true, scale: false, files: true, windows: true)
+  pc.rdpAvailable = true
+  #expect(pc.windowPicker == .shown(active: false))
+  #expect(pc.items.map(\.action).contains(.layers))
+  pc.source = .window(windowId: 0x1234)
+  #expect(pc.windowPicker == .shown(active: true))
+  // While Remote Desktop shows the PC, its windows are not streamed one by one.
+  pc.rdpActive = true
+  #expect(pc.windowPicker == .hidden)
+}
+
 @Test func aPhoneHasItsButtonsInTheTitleBarAndAMenuForTheRest() {
   let items = state(.android(serial: "p")).items.map(\.action)
   #expect(items == [.fit, .sound, .clipboard, .back, .home, .recents, .deviceButtons, .quality, .stats])

@@ -21,6 +21,11 @@ export interface UserSystemAgentConfig {
   /** Decision model selecting which Channel members should respond to an unmentioned message. */
   channelRouting: SystemAgentItem;
   /**
+   * Model that sums up a Channel conversation for the person who asks. Follows
+   * the Flash tier.
+   */
+  channelSummary: SystemAgentItem;
+  /**
    * Model that rewrites the conversation history into a summary when context
    * compression finds the prompt cache cold. A warm cache keeps the run's own
    * model, which reuses the cached prefix instead. Follows the Flash tier.

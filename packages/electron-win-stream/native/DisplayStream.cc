@@ -1,4 +1,5 @@
 #include "DisplayStream.h"
+#include "OpaqueBounds.h"
 
 // clang-format off
 #include <unknwn.h>
@@ -13,6 +14,7 @@
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Graphics.DirectX.h>
+#include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -24,6 +26,8 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
+#include <utility>
 
 #include "Clock.h"
 #include "Duplication.h"
@@ -45,9 +49,32 @@ constexpr double kFirstOutputTimeoutUs = 1'500'000;
 constexpr auto kWatchInterval = std::chrono::milliseconds(50);
 // A keyframe asked for while the screen is still is made from the last frame after this long.
 constexpr double kKeyframeRepeatUs = 50'000;
+// A window whose picture has not come this long after its capture started (or after it changed
+// size) has its capture started again: starting gives a picture at once, and a window that does not
+// repaint (a menu drawn by DirectComposition) would otherwise never give one.
+constexpr double kRestartCaptureUs = 250'000;
+constexpr int kMaxCaptureRestarts = 3;
+// A window still this long gets its last picture once more as a keyframe at kSharpBitrate: the
+// picture it shows was encoded at its share of the bitrate, and nothing would improve it later.
+constexpr double kStillUs = 400'000;
+constexpr uint32_t kSharpBitrate = 12'000'000;
 // An encoder whose output stops for this long while frames keep arriving is replaced.
 constexpr double kStallUs = 2'000'000;
 constexpr double kStallWindowUs = 200'000;
+// The largest window picture when the caller sets no bound: what hardware H.264 encoders all take.
+constexpr int kMaxWindowWidth = 3840;
+constexpr int kMaxWindowHeight = 2160;
+
+// The picture size for a window of `width` × `height` pixels: the same, or scaled down to fit the
+// bound keeping its shape; even, as NV12 needs.
+std::pair<int, int> FitWindow(int width, int height, int boundWidth, int boundHeight) {
+  int maxWidth = boundWidth > 0 ? boundWidth : kMaxWindowWidth;
+  int maxHeight = boundHeight > 0 ? boundHeight : kMaxWindowHeight;
+  double scale = std::min({1.0, static_cast<double>(maxWidth) / std::max(1, width), static_cast<double>(maxHeight) / std::max(1, height)});
+  int w = std::max(2, static_cast<int>(width * scale) & ~1);
+  int h = std::max(2, static_cast<int>(height * scale) & ~1);
+  return {w, h};
+}
 
 // A string as the inside of a JSON string literal; encoder names and system messages are text.
 std::string JsonEscape(const std::string &text) {
@@ -150,7 +177,8 @@ class DisplayStreamImpl {
   void SetBitrate(uint32_t bitrate) {
     std::lock_guard<std::mutex> lock(encodeMutex_);
     options_.bitrate = bitrate;
-    if (encoder_) encoder_->SetBitrate(bitrate);
+    // Raised for a sharper still picture: the new rate applies with the next frame.
+    if (encoder_ && !sharpRaised_) encoder_->SetBitrate(bitrate);
   }
 
   DisplayStreamStats Stats() {
@@ -169,6 +197,20 @@ class DisplayStreamImpl {
   std::string Setup() {
     if (options_.duplication) return SetupDuplication();
     if (!wgc::GraphicsCaptureSession::IsSupported()) return "screen capture needs Windows 10 version 1903 or later";
+    auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+    if (options_.window) {
+      // Encoded at the window's own size: the bound is kept for when it changes.
+      boundWidth_ = options_.width;
+      boundHeight_ = options_.height;
+      HRESULT hr = interop->CreateForWindow(reinterpret_cast<HWND>(static_cast<uintptr_t>(options_.window)),
+                                            winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_));
+      if (FAILED(hr)) return HrText("CreateForWindow", hr);
+      auto size = item_.Size();
+      std::tie(options_.width, options_.height) = FitWindow(size.Width, size.Height, boundWidth_, boundHeight_);
+      Trace("setup: window %dx%d, encoded at %dx%d", size.Width, size.Height, options_.width, options_.height);
+    }
+    outWidth_ = options_.width;
+    outHeight_ = options_.height;
     hardware_ = ListHardwareEncoders();
     Trace("setup: %zu hardware encoders", hardware_.size());
     std::string error = OpenEncoder();
@@ -182,11 +224,13 @@ class DisplayStreamImpl {
     if (FAILED(hr)) return HrText("CreateDirect3D11DeviceFromDXGIDevice", hr);
     winrtDevice_ = inspectable.as<wgd::Direct3D11::IDirect3DDevice>();
 
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
-    hr = interop->CreateForMonitor(monitor, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_));
-    if (FAILED(hr)) return HrText("CreateForMonitor", hr);
-    item_.Closed([this](auto &&, auto &&) { Stopped("The display is no longer available"); });
+    if (!options_.window) {
+      HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+      hr = interop->CreateForMonitor(monitor, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_));
+      if (FAILED(hr)) return HrText("CreateForMonitor", hr);
+    }
+    bool window = options_.window != 0;
+    item_.Closed([this, window](auto &&, auto &&) { Stopped(window ? "The window was closed" : "The display is no longer available"); });
 
     captureSize_ = item_.Size();
     pool_ = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(
@@ -197,9 +241,56 @@ class DisplayStreamImpl {
             L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsCursorCaptureEnabled")) {
       session_.IsCursorCaptureEnabled(options_.cursor);
     }
-    // The yellow capture border stays: it tells the person at this PC that the screen is streamed.
+    // The yellow capture border stays on a display: it tells the person at this PC that the screen is
+    // streamed. A window goes without (the publisher shows its own notice): it would be in the picture.
+    if (window) HideBorder();
     session_.StartCapture();
+    if (window) awaitingUs_ = NowUs();
     return {};
+  }
+
+  // A new pool and session on the same item, at the size it has now: its first frame comes at once,
+  // whether or not the window paints again. (A pool takes one session in its life.)
+  void RestartCapture(double now) {
+    captureRestarts_++;
+    awaitingUs_ = now;
+    Trace("capture: no picture yet, starting again (%d)", captureRestarts_);
+    try {
+      if (session_) session_.Close();
+      if (pool_) pool_.Close();
+      {
+        std::lock_guard<std::mutex> lock(gpuMutex_);
+        processor_.Reset();
+        captureSize_ = item_.Size();
+      }
+      pool_ = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(
+          winrtDevice_, wgd::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, captureSize_);
+      pool_.FrameArrived([this](auto &&sender, auto &&) { OnFrame(sender); });
+      session_ = pool_.CreateCaptureSession(item_);
+      if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+              L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsCursorCaptureEnabled")) {
+        session_.IsCursorCaptureEnabled(options_.cursor);
+      }
+      HideBorder();
+      session_.StartCapture();
+    } catch (const winrt::hresult_error &e) {
+      Trace("capture: starting again failed (0x%08lx)", static_cast<unsigned long>(e.code()));
+    }
+  }
+
+  // Windows 11 asks for borderless access first; one without the API just keeps its border.
+  void HideBorder() {
+    using winrt::Windows::Foundation::Metadata::ApiInformation;
+    try {
+      if (ApiInformation::IsTypePresent(L"Windows.Graphics.Capture.GraphicsCaptureAccess")) {
+        wgc::GraphicsCaptureAccess::RequestAccessAsync(wgc::GraphicsCaptureAccessKind::Borderless).get();
+      }
+      if (ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired")) {
+        session_.IsBorderRequired(false);
+      }
+    } catch (const winrt::hresult_error &e) {
+      Trace("setup: the capture border stays (0x%08lx)", static_cast<unsigned long>(e.code()));
+    }
   }
 
   // One pixel from the middle of `texture`, as text: for the trace only.
@@ -240,6 +331,8 @@ class DisplayStreamImpl {
     auto adapter = DesktopDuplication::PrimaryAdapter();
     if (!adapter) return "no display to capture";
     if (!AdoptDevice(CreateDevice(&*adapter))) return "no Direct3D 11 device on the display's adapter";
+    outWidth_ = options_.width;
+    outHeight_ = options_.height;
     hardware_ = ListHardwareEncoders();
     Trace("setup: %zu hardware encoders (duplication)", hardware_.size());
     std::string error = OpenEncoder();
@@ -385,6 +478,7 @@ class DisplayStreamImpl {
         if (!AdoptDevice(device)) continue;
         std::lock_guard<std::mutex> lock(encodeMutex_);
         encoder_ = std::move(encoder);
+        encoderIndex_ = index;
         return {};
       }
       lastError = info.name + ": " + error;
@@ -395,7 +489,40 @@ class DisplayStreamImpl {
     if (!encoder) return lastError.empty() ? error : lastError + "; software: " + error;
     std::lock_guard<std::mutex> lock(encodeMutex_);
     encoder_ = std::move(encoder);
+    encoderIndex_ = hardware_.size();
     return {};
+  }
+
+  // A window changed size: the same encoder again at the new picture size, with a ring to match.
+  // Holds the encode lock throughout so no frame of the old size reaches the new encoder (the watch
+  // re-encodes the last frame under it); the GPU lock is taken inside it, never the other way round.
+  void Resize(int width, int height) {
+    std::lock_guard<std::mutex> open(openMutex_);
+    std::unique_ptr<Encoder> old;
+    {
+      std::lock_guard<std::mutex> lock(encodeMutex_);
+      old = std::move(encoder_);
+      lastNv12_ = nullptr;
+      firstInputUs_ = 0;
+      std::lock_guard<std::mutex> gpu(gpuMutex_);
+      processor_.Reset();
+      for (size_t i = 0; i < kRingSize; i++) {
+        outputViews_[i].Reset();
+        nv12_[i].Reset();
+      }
+      options_.width = width;
+      options_.height = height;
+      outWidth_ = width;
+      outHeight_ = height;
+    }
+    old.reset();
+    nextHardware_ = encoderIndex_;
+    std::string error = OpenEncoder();
+    if (!error.empty()) {
+      Stopped("The video encoder stopped: " + error);
+      return;
+    }
+    Trace("resize: encoding at %dx%d", width, height);
   }
 
   // The first device chosen stays: capture is set up on it.
@@ -420,21 +547,56 @@ class DisplayStreamImpl {
   }
 
   void OnFrame(const wgc::Direct3D11CaptureFramePool &sender) {
+    // A frame of a pool closed meanwhile (the capture started again) is let go.
+    try {
+      OnFrameOf(sender);
+    } catch (const winrt::hresult_error &e) {
+      Trace("capture: frame of a closed pool (0x%08lx)", static_cast<unsigned long>(e.code()));
+    }
+  }
+
+  void OnFrameOf(const wgc::Direct3D11CaptureFramePool &sender) {
     auto frame = sender.TryGetNextFrame();
     if (!frame || closing_) return;
     double captureUs = static_cast<double>(frame.SystemRelativeTime().count()) / 10.0;
     auto size = frame.ContentSize();
     if (size.Width != captureSize_.Width || size.Height != captureSize_.Height) {
       captureSize_ = size;
-      std::lock_guard<std::mutex> lock(gpuMutex_);
-      processor_.Reset();
-      sender.Recreate(winrtDevice_, wgd::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+      {
+        std::lock_guard<std::mutex> lock(gpuMutex_);
+        processor_.Reset();
+        sender.Recreate(winrtDevice_, wgd::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+      }
+      if (options_.window) {
+        // A trimmed window is sized by what it draws, frame by frame.
+        if (!options_.trim) {
+          auto [width, height] = FitWindow(size.Width, size.Height, boundWidth_, boundHeight_);
+          if (width != outWidth_.load() || height != outHeight_.load()) Resize(width, height);
+        }
+        // This frame was of the old pool, and capture sends the next only when the window changes:
+        // a program done painting would leave the viewer without a picture at the new size. Ask for
+        // a repaint (posted, never waited on); Watch starts the capture again if none comes.
+        awaitingUs_ = NowUs();
+        RedrawWindow(reinterpret_cast<HWND>(static_cast<uintptr_t>(options_.window)), nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+      }
       return;
     }
     auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
     ComPtr<ID3D11Texture2D> texture;
     if (FAILED(access->GetInterface(IID_PPV_ARGS(&texture)))) return;
-    ID3D11Texture2D *nv12 = Convert(texture.Get());
+    RECT drawn{};
+    const RECT *crop = nullptr;
+    if (options_.trim) {
+      PixelRect bounds = DrawnBounds(texture.Get(), size.Width, size.Height);
+      if (bounds.empty()) return;
+      if (bounds.width != outWidth_.load() || bounds.height != outHeight_.load()) Resize(bounds.width, bounds.height);
+      trimX_ = bounds.x;
+      trimY_ = bounds.y;
+      drawn = {bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height};
+      crop = &drawn;
+    }
+    ID3D11Texture2D *nv12 = Convert(texture.Get(), crop);
     if (nv12) WaitForGpu();
     frame.Close();
     if (!nv12) return;
@@ -442,10 +604,17 @@ class DisplayStreamImpl {
   }
 
   void Encode(ID3D11Texture2D *nv12, double captureUs) {
+    std::lock_guard<std::mutex> lock(encodeMutex_);
     lastNv12_ = nv12;
     lastFrameUs_ = NowUs();
-    std::lock_guard<std::mutex> lock(encodeMutex_);
+    awaitingUs_ = 0;
+    captureRestarts_ = 0;
+    sharpened_ = false;
     if (!encoder_) return;
+    if (sharpRaised_) {
+      sharpRaised_ = false;
+      encoder_->SetBitrate(options_.bitrate);
+    }
     if (!encoder_->Encode(nv12, captureUs)) encoderDropped_++;
     if (firstInputUs_ == 0) firstInputUs_ = NowUs();
   }
@@ -474,13 +643,43 @@ class DisplayStreamImpl {
   }
 
   // Copies the captured BGRA frame and scales it into the next NV12 texture of the ring.
-  ID3D11Texture2D *Convert(ID3D11Texture2D *captured) {
+  // The window's part that is not see-through, read from its picture's alpha (a staging copy: menus
+  // and tooltips are small). The whole picture when it cannot be read.
+  PixelRect DrawnBounds(ID3D11Texture2D *captured, int width, int height) {
+    std::lock_guard<std::mutex> lock(gpuMutex_);
+    D3D11_TEXTURE2D_DESC desc{};
+    captured->GetDesc(&desc);
+    width = std::min<int>(width, static_cast<int>(desc.Width));
+    height = std::min<int>(height, static_cast<int>(desc.Height));
+    PixelRect whole{0, 0, width & ~1, height & ~1};
+    D3D11_TEXTURE2D_DESC have{};
+    if (staging_) staging_->GetDesc(&have);
+    if (!staging_ || have.Width != desc.Width || have.Height != desc.Height) {
+      staging_.Reset();
+      D3D11_TEXTURE2D_DESC want = desc;
+      want.Usage = D3D11_USAGE_STAGING;
+      want.BindFlags = 0;
+      want.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+      want.MiscFlags = 0;
+      if (FAILED(device_->CreateTexture2D(&want, nullptr, &staging_))) return whole;
+    }
+    context_->CopyResource(staging_.Get(), captured);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(context_->Map(staging_.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return whole;
+    PixelRect bounds = OpaqueBounds(static_cast<const uint8_t *>(mapped.pData), mapped.RowPitch, width, height);
+    context_->Unmap(staging_.Get(), 0);
+    return bounds;
+  }
+
+  // `source`: the part of the picture to encode (a trimmed window's), at one pixel per pixel.
+  ID3D11Texture2D *Convert(ID3D11Texture2D *captured, const RECT *source = nullptr) {
     std::lock_guard<std::mutex> lock(gpuMutex_);
     D3D11_TEXTURE2D_DESC desc{};
     captured->GetDesc(&desc);
     if (!processor_ || desc.Width != inputWidth_ || desc.Height != inputHeight_) {
       if (!CreateProcessor(desc.Width, desc.Height)) return nullptr;
     }
+    videoContext_->VideoProcessorSetStreamSourceRect(processor_.Get(), 0, source ? TRUE : FALSE, source);
     context_->CopyResource(bgra_.Get(), captured);
     size_t slot = ring_++ % kRingSize;
     D3D11_VIDEO_PROCESSOR_STREAM stream{};
@@ -573,8 +772,10 @@ class DisplayStreamImpl {
     frame.unit.key = frame.unit.key || out.key;
     frame.captureUs = out.captureUs;
     frame.encodedUs = out.encodedUs;
-    frame.width = options_.width;
-    frame.height = options_.height;
+    frame.offsetX = trimX_.load();
+    frame.offsetY = trimY_.load();
+    frame.width = outWidth_.load();
+    frame.height = outHeight_.load();
     if (frame.unit.data.empty()) return;
     // A frame the caller could not take leaves the viewer decoding against a reference it never
     // got, with no gap in the RTP sequence to notice: a keyframe repairs it.
@@ -607,17 +808,45 @@ class DisplayStreamImpl {
         }
       }
       if (silent || broken) Fallback();
+      // Capture's own Closed event can come late or not at all for a destroyed window.
+      if (options_.window && !IsWindow(reinterpret_cast<HWND>(static_cast<uintptr_t>(options_.window)))) Stopped("The window was closed");
       if (keyframeSoon_.exchange(false)) RequestKeyframe();
       double asked = keyframeAskedUs_.load();
-      ID3D11Texture2D *last = lastNv12_.load();
-      if (asked > 0 && last && now - asked > kKeyframeRepeatUs && lastFrameUs_ < asked) {
-        keyframeAskedUs_ = 0;
-        Encode(last, now);
-      }
+      if (asked > 0 && now - asked > kKeyframeRepeatUs && lastFrameUs_ < asked) EncodeLast(asked, now);
+      if (!options_.window) continue;
+      double awaiting = awaitingUs_.load();
+      if (awaiting > 0 && now - awaiting > kRestartCaptureUs && captureRestarts_ < kMaxCaptureRestarts) RestartCapture(now);
+      if (awaiting == 0 && !sharpened_ && lastFrameUs_ > 0 && now - lastFrameUs_ > kStillUs) Sharpen(now);
     }
   }
 
+  // The last picture once more, as a keyframe at a high rate, for a window that has stopped changing.
+  // The rate stays up until the next frame (an encoder may apply it a frame late).
+  void Sharpen(double now) {
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    ID3D11Texture2D *last = lastNv12_.load();
+    sharpened_ = true;
+    if (!last || !encoder_ || options_.bitrate >= kSharpBitrate) return;
+    sharpRaised_ = true;
+    encoder_->SetBitrate(kSharpBitrate);
+    encoder_->RequestKeyframe();
+    lastFrameUs_ = now;
+    if (!encoder_->Encode(last, now)) encoderDropped_++;
+  }
+
+  // The last frame again, for a keyframe asked for while the picture is still. Read under the encode
+  // lock: a window's resize drops the ring it points into.
+  void EncodeLast(double asked, double now) {
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    ID3D11Texture2D *last = lastNv12_.load();
+    if (!last || keyframeAskedUs_.load() != asked) return;
+    keyframeAskedUs_ = 0;
+    lastFrameUs_ = now;
+    if (encoder_ && !encoder_->Encode(last, now)) encoderDropped_++;
+  }
+
   void Fallback() {
+    std::lock_guard<std::mutex> open(openMutex_);
     std::unique_ptr<Encoder> old;
     {
       std::lock_guard<std::mutex> lock(encodeMutex_);
@@ -676,6 +905,15 @@ class DisplayStreamImpl {
 
   std::vector<HardwareEncoderInfo> hardware_;
   size_t nextHardware_ = 0;
+  // Which of hardware_ is encoding; hardware_.size() for the software encoder.
+  size_t encoderIndex_ = 0;
+  // A window's bound (DisplayStreamOptions width × height) and the size it is encoded at now.
+  int boundWidth_ = 0;
+  int boundHeight_ = 0;
+  std::atomic<int> outWidth_{0};
+  std::atomic<int> outHeight_{0};
+  // Taken first by whatever replaces the encoder (a resize, a fallback): one at a time.
+  std::mutex openMutex_;
   ComPtr<ID3D11Device> device_;
   ComPtr<ID3D11DeviceContext> context_;
   ComPtr<ID3D11VideoDevice> videoDevice_;
@@ -709,6 +947,16 @@ class DisplayStreamImpl {
   double firstInputUs_ = 0;
   std::atomic<double> keyframeAskedUs_{0};
   std::atomic<uint64_t> encoderDropped_{0};
+  // A trimmed window: where its drawn part starts, and the copy its alpha is read from.
+  std::atomic<int> trimX_{0};
+  std::atomic<int> trimY_{0};
+  ComPtr<ID3D11Texture2D> staging_;
+  // A window's capture waiting for its first picture (or its first at a new size) since then.
+  std::atomic<double> awaitingUs_{0};
+  int captureRestarts_ = 0;
+  // A still window's last picture has been sent sharper; the rate is raised until the next frame.
+  std::atomic<bool> sharpened_{false};
+  bool sharpRaised_ = false;
 
  public:
   // Frames the addon could not hand to JavaScript (its queue was full).

@@ -17,6 +17,10 @@ struct lh_rdp {
   rdpClientContext client;
   lh_rdp_callbacks callbacks;
   int fd;
+  // RDP-UDP's datagram socket until FreeRDP's multitransport takes it; -1 for none.
+  int datagram;
+  // RDP-UDP's tunnel was ready at some point of this connection (lh_rdp_udp_ready saw it).
+  bool udpWasReady;
   // Guards what CLIPRDR's and DISP's threads share with the FreeRDP queue and the main thread.
   pthread_mutex_t lock;
   CliprdrClientContext *clipboard;

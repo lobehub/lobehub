@@ -143,6 +143,7 @@
       "asr",
       "bot",
       "builder_suggestion",
+      "channel_summary",
       "chat",
       "cli",
       "context_compression",

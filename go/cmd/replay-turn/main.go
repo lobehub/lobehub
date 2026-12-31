@@ -26,6 +26,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	command := request.NewCommand(flags)
 	payloads := flags.String("payloads", "", "file for the requests as input of render-request")
+	fresh := flags.Bool("fresh", false, "start every turn like one whose first request LobeHub Server leaves to the engine")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -43,7 +44,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if shared.OwnPictures && shared.Capture == nil {
 		return fail(errors.New("-pictures own needs -capture"))
 	}
-	config := replay.Config{Config: shared}
+	config := replay.Config{Config: shared, Fresh: *fresh}
 	in, out, err := command.Open(stdin, stdout)
 	if err != nil {
 		return fail(err)

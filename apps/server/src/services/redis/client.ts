@@ -378,7 +378,7 @@ export const getRedisServiceReadClient = async (
 };
 
 /**
- * The private-network Redis at `INTERNAL_REDIS_URL`, a separate instance from the
+ * The private-network Redis at `CONFIG_REDIS_URL`, a separate instance from the
  * `REDIS_URL` one above: its keys carry no `REDIS_PREFIX`, and a read failure throws
  * instead of returning `null`. `null` when the variable is not set.
  */

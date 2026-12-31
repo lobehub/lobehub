@@ -147,6 +147,25 @@ export class DeviceGateway {
     );
   }
 
+  /**
+   * Cut the stream a revoked grant allowed. False when the gateway could not be told; the grant is
+   * gone all the same, and the stream ends when its ticket is not renewed.
+   */
+  async revokeStreamGrant(ownerId: string, grantId: string): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+    try {
+      await client.revokeStreamGrant(ownerId, grantId);
+      return true;
+    } catch (error) {
+      console.error('[DeviceGateway] Failed to revoke a stream grant', {
+        error: error instanceof Error ? error.message : String(error),
+        grantId,
+      });
+      return false;
+    }
+  }
+
   async readDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[] | null> {
     const client = this.getClient();
     if (!client) return this.queryGoDevices(userId, workspaceId);

@@ -4,6 +4,7 @@ import type {
   ExternalOriginMetadata,
   InboundWebhookChannelDelivery,
   InboundWebhookChannelRoute,
+  InboundWebhookDeliveryPlanSnapshot,
   UserInterventionConfig,
 } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
@@ -134,6 +135,8 @@ export interface WebhookSteerRequest {
    * targets reports there: not one a person started, nor one from before the targets were edited.
    */
   channelTargets: string;
+  /** Recorded with the batch, for the delivery log. */
+  deliveryPlan: InboundWebhookDeliveryPlanSnapshot;
   externalOrigin: ExternalOriginMetadata;
   prompt: string;
   topicId: string;
@@ -185,7 +188,7 @@ export const steerIntoLiveRun = async (
   if (!(await canJoin(db, operationId, entry))) return 'busy';
 
   // Written down first: a crash after the append must not start the same batch a second time.
-  claim.steer = { at: Date.now(), operationId, topicId };
+  claim.steer = { at: Date.now(), deliveryPlan: request.deliveryPlan, operationId, topicId };
   if (!(await renewWebhookSignalClaim(db, claim))) {
     claim.steer = undefined;
     return 'busy';
@@ -265,6 +268,7 @@ export const settleSteeredClaims = async (
     claims[fate].push(claim);
     if (fate === 'delivered')
       await settleWebhookSignals(db, claim, claim.batch, 'processed', 'steered_into_run', {
+        deliveryPlan: claim.steer!.deliveryPlan,
         operationId: claim.steer!.operationId,
         steered: true,
         topicId: claim.steer!.topicId,

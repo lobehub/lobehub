@@ -7,6 +7,8 @@ import { getActiveTabKey } from './useActiveTabKey';
 describe('getActiveTabKey', () => {
   it.each([
     ['/', SidebarTabKey.Home],
+    ['/apps', 'apps'],
+    ['/apps/companion', 'apps/companion'],
     ['/tasks', SidebarTabKey.Tasks],
     ['/goals', SidebarTabKey.Goals],
     ['/resource/library', SidebarTabKey.Resource],
@@ -18,6 +20,7 @@ describe('getActiveTabKey', () => {
   it.each([
     ['/lobehub', SidebarTabKey.Home],
     ['/lobehub/', SidebarTabKey.Home],
+    ['/lobehub/apps/companion', 'apps/companion'],
     ['/lobehub/tasks', SidebarTabKey.Tasks],
     ['/lobehub/goals', SidebarTabKey.Goals],
     ['/lobehub/projects', 'projects'],

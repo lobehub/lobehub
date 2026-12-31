@@ -97,7 +97,7 @@ describe('workspace settings search scope', () => {
     );
   });
 
-  it('sends balance searches to Usage when it holds the balance', () => {
+  it('sends balance and invoice searches to Usage when it holds them', () => {
     const billingGroups: WorkspaceSettingCategoryGroup[] = [
       ...adminGroups,
       {
@@ -106,7 +106,7 @@ describe('workspace settings search scope', () => {
             icon: null,
             key: WorkspaceSettingsTabs.Usage,
             label: 'Usage & balance',
-            mergedTabs: [WorkspaceSettingsTabs.Credits],
+            mergedTabs: [WorkspaceSettingsTabs.Credits, WorkspaceSettingsTabs.Invoices],
           },
         ],
         key: WorkspaceSettingsGroupKey.Subscription,
@@ -115,15 +115,16 @@ describe('workspace settings search scope', () => {
       },
     ];
 
-    for (const query of ['balance', 'recharge', 'top up']) {
+    for (const query of ['balance', 'recharge', 'top up', 'invoices', 'receipt']) {
       const urls = search(query, billingGroups).map((result) => result.url);
 
       expect(urls).toContain('/acme/settings/usage');
       expect(urls).not.toContain('/acme/settings/credits');
+      expect(urls).not.toContain('/acme/settings/invoices');
     }
   });
 
-  it('keeps balance searches off a members-only Usage page', () => {
+  it('keeps balance and invoice searches off a members-only Usage page', () => {
     const memberUsageGroups: WorkspaceSettingCategoryGroup[] = [
       ...memberGroups,
       {
@@ -134,9 +135,11 @@ describe('workspace settings search scope', () => {
       },
     ];
 
-    expect(search('balance', memberUsageGroups).map((result) => result.url)).not.toContain(
-      '/acme/settings/usage',
-    );
+    for (const query of ['balance', 'invoices']) {
+      expect(search(query, memberUsageGroups).map((result) => result.url)).not.toContain(
+        '/acme/settings/usage',
+      );
+    }
   });
 
   it('deep-links rows of a personal-only account tab into its personal page', () => {

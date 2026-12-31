@@ -27,6 +27,10 @@ typedef struct {
   void (*on_media_open)(void *user, lsv_media media);
   /** One RTP (or RTCP) packet as received, after SRTP. */
   void (*on_rtp)(void *user, lsv_media media, const uint8_t *data, size_t size);
+  /** The publisher's rdp-udp track opened (it adds it by a new offer, for a viewer that asked). */
+  void (*on_rdp_udp_open)(void *user);
+  /** One RDP-UDP datagram from the publisher. */
+  void (*on_rdp_udp)(void *user, const uint8_t *data, size_t size);
 } lsv_callbacks;
 
 lsv_viewer *lsv_create(const lsp_ice_server *servers, int count, const char *bind_address, lsv_callbacks callbacks);
@@ -37,6 +41,9 @@ bool lsv_channel_open(lsv_viewer *viewer, lsp_channel channel);
 /** An RTCP packet (NACK, PLI) on the video track. */
 bool lsv_send_video_rtcp(lsv_viewer *viewer, const uint8_t *data, size_t size);
 bool lsv_video_open(lsv_viewer *viewer);
+/** One RDP-UDP datagram to the publisher; false when the track is not open or it is too big. */
+bool lsv_send_rdp_udp(lsv_viewer *viewer, const uint8_t *data, size_t size);
+bool lsv_rdp_udp_open(lsv_viewer *viewer);
 int lsv_selected_pair(lsv_viewer *viewer, char *local, size_t local_size, char *remote, size_t remote_size);
 void lsv_close(lsv_viewer *viewer);
 /** Closes and frees; no callback runs after it returns. */

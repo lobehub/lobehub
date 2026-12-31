@@ -646,6 +646,8 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
       'memory',
       'prompt rewrite',
       'history compress',
+      'channel summary',
+      '频道总结',
     ],
     labelKey: 'serviceModel.advanced.title',
     tab: SettingsTabs.ServiceModel,
@@ -799,7 +801,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     keywords: ['invoice', 'receipt', 'payment history'],
     labelKey: 'billing.history',
     ns: 'subscription',
-    tab: SettingsTabs.Invoices,
+    tab: SettingsTabs.Usage,
   },
   // Usage and balance (balance anchors keep their `credits-` ids for old links)
   {

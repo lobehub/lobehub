@@ -9,14 +9,19 @@ import type {
   InboundWebhookStatus,
 } from '@lobechat/types';
 import {
+  activeWebhookRoutes,
   genericWebhookIdentifierFromName,
   genericWebhookIdentifierOf,
+  INBOUND_WEBHOOK_DIRECT_CHANNEL,
   isInboundWebhookOfKind,
+  LEGACY_DELIVERY_ROUTE_ID,
   MAX_INBOUND_WEBHOOK_ROUTES,
+  normalizeGenericWebhookRoutes,
   uniqueGenericWebhookIdentifier,
 } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
+import { visibleDeliveryChannels } from '@/business/server/channel/deliveryChannels';
 import { assertChannelDelivery } from '@/business/server/channel/runDelivery';
 import { resolveDefaultChannelDelivery } from '@/business/server/channel/webhookDeliveryTargets';
 import { getInboundWebhookLimits } from '@/business/server/inboundWebhookLimits';
@@ -36,6 +41,8 @@ export interface GenericWebhookSettings {
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
+  /** Channel delivery targets (direct Channel, group Channels, or Threads). */
+  routes?: InboundWebhookChannelRouteInput[];
   /** `reuse` only: an existing Topic of the agent to continue; null clears it. */
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;
@@ -72,7 +79,62 @@ const pinnedTopic = async (
 };
 
 const sameTarget = (a: InboundWebhookChannelDelivery, b: InboundWebhookChannelDelivery) =>
-  a.channelId === b.channelId && a.threadId === b.threadId;
+  a.channelId === b.channelId && (a.threadId ?? undefined) === (b.threadId ?? undefined);
+
+const newRouteId = () => `rt_${randomBytes(6).toString('hex')}`;
+
+const makeRoute = (
+  target: InboundWebhookChannelDelivery,
+  options: { enabled?: boolean; id?: string; instructions?: string } = {},
+): InboundWebhookChannelRoute => {
+  const instructions = options.instructions?.trim();
+  const id = options.id && options.id !== LEGACY_DELIVERY_ROUTE_ID ? options.id : newRouteId();
+  return {
+    channelId: target.channelId,
+    ...(options.enabled === false ? { enabled: false } : {}),
+    id,
+    ...(instructions ? { instructions } : {}),
+    ...(target.threadId ? { threadId: target.threadId } : {}),
+  };
+};
+
+/**
+ * When a legacy webhook still carries `config.delivery` that `normalizeGenericWebhookRoutes` could
+ * not materialize into `existing` (either because a paused explicit route already occupies its
+ * `(channelId, threadId)` target or because all 20 route slots are occupied by paused routes),
+ * keep that active runtime fallback alive across route mutations until either an explicit route
+ * becomes active or there is room to materialize the fallback as a real route.
+ */
+const carryOmittedLegacyDelivery = (
+  row: InboundWebhookViewOf<'generic'>,
+  existing: readonly InboundWebhookChannelRoute[],
+  nextRoutes: InboundWebhookChannelRoute[],
+  options?: { removedTarget?: InboundWebhookChannelDelivery },
+): { delivery?: InboundWebhookChannelDelivery; routes: InboundWebhookChannelRoute[] } => {
+  const legacyDelivery = row.config.delivery;
+  const fallbackWasOmitted =
+    !!legacyDelivery &&
+    !existing.some((route) => route.id === LEGACY_DELIVERY_ROUTE_ID) &&
+    activeWebhookRoutes(row.config).length === 0;
+  if (!fallbackWasOmitted) return { routes: nextRoutes };
+
+  if (options?.removedTarget && sameTarget(options.removedTarget, legacyDelivery)) {
+    return { routes: nextRoutes };
+  }
+
+  if (activeWebhookRoutes({ routes: nextRoutes }).length > 0) {
+    return { routes: nextRoutes };
+  }
+
+  if (
+    nextRoutes.length < MAX_INBOUND_WEBHOOK_ROUTES &&
+    !nextRoutes.some((route) => sameTarget(route, legacyDelivery))
+  ) {
+    return { routes: [...nextRoutes, makeRoute(legacyDelivery)] };
+  }
+
+  return { delivery: legacyDelivery, routes: nextRoutes };
+};
 
 const resolveDelivery = async (
   db: LobeChatDatabase,
@@ -81,12 +143,70 @@ const resolveDelivery = async (
   target: InboundWebhookDeliverySelection | undefined,
 ): Promise<InboundWebhookChannelDelivery | undefined> => {
   if (target === null) return undefined;
-  if (target && target !== 'direct') return assertChannelDelivery(db, scope, agentId, target);
+  if (target && target !== INBOUND_WEBHOOK_DIRECT_CHANNEL)
+    return assertChannelDelivery(db, scope, agentId, target);
 
   const delivery = await resolveDefaultChannelDelivery(db, scope, agentId);
-  if (target === 'direct' && !delivery)
+  if (target === INBOUND_WEBHOOK_DIRECT_CHANNEL && !delivery)
     throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
   return delivery;
+};
+
+/** Resolve a route target, opening the Agent's direct Channel when `channelId === 'direct'`. */
+const resolveRouteTarget = async (
+  db: LobeChatDatabase,
+  scope: { userId: string; workspaceId?: string },
+  agentId: string,
+  target: { channelId: string; threadId?: string },
+): Promise<InboundWebhookChannelDelivery> => {
+  if (target.channelId === INBOUND_WEBHOOK_DIRECT_CHANNEL) {
+    const direct = await resolveDefaultChannelDelivery(db, scope, agentId);
+    if (!direct) throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
+    return target.threadId
+      ? assertChannelDelivery(db, scope, agentId, {
+          channelId: direct.channelId,
+          threadId: target.threadId,
+        })
+      : direct;
+  }
+  return assertChannelDelivery(db, scope, agentId, {
+    channelId: target.channelId,
+    ...(target.threadId ? { threadId: target.threadId } : {}),
+  });
+};
+
+const buildInitialRoutes = async (
+  db: LobeChatDatabase,
+  scope: { userId: string; workspaceId?: string },
+  agentId: string,
+  input: Pick<GenericWebhookSettings, 'delivery' | 'routes'>,
+): Promise<InboundWebhookChannelRoute[]> => {
+  if (input.routes !== undefined) {
+    if (input.routes.length > MAX_INBOUND_WEBHOOK_ROUTES)
+      throw new GenericWebhookError(
+        'route_limit',
+        `A webhook can have at most ${MAX_INBOUND_WEBHOOK_ROUTES} Channel routes.`,
+      );
+    const built: InboundWebhookChannelRoute[] = [];
+    for (const entry of input.routes) {
+      const checked = await resolveRouteTarget(db, scope, agentId, entry);
+      if (built.some((other) => sameTarget(other, checked)))
+        throw new GenericWebhookError(
+          'invalid_route',
+          'Duplicate Channel or Thread target in webhook routes.',
+        );
+      built.push(
+        makeRoute(checked, {
+          enabled: entry.enabled,
+          instructions: entry.instructions,
+        }),
+      );
+    }
+    return built;
+  }
+
+  const delivery = await resolveDelivery(db, scope, agentId, input.delivery);
+  return delivery ? [makeRoute(delivery)] : [];
 };
 
 /** Model scoped to the row's creator, with a gatekeeper: secrets are read and written as theirs. */
@@ -126,16 +246,16 @@ export async function createGenericWebhook(
   const topicMode = input.topicMode ?? 'new';
   const topicId = await pinnedTopic(db, scope, input.agentId, topicMode, input.topicId);
   const autoApprove = input.autoApprove ?? false;
-  const delivery = await resolveDelivery(db, scope, input.agentId, input.delivery);
+  const routes = await buildInitialRoutes(db, scope, input.agentId, input);
   const row = await model.createWithLimits(
     {
       agentId: input.agentId,
       config: {
         autoApprove,
-        ...(delivery && { delivery }),
         // Fixed from here on: renaming the webhook for people leaves what the Agent knows it as.
         // Made unique under the creation locks, below.
         identifier: genericWebhookIdentifierFromName(input.name),
+        ...(routes.length > 0 && { routes }),
         topicMode,
         ...(topicId && { topicId }),
       },
@@ -204,11 +324,44 @@ export async function updateGenericWebhook(
       input.topicId === undefined ? row.config.topicId : input.topicId,
     );
     const autoApprove = input.autoApprove ?? row.config.autoApprove;
-    const routes = row.config.routes;
-    const delivery =
-      input.delivery === undefined
-        ? row.config.delivery
-        : await resolveDelivery(db, scope, row.agentId, input.delivery);
+    let routes = row.config.routes;
+    let delivery = row.config.delivery;
+    if (input.delivery !== undefined) {
+      const normalized = normalizeGenericWebhookRoutes(row.config);
+      if (input.delivery === null) {
+        routes = undefined;
+        delivery = undefined;
+      } else {
+        const resolved = await resolveDelivery(db, scope, row.agentId, input.delivery);
+        if (!resolved)
+          throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
+        const isSingleUnconditional =
+          normalized.length === 0 ||
+          (normalized.length === 1 && !normalized[0].instructions?.trim());
+        if (isSingleUnconditional) {
+          routes = [makeRoute(resolved, { id: normalized[0]?.id })];
+        } else {
+          const next = normalized.map((route) => makeRoute(route, route));
+          const existingIndex = next.findIndex((route) => sameTarget(route, resolved));
+          if (existingIndex >= 0) {
+            next[existingIndex] = makeRoute(resolved, {
+              enabled: true,
+              id: next[existingIndex].id,
+              instructions: next[existingIndex].instructions,
+            });
+          } else {
+            if (next.length >= MAX_INBOUND_WEBHOOK_ROUTES)
+              throw new GenericWebhookError(
+                'route_limit',
+                `A webhook can have at most ${MAX_INBOUND_WEBHOOK_ROUTES} Channel routes.`,
+              );
+            next.push(makeRoute(resolved));
+          }
+          routes = next;
+        }
+        delivery = undefined;
+      }
+    }
     config = {
       autoApprove,
       ...(delivery && { delivery }),
@@ -232,29 +385,26 @@ export async function updateGenericWebhook(
 }
 
 /**
- * Add or update a Layer 2 Channel route on a generic webhook. Matches by `input.id` when given,
+ * Add or update a Channel delivery route on a generic webhook. Matches by `input.id` when given,
  * otherwise upserts by `(channelId, threadId)` so re-stating a rule in the same Channel updates
- * it in place instead of creating duplicates.
+ * it in place instead of creating duplicates. Blank `instructions` deliver on every call.
+ * Materializes any legacy `config.delivery` into `config.routes` on write.
  */
 export async function upsertGenericWebhookRoute(
   db: LobeChatDatabase,
   row: InboundWebhookViewOf<'generic'>,
   input: InboundWebhookChannelRouteInput & { autoApprove?: boolean },
 ): Promise<{ route: InboundWebhookChannelRoute; row: InboundWebhookViewOf<'generic'> }> {
-  const instructions = input.instructions.trim();
-  if (!instructions)
-    throw new GenericWebhookError('invalid_route', 'Route instructions cannot be empty.');
-
   const enabled = input.enabled ?? true;
   const autoApprove = input.autoApprove ?? row.config.autoApprove;
 
   const scope = { userId: row.userId, workspaceId: row.workspaceId ?? undefined };
-  const checked = await assertChannelDelivery(db, scope, row.agentId, {
+  const checked = await resolveRouteTarget(db, scope, row.agentId, {
     channelId: input.channelId,
     ...(input.threadId ? { threadId: input.threadId } : {}),
   });
 
-  const existing = [...(row.config.routes ?? [])];
+  const existing = normalizeGenericWebhookRoutes(row.config);
   const targetIndex = existing.findIndex((route) => sameTarget(route, checked));
   const index = input.id ? existing.findIndex((route) => route.id === input.id) : targetIndex;
   if (input.id && index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
@@ -264,50 +414,80 @@ export async function upsertGenericWebhookRoute(
       `Route ${existing[targetIndex].id} already targets this Channel or Thread. Edit that route or choose a different target.`,
     );
 
-  const nextRoute: InboundWebhookChannelRoute = {
-    channelId: checked.channelId,
-    ...(enabled ? {} : { enabled: false }),
-    id: index >= 0 ? existing[index].id : `rt_${randomBytes(6).toString('hex')}`,
-    instructions,
-    ...(checked.threadId ? { threadId: checked.threadId } : {}),
-  };
+  // Omitting `instructions` on an existing route preserves its current rule; explicit blank clears it.
+  const instructions =
+    input.instructions === undefined
+      ? index >= 0
+        ? existing[index].instructions
+        : undefined
+      : input.instructions.trim() || undefined;
 
-  if (index >= 0) {
-    existing[index] = nextRoute;
-  } else {
-    if (existing.length >= MAX_INBOUND_WEBHOOK_ROUTES)
+  const nextRoute = makeRoute(checked, {
+    enabled,
+    id: index >= 0 ? existing[index].id : undefined,
+    instructions,
+  });
+
+  const nextRoutes = existing.map((route, i) =>
+    i === index ? nextRoute : makeRoute(route, route),
+  );
+  if (index === -1) {
+    if (nextRoutes.length >= MAX_INBOUND_WEBHOOK_ROUTES)
       throw new GenericWebhookError(
         'route_limit',
         `A webhook can have at most ${MAX_INBOUND_WEBHOOK_ROUTES} Channel routes.`,
       );
-    existing.push(nextRoute);
+    nextRoutes.push(nextRoute);
   }
 
-  const config = { ...row.config, autoApprove, routes: existing };
+  const carried = carryOmittedLegacyDelivery(row, existing, nextRoutes);
+  const { delivery: _legacyDelivery, ...restConfig } = row.config;
+  const config = {
+    ...restConfig,
+    autoApprove,
+    ...(carried.delivery ? { delivery: carried.delivery } : {}),
+    routes: carried.routes,
+  };
   const model = await ownerModel(db, row);
   const updated = await model.update(row.id, { config }, row.config);
   return { route: nextRoute, row: asGeneric(updated) };
 }
 
-/** Remove a Layer 2 Channel route from a generic webhook, by `routeId` or `(channelId, threadId)`. */
+/** Remove a Channel delivery route from a generic webhook, by `routeId` or `(channelId, threadId)`. */
 export async function removeGenericWebhookRoute(
   db: LobeChatDatabase,
   row: InboundWebhookViewOf<'generic'>,
   selector: { channelId?: string; routeId?: string; threadId?: string },
 ): Promise<InboundWebhookViewOf<'generic'>> {
-  const existing = row.config.routes ?? [];
+  const existing = normalizeGenericWebhookRoutes(row.config);
+  let targetChannelId = selector.channelId;
+  if (targetChannelId === INBOUND_WEBHOOK_DIRECT_CHANNEL) {
+    // Read-only lookup across existing route channels so deleting a missing direct route never opens one.
+    const scope = { userId: row.userId, workspaceId: row.workspaceId ?? undefined };
+    const visible = await visibleDeliveryChannels(db, scope, [
+      ...new Set(existing.map((route) => route.channelId)),
+    ]);
+    targetChannelId = existing.find((route) => visible.get(route.channelId)?.isDirect)?.channelId;
+  }
   const index = selector.routeId
     ? existing.findIndex((route) => route.id === selector.routeId)
-    : selector.channelId
+    : targetChannelId
       ? existing.findIndex((route) =>
-          sameTarget(route, { channelId: selector.channelId!, threadId: selector.threadId }),
+          sameTarget(route, { channelId: targetChannelId, threadId: selector.threadId }),
         )
       : -1;
   if (index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
 
-  const remaining = existing.filter((_, i) => i !== index);
-  const { routes: _prev, ...restConfig } = row.config;
-  const config = remaining.length > 0 ? { ...restConfig, routes: remaining } : restConfig;
+  const remaining = existing.filter((_, i) => i !== index).map((route) => makeRoute(route, route));
+  const carried = carryOmittedLegacyDelivery(row, existing, remaining, {
+    removedTarget: existing[index],
+  });
+  const { delivery: _legacyDelivery, routes: _prev, ...restConfig } = row.config;
+  const config = {
+    ...restConfig,
+    ...(carried.delivery ? { delivery: carried.delivery } : {}),
+    ...(carried.routes.length > 0 ? { routes: carried.routes } : {}),
+  };
   const model = await ownerModel(db, row);
   const updated = await model.update(row.id, { config }, row.config);
   return asGeneric(updated);

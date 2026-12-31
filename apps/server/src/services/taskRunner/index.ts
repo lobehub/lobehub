@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
-import { INBOX_SESSION_ID } from '@lobechat/const';
+import { ChannelIdentifier, INBOX_SESSION_ID } from '@lobechat/const';
 import type {
   ChatTopicMetadata,
   ExecAgentResult,
@@ -19,6 +19,7 @@ import {
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { TopicTrigger } from '@/const/topic';
 import { AgentModel } from '@/database/models/agent';
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -396,6 +397,9 @@ export class TaskRunnerService {
       // turn, which mounts this tool exclusively and therefore can only ever
       // restate text it already wrote.
       if (acceptanceEnabled) pluginIds.push(AcceptanceEvidenceIdentifier);
+      // The reads of the group Channels both this run's person and its Agent are in; a Task run gets
+      // nothing else of that tool (`channelReadOnly`).
+      if (await isChannelEnabled(this.userId).catch(() => false)) pluginIds.push(ChannelIdentifier);
       if (additionalPluginIds) pluginIds.push(...additionalPluginIds);
 
       const taskConfig = (task.config ?? {}) as Record<string, unknown>;

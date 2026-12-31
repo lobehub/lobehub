@@ -31,6 +31,9 @@ type Config struct {
 	request.Config
 	// Payloads receives every request as input of render-request, or is nil.
 	Payloads io.Writer
+	// Fresh starts every turn like one whose first request LobeHub Server leaves
+	// to the engine. The results say so.
+	Fresh bool
 }
 
 // Counts are the results by status.
@@ -74,6 +77,7 @@ type Turn struct {
 	Commit   string `json:"commit,omitempty"`
 	Op       string `json:"op,omitempty"`
 	Status   string `json:"status"`
+	Fresh    bool   `json:"fresh,omitempty"`
 	Requests int    `json:"requests"`
 	End      *End   `json:"end,omitempty"`
 	// Rows are the messages the turn wrote, in that order, as they are stored in
@@ -171,6 +175,9 @@ func (config Config) replay(ctx context.Context, line string, number int) (done 
 	if len(in.lacks) > 0 {
 		turn.Status, turn.Missing = Missing, in.lacks
 		return done
+	}
+	if turn.Fresh = config.Fresh; turn.Fresh {
+		in.leaveFirstRequest()
 	}
 	p := newPlayer(in, number)
 	err = p.play(ctx)

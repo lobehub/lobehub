@@ -1,5 +1,9 @@
 import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
-import { genericWebhookIdentifierOf } from '@lobechat/types';
+import {
+  genericWebhookIdentifierOf,
+  normalizeGenericWebhookRoutes,
+  resolveWebhookDeliveryPlan,
+} from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { visibleDeliveryChannels } from '@/business/server/channel/deliveryChannels';
@@ -53,22 +57,24 @@ async function deliveryChannels(
   rows: InboundWebhookView[],
   actor: InboundWebhookActor,
 ) {
-  const routeRefs = rows.flatMap((r) => (r.kind === 'generic' ? (r.config.routes ?? []) : []));
+  const routeRefs = rows.flatMap((r) =>
+    r.kind === 'generic' ? normalizeGenericWebhookRoutes(r.config) : [],
+  );
   const channelIds = [
     ...new Set([
-      ...rows.flatMap((r) => r.config.delivery?.channelId ?? []),
+      ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.channelId ?? []) : [])),
       ...routeRefs.map((route) => route.channelId),
     ]),
   ];
   const threadIds = [
     ...new Set([
-      ...rows.flatMap((r) => r.config.delivery?.threadId ?? []),
+      ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.threadId ?? []) : [])),
       ...routeRefs.flatMap((route) => (route.threadId ? [route.threadId] : [])),
     ]),
   ];
   if (!channelIds.length)
     return {
-      channels: new Map<string, { projectId: string | null; title: string }>(),
+      channels: new Map<string, { isDirect?: boolean; projectId: string | null; title: string }>(),
       threads: [],
     };
   const [channels, threads] = await Promise.all([
@@ -192,14 +198,22 @@ export async function inboundWebhookItems(
             (t) => t.id === (row.topicId ?? pinnedTopicId(row)) && t.agentId === row.agentId,
           )
         : undefined;
-      const target = row.config.delivery;
+      const normalizedRoutes =
+        row.kind === 'generic' ? normalizeGenericWebhookRoutes(row.config) : [];
+      const deliveryPlan = resolveWebhookDeliveryPlan(row);
+      const target =
+        row.kind === 'mcp_events'
+          ? row.config.delivery
+          : deliveryPlan.kind === 'direct'
+            ? deliveryPlan.delivery
+            : undefined;
       const channel = target && delivery.channels.get(target.channelId);
       const thread =
         target?.threadId &&
         delivery.threads.find((t) => t.id === target.threadId && t.channelId === target.channelId);
       const routes: InboundWebhookRouteItem[] | undefined =
-        agentRow && row.kind === 'generic' && row.config.routes?.length
-          ? row.config.routes
+        agentRow && row.kind === 'generic' && normalizedRoutes.length
+          ? normalizedRoutes
               .filter((route) => canConfigure || delivery.channels.has(route.channelId))
               .map((route) => {
                 const routeChannel = delivery.channels.get(route.channelId);
@@ -213,7 +227,8 @@ export async function inboundWebhookItems(
                   channelTitle: routeChannel ? routeChannel.title : null,
                   enabled: route.enabled !== false,
                   id: route.id,
-                  instructions: route.instructions,
+                  instructions: route.instructions ?? '',
+                  ...(routeChannel?.isDirect ? { isDirect: true } : {}),
                   projectId: routeChannel ? routeChannel.projectId : null,
                   threadId: route.threadId ?? null,
                   threadTitle:
@@ -233,6 +248,7 @@ export async function inboundWebhookItems(
             target && channel
               ? {
                   id: target.channelId,
+                  ...(channel.isDirect ? { isDirect: true } : {}),
                   projectId: channel.projectId,
                   threadId: target.threadId ?? null,
                   threadTitle: thread ? thread.content.slice(0, THREAD_TITLE_LENGTH) || null : null,

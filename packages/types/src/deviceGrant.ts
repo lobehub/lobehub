@@ -3,8 +3,10 @@
  *
  * - `exec`: run commands on it from elsewhere (`lh device exec`).
  * - `run`: have an Agent run on it, in one directory.
+ * - `view`: watch its screen.
+ * - `control`: watch its screen and use its pointer and keyboard.
  */
-export type DeviceGrantAction = 'exec' | 'run';
+export type DeviceGrantAction = 'control' | 'exec' | 'run' | 'view';
 
 /**
  * How far a device owner's approval reaches, narrowest first. Every grant is

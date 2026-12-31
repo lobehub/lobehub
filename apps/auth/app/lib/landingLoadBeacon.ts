@@ -82,7 +82,7 @@ export const LANDING_LOAD_BEACON_SCRIPT = `
     }
     if (!isConsentAllowed()) return;
 
-    var RELAY_ENDPOINT = '/api/handoff';
+    var RELAY_ENDPOINT = '/webapi/handoff';
     var PH_KEY = posthogConfig.key;
     function createEventId() {
       try {

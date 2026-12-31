@@ -1,3 +1,5 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+
 import { createReplicaSlice, recordLens } from '@/libs/replica';
 import { type AgentDocumentListItem, agentDocumentService } from '@/services/agentDocument';
 import type { StoreSetter } from '@/store/types';
@@ -38,6 +40,7 @@ export class AgentDocumentPrivateAction {
       actionPrefix: 'agentDocumentList',
       fetcher: (agentId) => agentDocumentService.listDocuments({ agentId }),
       get,
+      live: { fallbackMs: 0, topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.agentDocs }] },
       set,
       stateKey: 'agentDocumentListReplica',
       view: recordLens<AgentDocumentState, AgentDocumentListItem[]>('agentDocumentListMap'),

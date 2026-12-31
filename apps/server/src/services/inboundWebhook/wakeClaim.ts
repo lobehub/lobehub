@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { SignalItem } from '@lobechat/types';
+import type { InboundWebhookDeliveryPlanSnapshot, SignalItem } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { and, asc, eq, inArray, lt, not, or, sql } from 'drizzle-orm';
 
@@ -19,6 +19,8 @@ export const WEBHOOK_WAKE_RENEW_MS = 30_000;
 export interface WebhookSteer {
   /** When it was handed over (ms). */
   at: number;
+  /** Where its results go, for the delivery log. */
+  deliveryPlan?: InboundWebhookDeliveryPlanSnapshot;
   operationId: string;
   topicId: string;
 }
@@ -218,6 +220,7 @@ export async function settleWebhookSignals(
   reason: string,
   /** The run the batch started, and its Topic when the row has none of its own (generic). */
   run: {
+    deliveryPlan?: InboundWebhookDeliveryPlanSnapshot;
     operationId?: string;
     requireLiveClaim?: boolean;
     /** A live run took the batch in; kept apart from an earlier `defer` like an accepted wake. */
@@ -273,6 +276,7 @@ export async function settleWebhookSignals(
       const decision = await model.record({
         agentId: claim.row.agentId,
         finalReason: reason,
+        ...(run.deliveryPlan && { metadata: { extra: { deliveryPlan: run.deliveryPlan } } }),
         outcome:
           status === 'processed'
             ? 'wake'

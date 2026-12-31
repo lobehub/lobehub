@@ -1,6 +1,7 @@
 export * from './agents';
 export * from './chains';
 export {
+  buildTaskChannelReadGuide,
   CHANNEL_CLI_INSTRUCTIONS,
   CHANNEL_CLI_TOOL_APIS,
   CHANNEL_INSTRUCTIONS,

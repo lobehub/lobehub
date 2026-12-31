@@ -26,6 +26,7 @@ export const TRACING_SCENARIOS = {
   ChannelReplyError: 'channel_reply_error',
   ChannelReplyOpener: 'channel_reply_opener',
   ChannelRouting: 'channel_routing',
+  ChannelSummary: 'channel_summary',
   DocumentToSkillMeta: 'document_to_skill_meta',
   ExpertiseConsolidation: 'expertise_consolidation',
   ExpertiseDeduplication: 'expertise_deduplication',

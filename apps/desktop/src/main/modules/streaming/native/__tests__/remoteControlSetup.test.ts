@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +12,9 @@ import {
   ERROR_CANCELLED,
   parseIsAdmin,
   parseUserSid,
+  REMOTE_CONTROL_DIR_ENV,
+  REMOTE_CONTROL_PROGRAM,
+  remoteControlShipped,
   type RunFile,
   UAC_WAIT_MS,
 } from '../remoteControlSetup';
@@ -197,5 +201,22 @@ describe('whoami parsing', () => {
       parseIsAdmin('"BUILTIN\\Administrators","Alias","S-1-5-32-544","Group used for deny only"'),
     ).toBe(true);
     expect(parseIsAdmin('"BUILTIN\\Users","Alias","S-1-5-32-545","Mandatory group"')).toBe(false);
+  });
+});
+
+describe('remoteControlShipped', () => {
+  it('is true only where the package carries the program', () => {
+    const shipped = (file: string) =>
+      file === path.join('/res', 'remote-control', REMOTE_CONTROL_PROGRAM);
+    expect(remoteControlShipped('/res', {}, shipped)).toBe(true);
+    // A build without LobeHub Cloud's sources ships none: remote control is not offered.
+    expect(remoteControlShipped('/res', {}, () => false)).toBe(false);
+  });
+
+  it('looks where LOBEHUB_REMOTE_CONTROL_DIR points in development', () => {
+    const shipped = (file: string) => file === path.join('/dev-rc', REMOTE_CONTROL_PROGRAM);
+    expect(remoteControlShipped('/res', { [REMOTE_CONTROL_DIR_ENV]: '/dev-rc' }, shipped)).toBe(
+      true,
+    );
   });
 });

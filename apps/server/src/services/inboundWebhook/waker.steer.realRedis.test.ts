@@ -195,7 +195,13 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('webhook calls during a
       .select()
       .from(signalDecisions)
       .where(eq(signalDecisions.signalId, last.id));
-    expect(decisions).toMatchObject([{ operationId: 'op-steer-1', outcome: 'wake' }]);
+    expect(decisions).toMatchObject([
+      {
+        metadata: { extra: { deliveryPlan: 'topic' } },
+        operationId: 'op-steer-1',
+        outcome: 'wake',
+      },
+    ]);
   });
 
   it.each(['done', 'interrupted'] as const)(

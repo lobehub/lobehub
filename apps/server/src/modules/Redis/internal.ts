@@ -3,7 +3,7 @@ import { redisEnv } from '@/envs/redis';
 import { createPrivateRedisConnection } from './privateConnection';
 
 /**
- * The process-wide connection to the private-network Redis at `INTERNAL_REDIS_URL`.
+ * The process-wide connection to the private-network Redis at `CONFIG_REDIS_URL`.
  *
  * It is separate from the main Redis at `REDIS_URL` and is meant for small reads on
  * request paths, so it is tuned to fail fast: 1 s to connect, 1 s per command, no
@@ -14,8 +14,8 @@ import { createPrivateRedisConnection } from './privateConnection';
  * Only the Redis service (`@/server/services/redis`) uses it; business code reads
  * through that service's domains.
  */
-/** The `INTERNAL_REDIS_URL` value, or `undefined` when it is not set. */
-export const getInternalRedisUrl = () => redisEnv.INTERNAL_REDIS_URL || undefined;
+/** The `CONFIG_REDIS_URL` value, or `undefined` when it is not set. */
+export const getInternalRedisUrl = () => redisEnv.CONFIG_REDIS_URL || undefined;
 
 const connection = createPrivateRedisConnection({
   getUrl: getInternalRedisUrl,
@@ -25,7 +25,7 @@ const connection = createPrivateRedisConnection({
 });
 
 /**
- * The shared client, created on first use, or `null` when `INTERNAL_REDIS_URL` is
+ * The shared client, created on first use, or `null` when `CONFIG_REDIS_URL` is
  * not set. Throws when the connection is down, so callers fail at once instead of
  * queueing behind a reconnect.
  */

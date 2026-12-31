@@ -312,6 +312,11 @@ type TurnContext struct {
 	// Context snapshots that only the previous engine's store holds, and those of
 	// Go whose sources the host shortened, by assistant message ID.
 	SnapshotsJson map[string]string `protobuf:"bytes,3,rep,name=snapshots_json,json=snapshotsJson,proto3" json:"snapshots_json,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Go builds the first request by itself, from materials that were collected
+	// for this Start. first_messages_json is empty then, and snapshots_json has
+	// only what the store of the previous engine holds. Go need not ask the host
+	// again for what may have changed before that request.
+	Fresh         bool `protobuf:"varint,4,opt,name=fresh,proto3" json:"fresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -365,6 +370,13 @@ func (x *TurnContext) GetSnapshotsJson() map[string]string {
 		return x.SnapshotsJson
 	}
 	return nil
+}
+
+func (x *TurnContext) GetFresh() bool {
+	if x != nil {
+		return x.Fresh
+	}
+	return false
 }
 
 type Toolset struct {
@@ -1220,11 +1232,12 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	"\aVisitor\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x19\n" +
 	"\bshare_id\x18\x02 \x01(\tR\ashareId\x12$\n" +
-	"\x0ecan_use_device\x18\x03 \x01(\bR\fcanUseDevice\"\x86\x02\n" +
+	"\x0ecan_use_device\x18\x03 \x01(\bR\fcanUseDevice\"\x9c\x02\n" +
 	"\vTurnContext\x12.\n" +
 	"\x13first_messages_json\x18\x01 \x01(\tR\x11firstMessagesJson\x12%\n" +
 	"\x0ematerials_json\x18\x02 \x01(\tR\rmaterialsJson\x12^\n" +
-	"\x0esnapshots_json\x18\x03 \x03(\v27.lobehub.agentruntime.v1.TurnContext.SnapshotsJsonEntryR\rsnapshotsJson\x1a@\n" +
+	"\x0esnapshots_json\x18\x03 \x03(\v27.lobehub.agentruntime.v1.TurnContext.SnapshotsJsonEntryR\rsnapshotsJson\x12\x14\n" +
+	"\x05fresh\x18\x04 \x01(\bR\x05fresh\x1a@\n" +
 	"\x12SnapshotsJsonEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd2\x02\n" +

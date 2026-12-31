@@ -1,11 +1,11 @@
 'use client';
 
-import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
+import { AGENT_CHAT_TOPIC_URL, CHANNEL_URL } from '@lobechat/const';
 import { agentDisplayName, type InboundWebhookItem } from '@lobechat/types';
 import { Center, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { WebhookIcon } from 'lucide-react';
+import { MessageCircleIcon, WebhookIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -28,7 +28,20 @@ const styles = stylex.create({
     minInlineSize: 0,
     color: { 'default': cssVar.colorText, ':hover': cssVar.colorLink },
   },
-  muted: { color: cssVar.colorTextTertiary },
+  directLink: {
+    alignItems: 'center',
+    display: 'inline-flex',
+    gap: '4px',
+    minInlineSize: 0,
+    fontSize: '12px',
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorLink },
+  },
+  directLinkText: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  muted: { fontSize: '12px', color: cssVar.colorTextTertiary },
   iconTile: {
     flex: 'none',
     inlineSize: '32px',
@@ -130,19 +143,31 @@ export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item })
     const [first] = routes;
     return (
       <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-        <ChannelTargetLink
-          visible={
-            first.channelTitle === null
-              ? null
-              : {
-                  id: first.channelId,
-                  projectId: first.projectId,
-                  threadId: first.threadId,
-                  threadTitle: first.threadTitle,
-                  title: first.channelTitle,
-                }
-          }
-        />
+        {first.isDirect ? (
+          <WorkspaceLink
+            title={t('webhook.route.target.direct')}
+            to={CHANNEL_URL(first.channelId, first.threadId, first.projectId)}
+            {...stylex.props(styles.directLink)}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <Icon icon={MessageCircleIcon} size={ICON_SIZE.xs} />
+            <span {...stylex.props(styles.directLinkText)}>{t('webhook.route.target.direct')}</span>
+          </WorkspaceLink>
+        ) : (
+          <ChannelTargetLink
+            visible={
+              first.channelTitle === null
+                ? null
+                : {
+                    id: first.channelId,
+                    projectId: first.projectId,
+                    threadId: first.threadId,
+                    threadTitle: first.threadTitle,
+                    title: first.channelTitle,
+                  }
+            }
+          />
+        )}
         {routes.length > 1 && <Tag size={'small'}>+{routes.length - 1}</Tag>}
       </Flexbox>
     );
@@ -160,6 +185,9 @@ export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item })
         {title}
       </WorkspaceLink>
     );
+  }
+  if (channelsEnabled) {
+    return <span {...stylex.props(styles.muted)}>{t('webhook.delivery.topic')}</span>;
   }
   return <EmptyValue />;
 });

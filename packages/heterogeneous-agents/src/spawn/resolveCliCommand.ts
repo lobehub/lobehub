@@ -9,6 +9,7 @@ import type { LocalHeterogeneousAgentType } from '../config';
 import { HETEROGENEOUS_AGENT_CONFIGS } from '../config';
 import { resolveCliSpawnPlan } from './cliSpawn';
 import { findCommandInUserBinDirs } from './userBinDirs';
+import { findAppxBundledCliPaths } from './windowsAppxCli';
 import type { WslDistroScope } from './wsl';
 import {
   findWslCommandCandidates,
@@ -67,6 +68,28 @@ interface RecoveredProbeEnvironment {
   env: NodeJS.ProcessEnv;
   resolvedPathEnv: string;
 }
+
+/**
+ * Why a binary that exists could not be confirmed, for the scan to show.
+ * Undefined when there is nothing to report: a well-known path that is simply
+ * not there is not a failure of a found install.
+ */
+const describeProbeFailure = (command: string, error: unknown): string | undefined => {
+  const { code, killed, message } = (error ?? {}) as {
+    code?: number | string;
+    killed?: boolean;
+    message?: string;
+  };
+  if (code === 'ENOENT') return undefined;
+  if (killed) return `Found ${command}, but \`--version\` did not answer within 5s`;
+  if (typeof code === 'string') return `Found ${command}, but it could not run (${code})`;
+  const detail = message?.split(/\r?\n/).find((line) => line.trim()) ?? String(error);
+  return `Found ${command}, but \`--version\` failed: ${detail.trim().slice(0, 200)}`;
+};
+
+/** Keep the failure that says why over one that says nothing. */
+const moreInformative = (previous: CliCommandStatus, next: CliCommandStatus): CliCommandStatus =>
+  next.error || !previous.error ? next : previous;
 
 const VERSION_PATTERN = /v?(\d+\.\d+\.\d+(?:-[\dA-Za-z.-]+)?(?:\+[\dA-Za-z.-]+)?)/;
 
@@ -532,8 +555,9 @@ const detectValidatedCommandInEnvironment = async (
     let result;
     try {
       result = await execProbe(resolvedPath, [validateFlag], env, viaShell);
-    } catch {
-      return { available: false };
+    } catch (error) {
+      const reason = describeProbeFailure(resolvedPath, error);
+      return reason ? { available: false, error: reason } : { available: false };
     }
     if (result === UNRESOLVED_SHIM) return UNRESOLVED_SHIM;
 
@@ -551,7 +575,10 @@ const detectValidatedCommandInEnvironment = async (
     const matchesPattern = validatePattern?.test(firstLine) || validatePattern?.test(output);
 
     if (!matchesKeyword && !matchesPattern) {
-      return { available: false };
+      return {
+        available: false,
+        error: `Found ${resolvedPath}, but it is not the expected CLI: ${firstLine.slice(0, 120)}`,
+      };
     }
 
     // Some command names and version banners identify multiple products. When
@@ -609,6 +636,7 @@ const detectValidatedCommandInEnvironment = async (
   // Pass 1: every candidate in PATH order, spawned directly. Stop at the first
   // one whose `--version` output identifies it as the binary we're after.
   const unresolvedShims: ResolvedCommand[] = [];
+  let failure: string | undefined;
   for (const candidate of candidates) {
     const status = await validateCandidate(candidate, false);
     if (status === UNRESOLVED_SHIM) {
@@ -616,6 +644,7 @@ const detectValidatedCommandInEnvironment = async (
       continue;
     }
     if (status.available) return status;
+    failure ??= status.error;
   }
 
   // Pass 2: shims no candidate ahead of them could replace. cmd.exe runs them
@@ -623,10 +652,16 @@ const detectValidatedCommandInEnvironment = async (
   // solely behind a wrapper we can't parse.
   for (const candidate of unresolvedShims) {
     const status = await validateCandidate(candidate, true);
-    if (status !== UNRESOLVED_SHIM && status.available) return status;
+    if (status === UNRESOLVED_SHIM) continue;
+    if (status.available) return status;
+    failure ??= status.error;
   }
 
-  return resolvedPathEnv ? { available: false, resolvedPathEnv } : { available: false };
+  return {
+    available: false,
+    ...(failure && { error: failure }),
+    ...(resolvedPathEnv && { resolvedPathEnv }),
+  };
 };
 
 const isProbeableCommand = (command: string): boolean => {
@@ -666,7 +701,7 @@ export const detectValidatedCommandCandidates = async (
   for (const command of commands) {
     const inheritedStatus = await detectValidatedCommandInEnvironment(command, options, probeEnv);
     if (inheritedStatus.available) return inheritedStatus;
-    lastStatus = inheritedStatus;
+    lastStatus = moreInformative(lastStatus, inheritedStatus);
 
     // Invalid Windows shell expressions must not trigger even the registry
     // helper processes used for PATH recovery. A WSL command runs on the WSL
@@ -695,7 +730,7 @@ export const detectValidatedCommandCandidates = async (
       recovered.env,
     );
     if (recoveredStatus.available) return recoveredStatus;
-    lastStatus = recoveredStatus;
+    lastStatus = moreInformative(lastStatus, recoveredStatus);
   }
 
   return lastStatus;
@@ -768,11 +803,12 @@ const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[
       ];
     }
     case 'codex': {
-      // The Windows Codex desktop app (MSIX package `OpenAI.Codex`) drops its
-      // bundled CLI here and adds the directory to the registry User PATH —
-      // which an already-running process never sees. Same scenario the
-      // macOS app-bundle probe below covers: "installed the app, never
-      // installed the CLI".
+      // Older Windows Codex desktop builds put their bundled CLI here and add
+      // the directory to the registry User PATH — which an already-running
+      // process never sees. Current builds keep it inside the app package
+      // instead (`findAppxBundledCliPaths`). Same scenario the macOS
+      // app-bundle probe below covers: "installed the app, never installed
+      // the CLI".
       if (platform() === 'win32') {
         const localAppData = process.env.LOCALAPPDATA;
         if (!localAppData) return [];
@@ -952,8 +988,29 @@ export const detectHeterogeneousCliCommand = async (
     validator,
     probeEnv,
   );
-  const swept = await detectInUserBinDirs(status, names, validator, probeEnv);
+  const packaged = await detectInAppxPackages(status, agentType, validator, probeEnv);
+  const swept = await detectInUserBinDirs(packaged, names, validator, probeEnv);
   return detectInWslWhenMissing(swept, names, validator, { wslScope });
+};
+
+/**
+ * When nothing else answers on Windows, look for the CLI inside the agent's
+ * desktop app package (e.g. the Codex app's bundled `codex.exe`). Only then:
+ * it costs a couple of `reg query` processes.
+ */
+const detectInAppxPackages = async (
+  status: CliCommandStatus,
+  agentType: HeterogeneousCliAgentType,
+  options: ValidateOptions,
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<CliCommandStatus> => {
+  if (status.available) return status;
+
+  const candidates = await findAppxBundledCliPaths(agentType).catch(() => []);
+  if (candidates.length === 0) return status;
+
+  const packaged = await detectValidatedCommandCandidates(candidates, options, probeEnv);
+  return packaged.available ? packaged : moreInformative(status, packaged);
 };
 
 // Other names an agent's installer gives the default binary. Cursor's creates

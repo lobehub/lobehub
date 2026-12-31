@@ -47,7 +47,7 @@ Point the public ingress at `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR` only, over TLS. 
 
 ### Tickets
 
-Clients and devices show short-lived tickets. The OIDC service signs them for LobeHub Server, or LobeHub Server does so itself with `JWKS_KEY`. The gateway has only the public keys and cannot issue a ticket. All have the issuer `urn:lobehub:internal`, a `sub` and a `jti`. Each kind has a `purpose` and an audience of its own, and none is good for another one. [`verify/loop.go`](../../pkg/verify/loop.go) defines them for the service and the gateway.
+Clients and devices show short-lived tickets. The OIDC service signs them for LobeHub Server, or LobeHub Server does so itself with `JWKS_KEY`. The gateway has only the public keys and cannot issue a ticket. All have the issuer `urn:lobehub:internal`, a `sub` and a `jti`. Each kind has a `purpose` and an audience of its own, and none is good for another one. [`verify/tickets.go`](../../pkg/verify/tickets.go) defines them for the service and the gateway.
 
 | `purpose`                    | Audience                                 | Longest | Says                                                                                                         |
 | ---------------------------- | ---------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
@@ -77,7 +77,7 @@ The standalone replay cache holds up to 128 MiB and retains tails for the latest
 
 Size this instance for the ten-minute retry window after writer release. It caps operation records at 65,536 and applies backpressure to new non-terminal events at 1,048,576 accepted IDs. Both limits include compacted records. Expiration runs once a minute. Use shared Redis tails when the required retention volume exceeds these local bounds.
 
-Run `go test -race -count=1 -run 'TestPublisherReplacement|TestCompletedHistoryPressure|TestPublisherRetirement|TestLocalAgentPeerRetires' ./internal/bridge ./gateway` to exercise handoff and cache pressure. The optional local Redis and edge fixtures below enable replica and hybrid checks.
+Run `go test -race -count=1 -run 'TestPublisherReplacement|TestCompletedHistoryPressure|TestPublisherRetirement|TestLocalAgentPeerRetires' ./internal/bridge ./internal/agentgateway` to exercise handoff and cache pressure. The optional local Redis and edge fixtures below enable replica and hybrid checks.
 
 ### Local devices
 
@@ -204,7 +204,7 @@ awk '/load_reconnect_test.go:[0-9]+: \{/ { sub(/^[^{]*/, ""); print }' reconnect
 
 ### Replica and edge fixtures
 
-When both trusted edge fixture checkouts are installed locally, set `AGENT_RUNTIME_GATEWAY_FIXTURES` to their absolute parent directory and run `go test -race -count=1 -run 'Test(Local(GatewayPeers|GatewayPeerRolloutAndRollback|PeerRevoke|IndependentGatewayRoles)|PublisherCursors)$' ./gateway`. Set `GO_TEST_REDIS_URL` as above to include cross-replica cursor recovery. The tests start local fixture processes with temporary configuration, synthetic keys and local bindings only. They cover both edge roles together and each in isolation, including revocation and scoped observation. No production routes or credentials are required.
+When both trusted edge fixture checkouts are installed locally, set `AGENT_RUNTIME_GATEWAY_FIXTURES` to their absolute parent directory and run `go test -race -count=1 -run 'Test(Local(GatewayPeers|GatewayPeerRolloutAndRollback|PeerRevoke|IndependentGatewayRoles)|PublisherCursors)$' ./internal/agentgateway`. Set `GO_TEST_REDIS_URL` as above to include cross-replica cursor recovery. The tests start local fixture processes with temporary configuration, synthetic keys and local bindings only. They cover both edge roles together and each in isolation, including revocation and scoped observation. No production routes or credentials are required.
 
 `TestLocalGatewayPeerRolloutAndRollback` restarts both local edge processes and the Go gateway across revisions 1 → 2 → 1, keeping only the local Durable Object stores. It verifies that the second revision cannot claim the old stream or redeliver a pending action. With the receipt callback deliberately unavailable, the device receives a retry acknowledgement while the completed result remains probeable under its original binding. The rollback replays the original stream without incrementing an event ID twice. In the Redis suite, `TestReplicaSharedTerminalExpiresAtActorBoundary` expires the cached actor grant and verifies all three relay roles disconnect while device heartbeats continue.
 
@@ -216,7 +216,7 @@ On the port for metrics, bridge totals use the `agent_runtime_gateway_bridge_` p
 
 Edge sessions cannot be enumerated by the Go proxy. For a known operation, DC first resolves the owner at the host. Go asks the agent authority via the scoped `observe` bridge request and returns a five-minute observer ticket for that operation only. Set the browser gateway to the edge ingress in this configuration. Observer tickets are not from the OIDC service: Go signs them with HS256, issuer `urn:lobehub:agent-runtime` and audience `urn:lobehub:agent-runtime:gateway:observer`, using `AGENT_RUNTIME_AGENT_BRIDGE_TOKEN`, which only it and the edge have. A standalone gateway uses its admin token. It checks ownership again at connection and subscription, excludes visitor sessions and never joins the user's hub. Keep the DC admin token solely on the Go side.
 
-To exercise PTY creation and capability discovery on a gateway that devices connect to directly, run `go test -race -count=1 -run TestDirectoryAndTerminalTransports ./gateway`. The local fixture signs synthetic requests and uses a scripted device. It does not start a shell.
+To exercise PTY creation and capability discovery on a gateway that devices connect to directly, run `go test -race -count=1 -run TestDirectoryAndTerminalTransports ./internal/agentgateway`. The local fixture signs synthetic requests and uses a scripted device. It does not start a shell.
 
 `TestWorker` in `internal/agentruntime/devicetool` connects the device tool runner through the Go gateway to the real Device Gateway Worker. The device is a client that declares nothing. The test compares the frames of both engines for files, commands and MCP, and covers late results, a stop, a CLI beside a desktop app, reconnects, a restart of the Worker and files of 27 MiB. It needs `AGENT_RUNTIME_GATEWAY_FIXTURES` and `GO_TEST_REDIS_URL`. Node must be on the path itself: the Worker runs with another home directory, where version managers find no configuration.
 
@@ -227,7 +227,7 @@ go test -count=1 -v -run 'TestWorker$' ./internal/agentruntime/devicetool
 With `LOBEHUB_CHECKOUT` set to a trusted application checkout with dependencies installed, `AGENT_RUNTIME_GATEWAY_FIXTURES` and Bun on the path, run
 
 ```sh
-go test -race -count=1 -v -run 'TestProductMCPCancellation|TestLocalGatewayPeers' ./gateway
+go test -race -count=1 -v -run 'TestProductMCPCancellation|TestLocalGatewayPeers' ./internal/agentgateway
 ```
 
 `TestProductMCPCancellation` starts the application CLI handlers and Device Gateway client with a temporary home. A loopback host issues synthetic one-use grants. A second handler counts calls and watches the HTTP stream at the MCP endpoint. Each gateway path must cancel the matching parked call, release a second call on device loss, complete a new call after reconnect and cancel a fourth before its first progress response. An incorrect operation, action, tool, session or Workspace must leave that last call running. The CLI must exit within two seconds of verification. On the Worker it ends itself, as `lh connect` does, because the Worker never answers the close frame of a device. These tests measure transport cancellation. A tool's external effects can remain unknown until the host receives a verified result.
