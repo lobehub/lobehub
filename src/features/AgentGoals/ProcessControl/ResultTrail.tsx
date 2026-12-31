@@ -1,18 +1,8 @@
 'use client';
 
-import {
-  Button,
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Icon,
-  Markdown,
-  Skeleton,
-  Spin,
-  Text,
-  Tooltip,
-} from '@lobehub/ui';
+import { Button, Flexbox, Icon, Markdown, Skeleton, Spin, Text, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   BookOpen,
   ChevronRight,
@@ -30,7 +20,8 @@ import { useActivityTime } from '@/hooks/useActivityTime';
 import { useChatStore } from '@/store/chat';
 import { shinyTextStyles } from '@/styles';
 import { useDensityTokens } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { coordinatorNodeTitleKey } from './coordinatorCopy';
 import { openTargetOf, useOpenGoalArtifact } from './Deliverables';
@@ -59,153 +50,143 @@ import { KIND_COLOR, KIND_ICON } from './shared';
  * falls back to the trail `buildResultTrail` derives per task.
  */
 
-const styles = createStaticStyles(({ css }) => ({
-  arrow: css`
-    flex: none;
-    color: ${cssVar.colorTextQuaternary};
-  `,
+const styles = stylex.create({
+  arrow: {
+    flex: 'none',
+    color: cssVar.colorTextQuaternary,
+  },
   /** One stage's outputs, framed as a single list like the frontier's. */
-  list: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-    background: ${cssVar.colorBgContainer};
-
-    /* Outranks the row's own "border: none", which would otherwise erase it. */
-    & > :not(:first-child) {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  row: css`
-    width: 100%;
-    padding-block: 10px;
-    padding-inline: ${densityVars.contentGap};
-    border: none;
-
-    text-align: start;
-
-    background: none;
-  `,
-  rowOpenable: css`
-    cursor: pointer;
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: -2px;
-    }
-  `,
+  list: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  row: {
+    width: '100%',
+    paddingBlock: '10px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  /* Every row of a list after its first. Longhands, so it outranks the row's
+     own "border: none", which would otherwise erase it. */
+  rowDivided: {
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  rowOpenable: {
+    cursor: 'pointer',
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillQuaternary },
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
+  },
   /** The rail ties the numbered stages into one sequence. */
-  rail: css`
-    position: relative;
-    flex: none;
-    width: 24px;
-
-    &::after {
-      content: '';
-
-      position: absolute;
-      inset-block: 30px 0;
-      inset-inline-start: 11px;
-
-      width: 1px;
-
-      background: ${cssVar.colorBorderSecondary};
-    }
-  `,
-  railLast: css`
-    &::after {
-      display: none;
-    }
-  `,
-  stageNumber: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 24px;
-    height: 24px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 50%;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorBgContainer};
-  `,
+  rail: {
+    'position': 'relative',
+    'flex': 'none',
+    'width': '24px',
+    '::after': {
+      content: '""',
+      position: 'absolute',
+      insetBlockStart: '30px',
+      insetBlockEnd: 0,
+      insetInlineStart: '11px',
+      width: '1px',
+      backgroundColor: cssVar.colorBorderSecondary,
+      backgroundImage: 'none',
+    },
+  },
+  railLast: {
+    '::after': {
+      display: 'none',
+    },
+  },
+  stageNumber: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '50%',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
   /** Same colour as the mainline on the exploration map, so the two read as one path. */
-  stageMainline: css`
-    border-color: ${cssVar.colorPrimary};
-    color: ${cssVar.colorPrimary};
-  `,
-  mainlineTag: css`
-    flex: none;
-    font-size: 12px;
-    color: ${cssVar.colorPrimary};
-  `,
-  stepMuted: css`
-    opacity: 0.55;
-  `,
+  stageMainline: {
+    borderColor: cssVar.colorPrimary,
+    color: cssVar.colorPrimary,
+  },
+  mainlineTag: {
+    flex: 'none',
+    fontSize: '12px',
+    color: cssVar.colorPrimary,
+  },
+  stepMuted: {
+    opacity: 0.55,
+  },
   /**
    * Review: the count is a note about the chapter, not a badge — plain gray
    * text, with no tinted fill or pill around it, so it never competes with the
    * chapter title it sits beside.
    */
-  detour: css`
-    cursor: pointer;
-
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-
+  detour: {
+    cursor: 'pointer',
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
     /* Reset the native button chrome — the hint is text, not a control. */
-    padding: 0;
-    border: none;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: none;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: 2px;
-    }
-  `,
-  narrative: css`
-    color: ${cssVar.colorTextSecondary};
-  `,
-  stageTitle: css`
-    cursor: pointer;
-
-    &:hover {
-      color: ${cssVar.colorPrimary};
-    }
-  `,
-  tile: css`
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-
-    width: 32px;
-    height: 32px;
-    border-radius: ${cssVar.borderRadius};
-  `,
-  time: css`
-    flex: none;
-    min-width: 60px;
-    text-align: end;
-  `,
-}));
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    fontSize: '12px',
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '2px' },
+  },
+  narrative: {
+    color: cssVar.colorTextSecondary,
+  },
+  stageTitle: {
+    cursor: 'pointer',
+    color: { 'default': null, ':hover': cssVar.colorPrimary },
+  },
+  tile: {
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    borderRadius: cssVar.borderRadius,
+  },
+  time: {
+    flex: 'none',
+    minWidth: '60px',
+    textAlign: 'end',
+  },
+});
 
 /** First line of a finding's evidence, as the item's one-line summary. */
 const summaryOf = (description?: string | null) =>
@@ -215,6 +196,7 @@ const summaryOf = (description?: string | null) =>
     .find(Boolean);
 
 const TrailItem = ({
+  divided,
   icon,
   meta,
   onClick,
@@ -223,6 +205,8 @@ const TrailItem = ({
   tone,
   trailing,
 }: {
+  /** Not the first row of its list: draws the rule between rows. */
+  divided?: boolean;
   icon: LucideIcon;
   meta?: ReactNode;
   onClick?: () => void;
@@ -235,11 +219,14 @@ const TrailItem = ({
     horizontal
     align={'center'}
     as={onClick ? 'button' : 'div'}
-    className={cx(styles.row, onClick && styles.rowOpenable)}
     gap={12}
+    className={
+      stylex.props(styles.row, divided && styles.rowDivided, onClick && styles.rowOpenable)
+        .className
+    }
     {...(onClick ? { onClick, type: 'button' as const } : {})}
   >
-    <span className={styles.tile} style={{ background: tone.soft }}>
+    <span {...sx(styles.tile, { background: tone.soft })}>
       <Icon color={tone.line} icon={icon} size={ICON_SIZE.md} />
     </span>
     <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
@@ -263,9 +250,11 @@ const TrailItem = ({
  * reader scrolling back to find the stage it belonged to.
  */
 const TrailFinding = ({
+  divided,
   onOpen,
   view,
 }: {
+  divided: boolean;
   onOpen: (nodeId: string) => void;
   view: GoalNodeView;
 }) => {
@@ -274,10 +263,11 @@ const TrailFinding = ({
 
   return (
     <TrailItem
+      divided={divided}
       icon={KIND_ICON.finding}
       title={view.node.title}
       tone={KIND_COLOR.finding}
-      trailing={<Icon className={styles.arrow} icon={ChevronRight} />}
+      trailing={<Icon className={stylex.props(styles.arrow).className} icon={ChevronRight} />}
       subtitle={
         summary ? `${t('goalProcess.kind.finding')} · ${summary}` : t('goalProcess.kind.finding')
       }
@@ -290,10 +280,12 @@ const ARTIFACT_TONE = { line: cssVar.colorTextSecondary, soft: cssVar.colorFillT
 
 const TrailArtifact = ({
   artifact,
+  divided,
   isDocument,
   onOpen,
 }: {
   artifact: GoalArtifactView;
+  divided: boolean;
   /** The document already shown in full above — pointed at, not reopened. */
   isDocument: boolean;
   onOpen: (artifact: GoalArtifactView) => void;
@@ -306,11 +298,17 @@ const TrailArtifact = ({
 
   return (
     <TrailItem
+      divided={divided}
       icon={icon}
       title={artifact.title || artifact.identifier || t('goalProcess.deliverables.untitled')}
       tone={ARTIFACT_TONE}
       meta={
-        <Text className={styles.time} fontSize={12} title={title} type={'secondary'}>
+        <Text
+          className={stylex.props(styles.time).className}
+          fontSize={12}
+          title={title}
+          type={'secondary'}
+        >
           {text}
         </Text>
       }
@@ -327,7 +325,12 @@ const TrailArtifact = ({
 const StepTime = ({ view }: { view: GoalNodeView }) => {
   const { text, title } = useActivityTime(view.node.resolvedAt ?? view.node.updatedAt);
   return (
-    <Text className={styles.time} fontSize={12} title={title} type={'secondary'}>
+    <Text
+      className={stylex.props(styles.time).className}
+      fontSize={12}
+      title={title}
+      type={'secondary'}
+    >
       {text}
     </Text>
   );
@@ -348,9 +351,13 @@ const Stage = ({
   index: number;
   last: boolean;
 }) => (
-  <Flexbox horizontal className={cx(emphasis === 'muted' && styles.stepMuted)} gap={12}>
-    <div className={cx(styles.rail, last && styles.railLast)}>
-      <span className={cx(styles.stageNumber, emphasis === 'mainline' && styles.stageMainline)}>
+  <Flexbox
+    horizontal
+    className={stylex.props(emphasis === 'muted' && styles.stepMuted).className}
+    gap={12}
+  >
+    <div {...stylex.props(styles.rail, last && styles.railLast)}>
+      <span {...stylex.props(styles.stageNumber, emphasis === 'mainline' && styles.stageMainline)}>
         {index + 1}
       </span>
     </div>
@@ -400,8 +407,7 @@ const TrailStep = ({
             // The run itself is the deepest layer: open it for the full account.
             <Text
               ellipsis
-              className={styles.stageTitle}
-              style={{ flex: 1, minWidth: 0 }}
+              {...sx(styles.stageTitle, { flex: 1, minWidth: 0 })}
               weight={600}
               onClick={() => onSelect(view.node.id)}
             >
@@ -413,19 +419,27 @@ const TrailStep = ({
             </Text>
           )}
           {emphasis === 'mainline' && (
-            <span className={styles.mainlineTag}>{t('goalProcess.graph.legend.mainline')}</span>
+            <span {...stylex.props(styles.mainlineTag)}>
+              {t('goalProcess.graph.legend.mainline')}
+            </span>
           )}
           {view && <StepTime view={view} />}
         </>
       }
     >
-      <div className={styles.list}>
-        {step.findings.map((finding) => (
-          <TrailFinding key={finding.node.id} view={finding} onOpen={onSelect} />
+      <div {...stylex.props(styles.list)}>
+        {step.findings.map((finding, index) => (
+          <TrailFinding
+            divided={index > 0}
+            key={finding.node.id}
+            view={finding}
+            onOpen={onSelect}
+          />
         ))}
-        {step.artifacts.map((artifact) => (
+        {step.artifacts.map((artifact, index) => (
           <TrailArtifact
             artifact={artifact}
+            divided={step.findings.length + index > 0}
             isDocument={!!documentId && artifact.resourceId === documentId}
             key={artifact.workVersionId}
             onOpen={onOpenArtifact}
@@ -462,7 +476,7 @@ const DetourHint = ({
         </Flexbox>
       }
     >
-      <button className={styles.detour} type={'button'} onClick={onOpen}>
+      <button {...stylex.props(styles.detour)} type={'button'} onClick={onOpen}>
         {t('goalProcess.result.story.detours', { count })}
       </button>
     </Tooltip>
@@ -504,17 +518,28 @@ const StoryChapter = ({
         </>
       }
     >
-      <Markdown className={styles.narrative} fontSize={14} variant={'chat'} {...markdownProps}>
+      <Markdown
+        className={stylex.props(styles.narrative).className}
+        fontSize={14}
+        variant={'chat'}
+        {...markdownProps}
+      >
         {chapter.narrative}
       </Markdown>
       {hasItems && (
-        <div className={styles.list}>
-          {view.findings.map((finding) => (
-            <TrailFinding key={finding.node.id} view={finding} onOpen={onSelect} />
+        <div {...stylex.props(styles.list)}>
+          {view.findings.map((finding, index) => (
+            <TrailFinding
+              divided={index > 0}
+              key={finding.node.id}
+              view={finding}
+              onOpen={onSelect}
+            />
           ))}
-          {view.artifacts.map((artifact) => (
+          {view.artifacts.map((artifact, index) => (
             <TrailArtifact
               artifact={artifact}
+              divided={view.findings.length + index > 0}
               isDocument={!!documentId && artifact.resourceId === documentId}
               key={artifact.workVersionId}
               onOpen={onOpenArtifact}

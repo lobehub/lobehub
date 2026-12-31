@@ -1,6 +1,7 @@
 'use client';
 
-import { createStaticStyles, cssVar, Flexbox, Icon, responsive, Text } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { RefreshCw } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,23 +10,20 @@ import { TaskTemplateCard } from '@/features/RecommendTaskTemplates/TaskTemplate
 import { TaskTemplateCardSkeleton } from '@/features/RecommendTaskTemplates/TaskTemplateCardSkeleton';
 import { useDailyBriefRecommendationsUI } from '@/features/RecommendTaskTemplates/useDailyBriefRecommendationsUI';
 import WideScreenContainer from '@/features/WideScreenContainer';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import CreateTaskInlineEntry from './CreateTaskInlineEntry';
 
 const EMPTY_STATE_RECOMMEND_COUNT = 10;
 
-const styles = createStaticStyles(({ css }) => ({
-  grid: css`
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: ${densityVars.contentGap};
-
-    ${responsive.md} {
-      grid-template-columns: 1fr;
-    }
-  `,
-}));
+const styles = stylex.create({
+  grid: {
+    display: 'grid',
+    // lobe-ui `responsive.md`
+    gridTemplateColumns: { 'default': 'repeat(2, 1fr)', '@media (max-width: 767.98px)': '1fr' },
+    gap: densityTokens['--lobe-density-content-gap'],
+  },
+});
 
 interface EmptyStateProps {
   /** When set, scopes task creation to this agent and locks the assignee. */
@@ -78,7 +76,7 @@ const EmptyState = memo<EmptyStateProps>(({ agentId, projectId }) => {
               </Flexbox>
             )}
           </Flexbox>
-          <div className={styles.grid}>
+          <div {...stylex.props(styles.grid)}>
             {templatesState.mode === 'skeleton'
               ? Array.from({ length: templatesState.skeletonCount }).map((_, i) => (
                   <TaskTemplateCardSkeleton
