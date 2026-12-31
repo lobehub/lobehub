@@ -320,7 +320,7 @@ export class ShellProcessManager {
     }
 
     exitCode = handle.exitCode ?? shellProcess.exitCode;
-    if (exitCode !== null) {
+    if (exitCode !== null || handle.signalCode != null) {
       shellProcess.endedAt ??= Date.now();
       await shellProcess.closed;
     }

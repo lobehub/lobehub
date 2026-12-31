@@ -98,6 +98,9 @@ export const heteroOperationCapabilities = (
     'hetero:intervention:read',
     ...(isGoalPrompt(prompt) || directUserTurn ? (['goal:manage'] as const) : []),
     ...(options.taskId ? (['acceptance:evidence'] as const) : []),
+    ...(options.taskId && !options.channel && !options.agentSent && options.channelsEnabled
+      ? (['channel:decide'] as const)
+      : []),
     'tools:exec',
     ...(ownTopicTurn && options.channelsEnabled ? (['channel:post'] as const) : []),
     ...(ownTopicTurn ? (['vault:request'] as const) : []),

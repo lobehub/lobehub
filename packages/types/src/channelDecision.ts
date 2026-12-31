@@ -24,9 +24,34 @@ export type ChannelDecisionItemKind = 'decide' | 'execute';
 export type ChannelDecisionItemStatus =
   'approved' | 'commented' | 'done' | 'failed' | 'pending' | 'started';
 
+/**
+ * Something only the person can do, away from the app: submit a form, activate a service, pay. A
+ * `decide` item carries it, so a client that does not know it still asks its question and the
+ * person answers with the same actions.
+ */
+export interface ChannelDecisionTodo {
+  /** What opening `url` does, e.g. "Submit the request". */
+  label?: string;
+  /** What to bring back once it is done, e.g. "Request ID"; asked for next to the answer. */
+  receipt?: string;
+  /** The http(s) page where it is done. */
+  url?: string;
+}
+
+/** Where an item comes from: the Thread whose work waits for its answer. */
+export interface ChannelDecisionItemSource {
+  /** The Agent that waits there and is woken with the answer. */
+  agentId?: string;
+  channelId: string;
+  threadId: string;
+  title: string;
+}
+
 export interface ChannelDecisionItemSnapshot {
   /** The Brief action the person picked, for a `decide` item. */
   action?: string;
+  /** The answers of a `decide` item, so a card can offer them without loading its Brief. */
+  actions?: Pick<ChannelDecisionActionInput, 'key' | 'label' | 'type'>[];
   /** The Agent doing an `execute` item once started. */
   agentId?: string;
   /** The person's comment, for a `decide` item answered with one. */
@@ -35,12 +60,16 @@ export interface ChannelDecisionItemSnapshot {
   handledAt?: string;
   /** An `execute` item's Task reference, e.g. `T-12`. */
   identifier?: string;
+  /** The action the Agent advises, for a `decide` item. */
+  recommendedAction?: string;
   /** One line under the title. */
   short?: string;
   status: ChannelDecisionItemStatus;
   /** The Thread an `execute` item runs in once started. */
   threadId?: string;
   title: string;
+  /** Set when the person has to do it themselves first. */
+  todo?: ChannelDecisionTodo;
 }
 
 export interface ChannelDecisionItem {
@@ -48,6 +77,41 @@ export interface ChannelDecisionItem {
   kind: ChannelDecisionItemKind;
   ref: { id: string; type: 'brief' } | { id: string; type: 'task' };
   snapshot: ChannelDecisionItemSnapshot;
+  /** The answer goes to this Thread instead of the card, and its work is followed from the card. */
+  source?: ChannelDecisionItemSource;
+}
+
+export interface ChannelReportStat {
+  label: string;
+  /** `ok` reads green, `warn` amber, `danger` red. */
+  tone?: 'danger' | 'ok' | 'warn';
+  value: string;
+}
+
+/** One line of what can wait: it opens a page or a Thread, and asks for no answer here. */
+export interface ChannelReportLink {
+  channelId?: string;
+  threadId?: string;
+  title: string;
+  url?: string;
+}
+
+/**
+ * What a report says around its items: a decision card with a report reads as the report, and its
+ * items are the part that waits for the person.
+ */
+export interface ChannelDecisionReport {
+  /**
+   * Which recurring report this is, e.g. `daily`. A new one with the same key, from the same Agent
+   * in the same conversation, closes what is still open on the one before.
+   */
+  key?: string;
+  /** What can wait, folded into one line under the items. */
+  later?: { items: ChannelReportLink[]; title: string };
+  /** The figures, up to four. */
+  stats?: ChannelReportStat[];
+  /** The state of things in a sentence or two. */
+  summary?: string;
 }
 
 /** `metadata.decision` of a `decision` message. */
@@ -58,6 +122,7 @@ export interface ChannelDecision {
    */
   bodyLength: number;
   items: ChannelDecisionItem[];
+  report?: ChannelDecisionReport;
   /** The member the Agent asked: the only one who may settle the items. */
   requesterMemberId: string;
   /** Optional heading over the items. */
@@ -95,6 +160,12 @@ export interface ChannelDecisionItemInput {
   refs?: BriefDecisionRef[];
   /** One line under the title. */
   short?: string;
+  /**
+   * `decide` only: the Thread whose work waits for the answer (from `listThreads`; `channelId` when
+   * it is in another Channel you and the person are both in). The answer is posted there and wakes
+   * `agentId`, by default the Agent that last answered there, instead of coming back to you.
+   */
+  source?: { agentId?: string; channelId?: string; threadId: string };
   /** `decide` only: the Agent's advice in a sentence or two. */
   suggestion?: string;
   /** `decide`: the background the person needs. `execute`: what the work is about. */
@@ -103,10 +174,14 @@ export interface ChannelDecisionItemInput {
   surface?: { operations: Record<string, unknown>[] };
   /** The question to settle, or the work to do. */
   title: string;
+  /** `decide` only: the person has to do it themselves, away from the app. */
+  todo?: ChannelDecisionTodo;
 }
 
 export interface ChannelRequestDecisionsParams {
+  /** May be empty with a `report`. */
   items: ChannelDecisionItemInput[];
+  report?: ChannelDecisionReport;
   /** Optional heading over the items. */
   title?: string;
 }
@@ -114,4 +189,30 @@ export interface ChannelRequestDecisionsParams {
 export interface ChannelRequestDecisionsResult {
   items: { itemId: string; kind: ChannelDecisionItemKind; refId: string }[];
   messageId: string;
+}
+
+/** The next thing a followed Thread asks of the person, answered from the card it is shown on. */
+export interface ChannelDecisionNext {
+  channelId: string;
+  /** Absent for a question that can only be answered in its Thread. */
+  item?: ChannelDecisionItem;
+  messageId: string;
+  title: string;
+}
+
+/** Where the work behind one item stands now, read from its Thread. */
+export interface ChannelDecisionProgress {
+  /**
+   * Who the item is with: the Agent at work, else the last to speak, else the one that waits.
+   * Named here because it need not be a member of the card's own Channel.
+   */
+  agent?: { avatar: string | null; id: string; name: string };
+  itemId: string;
+  /** The latest an Agent said there since the card was posted. */
+  latest?: { agentId: string; at: string; messageId: string; text: string };
+  next?: ChannelDecisionNext;
+  /** When the person last wrote there themselves since the card was posted. */
+  repliedAt?: string;
+  /** The Agent at work there now. */
+  workingAgentId?: string;
 }
