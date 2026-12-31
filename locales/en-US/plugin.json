@@ -355,6 +355,8 @@
   "builtins.builtin-webhook.render.aThread": "a thread",
   "builtins.builtin-webhook.render.deletedWebhook": "Deleted. Calls to its URL are refused from now on.",
   "builtins.builtin-webhook.render.deliversToChannel": "Answers posted to #{{channel}}",
+  "builtins.builtin-webhook.render.deliversToChannels": "Posts to {{count}} Channels",
+  "builtins.builtin-webhook.render.deliversToDirect": "Answers posted to Direct Channel",
   "builtins.builtin-webhook.render.deliversToThread": "Answers posted to {{thread}} in #{{channel}}",
   "builtins.builtin-webhook.render.identifier": "Identifier: what the agent knows this webhook by. Renaming never changes it.",
   "builtins.builtin-webhook.render.instructions": "Task",

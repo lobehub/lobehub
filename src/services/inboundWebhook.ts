@@ -12,6 +12,8 @@ export interface GenericWebhookSettings {
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
+  /** Initial Channel targets when creating a webhook. */
+  routes?: InboundWebhookChannelRouteInput[];
   /** `reuse` only: an existing topic of the agent to continue; null clears it. */
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;

@@ -174,6 +174,8 @@ export default {
   'builtins.builtin-webhook.render.aChannel': 'a channel',
   'builtins.builtin-webhook.render.aThread': 'a thread',
   'builtins.builtin-webhook.render.deliversToChannel': 'Answers posted to #{{channel}}',
+  'builtins.builtin-webhook.render.deliversToChannels': 'Posts to {{count}} Channels',
+  'builtins.builtin-webhook.render.deliversToDirect': 'Answers posted to Direct Channel',
   'builtins.builtin-webhook.render.deliversToThread':
     'Answers posted to {{thread}} in #{{channel}}',
   'builtins.builtin-webhook.render.deletedWebhook':

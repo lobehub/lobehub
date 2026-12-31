@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
+import { MAX_INBOUND_WEBHOOK_ROUTES, resolveWebhookDeliveryPlan } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,12 +19,16 @@ const mocks = vi.hoisted(() => ({
   assertChannelDelivery: vi.fn(),
   limits: vi.fn(),
   resolveDefaultChannelDelivery: vi.fn(),
+  visibleDeliveryChannels: vi.fn(),
   gateKeeper: {
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
     encrypt: async (value: string) => `cipher:${value}`,
   },
 }));
 
+vi.mock('@/business/server/channel/deliveryChannels', () => ({
+  visibleDeliveryChannels: mocks.visibleDeliveryChannels,
+}));
 vi.mock('@/business/server/channel/runDelivery', () => ({
   assertChannelDelivery: mocks.assertChannelDelivery,
 }));
@@ -61,6 +66,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.limits.mockResolvedValue(null);
   mocks.resolveDefaultChannelDelivery.mockReset();
+  mocks.visibleDeliveryChannels.mockReset().mockResolvedValue(new Map());
   mocks.assertChannelDelivery.mockImplementation(
     async (_db, _scope, _agentId, delivery) => delivery,
   );
@@ -161,13 +167,18 @@ describe('Layer 2 generic webhook Channel routes', () => {
     expect(renamed.config.routes?.[0].channelId).toBe('chn_refund');
   });
 
-  it('can turn off auto-approval and later clear the single delivery target', async () => {
+  it('can turn off auto-approval and later clear the single unconditional target', async () => {
     const delivery = { channelId: 'chn_support' };
-    const legacy = await updateGenericWebhook(db, await seedWebhook(), { delivery });
-    const retained = await updateGenericWebhook(db, legacy, { autoApprove: false });
-    expect(retained.config).toMatchObject({ autoApprove: false, delivery });
+    const single = await updateGenericWebhook(db, await seedWebhook(), { delivery });
+    const retained = await updateGenericWebhook(db, single, { autoApprove: false });
+    expect(retained.config).toMatchObject({
+      autoApprove: false,
+      routes: [{ channelId: 'chn_support' }],
+    });
+    expect(retained.config.delivery).toBeUndefined();
     const cleared = await updateGenericWebhook(db, retained, { delivery: null });
     expect(cleared.config.delivery).toBeUndefined();
+    expect(cleared.config.routes).toBeUndefined();
   });
 
   it('can turn off auto-approval when disabling the last active route', async () => {
@@ -184,21 +195,246 @@ describe('Layer 2 generic webhook Channel routes', () => {
     expect(paused.row.config).toMatchObject({ autoApprove: false, routes: [{ enabled: false }] });
   });
 
-  it.each([undefined, 'thread-A'])(
-    'allows the delivery and a route to share a target (thread: %s)',
-    async (threadId) => {
-      const delivery = { channelId: 'chn_support', ...(threadId && { threadId }) };
-      const initial = await updateGenericWebhook(db, await seedWebhook(false), { delivery });
-      const { row, route } = await upsertGenericWebhookRoute(db, initial, {
-        ...delivery,
-        instructions: 'Refunds',
-      });
-      expect(row.config).toMatchObject({ autoApprove: false, delivery, routes: [route] });
-      const removed = await removeGenericWebhookRoute(db, row, { routeId: route.id });
-      expect(removed.config.delivery).toEqual(delivery);
-      expect(removed.config.routes).toBeUndefined();
-    },
-  );
+  it('supports direct Channel targets, unconditional routes, and creating with routes', async () => {
+    mocks.resolveDefaultChannelDelivery.mockResolvedValue({ channelId: 'chn_direct' });
+
+    const created = await createGenericWebhook(
+      db,
+      { userId },
+      {
+        agentId,
+        routes: [
+          { channelId: 'direct' },
+          { channelId: 'chn_group', instructions: 'Only paid users' },
+        ],
+      },
+    );
+    expect(created.row.config.delivery).toBeUndefined();
+    expect(created.row.config.routes).toEqual([
+      { channelId: 'chn_direct', id: expect.stringMatching(/^rt_/) },
+      {
+        channelId: 'chn_group',
+        id: expect.stringMatching(/^rt_/),
+        instructions: 'Only paid users',
+      },
+    ]);
+
+    // Clearing instructions makes a route unconditional
+    const route = created.row.config.routes![1];
+    // Pausing an existing route without passing instructions preserves its screening rule
+    const paused = await upsertGenericWebhookRoute(db, created.row, {
+      channelId: route.channelId,
+      enabled: false,
+      id: route.id,
+    });
+    expect(paused.route.instructions).toBe('Only paid users');
+    expect(paused.route.enabled).toBe(false);
+
+    // Passing explicit blank instructions clears the rule to unconditional
+    const unconditional = await upsertGenericWebhookRoute(db, paused.row, {
+      channelId: route.channelId,
+      enabled: true,
+      id: route.id,
+      instructions: '   ',
+    });
+    expect(unconditional.route.instructions).toBeUndefined();
+
+    // Removing a direct route uses read-only lookup and never opens a Direct Channel
+    mocks.resolveDefaultChannelDelivery.mockClear();
+    mocks.visibleDeliveryChannels.mockResolvedValueOnce(
+      new Map([['chn_direct', { isDirect: true, projectId: null, title: 'Agent' }]]),
+    );
+    const removedDirect = await removeGenericWebhookRoute(db, unconditional.row, {
+      channelId: 'direct',
+    });
+    expect(removedDirect.config.routes?.map((r) => r.channelId)).toEqual(['chn_group']);
+    expect(mocks.resolveDefaultChannelDelivery).not.toHaveBeenCalled();
+    await expect(
+      removeGenericWebhookRoute(db, removedDirect, { channelId: 'direct' }),
+    ).rejects.toThrow(/Route not found/);
+    expect(mocks.resolveDefaultChannelDelivery).not.toHaveBeenCalled();
+
+    // Clearing delivery with null removes all routes (even screened or multi-route webhooks)
+    const withScreened = await upsertGenericWebhookRoute(db, removedDirect, {
+      channelId: 'chn_group',
+      id: removedDirect.config.routes![0].id,
+      instructions: 'Only paid users',
+    });
+    const clearedAll = await updateGenericWebhook(db, withScreened.row, { delivery: null });
+    expect(clearedAll.config.routes).toBeUndefined();
+    expect(clearedAll.config.delivery).toBeUndefined();
+
+    // Creating with an empty routes array creates a Topic-only webhook without opening direct
+    mocks.resolveDefaultChannelDelivery.mockClear();
+    const topicOnly = await createGenericWebhook(db, { userId }, { agentId, routes: [] });
+    expect(topicOnly.row.config.routes).toBeUndefined();
+    expect(mocks.resolveDefaultChannelDelivery).not.toHaveBeenCalled();
+  });
+
+  it('materializes legacy delivery alongside routes when enabling or removing it', async () => {
+    const seeded = await model.create({
+      agentId,
+      config: {
+        autoApprove: true,
+        delivery: { channelId: 'chn_direct' },
+        routes: [{ channelId: 'chn_group', id: 'rt_group', instructions: 'Paid users' }],
+        topicMode: 'new',
+      },
+      kind: 'generic',
+      name: 'Support mail',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (seeded.kind !== 'generic') throw new Error('expected generic');
+
+    // Enabling the projected legacy direct route materializes routes and clears legacy delivery
+    const enabled = await upsertGenericWebhookRoute(db, seeded, {
+      channelId: 'chn_direct',
+      enabled: true,
+      id: 'rt_delivery',
+    });
+    expect(enabled.row.config.delivery).toBeUndefined();
+    expect(enabled.row.config.routes).toEqual([
+      { channelId: 'chn_group', id: 'rt_group', instructions: 'Paid users' },
+      { channelId: 'chn_direct', id: expect.stringMatching(/^rt_/) },
+    ]);
+    expect(enabled.route.id).not.toBe('rt_delivery');
+
+    // Removing it leaves only the group route
+    const removed = await removeGenericWebhookRoute(db, enabled.row, {
+      routeId: enabled.route.id,
+    });
+    expect(removed.config.routes).toEqual([
+      { channelId: 'chn_group', id: 'rt_group', instructions: 'Paid users' },
+    ]);
+  });
+
+  it('preserves omitted legacy delivery when editing a paused same-target route, and materializes it when a slot opens', async () => {
+    const seeded = await model.create({
+      agentId,
+      config: {
+        autoApprove: false,
+        delivery: { channelId: 'chn_direct' },
+        routes: [{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }],
+        topicMode: 'new',
+      },
+      kind: 'generic',
+      name: 'Same-target legacy fallback',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (seeded.kind !== 'generic') throw new Error('expected generic');
+
+    // Editing the paused same-target route with enabled: false must keep the active legacy delivery fallback
+    const edited = await upsertGenericWebhookRoute(db, seeded, {
+      channelId: 'chn_direct',
+      enabled: false,
+      id: 'rt_1',
+      instructions: 'Updated refund rule',
+    });
+    expect(edited.row.config.delivery).toEqual({ channelId: 'chn_direct' });
+    expect(resolveWebhookDeliveryPlan(edited.row)).toEqual({
+      delivery: { channelId: 'chn_direct' },
+      kind: 'direct',
+    });
+
+    // Retargeting that paused route elsewhere frees the target and materializes the legacy delivery as an active route
+    const retargeted = await upsertGenericWebhookRoute(db, edited.row, {
+      channelId: 'chn_other',
+      enabled: false,
+      id: 'rt_1',
+      instructions: 'Updated refund rule',
+    });
+    expect(retargeted.row.config.delivery).toBeUndefined();
+    expect(retargeted.row.config.routes).toEqual([
+      { channelId: 'chn_other', enabled: false, id: 'rt_1', instructions: 'Updated refund rule' },
+      { channelId: 'chn_direct', id: expect.stringMatching(/^rt_/) },
+    ]);
+    expect(resolveWebhookDeliveryPlan(retargeted.row)).toEqual({
+      delivery: { channelId: 'chn_direct' },
+      kind: 'direct',
+    });
+
+    // Enabling the same-target route on the original seeded row hands off control and strips legacy delivery
+    const seeded2 = await model.create({
+      agentId,
+      config: {
+        autoApprove: false,
+        delivery: { channelId: 'chn_direct' },
+        routes: [{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }],
+        topicMode: 'new',
+      },
+      kind: 'generic',
+      name: 'Same-target legacy enable',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (seeded2.kind !== 'generic') throw new Error('expected generic');
+    const activated = await upsertGenericWebhookRoute(db, seeded2, {
+      channelId: 'chn_direct',
+      enabled: true,
+      id: 'rt_1',
+      instructions: 'Refunds',
+    });
+    expect(activated.row.config.delivery).toBeUndefined();
+    expect(resolveWebhookDeliveryPlan(activated.row)).toEqual({
+      kind: 'routes',
+      routes: [{ channelId: 'chn_direct', id: 'rt_1', instructions: 'Refunds' }],
+    });
+  });
+
+  it('preserves omitted legacy delivery across 20 paused routes and materializes it when one is removed', async () => {
+    const fullPausedRoutes = Array.from({ length: MAX_INBOUND_WEBHOOK_ROUTES }, (_, i) => ({
+      channelId: `chn_${i}`,
+      enabled: false,
+      id: `rt_${i}`,
+      instructions: `Rule ${i}`,
+    }));
+    const seeded = await model.create({
+      agentId,
+      config: {
+        autoApprove: false,
+        delivery: { channelId: 'chn_direct' },
+        routes: fullPausedRoutes,
+        topicMode: 'new',
+      },
+      kind: 'generic',
+      name: 'Full paused legacy fallback',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (seeded.kind !== 'generic') throw new Error('expected generic');
+
+    // Editing one of the 20 paused routes with enabled: false keeps legacy delivery intact
+    const edited = await upsertGenericWebhookRoute(db, seeded, {
+      channelId: 'chn_0',
+      enabled: false,
+      id: 'rt_0',
+      instructions: 'Edited rule 0',
+    });
+    expect(edited.row.config.delivery).toEqual({ channelId: 'chn_direct' });
+    expect(resolveWebhookDeliveryPlan(edited.row)).toEqual({
+      delivery: { channelId: 'chn_direct' },
+      kind: 'direct',
+    });
+
+    // Removing one paused route frees a slot and materializes the legacy delivery into routes
+    const afterRemove = await removeGenericWebhookRoute(db, edited.row, { routeId: 'rt_0' });
+    expect(afterRemove.config.delivery).toBeUndefined();
+    expect(afterRemove.config.routes).toHaveLength(MAX_INBOUND_WEBHOOK_ROUTES);
+    expect(afterRemove.config.routes?.at(-1)).toEqual({
+      channelId: 'chn_direct',
+      id: expect.stringMatching(/^rt_/),
+    });
+    expect(resolveWebhookDeliveryPlan(afterRemove)).toEqual({
+      delivery: { channelId: 'chn_direct' },
+      kind: 'direct',
+    });
+  });
 
   it('refuses to retarget a route by id onto another route, including a paused route', async () => {
     const target = { channelId: 'chn_support', instructions: 'Refunds' };
