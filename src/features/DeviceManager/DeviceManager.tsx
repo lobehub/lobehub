@@ -42,6 +42,7 @@ import {
   refreshManagedDeviceQuota,
   useManagedDeviceQuota,
 } from '@/business/client/hooks/useManagedDeviceQuota';
+import { useWorkspaceAdminCloudDevices } from '@/business/client/hooks/useWorkspaceAdminCloudDevices';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import VisibilityFilter from '@/components/VisibilityFilter';
 import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
@@ -331,9 +332,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const deviceList = useDeviceList();
   const { data, isValidating, error, mutate } = deviceList;
   // `listDevices` is workspace-aware and returns both scopes — keep each
-  // surface to its own. In a workspace the server already strips other
-  // members' private devices.
-  const devices = (data ?? []).filter((d) => d.scope === scope);
+  // surface to its own. In a workspace the server strips other members'
+  // private devices from `listDevices` (keeping agents/pickers/CLI isolated);
+  // workspace admins additionally see other members' private cloud devices
+  // merged into this settings list strictly for quota/usage visibility and
+  // limited governance (suspend/reclaim).
+  const scopeDevices = useMemo(() => (data ?? []).filter((d) => d.scope === scope), [data, scope]);
+  const adminCloudDevices = useWorkspaceAdminCloudDevices(scope, scopeDevices);
+  const devices = useMemo(() => {
+    if (!isWorkspace || adminCloudDevices.extraDevices.length === 0) return scopeDevices;
+    const seenIds = new Set(scopeDevices.map((d) => d.deviceId));
+    const extras = adminCloudDevices.extraDevices.filter((d) => !seenIds.has(d.deviceId));
+    return extras.length > 0 ? [...scopeDevices, ...extras] : scopeDevices;
+  }, [adminCloudDevices.extraDevices, isWorkspace, scopeDevices]);
   const {
     isSearching,
     keyword,
@@ -502,6 +513,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const handleRefresh = () => {
     void mutate();
+    void adminCloudDevices.refresh();
     setUsageRefreshKey((k) => k + 1);
     if (managedCount > 0 || (isWorkspace && isManagedFeatured)) void refreshManagedDeviceQuota();
   };
@@ -734,15 +746,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     <SettingsPageActions fallback={toolbar}>{tabs ? toolbar : renderActions()}</SettingsPageActions>
   );
 
-  const renderDevice = (device: DeviceListItem) => (
-    <DeviceCard
-      device={device}
-      idFragment={idFragments.get(device.deviceId)}
-      isCurrent={isCurrent(device.deviceId)}
-      key={device.deviceId}
-      onOpen={() => onOpenDevice(device.deviceId)}
-    />
-  );
+  const renderDevice = (device: DeviceListItem) => {
+    const adminGovernance = adminCloudDevices.governanceByDeviceId.get(device.deviceId);
+    return (
+      <DeviceCard
+        adminGovernance={adminGovernance}
+        device={device}
+        idFragment={idFragments.get(device.deviceId)}
+        isCurrent={isCurrent(device.deviceId)}
+        key={device.deviceId}
+        onOpen={adminGovernance?.governanceOnly ? undefined : () => onOpenDevice(device.deviceId)}
+      />
+    );
+  };
   const companionCard = isManagedFeatured && !isSearching && (
     <ManagedDeviceCreateEntry
       key={managedCount}
