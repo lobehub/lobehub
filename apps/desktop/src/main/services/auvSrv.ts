@@ -19,6 +19,7 @@ import {
   createComputerInUseResult,
   getAuvForegroundUse,
   getAuvTarget,
+  isAuvSetupArgv,
   normalizeAuvArgv,
   runAuvCommand,
 } from '@lobechat/device-control/computer-use';
@@ -65,7 +66,10 @@ export interface AuvCliExecutionOptions {
   /** Launcher token of the app-owned daemon; written to the CLI's stdin, never argv or env. */
   credential: string;
   endpoint: string;
-  storeRoot: string;
+  /** LobeHub Computer Use.app of this build: `setup macos-helper` manages only it. */
+  macosHelperApp?: string;
+  /** Run store for `invoke`; `setup` does not take `--store-root`. */
+  storeRoot?: string;
 }
 
 export interface AuvConnectionSnapshot {
@@ -81,7 +85,10 @@ export interface AuvRuntimeDependencies {
   createForegroundDesktop: (getClient: () => AuvClient) => ForegroundDesktop | undefined;
   hostname: () => string;
   loadSdk: () => Promise<AuvSdkRuntime>;
+  platform: NodeJS.Platform;
   resolveBinaryPath: () => Promise<string>;
+  /** LobeHub Computer Use.app shipped in this build, or `undefined` without one. */
+  resolveMacosHelperApp: () => Promise<string | undefined>;
   runCli: (options: AuvCliExecutionOptions) => Promise<{ stderr: string; stdout: string }>;
 }
 
@@ -104,6 +111,33 @@ const resolveAuvBinaryPath = async (): Promise<string> => {
   return binaryPath();
 };
 
+export const COMPUTER_USE_HELPER_APP_NAME = 'LobeHub Computer Use.app';
+
+/**
+ * Packaging embeds the signed helper at `LobeHub.app/Contents/Library/Helpers`
+ * (see scripts/computerUseHelper.mjs). Development builds have none unless
+ * AUV_MACOS_HELPER_APP names one.
+ */
+const resolveMacosHelperApp = async (): Promise<string | undefined> => {
+  if (process.platform !== 'darwin') return undefined;
+  if (process.env.AUV_MACOS_HELPER_APP) return process.env.AUV_MACOS_HELPER_APP;
+  if (!process.resourcesPath) return undefined;
+
+  const helperApp = path.resolve(
+    process.resourcesPath,
+    '..',
+    'Library',
+    'Helpers',
+    COMPUTER_USE_HELPER_APP_NAME,
+  );
+  try {
+    await access(helperApp);
+    return helperApp;
+  } catch {
+    return undefined;
+  }
+};
+
 const execFileAsync = promisify(execFile);
 
 const runAuvCli = async ({
@@ -111,20 +145,23 @@ const runAuvCli = async ({
   binaryPath,
   credential,
   endpoint,
+  macosHelperApp,
   storeRoot,
 }: AuvCliExecutionOptions): Promise<{ stderr: string; stdout: string }> => {
   // `--credential-stdin` is a root flag, so it must precede the subcommand.
-  const pending = execFileAsync(
-    binaryPath,
-    ['--credential-stdin', ...argv, '--store-root', storeRoot],
-    {
-      encoding: 'utf8',
-      env: { ...process.env, AUV_ENDPOINT: endpoint },
-      maxBuffer: 4 * 1024 * 1024,
-      timeout: 120_000,
-      windowsHide: true,
+  const args = ['--credential-stdin', ...argv, ...(storeRoot ? ['--store-root', storeRoot] : [])];
+  const pending = execFileAsync(binaryPath, args, {
+    encoding: 'utf8',
+    // The CLI reads the helper app from the environment, so argv never names one.
+    env: {
+      ...process.env,
+      AUV_ENDPOINT: endpoint,
+      ...(macosHelperApp && { AUV_MACOS_HELPER_APP: macosHelperApp }),
     },
-  );
+    maxBuffer: 4 * 1024 * 1024,
+    timeout: 120_000,
+    windowsHide: true,
+  });
   pending.child.stdin?.end(`${credential}\n`);
   const { stderr, stdout } = await pending;
 
@@ -194,7 +231,9 @@ const defaultDependencies: AuvRuntimeDependencies = {
   createForegroundDesktop,
   hostname: os.hostname,
   loadSdk: () => import('@auv-js/sdk/node'),
+  platform: process.platform,
   resolveBinaryPath: resolveAuvBinaryPath,
+  resolveMacosHelperApp,
   runCli: runAuvCli,
 };
 
@@ -214,6 +253,7 @@ export default class AuvService extends ServiceModule {
   private daemon: AuvDaemon | null = null;
   private binaryPath: string | null = null;
   private readonly foregroundGate: ForegroundGate | undefined;
+  private macosHelperApp: string | undefined;
   private snapshot: AuvConnectionSnapshot = {
     devices: [],
     runnerClasses: [],
@@ -268,6 +308,7 @@ export default class AuvService extends ServiceModule {
     this.connection = null;
     this.daemon = null;
     this.binaryPath = null;
+    this.macosHelperApp = undefined;
 
     const errors: unknown[] = [];
     try {
@@ -307,13 +348,21 @@ export default class AuvService extends ServiceModule {
    * -> private app-owned CLI invocation; preserve output on nonzero exits.
    */
   async runCommand(params: AuvRunCommandParams): Promise<AuvRunCommandResult> {
-    const argv = normalizeAuvArgv(params);
+    const argv = normalizeAuvArgv(params, {
+      macosHelperSetup: this.dependencies.platform === 'darwin',
+    });
+    const isSetup = isAuvSetupArgv(argv);
     await this.getClient();
     const binaryPath = this.binaryPath;
     const credential = this.daemon?.connectionOptions.credential;
     // The CLI needs the listener URI; `connectionOptions.endpoint` drops the `unix://` scheme.
     const endpoint = this.daemon?.endpoints[0];
     if (!binaryPath || !credential || !endpoint) throw new Error('AUV is not connected');
+    const macosHelperApp = this.macosHelperApp;
+    // Without the shipped app, the CLI would manage the official AUV Helper instead.
+    if (isSetup && !macosHelperApp) {
+      throw new Error(`${COMPUTER_USE_HELPER_APP_NAME} is not bundled in this LobeHub build`);
+    }
 
     const execute = () =>
       runAuvCommand(params, argv, (cliArgv) =>
@@ -322,7 +371,8 @@ export default class AuvService extends ServiceModule {
           binaryPath,
           credential,
           endpoint,
-          storeRoot: path.join(this.app.appStoragePath, 'auv', 'runs'),
+          macosHelperApp,
+          ...(!isSetup && { storeRoot: path.join(this.app.appStoragePath, 'auv', 'runs') }),
         }),
       );
     if (!this.foregroundGate) return execute();
@@ -348,12 +398,15 @@ export default class AuvService extends ServiceModule {
       const binaryPath =
         process.env.AUV_BINARY_PATH || (await this.dependencies.resolveBinaryPath());
       const auvRoot = path.join(this.app.appStoragePath, 'auv');
+      const macosHelperApp = await this.dependencies.resolveMacosHelperApp();
       // Without `local.listen` the SDK binds an owner-only Unix socket or named
       // pipe, and the default `launcher-token` auth admits only callers holding
       // this launch's token: this process and the CLI children it hands it to.
       daemon = await sdk.startAuv({
         binaryPath,
         noRegister: true,
+        // The daemon then trusts LobeHub Computer Use.app instead of the official AUV Helper.
+        ...(macosHelperApp && { platforms: { macos: { helperApp: macosHelperApp } } }),
         storeRoot: path.join(auvRoot, 'store'),
       });
 
@@ -370,6 +423,7 @@ export default class AuvService extends ServiceModule {
       this.connection = connection;
       this.daemon = daemon;
       this.binaryPath = binaryPath;
+      this.macosHelperApp = macosHelperApp;
       this.client = client;
       this.snapshot = { devices: [], runnerClasses: [], status: 'connected', transport };
 
@@ -384,6 +438,7 @@ export default class AuvService extends ServiceModule {
       this.connection = null;
       this.daemon = null;
       this.binaryPath = null;
+      this.macosHelperApp = undefined;
       this.client = null;
       this.snapshot = {
         devices: [],

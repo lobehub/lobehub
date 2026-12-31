@@ -34,6 +34,9 @@ const readOption = (argv: string[], name: string): string | undefined => {
 
 /** Classifies a command line that `normalizeAuvArgv` accepted. */
 export const getAuvForegroundUse = (argv: string[]): AuvForegroundUse => {
+  // Helper setup opens System Settings for the person to approve in: it must not
+  // wait for them to stop typing, nor be taken from the front when they act.
+  if (argv[0] === 'setup') return 'none';
   const command = argv[1] ?? '';
   if (
     !command.includes('.') ||

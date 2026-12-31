@@ -256,6 +256,8 @@ export default {
   'builtins.builtin-computer-use.inspector.operate.loading': 'Using computer…',
   'builtins.builtin-computer-use.inspector.preview': 'Check computer action',
   'builtins.builtin-computer-use.inspector.preview.loading': 'Checking computer action…',
+  'builtins.builtin-computer-use.inspector.setup': 'Set up Computer Use',
+  'builtins.builtin-computer-use.inspector.setup.loading': 'Setting up Computer Use…',
   'builtins.builtin-computer-use.title': 'Computer use',
   'builtins.lobe-local-system.inspector.viewImage': 'View image',
   'builtins.lobe-local-system.inspector.viewImage.loading': 'Viewing image…',
