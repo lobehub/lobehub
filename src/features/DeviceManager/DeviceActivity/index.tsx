@@ -7,16 +7,9 @@ import {
   type DeviceListItem,
   isManagedCloudDevice,
 } from '@lobechat/types';
-import {
-  ActionIcon,
-  Button,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Icon,
-  Tag,
-  Text,
-} from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ArrowUpRightIcon, LinkIcon, LockIcon, PlusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -30,7 +23,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { usePermission } from '@/hooks/usePermission';
 import { useClientDataSWR } from '@/libs/swr';
 import { type DeviceRunningTopic, deviceService } from '@/services/device';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { openBindAgentModal } from '../BindAgent';
 import { RunUserAvatar } from './RunningUsers';
@@ -38,28 +31,22 @@ import { RunUserAvatar } from './RunningUsers';
 /** Runs start and finish on their own, so keep the list close to live while the page is open. */
 const REFRESH_INTERVAL_MS = 15_000;
 
-const styles = createStaticStyles(({ css }) => ({
-  agentRow: css`
-    cursor: pointer;
-
-    padding-block: 8px;
-    padding-inline: 10px;
-    border-radius: ${cssVar.borderRadius};
-
-    transition: background ${cssVar.motionDurationFast};
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  list: css`
-    padding: 6px;
-  `,
-  placeholder: css`
-    padding-block: 14px;
-    padding-inline: ${densityVars.cardPadding};
-  `,
-}));
+const styles = stylex.create({
+  agentRow: {
+    cursor: 'pointer',
+    paddingBlock: '8px',
+    paddingInline: '10px',
+    borderRadius: cssVar.borderRadius,
+    transition: `background ${cssVar.motionDurationFast}`,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  list: { padding: '6px' },
+  placeholder: {
+    paddingBlock: '14px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+});
 
 /**
  * One request backs both cards; SWR dedupes the second caller, so the running
@@ -73,7 +60,7 @@ export const useDeviceActivity = (deviceId: string) =>
   );
 
 const Placeholder = ({ children }: { children: string }) => (
-  <Text className={styles.placeholder} fontSize={13} type={'secondary'}>
+  <Text className={stylex.props(styles.placeholder).className} fontSize={13} type={'secondary'}>
     {children}
   </Text>
 );
@@ -121,7 +108,7 @@ export const RunningTopicList = memo<{ deviceId: string }>(({ deviceId }) => {
     return <Placeholder>{t('devices.activity.runningTopics.empty')}</Placeholder>;
 
   return (
-    <Flexbox className={styles.list}>
+    <Flexbox className={stylex.props(styles.list).className}>
       {topics.map((topic) => (
         <TopicRow
           action={<OpenTopicButton topic={topic} />}
@@ -144,7 +131,13 @@ const BoundAgentRow = memo<{ agent: DeviceBoundAgentItem }>(({ agent }) => {
   const open = () => navigate(AGENT_CHAT_URL(agent.id));
 
   return (
-    <Flexbox horizontal align={'center'} className={styles.agentRow} gap={10} onClick={open}>
+    <Flexbox
+      horizontal
+      align={'center'}
+      className={stylex.props(styles.agentRow).className}
+      gap={10}
+      onClick={open}
+    >
       <AgentAvatar
         agentId={agent.id}
         avatar={agent.avatar}
@@ -210,7 +203,7 @@ export const BoundAgentList = memo<BoundAgentListProps>(
       const scope = device.scope ?? 'personal';
 
       return (
-        <Flexbox className={styles.placeholder} gap={12}>
+        <Flexbox className={stylex.props(styles.placeholder).className} gap={12}>
           <Text fontSize={13} type={'secondary'}>
             {t('devices.activity.boundAgents.empty')}
           </Text>
@@ -258,7 +251,7 @@ export const BoundAgentList = memo<BoundAgentListProps>(
     }
 
     return (
-      <Flexbox className={styles.list}>
+      <Flexbox className={stylex.props(styles.list).className}>
         {agents.map((agent) => (
           <BoundAgentRow agent={agent} key={agent.id} />
         ))}
