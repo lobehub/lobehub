@@ -164,10 +164,10 @@ const InlineVideoFrames = memo<InlineVideoFramesProps>(
           {canAddMore &&
             (shouldCollapse ? (
               <UploadCard
+                className={stylex.props(styles.addCirclePos).className}
                 maxFileSize={maxFileSize}
                 multiple={!!onUploadFiles}
                 variant="circle"
-                xstyle={styles.addCirclePos}
                 onRemove={() => {}}
                 onUploadFiles={onUploadFiles}
                 onUpload={(data) => {
