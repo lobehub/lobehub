@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { rolloutDraw, roundDrawName } from '@lobechat/const/harness';
 import { isGoOperation } from '@lobechat/const/operationId';
-import type { ChatTopicMetadata, RunEngineNote } from '@lobechat/types';
+import { RunRestService } from '@lobechat/openapi/src/services/run.service';
+import { type ChatTopicMetadata, RequestTrigger, type RunEngineNote } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -629,6 +630,7 @@ describe('what the Go engine cannot do', () => {
     },
     { agent: graph, reason: 'graph_agent' },
     { reason: 'client_relay', relay: true },
+    { params: { trigger: RequestTrigger.Api }, reason: 'api' },
   ];
   const meet = async ({ agent, relay }: (typeof cases)[number]) => {
     if (agent) await setAgent(agent);
@@ -677,6 +679,77 @@ describe('what the Go engine cannot do', () => {
       run({ appContext: { topicId: at30 }, functionTools: [{ name: 'look', parameters: {} }] }),
     ).rejects.toThrow('Tools of the caller cannot run');
     expect(counted.fallbacks).toEqual([]);
+  });
+});
+
+describe('a run of the public API', () => {
+  const api = { trigger: RequestTrigger.Api };
+  const inTopic = (topicId: string) => ({ ...api, appContext: { topicId } });
+  const createRun = (more: object = {}) =>
+    new RunRestService(db, userId).createRun({ agentId, input: 'Hello', ...more } as never);
+
+  it('starts on the previous engine, also when it is sent for later', async () => {
+    share(100, 100);
+    const now = await createRun();
+    expect(await roundOf(now.id!)).toEqual({ engine: 'legacy', note: undefined });
+    await endRounds();
+    const later = await createRun({ scheduledAt: new Date(Date.now() + 3_600_000).toISOString() });
+    for (const { topicId } of [now, later]) {
+      expect(await metadataOf(topicId!)).not.toHaveProperty('harness');
+      expect(await metadataOf(topicId!)).not.toHaveProperty('harnessUpgrade');
+    }
+    expect(counted).toEqual({ fallbacks: [], newTopics: [] });
+  });
+
+  it('is none to compare with when it would have missed', async () => {
+    share(1, 1);
+    await seed(at60);
+    expect(await run({ ...api, clientIds: { topicId: at30 } })).toMatchObject({
+      engine: 'legacy',
+      note: undefined,
+    });
+    const commandId = roundThat(at60, false, 1);
+    expect(await run({ ...inTopic(at60), commandId })).toMatchObject({
+      engine: 'legacy',
+      note: undefined,
+    });
+  });
+
+  it('leaves the topic to draw with the next round of its user', async () => {
+    share(0, 100);
+    await seed(at30);
+    expect((await run(inTopic(at30))).engine).toBe('legacy');
+    expect(await send(at30)).toMatchObject({ engine: 'go-v1', note: { by: 'draw_hit' } });
+  });
+
+  it('takes the previous engine as well after it waited behind another run or for a slot', async () => {
+    await seedBrought(at30);
+    const note = { by: 'rollout_fallback', fallback: 'api', share: 'new-topics' };
+    for (const waited of [
+      { legacySteerDelivery: true, queuedSuccessor: true },
+      { engineDecision: {} },
+    ])
+      expect(await run({ ...inTopic(at30), ...waited })).toMatchObject({ engine: 'legacy', note });
+    expect(await send(at30)).toMatchObject({ engine: 'go-v1', note: { by: 'rollout' } });
+  });
+
+  it('has the Go engine wherever somebody chose it', async () => {
+    share(100, 100);
+    await seed(at30);
+    await switchTopicHarness(db, { actor, engine: 'go-v1', topicId: at30 });
+    const chosen = { engine: 'go-v1', note: { by: 'chosen' } };
+    expect(await run(inTopic(at30))).toMatchObject(chosen);
+
+    await setAgentHarness(db, { actor, agentId, mode: 'always-new' });
+    await seed(at60);
+    expect(await run(inTopic(at60))).toMatchObject(chosen);
+    expect(await roundOf((await createRun()).id!)).toEqual(chosen);
+    await endRounds();
+    const { topicId } = await createRun({
+      scheduledAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    expect(await metadataOf(topicId!)).toMatchObject({ harness: 'go-v1' });
+    expect(counted).toEqual({ fallbacks: [], newTopics: ['chosen', 'chosen'] });
   });
 });
 
