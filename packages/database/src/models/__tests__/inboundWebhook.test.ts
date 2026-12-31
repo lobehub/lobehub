@@ -459,6 +459,15 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     ).rejects.toMatchObject({ code: 'limit_reached', message: expect.stringContaining('user') });
   });
 
+  it('counts nothing when no limits are set', async () => {
+    for (let i = 0; i < 12; i++) await model.createWithLimits(input(), null);
+    expect(await model.query({ includeHidden: true })).toHaveLength(12);
+    // The same rows do count once limits apply.
+    await expect(
+      model.createWithLimits(input(), { perMember: 50, topic: 12, user: 50 }),
+    ).rejects.toMatchObject({ message: expect.stringContaining('topic') });
+  });
+
   it("counts a member's webhooks per scope, and a workspace's per active member", async () => {
     const ws = 'inbound-limit-ws';
     await db.insert(workspaces).values({ id: ws, name: 'Team', primaryOwnerId: userId, slug: ws });
