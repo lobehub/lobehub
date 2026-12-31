@@ -21,8 +21,9 @@ type View = (init: { turnId: string; visibility: string }) => Promise<GetViewRes
 const lookMs = 300;
 /** After news, when the database is read: a result is stored soon after the engine has it. */
 const readAfterMs = [0, 300, 1000, 3000];
-/** When it is read without news, while the engine has the turn or while it does not answer. */
-const quietMs = { found: 30_000, lost: 3000 };
+/** How long it is not read without news, and at first while the engine does not answer. */
+const quietMs = 30_000;
+const lostMs = 3000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => void setTimeout(resolve, ms));
 
@@ -62,6 +63,9 @@ export function runJournal(
   let readAt = 0;
   let news: string | undefined;
   let due: number[] = [];
+  /** Without the engine only the database tells more. It is asked less and less often. */
+  let lostFor = lostMs;
+  let isWarned = false;
 
   /** Undefined without the engine, or a record of the turn. */
   const look = async () => {
@@ -69,6 +73,7 @@ export function runJournal(
       const found = await view?.({ turnId, visibility: 'owner' });
       const live = found && shownView(found);
       if (!live) return;
+      lostFor = lostMs;
       const latest = newsOf(found, live);
       if (latest !== news) {
         news = latest;
@@ -76,7 +81,8 @@ export function runJournal(
       }
       return live;
     } catch (error) {
-      turnLog.warn('Cannot read how far a turn is', { error, operationId: turnId });
+      if (!isWarned) turnLog.warn('Cannot read how far a turn is', { error, operationId: turnId });
+      isWarned = true;
     }
   };
 
@@ -127,10 +133,9 @@ export function runJournal(
         const now = Date.now();
         const isDue = due.some((at) => at <= now);
         due = due.filter((at) => at > now);
-        const { operation, rows } =
-          !stored || isDue || now - readAt >= quietMs[live ? 'found' : 'lost']
-            ? await read(brief)
-            : stored;
+        const isQuiet = now - readAt >= (live ? quietMs : lostFor);
+        if (isQuiet && !live) lostFor = Math.min(lostFor * 2, quietMs);
+        const { operation, rows } = !stored || isDue || isQuiet ? await read(brief) : stored;
         const events = runEvents(operation, rows, live, lastEventId);
         if (events.length > 0) return { events, lastEventId: events.at(-1)!.id! };
         if (Date.now() + lookMs >= until) return { events, lastEventId };

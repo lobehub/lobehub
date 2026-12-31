@@ -779,8 +779,7 @@ export class RunRestService extends BaseService {
             },
           };
 
-    const isGoRun = isGoOperation(id);
-    if (isGoRun) state = { ...state!, ...(await requestOfTurn(row)) };
+    if (isGoOperation(id)) state = { ...state!, ...(await requestOfTurn(row)) };
     const aiAgentService = this.aiAgentService();
     const dispatchContext = {
       aiAgentService,
@@ -838,9 +837,9 @@ export class RunRestService extends BaseService {
     if (!continuation?.operationId) {
       throw this.createBusinessError('The run could not be resumed');
     }
-    // On the Go engine the run itself goes on, and a run that names itself as the next one would
-    // send whoever follows that link in circles.
-    if (isGoRun) await untilDecided(this.db, toolMessageId);
+    // On the Go engine the run itself goes on. One that names itself as the next would send whoever
+    // follows that link in circles.
+    if (continuation.operationId === id) await untilDecided(this.db, toolMessageId);
     else
       await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(id, {
         [CONTINUED_BY_METADATA_KEY]: continuation.operationId,

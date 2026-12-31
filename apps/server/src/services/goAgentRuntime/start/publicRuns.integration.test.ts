@@ -12,6 +12,7 @@ import { isGoOperation } from '@lobechat/const/operationId';
 import RunRoutes from '@lobechat/openapi/src/routes/runs.route';
 import type { Run, RunEvent } from '@lobechat/openapi/src/types/run.type';
 import { RunEventSchema, RunSchema } from '@lobechat/openapi/src/types/run.type';
+import { omit } from 'es-toolkit/compat';
 import { Hono } from 'hono';
 import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -72,6 +73,15 @@ const call = async <T = any>(method: string, url: string, body?: unknown): Promi
 };
 const getRun = async (id: string) => RunSchema.parse(await call('GET', `/${id}`)) as Run;
 
+const parse = (text: string) =>
+  text
+    .split('\n\n')
+    .filter((block) => block.trim() && !block.startsWith(':'))
+    .map((block) => {
+      const data = block.split('\n').find((line) => line.startsWith('data:'))!;
+      return RunEventSchema.parse(JSON.parse(data.slice(5))) as RunEvent;
+    });
+
 /** Reads a stream until the server closes it. */
 const follow = async (id: string, after?: string) => {
   const response = await app.request(`/${id}/events`, {
@@ -79,13 +89,26 @@ const follow = async (id: string, after?: string) => {
   });
   const text = await response.text();
   expect(response.status, text).toBe(200);
-  return text
-    .split('\n\n')
-    .filter((block) => block.trim() && !block.startsWith(':'))
-    .map((block) => {
-      const data = block.split('\n').find((line) => line.startsWith('data:'))!;
-      return RunEventSchema.parse(JSON.parse(data.slice(5))) as RunEvent;
-    });
+  return parse(text);
+};
+
+/** Reads a stream until it told something, and drops the connection then. */
+const followUntil = async (id: string, type: RunEvent['type'], after?: string) => {
+  const response = await app.request(`/${id}/events`, {
+    ...(after && { headers: { 'Last-Event-ID': after } }),
+  });
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error(`There was no ${type}: ${text}`);
+    text += value;
+    const events = parse(text.slice(0, text.lastIndexOf('\n\n') + 1));
+    const at = events.findIndex((event) => event.type === type);
+    if (at < 0) continue;
+    await reader.cancel();
+    return events.slice(0, at + 1);
+  }
 };
 
 /** What a caller sees of events, without what differs between any two runs. */
@@ -167,9 +190,9 @@ interface Caller {
   parts: Part[];
 }
 type Story = Pick<Scenario, 'agent' | 'end' | 'replies'> & {
+  /** What the engines do not count alike: what was stopped counts only in the previous one. */
+  uncounted?: string[];
   body?: object;
-  /** Is cancelled in the middle of an answer or a call. */
-  isCut?: boolean;
   /** Goes on after the first run stopped. */
   next?: (caller: Caller) => Promise<unknown>;
   /** While the first run is followed. */
@@ -211,6 +234,10 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
         expect(answer.interventionId).toBe(interventionId);
         // Whoever goes on to wait for the first one does not get the old state again.
         expect((await getRun(id)).status).not.toBe('waiting_for_human');
+        expect(answer.continuedByRunId === id).toBe(engine === 'go-v1');
+        expect((await getRun(id)).continuedByRunId).toBe(
+          engine === 'go-v1' ? null : answer.continuedByRunId,
+        );
         return listen(answer.continuedByRunId);
       },
       engine,
@@ -257,9 +284,7 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
       requests: requests.map(({ body }) => body.replaceAll(/msg_\w+?(?=_\d|\W)/g, 'message')),
       run: {
         ...shownOf(runs.at(-1)!),
-        // The previous engine reads an answer to its end after a cancel, and so learns what it cost,
-        // and counts a call that was stopped.
-        usage: story.isCut ? undefined : sumOf(runs.map(({ usage }) => usage)),
+        usage: omit(sumOf(runs.map(({ usage }) => usage)), story.uncounted ?? []),
       },
     };
   };
@@ -285,6 +310,22 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
   const answer = { text: 'I can write.' };
   const asks = (...ids: string[]) => ({ calls: ids.map(look), text: 'Let me look.' });
 
+  /** Every call waits until this is released. */
+  const holdCalls = () => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const { executeTool } = ToolExecutionService.prototype;
+    const execute = vi.spyOn(ToolExecutionService.prototype, 'executeTool');
+    execute.mockImplementation(async function (this: ToolExecutionService, ...args) {
+      await hold;
+      return executeTool.apply(this, args);
+    });
+    return () => {
+      release();
+      execute.mockRestore();
+    };
+  };
+
   describe('a run that needs nobody', { timeout: 120_000 }, () => {
     it('answers', () => compare(() => ({ replies: [answer] })));
     it('calls a tool', () => compare(() => ({ replies: [asks('call_1'), answer] })));
@@ -299,18 +340,35 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
         end: 'error',
         replies: [asks('call_1'), { status: 400, text: 'Not like this.' }],
       })));
+    it('is followed over several connections', () =>
+      compare(() => {
+        let release = () => {};
+        const hold = new Promise<void>((resolve) => (release = resolve));
+        const releaseCalls = holdCalls();
+        return {
+          replies: [{ ...asks('call_1'), hold }, answer],
+          while: async (id, { note }) => {
+            const events = await followUntil(id, 'message.delta');
+            release();
+            events.push(...(await followUntil(id, 'tool_call.started', events.at(-1)!.id!)));
+            releaseCalls();
+            events.push(...(await follow(id, events.at(-1)!.id!)));
+            expect(seen(events)).toEqual(seen(await follow(id)));
+            note('told', seen(events));
+          },
+        };
+      }));
     it('is cancelled', () =>
       compare(() => {
         let release = () => {};
         const hold = new Promise<void>((resolve) => (release = resolve));
         return {
           end: 'interrupted',
-          isCut: true,
+          // The previous engine still reads the answer to its end.
+          uncounted: ['inputTokens', 'outputTokens', 'totalTokens'],
           replies: [{ hold, text: 'I can' }],
           while: async (id, { note }) => {
-            await vi.waitFor(() => expect(players.vendor.requests).toHaveLength(1), 10_000);
-            // Until the beginning of the answer was told.
-            await new Promise((resolve) => setTimeout(resolve, 1000));
+            await followUntil(id, 'message.delta');
             note('cancel', { ...(await call('POST', `/${id}/cancel`)), id: undefined });
             await vi.waitFor(
               async () => expect((await getRun(id)).status).toBe('cancelled'),
@@ -322,25 +380,15 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
       }));
     it('is cancelled while it makes a call', () =>
       compare(() => {
-        let release = () => {};
-        const hold = new Promise<void>((resolve) => (release = resolve));
-        const { executeTool } = ToolExecutionService.prototype;
-        const execute = vi.spyOn(ToolExecutionService.prototype, 'executeTool');
-        execute.mockImplementation(async function (this: ToolExecutionService, ...args) {
-          await hold;
-          return executeTool.apply(this, args);
-        });
+        const release = holdCalls();
         return {
           end: 'interrupted',
-          isCut: true,
+          uncounted: ['toolCalls'],
           replies: [asks('call_1')],
           while: async (id, { note }) => {
-            await vi.waitFor(() => expect(execute).toHaveBeenCalled(), 10_000);
-            // Until the start of the call was told.
-            await new Promise((resolve) => setTimeout(resolve, 1500));
+            await followUntil(id, 'tool_call.started');
             note('cancel', { ...(await call('POST', `/${id}/cancel`)), id: undefined });
             release();
-            execute.mockRestore();
           },
         };
       }));

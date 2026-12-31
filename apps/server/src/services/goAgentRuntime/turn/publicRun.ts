@@ -4,7 +4,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
-import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 import { type HostOperation, isEnded } from '../host/operation';
 import { openAsk } from '../start/ask';
@@ -50,8 +50,12 @@ export async function heldCalls(
  */
 export async function requestOfTurn(operation: HostOperation) {
   const sealed = acceptedTurn(operation)?.ask;
-  if (!sealed) return {};
-  const { params } = await openAsk(requireGoAgentRuntimeDeployment(), operation.id, sealed);
+  const deployment = readGoAgentRuntimeDeployment();
+  // Only the deployment that took the turn can read this. Without one the previous engine goes on
+  // with the answer, and asks about every call rather than about none.
+  if (!sealed || !deployment)
+    return { userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const } };
+  const { params } = await openAsk(deployment, operation.id, sealed);
   const { additionalContexts, userInterventionConfig } = params;
   return { additionalContexts, userInterventionConfig };
 }

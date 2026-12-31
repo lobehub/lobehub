@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, topics } from '@/database/schemas';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from '../host/host.testHelper';
@@ -61,6 +62,31 @@ describe('a reader that stays with a run', () => {
     expect(view.mock.calls.length).toBeGreaterThan(5);
     expect(select).not.toHaveBeenCalled();
   }, 20_000);
+
+  it('reads the database less and less while the engine does not answer', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
+    try {
+      const warn = vi.spyOn(turnLog, 'warn').mockImplementation(() => {});
+      const journal = runJournal(db, ids.turn, vi.fn().mockRejectedValue(new Error('gone')));
+      const { nextCursor } = await journal.getStreamHistoryPage(ids.turn);
+      const select = vi.spyOn(db, 'select');
+      let isOver = false;
+      const reading = journal.readEventsOnce(ids.turn, nextCursor!, 180_000).then(() => {
+        isOver = true;
+      });
+      while (!isOver) {
+        await vi.advanceTimersByTimeAsync(300);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await reading;
+      // After 3, 6, 12 and 24 seconds, then every 30: the run and its messages each time.
+      expect(select.mock.calls.length).toBeLessThanOrEqual(2 * 9);
+      expect(select.mock.calls.length).toBeGreaterThanOrEqual(2 * 6);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
 
   it('gets the end also while the engine does not answer', async () => {
     const view = vi.fn().mockRejectedValue(new Error('gone'));
