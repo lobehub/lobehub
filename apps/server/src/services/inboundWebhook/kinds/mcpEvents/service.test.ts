@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   enabled: vi.fn(),
   fresh: vi.fn(),
+  limits: vi.fn(),
   links: vi.fn(),
   listEvents: vi.fn(),
   publicConnector: vi.fn(),
@@ -30,6 +31,9 @@ const mocks = vi.hoisted(() => ({
   rows: new Map<string, InboundWebhookView>(),
   subscribe: vi.fn(),
   topic: vi.fn(),
+}));
+vi.mock('@/business/server/inboundWebhookLimits', () => ({
+  getInboundWebhookLimits: mocks.limits,
 }));
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -196,6 +200,7 @@ beforeEach(() => {
   mocks.resolveAll.mockResolvedValue([connector()]);
   mocks.publicConnector.mockResolvedValue(connector());
   mocks.fresh.mockImplementation(async (value) => value);
+  mocks.limits.mockResolvedValue(null);
   mocks.links.mockResolvedValue([]);
   mocks.capability.mockResolvedValue({ supported: true });
   mocks.listEvents.mockResolvedValue([
@@ -297,6 +302,7 @@ describe('MCP event subscription service scope', () => {
           config: expect.objectContaining({ delivery: expected }),
           topicId: 'topic',
         }),
+        null,
       );
       expect(result.subscription.deliversTo).toBe(expected.threadId ? 'thread' : 'channel');
     },
@@ -347,6 +353,7 @@ describe('MCP event subscription service scope', () => {
       expect.objectContaining({
         config: expect.objectContaining({ delivery: { channelId: 'chn_direct' } }),
       }),
+      null,
     );
   });
 
@@ -373,13 +380,17 @@ describe('MCP event subscription service scope', () => {
 
   it('names the subscription as the user asked, or after its event', async () => {
     const titled = await service().subscribeEvent({ ...args, title: '  Web bugs  ' });
-    expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Web bugs' }));
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: 'Web bugs' }),
+      null,
+    );
     expect(titled.subscription.name).toBe('Web bugs');
 
     mocks.rows.clear();
     await service().subscribeEvent(args);
     expect(mocks.create).toHaveBeenLastCalledWith(
       expect.objectContaining({ name: 'issue.created' }),
+      null,
     );
   });
 
@@ -465,6 +476,14 @@ describe('creating an event subscription', () => {
       expect(mocks.subscribe).not.toHaveBeenCalled();
     },
   );
+
+  it('creates the subscription under the limits of its scope', async () => {
+    const limits = { perMember: 3, topic: 1, user: 2 };
+    mocks.limits.mockResolvedValueOnce(limits);
+    await service().subscribeEvent(args);
+    expect(mocks.limits).toHaveBeenCalledWith({ userId: 'user', workspaceId: undefined });
+    expect(mocks.create).toHaveBeenCalledWith(expect.anything(), limits);
+  });
 
   it('returns a quota error without calling the remote server or leaving a row', async () => {
     mocks.create.mockRejectedValueOnce(new InboundWebhookLimitError('topic'));
@@ -628,6 +647,7 @@ describe('OAuth connectors with accounts', () => {
       expect.objectContaining({
         config: { arguments: { team: 'web' }, eventName: 'issue.created', linkId: 'lnk_a' },
       }),
+      null,
     );
   });
 
