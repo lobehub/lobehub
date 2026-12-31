@@ -6,14 +6,14 @@ import { describe, expect, it } from 'vitest';
 import type { RuntimeExecutorContext } from '../context';
 import { ServerLLMTransport } from './ServerLLMTransport';
 
-describe('ServerLLMTransport.retryPolicy · ProviderStreamInterrupted on lobehub', () => {
+describe('ServerLLMTransport.retryPolicy · ProviderStreamInterrupted', () => {
   const createPolicy = () =>
     new ServerLLMTransport({
       operationId: 'op-1',
       stepIndex: 0,
     } as RuntimeExecutorContext).retryPolicy;
 
-  it('grants a bounded retry budget of 2 for ProviderStreamInterrupted on lobehub', () => {
+  it.each(['lobehub', 'openai'])('retries ProviderStreamInterrupted once on %s', (provider) => {
     const policy = createPolicy();
     const fromStreamExecution = createStreamExecutionError({
       body: { causeMessage: 'other side closed', causeName: 'SocketError', message: 'terminated' },
@@ -31,9 +31,9 @@ describe('ServerLLMTransport.retryPolicy · ProviderStreamInterrupted on lobehub
 
     for (const error of [fromStreamExecution, plainErrorType, plainType]) {
       expect(policy.classifyError(error).kind).toBe('retry');
-      expect(policy.resolveRetryBudget('lobehub', error)).toBe(2);
+      expect(policy.resolveRetryBudget(provider, error)).toBe(1);
     }
-    expect(policy.maxAttempts('lobehub')).toBeGreaterThanOrEqual(3);
+    expect(policy.maxAttempts(provider)).toBeGreaterThanOrEqual(2);
   });
 
   it('keeps lobehub no-retry for other retryable errors and non-retryable errorType precedence', () => {
@@ -54,13 +54,13 @@ describe('ServerLLMTransport.retryPolicy · ProviderStreamInterrupted on lobehub
     ).toBe(0);
   });
 
-  it('preserves the default retry budget for third-party providers', () => {
+  it('keeps the default retry budget for other third-party errors', () => {
     const policy = createPolicy();
 
     expect(
       policy.resolveRetryBudget('openai', {
-        errorType: AgentRuntimeErrorType.ProviderStreamInterrupted,
-        message: 'terminated',
+        errorType: AgentRuntimeErrorType.RateLimitExceeded,
+        message: 'Too many requests',
       }),
     ).toBe(5);
   });

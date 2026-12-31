@@ -522,13 +522,7 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *modelruntime.Co
 	value := agentruntime.FailureValue(failed, completion != nil)
 	t.Failed++
 	t.asked("failed", completion, err)
-	zeroCostStreamInterruption := completion.HasZeroOutputAndZeroBilling()
-	delay, again := agentruntime.ModelRetryDelayWithStreamState(
-		t.model().Provider,
-		value,
-		t.Failed,
-		&zeroCostStreamInterruption,
-	)
+	delay, again := agentruntime.ModelRetryDelay(t.model().Provider, value, t.Failed)
 	if !again {
 		if askedNobody(failed) {
 			t.Failed--

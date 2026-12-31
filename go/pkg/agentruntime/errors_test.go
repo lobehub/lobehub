@@ -68,22 +68,14 @@ func TestErrors(t *testing.T) {
 	})
 }
 
-func TestProviderStreamInterruptedRetryWithStreamState(t *testing.T) {
+func TestAnInterruptedStreamRunsAgainOnce(t *testing.T) {
 	err := js.Obj("errorType", "ProviderStreamInterrupted", "message", "terminated")
-	zeroCost := true
-	billed := false
-
 	for _, provider := range []string{"lobehub", "google", "openai"} {
-		for attempt := 1; attempt <= 3; attempt++ {
-			if _, ok := ModelRetryDelayWithStreamState(provider, err, attempt, &zeroCost); !ok {
-				t.Fatalf("expected zero-cost retry for provider=%s attempt=%d", provider, attempt)
-			}
+		if _, ok := ModelRetryDelay(provider, err, 1); !ok {
+			t.Fatalf("expected a retry for provider=%s", provider)
 		}
-		if _, ok := ModelRetryDelayWithStreamState(provider, err, 4, &zeroCost); ok {
-			t.Fatalf("expected retry budget cap at 3 for provider=%s", provider)
-		}
-		if _, ok := ModelRetryDelayWithStreamState(provider, err, 1, &billed); ok {
-			t.Fatalf("expected NO retry for billed/partial-output stream on provider=%s", provider)
+		if _, ok := ModelRetryDelay(provider, err, 2); ok {
+			t.Fatalf("expected one retry only for provider=%s", provider)
 		}
 	}
 }

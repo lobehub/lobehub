@@ -75,30 +75,6 @@ func TestGoogleStreamDisconnectClassification(t *testing.T) {
 	}
 }
 
-func TestHasZeroOutputAndZeroBilling(t *testing.T) {
-	if !((*Completion)(nil)).HasZeroOutputAndZeroBilling() {
-		t.Fatal("nil completion should be zero-output/zero-billing")
-	}
-	if !(&Completion{}).HasZeroOutputAndZeroBilling() {
-		t.Fatal("empty completion should be zero-output/zero-billing")
-	}
-	if (&Completion{Content: "hello"}).HasZeroOutputAndZeroBilling() {
-		t.Fatal("text completion must not be zero-output")
-	}
-	if !(&Completion{ReportedCost: js.Undefined}).HasZeroOutputAndZeroBilling() {
-		t.Fatal("completion with Undefined ReportedCost should be zero-output/zero-billing")
-	}
-	if (&Completion{ReportedCost: 0.0012}).HasZeroOutputAndZeroBilling() {
-		t.Fatal("completion with provider-reported cost must not be zero-billing")
-	}
-	if (&Completion{Usage: js.Obj("cost", 0.01)}).HasZeroOutputAndZeroBilling() {
-		t.Fatal("billed completion must not be zero-billing")
-	}
-	if (&Completion{Usage: js.Obj("totalOutputTokens", float64(5))}).HasZeroOutputAndZeroBilling() {
-		t.Fatal("output-token completion must not be zero-billing")
-	}
-}
-
 func TestMidStreamUpstreamFailureClassificationAcrossProtocols(t *testing.T) {
 	t.Run("anthropic SSE event: error with Upstream request failed", func(t *testing.T) {
 		req, err := Convert(&Call{
@@ -116,10 +92,9 @@ func TestMidStreamUpstreamFailureClassificationAcrossProtocols(t *testing.T) {
 		}
 
 		cases := []struct {
-			name         string
-			sse          string
-			wantZeroCost bool
-			wantContent  string
+			name        string
+			sse         string
+			wantContent string
 		}{
 			{
 				name: "partial text then Upstream request failed",
@@ -135,8 +110,7 @@ func TestMidStreamUpstreamFailureClassificationAcrossProtocols(t *testing.T) {
 					``,
 					``,
 				}, "\n"),
-				wantZeroCost: false,
-				wantContent:  "partial",
+				wantContent: "partial",
 			},
 			{
 				name: "providerReportedCost then Upstream request failed",
@@ -149,7 +123,6 @@ func TestMidStreamUpstreamFailureClassificationAcrossProtocols(t *testing.T) {
 					``,
 					``,
 				}, "\n"),
-				wantZeroCost: false,
 			},
 			{
 				name: "zero output and zero billing then Upstream request failed",
@@ -162,7 +135,6 @@ func TestMidStreamUpstreamFailureClassificationAcrossProtocols(t *testing.T) {
 					``,
 					``,
 				}, "\n"),
-				wantZeroCost: true,
 			},
 		}
 
@@ -184,9 +156,6 @@ func TestMidStreamUpstreamFailureClassificationAcrossProtocols(t *testing.T) {
 				}
 				if completion.Content != tc.wantContent {
 					t.Fatalf("expected content %q, got %q", tc.wantContent, completion.Content)
-				}
-				if got := completion.HasZeroOutputAndZeroBilling(); got != tc.wantZeroCost {
-					t.Fatalf("HasZeroOutputAndZeroBilling() = %v, want %v", got, tc.wantZeroCost)
 				}
 			})
 		}

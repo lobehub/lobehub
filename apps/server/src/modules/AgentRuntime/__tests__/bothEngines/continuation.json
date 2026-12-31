@@ -556,11 +556,13 @@
             "data": {
               "body": {
                 "message": "terminated",
+                "cause": "other side closed",
+                "name": "TypeError",
                 "provider": "google"
               },
               "message": "terminated",
-              "name": "Stream parsing error",
-              "type": "ProviderBizError"
+              "name": "TypeError",
+              "type": "ProviderStreamInterrupted"
             },
             "type": "error"
           }
@@ -770,11 +772,13 @@
             "data": {
               "body": {
                 "message": "terminated",
+                "cause": "other side closed",
+                "name": "TypeError",
                 "provider": "google"
               },
               "message": "terminated",
-              "name": "Stream parsing error",
-              "type": "ProviderBizError"
+              "name": "TypeError",
+              "type": "ProviderStreamInterrupted"
             },
             "type": "error"
           }
@@ -1213,11 +1217,13 @@
             "data": {
               "body": {
                 "message": "terminated",
+                "cause": "other side closed",
+                "name": "TypeError",
                 "provider": "google"
               },
               "message": "terminated",
-              "name": "Stream parsing error",
-              "type": "ProviderBizError"
+              "name": "TypeError",
+              "type": "ProviderStreamInterrupted"
             },
             "type": "error"
           }

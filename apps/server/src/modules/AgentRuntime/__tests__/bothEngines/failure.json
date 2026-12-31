@@ -32,7 +32,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -62,7 +62,7 @@
               "provider": "lobehub"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },
@@ -98,7 +98,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -128,7 +128,7 @@
               "provider": "lobehub"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },
@@ -163,7 +163,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -193,7 +193,7 @@
               "provider": "lobehub"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },
@@ -227,7 +227,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -248,7 +248,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },
@@ -284,7 +284,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -305,7 +305,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },
@@ -338,7 +338,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -359,7 +359,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },
@@ -650,7 +650,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -682,7 +682,7 @@
               "provider": "lobehub"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },
@@ -718,7 +718,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": [1000, 2000, 4000, 8000, 16000]
+          "waits": [1000]
         },
         "platform": {
           "stored": {
@@ -741,7 +741,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": []
+          "waits": [1000]
         }
       }
     },

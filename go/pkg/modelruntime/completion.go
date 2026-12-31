@@ -358,33 +358,6 @@ func (c *Completion) Seen(thinking bool) bool {
 
 var refusals = regexp.MustCompile(`^(?:blocklist|content_filter|prohibited_content|refusal|safety|sensitive|spii)$`)
 
-// HasZeroOutputAndZeroBilling reports whether the stream ended before emitting
-// any user-visible output, tool calls, grounding, or recorded usage/billing.
-// Mirrors `hasZeroOutputAndZeroBilling` in ServerLLMTransport.ts.
-func (c *Completion) HasZeroOutputAndZeroBilling() bool {
-	if c == nil {
-		return true
-	}
-	if c.Content != "" || c.Thinking != "" || len(c.ContentParts) > 0 || len(c.ReasoningParts) > 0 {
-		return false
-	}
-	if len(c.ToolCalls) > 0 || c.called || c.Grounding != nil {
-		return false
-	}
-	if !js.IsUndefined(c.ReportedCost) && c.ReportedCost != nil {
-		return false
-	}
-	if c.Usage != nil {
-		if cost := c.Usage.Get("cost"); !js.IsUndefined(cost) && cost != nil {
-			return false
-		}
-		if tokens := c.Usage.Get("totalOutputTokens"); !js.IsUndefined(tokens) && tokens != nil {
-			return false
-		}
-	}
-	return true
-}
-
 // settle decides whether a response that ended counts as an answer.
 func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 	if js.Truthy(c.streamError) {

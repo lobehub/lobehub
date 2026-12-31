@@ -215,34 +215,22 @@ func MaxModelAttempts(provider string) int {
 // ModelRetryDelay reports whether a call may run again after its given attempt,
 // counted from 1, has failed, and how many milliseconds later.
 func ModelRetryDelay(provider string, err any, attempt int) (delay int, ok bool) {
-	return ModelRetryDelayWithStreamState(provider, err, attempt, nil)
-}
-
-// ModelRetryDelayWithStreamState extends ModelRetryDelay with zero-cost stream
-// interruption state so ProviderStreamInterrupted is retried (up to 3 times,
-// including on LobeHub's own provider) ONLY when the stream produced zero
-// output and zero billing, and is never retried once output or billing occurred.
-func ModelRetryDelayWithStreamState(provider string, err any, attempt int, zeroCostStreamInterruption *bool) (delay int, ok bool) {
 	budget := 5
 	f := fieldsOf(err)
 	kind := get(f, "errorType")
 	switch {
 	case lostEmptyReply(err):
 		budget = 3
-	case kind == "ProviderStreamInterrupted" && zeroCostStreamInterruption != nil:
-		if *zeroCostStreamInterruption {
-			budget = 3
-		} else {
-			budget = 0
-		}
 	case kind == "ClientLlmExecutorLost":
 		budget = 2
 	case kind == "ClientLlmTimeout" && get(f, "error", "stage") == "first_chunk":
 		budget = 1
 	case kind == "ClientLlmTimeout", kind == "ClientLlmExecutorUnavailable":
 		budget = 0
-	case provider == ownProvider && or(kind, get(f, "type")) == "ProviderStreamInterrupted":
-		budget = 2
+	case or(kind, get(f, "type")) == "ProviderStreamInterrupted":
+		// On every provider, even after output or billing: finishing the turn is
+		// worth a second request.
+		budget = 1
 	case provider == ownProvider:
 		budget = 0
 	}
