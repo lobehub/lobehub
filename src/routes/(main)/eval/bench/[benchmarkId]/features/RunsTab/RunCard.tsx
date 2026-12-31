@@ -2,7 +2,6 @@ import type { AgentEvalRunListItem } from '@lobechat/types';
 import { confirmModal, type DropdownItem, DropdownMenu, Flexbox, Icon, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { type StyleXStyles } from '@stylexjs/stylex';
 import {
   AlertTriangle,
   ArrowRight,
@@ -28,11 +27,6 @@ import SegmentBar from '../../../../features/SegmentBar';
 import StatusBadge from '../../../../features/StatusBadge';
 import { formatDuration } from '../../../../utils';
 import { runCardMarker } from './markers.stylex';
-
-interface MetaPart {
-  text: string;
-  xstyle?: StyleXStyles;
-}
 
 const styles = stylex.create({
   arrowIcon: {
@@ -294,24 +288,23 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
     },
   ];
 
-  const metaCandidates: (MetaPart | false | null | undefined | '')[] = [
+  const metaParts = [
     run.createdAt && { text: formatDate(run.createdAt) },
     run.datasetName && { text: run.datasetName },
     run.targetAgent?.title && { text: run.targetAgent.title },
     run.targetAgent?.model && {
-      xstyle: styles.monoText,
+      className: stylex.props(styles.monoText).className,
       text: run.targetAgent.model,
     },
     metrics?.duration != null && {
-      xstyle: styles.metaHighlight,
+      className: stylex.props(styles.metaHighlight).className,
       text: formatDuration(metrics.duration),
     },
     metrics?.totalCost != null && {
-      xstyle: styles.metaHighlight,
+      className: stylex.props(styles.metaHighlight).className,
       text: `$${metrics.totalCost.toFixed(2)}`,
     },
-  ];
-  const metaParts = metaCandidates.filter((item): item is MetaPart => Boolean(item));
+  ].filter((item): item is { className?: string; text: string } => Boolean(item));
 
   return (
     <WorkspaceLink
@@ -341,7 +334,7 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
                 {metaParts.map((item, i) => (
                   <Fragment key={i}>
                     {i > 0 && <span {...stylex.props(styles.separator)}>/</span>}
-                    <span {...stylex.props(item.xstyle)}>{item.text}</span>
+                    <span className={item.className}>{item.text}</span>
                   </Fragment>
                 ))}
               </Flexbox>

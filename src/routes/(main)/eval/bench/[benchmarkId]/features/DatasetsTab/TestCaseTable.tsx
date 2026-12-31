@@ -111,9 +111,6 @@ const fallback = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
 }));
-
-const tableClassNames = { header: { cell: stylex.props(styles.tableHeader).className } };
-
 interface TestCaseTableProps {
   datasetEvalMode?: string | null;
   diffFilter: 'all' | 'easy' | 'medium' | 'hard';
@@ -355,7 +352,8 @@ const TestCaseTable = memo<TestCaseTableProps>(
                   data-active={diffFilter === f}
                   {...stylex.props(
                     styles.filterButton,
-                    diffFilter === f ? styles.filterButtonActive : styles.filterButtonInactive,
+                    diffFilter === f && styles.filterButtonActive,
+                    diffFilter !== f && styles.filterButtonInactive,
                   )}
                   key={f}
                   onClick={() => {
@@ -380,7 +378,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
         </div>
         <div className={fallback.table}>
           <Table
-            classNames={tableClassNames}
+            classNames={{ header: { cell: stylex.props(styles.tableHeader).className } }}
             columns={columns}
             dataSource={testCases}
             pagination={false}

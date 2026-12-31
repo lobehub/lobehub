@@ -54,7 +54,7 @@ const StatusBadge = memo<StatusBadgeProps>(({ status }) => {
   const config = statusConfig[status] || statusConfig.idle;
 
   return (
-    <span {...stylex.props(styles.wrapper, styles[config.cls])}>
+    <span {...stylex.props(styles.wrapper, styles[config.cls] || styles.default)}>
       <Icon icon={config.icon} />
       {t(`run.status.${status}` as any)}
     </span>
