@@ -139,6 +139,41 @@ describe.skipIf(process.platform === 'win32')('credentials of a command on the H
     expect((await run("printf '中文 ✓'", { ticket: 't' })).stdout).toBe('中文 ✓');
   });
 
+  it.each([3, 5, 6, 12, 29])(
+    'masks a value printed slowly, split after %i characters',
+    async (at) => {
+      const { run } = await connect(async () => ({ GITHUB_TOKEN: SECRET }));
+      const { stdout } = await run(
+        `printf "x ${SECRET.slice(0, at)}"; sleep 0.5; printf "${SECRET.slice(at)}"; printf " y"`,
+        { ticket: 't' },
+      );
+      // A few characters may be out by then; they give nothing away.
+      expect(stdout).toBe(`x ${at < 6 ? SECRET.slice(0, at) : ''}[redacted] y`);
+    },
+  );
+
+  it('shows once what only looked like a value, whenever the rest comes', async () => {
+    const { run } = await connect(async () => ({ GITHUB_TOKEN: SECRET }));
+    expect(
+      (
+        await run(
+          'printf ghp; sleep 0.5; printf _; sleep 0.5; printf synth; sleep 0.5; printf ghp',
+          {
+            ticket: 't',
+          },
+        )
+      ).stdout,
+    ).toBe('ghp_synthghp');
+  });
+
+  it("does not replace the caller's GH_TOKEN with the saved GITHUB_TOKEN", async () => {
+    const { run } = await connect(async () => ({ GITHUB_TOKEN: SECRET }));
+    expect(
+      (await run('echo "$GH_TOKEN ${#GITHUB_TOKEN}"', { env: { GH_TOKEN: 'mine' }, ticket: 't' }))
+        .stdout,
+    ).toBe('mine 30\n');
+  });
+
   it('keeps input that arrives while the ticket is redeemed, and a variable the caller set', async () => {
     const { run } = await connect(async () => {
       await new Promise((resolve) => setTimeout(resolve, 80));

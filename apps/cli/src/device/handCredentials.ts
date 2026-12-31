@@ -1,5 +1,6 @@
 import { runCredentialSpawnEnv } from '@lobechat/device-control/run-credentials';
 import { type ClientSession, type ExecHost, type ExecOutput, StatusCode } from 'boxide';
+import { pick } from 'es-toolkit';
 
 import { createLambdaClient } from '../api/client';
 import { SecretText, secretValuesOf } from '../utils/secretText';
@@ -15,8 +16,10 @@ export const HAND_CREDENTIAL_DEVICE_ENV = 'LOBEHUB_HAND_CREDENTIAL_DEVICE';
 
 /** A ticket is a nicety of the command, which must not hang on a server that does not answer. */
 const TICKET_TIMEOUT_MS = 8000;
-/** Output that could be the start of a secret waits this long for the rest, then goes out. */
+/** Output that ends like the first few characters of a secret waits this long, then goes out. */
 const HELD_OUTPUT_MS = 300;
+/** An end this long is too much of a secret to show: it waits for more output, or for the exit. */
+const REVEALING_LENGTH = 6;
 
 const MISSING_NOTICE =
   "lh: this run's saved credentials could not be delivered; the command runs without them.\n";
@@ -79,8 +82,11 @@ export const credentialExtensionOf = (
 
 /** Masks secrets in one output stream, whose chunks may split a value. */
 class OutputMasker {
+  /** The end of the output so far that a secret may start with. */
   private held = '';
   private readonly secrets: SecretText;
+  /** How much of `held` is out already. It stays in `held`, so the rest of a secret is still found. */
+  private shown = 0;
 
   constructor(values: string[]) {
     // One character per byte, so output that is not UTF-8 passes unchanged.
@@ -89,20 +95,39 @@ class OutputMasker {
     );
   }
 
-  get isHolding() {
-    return this.held !== '';
+  /** Something waits that may go out if nothing follows it soon. */
+  get isWaiting() {
+    return this.held.length > this.shown && this.held.length < REVEALING_LENGTH;
+  }
+
+  /** `text` without what is out already; from a masked secret on, all of it is new. */
+  private unsent(text: string): Uint8Array {
+    let sent = 0;
+    while (sent < this.shown && sent < text.length && text[sent] === this.held[sent]) sent++;
+    return Buffer.from(text.slice(sent), 'latin1');
+  }
+
+  end(): Uint8Array {
+    const rest = this.unsent(this.secrets.mask(this.held));
+    this.held = '';
+    this.shown = 0;
+    return rest;
   }
 
   push(chunk: Uint8Array): Uint8Array {
     const { held, ready } = this.secrets.scan(this.held + Buffer.from(chunk).toString('latin1'));
+    const output = this.unsent(ready);
+    // What is out and not part of `ready` is the start of the new `held`.
+    this.shown = Math.max(0, this.shown - ready.length);
     this.held = held;
-    return Buffer.from(ready, 'latin1');
+    return output;
   }
 
-  flush(): Uint8Array {
-    const { held } = this;
-    this.held = '';
-    return Buffer.from(this.secrets.mask(held), 'latin1');
+  release(): Uint8Array {
+    if (!this.isWaiting) return Buffer.alloc(0);
+    const rest = this.held.slice(this.shown);
+    this.shown = this.held.length;
+    return Buffer.from(rest, 'latin1');
   }
 }
 
@@ -114,11 +139,11 @@ const maskOutput = (context: StreamContext, values: string[]): StreamContext => 
   const send = async (name: keyof typeof maskers, value: Uint8Array) => {
     if (value.length > 0) await context.send(outputFrame(name, value));
   };
-  const flush = () => {
+  const sendHeld = (which: 'end' | 'release') => {
     clearTimeout(timer);
     return Promise.all([
-      send('stdout', maskers.stdout.flush()),
-      send('stderr', maskers.stderr.flush()),
+      send('stdout', maskers.stdout[which]()),
+      send('stderr', maskers.stderr[which]()),
     ]);
   };
 
@@ -134,13 +159,13 @@ const maskOutput = (context: StreamContext, values: string[]): StreamContext => 
       if (output?.case === 'stdout' || output?.case === 'stderr') {
         clearTimeout(timer);
         const sent = send(output.case, maskers[output.case].push(output.value));
-        if (maskers.stdout.isHolding || maskers.stderr.isHolding) {
-          timer = setTimeout(() => void flush().catch(() => {}), HELD_OUTPUT_MS);
+        if (maskers.stdout.isWaiting || maskers.stderr.isWaiting) {
+          timer = setTimeout(() => void sendHeld('release').catch(() => {}), HELD_OUTPUT_MS);
           timer.unref?.();
         }
         return sent;
       }
-      if (output?.case === 'exited') await flush();
+      if (output?.case === 'exited') await sendHeld('end');
       return context.send(body, extensions);
     },
   };
@@ -184,7 +209,8 @@ export const openExecWithCredentials = (
       const inherited = { ...process.env, ...start.env };
       const env = runCredentialSpawnEnv('', Object.fromEntries(own), inherited);
       handler = host.open(
-        { ...start, env: { ...start.env, ...env } },
+        // `GH_TOKEN` is derived from a saved GITHUB_TOKEN, and must not replace the caller's either.
+        { ...start, env: { ...start.env, ...env, ...pick(start.env, ['GH_TOKEN']) } },
         maskOutput(context, secretValuesOf(env)),
       );
     } else {
