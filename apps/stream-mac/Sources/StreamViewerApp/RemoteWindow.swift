@@ -247,6 +247,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     if framesShown == 1 {
       setStatus(nil)
       reopen.connected()
+      recordVisit(highPerformance: false)
       // The first Mac this one ever shows: what is worth knowing, once. Most of it is about popping
       // windows out, which only a Windows 11 PC does too: the first PC gets a welcome of its own.
       if case .display = showing {
@@ -631,6 +632,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public func windowWillClose(_ notification: Notification) {
     guard !isClosed else { return }
     isClosed = true
+    keepLastPicture()
     endRdp()
     updateSystemKeys()
     if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }

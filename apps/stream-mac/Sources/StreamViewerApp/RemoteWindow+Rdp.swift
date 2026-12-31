@@ -48,6 +48,7 @@ extension RemoteWindow {
   }
 
   private func connectRdp(_ choice: RdpSignInChoice) {
+    recordVisit(highPerformance: true)
     var folder: URL?
     if choice.folder {
       let panel = NSOpenPanel()

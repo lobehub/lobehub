@@ -24,7 +24,15 @@ public struct RecentEntry: Codable, Equatable, Sendable {
 /// under ~/Library/Application Support/LobeHub Remote. Every viewer app writes here, so each write
 /// reads the file again first.
 public final class RemoteHistory: @unchecked Sendable {
-  public static let shared = RemoteHistory()
+  /// LOBEHUB_REMOTE_HISTORY moves it; a test run keeps it in a temporary folder, never the person's.
+  public static let shared: RemoteHistory = {
+    if let path = ProcessInfo.processInfo.environment["LOBEHUB_REMOTE_HISTORY"] { return RemoteHistory(root: URL(fileURLWithPath: path)) }
+    let process = ProcessInfo.processInfo.processName
+    if ["xctest", "swiftpm-testing-helper"].contains(process) || process.hasSuffix("PackageTests") {
+      return RemoteHistory(root: FileManager.default.temporaryDirectory.appendingPathComponent("lh-remote-history-tests"))
+    }
+    return RemoteHistory()
+  }()
 
   public let root: URL
   private let limit: Int
