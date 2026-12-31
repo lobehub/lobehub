@@ -5,7 +5,6 @@ import '@xyflow/react/dist/style.css';
 import type { GoalGraphEdge } from '@lobechat/types';
 import { experimentMembers } from '@lobechat/utils/goalGraph';
 import { ActionIcon, Button, cssVar, cx, Flexbox, Segmented, Text } from '@lobehub/ui';
-import type { StyleXStyles } from '@stylexjs/stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   Background,
@@ -32,7 +31,6 @@ import RightPanel from '@/features/RightPanel';
 import { useIsDark } from '@/hooks/useIsDark';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
-import { sx } from '@/styles/sx';
 
 import {
   type GoalGraphNodeKind,
@@ -313,8 +311,9 @@ const Canvas = memo<
   > & {
     fullscreen: boolean;
     hiddenKinds: ReadonlySet<GoalGraphNodeKind>;
-    /** The frame the host draws around the canvas. */
-    xstyle?: StyleXStyles;
+    /** The frame the host draws around the canvas. Canvas applies no StyleX of its
+        own to this element, so a host class cannot collide with one. */
+    className: string;
     /** Bump after the frame around the canvas changes size to keep the selection in view. */
     refitKey?: boolean;
     view: GraphViewMode;
@@ -344,7 +343,7 @@ const Canvas = memo<
     scopeBatch,
     showMainline,
     view,
-    xstyle,
+    className,
   }) => {
     const { fitView, getInternalNode, getViewport, setCenter } = useReactFlow();
     const hasNavigation = !!navigation;
@@ -858,8 +857,9 @@ const Canvas = memo<
 
     return (
       <div
+        className={className}
         ref={containerRef}
-        {...sx(xstyle, canvasFallback.canvas, !fullscreen && { height: inlineHeight })}
+        style={fullscreen ? undefined : { height: inlineHeight }}
       >
         {/* Embedded graphs keep ordinary scrolling available to the page.
             Both views support drag, pinch, double-click and zoom controls;
@@ -1114,6 +1114,10 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
             <Canvas
               {...props}
               fullscreen
+              className={cx(
+                stylex.props(styles.canvas, styles.full).className,
+                canvasFallback.canvas,
+              )}
               collapsed={collapsed}
               graph={scopedGraph}
               hiddenKinds={hiddenKinds}
@@ -1123,7 +1127,6 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
               scopeBatch={scopeBatch}
               showMainline={showMainline}
               view={scopeId ? 'all' : view}
-              xstyle={[styles.canvas, styles.full]}
               navigation={
                 <Flexbox gap={8}>
                   {/* Title and view switch share one row, as in the inline header. */}
@@ -1179,6 +1182,7 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
       <ReactFlowProvider>
         <Canvas
           {...props}
+          className={cx(stylex.props(styles.canvas).className, canvasFallback.canvas)}
           collapsed={collapsed}
           fullscreen={false}
           graph={scopedGraph}
@@ -1189,7 +1193,6 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
           scopeBatch={scopeBatch}
           showMainline={showMainline}
           view={scopeId ? 'all' : view}
-          xstyle={styles.canvas}
           onEnter={navigation.enter}
           onInspect={(id) => openNode(props.graph.goal.id, id)}
           onSelect={selectNode}
