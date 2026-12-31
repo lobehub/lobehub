@@ -48,7 +48,8 @@ const styles = stylex.create({
     backgroundImage: 'none',
   },
   inline: {
-    paddingBlock: '40px',
+    paddingBlockStart: '40px',
+    paddingBlockEnd: '40px',
   },
   list: {
     inlineSize: '100%',
@@ -65,18 +66,17 @@ const styles = stylex.create({
     fontSize: cssVar.fontSizeSM,
     color: cssVar.colorTextSecondary,
   },
+  // `& + &`: every row after the first is ruled off from the one above it. The list
+  // holds only rows, so a row that is not the first always follows another row.
   row: {
     display: 'flex',
     gap: '14px',
     alignItems: 'center',
     paddingBlock: densityTokens['--lobe-density-card-padding'],
     paddingInline: '20px',
-  },
-  // `& + &`: every row after the first is ruled off from the one above it.
-  rowDivided: {
-    borderBlockStartWidth: '1px',
-    borderBlockStartStyle: 'solid',
-    borderBlockStartColor: cssVar.colorBorderSecondary,
+    borderBlockStartWidth: { 'default': null, ':not(:first-child)': '1px' },
+    borderBlockStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
+    borderBlockStartColor: { 'default': null, ':not(:first-child)': cssVar.colorBorderSecondary },
   },
   rowAction: {
     flex: 'none',
@@ -138,15 +138,13 @@ const actionButtonClassName = stylex.props(styles.actionButton).className;
 interface RowProps {
   action?: ReactNode;
   description: ReactNode;
-  /** Every row after the first carries a hairline above it. */
-  divided?: boolean;
   icon: typeof ScaleIcon;
   meta?: ReactNode;
   title: string;
 }
 
-const Row = ({ action, description, divided, icon, meta, title }: RowProps) => (
-  <div {...stylex.props(styles.row, divided && styles.rowDivided)}>
+const Row = ({ action, description, icon, meta, title }: RowProps) => (
+  <div {...stylex.props(styles.row)}>
     <span {...stylex.props(styles.rowIcon)}>
       <Icon icon={icon} size={ICON_SIZE.lg} />
     </span>
@@ -228,7 +226,6 @@ const RulesOnboarding = ({
           }
         />
         <Row
-          divided
           description={t('rules.onboarding.reject.description')}
           icon={ClipboardCheckIcon}
           meta={backlogRounds ? t('rules.onboarding.backlog', { count: backlogRounds }) : undefined}
@@ -241,7 +238,6 @@ const RulesOnboarding = ({
         />
         {agents && (
           <Row
-            divided
             icon={BotIcon}
             title={t('rules.onboarding.agents.title')}
             action={

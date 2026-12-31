@@ -6,9 +6,10 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ExpertiseDomainItem } from '@/services/expertise';
+import { sx } from '@/styles/sx';
 
 import { countTiers, layerLabel, profileWord } from '../helpers';
-import { portraitStyles as styles } from './styles';
+import { portraitFallback, portraitStyles as styles } from './styles';
 import TierBar from './TierBar';
 
 /** 「它在哪儿强、哪儿弱」—— 按领域自己的分层，一层一行。 */
@@ -34,7 +35,7 @@ const LayerProfile = memo<{ domain: ExpertiseDomainItem }>(({ domain }) => {
             counts.fresh ? t('profile.fresh', { count: counts.fresh }) : null,
           ].filter(Boolean);
           return (
-            <div key={layer.key} {...stylex.props(styles.profileRow)}>
+            <div key={layer.key} {...sx(styles.profileRow, portraitFallback.profileRow)}>
               <Flexbox horizontal align={'center'} gap={10} style={{ minWidth: 0 }}>
                 <Text
                   className={stylex.props(styles.profileKey).className}
