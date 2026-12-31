@@ -4,9 +4,14 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
+import { CompressionRepository } from '../../../repositories/compression';
 import { messageGroups, messages, topics, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { MessageModel } from '../../message';
+import { MessageByIdsQueries } from '../../message/queryByIds';
+import { MessagePageQueries } from '../../message/queryWithWhere';
+import { MessageRelationQueries } from '../../message/relations';
+import type { MessageScopeArgs } from '../../message/scope';
 
 const userId = 'pending-compression-test-user';
 const topicId = 'pending-compression-test-topic';
@@ -181,5 +186,53 @@ describe('MessageModel query pending compression groups', () => {
 
     expect(rows.map(({ id }) => id)).toEqual(expect.arrayContaining(['m1', 'm2', 'compare-group']));
     expect(rows.map(({ id }) => id)).not.toContain('pending-group');
+  });
+
+  it('retries when a pending replacement finalizes during the read', async () => {
+    await insertCompressionGroup({
+      content: 'Earlier conversation summary',
+      id: 'done-group',
+      memberIds: ['m1', 'm2'],
+    });
+    await insertCompressionGroup({
+      content: '...',
+      id: 'pending-group',
+      memberIds: [],
+    });
+
+    const scopeArgs: MessageScopeArgs = [serverDB, userId, undefined, undefined, {}];
+    const relations = new MessageRelationQueries(...scopeArgs);
+    const byIds = new MessageByIdsQueries(scopeArgs, { relations });
+    const page = new MessagePageQueries(scopeArgs, { relations, byIds });
+
+    const originalQueryMessageGroupNodesForPage = (page as any).queryMessageGroupNodesForPage;
+    let groupNodeReads = 0;
+    (page as any).queryMessageGroupNodesForPage = async (params: any) => {
+      groupNodeReads += 1;
+      if (groupNodeReads === 1) {
+        // Finalize the replacement after the base message SELECT but before the
+        // group-node read, as a concurrent finalize would.
+        await new CompressionRepository(serverDB, userId).finalizeCompressionGroup({
+          content: 'Replacement summary',
+          groupId: 'pending-group',
+          sourceGroupIds: ['done-group'],
+          topicId,
+        });
+      }
+      return originalQueryMessageGroupNodesForPage(params);
+    };
+
+    const rows = await page.queryWithWhere({
+      expandPendingCompressionGroups: true,
+      skipCompressedMembers: true,
+      topicId,
+    });
+
+    expect(groupNodeReads).toBe(2);
+    expect(rows.map(({ id }) => id)).toEqual(['pending-group', 'm3']);
+    expect(rows[0]).toMatchObject({
+      content: 'Replacement summary',
+      role: 'compressedGroup',
+    });
   });
 });

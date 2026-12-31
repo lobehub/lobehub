@@ -45,6 +45,9 @@ import {
   viewModelToolContent,
 } from './viewModelToolContent';
 
+/** Retries when compression groups change while a model-history read is in flight. */
+const MAX_COMPRESSION_READ_RETRIES = 2;
+
 export class MessagePageQueries extends MessageScope {
   private readonly relations: MessageRelationQueries;
   private readonly byIds: MessageByIdsQueries;
@@ -73,7 +76,10 @@ export class MessagePageQueries extends MessageScope {
    * @param options - Query options including where condition and pagination
    * @returns Messages with all related data, including MessageGroup nodes
    */
-  queryWithWhere = async (options: QueryMessagesOptions = {}): Promise<UIChatMessage[]> => {
+  queryWithWhere = async (
+    options: QueryMessagesOptions = {},
+    compressionReadAttempt = 0,
+  ): Promise<UIChatMessage[]> => {
     const {
       where,
       before,
@@ -352,6 +358,24 @@ export class MessagePageQueries extends MessageScope {
             workAccessScope,
           ),
     ]);
+
+    // A pending replacement compression can finalize between the member SELECT
+    // and the group-node read. In that interleaving the stale pending-id filter
+    // would hide the finalized summary while the members were already excluded,
+    // dropping the history. Recheck the pending set and retry the read when it
+    // changed so member expansion and group selection share one consistent view.
+    if (expandPendingCompressionGroups && topicId) {
+      const pendingCompressionGroupIdsAfterRead = await this.getPendingCompressionGroupIds(
+        topicId,
+        allowShareVisitor,
+      );
+      const pendingCompressionChanged =
+        pendingCompressionGroupIdsAfterRead.length !== pendingCompressionGroupIds.length ||
+        pendingCompressionGroupIdsAfterRead.some((id) => !pendingCompressionGroupIdSet.has(id));
+      if (pendingCompressionChanged && compressionReadAttempt < MAX_COMPRESSION_READ_RETRIES) {
+        return this.queryWithWhere(options, compressionReadAttempt + 1);
+      }
+    }
 
     // A pending group was expanded to its members above, so it must not also
     // reach the model as the placeholder node.
