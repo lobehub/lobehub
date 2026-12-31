@@ -294,7 +294,8 @@ export const useCategory = () => {
       });
 
     // Data & developer group — what the space stores and spent, and the keys
-    // that act on it. API Key has a single home whichever flag turned it on.
+    // and OAuth apps that act on it. API Key has a single home whichever flag
+    // turned it on; OAuth apps are space-scoped.
     const dataItems: CategoryItem[] = [
       {
         icon: ChartColumnBigIcon,
@@ -315,6 +316,11 @@ export const useCategory = () => {
         icon: KeyIcon,
         key: SettingsTabs.APIKey,
         label: tAuth('tab.apikey'),
+      },
+      {
+        icon: AppWindowIcon,
+        key: SettingsTabs.OAuthApps,
+        label: tAuth('tab.oauthApps'),
       },
     ].filter(Boolean) as CategoryItem[];
 
@@ -345,11 +351,6 @@ export const useCategory = () => {
         icon: Stethoscope,
         key: SettingsTabs.Advanced,
         label: t('tab.diagnostics'),
-      },
-      {
-        icon: AppWindowIcon,
-        key: SettingsTabs.OAuthApps,
-        label: tAuth('tab.oauthApps'),
       },
       {
         icon: FlaskConical,
