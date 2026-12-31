@@ -327,9 +327,18 @@ export const dispatchToCliDevice = async (
       { error: detail, message: detail },
     );
   }
-  const hostedCodexLogin = await traceHeteroStage('device codex_hosted_login', () =>
+  const hostedCodexLogin = await traceHeteroStage('device codex_hosted_login', async () =>
     prepareCodexHostedLogin(deps, {
-      device: boundDevice,
+      // A machine can have separate personal and workspace registrations with the
+      // same deviceId. Check the enroller of the actual dispatch target.
+      device:
+        heteroType === 'codex' &&
+        boundDevice &&
+        (boundDevice.workspaceId ?? undefined) !== cliDeviceWorkspaceId
+          ? cliDeviceWorkspaceId
+            ? await deviceModelForCwd.findWorkspaceDeviceById(dispatchDeviceId)
+            : await deviceModelForCwd.findPersonalByDeviceId(dispatchDeviceId)
+          : boundDevice,
       deviceWorkspaceId: cliDeviceWorkspaceId,
       heteroType,
       heterogeneousProvider,
