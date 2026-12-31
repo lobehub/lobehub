@@ -210,7 +210,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       applyAudio()
     case let .unlock(request): unlockScreen(request.password)
     case let .dropHover(point): session.sendControl(.dropTarget(dropTarget(x: point.x, y: point.y)))
-    case let .openWindow(ref): openWindow(UInt32(ref.windowId))
+    case let .openWindow(ref): openWindow(UInt32(ref.windowId), alpha: ref.alpha == true)
     case let .closeWindow(ref): windowStreams.close(UInt32(ref.windowId), notify: false)
     case let .focusWindow(ref):
       guard desktopAllowed, windowStreams.frame(of: UInt32(ref.windowId)) != nil else { return }
@@ -250,9 +250,15 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   /// Streams one more window on its own SSRC, after the same consent as selecting a source.
-  private func openWindow(_ windowId: UInt32) {
+  private func openWindow(_ windowId: UInt32, alpha: Bool) {
     guard hello?.windows == true else { return }
     withConsent { [self] in
+      defer {
+        if windowStreams.frame(of: windowId) == nil {
+          windowStreams.close(windowId, notify: false)
+          session.sendControl(.windowClosed(.init(windowId: Int(windowId))))
+        }
+      }
       guard ScreenCapture.hasScreenRecordingAccess || LHDisplay.requestScreenRecordingAccess() else {
         options.onPermissionNeeded?("screen")
         sendError("screen_recording_denied", "LobeHub is not allowed to record the screen of the streamed Mac. Allow it under Privacy & Security → Screen Recording there.")
@@ -263,13 +269,17 @@ public final class DesktopPublisher: @unchecked Sendable {
                                           scale: quality.scale)
       do {
         if windowStreams.isEmpty && active == nil { windowStreams.setTotal(aimd.current) }
-        try windowStreams.open(windowId, options: .init(codec: hello?.decoders.hevc == true ? .h265 : .h264,
+        try windowStreams.open(windowId, options: .init(alpha: alpha, codec: hello?.decoders.hevc == true ? .h265 : .h264,
                                                         scale: quality.scale, viewport: viewport))
         if windowInput == nil { windowInput = options.openInput(true) }
         // Its windows' viewers hear when the Mac locks, as the desktop's does.
         screenLock.watch()
         // And they show this Mac's cursor shapes, whatever the main window shows.
         cursor.watch(sourceWidth: ScreenCapture.mainDisplayFrame.width)
+      } catch where alpha {
+        // A transient popup can disappear before capture starts. Only its
+        // subscribers need the scoped window-closed, not a session-wide error.
+        return
       } catch WindowStreams.Failure.tooMany {
         sendError("too_many_windows", "Close a window from this Mac first: \(WindowStreams.slots) stream at once.")
       } catch {
@@ -626,9 +636,8 @@ public final class DesktopPublisher: @unchecked Sendable {
         _ = LHWindows.focusWindow(windowId)
       }
       activity.markOurs()
-      InputBridge.apply(message, to: input, map: { [windowStreams] x, y in
-        windowStreams?.frame(of: windowId).map { InputBridge.windowPoint($0, x, y) }
-      }, onPress: { if !someoneHere { _ = LHWindows.focusWindow(windowId) } })
+      InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: windowId, $0, $1) },
+                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(windowId) } })
       return
     }
     if let device = active?.device {
@@ -641,10 +650,8 @@ public final class DesktopPublisher: @unchecked Sendable {
       let id = UInt32(windowId)
       let someoneHere = localActive
       activity.markOurs()
-      InputBridge.apply(message, to: input, map: { x, y in
-        var frame = CGRect.zero
-        return LHWindows.frameOfWindow(id, frame: &frame, title: nil) ? InputBridge.windowPoint(frame, x, y) : nil
-      }, onPress: { if !someoneHere { _ = LHWindows.focusWindow(id) } })
+      InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: id, $0, $1) },
+                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(id) } })
     default:
       activity.markOurs()
       InputBridge.apply(message, to: input, map: { ($0, $1) })

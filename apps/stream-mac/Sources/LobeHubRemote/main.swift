@@ -141,7 +141,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { proxy == nil }
 
   /// ⌘Q and the Dock's Quit close no window: the desktop viewer keeps its last picture here too.
-  func applicationWillTerminate(_ notification: Notification) { remote?.keepLastPicture() }
+  func applicationWillTerminate(_ notification: Notification) {
+    remote?.keepLastPicture()
+    proxy?.rememberPlacement()
+  }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
     if !hasVisibleWindows { proxy?.reopen(); home?.reopen() }

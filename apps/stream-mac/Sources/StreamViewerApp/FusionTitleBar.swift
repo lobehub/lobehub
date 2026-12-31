@@ -40,8 +40,8 @@ enum FusionTitleBar {
   /// it, and its buttons are drawn as that title bar's are (a toolbar window's are larger).
   /// `buttons` is the remote close-to-zoom frame from the window's top left, in remote points;
   /// `scale` local per remote.
-  static func style(buttons: CGRect, scale: CGFloat) -> Style {
-    let close = CGPoint(x: (buttons.minX + buttons.height / 2) * scale, y: buttons.midY * scale)
+  static func style(buttons: CGRect, scale: CGFloat, scaleY: CGFloat? = nil) -> Style {
+    let close = CGPoint(x: (buttons.minX + buttons.height / 2) * scale, y: buttons.midY * (scaleY ?? scale))
     func distance(_ style: Style) -> CGFloat { hypot(style.closeCenter.x - close.x, style.closeCenter.y - close.y) }
     return Style.allCases.min { distance($0) < distance($1) } ?? .plain
   }
@@ -49,9 +49,9 @@ enum FusionTitleBar {
   /// Where each remote button's centre is (close, minimize, zoom; local points from the window's top
   /// left). The remote frame is the union of three square buttons, as far apart as that leaves them:
   /// macOS spaces them differently by window (20 points in a plain window, 23 beside a sidebar).
-  static func centers(buttons: CGRect, scale: CGFloat) -> [CGPoint] {
+  static func centers(buttons: CGRect, scale: CGFloat, scaleY: CGFloat? = nil) -> [CGPoint] {
     let side = buttons.height, step = (buttons.width - side) / 2
-    return (0..<3).map { CGPoint(x: (buttons.minX + side / 2 + CGFloat($0) * step) * scale, y: buttons.midY * scale) }
+    return (0..<3).map { CGPoint(x: (buttons.minX + side / 2 + CGFloat($0) * step) * scale, y: buttons.midY * (scaleY ?? scale)) }
   }
 
 }

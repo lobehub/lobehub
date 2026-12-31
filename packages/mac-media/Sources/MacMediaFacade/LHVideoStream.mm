@@ -64,6 +64,7 @@ static constexpr int kAudioBitrate = 64'000;
                                onFrame:(void (^)(LHEncodedFrame *))onFrame
                                onEvent:(void (^)(NSDictionary<NSString *, id> *))onEvent
                                onAudio:(void (^)(NSData *, double))onAudio
+                        onWindowPixels:(BOOL (^)(CVPixelBufferRef, CVPixelBufferRef, double))onWindowPixels
                                  error:(NSError **)error {
   if (!(self = [super init])) return nil;
   if (width < 2 || height < 2) {
@@ -80,6 +81,8 @@ static constexpr int kAudioBitrate = 64'000;
   });
   auto display = std::make_unique<DisplaySource>((int)width, (int)height, windowId);
   DisplaySource *displaySource = display.get();
+  BOOL (^split)(CVPixelBufferRef, CVPixelBufferRef, double) = [onWindowPixels copy];
+  displaySource->SetWindowAlpha(windowId && split);
   _source = std::move(display);
   std::string message;
   if (onAudio) {
@@ -98,7 +101,18 @@ static constexpr int kAudioBitrate = 64'000;
   }
   VideoEncoder *encoder = _encoder.get();
   bool started = _source->Start(
-      [encoder](CVPixelBufferRef pixels, double captureUs) { encoder->Encode(pixels, captureUs); },
+      [encoder, split](CVPixelBufferRef pixels, double captureUs) {
+        // ScreenCaptureKit owns pixels and Refresh may reuse it. Never unpremultiply in place.
+        CVPixelBufferRef opaque = nullptr;
+        if (split) {
+          NSDictionary *attrs = @{(id)kCVPixelBufferIOSurfacePropertiesKey : @{}};
+          CVPixelBufferCreate(nullptr, CVPixelBufferGetWidth(pixels), CVPixelBufferGetHeight(pixels),
+                              kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)attrs, &opaque);
+          if (opaque) CVBufferPropagateAttachments(pixels, opaque);
+        }
+        encoder->Encode(opaque && split(pixels, opaque, captureUs) ? opaque : pixels, captureUs);
+        if (opaque) CVPixelBufferRelease(opaque);
+      },
       [eventHandler](NSDictionary *event) { eventHandler(event); }, &message);
   if (!started) {
     [self close];
@@ -143,6 +157,15 @@ static constexpr int kAudioBitrate = 64'000;
 }
 
 - (void)dealloc { [self close]; }
+
+- (void)resizeWindowToWidth:(NSInteger)width height:(NSInteger)height completion:(void (^)(BOOL))completion {
+  auto *display = dynamic_cast<DisplaySource *>(_source.get());
+  if (_closed || !display) {
+    completion(NO);
+    return;
+  }
+  display->ResizeWindow((int)width, (int)height, ^(bool ok) { completion(ok); });
+}
 
 - (void)requestKeyframe {
   if (_closed) return;

@@ -25,8 +25,28 @@ final class HelperViewerSession {
   var mainLinks: Set<ObjectIdentifier> = []
   /// Which links opened each window, by window id; the publisher streams it while any does.
   var windowLinks: [UInt32: Set<ObjectIdentifier>] = [:]
-  /// Which window each window stream's SSRC carries (window-stream).
-  var ssrcWindow: [UInt32: UInt32] = [:]
+  /// Remember the latest mask for a link joining an already streaming window.
+  private(set) var streams: [UInt32: ControlMessage.WindowStream] = [:]
+
+  func stream(for windowId: UInt32) -> ControlMessage.WindowStream? {
+    streams.values.first { $0.windowId == Int(windowId) }
+  }
+
+  /// A new SSRC needs a keyframe. A change of size or opacity alone does not.
+  func receive(_ stream: ControlMessage.WindowStream) -> Bool {
+    guard windowLinks[UInt32(stream.windowId)]?.isEmpty == false else { return false }
+    let ssrc = UInt32(stream.ssrc)
+    if let old = self.stream(for: UInt32(stream.windowId)), old.ssrc != stream.ssrc {
+      streams[UInt32(old.ssrc)] = nil
+    }
+    return streams.updateValue(stream, forKey: ssrc)?.windowId != stream.windowId
+  }
+
+  func forgetWindow(_ windowId: UInt32) {
+    windowLinks[windowId] = nil
+    if let stream = stream(for: windowId) { streams[UInt32(stream.ssrc)] = nil }
+  }
+
   var windowsAskers: [(link: ObjectIdentifier, bundleId: String?)] = []
 
   func takeAsker(for bundleId: String?) -> ObjectIdentifier? {

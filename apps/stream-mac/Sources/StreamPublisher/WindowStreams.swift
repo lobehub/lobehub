@@ -14,10 +14,11 @@ final class WindowStreams: @unchecked Sendable {
   static let slots: UInt32 = 16
   /// How a background window's share compares with the focused one's.
   static let backgroundWeight = 0.3
-  /// How often a streamed window's frame is looked at: moves are reported, a new size reopens it.
+  /// How often a streamed window's frame is looked at: moves are reported, a new size updates the capture.
   static let watchInterval: DispatchTimeInterval = .milliseconds(50)
 
   struct Options {
+    var alpha = false
     var codec: VideoCodec
     var scale: Int?
     var viewport: CaptureSize.Size?
@@ -31,18 +32,18 @@ final class WindowStreams: @unchecked Sendable {
     var bundleId: String?
     var audioSsrc: UInt32?
     /// Which capture is current: a replaced one that reports stopping is not the window closing.
-    var generation = 0
+    var generation: UUID
     var capture: ScreenCapture
+    var resizing = false
     var frame: CGRect
     /// Its buttons from its top left and the title bar colour around them (TitleBarButtons).
     var buttons: CGRect?
-    /// Where they were before the capture started (macOS moves some apps' while it runs).
-    var buttonsBefore: CGRect?
     /// Where they are while it is captured: macOS badges that spot.
     var badge: CGRect?
     var buttonsBackground: String?
     var cornerRadius: Double?
-    init(windowId: UInt32, ssrc: UInt32, options: Options, capture: ScreenCapture, frame: CGRect) {
+    init(windowId: UInt32, ssrc: UInt32, options: Options, capture: ScreenCapture, frame: CGRect, generation: UUID) {
+      self.generation = generation
       self.windowId = windowId; self.ssrc = ssrc; self.options = options; self.capture = capture; self.frame = frame
     }
   }
@@ -51,9 +52,11 @@ final class WindowStreams: @unchecked Sendable {
   private final class Announcer: @unchecked Sendable {
     private let lock = NSLock()
     private var size: (Int, Int)?
-    func changed(_ width: Int, _ height: Int) -> Bool {
+    private var mask: Data?
+    func changed(_ width: Int, _ height: Int, alpha: Data?) -> Bool {
       lock.withLock {
-        guard size?.0 != width || size?.1 != height else { return false }
+        guard size?.0 != width || size?.1 != height || mask != alpha else { return false }
+        mask = alpha
         size = (width, height)
         return true
       }
@@ -68,7 +71,8 @@ final class WindowStreams: @unchecked Sendable {
   private var total = 4_000_000
   private var timer: DispatchSourceTimer?
   private var tracker: WindowTracker!
-  /// The process of each streamed window: their apps are followed for new windows.
+  // Includes announced popups still waiting for the viewer's open-window.
+  private var parents: [UInt32: UInt32] = [:]
   private var owners: [UInt32: pid_t] = [:]
   /// The main source's share of the budget, which the publisher applies to its own capture.
   var onMainShare: ((Int) -> Void)?
@@ -94,7 +98,7 @@ final class WindowStreams: @unchecked Sendable {
     }, onEvent: { [weak self] event in self?.tracked(event) })
     tracker.buttons = { [weak self] in
       guard let self else { return [:] }
-      return self.streams.compactMapValues { stream in stream.buttons.map { $0.offsetBy(dx: stream.frame.minX, dy: stream.frame.minY) } }
+      return self.streams.compactMapValues { stream in (stream.badge ?? stream.buttons).map { $0.offsetBy(dx: stream.frame.minX, dy: stream.frame.minY) } }
     }
   }
 
@@ -104,6 +108,8 @@ final class WindowStreams: @unchecked Sendable {
   /// Starts streaming `windowId`; the viewer learns its SSRC from `window-stream` with the first frame.
   func open(_ windowId: UInt32, options: Options) throws {
     guard streams[windowId] == nil else { return }
+    // An opted-in popup can disappear before its open-window makes the round trip.
+    guard !options.alpha || parents[windowId] != nil else { throw Failure.gone }
     var frame = CGRect.zero
     guard LHWindows.frameOfWindow(windowId, frame: &frame, title: nil) else { throw Failure.gone }
     // Its app is followed before anything else: a window it opens while this one's capture starts is news.
@@ -124,15 +130,16 @@ final class WindowStreams: @unchecked Sendable {
     let bundleId = owner > 0 ? NSRunningApplication(processIdentifier: owner)?.bundleIdentifier : nil
     let audioSsrc = bundleId.flatMap { bundle in streams.values.contains { $0.bundleId == bundle } ? nil : takeAudioSsrc() }
     // Read before capturing: macOS moves an app's own button placement back to its default meanwhile.
-    let before = TitleBarButtons.find(windowId: windowId, frame: frame)
+    let before = parents[windowId] == nil ? TitleBarButtons.find(windowId: windowId, frame: frame) : nil
     TitleBarButtons.remember(before, for: bundleId)
     do {
+      let generation = UUID()
       let capture = try makeCapture(windowId, ssrc: ssrc, frame: frame, options: options, bitrate: share(of: windowId, adding: true),
-                                    audioSsrc: audioSsrc)
-      let stream = Stream(windowId: windowId, ssrc: ssrc, options: options, capture: capture, frame: frame)
+                                    generation: generation, audioSsrc: audioSsrc)
+      let stream = Stream(windowId: windowId, ssrc: ssrc, options: options, capture: capture, frame: frame, generation: generation)
       stream.bundleId = bundleId
       stream.audioSsrc = audioSsrc
-      stream.buttonsBefore = TitleBarButtons.choose(read: before, remembered: TitleBarButtons.remembered(bundleId))
+      if parents[windowId] == nil { stream.buttons = TitleBarButtons.choose(read: before, remembered: TitleBarButtons.remembered(bundleId)) }
       streams[windowId] = stream
       if let audioSsrc, let bundleId { session.sendControl(.appAudio(.init(bundleId: bundleId, ssrc: Int(audioSsrc)))) }
     } catch {
@@ -149,7 +156,13 @@ final class WindowStreams: @unchecked Sendable {
     titles[windowId] = (title as String?).flatMap { $0.isEmpty ? nil : $0 } ?? NSRunningApplication(processIdentifier: owner)?.localizedName ?? "Window"
     onWindowsChanged?(titles.keys.sorted().compactMap { titles[$0] })
     // The viewer places its window where this one was; moving it onto the virtual display is not news.
-    session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
+    guard let stream = streams[windowId] else { return }
+    if let parent = parents[windowId] {
+      _ = placement.adopt(windowId, parent: parent)
+      sendFrame(stream, placement.reported(windowId, frame))
+      return
+    }
+    sendFrame(stream, frame)
     findButtons(windowId, reported: frame)
     // macOS moves the buttons once the capture is running: look again for where the badge went.
     queue.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -157,7 +170,7 @@ final class WindowStreams: @unchecked Sendable {
       self.findButtons(windowId, reported: self.placement.reported(windowId, stream.frame))
     }
     measureCorners(windowId)
-    if let landed = placement.adopt(windowId) { streams[windowId]?.frame = landed }
+    if let landed = placement.adopt(windowId) { update(stream, frame: landed) }
     if sentPlacement != placement.mode {
       sentPlacement = placement.mode
       session.sendControl(.windowPlacement(.init(mode: placement.mode == .virtual ? .virtual : .inPlace)))
@@ -166,7 +179,12 @@ final class WindowStreams: @unchecked Sendable {
 
   /// Stops streaming it; `notify` tells the viewer it is gone (the window closed on this Mac).
   func close(_ windowId: UInt32, notify: Bool) {
-    guard let stream = streams.removeValue(forKey: windowId) else { return }
+    let announced = parents.removeValue(forKey: windowId) != nil
+    for child in parents.filter({ $0.value == windowId }).keys { close(child, notify: true) }
+    let removed = streams.removeValue(forKey: windowId)
+    // Stop showing a dismissed popup before ScreenCaptureKit drains the encoder.
+    if notify && (announced || removed != nil) { session.sendControl(.windowClosed(.init(windowId: Int(windowId)))) }
+    guard let stream = removed else { return }
     stream.capture.close()
     session.removeStream(ssrc: stream.ssrc)
     placement.release(windowId)
@@ -182,7 +200,6 @@ final class WindowStreams: @unchecked Sendable {
     if focused == windowId { focused = nil }
     forget(windowId)
     if titles.removeValue(forKey: windowId) != nil { onWindowsChanged?(titles.keys.sorted().compactMap { titles[$0] }) }
-    if notify { session.sendControl(.windowClosed(.init(windowId: Int(windowId)))) }
     if streams.isEmpty { timer?.cancel(); timer = nil }
     rebalance()
   }
@@ -230,7 +247,16 @@ final class WindowStreams: @unchecked Sendable {
 
   /// A new window of a followed app: the viewer's proxy for that app decides to show it.
   private func tracked(_ event: WindowTracker.Event) {
-    guard case let .opened(window, parent) = event else { return }
+    guard case let .opened(window, parent) = event else {
+      // A dismissed menu may still have a queryable frame after becoming invisible.
+      // Normal windows can be minimized, so only retire tracked children here.
+      if case let .closed(id) = event, parents[id] != nil { close(id, notify: true) }
+      return
+    }
+    if let parent {
+      guard streams[parent] != nil else { return }
+      parents[window.id] = parent
+    }
     var title: NSString?
     var frame = window.frame
     _ = LHWindows.frameOfWindow(window.id, frame: &frame, title: &title)
@@ -279,12 +305,19 @@ final class WindowStreams: @unchecked Sendable {
     return nil
   }
 
-  private func makeCapture(_ windowId: UInt32, ssrc: UInt32, frame: CGRect, options: Options, bitrate: Int,
-                           generation: Int = 0, audioSsrc: UInt32? = nil) throws -> ScreenCapture {
+  private func captureSize(_ frame: CGRect, options: Options) -> CaptureSize.Size {
     let displayFrame = ScreenCapture.mainDisplayFrame
-    let size = CaptureSize.fitWindow(frame: frame, displayPixelWidth: Int(ScreenCapture.mainDisplayPixels.width),
-                                     displayWidth: displayFrame.width, scale: options.scale, viewport: options.viewport, maxShortSide: nil)
+    return CaptureSize.fitWindow(frame: frame, displayPixelWidth: Int(ScreenCapture.mainDisplayPixels.width),
+                                  displayWidth: displayFrame.width, scale: options.scale, viewport: options.viewport, maxShortSide: nil)
+  }
+
+  private func makeCapture(_ windowId: UInt32, ssrc: UInt32, frame: CGRect, options: Options, bitrate: Int,
+                           generation: UUID, audioSsrc: UInt32? = nil) throws -> ScreenCapture {
+    let size = captureSize(frame, options: options)
     let announcer = Announcer()
+    let alpha = options.alpha && WindowAlpha.fits(size.width, size.height) ? WindowAlphaEncoder() : nil
+    var split: (@Sendable (CVPixelBuffer, CVPixelBuffer, Double) -> Bool)?
+    if let alpha { split = { alpha.split($0, into: $1, captureUs: $2) } }
     let codec = options.codec
     var onAudio: (@Sendable (Data, Int64) -> Void)?
     if let audioSsrc {
@@ -293,30 +326,52 @@ final class WindowStreams: @unchecked Sendable {
     return try ScreenCapture(
       target: .window(windowId), width: size.width, height: size.height, codec: codec, bitrate: bitrate,
       onFrame: { [session] encoded in
-        if announcer.changed(encoded.width, encoded.height) {
+        let mask = alpha?.take(captureUs: encoded.captureUs)
+        if announcer.changed(encoded.width, encoded.height, alpha: mask) {
           session.sendControl(.windowStream(.init(windowId: Int(windowId), ssrc: ssrc, codec: codec == .h264 ? .h264 : .hevc,
-                                                  width: encoded.width, height: encoded.height)))
+                                                  width: encoded.width, height: encoded.height, alpha: mask)))
         }
         session.sendStream(ssrc: ssrc, encoded.data, paramSets: encoded.key ? encoded.paramSets : [], captureUs: encoded.captureUs)
       },
       onStopped: { [weak self] _ in
-        self?.queue.async {
+        self?.queue.async { [weak self] in
           guard let self, self.streams[windowId]?.generation == generation else { return }
           self.close(windowId, notify: true)
         }
       },
-      onAudio: onAudio)
+      onAudio: onAudio, onWindowPixels: split)
   }
 
   private func reopen(_ stream: Stream) {
     let bitrate = Self.allocate(total: total, windows: windowIds, focused: focused).windows[stream.windowId] ?? total / 4
+    let generation = UUID()
     guard let capture = try? makeCapture(stream.windowId, ssrc: stream.ssrc, frame: stream.frame, options: stream.options,
-                                         bitrate: bitrate, generation: stream.generation + 1, audioSsrc: stream.audioSsrc)
+                                         bitrate: bitrate, generation: generation, audioSsrc: stream.audioSsrc)
     else { return }
     let old = stream.capture
-    stream.generation += 1
+    stream.generation = generation
     stream.capture = capture
+    stream.resizing = false
     old.close()
+  }
+
+  /// Keep a single encoder feeding this SSRC. A stream may be resized again while
+  /// ScreenCaptureKit is applying a change, or replaced when it inherits app audio.
+  private func resizeCapture(_ stream: Stream) {
+    guard !stream.resizing else { return }
+    stream.resizing = true
+    let id = stream.windowId, capture = stream.capture, requested = stream.frame.size
+    capture.resizeWindow(captureSize(stream.frame, options: stream.options)) { [weak self] success in
+      self?.queue.async { [weak self] in
+        guard let self, let current = self.streams[id], current.capture === capture else { return }
+        current.resizing = false
+        if requested != current.frame.size {
+          self.resizeCapture(current)
+        } else if !success {
+          self.reopen(current)
+        }
+      }
+    }
   }
 
   private func sendFrame(_ stream: Stream, _ seen: CGRect) {
@@ -332,24 +387,26 @@ final class WindowStreams: @unchecked Sendable {
   /// Looks up where the window's buttons are and the colour around them, and tells the viewer once
   /// they moved; `reported` is the frame the viewer knows.
   private func findButtons(_ windowId: UInt32, reported: CGRect) {
-    guard let stream = streams[windowId] else { return }
+    guard parents[windowId] == nil, let stream = streams[windowId] else { return }
     var frame = CGRect.zero
     guard LHWindows.frameOfWindow(windowId, frame: &frame, title: nil) else { return }
-    // Where they were before the capture; read now only when they could not be read then. Where
-    // they are now is where the badge is.
+    // A fresh custom placement wins after a resize. Only the system's capture
+    // default (or a transient AX miss) needs the last known app placement.
     let now = TitleBarButtons.find(windowId: windowId, frame: frame)
-    let buttons = stream.buttonsBefore ?? TitleBarButtons.choose(read: now, remembered: TitleBarButtons.remembered(stream.bundleId))
+    let remembered = stream.buttons ?? TitleBarButtons.remembered(stream.bundleId)
+    let buttons = TitleBarButtons.choose(read: now, remembered: remembered) ?? stream.buttons
     guard buttons != stream.buttons || now != stream.badge else { return }
+    if buttons != stream.buttons { TitleBarButtons.remember(buttons, for: stream.bundleId) }
     stream.buttons = buttons
     stream.badge = now
     // Where they are goes out now; the colour around them follows once it is sampled.
     sendFrame(stream, reported)
     TitleBarButtons.log.info("window \(windowId) buttons \(String(describing: buttons), privacy: .public) badge \(String(describing: now), privacy: .public)")
     guard let buttons else { return }
-    let rect = TitleBarButtons.sampleRect(buttons: buttons, windowWidth: frame.width)
+    let rect = TitleBarButtons.sampleRect(buttons: now ?? buttons, windowWidth: frame.width)
     TitleBarButtons.sampleColor(windowId: windowId, rect: rect) { [weak self] color in
       self?.queue.async {
-        guard let self, let stream = self.streams[windowId], stream.buttons == buttons else { return }
+        guard let self, let stream = self.streams[windowId], stream.buttons == buttons, stream.badge == now else { return }
         stream.buttonsBackground = color
         self.sendFrame(stream, self.placement.reported(windowId, stream.frame))
       }
@@ -382,27 +439,31 @@ final class WindowStreams: @unchecked Sendable {
   private var ticks = 0
 
   private func watch() {
+    if !parents.isEmpty { tracker.check() }
     ticks += 1
     if ticks % Self.buttonsEvery == 0 {
       for stream in Array(streams.values) { findButtons(stream.windowId, reported: placement.reported(stream.windowId, stream.frame)) }
     }
     for stream in Array(streams.values) {
+      guard streams[stream.windowId] === stream else { continue }
       var frame = CGRect.zero
       guard LHWindows.frameOfWindow(stream.windowId, frame: &frame, title: nil) else {
         close(stream.windowId, notify: true)
         continue
       }
-      guard frame != stream.frame else { continue }
-      let resized = frame.size != stream.frame.size
-      stream.frame = frame
-      // Where the viewer knows it: a window on the virtual display is reported where it was.
-      let seen = placement.reported(stream.windowId, frame)
-      sendFrame(stream, seen)
-      // A new size reopens the capture at it; the viewer stretches the last frame meanwhile.
-      if resized {
-        reopen(stream)
-        findButtons(stream.windowId, reported: seen)
-      }
+      update(stream, frame: frame)
+    }
+  }
+
+  private func update(_ stream: Stream, frame: CGRect) {
+    guard frame != stream.frame, !frame.isEmpty else { return }
+    let resized = frame.size != stream.frame.size
+    stream.frame = frame
+    let seen = placement.reported(stream.windowId, frame)
+    sendFrame(stream, seen)
+    if resized {
+      resizeCapture(stream)
+      findButtons(stream.windowId, reported: seen)
     }
   }
 }

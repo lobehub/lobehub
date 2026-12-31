@@ -153,7 +153,7 @@ public final class HelperViewers: @unchecked Sendable {
         if let data = message.message?.data, let input = try? JSONDecoder().decode(InputMessage.self, from: data) { viewer.sendInput(input) }
       case "keyframe":
         if let windowId = message.windowId.map(UInt32.init) {
-          if let ssrc = session.ssrcWindow.first(where: { $0.value == windowId })?.key { viewer.requestKeyframe(ssrc: ssrc) }
+          if let stream = session.stream(for: windowId) { viewer.requestKeyframe(ssrc: UInt32(stream.ssrc)) }
         } else {
           viewer.requestKeyframe()
         }
@@ -225,7 +225,11 @@ public final class HelperViewers: @unchecked Sendable {
       let already = !(session.windowLinks[windowId]?.isEmpty ?? true)
       session.windowLinks[windowId, default: []].insert(key)
       if already {
-        if let ssrc = session.ssrcWindow.first(where: { $0.value == windowId })?.key { viewer.requestKeyframe(ssrc: ssrc) }
+        if let stream = session.stream(for: windowId) {
+          let message = JSONObject(StreamProtocol.encode(ControlMessage.windowStream(stream)))
+          session.links[key]?.send(ViewerLinkMessage(type: "control", message: message).frame())
+          viewer.requestKeyframe(ssrc: UInt32(stream.ssrc))
+        }
         return true
       }
       return false
@@ -233,7 +237,7 @@ public final class HelperViewers: @unchecked Sendable {
       let windowId = UInt32(ref.windowId)
       session.windowLinks[windowId]?.remove(key)
       if session.windowLinks[windowId]?.isEmpty == false { return true }
-      session.windowLinks[windowId] = nil
+      session.forgetWindow(windowId)
       return false
     default: return false
     }
@@ -334,7 +338,13 @@ public final class HelperViewers: @unchecked Sendable {
           return
         }
         self.windowControl(id, control)
-        // A window list goes to the app that asked for it; the rest to every app.
+        // Keep the mask on the same links as the video. Late metadata after
+        // window-closed has no subscribers and cannot recreate the route.
+        if case let .windowStream(stream) = control, let session = self.sessions[id] {
+          for key in session.windowLinks[UInt32(stream.windowId)] ?? [] { session.links[key]?.send(frame) }
+          return
+        }
+        // A window list goes to the app that asked for it.
         if case let .windows(list) = control, let session = self.sessions[id] {
           if let asker = session.takeAsker(for: list.launchBundleId) { session.links[asker]?.send(frame) }
           return
@@ -424,14 +434,9 @@ public final class HelperViewers: @unchecked Sendable {
     guard let session = sessions[id] else { return }
     switch control {
     case let .windowStream(stream):
-      let ssrc = UInt32(stream.ssrc)
-      if session.ssrcWindow[ssrc] != UInt32(stream.windowId) {
-        session.ssrcWindow[ssrc] = UInt32(stream.windowId)
-        session.viewer?.requestKeyframe(ssrc: ssrc)
-      }
+      if session.receive(stream) { session.viewer?.requestKeyframe(ssrc: UInt32(stream.ssrc)) }
     case let .windowClosed(ref):
-      session.ssrcWindow = session.ssrcWindow.filter { $0.value != UInt32(ref.windowId) }
-      session.windowLinks[UInt32(ref.windowId)] = nil
+      session.forgetWindow(UInt32(ref.windowId))
     case let .appAudio(audio): session.audioBundles[UInt32(audio.ssrc)] = audio.bundleId
     case let .appIconData(icon):
       let png = Data(base64Encoded: icon.png)
@@ -468,7 +473,9 @@ public final class HelperViewers: @unchecked Sendable {
   }
 
   private func forwardWindow(_ id: String, ssrc: UInt32, _ video: ViewerLinkVideo) {
-    guard let session = sessions[id], let windowId = session.ssrcWindow[ssrc], let keys = session.windowLinks[windowId] else { return }
+    guard let session = sessions[id], let stream = session.streams[ssrc] else { return }
+    let windowId = UInt32(stream.windowId)
+    guard let keys = session.windowLinks[windowId] else { return }
     let frame = ViewerLinkFrame.windowVideo(windowId: windowId, video: video)
     for key in keys { session.links[key]?.send(frame) }
   }
@@ -530,8 +537,12 @@ public final class HelperViewers: @unchecked Sendable {
     // Windows only this link had open stop streaming.
     for (windowId, keys) in session.windowLinks where keys.contains(key) {
       let rest = keys.subtracting([key])
-      session.windowLinks[windowId] = rest.isEmpty ? nil : rest
-      if rest.isEmpty { session.viewer?.sendControl(.closeWindow(.init(windowId: Int(windowId)))) }
+      if rest.isEmpty {
+        session.forgetWindow(windowId)
+        session.viewer?.sendControl(.closeWindow(.init(windowId: Int(windowId))))
+      } else {
+        session.windowLinks[windowId] = rest
+      }
     }
   }
 
