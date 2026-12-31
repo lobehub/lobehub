@@ -53,9 +53,10 @@ const styles = stylex.create({
       '[data-popup-open]': cssVar.colorFillTertiary,
     },
     backgroundImage: 'none',
+    // `:focus` keeps the default `none`; StyleX sorts `:focus` after `:focus-visible`, so
+    // listing it here would hide the keyboard ring below.
     outline: {
       'default': 'none',
-      ':focus': 'none',
       /* Keep a visible landmark for keyboard focus (mirrors DeviceCard). */
       ':focus-visible': `2px solid ${cssVar.colorPrimary}`,
     },
