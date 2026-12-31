@@ -464,10 +464,10 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           ) : null}
           {isEmpty && canEdit ? (
             <Center
+              data-open={generatorOpen}
               className={
                 sx(styles.emptyBackgroundActions, cardColor && styles.cardEmptyActions).className
               }
-              data-open={generatorOpen}
             >
               <Flexbox align={'center'} gap={8}>
                 <Text className={stylex.props(styles.emptyBackgroundHint).className}>
@@ -497,12 +497,11 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             <Flexbox
               horizontal
               align={'center'}
-              className={
-                sx(styles.backgroundActions, cardColor && styles.cardBackgroundActions).className
-              }
               data-open={generatorOpen}
               gap={2}
-              style={{ display: backgroundUrl ? undefined : 'none' }}
+              {...sx(styles.backgroundActions, cardColor && styles.cardBackgroundActions, {
+                display: backgroundUrl ? undefined : 'none',
+              })}
             >
               {canGenerate
                 ? renderCoverGenerator(
