@@ -46,6 +46,30 @@ describe('withAuvCommandHint', () => {
     expect(result.content).toMatch(/^input\.type does not exist/);
   });
 
+  it('says how to type on Windows when a keyboard command named a target', async () => {
+    const read = runHelp();
+    const message =
+      'PerformKeyboardInputs failed: Windows targeted keyboard input is not supported by this driver';
+    const content = JSON.stringify({
+      argv: ['invoke', 'input.pressKeys', 'ctrl', 'f', '--target', 'window:1182856'],
+      exitCode: 1,
+      output: { error: { message } },
+    });
+
+    const result = await withAuvCommandHint({ content, success: false }, read);
+    expect(result.content.startsWith(content)).toBe(true);
+    expect(result.content).toContain('Nothing was typed.');
+    expect(result.content).toContain('application.activate');
+    expect(result.content).toContain('without --target and --input-policy');
+
+    const fromError = await withAuvCommandHint(
+      { content: '', error: message, success: false },
+      read,
+    );
+    expect(fromError.content).toMatch(/^Nothing was typed\./);
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('leaves successes and other failures alone, without asking for the help', async () => {
     const read = runHelp();
     const ok = { content: stderr, success: true };
