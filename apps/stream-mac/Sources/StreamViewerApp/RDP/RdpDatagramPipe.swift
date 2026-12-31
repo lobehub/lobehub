@@ -27,6 +27,7 @@ final class RdpDatagramPipe: @unchecked Sendable {
   private var fromPc = 0
   private var toPc = 0
   private var dropped = 0
+  private var receivedBytes = 0
   private var closed = false
 
   init?(send: @escaping (Data) -> Void) {
@@ -80,9 +81,20 @@ final class RdpDatagramPipe: @unchecked Sendable {
     io.async { [self] in
       guard !lock.withLock({ closed }) else { return }
       let sent = data.withUnsafeBytes { Darwin.send(socket, $0.baseAddress, $0.count, 0) }
-      lock.withLock { if sent == data.count { fromPc += 1 } else { dropped += 1 } }
+      lock.withLock {
+        if sent == data.count {
+          fromPc += 1
+          receivedBytes += sent
+        } else {
+          dropped += 1
+        }
+      }
     }
   }
+
+  /// Bytes from the PC handed to FreeRDP since the last call: the stats' bitrate once RDP-UDP
+  /// carries the graphics (the TCP pipe then carries next to nothing).
+  func takeReceivedBytes() -> Int { lock.withLock { defer { receivedBytes = 0 }; return receivedBytes } }
 
   func close() {
     let wasOpen = lock.withLock { defer { closed = true }; return !closed }
@@ -95,7 +107,7 @@ final class RdpDatagramPipe: @unchecked Sendable {
       let n = buffer.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, MSG_DONTWAIT) }
       if n < 0 && errno == EINTR { continue }
       guard n > 0 else { return }
-      // More than the track carries: not a datagram RDP-UDP sends (its MTU is 1232).
+      // More than the track carries: not a datagram RDP-UDP sends (its MTU here is 1160).
       guard n <= Self.maxDatagram else {
         lock.withLock { dropped += 1 }
         continue

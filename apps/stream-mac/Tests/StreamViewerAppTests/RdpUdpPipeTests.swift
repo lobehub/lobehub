@@ -31,6 +31,18 @@ private func waitUntil(_ condition: () -> Bool) async {
   #expect(!RdpUdpSetting.reconnectsOverTcp(endedByUdp: true, shown: true, cancelled: true))
 }
 
+@Test func whatThePcSendsOverRdpUdpCountsTowardsTheBitrateTheStatsShow() async throws {
+  let pipe = try #require(RdpDatagramPipe(send: { _ in }))
+  let client = pipe.takeClient()
+  defer { close(client) }
+  pipe.receive(Data(repeating: 1, count: 100))
+  pipe.receive(Data(repeating: 2, count: 1160))
+  pipe.receive(Data(repeating: 3, count: RdpDatagramPipe.maxDatagram + 1))
+  await waitUntil { pipe.counts.fromPc == 2 }
+  #expect(pipe.takeReceivedBytes() == 1260, "datagrams handed to FreeRDP; the over-size one never was")
+  #expect(pipe.takeReceivedBytes() == 0, "taken once per second by the stats")
+}
+
 @Test func freeRdpsDatagramsReachTheTrackWholeAndTheTracksReachFreeRdp() async throws {
   let sent = Sent()
   let pipe = try #require(RdpDatagramPipe(send: sent.add))
