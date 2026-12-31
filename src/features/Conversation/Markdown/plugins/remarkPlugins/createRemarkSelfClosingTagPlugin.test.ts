@@ -9,7 +9,7 @@ const processMarkdown = (markdown: string, tagName: string) => {
   const processor = unified().use(remarkParse).use(createRemarkSelfClosingTagPlugin(tagName));
 
   const tree = processor.parse(markdown);
-  return processor.runSync(tree);
+  return processor.runSync(tree) as any;
 };
 
 describe('createRemarkSelfClosingTagPlugin', () => {
