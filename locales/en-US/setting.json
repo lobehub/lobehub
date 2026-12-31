@@ -3177,6 +3177,8 @@
   "systemAgent.asr.title": "Voice message transcription",
   "systemAgent.channelRouting.modelDesc": "Choose which agents reply to messages without @mentions. When off, all eligible agents reply.",
   "systemAgent.channelRouting.title": "Channel decision model",
+  "systemAgent.channelSummary.modelDesc": "Sums up a channel or thread when you use /summary. Only you see the summary.",
+  "systemAgent.channelSummary.title": "Channel summary",
   "systemAgent.contextCompression.modelDesc": "Model that summarizes long conversations when the prompt cache has expired",
   "systemAgent.contextCompression.title": "Context compression",
   "systemAgent.customPrompt.addPrompt": "Add custom prompt",

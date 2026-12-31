@@ -3164,6 +3164,8 @@
   "systemAgent.asr.title": "语音消息转写",
   "systemAgent.channelRouting.modelDesc": "为未 @ 成员的消息选择回复的 Agent。关闭后，所有符合条件的 Agent 都会回复。",
   "systemAgent.channelRouting.title": "频道决策模型",
+  "systemAgent.channelSummary.modelDesc": "使用 /summary 时，总结频道或子区里的对话。总结仅你可见。",
+  "systemAgent.channelSummary.title": "频道总结",
   "systemAgent.contextCompression.modelDesc": "提示缓存过期后，用于总结长对话的模型",
   "systemAgent.contextCompression.title": "上下文压缩",
   "systemAgent.customPrompt.addPrompt": "添加自定义提示",

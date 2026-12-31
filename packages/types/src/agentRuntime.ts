@@ -29,6 +29,8 @@ export enum RequestTrigger {
   Bot = 'bot',
   /** Agent builder suggestion chips. */
   BuilderSuggestion = 'builder_suggestion',
+  /** A person's private summary of a Channel conversation. */
+  ChannelSummary = 'channel_summary',
   Chat = 'chat',
   Cli = 'cli',
   /** Context compression summary that replaces older messages in a conversation. */
