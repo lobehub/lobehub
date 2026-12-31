@@ -17,6 +17,7 @@ import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { ToolExecutionService } from '@/server/services/toolExecution';
 
 import { agentId, type Engine, type Scenario, topicId, userId } from './flow.testHelper';
 import { openPlayers, type Players } from './players.testHelper';
@@ -101,6 +102,19 @@ const seen = (events: RunEvent[]) => {
   );
 };
 
+/** Which of the calls that run at once is over first is chance. */
+const inCallOrder = (events: ReturnType<typeof seen>) => {
+  const isEnd = ({ type }: { type: string }) => type === 'tool_call.completed';
+  return events.flatMap((event: any, index: number) => {
+    if (!isEnd(event)) return [event];
+    if (index > 0 && isEnd(events[index - 1])) return [];
+    const next = events.findIndex((other: any, at: number) => at > index && !isEnd(other));
+    return events
+      .slice(index, next)
+      .sort((a: any, b: any) => a.data.toolCall.id.localeCompare(b.data.toolCall.id));
+  });
+};
+
 /** The previous engine counts what it used per run, and an answer makes another run there. */
 const sumOf = (usages: Run['usage'][]) =>
   usages.reduce<Record<string, number>>((sum, usage) => {
@@ -154,7 +168,7 @@ interface Caller {
 }
 type Story = Pick<Scenario, 'agent' | 'end' | 'replies'> & {
   body?: object;
-  /** Is cancelled in the middle of an answer. */
+  /** Is cancelled in the middle of an answer or a call. */
   isCut?: boolean;
   /** Goes on after the first run stopped. */
   next?: (caller: Caller) => Promise<unknown>;
@@ -206,7 +220,7 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
       parts,
     };
     let first: Promise<unknown> | undefined;
-    await players.play(
+    const { requests } = await players.play(
       {
         act: async ({ operationId }) => {
           await story.while?.(operationId, caller);
@@ -238,10 +252,13 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
     for (const id of new Set(parts.map(({ id }) => id))) runs.push(await getRun(id));
     return {
       notes,
-      parts: parts.map(({ events }) => seen(events)),
+      parts: parts.map(({ events }) => inCallOrder(seen(events))),
+      // The API gives each message an id of its own.
+      requests: requests.map(({ body }) => body.replaceAll(/msg_\w+?(?=_\d|\W)/g, 'message')),
       run: {
         ...shownOf(runs.at(-1)!),
-        // The previous engine reads an answer to its end, and so learns what it cost, after a cancel.
+        // The previous engine reads an answer to its end after a cancel, and so learns what it cost,
+        // and counts a call that was stopped.
         usage: story.isCut ? undefined : sumOf(runs.map(({ usage }) => usage)),
       },
     };
@@ -300,6 +317,30 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
               10_000,
             );
             release();
+          },
+        };
+      }));
+    it('is cancelled while it makes a call', () =>
+      compare(() => {
+        let release = () => {};
+        const hold = new Promise<void>((resolve) => (release = resolve));
+        const { executeTool } = ToolExecutionService.prototype;
+        const execute = vi.spyOn(ToolExecutionService.prototype, 'executeTool');
+        execute.mockImplementation(async function (this: ToolExecutionService, ...args) {
+          await hold;
+          return executeTool.apply(this, args);
+        });
+        return {
+          end: 'interrupted',
+          isCut: true,
+          replies: [asks('call_1')],
+          while: async (id, { note }) => {
+            await vi.waitFor(() => expect(execute).toHaveBeenCalled(), 10_000);
+            // Until the start of the call was told.
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            note('cancel', { ...(await call('POST', `/${id}/cancel`)), id: undefined });
+            release();
+            execute.mockRestore();
           },
         };
       }));
@@ -374,6 +415,26 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
         },
       })),
     );
+    it('has its contexts replaced, before and after an answer', () => {
+      const page = (text: string) => ({ contexts: [{ content: text, name: 'page' }] });
+      return compare(() => {
+        const replace = (id: string, text: string) => call('PUT', `/${id}/context`, page(text));
+        return {
+          body: { ...asking, ...page('The first page') },
+          replies: [asks('call_1'), asks('call_2'), answer],
+          next: async ({ answer, note, parts }) => {
+            await answer('call_1', { action: 'approve' });
+            const { id } = parts.at(-1)!;
+            note('replaced', { ...(await replace(id, 'The second page')), id: undefined });
+            await answer('call_2', { action: 'approve' });
+            for (const [index, text] of ['first', 'first', 'second'].entries())
+              expect(players.vendor.requests[index].body).toContain(`The ${text} page`);
+            const late = await send('PUT', `/${parts.at(-1)!.id}/context`, page('Too late'));
+            note('late', [late.status, (await late.json()).message]);
+          },
+        };
+      });
+    });
     it('is cancelled', () =>
       compare(() => ({
         body: asking,

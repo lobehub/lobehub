@@ -6,9 +6,10 @@ import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
-import type { HostOperation } from '../host/operation';
+import { type HostOperation, isEnded } from '../host/operation';
 import { openAsk } from '../start/ask';
 import { acceptedTurn } from '../start/launch';
+import { findTurn } from './access';
 
 /** The calls a turn asks a person about, and the messages that hold them. */
 export async function heldCalls(
@@ -58,18 +59,26 @@ export async function requestOfTurn(operation: HostOperation) {
 const takenWithinMs = 20_000;
 const lookMs = 100;
 
+/** The engine accepts what is asked of a turn before the turn has done it. */
+const until = async (isDone: () => Promise<boolean>) => {
+  const latest = Date.now() + takenWithinMs;
+  while (Date.now() < latest && !(await isDone()))
+    await new Promise((resolve) => setTimeout(resolve, lookMs));
+};
+
+/** Waits until a turn that waited for a person, and was stopped, is stored as ended. */
+export const untilStopped = (db: LobeChatDatabase, turnId: string) =>
+  until(async () => isEnded(await findTurn(db, turnId)));
+
 /**
- * Waits until the turn stored the decision about a call. The engine accepts it before that, and
- * whoever read the turn meanwhile would find it waiting as before.
+ * Waits until the turn stored the decision about a call. Whoever read the turn before that would
+ * find it waiting for the same decision.
  */
-export async function untilDecided(db: LobeChatDatabase, toolMessageId: string) {
-  const until = Date.now() + takenWithinMs;
-  while (Date.now() < until) {
+export const untilDecided = (db: LobeChatDatabase, toolMessageId: string) =>
+  until(async () => {
     const [row] = await db
       .select({ status: sql<string | null>`${messagePlugins.intervention} ->> 'status'` })
       .from(messagePlugins)
       .where(eq(messagePlugins.id, toolMessageId));
-    if (row?.status !== 'pending') return;
-    await new Promise((resolve) => setTimeout(resolve, lookMs));
-  }
-}
+    return row?.status !== 'pending';
+  });

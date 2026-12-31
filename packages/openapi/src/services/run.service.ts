@@ -43,6 +43,7 @@ import {
   heldCalls,
   requestOfTurn,
   untilDecided,
+  untilStopped,
 } from '@/server/services/goAgentRuntime/turn/publicRun';
 import { createHeteroTraceRecorder } from '@/server/services/heterogeneousAgent/finalizeTrace';
 import { redisService } from '@/server/services/redis';
@@ -419,7 +420,6 @@ export class RunRestService extends BaseService {
         ...modelOverride,
         prompt: input.input,
         runAt: input.scheduledAt,
-        trigger: RequestTrigger.Api,
       });
       return {
         id: null,
@@ -700,6 +700,7 @@ export class RunRestService extends BaseService {
         if (!result.success) {
           throw this.createConflictError('The run could not be cancelled; try again.');
         }
+        if (isGoOperation(id) && status === 'waiting_for_human') await untilStopped(this.db, id);
       }
       if (isHeteroCallerToolRun(row)) await redisService.heteroCallerTools.clear(id);
     }
@@ -957,6 +958,10 @@ export class RunRestService extends BaseService {
 
   // ==================== Context ====================
 
+  private runFinishedConflict() {
+    return this.createConflictError('The run has finished; start a new run with its context');
+  }
+
   private heteroContextConflict() {
     return this.createConflictError(
       'Agents on an external runtime cannot replace contexts while the run is live',
@@ -1077,11 +1082,16 @@ export class RunRestService extends BaseService {
   ): ServiceResult<ReplaceRunContextResult> {
     const row = await this.requireWritableRun(id);
     if (isAgentOperationSettled(row.status)) {
-      throw this.createConflictError('The run has finished; start a new run with its context');
+      throw this.runFinishedConflict();
     }
     if (isHeteroCallerToolRun(row)) throw this.heteroContextConflict();
     if (row.chatGroupId) throw this.createConflictError('Contexts are not supported on group runs');
     await this.storeContexts(id, body.contexts);
+    // The Go engine ends a run on its own, and dropped what was stored for it when it did.
+    if (isGoOperation(id) && isAgentOperationSettled((await this.requireRun(id)).status)) {
+      await redisService.agentRunContext.discard(id);
+      throw this.runFinishedConflict();
+    }
     this.log('info', 'Run context replaced', { count: body.contexts.length, operationId: id });
     return { id, state: 'next_call' };
   }

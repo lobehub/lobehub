@@ -58,6 +58,9 @@ const isMade = (row: WrittenRow) =>
   row.intervention?.status !== 'rejected' &&
   (row.metadata?.toolExecutionTimeMs !== undefined || !hasResult(row));
 
+/** A call that was stopped with its turn has a text in place of its result. */
+const isOver = (row: WrittenRow) => hasResult(row) && row.intervention?.status !== 'aborted';
+
 const toolOf = ({ callId, tool }: WrittenRow) => ({ ...tool, id: callId });
 
 const failureOf = ({ error }: HostOperation) => {
@@ -172,17 +175,19 @@ export function runEvents(
       const isHere = had.major === major && had.minor >= base;
       const known = isHere ? (had.minor - base) / places : 0n;
       let over = known < everyCall ? known : 0n;
-      for (const row of made) {
+      const inOrder = made
+        .filter(isOver)
+        .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime());
+      for (const row of inOrder) {
         const bit = 1n << BigInt(calls.indexOf(row));
-        const isDone = hasResult(row);
-        if (over & bit || (!isDone && !ended)) continue;
+        if (over & bit) continue;
         over |= bit;
         at(
           over,
           0,
           {
             data: {
-              isSuccess: isDone && !row.error,
+              isSuccess: !row.error,
               payload: { toolCalling: toolOf(row) },
               result: { content: row.content },
             },
@@ -191,7 +196,7 @@ export function runEvents(
           row,
         );
       }
-      if (!ended && !made.every(hasResult)) return false;
+      if (!made.every(isOver)) return false;
       if (stage.kind === 'calls') {
         if (stages.length > 1) continue;
         // The calls that somebody has to allow get their rows once these are over.

@@ -38,12 +38,9 @@ export interface ScheduleAgentRunDeps extends PrecreatedTopicDeps {
  */
 export const scheduleAgentRun = async (
   deps: ScheduleAgentRunDeps,
-  params: ScheduleAgentRunParams & {
-    /** What asked for the run, if that has a say in its engine. The run itself is `scheduled`. */
-    trigger?: RequestTrigger;
-  },
+  params: ScheduleAgentRunParams,
 ): Promise<ScheduleAgentRunResult> => {
-  const { agentId, slug, prompt, runAt, fileIds, groupId, model, provider, trigger } = params;
+  const { agentId, slug, prompt, runAt, fileIds, groupId, model, provider } = params;
 
   if (!agentId && !slug) throw new Error('Either agentId or slug must be provided');
 
@@ -72,7 +69,6 @@ export const scheduleAgentRun = async (
     agentConfig,
     drawnAs: topicId,
     groupId,
-    request: { trigger },
     starting: snapshot,
   });
   const newTopic = {

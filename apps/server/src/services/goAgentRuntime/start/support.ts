@@ -1,6 +1,6 @@
 import { runsExternalAgent } from '@lobechat/const';
 import { isUndecidedTopic, rolloutChange, rolloutDraw } from '@lobechat/const/harness';
-import { type ChatTopicMetadata, RequestTrigger } from '@lobechat/types';
+import type { ChatTopicMetadata } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
@@ -9,9 +9,9 @@ import { newTopicsClosed, openRollout } from '@/server/modules/GoAgentRuntime/ad
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import type { NewTopicOutcome, RolloutFallback } from '@/server/utils/agentRuntimeHostObservation';
+import type { NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 
-type EngineRequest = Pick<InternalExecAgentParams, 'autoStart' | 'functionTools' | 'trigger'>;
+type EngineRequest = Pick<InternalExecAgentParams, 'autoStart' | 'functionTools'>;
 type EngineAgent = Pick<RunAgent['agentConfig'], 'agencyConfig' | 'chatConfig'>;
 
 /** The first thing the Go engine cannot do for a request, and what to tell whoever sent it. */
@@ -89,8 +89,12 @@ export function visitorTopicOutcome(agentConfig: EngineAgent): NewTopicOutcome |
   if (prefersGo(agentConfig)) return readGoAgentRuntimeDeployment() ? 'visitor' : 'not_deployed';
 }
 
-/** What keeps the Go engine from a round, if anything does. */
-async function engineObstacle(
+/**
+ * What keeps the Go engine from a round, if anything does. In a topic that nobody chose the engine
+ * for, such a round runs on the previous one: nobody should lose a message over a choice they never
+ * made.
+ */
+export async function rolloutObstacle(
   owner: Owner,
   { agentConfig, groupId, request = {}, shareGate, starting: { model, provider } }: Round,
 ): Promise<NewTopicOutcome | undefined> {
@@ -104,19 +108,6 @@ async function engineObstacle(
   if (shareGate || relaysCalls()) return;
   return (await resolveProviderRelay({ ...owner, provider })) && 'client_relay';
 }
-
-/**
- * What keeps a round off the Go engine in a topic that nobody chose the engine for, if anything
- * does. Such a round runs on the previous one: nobody should lose a message over a choice they never
- * made. So does a run of the public API, whose caller cannot follow and answer it on the Go engine
- * yet. Where somebody chose that engine, only `engineObstacle` counts.
- */
-export const rolloutObstacle = async (
-  owner: Owner,
-  round: Round,
-): Promise<NewTopicOutcome | RolloutFallback | undefined> =>
-  (await engineObstacle(owner, round)) ??
-  (round.request?.trigger === RequestTrigger.Api ? 'api' : undefined);
 
 /**
  * Whether a new topic starts on the Go engine: `chosen` when its agent is set to it and it can run
@@ -137,7 +128,7 @@ export async function newTopicOutcome(
     return isHit && !(await rolloutObstacle(owner, round)) ? 'rollout' : undefined;
   }
   if (!readGoAgentRuntimeDeployment()) return 'not_deployed';
-  const reason = await engineObstacle(owner, round);
+  const reason = await rolloutObstacle(owner, round);
   // The switch comes before the models of a device, see `newTopicOutcomes`.
   return reason === 'client_relay' || !reason
     ? ((await newTopicsClosed()) ?? reason ?? 'chosen')
