@@ -124,7 +124,6 @@ describe('workspace settings useCategory', () => {
     );
 
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
     ]);
@@ -138,7 +137,7 @@ describe('workspace settings useCategory', () => {
       result.current
         .find((group) => group.key === WorkspaceSettingsGroupKey.Data)
         ?.items.map((item) => item.key),
-    ).toEqual([WorkspaceSettingsTabs.Trash]);
+    ).toEqual([WorkspaceSettingsTabs.Trash, WorkspaceSettingsTabs.OAuthApps]);
   });
 
   it('groups devices, subscription accounts and environments & credentials under Runtime', () => {
@@ -215,19 +214,22 @@ describe('workspace settings useCategory', () => {
     expect(getItemKeys()).toContain(WorkspaceSettingsTabs.Devices);
   });
 
-  it('always shows OAuth Apps', () => {
+  // The workspace owns its OAuth apps, so they are not an account setting.
+  it('lists OAuth Apps with the workspace settings, right above API Key', () => {
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
-    const systemGroup = result.current.find(
-      (group) => group.key === WorkspaceSettingsGroupKey.System,
-    );
-    const agentGroup = result.current.find(
-      (group) => group.key === WorkspaceSettingsGroupKey.Agent,
-    );
+    const dataGroup = result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Data);
 
-    expect(systemGroup?.items.map((item) => item.key)).toContain(WorkspaceSettingsTabs.OAuthApps);
-    expect(agentGroup?.items.map((item) => item.key)).not.toContain(
+    expect(dataGroup?.scope).toBe('space');
+    expect(dataGroup?.items.map((item) => item.key)).toEqual([
+      WorkspaceSettingsTabs.Trash,
       WorkspaceSettingsTabs.OAuthApps,
-    );
+      WorkspaceSettingsTabs.APIKey,
+    ]);
+    expect(
+      result.current
+        .filter((group) => group.scope === 'account')
+        .flatMap((group) => group.items.map((item) => item.key)),
+    ).not.toContain(WorkspaceSettingsTabs.OAuthApps);
   });
 
   it('exposes API Key settings to members', () => {
@@ -254,7 +256,6 @@ describe('workspace settings useCategory', () => {
     );
 
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
     ]);

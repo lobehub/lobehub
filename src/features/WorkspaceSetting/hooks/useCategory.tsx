@@ -409,6 +409,13 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Trash,
               label: t('tab.trash'),
             },
+            // The workspace owns its OAuth apps. Every role reads the list; the
+            // server keeps creating and editing them to Admin-or-higher.
+            {
+              icon: AppWindowIcon,
+              key: WorkspaceSettingsTabs.OAuthApps,
+              label: tAuth('tab.oauthApps'),
+            },
             canCreateContent && {
               icon: KeyIcon,
               key: WorkspaceSettingsTabs.APIKey,
@@ -420,8 +427,7 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           title: t('group.data'),
         },
         // App preferences of the account set — low-frequency, so the sidebar
-        // starts it collapsed. Diagnostics (desktop only) and Labs are user preferences; OAuth
-        // apps keep their Labs gate.
+        // starts it collapsed. Diagnostics (desktop only) and Labs are user preferences.
         {
           items: [
             isDesktop && {
@@ -440,11 +446,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: Stethoscope,
               key: WorkspaceSettingsTabs.Advanced,
               label: t('tab.diagnostics'),
-            },
-            {
-              icon: AppWindowIcon,
-              key: WorkspaceSettingsTabs.OAuthApps,
-              label: tAuth('tab.oauthApps'),
             },
             {
               icon: FlaskConical,
