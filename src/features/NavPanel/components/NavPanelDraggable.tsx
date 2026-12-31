@@ -193,7 +193,12 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
             visibility, so the layer is force-hidden like HomeLayout does. */}
           {homeContent && (
             <Activity mode={isHomeActive ? 'visible' : 'hidden'} name="NavPanelHome">
-              <div {...sx(styles.layer, !isHomeActive && hiddenLayerStyle)}>{homeContent}</div>
+              <div
+                className={stylex.props(styles.layer).className}
+                style={isHomeActive ? undefined : hiddenLayerStyle}
+              >
+                {homeContent}
+              </div>
             </Activity>
           )}
           {!isHomeActive && (
