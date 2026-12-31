@@ -124,7 +124,7 @@ export function extractMediaMetadata(msg: WechatRawMessage): Attachment[] {
       }
       case MessageItemType.VOICE: {
         if (!item.voice_item) break;
-        // Voice arrives as SILK but is decoded to WAV on download (see
+        // Voice arrives as SILK or raw Opus but is decoded to WAV on download (see
         // `decodeWechatVoice`), so advertise the shape consumers will get.
         attachments.push({
           mimeType: 'audio/wav',
@@ -195,11 +195,11 @@ export async function downloadMediaFromRawMessage(
         case MessageItemType.VOICE: {
           if (!hasCdnMedia(item) || !item.voice_item?.media) break;
           const voiceBuf = await api.downloadCdnMedia(item.voice_item.media);
-          // Raw SILK is unplayable in browsers and unsupported by audio-capable
+          // Raw SILK and Opus are unplayable in browsers and unsupported by audio-capable
           // models; decode to WAV here so every downstream consumer gets a
           // real audio file (a failed decode falls back to the raw bytes).
           const voice = await decodeWechatVoice(voiceBuf, item.voice_item, (error) =>
-            warn(`[wechat] voice decode failed, keeping raw SILK bytes: ${String(error)}`),
+            warn(`[wechat] voice decode failed, keeping the raw bytes: ${String(error)}`),
           );
           attachments.push({
             buffer: voice.buffer,
