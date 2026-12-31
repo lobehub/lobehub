@@ -1,36 +1,52 @@
 # LobeHub Go services
 
-One Go module for the services of LobeHub that are written in Go. LobeHub works without them: nothing in the main server calls this code unless a deployment turns it on, and the Docker image does not contain it yet.
+One Go module for the services of LobeHub that are written in Go. LobeHub works without them: the main server only calls a service whose address it has been given, and its Docker image contains none of them.
 
-| Path                                                                                                                       | Content                                                                                      |
-| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `cmd/oidc`                                                                                                                 | The open-source program. It only passes `business.Default()` to `server.Run`                 |
-| `pkg/oidc/server`                                                                                                          | Configuration, start and stop, health checks, the internal port                              |
-| `pkg/caller`                                                                                                               | Which internal service sent a request, by its token or certificate                           |
-| `pkg/mtls`                                                                                                                 | The certificates by which internal services know each other                                  |
-| `pkg/access`                                                                                                               | Which internal service may call which method                                                 |
-| `internal/observe`                                                                                                         | Log lines and metrics of Agent Runtime and its gateway                                       |
-| `pkg/oidc/business`                                                                                                        | Business Slots: what a deployment may replace                                                |
-| `pkg/oidc/store`                                                                                                           | Queries, the generated code for them, and `grants.sql`                                       |
-| `pkg/oidc/provider`                                                                                                        | The OAuth and OpenID Connect endpoints                                                       |
-| `pkg/oidc/tokens`                                                                                                          | The kinds of internal tokens, and who may ask for them                                       |
-| `pkg/verify`                                                                                                               | For services that check a token: a copy of the public keys                                   |
-| `pkg/oidc/internal/apps`                                                                                                   | The OAuth apps that users create                                                             |
-| `pkg/oidc/internal/metrics`                                                                                                | What Prometheus reads                                                                        |
-| `pkg/oidc/internal/rpc`, `pkg/oidc/internal/host`                                                                          | The internal API, and the calls back to the main service                                     |
-| `pkg/oidc/connector`                                                                                                       | LobeHub's own metadata as a client of other services                                         |
-| `pkg/oidc/clients`, `pkg/oidc/keys`                                                                                        | Client metadata; signing keys, cookie signatures and stored secrets                          |
-| `internal/agentgateway`, `cmd/agent-runtime-gateway`                                                                       | Carries events to clients, calls to devices ([README](internal/agentgateway/README.md))      |
-| `internal/agentruntime`, `cmd/agent-runtime-worker`, `cmd/agent-runtime-watchdog`                                          | Runs agents, and watches over their turns ([README](internal/agentruntime/README.md))        |
-| `internal/devicegateway`                                                                                                   | Where devices are connected, and their calls                                                 |
-| `internal/bridge`                                                                                                          | The connection to the gateways of LobeHub on Cloudflare                                      |
-| `internal/redisdb`, `internal/agenda`, `internal/settings`, `internal/redact`                                              | What the gateway and Agent Runtime share                                                     |
-| `pkg/agentruntime`, `pkg/contextengine`, `pkg/conversationflow`, `pkg/modelruntime`, `pkg/modelbank`, `pkg/tokenestimator` | Ports of the packages in `packages/` with these names                                        |
-| `pkg/sharp`, `pkg/js`                                                                                                      | What sharp makes of an image, and the parts of JavaScript that decide the bytes of a request |
-| `internal/parity`, `scripts`                                                                                               | The comparison with the engine in TypeScript ([README](internal/parity/README.md))           |
-| `internal/testutil`                                                                                                        | What several tests need                                                                      |
-| `pkg/testdb`                                                                                                               | A database for each test, built from the real migrations                                     |
-| `gen`, `schema.sql`, `pkg/testdb/triggers.sql`, `*/store/db`                                                               | Generated. Do not edit                                                                       |
+| Service                      | What it does                                                                         | The main server uses it with                 | More                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------- | ----------------------------------------- |
+| `cmd/oidc`                   | Signs people and OAuth apps in, and signs the internal tokens                        | `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN`     | [Below](#oidc-service)                    |
+| `cmd/agent-runtime-worker`   | Runs agents: the engine in Go, next to the one in TypeScript                         | `AGENT_RUNTIME_WORKER_URL` and what it needs | [README](internal/agentruntime/README.md) |
+| `cmd/agent-runtime-gateway`  | Carries the events of a run to clients, and calls to devices                         | The same                                     | [README](internal/agentgateway/README.md) |
+| `cmd/agent-runtime-watchdog` | Finds turns that no worker continues, and puts them back into the queue or ends them | Nothing calls it                             | [README](internal/agentruntime/README.md) |
+
+The [Dockerfile](Dockerfile) builds one image with the worker, the gateway and the watchdog. The OIDC service has none here; build it with `go build ./cmd/oidc`. `cmd/render-request` and `cmd/replay-turn` are no services: they [compare the two engines](internal/parity/README.md).
+
+Both engines have to behave the same. Before changing one, read the [`go-agent-engine`](../.agents/skills/go-agent-engine/SKILL.md) skill.
+
+## Packages
+
+| Path                                                                                                                       | Content                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Shared**                                                                                                                 |                                                                                                                          |
+| `pkg/shutdown`                                                                                                             | [How a service stops](#how-a-service-stops)                                                                              |
+| `pkg/caller`                                                                                                               | Which internal service sent a request, by its token or certificate                                                       |
+| `pkg/mtls`                                                                                                                 | The [certificates](#certificates-instead-of-tokens) by which internal services know each other                           |
+| `pkg/access`                                                                                                               | Which internal service may call which method                                                                             |
+| `pkg/verify`                                                                                                               | For services that check a token: a copy of the public keys                                                               |
+| **OIDC service**                                                                                                           |                                                                                                                          |
+| `pkg/oidc/server`                                                                                                          | Configuration, start and stop, health checks, the internal port                                                          |
+| `pkg/oidc/business`                                                                                                        | [Business Slots](#business-slots): what a deployment may replace                                                         |
+| `pkg/oidc/provider`                                                                                                        | The OAuth and OpenID Connect endpoints                                                                                   |
+| `pkg/oidc/tokens`                                                                                                          | The kinds of internal tokens, and who may ask for them                                                                   |
+| `pkg/oidc/store`                                                                                                           | Queries, the generated code for them, and `grants.sql`                                                                   |
+| `pkg/oidc/clients`, `pkg/oidc/keys`                                                                                        | Client metadata; signing keys, cookie signatures and stored secrets                                                      |
+| `pkg/oidc/connector`                                                                                                       | LobeHub's own metadata as a client of other services                                                                     |
+| `pkg/oidc/internal`                                                                                                        | The OAuth apps that users create, the internal API, the calls back to the main server, metrics                           |
+| **Agent Runtime**                                                                                                          |                                                                                                                          |
+| `internal/agentruntime`                                                                                                    | The worker and the watchdog: the engine, its state in Redis and its rows in PostgreSQL                                   |
+| `internal/agentgateway`, `internal/devicegateway`                                                                          | The gateway: events for clients; where devices are connected, and their calls                                            |
+| `internal/bridge`                                                                                                          | The connection to the gateways of LobeHub on Cloudflare                                                                  |
+| `internal/redisdb`, `internal/agenda`, `internal/settings`, `internal/redact`, `internal/observe`                          | What these services share: Redis and its keys, lists of due work, settings, what a visitor may not see, logs and metrics |
+| `pkg/agentruntime`, `pkg/contextengine`, `pkg/conversationflow`, `pkg/modelruntime`, `pkg/modelbank`, `pkg/tokenestimator` | Ports of the packages in `packages/` with these names                                                                    |
+| `pkg/sharp`, `pkg/js`                                                                                                      | What sharp makes of an image, and the parts of JavaScript that decide the bytes of a request                             |
+| **Tests and tools**                                                                                                        |                                                                                                                          |
+| `pkg/testdb`                                                                                                               | A database for each test, built from the real migrations                                                                 |
+| `internal/testutil`                                                                                                        | What several tests need                                                                                                  |
+| `internal/parity`, `scripts`                                                                                               | The comparison with the engine in TypeScript, and the data exported from it                                              |
+| **Generated, do not edit**                                                                                                 |                                                                                                                          |
+| `gen`, `schema.sql`, `pkg/testdb/triggers.sql`, `*/store/db`                                                               | See [below](#generated-code)                                                                                             |
+
+Code that another module needs is in `pkg`. Nothing there may import `internal`, which only this module can use. CI checks it.
 
 ## Generated code
 
@@ -43,21 +59,9 @@ bun run go:generate
 
 `schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`. That includes what the triggers of the search sync write, as they act with the rights of whoever changes a row. A script installs them instead of a migration, so `triggers.sql` is an export of them, and every test database has them. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
 
-## Business Slots
+## OIDC service
 
-Another module replaces a slot by calling `server.Run` with its own values:
-
-```go
-func main() {
-	slots := business.Default()
-	slots.Rules = rules
-	server.Run(slots)
-}
-```
-
-Code that another module needs is in `pkg`. Nothing there may import `internal`, which only this module can use.
-
-## Configuration
+### Configuration
 
 | Variable                                   | Meaning                                                                                                                                                                                                         |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -87,6 +91,18 @@ To change a key, first add the new one behind the old one in `JWKS_KEY`, everywh
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the internal port, and on that of `OIDC_METRICS_ADDR`, which is the better one for probes: it stays open until the process ends.
 
 Prometheus finds under `/metrics` how long requests took and how they ended (`lobehub_oidc_http_request_duration_seconds`, by port, route and status code), what was issued (`lobehub_oidc_tokens_total`), and whether requests wait for a database connection (`lobehub_oidc_db_*`), besides the usual numbers of the Go runtime and the process.
+
+### Business Slots
+
+`cmd/oidc` only passes `business.Default()` to `server.Run`. Another module replaces a slot by calling it with its own values:
+
+```go
+func main() {
+	slots := business.Default()
+	slots.Rules = rules
+	server.Run(slots)
+}
+```
 
 ## How a service stops
 
@@ -131,17 +147,25 @@ Metrics: `lobehub_internal_tls_not_after_seconds` (when the certificate in use e
 
 ## Tests
 
+They need disposable databases: a PostgreSQL with pgvector and, for Agent Runtime and its gateway, a Redis 7.
+
 ```bash
 docker run --rm -d -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test pgvector/pgvector:pg17
+docker run --rm -d -p 127.0.0.1:56379:6379 redis:7-alpine redis-server --save "" --appendonly yes --appendfsync always --maxmemory-policy noeviction
 export GO_TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:55432/postgres
-cd go && go vet ./... && go test -race -count=1 ./...
+export GO_TEST_REDIS_URL=redis://127.0.0.1:56379
+export GOFLAGS=-tags=nodynamic
+cd go && gofmt -l . && go vet ./... && go test -race -count=1 -p 2 -timeout 30m ./...
 ```
 
-`-count=1` matters: Go caches results without noticing a changed migration. The databases are left behind when a run is killed, so use a container that can be thrown away.
+- `-count=1` matters: Go caches results without noticing a changed migration.
+- `-p 2` tests two packages at a time. More slow each other down until tests with a time limit fail.
+- `nodynamic` is how the image is built. Without it, a build of the worker without cgo fails on Linux.
+- The databases are left behind when a run is killed, so use a container that can be thrown away.
 
-Tests that need the database are skipped without the variable, except in CI. The gateway and Agent Runtime also need a disposable Redis 7 in `GO_TEST_REDIS_URL`, and `-tags nodynamic` on every command.
+For the OIDC service and the shared packages, `./pkg/oidc/... ./pkg/access ./pkg/caller ./pkg/mtls ./pkg/shutdown ./pkg/verify` take about a minute and need no Redis. Tests that miss a database are skipped, except in CI, which also runs those of Agent Runtime against a Valkey cluster.
 
-The comparison sends the same requests to the provider in Node and to this service, and expects the same answers, cookies and rows:
+The other two run in the root of the repository. This one sends the same requests to the provider in Node and to the OIDC service, and expects the same answers, cookies and rows:
 
 ```bash
 export OIDC_PARITY_DATABASE_URL=$GO_TEST_DATABASE_URL
