@@ -109,7 +109,9 @@ export const resolveMatchedRouter = async (
   const resolvedRouters = await resolveRouters(deps, {
     model,
     ...(metadata ? { metadata } : {}),
-    ...(method ? { method } : {}),
+    // Only include `method` for voice cloning so existing dynamic routers that inspect
+    // request context for chat/image/video/tts keep the exact shape they expect.
+    ...(method === 'cloneVoice' ? { method } : {}),
     ...(pricingContext ? { pricingContext } : {}),
   });
   const baseURL = deps.options.baseURL;
