@@ -1,5 +1,9 @@
 import type { ServerDefaultHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
-import { createStaticStyles } from '@lobehub/ui';
+import {
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the model tags render inside lobe-ui Select's trigger value, no slot reaches them
+  createStaticStyles,
+} from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import type { LobeDefaultAiModelListItem } from 'model-bank';
 
 import { ModelItemRender, TAG_CLASSNAME } from '@/components/ModelSelect';
@@ -19,22 +23,29 @@ export const resolveServerDefaultAgentModels = (
   agentType: ServerDefaultHeterogeneousAgentType | undefined,
 ): ServerDefaultModel[] => (agentType ? (models?.[agentType] ?? []) : []);
 
-export const modelPickerStyles = createStaticStyles(({ css }) => ({
-  compactLabel: css`
-    overflow: hidden;
+const styles = stylex.create({
+  compactLabel: {
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
-    min-width: 0;
-    max-width: 100%;
-
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
+const fallback = createStaticStyles(({ css }) => ({
   picker: css`
     .${TAG_CLASSNAME} {
       display: none;
     }
   `,
 }));
+
+/** Class names: `compactLabel` for a plain span, `picker` for the Select root. */
+export const modelPickerStyles = {
+  compactLabel: stylex.props(styles.compactLabel).className,
+  picker: fallback.picker,
+};
 
 export const resolveServerDefaultModelMeta = (
   model: string,

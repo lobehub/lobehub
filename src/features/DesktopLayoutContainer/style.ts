@@ -1,35 +1,46 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
 import { isDesktop } from '@/const/version';
 
-import { CONTAINER_BORDER_WIDTH } from './cssVariables';
-
-export const styles = createStaticStyles(({ css, cssVar }) => ({
+export const styles = stylex.create({
   // Inner container
-  innerContainer: css`
-    position: relative;
+  innerContainer: {
+    position: 'relative',
 
-    overflow: hidden;
+    overflow: 'hidden',
 
-    border: ${CONTAINER_BORDER_WIDTH}px solid var(--container-border-color, ${cssVar.colorBorder});
-    border-radius: var(--container-border-radius, ${cssVar.borderRadius});
-    border-end-end-radius: var(
-      --container-border-bottom-right-radius,
-      var(--container-border-radius, ${cssVar.borderRadius})
-    );
+    // 1px mirrors CONTAINER_BORDER_WIDTH in ./cssVariables (StyleX cannot read the import).
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: `var(--container-border-color, ${cssVar.colorBorder})`,
+    borderRadius: `var(--container-border-radius, ${cssVar.borderRadius})`,
+    borderEndEndRadius: `var(--container-border-bottom-right-radius, var(--container-border-radius, ${cssVar.borderRadius}))`,
 
-    background: ${cssVar.colorBgContainer};
-  `,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
 
   // Outer container
-  outerContainer: css`
-    position: relative;
+  outerContainer: {
+    position: 'relative',
 
-    overflow: hidden;
+    overflow: 'hidden',
 
-    padding-block-start: var(--container-padding-top, 8px);
-    padding-inline-start: var(--container-padding-left, 8px);
+    paddingBlockStart: 'var(--container-padding-top, 8px)',
+    paddingInlineStart: 'var(--container-padding-left, 8px)',
+  },
+  outerContainerDesktopBackground: {
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  outerContainerWebBackground: {
+    backgroundColor: cssVar.colorBgLayout,
+    backgroundImage: 'none',
+  },
+});
 
-    background: ${isDesktop ? 'transparent' : cssVar.colorBgLayout};
-  `,
-}));
+/** The outer container's background: transparent on desktop, the layout colour on the web. */
+export const outerContainerBackground = isDesktop
+  ? styles.outerContainerDesktopBackground
+  : styles.outerContainerWebBackground;

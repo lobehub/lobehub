@@ -2,9 +2,7 @@ import type { HeteroSessionDirGroup, HeteroSessionDirPref } from '@lobechat/type
 import { ClaudeCode, Codex } from '@lobehub/icons';
 import {
   ActionIcon,
-  createStaticStyles,
-  cssVar,
-  cx,
+  cssVar as cssVarValue,
   DraggablePanel,
   Flexbox,
   Icon,
@@ -12,62 +10,59 @@ import {
   Text,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronRight, Eye, EyeOff, Folder, FolderGit2, Timer, X } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
+import { sidebarTreeRowMarker } from './markers.stylex';
 import { baseName, dirKeyOf } from './utils';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  child: css`
-    cursor: pointer;
-
-    height: 32px;
-    padding-block: 0;
-    padding-inline: 28px 8px;
-    border-radius: ${cssVar.borderRadius};
-
-    .tree-actions {
-      display: none;
-      flex: none;
-      gap: 2px;
-      align-items: center;
-    }
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-
-      .tree-actions {
-        display: flex;
-      }
-
-      .tree-count {
-        display: none;
-      }
-    }
-  `,
-  childActive: css`
-    background: ${cssVar.colorFillSecondary} !important;
-  `,
-  parent: css`
-    cursor: pointer;
-    padding-block: 6px;
-    padding-inline: 8px;
-    border-radius: ${cssVar.borderRadius};
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  sidebar: css`
-    width: 100%;
-    height: 100%;
-    padding-block: ${densityVars.contentGap};
-    padding-inline: 8px;
-  `,
-}));
+const styles = stylex.create({
+  child: {
+    backgroundColor: { ':hover': cssVar.colorFillTertiary, 'default': null },
+    borderRadius: cssVar.borderRadius,
+    cursor: 'pointer',
+    height: 32,
+    paddingBlock: 0,
+    paddingInlineEnd: 8,
+    paddingInlineStart: 28,
+  },
+  childActive: {
+    backgroundColor: cssVar.colorFillSecondary,
+  },
+  parent: {
+    backgroundColor: { ':hover': cssVar.colorFillTertiary, 'default': null },
+    borderRadius: cssVar.borderRadius,
+    cursor: 'pointer',
+    paddingBlock: 6,
+    paddingInline: 8,
+  },
+  sidebar: {
+    height: '100%',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: 8,
+    width: '100%',
+  },
+  treeActions: {
+    alignItems: 'center',
+    display: {
+      default: 'none',
+      [stylex.when.ancestor(':hover', sidebarTreeRowMarker)]: 'flex',
+    },
+    flex: 'none',
+    gap: 2,
+  },
+  treeCount: {
+    display: {
+      default: null,
+      [stylex.when.ancestor(':hover', sidebarTreeRowMarker)]: 'none',
+    },
+  },
+});
 
 const BRAND = { 'claude-code': ClaudeCode, 'codex': Codex } as const;
 const AGENT_LABEL = { 'claude-code': 'Claude Code', 'codex': 'Codex' } as const;
@@ -101,9 +96,12 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
         <Flexbox
           horizontal
           align="center"
-          className={cx(styles.child, scope === key && styles.childActive)}
           gap={8}
           justify="space-between"
+          className={
+            stylex.props(styles.child, scope === key && styles.childActive, sidebarTreeRowMarker)
+              .className
+          }
           onClick={() => onScopeChange(key)}
         >
           <Flexbox horizontal align="center" gap={6} style={{ fontSize: 13, minWidth: 0 }}>
@@ -112,7 +110,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
               {baseName(group.workingDirectory)}
             </Text>
           </Flexbox>
-          <span className="tree-actions" onClick={(e) => e.stopPropagation()}>
+          <span {...stylex.props(styles.treeActions)} onClick={(e) => e.stopPropagation()}>
             {isWatched ? (
               <Tooltip title={t('heteroImport.action.unwatch')}>
                 <ActionIcon icon={X} size="small" onClick={() => onSetPref(key, null)} />
@@ -135,7 +133,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
               </>
             )}
           </span>
-          <Text className="tree-count" fontSize={12} type="secondary">
+          <Text className={stylex.props(styles.treeCount).className} fontSize={12} type="secondary">
             {group.sessionCount}
           </Text>
         </Flexbox>
@@ -145,18 +143,18 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
 
   return (
     <DraggablePanel
-      backgroundColor={cssVar.colorBgLayout}
+      backgroundColor={cssVarValue.colorBgLayout}
       defaultSize={{ width: 232 }}
       expandable={false}
       maxWidth={420}
       minWidth={180}
       placement="left"
     >
-      <ScrollShadow className={styles.sidebar}>
+      <ScrollShadow className={stylex.props(styles.sidebar).className}>
         <Flexbox
           horizontal
           align="center"
-          className={cx(styles.parent, scope === 'all' && styles.childActive)}
+          className={stylex.props(styles.parent, scope === 'all' && styles.childActive).className}
           justify="space-between"
           onClick={() => onScopeChange('all')}
         >
@@ -173,7 +171,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
             <Flexbox
               horizontal
               align="center"
-              className={styles.parent}
+              className={stylex.props(styles.parent).className}
               gap={4}
               style={{ fontSize: 13 }}
               onClick={() =>
@@ -219,9 +217,11 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
               <Flexbox
                 horizontal
                 align="center"
-                className={cx(styles.parent, scope === source && styles.childActive)}
                 gap={4}
                 style={{ fontSize: 13 }}
+                className={
+                  stylex.props(styles.parent, scope === source && styles.childActive).className
+                }
                 onClick={() => onScopeChange(source)}
               >
                 <Icon
@@ -267,7 +267,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
             <Flexbox
               horizontal
               align="center"
-              className={styles.parent}
+              className={stylex.props(styles.parent).className}
               gap={4}
               style={{ fontSize: 12 }}
               onClick={() => setShowIgnored((v) => !v)}
@@ -292,7 +292,7 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
                     <Flexbox
                       horizontal
                       align="center"
-                      className={styles.child}
+                      className={stylex.props(styles.child, sidebarTreeRowMarker).className}
                       gap={8}
                       justify="space-between"
                       style={{ opacity: 0.55 }}
@@ -308,7 +308,10 @@ const SidebarTree = memo<SidebarTreeProps>(({ groups, scope, onScopeChange, onSe
                           {baseName(group.workingDirectory)}
                         </Text>
                       </Flexbox>
-                      <span className="tree-actions" onClick={(e) => e.stopPropagation()}>
+                      <span
+                        {...stylex.props(styles.treeActions)}
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Tooltip title={t('heteroImport.action.restore')}>
                           <ActionIcon
                             icon={Eye}
