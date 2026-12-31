@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 import { coalesceRefresh } from '@/libs/realtime/coalesce';
 import type { RealtimeEvent, RealtimeStatus, RealtimeTopic } from '@/libs/realtime/hub';
@@ -117,11 +117,7 @@ const useLiveStatus = (key: string, topics: readonly RealtimeTopic[]): RealtimeS
   );
 };
 
-const useLiveTopics = (
-  key: string,
-  topics: readonly RealtimeTopic[],
-  handler: () => Promise<unknown>,
-) => {
+const useLiveTopics = (key: string, topics: readonly RealtimeTopic[], handler: () => void) => {
   const latest = useRef(handler);
   latest.current = handler;
   const topicsRef = useRef(topics);
@@ -130,7 +126,7 @@ const useLiveTopics = (
   useEffect(() => {
     if (!key || topicsRef.current.length === 0) return;
     ensurePort();
-    const run = coalesceRefresh(() => latest.current());
+    const run = () => latest.current();
     let offTopics: Array<() => void> = [];
     const subscribe = () => {
       offTopics.forEach((off) => off());
@@ -145,27 +141,86 @@ const useLiveTopics = (
   }, [key]);
 };
 
+type Revalidate = { current: () => Promise<unknown> };
+
+const noop = () => {};
+
+interface ViewRefresh {
+  leave: () => void;
+  refresh: () => void;
+}
+
+/**
+ * One refresh at a time per query, however many views of it are mounted: the hub hands a notice
+ * to every view, and each would otherwise read the same thing again. Calls in one turn merge; a
+ * notice during the read runs one more after it.
+ */
+const createViewRefreshes = () => {
+  const queries = new Map<string, { queued: boolean; run: () => void; views: Set<Revalidate> }>();
+  return (query: string, view: Revalidate): ViewRefresh => {
+    let entry = queries.get(query);
+    if (!entry) {
+      const views = new Set<Revalidate>();
+      let last: Revalidate | undefined;
+      entry = {
+        queued: false,
+        // Any view of the query revalidates it for all of them; the latest one is still mounted.
+        run: coalesceRefresh(() => {
+          for (const each of views) last = each;
+          return last?.current();
+        }),
+        views,
+      };
+      queries.set(query, entry);
+    }
+    const joined = entry;
+    joined.views.add(view);
+    return {
+      leave: () => {
+        joined.views.delete(view);
+        if (joined.views.size === 0 && queries.get(query) === joined) queries.delete(query);
+      },
+      refresh: () => {
+        if (joined.queued) return;
+        joined.queued = true;
+        queueMicrotask(() => {
+          joined.queued = false;
+          joined.run();
+        });
+      },
+    };
+  };
+};
+
 /**
  * Remembers when each successful head read of a live slice started, per slot (scope + key): a
  * notice that lands while a read is in flight must not count as covered by that read. The slot
  * is taken when the read starts, so a read that outlives a scope switch stays with its scope.
+ * `readingSince` tells a view mounting meanwhile that a read is already on its way.
  */
 export const trackReadStarts = <TParams, TFetched>(
   fetcher: (params: TParams, cursor?: unknown) => Promise<TFetched>,
   slotOf: (params: TParams) => string,
 ) => {
   const starts = new Map<string, number>();
+  const pending = new Map<string, number>();
   return {
     fetcher: async (params: TParams, cursor?: unknown): Promise<TFetched> => {
       // A later page confirms only its own rows, not the entry a mount would re-read.
       if (cursor !== undefined) return fetcher(params, cursor);
       const startedAt = Date.now();
       const slot = slotOf(params);
-      const data = await fetcher(params);
-      // Concurrent reads: the replica keeps the newest, so the latest start wins.
-      starts.set(slot, Math.max(starts.get(slot) ?? 0, startedAt));
-      return data;
+      pending.set(slot, Math.max(pending.get(slot) ?? 0, startedAt));
+      try {
+        const data = await fetcher(params);
+        // Concurrent reads: the replica keeps the newest, so the latest start wins.
+        starts.set(slot, Math.max(starts.get(slot) ?? 0, startedAt));
+        return data;
+      } finally {
+        if (pending.get(slot) === startedAt) pending.delete(slot);
+      }
     },
+    readingSince: (slot: string): number | undefined => pending.get(slot),
     startedAt: (slot: string): number | undefined => starts.get(slot),
   };
 };
@@ -204,6 +259,8 @@ interface WithLiveContext<TStore, TParams, TData> {
   confirmedAt: (key: string) => number | undefined;
   get: () => TStore;
   live: ReplicaLiveOptions<TParams, TData>;
+  /** When the latest server read of `key` still in flight started; `undefined` when none is. */
+  readingSince: (key: string) => number | undefined;
   resource: { key: (params: TParams) => string; name?: string };
   view: { get: (state: TStore, key: string) => TData | undefined };
   writes: LiveWrites;
@@ -216,6 +273,16 @@ const defaultLiveMs = (topics: readonly RealtimeTopic[]) =>
   topics.some((topic) => topic.kind === 'operation')
     ? RUN_LIVE_REFRESH_MS
     : REALTIME_SAFETY_REFRESH_MS;
+
+/**
+ * Whether a notice or resync of `topics` landed after the read that started at `readAt`: the
+ * copy may be stale. `false` while push is not live or nothing was read.
+ */
+const noticedSince = (readAt: number | undefined, topics: readonly RealtimeTopic[]) => {
+  if (readAt === undefined || topics.length === 0) return false;
+  const noticedAt = port?.noticedAt?.(topics);
+  return noticedAt !== undefined && noticedAt >= readAt;
+};
 
 /**
  * Whether push vouches for the copy in memory: the server's read of it started after the last
@@ -235,9 +302,18 @@ const isVouched = (
 /** Wrap a slice's `useSync` so it polls and listens as `live` declares. */
 export const withLive = <TSlice extends SliceWithSync<TParams>, TStore, TParams, TData>(
   slice: TSlice,
-  { confirmedAt, get, live, resource, view, writes }: WithLiveContext<TStore, TParams, TData>,
+  {
+    confirmedAt,
+    get,
+    live,
+    readingSince,
+    resource,
+    view,
+    writes,
+  }: WithLiveContext<TStore, TParams, TData>,
 ): TSlice => {
   const baseUseSync = slice.useSync;
+  const joinRefresh = createViewRefreshes();
 
   const useSync: TSlice['useSync'] = (params, callOptions) => {
     // `live: false` is a caller that only shows the value (a detail row among many): it reads
@@ -291,14 +367,39 @@ export const withLive = <TSlice extends SliceWithSync<TParams>, TStore, TParams,
       ...(vouched && { revalidateIfStale: false }),
       ...(live.pauseWhenHidden === false && { refreshWhenHidden: true }),
     });
-    useLiveTopics(listening, topics, () => sync.revalidate());
-    // React may commit a render well after it ran (a route rendered while hidden, then shown):
-    // the copy that render vouched for may have been noticed since. SWR, told it was fresh, does
-    // not read on mount, so check again now; a render that did not vouch left the read to SWR.
-    const mountedKey = vouched ? resource.key(params as TParams) : undefined;
-    useEffect(() => {
-      if (mountedKey !== undefined && !isVouched(confirmedAt(mountedKey), topics, liveMs))
-        void sync.revalidate();
+    const revalidate = useRef(sync.revalidate);
+    revalidate.current = sync.revalidate;
+    const refresh = useRef<ViewRefresh['refresh']>(noop);
+    // Views of one query share a refresh; params tell apart queries that share an entry. Joined
+    // in a layout effect, so the mount check below already reads through it.
+    const query = listening
+      ? `${resource.key(params as TParams)}\u0000${JSON.stringify(params)}`
+      : '';
+    useLayoutEffect(() => {
+      if (!query) return;
+      const joined = joinRefresh(query, revalidate);
+      refresh.current = joined.refresh;
+      return () => {
+        refresh.current = noop;
+        joined.leave();
+      };
+    }, [query]);
+    useLiveTopics(listening, topics, () => refresh.current());
+
+    // On mount, a notice since the copy was read means it may be stale: read it, whatever the
+    // dedupe window or what the render decided. React may commit a render well after it ran (a
+    // route rendered while hidden, then shown), so a copy that render vouched for is checked again
+    // too. A read that started after the notice is already on its way. The shared refresh merges
+    // the views mounting (or going live) together; it runs before SWR's own mount read, which then
+    // joins it.
+    const mountedKey = idle || status !== 'live' ? undefined : resource.key(params as TParams);
+    useLayoutEffect(() => {
+      if (mountedKey === undefined) return;
+      const readAt = confirmedAt(mountedKey);
+      const stale = vouched ? !isVouched(readAt, topics, liveMs) : noticedSince(readAt, topics);
+      const inFlight = readingSince(mountedKey);
+      const onItsWay = inFlight !== undefined && !noticedSince(inFlight, topics);
+      if (stale && !onItsWay) refresh.current();
     }, [mountedKey]);
     return sync;
   };

@@ -223,6 +223,7 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
             if (replica?.entries[key]?.source !== 'server') return;
             return readStarts?.startedAt(slotOf(resource.scope.get(), key));
           },
+          readingSince: (key) => readStarts?.readingSince(slotOf(resource.scope.get(), key)),
           get,
           live,
           resource,

@@ -55,7 +55,11 @@ interface Store {
 const GOALS: RealtimeTopic = { kind: 'user', topic: 'goals' };
 const RUN: RealtimeTopic = { kind: 'operation' };
 
-const setup = (live: LiveOptions, confirmedAt: (key: string) => number | undefined = () => {}) => {
+const setup = (
+  live: LiveOptions,
+  confirmedAt: (key: string) => number | undefined = () => {},
+  readingSince: (key: string) => number | undefined = () => {},
+) => {
   const state: Store = { map: {} };
   const writes = createLiveWrites();
   const useSync = vi.fn(
@@ -71,6 +75,7 @@ const setup = (live: LiveOptions, confirmedAt: (key: string) => number | undefin
     {
       confirmedAt,
       get: () => state,
+      readingSince,
       live,
       resource: { key: (id: string) => id } as never,
       view: { get: (s: Store, key: string) => s.map[key] } as never,
@@ -86,6 +91,16 @@ const setup = (live: LiveOptions, confirmedAt: (key: string) => number | undefin
 
 const lastSchedule = (useSync: ReturnType<typeof setup>['useSync']) =>
   useSync.mock.calls.at(-1)![1] as Record<string, unknown>;
+
+/** Reads every render of `useSync` asked for, however many views it served. */
+const readCount = (useSync: ReturnType<typeof setup>['useSync']) =>
+  useSync.mock.results.reduce((sum, call) => sum + call.value.revalidate.mock.calls.length, 0);
+
+/** Deliver one notice to every view listening, as the hub does, and let the refresh run. */
+const notify = async () => {
+  for (const { handler } of realtime.handlers) handler({ kind: 'user', topic: 'goals' } as never);
+  await Promise.resolve();
+};
 
 describe('withLive', () => {
   beforeEach(() => {
@@ -155,10 +170,77 @@ describe('withLive', () => {
   });
 
   it('revalidates on a notice', async () => {
-    const { slice } = setup({ fallbackMs: 5000, topics: [GOALS] });
-    const { result } = renderHook(() => slice.useSync('g1'));
-    await realtime.handlers.at(-1)!.handler({ kind: 'resync' } as never);
-    expect(result.current.revalidate).toHaveBeenCalledTimes(1);
+    const { slice, useSync } = setup({ fallbackMs: 5000, topics: [GOALS] });
+    renderHook(() => slice.useSync('g1'));
+    await notify();
+    expect(readCount(useSync)).toBe(1);
+  });
+
+  it('reads a key once when several views of it hear the same notice', async () => {
+    const { slice, useSync } = setup({ fallbackMs: 5000, topics: [GOALS] });
+    renderHook(() => slice.useSync('g1'));
+    renderHook(() => slice.useSync('g1'));
+    renderHook(() => slice.useSync('g2'));
+    await notify();
+    // One read for g1 (two views) and one for g2.
+    expect(readCount(useSync)).toBe(2);
+  });
+
+  describe('mount after a notice', () => {
+    const listening: LiveOptions = { fallbackMs: 0, topics: [GOALS] };
+
+    it('reads when a notice landed after the copy was read, whatever the dedupe window', async () => {
+      realtime.status = 'live';
+      realtime.noticedAt = Date.now() - 1000;
+      const { slice, useSync } = setup(listening, () => Date.now() - 5000);
+      renderHook(() => slice.useSync('g1'));
+      await Promise.resolve();
+      expect(readCount(useSync)).toBe(1);
+    });
+
+    it('reads once for views of one key that mount, or go live, together', async () => {
+      realtime.noticedAt = Date.now() - 1000;
+      const { slice, useSync } = setup(listening, () => Date.now() - 5000);
+      renderHook(() => slice.useSync('g1'));
+      renderHook(() => slice.useSync('g1'));
+      // Going live resyncs: the views' mount checks and the resync notice are one read.
+      act(() => setStatus('live'));
+      await notify();
+      expect(readCount(useSync)).toBe(1);
+    });
+
+    it('leaves the read to SWR without a notice since, without push, or with no copy yet', async () => {
+      realtime.status = 'live';
+      realtime.noticedAt = Date.now() - 5000;
+      const fresh = setup(listening, () => Date.now() - 1000);
+      renderHook(() => fresh.slice.useSync('g1'));
+
+      const never = setup(listening, () => undefined);
+      renderHook(() => never.slice.useSync('g1'));
+
+      realtime.status = 'off';
+      realtime.noticedAt = undefined;
+      const off = setup(listening, () => Date.now() - 5000);
+      renderHook(() => off.slice.useSync('g1'));
+
+      await Promise.resolve();
+      expect(readCount(fresh.useSync)).toBe(0);
+      expect(readCount(never.useSync)).toBe(0);
+      expect(readCount(off.useSync)).toBe(0);
+    });
+
+    it('does not read again while a read that started after the notice is in flight', async () => {
+      realtime.status = 'live';
+      realtime.noticedAt = Date.now() - 1000;
+      const { slice, useSync } = setup(
+        listening,
+        () => Date.now() - 5000,
+        () => Date.now() - 500,
+      );
+      renderHook(() => slice.useSync('g1'));
+      await Promise.resolve();
+      expect(readCount(useSync)).toBe(0);
+    });
   });
 
   it('stays idle without params or while disabled', () => {
@@ -265,7 +347,7 @@ describe('withLive', () => {
       expect(mount(trusted, undefined)).toBeUndefined();
     });
 
-    it('reads when a vouched render commits after a notice landed, as a route shown again does', () => {
+    it('reads when a vouched render commits after a notice landed, as a route shown again does', async () => {
       realtime.status = 'live';
       realtime.noticedAt = Date.now() - 10_000;
       const { slice, useSync } = setup(trusted, () => Date.now() - 5000);
@@ -284,17 +366,8 @@ describe('withLive', () => {
 
       // React shows the hidden render as it is: SWR keeps the copy, so the slice must read.
       expect(useSync.mock.calls.length).toBe(renders);
-      const revalidates = useSync.mock.results.map((call) => call.value.revalidate);
-      expect(revalidates.some((revalidate) => revalidate.mock.calls.length > 0)).toBe(true);
-    });
-
-    it('leaves the mount read to SWR when the committed render did not vouch', () => {
-      realtime.status = 'live';
-      realtime.noticedAt = Date.now() - 1000;
-      const { slice, useSync } = setup(trusted, () => Date.now() - 5000);
-      renderHook(() => slice.useSync('g1'));
-      const revalidates = useSync.mock.results.map((call) => call.value.revalidate);
-      expect(revalidates.every((revalidate) => revalidate.mock.calls.length === 0)).toBe(true);
+      await Promise.resolve();
+      expect(readCount(useSync)).toBe(1);
     });
 
     it('reads again while push is not live, or when the slice does not opt in', () => {
@@ -319,6 +392,21 @@ describe('withLive', () => {
       read.resolve('data');
       await expect(pending).resolves.toBe('data');
       expect(tracked.startedAt('a')).toBe(100);
+      now.mockRestore();
+    });
+
+    it('reports the start of a read in flight until it settles', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+      const read = Promise.withResolvers<string>();
+      const tracked = trackReadStarts(
+        () => read.promise,
+        (id: string) => id,
+      );
+      const pending = tracked.fetcher('a');
+      expect(tracked.readingSince('a')).toBe(100);
+      read.resolve('data');
+      await pending;
+      expect(tracked.readingSince('a')).toBeUndefined();
       now.mockRestore();
     });
 
