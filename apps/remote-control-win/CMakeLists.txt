@@ -130,7 +130,7 @@ set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests/publisher_peer_test.cc
+add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests/publisher_peer_test.cc tests/turn_relay_test.cc
   tests/helper_protocol_test.cc tests/pipe_server_test.cc
   tests/gateway_messages_test.cc tests/gateway_client_test.cc tests/gateway_live_test.cc
   tests/stream_policy_test.cc tests/stream_protocol_test.cc tests/session_manager_test.cc

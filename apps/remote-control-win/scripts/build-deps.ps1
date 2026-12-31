@@ -4,7 +4,7 @@
 # and needs no redistributable. Idempotent: skips what is already built at the pinned version.
 $ErrorActionPreference = 'Stop'
 $Version = 'v0.24.6'
-$Stamp = "$Version-static-mt"
+$Stamp = "$Version-static-mt-juice401"
 $Root = Split-Path -Parent $PSScriptRoot
 $Vendor = Join-Path $Root 'vendor'
 $Out = Join-Path $Vendor 'libdatachannel'
@@ -52,8 +52,24 @@ if (-not (Test-Path "$OpenSsl\lib\libssl.lib")) {
 }
 
 if (-not (Test-Path $Src)) {
-  git clone --quiet --depth 1 --branch $Version --recurse-submodules --shallow-submodules https://github.com/paullouisageneau/libdatachannel.git $Src
+  # Sources as upstream has them (LF), submodules too: the libjuice patch below applies to those.
+  git -c core.autocrlf=false clone --quiet --depth 1 --branch $Version --recurse-submodules --shallow-submodules https://github.com/paullouisageneau/libdatachannel.git $Src
   if ($LASTEXITCODE -ne 0) { throw 'could not clone libdatachannel' }
+}
+
+# Upstream libjuice 3cfafa916 (in libjuice v1.7.6, libdatachannel v0.24.9), kept with the Mac build's
+# patches: without it a TURN server that answers a retransmitted first Allocate twice makes libjuice
+# give up the relay, and a PC that can only meet its viewer through TURN never connects.
+$JuicePatch = Join-Path $Root '..\stream-mac\scripts\libjuice-duplicate-401.patch'
+$Juice = Join-Path $Src 'deps\libjuice'
+# Already applied when it reverses cleanly. Its "does not apply" on stderr is the answer, not an error.
+$ErrorActionPreference = 'Continue'
+git -C $Juice apply --check --reverse $JuicePatch 2>$null
+$JuiceApplied = $LASTEXITCODE -eq 0
+$ErrorActionPreference = 'Stop'
+if (-not $JuiceApplied) {
+  git -C $Juice apply $JuicePatch
+  if ($LASTEXITCODE -ne 0) { throw 'could not patch libjuice' }
 }
 
 $Build = Join-Path $Src 'build-static'

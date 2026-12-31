@@ -17,4 +17,4 @@ runs:
         path: |
           apps/remote-control-win/vendor
           ${{ env.VCPKG_ROOT }}/installed/x64-windows-static
-        key: remote-control-win-deps-${{ runner.os }}-${{ hashFiles('apps/remote-control-win/scripts/build-deps.ps1') }}
+        key: remote-control-win-deps-${{ runner.os }}-${{ hashFiles('apps/remote-control-win/scripts/build-deps.ps1', 'apps/stream-mac/scripts/libjuice-duplicate-401.patch') }}
