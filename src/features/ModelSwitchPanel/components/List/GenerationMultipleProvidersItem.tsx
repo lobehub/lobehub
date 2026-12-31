@@ -2,7 +2,6 @@
 
 import {
   cssVar,
-  cx,
   DropdownMenuPopup,
   DropdownMenuPortal,
   DropdownMenuPositioner,
@@ -13,6 +12,7 @@ import {
   menuSharedStyles,
   Tag,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Check, LockIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { memo, useState } from 'react';
@@ -25,6 +25,7 @@ import ModelDetailPanel from '@/features/ModelSwitchPanel/components/ModelDetail
 import { styles as modelSwitchPanelStyles } from '@/features/ModelSwitchPanel/styles';
 import type { ListItem } from '@/features/ModelSwitchPanel/types';
 import { menuKey, resolveModelDisabledReason } from '@/features/ModelSwitchPanel/utils';
+import { sx } from '@/styles/sx';
 import type { EnabledProviderWithModels } from '@/types/index';
 
 import { DisabledModelReason } from './DisabledModelReason';
@@ -99,11 +100,11 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
           <DropdownMenuSubmenuTrigger
             aria-description={allDisabled ? primaryDisabledReason : undefined}
             aria-disabled={allDisabled ? true : undefined}
-            className={cx(
-              menuSharedStyles.item,
+            {...sx(
               modelSwitchPanelStyles.rowTrigger,
               isActive && modelSwitchPanelStyles.menuItemActive,
               allDisabled && modelSwitchPanelStyles.rowDisabled,
+              menuSharedStyles.item,
             )}
             onClick={(e) => {
               e.preventDefault();
@@ -139,10 +140,12 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
           <DropdownMenuPortal>
             <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
               <DropdownMenuPopup
-                className={cx(
-                  modelSwitchPanelStyles.detailPopup,
-                  modelSwitchPanelStyles.dropdownMenu,
-                )}
+                className={
+                  stylex.props(
+                    modelSwitchPanelStyles.detailPopup,
+                    modelSwitchPanelStyles.dropdownMenu,
+                  ).className
+                }
               >
                 {primaryDisabledReason && <DisabledModelReason reason={primaryDisabledReason} />}
                 <ModelDetailPanel
@@ -177,10 +180,12 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
                         key={pKey}
                         style={providerRestricted ? RESTRICTED_STYLE : undefined}
                         title={providerDisabledReason}
-                        className={cx(
-                          modelSwitchPanelStyles.menuItem,
-                          providerDisabledReason && modelSwitchPanelStyles.rowDisabled,
-                        )}
+                        className={
+                          stylex.props(
+                            modelSwitchPanelStyles.menuItem,
+                            !!providerDisabledReason && modelSwitchPanelStyles.rowDisabled,
+                          ).className
+                        }
                         onClick={() => {
                           if (providerDisabledReason) return;
                           if (providerRestricted) {

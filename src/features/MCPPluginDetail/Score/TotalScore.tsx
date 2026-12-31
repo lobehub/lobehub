@@ -1,8 +1,11 @@
-import { Block, Center, createStaticStyles, cssVar, Flexbox, Popover, Progress } from '@lobehub/ui';
+import { Block, Center, Flexbox, Popover, Progress } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { type ScoreResult } from '../../MCP/calculateScore';
 import { sortItemsByPriority } from '../../MCP/calculateScore';
@@ -25,89 +28,77 @@ const getGradeColor = (grade: string): string => {
   }
 };
 
-const styles = createStaticStyles(({ css }) => ({
-  colorDot: css`
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  `,
-  container: css`
-    padding: 24px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 12px;
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  description: css`
-    margin-block-start: 8px;
-    font-size: ${densityVars.fontSize};
-    color: ${cssVar.colorTextSecondary};
-  `,
-  gradeBadge: css`
-    flex: none;
-
-    width: 32px;
-    height: 32px;
-    border: 2px solid;
-    border-radius: 50%;
-
-    font-size: ${densityVars.pageTitleFontSize};
-    font-weight: bold;
-  `,
-  gradeInfo: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-    margin-block-start: 12px;
-  `,
-  itemList: css`
-    margin-block: 8px;
-    margin-inline: 0;
-    padding-inline-start: ${densityVars.cardPadding};
-
-    li {
-      margin-block: 4px;
-      margin-inline: 0;
-    }
-  `,
-  legend: css`
-    display: flex;
-    gap: ${densityVars.sectionGap};
-    margin-block-start: 8px;
-    font-size: 12px;
-  `,
-  legendItem: css`
-    display: flex;
-    gap: 4px;
-    align-items: center;
-  `,
-  progressContainer: css`
-    margin-block-start: 16px;
-  `,
-  scoreText: css`
-    font-size: 24px;
-    font-weight: 600;
-    color: ${cssVar.colorText};
-  `,
-  sectionTitle: css`
-    margin-block: 12px 6px;
-    margin-inline: 0;
-    padding-block-start: 8px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: ${densityVars.fontSize};
-    font-weight: 600;
-    color: ${cssVar.colorText};
-
-    &:first-of-type {
-      padding-block-start: 0;
-      border-block-start: none;
-    }
-  `,
-  tooltipContent: css`
-    max-width: 400px;
-    line-height: 1.5;
-  `,
-}));
+const styles = stylex.create({
+  colorDot: {
+    width: '8px',
+    height: '8px',
+    borderRadius: '50%',
+  },
+  description: {
+    marginBlockStart: '8px',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: cssVar.colorTextSecondary,
+  },
+  gradeBadge: {
+    flex: 'none',
+    width: '32px',
+    height: '32px',
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'currentcolor',
+    borderRadius: '50%',
+    fontSize: densityTokens['--lobe-density-page-title-font-size'],
+    fontWeight: 'bold',
+  },
+  gradeInfo: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    marginBlockStart: '12px',
+  },
+  item: {
+    marginBlock: '4px',
+    marginInline: 0,
+  },
+  itemList: {
+    marginBlock: '8px',
+    marginInline: 0,
+    paddingInlineStart: densityTokens['--lobe-density-card-padding'],
+  },
+  legend: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-section-gap'],
+    marginBlockStart: '8px',
+    fontSize: '12px',
+  },
+  legendItem: {
+    display: 'flex',
+    gap: '4px',
+    alignItems: 'center',
+  },
+  progressContainer: {
+    marginBlockStart: '16px',
+  },
+  sectionTitle: {
+    marginBlockStart: '12px',
+    marginBlockEnd: '6px',
+    marginInline: 0,
+    paddingBlockStart: { 'default': '8px', ':first-of-type': 0 },
+    borderBlockStartWidth: { 'default': '1px', ':first-of-type': 'medium' },
+    borderBlockStartStyle: { 'default': 'solid', ':first-of-type': 'none' },
+    borderBlockStartColor: {
+      'default': cssVar.colorBorderSecondary,
+      ':first-of-type': 'currentcolor',
+    },
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 600,
+    color: cssVar.colorText,
+  },
+  tooltipContent: {
+    maxWidth: '400px',
+    lineHeight: 1.5,
+  },
+});
 
 interface ScoreItem {
   check: boolean;
@@ -151,7 +142,7 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
 
   // Generate tooltip content
   const renderTooltipContent = () => (
-    <div className={styles.tooltipContent}>
+    <div {...stylex.props(styles.tooltipContent)}>
       <div style={{ fontSize: '14px', marginBottom: '12px' }}>
         <strong>
           {totalScore}/{maxScore} {t('mcp.details.totalScore.scoreInfo.points')} (
@@ -161,15 +152,17 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
 
       {completedRequired.length > 0 && (
         <>
-          <div className={styles.sectionTitle} style={{ color: getGradeColor(grade) }}>
+          <div {...sx(styles.sectionTitle, { color: getGradeColor(grade) })}>
             {t('mcp.details.totalScore.popover.completedRequired', {
               count: completedRequired.length,
             })}
             :
           </div>
-          <ul className={styles.itemList}>
+          <ul {...stylex.props(styles.itemList)}>
             {completedRequired.map((item, index) => (
-              <li key={index}>{item.title}</li>
+              <li key={index} {...stylex.props(styles.item)}>
+                {item.title}
+              </li>
             ))}
           </ul>
         </>
@@ -177,15 +170,17 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
 
       {incompleteRequired.length > 0 && (
         <>
-          <div className={styles.sectionTitle} style={{ color: cssVar.colorError }}>
+          <div {...sx(styles.sectionTitle, { color: cssVar.colorError })}>
             {t('mcp.details.totalScore.popover.incompleteRequired', {
               count: incompleteRequired.length,
             })}
             :
           </div>
-          <ul className={styles.itemList}>
+          <ul {...stylex.props(styles.itemList)}>
             {incompleteRequired.map((item, index) => (
-              <li key={index}>{item.title}</li>
+              <li key={index} {...stylex.props(styles.item)}>
+                {item.title}
+              </li>
             ))}
           </ul>
         </>
@@ -193,15 +188,17 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
 
       {completedOptional.length > 0 && (
         <>
-          <div className={styles.sectionTitle} style={{ color: getGradeColor(grade) }}>
+          <div {...sx(styles.sectionTitle, { color: getGradeColor(grade) })}>
             {t('mcp.details.totalScore.popover.completedOptional', {
               count: completedOptional.length,
             })}
             :
           </div>
-          <ul className={styles.itemList}>
+          <ul {...stylex.props(styles.itemList)}>
             {completedOptional.map((item, index) => (
-              <li key={index}>{item.title}</li>
+              <li key={index} {...stylex.props(styles.item)}>
+                {item.title}
+              </li>
             ))}
           </ul>
         </>
@@ -209,15 +206,17 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
 
       {incompleteOptional.length > 0 && (
         <>
-          <div className={styles.sectionTitle} style={{ color: cssVar.colorTextSecondary }}>
+          <div {...sx(styles.sectionTitle, { color: cssVar.colorTextSecondary })}>
             {t('mcp.details.totalScore.popover.incompleteOptional', {
               count: incompleteOptional.length,
             })}
             :
           </div>
-          <ul className={styles.itemList}>
+          <ul {...stylex.props(styles.itemList)}>
             {incompleteOptional.map((item, index) => (
-              <li key={index}>{item.title}</li>
+              <li key={index} {...stylex.props(styles.item)}>
+                {item.title}
+              </li>
             ))}
           </ul>
         </>
@@ -232,11 +231,13 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
           <h2 style={{ fontWeight: 'bold', margin: 0 }}>
             {t(`mcp.details.scoreLevel.${grade}.fullTitle`)}
           </h2>
-          <div className={styles.description}>{t(`mcp.details.scoreLevel.${grade}.desc`)}</div>
+          <div {...stylex.props(styles.description)}>
+            {t(`mcp.details.scoreLevel.${grade}.desc`)}
+          </div>
         </Flexbox>
         {isValidated && (
           <Center
-            className={styles.gradeBadge}
+            className={stylex.props(styles.gradeBadge).className}
             style={{
               borderColor: getGradeColor(grade),
               color: getGradeColor(grade),
@@ -247,7 +248,7 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
         )}
       </Flexbox>
 
-      <div className={styles.progressContainer}>
+      <div {...stylex.props(styles.progressContainer)}>
         <Popover
           placement="bottom"
           trigger={['hover', 'click']}
@@ -268,25 +269,25 @@ const TotalScore = memo<TotalScoreProps>(({ scoreResult, scoreItems = [], isVali
           />
         </Popover>
 
-        <div className={styles.legend}>
-          <div className={styles.legendItem}>
-            <div className={styles.colorDot} style={{ backgroundColor: SEGMENT_COLORS.F_COLOR }} />
+        <div {...stylex.props(styles.legend)}>
+          <div {...stylex.props(styles.legendItem)}>
+            <div {...sx(styles.colorDot, { backgroundColor: SEGMENT_COLORS.F_COLOR })} />
             <span>{t('mcp.details.totalScore.legend.fGrade', { maxPercent: 60 })}</span>
           </div>
-          <div className={styles.legendItem}>
-            <div className={styles.colorDot} style={{ backgroundColor: SEGMENT_COLORS.B_COLOR }} />
+          <div {...stylex.props(styles.legendItem)}>
+            <div {...sx(styles.colorDot, { backgroundColor: SEGMENT_COLORS.B_COLOR })} />
             <span>
               {t('mcp.details.totalScore.legend.bGrade', { maxPercent: 80, minPercent: 60 })}
             </span>
           </div>
-          <div className={styles.legendItem}>
-            <div className={styles.colorDot} style={{ backgroundColor: SEGMENT_COLORS.A_COLOR }} />
+          <div {...stylex.props(styles.legendItem)}>
+            <div {...sx(styles.colorDot, { backgroundColor: SEGMENT_COLORS.A_COLOR })} />
             <span>{t('mcp.details.totalScore.legend.aGrade', { minPercent: 80 })}</span>
           </div>
         </div>
       </div>
 
-      <div className={styles.gradeInfo}>
+      <div {...stylex.props(styles.gradeInfo)}>
         <span style={{ fontSize: '16px', fontWeight: 600 }}>
           {totalScore}/{maxScore} {t('mcp.details.totalScore.scoreInfo.points')}
         </span>
