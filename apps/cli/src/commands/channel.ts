@@ -33,6 +33,9 @@ const NO_RUN_GATHER_THREAD =
 const NO_RUN_RENAME_THREAD =
   'No running Agent conversation to rename a Thread in: pass <threadId> and --channel <channelId> (from `lh channel list`) to rename a Thread as yourself';
 
+const NO_RUN_DECIDE =
+  'Putting decisions needs a running Agent: run it from the Agent run that asks';
+
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
@@ -476,11 +479,11 @@ export const registerChannelCommand = (program: Command) => {
   channel
     .command('decide')
     .description(
-      'Put a round of calls and work to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card',
+      'Put a round of calls and work, or a report with what waits for them, to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card, or goes to the Thread an item names as its `source`. In a scheduled Task the card goes where the Task posts its results, or to your direct conversation with its owner',
     )
     .requiredOption(
       '-f, --file <path>',
-      'JSON file `{ "title"?, "items": [...] }` (1 to 10 items, as the builtin requestDecisions takes them); - reads stdin',
+      'JSON file `{ "title"?, "report"?, "items": [...] }` (up to 10 items, at least 1 without a report, as the builtin requestDecisions takes them); - reads stdin',
     )
     .option(
       '--request-key <key>',
@@ -488,7 +491,7 @@ export const registerChannelCommand = (program: Command) => {
     )
     .option('--json', 'Print structured JSON')
     .action(async (options: { file: string; requestKey?: string }) => {
-      if (!inChannelRun()) throw new Error(NO_RUN_POST);
+      if (!inChannelRun()) throw new Error(NO_RUN_DECIDE);
       let input: ChannelRequestDecisionsParams;
       try {
         const raw =
