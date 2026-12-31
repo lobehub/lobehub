@@ -90,6 +90,9 @@
     "xastscript": "^4.0.0",
     "zod": "^4.4.3"
   },
+  "optionalDependencies": {
+    "sharp": "^0.34.5"
+  },
   "engines": {
     "node": ">=22.15"
   },

@@ -3,6 +3,7 @@ import { Code, ConnectError } from '@lobechat/proto/client';
 import { TokenService } from '@lobechat/proto/oidc';
 import {
   DEVICE_EXEC_JWT_PURPOSE,
+  DEVICE_STREAM_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
@@ -37,6 +38,7 @@ export const TOKEN_TYPES = {
   },
   'cli-sandbox': { purpose: 'cli-sandbox' },
   'device-exec': { id: true, purpose: DEVICE_EXEC_JWT_PURPOSE },
+  'device-stream': { id: true, purpose: DEVICE_STREAM_JWT_PURPOSE },
   'hetero-operation': {
     audience: 'urn:lobehub:hetero-operation',
     id: true,

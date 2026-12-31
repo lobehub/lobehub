@@ -13,6 +13,24 @@ export const DECISION_QUESTION_RULES = [
   'When you can draw a card and a before and after, progress or figures explain it better than words, add one as a picture; the words must still hold without it.',
 ] as const;
 
+/**
+ * How to report to a person so they can act on it where they read it: the report and what waits for
+ * them are one card (`report` of `lobe-channel.requestDecisions` / `lh channel decide`).
+ */
+export const DECISION_REPORT_RULES = [
+  'A report that leaves something to the person (a daily report, a patrol round, a review of several Threads) is one card, not a drawn card plus questions: pass `report` with `summary` (the state of things in a sentence or two), up to four `stats` ({ label, value, tone? }), and `later` ({ title, items: [{ title, url? | threadId?, channelId? }] }) for what can wait. `items` holds only what is stuck without them, the most urgent first, five at most; it may be empty.',
+  'Read each source again right before you post, so nothing they already did or answered is asked once more.',
+  'Give an item that comes from a Thread its `source` ({ threadId, channelId? }): their answer is posted there and wakes the Agent that waits there, the card then follows that work by itself, and you are not woken for it.',
+  'What only the person can do, away from the app (submit a form, activate a service, pay), is a `decide` item with `todo` ({ url, label: what the link does, receipt?: what to bring back, e.g. "Request ID" }) and one resolve action that says it is done ("Submitted"). Never hand it to an Agent and never ask them for a password or a key as the receipt.',
+  'Give a recurring report the same `report.key` each time (e.g. "daily"): the new card closes what the last one left open, so put again whatever still waits, with how long it has waited in `short`.',
+] as const;
+
+/** Told to a scheduled Task's run whose results post to a Channel, besides how its answer gets there. */
+export const TASK_REPORT_CARD_INSTRUCTION = [
+  'When the result leaves something to the person whose Task this is and you can run the `lh` CLI, report it with one card they can act on instead: `lh channel decide --file <items.json>` (the JSON is `{ "report": {...}, "items": [{ "kind": "decide", "title", "short"?, "summary"?, "suggestion"?, "recommendedAction"?, "actions"?: [{ "key", "label", "type"?: "resolve" | "comment" }], "source"?, "todo"? }] }`). It is posted right away where this Task posts its results, so then answer exactly NO_REPLY; if the command fails, answer with the report as usual.',
+  ...DECISION_REPORT_RULES.map((rule) => `- ${rule}`),
+].join('\n');
+
 /** How an Agent takes the answer: people often say it in a sentence instead of picking a button. */
 export const DECISION_ANSWER_RULE =
   'Often the answer is a sentence they typed or spoke, alone or along with a picked action. It is the answer, not a side note: do what it says. Where it differs from the picked action or from your advice, their words win. Do not put the same question to them again; ask back only when the sentence leaves open something you cannot settle yourself.';

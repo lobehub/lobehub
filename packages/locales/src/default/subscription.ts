@@ -1216,11 +1216,19 @@ export default {
   'usage.files.cleanUnlinked': 'Clean up unlinked files',
   'usage.files.cleanup.acknowledge':
     'I understand that other members will lose these files for good',
+  'usage.files.cleanup.acknowledgeAll':
+    'I understand this will permanently delete every file in this workspace',
   'usage.files.cleanup.allOnPageSelected_one': 'The {{formatted}} file on this page is selected.',
   'usage.files.cleanup.allOnPageSelected_other':
     'All {{formatted}} files on this page are selected.',
+  'usage.files.cleanup.allSelected': '{{selected}} of {{total}} files are selected.',
+  'usage.files.cleanup.allWorkspaceDesc':
+    'Every file across all members, chats, pages, and knowledge bases in this workspace will be removed permanently.',
+  'usage.files.cleanup.allWorkspaceTitle': 'Deletes every file in this workspace',
   'usage.files.cleanup.clearSelection': 'Clear selection',
   'usage.files.cleanup.confirm': 'Delete permanently',
+  'usage.files.cleanup.deleteAllCount_one': 'Delete {{formatted}} file',
+  'usage.files.cleanup.deleteAllCount_other': 'Delete all {{formatted}} files',
   'usage.files.cleanup.deleteMatching': 'Delete all matching files',
   'usage.files.cleanup.deleteMatchingCount_one': 'Delete {{formatted}} matching file',
   'usage.files.cleanup.deleteMatchingCount_other': 'Delete all {{formatted}} matching files',

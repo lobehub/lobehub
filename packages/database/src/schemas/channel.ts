@@ -645,6 +645,9 @@ export const channelMessages = pgTable(
     index('channel_messages_routing_pending_idx')
       .on(t.channelId, t.id)
       .where(sql`${t.routingStatus} = 'pending'`),
+    index('channel_messages_inbound_webhook_op_idx')
+      .on(sql`(${t.metadata}->>'webhookId')`, sql`(${t.metadata}->>'operationId')`)
+      .where(sql`(${t.metadata}->>'source') = 'inbound-webhook'`),
     foreignKey({
       columns: [t.channelId, t.threadId],
       foreignColumns: [channelThreads.channelId, channelThreads.id],

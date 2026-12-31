@@ -20,7 +20,6 @@ import {
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
-  ReceiptText,
   Sparkles,
   TagIcon,
   Trash2,
@@ -119,11 +118,6 @@ export const useCategory = (): CategoryGroup[] => {
             icon: ChartPieIcon,
             key: SettingsTabs.Usage,
             label: t('subscription:tab.usage'),
-          }),
-          makeItem({
-            icon: ReceiptText,
-            key: SettingsTabs.Invoices,
-            label: t('subscription:tab.invoices'),
           }),
           makeItem({
             icon: Gift,

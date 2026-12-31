@@ -13,6 +13,7 @@ import {
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
 import {
+  buildTaskChannelReadGuide,
   CHANNEL_CLI_INSTRUCTIONS,
   formatContextSelections,
   formatPageSelections,
@@ -140,12 +141,12 @@ export const prepareHeteroRun = async (
     ),
     channel: isChannelOperation,
     channelsEnabled:
-      isUserTurn &&
-      !operationTaskId &&
+      (isUserTurn || !!operationTaskId) &&
       !shareGate &&
       (await isChannelEnabled(deps.userId).catch(() => false)),
     shareVisitor: !!shareGate,
     taskId: operationTaskId,
+    taskRun: !!operationTaskId && ctx.trigger === RequestTrigger.Task,
     userTurn: isUserTurn,
   });
 
@@ -425,6 +426,7 @@ export const prepareHeteroRun = async (
         formatSentAtTag(userMessageMetadata?.sentAt),
         formatSourceDeviceContext(userMessageMetadata?.sourceDevice),
         isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
+        capabilities.includes('channel:browse') ? buildTaskChannelReadGuide('cli') : undefined,
         capabilities.includes('channel:post')
           ? 'When asked to send a message, use `lh channel list --json` to find destinations and `lh channel post --user <userId> -c "…"` or `--channel <channelId>` to post as yourself. Confirm ambiguous recipients. Private replies go to direct Channel conversations with you and never wake this Topic.'
           : undefined,

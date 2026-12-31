@@ -6,11 +6,13 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages } from '@/database/schemas';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { withSwitchHint } from '../admissionError';
 import { clean, deployment, ids, seed } from '../host/host.testHelper';
 import { toolCatalog } from '../toolCatalog';
+import { collectContext } from './collect';
 import { giveUpAfterMs, launch, restart, restartAfterMs } from './launch';
 
 const turnId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
@@ -18,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   buildRunState: vi.fn(),
   buildStartRequest: vi.fn(),
   getView: vi.fn(),
+  mayViewAnswers: vi.fn(),
   report: vi.fn(async (_event: unknown) => {}),
   start: vi.fn(),
 }));
@@ -27,6 +30,7 @@ vi.mock('../turn/client', () => ({
 vi.mock('../turn/services', () => ({ turnServices: () => ({ report: mocks.report }) }));
 vi.mock('./collect', () => ({ buildRunState: mocks.buildRunState, collectContext: vi.fn() }));
 vi.mock('./request', () => ({ buildStartRequest: mocks.buildStartRequest }));
+vi.mock('./viewable', () => ({ mayViewAnswers: mocks.mayViewAnswers }));
 vi.mock('./ask', () => ({
   openAsk: vi.fn(),
   restoreSource: async () => ({ deps: {}, params: {} }),
@@ -104,6 +108,37 @@ describe('launch', () => {
     );
     expect(mocks.start).toHaveBeenCalledTimes(1);
     expect(await row()).toMatchObject({ status: 'running' });
+  });
+
+  it.each([
+    ['nobody left it to the engine', undefined, true, true],
+    ['the engine is to build it', 'engine', true, false],
+    ['the user may not see all answers, which the engine does not check', 'engine', false, true],
+  ])('assembles the first model request or not: %s', async (_, firstRequestBy, sees, assemble) => {
+    mocks.mayViewAnswers.mockResolvedValue(sees);
+    await launch(db, deployment, await accept(0, { firstRequestBy }), source);
+    expect(mocks.mayViewAnswers).toHaveBeenCalledTimes(firstRequestBy ? 1 : 0);
+    expect(vi.mocked(collectContext).mock.calls.map(([, , , options]) => options)).toEqual([
+      { assemble },
+    ]);
+  });
+
+  it.each([true, false])('logs who builds the first model request (%s)', async (fresh) => {
+    const log = vi.spyOn(turnLog, 'info');
+    mocks.buildStartRequest.mockResolvedValue(
+      create(StartRequestSchema, { context: { fresh }, toolset: {}, turnId }),
+    );
+    await launch(db, deployment, await accept(), source);
+    expect(log).toHaveBeenCalledWith(
+      'A turn was handed over',
+      expect.objectContaining({
+        bytes: expect.any(Number),
+        collectMs: expect.any(Number),
+        firstRequestBy: fresh ? 'engine' : 'host',
+        handOverMs: expect.any(Number),
+        parts: expect.anything(),
+      }),
+    );
   });
 
   it('repeats the same request until the engine answers', async () => {

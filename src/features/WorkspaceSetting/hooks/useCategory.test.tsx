@@ -129,7 +129,7 @@ describe('workspace settings useCategory', () => {
     ]);
     expect(result.current.at(-1)?.key).toBe(WorkspaceSettingsGroupKey.System);
 
-    // Account tabs form their own set; Trash stays with the workspace.
+    // Account tabs form their own set; Trash and OAuth apps stay with the workspace.
     expect(
       result.current.filter((group) => group.scope === 'account').map((group) => group.key),
     ).toEqual([WorkspaceSettingsGroupKey.Account, WorkspaceSettingsGroupKey.System]);
@@ -186,14 +186,17 @@ describe('workspace settings useCategory', () => {
 
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
-    expect(itemKeys).toContain(WorkspaceSettingsTabs.Invoices);
+    // Balance and invoices both live as tabs inside Usage & balance.
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
-    // The balance lives on Usage, like personal settings.
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Invoices);
     const usage = result.current
       .flatMap((group) => group.items)
       .find((item) => item.key === WorkspaceSettingsTabs.Usage);
-    expect(usage?.mergedTabs).toEqual([WorkspaceSettingsTabs.Credits]);
+    expect(usage?.mergedTabs).toEqual([
+      WorkspaceSettingsTabs.Credits,
+      WorkspaceSettingsTabs.Invoices,
+    ]);
 
     const connectionGroup = withConnection.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.Connection,
@@ -214,10 +217,15 @@ describe('workspace settings useCategory', () => {
     expect(getItemKeys()).toContain(WorkspaceSettingsTabs.Devices);
   });
 
-  // The workspace owns its OAuth apps, so they are not an account setting.
-  it('lists OAuth Apps with the workspace settings, right above API Key', () => {
+  it('always shows OAuth Apps in the space Data group, right above API Key', () => {
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
     const dataGroup = result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Data);
+    const systemGroup = result.current.find(
+      (group) => group.key === WorkspaceSettingsGroupKey.System,
+    );
+    const agentGroup = result.current.find(
+      (group) => group.key === WorkspaceSettingsGroupKey.Agent,
+    );
 
     expect(dataGroup?.scope).toBe('space');
     expect(dataGroup?.items.map((item) => item.key)).toEqual([
@@ -225,11 +233,12 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.APIKey,
     ]);
-    expect(
-      result.current
-        .filter((group) => group.scope === 'account')
-        .flatMap((group) => group.items.map((item) => item.key)),
-    ).not.toContain(WorkspaceSettingsTabs.OAuthApps);
+    expect(systemGroup?.items.map((item) => item.key)).not.toContain(
+      WorkspaceSettingsTabs.OAuthApps,
+    );
+    expect(agentGroup?.items.map((item) => item.key)).not.toContain(
+      WorkspaceSettingsTabs.OAuthApps,
+    );
   });
 
   it('exposes API Key settings to members', () => {
@@ -246,15 +255,20 @@ describe('workspace settings useCategory', () => {
 
   // Viewers hold no `API_KEY_*` grant, so the tab would open onto a list
   // request that immediately 403s.
-  it('hides API Key from viewers but keeps Labs in the account System group (Diagnostics is desktop-only)', () => {
+  it('hides API Key from viewers while keeping OAuth Apps in Data and Labs in System (Diagnostics is desktop-only)', () => {
     mocks.canCreateContent = false;
     mocks.canManageWorkspace = false;
 
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
+    const dataGroup = result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Data);
     const systemGroup = result.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.System,
     );
 
+    expect(dataGroup?.items.map((item) => item.key)).toEqual([
+      WorkspaceSettingsTabs.Trash,
+      WorkspaceSettingsTabs.OAuthApps,
+    ]);
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
@@ -290,7 +304,6 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.CodingPlans,
       WorkspaceSettingsTabs.Usage,
       WorkspaceSettingsTabs.Budget,
-      WorkspaceSettingsTabs.Invoices,
     ]);
     expect(groupKeys(WorkspaceSettingsGroupKey.Resource)).not.toContain(
       WorkspaceSettingsTabs.CodingPlans,

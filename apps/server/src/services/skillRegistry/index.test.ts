@@ -20,6 +20,9 @@ import type { LobeChatDatabase } from '@/database/type';
 import { SkillRegistryError, SkillRegistryService } from './index';
 import { skillRegistryStorage } from './storage';
 
+const emitChange = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/realtime/emitChange', () => ({ emitChange }));
+
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'skill-registry-service-user';
 const agentId = 'skill-registry-service-agent';
@@ -624,14 +627,29 @@ describe('SkillRegistryService', () => {
 
   it('deletes an agent’s own skill and reports a missing one', async () => {
     const skill = await createBom();
+    emitChange.mockClear();
 
     await expect(service().deleteAgentSkill(agentId, skill.id)).resolves.toMatchObject({
       id: skill.id,
     });
     expect(await service().listAgentSkills(agentId)).toEqual([]);
+    // Open clients listing the agent's skills are told to read them again; a refused delete is not news.
+    expect(emitChange).toHaveBeenCalledExactlyOnceWith('agentskills', { userIds: [userId] });
     await expect(service().deleteAgentSkill(agentId, skill.id)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+    expect(emitChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces a published version but not an update that changes nothing', async () => {
+    const skill = await createBom();
+    expect(emitChange).toHaveBeenCalledWith('agentskills', { userIds: [userId] });
+    emitChange.mockClear();
+
+    await service().updateAgentSkill({ agentId, body: 'next', target: { id: skill.id } });
+    expect(emitChange).toHaveBeenCalledTimes(1);
+    await service().updateAgentSkill({ agentId, body: 'next', target: { id: skill.id } });
+    expect(emitChange).toHaveBeenCalledTimes(1);
   });
 
   describe('rollbackAgentSkill', () => {

@@ -27,7 +27,7 @@ const groups: SettingsSearchCategoryGroup[] = [
     items: [
       { key: SettingsTabs.Plans, label: 'Plans' },
       { key: SettingsTabs.Usage, label: 'Usage & Balance' },
-      { key: SettingsTabs.Invoices, label: 'Invoices' },
+      { key: SettingsTabs.Referral, label: 'Referral rewards' },
     ],
     key: 'subscription',
     title: 'Subscription',
@@ -46,12 +46,15 @@ const search = (query: string) => {
 };
 
 describe('personal settings search scope', () => {
-  it('finds the merged Usage & Balance page by the balance keywords', () => {
-    for (const query of ['balance', 'recharge', 'top up']) {
+  it('finds the merged Usage & Balance page by the balance and invoice keywords', () => {
+    for (const query of ['balance', 'recharge', 'top up', 'invoices', 'receipt']) {
       expect(search(query).map((result) => result.key)).toContain(
         `tab-subscription-${SettingsTabs.Usage}`,
       );
     }
+    expect(search('payment history').map((result) => result.url)).toContain(
+      '/settings/usage#billing-history',
+    );
   });
 
   it('still finds the page by its usage keywords', () => {

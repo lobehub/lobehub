@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "بستن چت",
   "floatingChatPanel.expand": "باز کردن چت",
   "followUpPlaceholder": "پیگیری. برای واگذاری وظیفه به عامل‌های دیگر از @ استفاده کنید.",
-  "followUpPlaceholderAlternate.queue": "پیگیری کنید. برای قرار دادن در صف، <key/> را بزنید",
-  "followUpPlaceholderAlternate.steer": "پیگیری کنید. برای هدایت اجرای فعلی، <key/> را بزنید",
   "followUpPlaceholderHeterogeneous": "پیگیری.",
   "globalApproval.collapse": "بستن",
   "globalApproval.dismiss": "رد کردن",

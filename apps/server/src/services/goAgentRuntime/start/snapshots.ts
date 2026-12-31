@@ -23,9 +23,13 @@ export const nothingAdded: ContextSnapshotStore = {
  * snapshots. The ones of turns before the topic moved to it are in this
  * server's store. `previous` is what `TurnContext.snapshots_json` hands over:
  * those, and the ones of Go that were shortened here, for only Go writes to its
- * store.
+ * store. When Go builds the request it reads its own by itself, and `readsEngine`
+ * is `false`.
  */
-export function snapshotStore({ getView }: Pick<Client<typeof TurnService>, 'getView'>) {
+export function snapshotStore(
+  { getView }: Pick<Client<typeof TurnService>, 'getView'>,
+  { readsEngine = true }: { readsEngine?: boolean } = {},
+) {
   const previous: Record<string, string> = {};
   const own = redisService.contextReplay;
   const handOver = (snapshots: ContextReplaySnapshot[]) => {
@@ -46,7 +50,7 @@ export function snapshotStore({ getView }: Pick<Client<typeof TurnService>, 'get
         wanted = view.remainingSnapshotIds;
       }
     };
-    await pMap(chunk(ids, batchSize), read, { concurrency: readsAtOnce });
+    if (readsEngine) await pMap(chunk(ids, batchSize), read, { concurrency: readsAtOnce });
 
     const older = await own.getMany(
       userId,

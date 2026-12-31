@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Свиване на чата",
   "floatingChatPanel.expand": "Разширяване на чата",
   "followUpPlaceholder": "Последващо действие. Използвайте @, за да възлагате задачи на други агенти.",
-  "followUpPlaceholderAlternate.queue": "Последващо съобщение. <key/>, за да го поставите в опашка",
-  "followUpPlaceholderAlternate.steer": "Последващо съобщение. <key/>, за да насочите текущото изпълнение",
   "followUpPlaceholderHeterogeneous": "Последващ въпрос.",
   "globalApproval.collapse": "Свиване",
   "globalApproval.dismiss": "Отхвърли",

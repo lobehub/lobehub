@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "收起聊天",
   "floatingChatPanel.expand": "展開聊天",
   "followUpPlaceholder": "後續動作。使用 @ 指派任務給其他代理。",
-  "followUpPlaceholderAlternate.queue": "繼續追問。按 <key/> 改為排入佇列",
-  "followUpPlaceholderAlternate.steer": "繼續追問。按 <key/> 改為引導目前運行",
   "followUpPlaceholderHeterogeneous": "繼續追問。",
   "globalApproval.collapse": "收合",
   "globalApproval.dismiss": "關閉",

@@ -60,6 +60,11 @@ import { contextFactRequest, factsInput } from './serverContextFacts';
 import { createToolActivationResolver } from './serverToolActivationContext';
 
 interface BuildServerCallLlmContextInput {
+  /**
+   * `false` only collects `contextEngineInput`, for the Go engine to build the messages from.
+   * `processedMessages` is empty then.
+   */
+  assemble?: boolean;
   contextReplay?: ContextBuildInput['contextReplay'];
   ctx: RuntimePromptContext;
   llmPayload: CallLLMPayload;
@@ -137,6 +142,7 @@ const withTail = (
 };
 
 export const buildServerCallLlmContext = async ({
+  assemble = true,
   contextReplay,
   ctx,
   llmPayload,
@@ -458,6 +464,17 @@ export const buildServerCallLlmContext = async ({
     }),
   };
 
+  const collected = {
+    contextEngineInput,
+    ...(executionModel && { executionModel }),
+    preserveThinkingForPayload,
+    resolvedExtendParams,
+    ...(sandboxOutcome.tail && { sandboxTail: sandboxOutcome.tail }),
+    shouldReplayAssistantReasoning,
+    stream: ctx.stream ?? contextHints.stream,
+  };
+  if (!assemble) return { ...collected, processedMessages: [] };
+
   const { messages: processedMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
@@ -521,20 +538,14 @@ export const buildServerCallLlmContext = async ({
   );
 
   return {
-    contextEngineInput,
+    ...collected,
     ...(!isolatedVisitorUserId && { contextReplaySnapshot: ceMetadata.contextReplaySnapshot }),
-    ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,
       resolved,
       contextEngineInput,
       processedMessages,
     ),
-    preserveThinkingForPayload,
     processedMessages,
-    resolvedExtendParams,
-    ...(sandboxOutcome.tail && { sandboxTail: sandboxOutcome.tail }),
-    shouldReplayAssistantReasoning,
-    stream: ctx.stream ?? contextHints.stream,
   };
 };

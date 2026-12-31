@@ -25,6 +25,9 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
  * `channel:post` gives a person's own Topic turn the directory and explicit-target text
  * posts as the running Agent. It grants no Channel history, progress updates or Agent asks.
  *
+ * `channel:browse` lets a Task run read the group Channels both its person and the Agent are in
+ * (`lh channel list|history|message|thread list`), and no more.
+ *
  * `acceptance:evidence` lets a Task run file evidence into its own verification
  * round (`lh acceptance run result submit|ingest --operation`). That round is
  * owned by the operation's creator, so on a device logged in as another member
@@ -75,6 +78,8 @@ export const heteroOperationCapabilities = (
      */
     shareVisitor?: boolean;
     taskId?: string;
+    /** The Task itself started the run, unlike a person's turn in its topic. */
+    taskRun?: boolean;
     /** The run answers a message the user sent: a chat turn or one they scheduled. */
     userTurn?: boolean;
   } = {},
@@ -98,6 +103,9 @@ export const heteroOperationCapabilities = (
     'hetero:intervention:read',
     ...(isGoalPrompt(prompt) || directUserTurn ? (['goal:manage'] as const) : []),
     ...(options.taskId ? (['acceptance:evidence'] as const) : []),
+    ...(options.taskId && !options.channel && !options.agentSent && options.channelsEnabled
+      ? ([...(options.taskRun ? (['channel:browse'] as const) : []), 'channel:decide'] as const)
+      : []),
     'tools:exec',
     ...(ownTopicTurn && options.channelsEnabled ? (['channel:post'] as const) : []),
     ...(ownTopicTurn ? (['vault:request'] as const) : []),

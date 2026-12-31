@@ -369,6 +369,45 @@ describe('ClaudeCodeQuotaMenu', () => {
     expect(document.querySelectorAll('[data-quota-level="low"]')).toHaveLength(2);
   });
 
+  it('warns on the trigger when a window burns ahead of the clock, keeping its label short', async () => {
+    mockService.getClaudeCodeQuota.mockResolvedValue(
+      claudeSnapshot({
+        // Half the week has gone by and 70% is used: it runs out before the reset.
+        weekly: { resetsAt: Date.now() + 84 * 3_600_000, usedPercent: 70, windowMinutes: 10_080 },
+      }),
+    );
+
+    render(<ClaudeCodeQuotaMenu />);
+
+    expect(
+      await screen.findByText((content) => content.startsWith('heteroAgent.quota.pace.runsOut:')),
+    ).toBeTruthy();
+    const trigger = screen.getByRole('button', { name: 'heteroAgent.claudeQuota.tooltip' });
+    expect(trigger.getAttribute('data-quota-level')).toBe('low');
+    expect(trigger.textContent).toContain('heteroAgent.quota.weekly heteroAgent.quota.used:70');
+    expect(trigger.textContent).not.toContain('pace');
+  });
+
+  it('keeps the trigger calm and says the window lasts when usage trails the clock', async () => {
+    mockService.getClaudeCodeQuota.mockResolvedValue(
+      claudeSnapshot({
+        // 6 of 7 days have gone by and 70% is used: it lasts until the reset.
+        weekly: { resetsAt: Date.now() + 24 * 3_600_000, usedPercent: 70, windowMinutes: 10_080 },
+      }),
+    );
+
+    render(<ClaudeCodeQuotaMenu />);
+
+    expect(
+      await screen.findByText((content) => content.startsWith('heteroAgent.quota.pace.lasts:')),
+    ).toBeTruthy();
+    const trigger = screen.getByRole('button', { name: 'heteroAgent.claudeQuota.tooltip' });
+    expect(trigger.getAttribute('data-quota-level')).toBe('normal');
+    expect(
+      screen.queryByText((content) => content.startsWith('heteroAgent.quota.pace.runsOut:')),
+    ).toBeNull();
+  });
+
   it('maps unavailable reasons to their localized explanations', async () => {
     mockService.getClaudeCodeQuota.mockResolvedValue(
       claudeSnapshot({

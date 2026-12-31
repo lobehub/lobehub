@@ -70,6 +70,8 @@
   "builtins.builtin-computer-use.inspector.operate.loading": "操作电脑中…",
   "builtins.builtin-computer-use.inspector.preview": "检查电脑操作",
   "builtins.builtin-computer-use.inspector.preview.loading": "检查电脑操作中…",
+  "builtins.builtin-computer-use.inspector.setup": "设置电脑操作",
+  "builtins.builtin-computer-use.inspector.setup.loading": "设置电脑操作中…",
   "builtins.builtin-computer-use.title": "使用电脑",
   "builtins.builtin-dashboard.apiName.addWidgetToDashboard": "添加组件到看板",
   "builtins.builtin-dashboard.apiName.createDashboard": "创建看板",

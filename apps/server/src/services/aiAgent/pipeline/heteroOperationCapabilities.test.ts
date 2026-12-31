@@ -86,6 +86,37 @@ describe('heteroOperationCapabilities', () => {
     );
   });
 
+  it('lets a Task run put a card to its person, and post nowhere else', () => {
+    const task = { channelsEnabled: true, taskId: 'task_1' };
+    expect(heteroOperationCapabilities('report daily', task)).toContain('channel:decide');
+    expect(heteroOperationCapabilities('report daily', task)).not.toContain('channel:post');
+    expect(heteroOperationCapabilities('report daily', { taskId: 'task_1' })).not.toContain(
+      'channel:decide',
+    );
+    expect(heteroOperationCapabilities('hi', { ...task, agentSent: true })).not.toContain(
+      'channel:decide',
+    );
+    expect(heteroOperationCapabilities('hi', { ...task, channel: true })).not.toContain(
+      'channel:decide',
+    );
+  });
+
+  it('lets a run the Task itself started read Channels, and never write there', () => {
+    const task = { channelsEnabled: true, taskId: 'task_1', taskRun: true };
+    const granted = heteroOperationCapabilities('report daily', task);
+    expect(granted).toContain('channel:browse');
+    expect(granted).not.toContain('channel:read');
+    expect(granted).not.toContain('channel:message');
+    for (const options of [
+      { ...task, taskRun: false },
+      { ...task, channelsEnabled: false },
+      { ...task, taskId: undefined },
+      { ...task, agentSent: true },
+      { ...task, shareVisitor: true },
+    ])
+      expect(heteroOperationCapabilities('report daily', options)).not.toContain('channel:browse');
+  });
+
   it('keeps acceptance evidence out of a run with no Task', () => {
     expect(heteroOperationCapabilities('fix the build', {})).not.toContain('acceptance:evidence');
   });

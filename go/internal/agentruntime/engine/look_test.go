@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +149,47 @@ func TestTheFirstRequestOfTheHostIsNotLookedAtAgain(t *testing.T) {
 	w.equal(strings.Contains(w.sent(0), "hi there"), true)
 }
 
+// It collected the materials just now, and leaves the first request to the engine.
+func TestFreshMaterialsAreNotLookedAtAgain(t *testing.T) {
+	for name, one := range map[string]struct {
+		fresh  bool
+		looked int
+	}{
+		"collected for this start": {true, 1},
+		// As a worker from before the field reads it.
+		"of unknown age": {false, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.facts = w.counts
+			w.replies = []reply{says("", `nothing {}`), says("done")}
+			r := w.sandboxed(cloudSandbox)
+			r.Context.Fresh = one.fresh
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			w.equal(len(w.looked), one.looked)
+			files := map[bool]string{true: "none", false: "list 1"}[one.fresh]
+			w.equal(strings.Contains(w.sent(0), "Files: "+files+", true."), true)
+		})
+	}
+}
+
+// Another model needs other materials, and what the user adds needs newer ones.
+func TestFreshMaterialsAreOnlyForTheRequestTheyWereCollectedFor(t *testing.T) {
+	w := newWorld(t)
+	w.facts = w.counts
+	w.replies = []reply{says("done")}
+	r := w.sandboxed(cloudSandbox)
+	r.Context.Fresh = true
+	w.start(r)
+	w.signal("s", choose("m2"))
+	w.engine()
+	w.finished("done", "done")
+	w.equal(w.requests[0].Route.GetModel(), "m2")
+	w.equal(len(w.looked), 1)
+}
+
 func TestAHostThatCannotLook(t *testing.T) {
 	for name, one := range map[string]struct {
 		err   error
@@ -282,5 +325,29 @@ func TestARunInAChannelIsRemindedToPost(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A turn can wait before a worker takes it. The first request then names the time
+// it is sent at, as one of the previous engine does.
+func TestTheFirstRequestThatIsBuiltHereNamesTheTimeItIsSentAt(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("done")}
+	r := w.request()
+	r.Context.FirstMessagesJson, r.Context.Fresh = "", true
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"systemRole":"Be brief."`, `"systemRole":"At {{timestamp}}."`, 1)
+	w.start(r)
+	time.Sleep(20 * time.Millisecond)
+	taken := time.Now().UnixMilli()
+	w.engine()
+	w.finished("done", "done")
+	said := regexp.MustCompile(`At (\d+)\.`).FindStringSubmatch(w.sent(0))
+	if said == nil {
+		t.Fatal(w.sent(0))
+	}
+	at, err := strconv.ParseInt(said[1], 10, 64)
+	w.ok(err)
+	if at < taken {
+		t.Fatalf("named %d, taken at %d", at, taken)
 	}
 }

@@ -11,6 +11,13 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
+const (
+	// targetedKeys is in the answer of a Windows device that got keys for one
+	// window. It refuses them before it sends any.
+	targetedKeys     = "Windows targeted keyboard input"
+	targetedKeysHint = `Nothing was typed. On Windows, keyboard commands only reach the window in front, so they take no --target. Bring the app to the front with ["invoke", "application.activate", "--target", "<app>"], capture the screen to confirm that the right window and input field have the focus, then run the same command without --target and --input-policy. Do not skip the check: the input goes to whatever is in front.`
+)
+
 var (
 	unknownCommand = js.MustRegexp(`unknown invoke command ([\w.]+)`, false)
 	// commandRow is a command in the help of Computer Use, with where it works.
@@ -19,8 +26,10 @@ var (
 	internalCommands = []string{"overlay.", "scan."}
 )
 
-// withCommands answers a command that does not exist with those that do. Only
-// the device knows them: releases rename them. It follows `withAuvCommandHint`.
+// withCommands adds the way out to two failures that do not give it. A command
+// that does not exist gets those that do, which only the device knows: releases
+// rename them. Keys for one window on Windows get the steps that work. It
+// follows `withAuvCommandHint`.
 func (c *call) withCommands(ctx context.Context, result *js.Object, owner Enrollment) *js.Object {
 	if js.Truthy(result.Get("success")) {
 		return result
@@ -31,7 +40,11 @@ func (c *call) withCommands(ctx context.Context, result *js.Object, owner Enroll
 			said = append(said, text)
 		}
 	}
-	guess := unknownCommand.Find(strings.Join(said, "\n"))
+	failure := strings.Join(said, "\n")
+	if strings.Contains(failure, targetedKeys) {
+		return withHint(result, targetedKeysHint)
+	}
+	guess := unknownCommand.Find(failure)
 	if guess == nil {
 		return result
 	}
@@ -58,8 +71,11 @@ func (c *call) withCommands(ctx context.Context, result *js.Object, owner Enroll
 	if len(near)+len(far) == 0 {
 		return result
 	}
-	hint := guess.Groups[1] + " does not exist, so nothing was done. The commands on this device are: " + strings.Join(append(near, far...), ", ") +
-		`. Pick one of them and check its options with ["invoke", "<command>", "--help"].`
+	return withHint(result, guess.Groups[1]+" does not exist, so nothing was done. The commands on this device are: "+strings.Join(append(near, far...), ", ")+
+		`. Pick one of them and check its options with ["invoke", "<command>", "--help"].`)
+}
+
+func withHint(result *js.Object, hint string) *js.Object {
 	if content := js.AsString(result.Get("content")); content != "" {
 		hint = content + "\n\n" + hint
 	}

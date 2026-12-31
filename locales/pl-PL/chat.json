@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Zwiń czat",
   "floatingChatPanel.expand": "Rozwiń czat",
   "followUpPlaceholder": "Kontynuuj. Użyj @, aby przypisać zadania innym agentom.",
-  "followUpPlaceholderAlternate.queue": "Kontynuuj. <key/>, aby dodać do kolejki",
-  "followUpPlaceholderAlternate.steer": "Kontynuuj. <key/>, aby pokierować bieżącym uruchomieniem",
   "followUpPlaceholderHeterogeneous": "Kontynuuj.",
   "globalApproval.collapse": "Zwiń",
   "globalApproval.dismiss": "Odrzuć",

@@ -11,9 +11,11 @@ import { workspaces } from './workspace';
 
 /**
  * What a device's owner lets one other person do on it. `action` says which of
- * two things: run commands on a shared workspace device (`exec`, the default
+ * these: run commands on a shared workspace device (`exec`, the default
  * and the table's first use, hence its name), or have an Agent run on a
- * private one in one directory (`run`). For a `run`, `channel_member_grants`
+ * private one in one directory (`run`). Two more are for the screen of a
+ * colleague's computer: watching it (`view`) and also using it (`control`),
+ * read through `DeviceStreamGrantModel`. For a `run`, `channel_member_grants`
  * still holds the approval that covers everyone in a Channel; a row here is
  * for one person.
  *
@@ -50,6 +52,11 @@ export type DeviceExecGrantStatus = (typeof DEVICE_EXEC_GRANT_STATUSES)[number];
 export interface DeviceExecRequestContext {
   /** The agent run that asked, when the request came from one. */
   operationId?: string;
+  /**
+   * `view` and `control` only: whose screen was asked for, and on which of their own devices. The
+   * workspace's row for a computer can pass to another member; consent does not pass with it.
+   */
+  screen?: { ownerId: string; personalDeviceId: string };
 }
 
 export const deviceExecGrants = pgTable(

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
@@ -1071,6 +1073,38 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     },
     replies: calculation,
   }),
+  'a visitor of a shared agent': (place) => {
+    const { agentId, db, id, topicId, userId } = place;
+    const [shareId, visitorUserId] = [randomUUID(), id('user_visitor')];
+    const shareConfig = { allowReadMemory: false, toolGrants: [] };
+    const visiting: Partial<InternalExecAgentParams> = {
+      shareGate: { agentId, canUseDevice: false, shareConfig, shareId, visitorUserId } as never,
+      trigger: RequestTrigger.AgentShare,
+    };
+    return {
+      agent: agentMode,
+      next: { ...visiting, prompt: 'And 7 times 7?', sentAt: now },
+      prepare: async () => {
+        await db.insert(users).values({ id: visitorUserId });
+        await db
+          .insert(agentShares)
+          .values({ agentId, id: shareId, shareConfig, visibility: 'link' });
+        await db
+          .update(topics)
+          .set({ senderId: visitorUserId, trigger: RequestTrigger.AgentShare })
+          .where(eq(topics.id, topicId));
+        await db.insert(agentsFiles).values({
+          agentId,
+          enabled: true,
+          fileId: await addFile(place, 'six.txt', 'Six is a number.'),
+          userId,
+        });
+      },
+      replies: [...calculation, { text: 'It is 49.' }],
+      send: visiting,
+      service: { includeShareVisitor: true },
+    };
+  },
   'knowledge of the agent': (place) => ({
     prepare: async () => {
       const { agentId, db, id, userId } = place;
