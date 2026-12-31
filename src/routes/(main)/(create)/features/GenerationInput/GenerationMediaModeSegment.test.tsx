@@ -40,15 +40,6 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
       },
       Select: () => <div data-testid="mode-select" />,
     }),
-    async (importOriginal) => ({
-      ...((await importOriginal()) as Record<string, unknown>),
-      createStaticStyles: () => ({
-        heroSelect: 'hero-select',
-        heroText: 'hero-text',
-        toolbarItem: 'toolbar-item',
-        toolbarLabel: 'toolbar-label',
-      }),
-    }),
   ];
   const merged: Record<string, unknown> = { ...actual };
   for (const factory of factories) {
@@ -96,8 +87,8 @@ describe('GenerationMediaModeSegment', () => {
       'tab.music',
     ]);
     expect(componentMocks.segmented?.classNames).toEqual({
-      item: 'toolbar-item',
-      itemLabel: 'toolbar-label',
+      item: expect.stringContaining('styles.toolbarItem'),
+      itemLabel: expect.stringContaining('styles.toolbarLabel'),
     });
 
     act(() => componentMocks.segmented?.onChange?.('video'));
