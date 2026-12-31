@@ -91,7 +91,7 @@ add_library(remote_control_core STATIC
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc src/gateway/ProxyUrl.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
-  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc src/stream/RdpTunnel.cc src/stream/RdpUdpRelay.cc
+  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc src/stream/RdpTunnel.cc src/stream/RdpUdpRelay.cc src/stream/RdpFrameRate.cc
   src/stream/DropProbe.cc
   src/media/WindowsCursor.cc src/media/WindowsDesktop.cc src/media/WindowsAudio.cc src/media/WindowsClipboard.cc
   src/media/WindowsFiles.cc src/media/DropTool.cc src/media/WindowsDropProbe.cc src/media/WindowsRdp.cc src/media/WindowsRdpUdp.cc src/media/WindowsRdpDrop.cc
@@ -130,7 +130,7 @@ set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests/publisher_peer_test.cc tests/turn_relay_test.cc
+add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests/publisher_peer_test.cc tests/turn_relay_test.cc tests/rdp_frame_rate_test.cc
   tests/helper_protocol_test.cc tests/pipe_server_test.cc
   tests/gateway_messages_test.cc tests/gateway_client_test.cc tests/gateway_live_test.cc
   tests/stream_policy_test.cc tests/stream_protocol_test.cc tests/session_manager_test.cc

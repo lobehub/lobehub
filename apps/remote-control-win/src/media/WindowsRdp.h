@@ -56,6 +56,8 @@ class WindowsRdp : public stream::RdpHost {
   WindowsRdp(void *carryingEvent, void *handBackEvent, std::wstring userSid);
   ~WindowsRdp() override;
   bool Available() override;
+  bool SetsFrameRate() override { return true; }
+  bool SetFrameRate(int fps) override;
   std::unique_ptr<stream::RdpSocket> Connect(stream::RdpSocket::Events events) override;
   std::unique_ptr<stream::RdpDatagramSocket> ConnectUdp(stream::RdpDatagramSocket::Events events) override;
   void Carrying(bool carrying) override;

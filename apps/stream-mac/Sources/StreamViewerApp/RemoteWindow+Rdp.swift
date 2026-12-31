@@ -1,5 +1,6 @@
 import AppKit
 import CRdp
+import StreamProtocol
 import StreamPublisher
 
 extension RemoteWindow {
@@ -34,11 +35,14 @@ extension RemoteWindow {
     let udpPreference = RdpUdpPreference(deviceId: deviceId)
     let udp = NSButton(checkboxWithTitle: T("streaming.rdp.udp"), target: nil, action: nil)
     udp.state = udpPreference.read() ? .on : .off
-    let fields = NSStackView(views: [account, password, clipboard, files, udp])
+    let fpsPreference = RdpFrameRatePreference(deviceId: deviceId)
+    let fps = NSButton(checkboxWithTitle: T("streaming.rdp.fps60"), target: nil, action: nil)
+    fps.state = fpsPreference.read() ? .on : .off
+    let fields = NSStackView(views: [account, password, clipboard, files, udp, fps])
     fields.orientation = .vertical
     fields.alignment = .leading
     fields.spacing = 8
-    fields.frame = NSRect(x: 0, y: 0, width: 340, height: 150)
+    fields.frame = NSRect(x: 0, y: 0, width: 340, height: 178)
     account.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
     password.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
     dialog.accessoryView = fields
@@ -58,6 +62,7 @@ extension RemoteWindow {
         return
       }
       udpPreference.write(udp.state == .on)
+      fpsPreference.write(fps.state == .on)
       var folder: URL?
       if files.state == .on {
         let panel = NSOpenPanel()
@@ -72,9 +77,21 @@ extension RemoteWindow {
       let screen = (self.window.screen ?? NSScreen.main)?.visibleFrame.size ?? self.view.bounds.size
       let layout = RdpDisplay.initial(screen: screen, backing: self.window.backingScaleFactor,
                                       scale: RdpScalePreference(deviceId: self.deviceId).read())
-      self.startRdp(.init(account: user, password: password.stringValue, drive: self.rdpTransferFolder(), folder: folder,
-                          clipboard: clipboard.state == .on, udp: udp.state == .on, layout: layout))
+      let login = RdpLogin(account: user, password: password.stringValue, drive: self.rdpTransferFolder(), folder: folder,
+                           clipboard: clipboard.state == .on, udp: udp.state == .on, layout: layout)
+      // Unticked asks for 30 too: a 60 this PC set for an earlier connection is taken back.
+      self.rdpFrameRate.ask(fps: fps.state == .on ? 60 : 30, send: { [link = self.link] in link.send(.rdpFrameRate(.init(fps: $0))) },
+                            after: { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }) { [weak self] in
+        self?.startRdp(login)
+      }
     }
+  }
+
+  /// The PC's answer to rdp-frame-rate: Remote Desktop connects now; false for any other control.
+  func takeFrameRateAnswer(_ message: ControlMessage) -> Bool {
+    guard case .rdpFrameRate = message else { return false }
+    DispatchQueue.main.async { [weak self] in self?.rdpFrameRate.answered() }
+    return true
   }
 
   private func confirmCertificate(_ fingerprint: String) -> Bool {

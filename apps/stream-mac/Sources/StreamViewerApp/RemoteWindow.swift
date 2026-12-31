@@ -50,6 +50,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   let dropTargets = DropTargetPresenter()
   /// The account the PC named for its Remote Desktop sign-in (sources.rdpAccount).
   var rdpAccount: String?
+  /// Asks the PC for the sign-in sheet's frame rate before Remote Desktop connects.
+  let rdpFrameRate = RdpFrameRateAsk()
   var rdpDragOut: RdpDragOutState?
   var rdpDragOutNext = 0
   var rdpDragOutsInFlight: [Int: RdpDragOutState] = [:]
@@ -282,12 +284,13 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   private func control(_ message: ControlMessage) {
     // About dropped files, the controls that come while RDP is up too (RemoteWindow+DropTarget).
-    if takeDropAnswer(message) || takeDragOutAnswer(message) { return }
+    if takeDropAnswer(message) || takeDragOutAnswer(message) || takeFrameRateAnswer(message) { return }
     guard rdp == nil else { return }
     switch message {
     case let .sources(sources):
       bar.windowsHost = sources.platform == "win32"
       if let account = sources.rdpAccount { rdpAccount = account }
+      rdpFrameRate.supported = sources.rdpFrameRate == true
       hostDragsOut = sources.dragOut == true
       updateHostDragOut()
       toolbar.show(sources: sources)

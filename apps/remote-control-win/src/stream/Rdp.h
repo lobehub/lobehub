@@ -80,6 +80,14 @@ class RdpHost {
   // account MicrosoftAccount\<email>, else their Windows user name. The viewer's sign-in sheet starts
   // with it; empty when it cannot be told.
   virtual std::string Account() { return {}; }
+  // Whether this PC can set the frame rate its Remote Desktop sessions are composed at (SetFrameRate).
+  virtual bool SetsFrameRate() { return false; }
+  // Asks for 30 (Windows' own) or 60 fps from the next connection on (stream/RdpFrameRate.h); true
+  // once that rate is what sessions get.
+  virtual bool SetFrameRate(int fps) {
+    (void)fps;
+    return false;
+  }
   // Drops files from the viewer's LobeHub drive (\\tsclient\LobeHub\<name>, names already checked)
   // at x, y of the screen of the Remote Desktop session the tunnel signed in to, as the person
   // signed in there; `done` once, on any thread.

@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "stream/RdpFrameRate.h"
 #include "stream/RdpTunnel.h"
 
 namespace lobe::media {
@@ -228,6 +229,31 @@ std::string WindowsRdp::Account() {
   std::string out(size, '\0');
   WideCharToMultiByte(CP_UTF8, 0, account.c_str(), int(account.size()), out.data(), size, nullptr, nullptr);
   return out;
+}
+
+// DWMFRAMEINTERVAL is machine-wide: a 60 this program wrote is marked as ours, so asking for 30 takes
+// back only that, never a value an administrator set.
+bool WindowsRdp::SetFrameRate(int fps) {
+  constexpr const wchar_t *kStations = L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations";
+  constexpr const wchar_t *kInterval = L"DWMFRAMEINTERVAL";
+  constexpr const wchar_t *kOurs = L"SOFTWARE\\LobeHub\\Remote Control";
+  constexpr const wchar_t *kOursName = L"DwmFrameIntervalSet";
+  auto value = ReadDword(kStations, kInterval);
+  auto marker = ReadDword(kOurs, kOursName);
+  auto plan = stream::PlanFrameRate(fps, {value, marker && *marker == 1});
+  if (plan.step == stream::FrameIntervalPlan::Step::Write) {
+    DWORD interval = stream::kSixtyFpsInterval;
+    if (RegSetKeyValueW(HKEY_LOCAL_MACHINE, kStations, kInterval, REG_DWORD, &interval, sizeof(interval)) != ERROR_SUCCESS) return false;
+  } else if (plan.step == stream::FrameIntervalPlan::Step::Remove) {
+    if (RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kStations, kInterval) != ERROR_SUCCESS) return false;
+  }
+  if (plan.ours) {
+    DWORD one = 1;
+    RegSetKeyValueW(HKEY_LOCAL_MACHINE, kOurs, kOursName, REG_DWORD, &one, sizeof(one));
+  } else if (marker) {
+    RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kOurs, kOursName);
+  }
+  return stream::FrameRateInEffect(fps, ReadDword(kStations, kInterval));
 }
 
 bool WindowsRdp::AtConsole() {

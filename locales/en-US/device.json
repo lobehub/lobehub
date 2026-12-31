@@ -280,6 +280,7 @@
   "streaming.rdp.filesFailed": "The files copied on Windows could not be put on this Mac’s clipboard.",
   "streaming.rdp.filesTooLarge": "What was copied on Windows is over {{size}}, so it stayed there. Copy it into This PC › LobeHub on {{computer}} instead.",
   "streaming.rdp.folder": "Choose a folder to share with Windows",
+  "streaming.rdp.fps60": "Up to 60 frames per second (Windows uses 30 otherwise)",
   "streaming.rdp.leave": "Back to the normal stream",
   "streaming.rdp.lock": "Signing in locks the screen on the Windows PC and may interrupt someone using it. Disconnecting leaves it locked. Sign in with your account password. A PIN won’t work.",
   "streaming.rdp.login": "Connect to {{name}} with RDP?",

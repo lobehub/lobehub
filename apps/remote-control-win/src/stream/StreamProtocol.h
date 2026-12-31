@@ -54,11 +54,16 @@ struct RdpDragOut {
   int x = 0;
   int y = 0;
 };
+// The frame rate Windows composes the Remote Desktop session at, asked for before the viewer
+// connects: 30 (Windows' own) or 60. Answered with rdp-frame-rate {fps, set}.
+struct RdpFrameRate {
+  int fps = 30;
+};
 }  // namespace control
 
 using ControlMessage = std::variant<control::Hello, control::Select, control::QualityLimits, control::Ping, control::Bye,
                                     control::ListWindows, control::Audio, control::Unlock, control::DropHover, control::RdpDrop,
-                                    control::RdpDragOut>;
+                                    control::RdpDragOut, control::RdpFrameRate>;
 
 // At most this many files and folders in one rdp-drop.
 constexpr size_t kMaxRdpDropNames = 1000;

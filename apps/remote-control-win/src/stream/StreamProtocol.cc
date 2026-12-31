@@ -138,6 +138,11 @@ ControlMessage ControlFrom(const json &value) {
     drag.y = static_cast<int>(Integer(Field(value, "y"), 0, 16384));
     return drag;
   }
+  if (type == "rdp-frame-rate") {
+    int fps = static_cast<int>(Integer(Field(value, "fps"), 30, 60));
+    if (fps != 30 && fps != 60) throw Bad{};
+    return control::RdpFrameRate{fps};
+  }
 
   throw Bad{};
 }

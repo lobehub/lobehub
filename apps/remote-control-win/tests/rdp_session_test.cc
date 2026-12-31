@@ -116,6 +116,12 @@ struct FakeRdp : RdpHost {
   }
   bool AtConsole() override { return atConsole; }
   std::string Account() override { return "someone@example.com"; }
+  std::vector<int> frameRates;
+  bool SetsFrameRate() override { return true; }
+  bool SetFrameRate(int fps) override {
+    waiter->Change([&] { frameRates.push_back(fps); });
+    return true;
+  }
   struct DropAsked {
     int x, y;
     std::vector<std::string> names;
@@ -551,4 +557,46 @@ TEST(RdpSession, RelaysRdpUdpWithRemoteDesktopWhileAnAttemptIsConnected) {
   // The attempt ends: the UDP socket goes with it.
   loop.SendRdp(Packet(5, 9));
   ASSERT_TRUE(loop.waiter.WaitFor([&] { return udp->closed; }));
+}
+
+namespace {
+const json *FrameRateAnswer(Loopback &loop) {
+  for (const auto &message : loop.control)
+    if (message.value("type", "") == "rdp-frame-rate") return &message;
+  return nullptr;
+}
+}  // namespace
+
+TEST(RdpSession, SaysItCanSetTheRemoteSessionsFrameRateOnceRemoteDesktopIsOffered) {
+  Loopback loop;
+  loop.ShowDesktop();
+  ASSERT_TRUE(loop.waiter.WaitFor([&] {
+    for (const auto &message : loop.control)
+      if (message.value("type", "") == "sources" && message.value("rdpFrameRate", false)) return true;
+    return false;
+  }));
+}
+
+// Before signing in: Windows reads its frame interval as each Remote Desktop connection starts.
+TEST(RdpSession, SetsTheFrameRateTheViewerAsksForAndSaysSo) {
+  Loopback loop;
+  loop.ShowDesktop();
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.rdpOpen; }));
+  loop.SendControl({{"type", "rdp-frame-rate"}, {"fps", 60}});
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return FrameRateAnswer(loop) != nullptr; }));
+  std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+  EXPECT_EQ(loop.platform.rdp.frameRates, std::vector<int>{60});
+  EXPECT_EQ(FrameRateAnswer(loop)->value("fps", 0), 60);
+  EXPECT_EQ(FrameRateAnswer(loop)->value("set", false), true);
+}
+
+TEST(RdpSession, SetsNoFrameRateWhereRemoteDesktopIsOff) {
+  Loopback loop(false);
+  loop.ShowDesktop();
+  loop.SendControl({{"type", "rdp-frame-rate"}, {"fps", 60}});
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return FrameRateAnswer(loop) != nullptr; }));
+  std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+  EXPECT_TRUE(loop.platform.rdp.frameRates.empty());
+  EXPECT_EQ(FrameRateAnswer(loop)->value("set", true), false);
+  for (const auto &message : loop.control) EXPECT_FALSE(message.value("rdpFrameRate", false));
 }

@@ -280,6 +280,7 @@
   "streaming.rdp.filesFailed": "无法把 Windows 上复制的文件放到这台 Mac 的剪贴板。",
   "streaming.rdp.filesTooLarge": "Windows 上复制的内容超过 {{size}}，没有传过来。请改为复制到“此电脑 › {{computer}} 上的 LobeHub”。",
   "streaming.rdp.folder": "选择一个与 Windows 共享的文件夹",
+  "streaming.rdp.fps60": "最高 60 帧（不勾选时 Windows 限制为 30 帧）",
   "streaming.rdp.leave": "回到普通串流",
   "streaming.rdp.lock": "登录后，Windows 电脑的本机屏幕将锁定，可能会中断他人的操作。断开后仍需在本机解锁。请使用账户密码登录，PIN 无法用于此连接。",
   "streaming.rdp.login": "通过 RDP 连接 {{name}}？",

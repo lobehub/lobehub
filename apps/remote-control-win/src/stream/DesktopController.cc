@@ -63,6 +63,12 @@ void DesktopController::OnControl(const ControlMessage &message) {
     DragOutOfRdp(*drag);
     return;
   }
+  // The frame rate of the Remote Desktop session the viewer is about to sign in to.
+  if (auto *rate = std::get_if<control::RdpFrameRate>(&message)) {
+    bool set = rdpHost_ && RdpAllowed() && rdpHost_->SetFrameRate(rate->fps);
+    deps_.peer->SendControl({{"type", "rdp-frame-rate"}, {"fps", rate->fps}, {"set", set}});
+    return;
+  }
   // Files dragged over the picture, whichever carries it: the stream or Remote Desktop.
   if (auto *hover = std::get_if<control::DropHover>(&message)) {
     SendDropTarget(hover->x, hover->y);
@@ -210,6 +216,8 @@ void DesktopController::SendSources() {
   if (rdp_ && rdpHost_) {
     std::string account = rdpHost_->Account();
     if (!account.empty()) message["rdpAccount"] = account;
+    // Its sign-in sheet offers 60 fps: Windows composes a Remote Desktop session at 30 otherwise.
+    if (rdpHost_->SetsFrameRate()) message["rdpFrameRate"] = true;
   }
   deps_.peer->SendControl(message);
 }

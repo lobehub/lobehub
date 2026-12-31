@@ -146,3 +146,12 @@ TEST(StreamProtocol, ParsesDropHover) {
   EXPECT_FALSE(ParseControl(R"({"type":"drop-hover","x":1.5,"y":0})"));
   EXPECT_FALSE(ParseControl(R"({"type":"drop-hover","x":0.5})"));
 }
+
+// The viewer asks for the frame rate Windows composes its Remote Desktop session at: 30 or 60.
+TEST(StreamProtocol, ParsesRdpFrameRate) {
+  EXPECT_EQ(std::get<control::RdpFrameRate>(*ParseControl(R"({"type":"rdp-frame-rate","fps":60})")).fps, 60);
+  EXPECT_EQ(std::get<control::RdpFrameRate>(*ParseControl(R"({"type":"rdp-frame-rate","fps":30})")).fps, 30);
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-frame-rate","fps":45})"));
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-frame-rate","fps":"60"})"));
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-frame-rate"})"));
+}

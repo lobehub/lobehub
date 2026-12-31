@@ -392,6 +392,7 @@ export default {
   'streaming.rdp.leave': 'Back to the normal stream',
   'streaming.rdp.driverRestart':
     "Windows' display driver restarted. Reconnecting high-performance mode…",
+  'streaming.rdp.fps60': 'Up to 60 frames per second (Windows uses 30 otherwise)',
   'streaming.rdp.udp': 'Smoother on weak networks (UDP)',
   'streaming.rdp.udpFallback':
     'The UDP connection dropped. Reconnecting high-performance mode over TCP…',
