@@ -93,6 +93,7 @@ describe('cloudSandboxRuntime', () => {
     expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('lh agent edit agt_1 -t x', 'user-1', {
       agentId: 'agt-1',
       operationId: 'op-x',
+      channelPost: true,
       shareVisitorBlocked: false,
       topicId: 'topic-1',
       workspaceId: 'ws-42',
@@ -196,6 +197,7 @@ describe('cloudSandboxRuntime', () => {
     expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(command, 'user-1', {
       agentId: undefined,
       operationId: undefined,
+      channelPost: true,
       shareVisitorBlocked: true,
       topicId: 'topic-1',
       workspaceId: undefined,
@@ -222,6 +224,7 @@ describe('cloudSandboxRuntime', () => {
     expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('ls -la', 'user-1', {
       agentId: undefined,
       operationId: undefined,
+      channelPost: true,
       shareVisitorBlocked: true,
       topicId: 'topic-1',
       workspaceId: undefined,

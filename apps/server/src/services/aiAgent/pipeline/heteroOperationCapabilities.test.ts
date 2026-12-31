@@ -36,6 +36,35 @@ describe('heteroOperationCapabilities', () => {
     expect(capabilities).not.toContain('channel:message');
   });
 
+  it.each([
+    ['a Task run', { taskId: 'task_1', taskRun: true }],
+    ['a person’s turn in a Task topic', { taskId: 'task_1', userTurn: true }],
+    ['a turn another agent sent', { agentSent: true }],
+    ['a run the server started', {}],
+  ])('lets %s list Channels and post', (_, options) => {
+    const granted = heteroOperationCapabilities('send an update', {
+      ...options,
+      channelsEnabled: true,
+    });
+    expect(granted).toContain('channel:post');
+    expect(granted).not.toContain('channel:read');
+    expect(granted).not.toContain('channel:message');
+  });
+
+  it.each([
+    ['a share visitor', { shareVisitor: true }],
+    ['a bot conversation’s guest', { agentSent: true, botGuest: true }],
+    ['a Channel, which has its own grant', { channel: true }],
+  ])('keeps Topic posting out of a run that answers %s', (_, options) => {
+    expect(
+      heteroOperationCapabilities('send an update', {
+        ...options,
+        channelsEnabled: true,
+        userTurn: true,
+      }),
+    ).not.toContain('channel:post');
+  });
+
   it('grants goal management to a /goal run', () => {
     expect(heteroOperationCapabilities('/goal ship the report')).toContain('goal:manage');
   });
@@ -86,10 +115,9 @@ describe('heteroOperationCapabilities', () => {
     );
   });
 
-  it('lets a Task run put a card to its person, and post nowhere else', () => {
+  it('lets a Task run put a card to its person', () => {
     const task = { channelsEnabled: true, taskId: 'task_1' };
     expect(heteroOperationCapabilities('report daily', task)).toContain('channel:decide');
-    expect(heteroOperationCapabilities('report daily', task)).not.toContain('channel:post');
     expect(heteroOperationCapabilities('report daily', { taskId: 'task_1' })).not.toContain(
       'channel:decide',
     );
@@ -101,7 +129,7 @@ describe('heteroOperationCapabilities', () => {
     );
   });
 
-  it('lets a run the Task itself started read Channels, and never write there', () => {
+  it('lets a run the Task itself started read Channels, without the grants of a Channel run', () => {
     const task = { channelsEnabled: true, taskId: 'task_1', taskRun: true };
     const granted = heteroOperationCapabilities('report daily', task);
     expect(granted).toContain('channel:browse');
@@ -152,9 +180,6 @@ describe('heteroOperationCapabilities', () => {
     ['a turn another agent or a bot user sent', { agentSent: true, userTurn: true }],
     ['a share visitor run', { shareVisitor: true, userTurn: true }],
   ])('keeps credential cards out of %s', (_, options) => {
-    expect(
-      heteroOperationCapabilities('send an update', { ...options, channelsEnabled: true }),
-    ).not.toContain('channel:post');
     expect(heteroOperationCapabilities('deploy the worker', options)).not.toContain(
       'vault:request',
     );
