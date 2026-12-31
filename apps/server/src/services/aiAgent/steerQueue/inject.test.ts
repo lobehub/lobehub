@@ -156,6 +156,17 @@ describe('canJoinRunningTurn — per-turn settings', () => {
     expect(canJoinRunningTurn(followUp('a', 1, { acceptsFileWorks: true }), configured)).toBe(true);
   });
 
+  it('reads a missing allow list as an empty one', () => {
+    const run = {
+      ...configured,
+      principal: { policy: { userIntervention: { approvalMode: 'manual' } } },
+    } as unknown as AgentState;
+    const entry = (allowList: string[]) =>
+      followUp('a', 1, { ...same, userInterventionConfig: { allowList, approvalMode: 'manual' } });
+    expect(canJoinRunningTurn(entry([]), run)).toBe(true);
+    expect(canJoinRunningTurn(entry(['a']), run)).toBe(false);
+  });
+
   it.each([
     ['another device', { deviceId: 'dev-2' }],
     ['another local device hint', { localDeviceId: 'dev-2' }],

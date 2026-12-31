@@ -21,6 +21,14 @@ const canonical = (value: unknown): string =>
       : v,
   );
 
+/** Senders differ in whether they state an empty allow list; the run reads a missing one as empty. */
+const approvalOf = (config: unknown): string =>
+  canonical(
+    config && typeof config === 'object'
+      ? { ...config, allowList: (config as { allowList?: unknown }).allowList ?? [] }
+      : config,
+  );
+
 /**
  * Whether the per-turn settings a follow-up was sent with are the ones the
  * running turn already uses. A joined follow-up only adds a message — it runs
@@ -55,12 +63,10 @@ const matchesRunningTurnSettings = (
     if (canonical(request.llmExecutor) !== canonical(runExecutor)) return false;
   }
 
-  if (request.userInterventionConfig) {
-    const runIntervention = turn.userInterventionConfig;
-    if (canonical(request.userInterventionConfig) !== canonical(runIntervention)) return false;
-  }
-
-  return true;
+  return (
+    !request.userInterventionConfig ||
+    approvalOf(request.userInterventionConfig) === approvalOf(turn.userInterventionConfig)
+  );
 };
 
 /**
