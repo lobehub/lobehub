@@ -29,7 +29,7 @@ latest (`terminationGracePeriodSeconds: 3600`).
 | `internal`                                                              | A question of the engine itself, see Internal calls. A call of the model never has it                            |
 | `continuation`, `answer_json`                                           | Returned from a `Deferred`. Empty on a first call                                                                |
 
-### runtime\_json
+### runtime_json
 
 `run` is opaque: `materials_json.toolRun`, sent by `Start` and replaceable by
 `plan_update` / `materials_patch_json`. It is bound to the turn ID.
