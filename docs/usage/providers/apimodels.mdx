@@ -1,0 +1,43 @@
+---
+title: Using APIMODELS in LobeHub
+description: >-
+  Learn how to configure and use your APIMODELS API key in LobeHub to access
+  OpenAI, Anthropic, Google, and multimodal models through a unified endpoint.
+tags:
+  - LobeHub
+  - APIMODELS
+  - API Key
+  - OpenAI-Compatible
+  - Web UI
+---
+
+# Using APIMODELS in LobeHub
+
+[APIMODELS](https://apimodels.app) is a unified AI model gateway with transparent pay-as-you-go pricing, providing OpenAI-compatible (`/v1/chat/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/images/generations`), Anthropic-compatible (`/v1/messages`), and hosted MCP (`https://api.apimodels.app/mcp`) access to flagship language, image, and video models including `gpt-6-luna`, `gpt-6.3-astra`, `claude-opus-5-5`, `gemini-4-neon`, `nano-banana-3`, `seedance-2.0-mini`, and `kling-4.5`.
+
+This guide walks you through how to configure APIMODELS in LobeHub.
+
+To configure this provider in LobeHub, open **App Settings → AI Providers**, add or select an OpenAI-compatible provider, and turn on its switch.
+
+<Steps>
+  ### Step 1: Get Your [APIMODELS](https://apimodels.app) API Key
+
+  - Visit [APIMODELS](https://apimodels.app) and sign in to your account
+  - Open the [API Keys](https://apimodels.app/api-keys) page
+  - Create a new API key, then copy and store it securely
+
+  ### Step 2: Configure APIMODELS in LobeHub
+
+  - Open **App Settings → AI Providers** in LobeHub
+  - Add a custom **OpenAI-compatible** provider (or configure the OpenAI provider with a custom proxy URL)
+  - Set the **API Proxy URL** to `https://api.apimodels.app/v1`
+  - Paste your APIMODELS API key into the **API Key** field
+  - Click **Check** to verify the connection
+  - Fetch or add the models you want to use (for example, `gpt-6-luna`, `gpt-6.3-astra`, `claude-opus-5-5`, `gemini-4-neon`, or `nano-banana-3`) and enable them
+
+  <Callout type={'warning'}>
+    APIMODELS uses transparent pay-as-you-go pricing (including per-second billing for video models such as `seedance-2.0-mini` and `kling-4.5`). Refer to the [APIMODELS Documentation](https://apimodels.app/docs) and [Reliability Status](https://apimodels.app/reliability) for model availability and pricing details.
+  </Callout>
+</Steps>
+
+You can now select APIMODELS models for your LobeHub Agents and start chatting.
