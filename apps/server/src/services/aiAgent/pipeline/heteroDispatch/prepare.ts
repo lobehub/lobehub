@@ -75,6 +75,7 @@ export const prepareHeteroRun = async (
     | 'agentConfig'
     | 'appContext'
     | 'assistantMessageId'
+    | 'botContext'
     | 'prompt'
     | 'shareGate'
     | 'topicId'
@@ -139,11 +140,10 @@ export const prepareHeteroRun = async (
       userMessageMetadata?.botSender ||
       userMessageMetadata?.externalOrigin
     ),
+    botGuest: !!ctx.botContext && !ctx.botContext.isOwner,
     channel: isChannelOperation,
     channelsEnabled:
-      (isUserTurn || !!operationTaskId) &&
-      !shareGate &&
-      (await isChannelEnabled(deps.userId).catch(() => false)),
+      !isChannelOperation && !shareGate && (await isChannelEnabled(deps.userId).catch(() => false)),
     shareVisitor: !!shareGate,
     taskId: operationTaskId,
     taskRun: !!operationTaskId && ctx.trigger === RequestTrigger.Task,
