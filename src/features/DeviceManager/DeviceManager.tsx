@@ -550,11 +550,18 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const showOwn = activeTab === 'own' && ownDevices.length > 0;
   const showPrivate = activeTab === 'private' && privateDevices.length > 0;
 
+  const hasCloudTab = availableTabs.includes('cloud');
+  const hasOwnTab = availableTabs.includes('own') || availableTabs.includes('private');
+  const showCloudCreateAction =
+    showManagedDeviceCreate &&
+    (!isManagedFeatured || devices.length > 0) &&
+    (!hasTabs || activeTab === 'cloud' || (!hasCloudTab && !isUsageTab));
+  const showConnectAction =
+    !hasTabs || activeTab === 'own' || activeTab === 'private' || (!hasOwnTab && !isUsageTab);
+
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
   const renderActions = (size?: 'small') => (
-    // Wraps (capped to the row) so the search + scope filter fit a narrow mobile
-    // page instead of clipping the actions offscreen.
     <Flexbox
       horizontal
       align={'center'}
@@ -563,22 +570,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       style={{ flex: 'none', maxWidth: '100%' }}
       wrap={'wrap'}
     >
-      {!isUsageTab && showSearch && (
-        <SearchBar
-          allowClear
-          aria-label={t('devices.search.placeholder')}
-          placeholder={t('devices.search.placeholder')}
-          size={size}
-          style={{ maxWidth: '100%', width: 220 }}
-          value={keyword}
-          variant={'filled'}
-          onInputChange={setKeyword}
-        />
-      )}
-      {showVisibilityFilter && (
-        <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
-      )}
-      {showManagedDeviceCreate && (!isManagedFeatured || devices.length > 0) && (
+      {showCloudCreateAction && (
         <ManagedDeviceCreateEntry
           placement={'toolbar'}
           scope={scope}
@@ -586,25 +578,26 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           visibility={createVisibility}
         />
       )}
-      {isWorkspace ? (
-        <Button
-          icon={<Icon icon={TerminalIcon} />}
-          size={size}
-          variant={isManagedFeatured ? 'outline' : 'primary'}
-          onClick={() => onConnect('cli', connectVisibility)}
-        >
-          {t('devices.empty.methodCli.title')}
-        </Button>
-      ) : (
-        <Button
-          icon={<Icon icon={MonitorUpIcon} />}
-          size={size}
-          variant={isManagedFeatured ? 'outline' : 'primary'}
-          onClick={() => onConnect()}
-        >
-          {t('devices.connectWizard.button')}
-        </Button>
-      )}
+      {showConnectAction &&
+        (isWorkspace ? (
+          <Button
+            icon={<Icon icon={TerminalIcon} />}
+            size={size}
+            variant={showCloudCreateAction && isManagedFeatured ? 'outline' : 'primary'}
+            onClick={() => onConnect('cli', connectVisibility)}
+          >
+            {t('devices.empty.methodCli.title')}
+          </Button>
+        ) : (
+          <Button
+            icon={<Icon icon={MonitorUpIcon} />}
+            size={size}
+            variant={showCloudCreateAction && isManagedFeatured ? 'outline' : 'primary'}
+            onClick={() => onConnect()}
+          >
+            {t('devices.connectWizard.button')}
+          </Button>
+        ))}
       {/* Last, as on the subscription accounts page: refreshing is secondary to
           adding a device. */}
       <ActionIcon
@@ -616,6 +609,46 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         title={t('devices.actions.refresh')}
         onClick={handleRefresh}
       />
+    </Flexbox>
+  );
+
+  const activeTabHint =
+    activeTab === 'cloud'
+      ? t('devices.sections.cloudHint')
+      : activeTab === 'codingPlan'
+        ? t('devices.sections.codingPlanHint')
+        : undefined;
+
+  const filterBar = !isUsageTab && (showSearch || showVisibilityFilter) && (
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={12}
+      justify={'space-between'}
+      width={'100%'}
+      wrap={'wrap'}
+    >
+      <Flexbox horizontal align={'center'} gap={8} style={{ maxWidth: '100%' }} wrap={'wrap'}>
+        {showSearch && (
+          <SearchBar
+            allowClear
+            aria-label={t('devices.search.placeholder')}
+            placeholder={t('devices.search.placeholder')}
+            style={{ maxWidth: '100%', width: 240 }}
+            value={keyword}
+            variant={'filled'}
+            onInputChange={setKeyword}
+          />
+        )}
+        {showVisibilityFilter && (
+          <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
+        )}
+      </Flexbox>
+      {hasTabs && activeTabHint && (
+        <Text color={cssVar.colorTextTertiary} fontSize={12}>
+          {activeTabHint}
+        </Text>
+      )}
     </Flexbox>
   );
 
@@ -909,6 +942,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   return (
     <Flexbox gap={16}>
       {toolbarSlot}
+      {filterBar}
       {list}
     </Flexbox>
   );
