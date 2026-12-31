@@ -15,6 +15,7 @@ import {
   ForwardMessageDispatcher,
   MessageForwardFooter,
 } from '@/features/Conversation/MessageForward';
+import MemberApproval from '@/features/GroupFlow/MemberApproval';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useChatStore } from '@/store/chat';
@@ -106,7 +107,9 @@ const Conversation = memo<ConversationAreaProps>(({ mobile = false }) => {
         </Flexbox>
       ) : (
         <MessageForwardFooter>
-          <MainChatInput />
+          <MemberApproval context={context}>
+            <MainChatInput />
+          </MemberApproval>
         </MessageForwardFooter>
       )}
       <ChatHydration />

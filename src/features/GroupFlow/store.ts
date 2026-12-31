@@ -10,6 +10,8 @@ export const memberOfTab = (tab: GroupPanelTab): string | undefined =>
   tab.startsWith('member:') ? tab.slice('member:'.length) : undefined;
 
 interface GroupFlowPanelState {
+  /** Thread of a member whose question is on screen in place of the composer. */
+  askingThreadId?: string;
   /** Step list or canvas in the flow tab. */
   flowView: 'canvas' | 'list';
   open: boolean;
@@ -33,6 +35,7 @@ interface GroupFlowPanelActions {
   openOutput: (messageId?: string) => void;
   openStep: (stepId: string) => void;
   openTab: (tab: GroupPanelTab) => void;
+  setAskingThread: (threadId?: string) => void;
   setFlowView: (view: GroupFlowPanelState['flowView']) => void;
   toggle: () => void;
 }
@@ -86,6 +89,7 @@ export const useGroupPanelStore = create<GroupFlowPanelActions & GroupFlowPanelS
           stepId: undefined,
           tab,
         })),
+      setAskingThread: (askingThreadId) => set({ askingThreadId }),
       setFlowView: (flowView) => set({ flowView }),
       toggle: () =>
         set((s) =>

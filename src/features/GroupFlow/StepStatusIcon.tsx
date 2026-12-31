@@ -15,7 +15,7 @@ import RingLoadingIcon from '@/components/RingLoading';
 
 const styles = stylex.create({
   number: {
-    borderRadius: '6px',
+    borderRadius: '50%',
     fontSize: '12px',
     fontVariantNumeric: 'tabular-nums',
     fontWeight: 600,
@@ -39,6 +39,7 @@ const VISUALS: Record<Exclude<FlowState, 'running'>, ExecutionStatusVisual> = {
 
 /** How a run stands, in the terms of its steps. */
 export const runStateOf = (run: FlowRun): FlowState => {
+  if (run.awaitsApproval) return 'waiting';
   if (run.status === 'waiting') return run.hold === 'error' ? 'error' : 'waiting';
   return run.status;
 };
@@ -47,7 +48,7 @@ export const memberStateOf = (
   member: FlowMemberResult,
   { isWorking, sentBack }: { isWorking: boolean; sentBack: boolean },
 ): FlowState => {
-  if (isWorking) return 'running';
+  if (isWorking) return member.awaitsApproval ? 'waiting' : 'running';
   if (member.status === 'error') return 'error';
   if (member.status !== 'completed') return 'stopped';
   return sentBack ? 'rejected' : 'completed';

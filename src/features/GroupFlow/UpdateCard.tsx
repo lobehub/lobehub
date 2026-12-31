@@ -15,29 +15,37 @@ import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 
 import ChangeText from './ChangeText';
 import { FlowAvatars } from './FlowAvatar';
+import StepRail from './StepRail';
 import { useGroupPanelStore } from './store';
 import { useFlowRuns } from './useFlowRuns';
 import { useFlowTalk } from './useFlowTalk';
-import { useFlowText } from './useFlowText';
+import { type FlowChangeLine, useFlowText } from './useFlowText';
 
 const styles = stylex.create({
-  actions: { paddingBlock: '6px', paddingInline: '6px' },
+  actions: {
+    paddingBlock: '6px',
+    paddingInline: '6px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
   avatars: { display: 'inline-flex', marginInlineEnd: '6px', verticalAlign: 'middle' },
   before: { color: cssVar.colorTextQuaternary, textDecoration: 'line-through' },
-  criteria: { marginBlockStart: '4px' },
+  field: { overflowWrap: 'anywhere' },
   label: { flex: 'none', maxWidth: '40%' },
   line: {
     minHeight: '36px',
     paddingBlock: '8px',
     paddingInline: '12px',
-    borderBlockEndWidth: '1px',
-    borderBlockEndStyle: 'solid',
-    borderBlockEndColor: cssVar.colorBorderSecondary,
+    borderBlockStartWidth: { 'default': '1px', ':first-child': '0' },
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
   },
   link: {
     cursor: 'pointer',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
   },
+  names: { flex: 'none', maxWidth: '50%' },
   quiet: { color: cssVar.colorTextSecondary },
   root: {
     overflow: 'hidden',
@@ -48,6 +56,7 @@ const styles = stylex.create({
     borderRadius: '10px',
     backgroundColor: cssVar.colorBgContainer,
   },
+  steps: { padding: '4px' },
   summary: {
     overflow: 'hidden',
     display: '-webkit-box',
@@ -69,6 +78,58 @@ const People = memo<{ agentIds?: string[]; groupId: string }>(({ agentIds, group
 );
 People.displayName = 'FlowUpdatePeople';
 
+/** What a line says after its name: the value, before and after. */
+const Change = memo<{ groupId: string; line: FlowChangeLine }>(({ groupId, line }) => {
+  const { t } = useTranslation('agentGroup');
+
+  return (
+    <div {...stylex.props(styles.field)}>
+      {line.field && <span {...stylex.props(styles.quiet)}>{line.field} </span>}
+      {line.isProse ? (
+        <ChangeText after={line.after ?? ''} before={line.before} />
+      ) : (
+        <>
+          {line.before && (
+            <>
+              <People agentIds={line.beforeAgentIds} groupId={groupId} />
+              <span {...stylex.props(styles.before)}>{line.before}</span>
+            </>
+          )}
+          {line.before && line.after && <span {...stylex.props(styles.quiet)}> → </span>}
+          {line.after && <People agentIds={line.agentIds} groupId={groupId} />}
+          {line.after}
+        </>
+      )}
+      {line.text && <div {...stylex.props(styles.quiet, styles.summary)}>{line.text}</div>}
+      {line.passCriteria && (
+        <>
+          <span {...stylex.props(styles.quiet)}>{t('flow.step.passes')}</span>
+          <ChangeText after={line.passCriteria} />
+        </>
+      )}
+    </div>
+  );
+});
+Change.displayName = 'FlowUpdateChange';
+
+interface ChangedStep {
+  id: string;
+  lines: FlowChangeLine[];
+  number: number;
+}
+
+/** Everything said about one step belongs under its number, in the order of the flow. */
+const groupBySteps = (lines: FlowChangeLine[]): ChangedStep[] => {
+  const steps = new Map<string, ChangedStep>();
+  for (const line of lines) {
+    if (!line.stepId || !line.stepNumber) continue;
+    const step = steps.get(line.stepId);
+    if (step) step.lines.push(line);
+    else steps.set(line.stepId, { id: line.stepId, lines: [line], number: line.stepNumber });
+  }
+  return [...steps.values()].toSorted((a, b) => a.number - b.number);
+};
+
 /** What the leader changed in the flow, with a way to try it and to take it back. */
 const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
   const { t } = useTranslation('agentGroup');
@@ -89,6 +150,11 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
   const changes = diffFlowConfig(state.before, state.after);
   const lines = changes.flatMap((change) => describeChange(change, steps));
   if (lines.length === 0) return null;
+  const changedLines = groupBySteps(lines);
+  const shownSteps = changedLines.slice(0, MAX_LINES);
+  const otherLines = lines.filter((line) => !line.stepNumber);
+  const shownLines = otherLines.slice(0, MAX_LINES - shownSteps.length);
+  const hidden = changedLines.length + otherLines.length - shownSteps.length - shownLines.length;
 
   const current: GroupFlowConfigSnapshot = { flow: config?.flow, limits: config?.limits };
   const isCurrent = isSameFlowConfig(current, state.after);
@@ -126,59 +192,60 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
 
   return (
     <Flexbox data-testid={'flow-update-card'} {...stylex.props(styles.root)}>
-      {lines.slice(0, MAX_LINES).map((line) => (
+      {shownSteps.length > 0 && (
+        <Flexbox {...stylex.props(styles.steps)}>
+          {shownSteps.map((step, index) => {
+            const [first] = step.lines;
+            const next = shownSteps[index + 1];
+            return (
+              <StepRail
+                data-testid={'flow-update-step'}
+                key={step.id}
+                link={next && (next.number === step.number + 1 ? 'next' : 'gap')}
+                number={step.number}
+                onClick={() => openStep(step.id)}
+              >
+                <Flexbox horizontal align={'center'} gap={8}>
+                  <Text ellipsis weight={500}>
+                    {first.label}
+                  </Text>
+                  {first.names && (
+                    <Flexbox horizontal align={'center'} gap={6} {...stylex.props(styles.names)}>
+                      <FlowAvatars agentIds={first.agentIds ?? []} groupId={groupId} size={18} />
+                      <Text ellipsis type={'secondary'}>
+                        {first.names}
+                      </Text>
+                    </Flexbox>
+                  )}
+                </Flexbox>
+                {step.lines.map((line) => (
+                  <Change groupId={groupId} key={line.key} line={line} />
+                ))}
+              </StepRail>
+            );
+          })}
+        </Flexbox>
+      )}
+      {shownLines.map((line) => (
         <Flexbox
           horizontal
           align={'baseline'}
           gap={10}
           key={line.key}
-          onClick={() => {
-            if (line.stepId) openStep(line.stepId);
-            else if (line.key.startsWith('limit')) openTab('profile');
-            else openTab('flow');
-          }}
+          onClick={() => openTab(line.key.startsWith('limit') ? 'profile' : 'flow')}
           {...stylex.props(styles.line, styles.link)}
         >
           <Text ellipsis weight={500} {...stylex.props(styles.label)}>
             {line.label}
           </Text>
           <div {...stylex.props(styles.value)}>
-            {line.field && <span {...stylex.props(styles.quiet)}>{line.field} </span>}
-            {line.isProse ? (
-              <ChangeText after={line.after ?? ''} before={line.before} />
-            ) : (
-              <>
-                {line.before && (
-                  <>
-                    <People agentIds={line.beforeAgentIds} groupId={groupId} />
-                    <span {...stylex.props(styles.before)}>{line.before}</span>
-                  </>
-                )}
-                {line.before && line.after && <span {...stylex.props(styles.quiet)}> → </span>}
-                {!line.text && <People agentIds={line.agentIds} groupId={groupId} />}
-                {line.after}
-              </>
-            )}
-            {line.text && (
-              <div {...stylex.props(styles.quiet, styles.summary)}>
-                <People agentIds={line.agentIds} groupId={groupId} />
-                {line.text}
-              </div>
-            )}
-            {line.passCriteria && (
-              <div {...stylex.props(styles.criteria)}>
-                <span {...stylex.props(styles.quiet)}>{t('flow.step.passes')}</span>
-                <ChangeText after={line.passCriteria} />
-              </div>
-            )}
+            <Change groupId={groupId} line={line} />
           </div>
         </Flexbox>
       ))}
-      {lines.length > MAX_LINES && (
+      {hidden > 0 && (
         <Flexbox onClick={() => openTab('flow')} {...stylex.props(styles.line, styles.link)}>
-          <Text type={'secondary'}>
-            {t('flow.change.more', { count: lines.length - MAX_LINES })}
-          </Text>
+          <Text type={'secondary'}>{t('flow.change.more', { count: hidden })}</Text>
         </Flexbox>
       )}
       <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.actions)}>

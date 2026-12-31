@@ -14,6 +14,7 @@ import {
 } from '@lobechat/types';
 import { useEffect, useMemo, useState } from 'react';
 
+import { getPendingInterventions } from '@/features/Conversation/store/slices/data/pendingInterventions';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 import { useChatStore } from '@/store/chat';
@@ -23,10 +24,15 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 const EMPTY_MESSAGES: UIChatMessage[] = [];
 const EMPTY_RUNS: FlowRun[] = [];
 
+/** Its work is only here while it goes on; what it asks for is in there. */
+const awaitsApproval = (message: UIChatMessage) =>
+  !!message.tasks && getPendingInterventions(message.tasks).length > 0;
+
 const toFlowSource = (message: UIChatMessage): FlowSourceMessage => {
   const index = getGroupMemberAnchorIndex(message);
   return {
     agentId: message.agentId,
+    awaitsApproval: awaitsApproval(message),
     content: message.content,
     cost: message.usage?.cost ?? message.metadata?.usage?.cost,
     createdAt: Number(new Date(message.createdAt)),

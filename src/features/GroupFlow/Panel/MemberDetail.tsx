@@ -6,7 +6,11 @@ import {
   stripVerdict,
 } from '@lobechat/builtin-tool-group-management';
 import { ICON_SIZE } from '@lobechat/const/iconSize';
-import type { ConversationContext, UIChatMessage } from '@lobechat/types';
+import type {
+  ChatToolPayloadWithResult,
+  ConversationContext,
+  UIChatMessage,
+} from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { Button, Center, Flexbox, Icon, Markdown, Spin, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -61,7 +65,7 @@ const styles = stylex.create({
 interface ToolStep {
   id: string;
   label: string;
-  status: 'done' | 'error' | 'running';
+  status: 'done' | 'error' | 'running' | 'waiting';
 }
 
 /** What a member did, one line per tool it used. */
@@ -72,17 +76,24 @@ const toToolSteps = (messages: UIChatMessage[], isWorking: boolean): ToolStep[] 
   return messages.flatMap((message) =>
     (message.tools ?? []).map((tool) => {
       const result = results.get(tool.id);
-      const isRunning = isWorking && !result?.content && !result?.pluginError;
+      // Grouped messages carry the result on the call instead of in a row of its own.
+      const own = (tool as ChatToolPayloadWithResult).result;
+      const error = result?.pluginError ?? own?.error;
+      const isWaiting = isWorking && tool.intervention?.status === 'pending';
+      const isRunning = isWorking && !isWaiting && !error && !result?.content && !own?.content;
       const args = safeParseJSON<Record<string, unknown>>(tool.arguments);
       return {
         id: tool.id,
         label: [
-          getToolDisplayName(tool.apiName, { identifier: tool.identifier, isRunning }),
+          getToolDisplayName(tool.apiName, {
+            identifier: tool.identifier,
+            isRunning: isRunning || isWaiting,
+          }),
           extractToolKeyword(args),
         ]
           .filter(Boolean)
           .join(' · '),
-        status: result?.pluginError ? 'error' : isRunning ? 'running' : 'done',
+        status: error ? 'error' : isWaiting ? 'waiting' : isRunning ? 'running' : 'done',
       } as const;
     }),
   );
@@ -94,7 +105,7 @@ const MEMBER_STATE_TEXT = {
   rejected: 'sentBack',
   skipped: 'stopped',
   stopped: 'stopped',
-  waiting: 'stopped',
+  waiting: 'awaitsApproval',
 } as const;
 
 interface MemberDetailProps {
@@ -225,6 +236,8 @@ const MemberDetail = memo<MemberDetailProps>(
                 <Center {...stylex.props(styles.stepIcon)}>
                   {toolStep.status === 'running' ? (
                     <Spin size={'small'} />
+                  ) : toolStep.status === 'waiting' ? (
+                    <FlowStateIcon state={'waiting'} />
                   ) : (
                     <Icon
                       color={toolStep.status === 'error' ? cssVar.colorError : cssVar.colorSuccess}
@@ -245,7 +258,9 @@ const MemberDetail = memo<MemberDetailProps>(
           </Flexbox>
         )}
 
-        {isWorking && <div {...stylex.props(styles.note)}>{live.activity}</div>}
+        {isWorking && !member.awaitsApproval && (
+          <div {...stylex.props(styles.note)}>{live.activity}</div>
+        )}
 
         {(step.instruction || execution.note) && (
           <Section title={t('timeline.orders')}>

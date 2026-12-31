@@ -9,8 +9,9 @@ import { FlowStateIcon, runStateOf } from './StepStatusIcon';
 export const RunStatus = memo<{ position?: boolean; run: FlowRun }>(({ position, run }) => {
   const { t } = useTranslation('agentGroup');
 
-  const text =
-    run.status === 'running'
+  const text = run.awaitsApproval
+    ? t('flow.run.approval')
+    : run.status === 'running'
       ? position && !run.onlyStepId
         ? t('flow.run.position', { number: run.currentIndex + 1, total: run.steps.length })
         : t('flow.run.running')

@@ -46,6 +46,15 @@ const MemberStatus = memo<MemberStatusProps>(({ agentId, isLeader, run }) => {
     );
 
   if (run.status !== 'running' || member.status !== 'pending') return null;
+  if (member.awaitsApproval)
+    return (
+      <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
+        <FlowStateIcon state={'waiting'} />
+        <Text fontSize={12} type={'secondary'} {...stylex.props(styles.clock)}>
+          {t('groupSidebar.members.waitsForYou')}
+        </Text>
+      </Flexbox>
+    );
   return (
     <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
       <FlowStateIcon state={'running'} />

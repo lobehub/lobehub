@@ -67,6 +67,7 @@ export const useFlowMember = (
     if (member.status === 'completed') return firstLine(stripVerdict(member.content));
     if (isStopped) return t('flow.member.stopped');
     if (detail?.status === ThreadStatus.Completed) return t('flow.member.handingIn');
+    if (member.awaitsApproval) return t('flow.member.awaitsApproval');
     const activity = data?.currentActivity;
     if (activity?.type === 'tool_calling' && activity.apiName)
       return getToolDisplayName(activity.apiName, {

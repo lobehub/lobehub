@@ -240,8 +240,12 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
 
   // Execution / attention state. In workspace mode this moves to the row's
   // trailing side so the leading slot can carry the creator identity.
-  const renderStatusIcon = (flowWaiting: boolean) => {
-    if (isWaitingForHuman || (flowWaiting && !isLoading && !isRunning && !isCompleted)) {
+  const renderStatusIcon = (flowWaiting?: 'approval' | 'hold') => {
+    if (
+      isWaitingForHuman ||
+      flowWaiting === 'approval' ||
+      (flowWaiting && !isLoading && !isRunning && !isCompleted)
+    ) {
       const visual = TOPIC_STATUS_VISUALS.waitingForHuman;
       return <Icon icon={visual.icon} size={'small'} style={{ color: visual.color }} />;
     }
@@ -269,7 +273,7 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
     return null;
   };
 
-  const renderIcon = (flowWaiting: boolean) => {
+  const renderIcon = (flowWaiting?: 'approval' | 'hold') => {
     const statusIcon = renderStatusIcon(flowWaiting);
     // Workspace mode: the creator's round avatar is the primary visual; the
     // row's own status icon shrinks into a bottom-right corner badge. Personal
@@ -303,7 +307,7 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
               {renderIcon}
             </FlowWaiting>
           ) : (
-            renderIcon(false)
+            renderIcon()
           )
         }
         slots={{

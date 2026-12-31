@@ -339,6 +339,24 @@ describe('flow run', () => {
     });
   });
 
+  it('says so while a member at work needs permission for a tool, and only then', () => {
+    const chat = new Conversation();
+    chat.user('go');
+    chat.call({}, [{}, {}]);
+    const anchor = chat.messages.find((message) => message.memberAnchor)!;
+    anchor.content = '';
+    anchor.pluginState = {};
+    expect(chat.run(true)!.awaitsApproval).toBe(false);
+
+    anchor.awaitsApproval = true;
+    const run = chat.run(true)!;
+    expect(run).toMatchObject({ awaitsApproval: true, status: 'running' });
+    expect(run.executions[0].members.map((member) => member.awaitsApproval)).toEqual([true, false]);
+
+    // Cut off with the question still open: nobody is left to hear the answer.
+    expect(chat.run(false)!.awaitsApproval).toBe(false);
+  });
+
   it('does not take the placeholder of a result for one', () => {
     const chat = new Conversation();
     chat.user('write it');

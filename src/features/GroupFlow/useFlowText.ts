@@ -29,10 +29,14 @@ export interface FlowChangeLine {
   isProse?: boolean;
   key: string;
   label: string;
+  /** The names behind `agentIds`, for a line that is a whole step. */
+  names?: string;
   /** What a new step's result has to meet. */
   passCriteria?: string;
-  /** Step to open when the line is clicked. */
+  /** The step it is about, opened when the line is clicked. */
   stepId?: string;
+  /** Its place in the flow. */
+  stepNumber?: number;
   text?: string;
 }
 
@@ -135,17 +139,16 @@ export const useFlowText = (groupId?: string, leaderId = '') => {
           {
             agentIds: flowPeople(change.step, leaderId),
             key: `added-${change.step.id}`,
-            label: t('flow.step.named', { number: change.index + 1, title: change.step.title }),
+            label: change.step.title,
+            names: people(change.step),
             passCriteria: change.step.passCriteria,
             stepId: change.step.id,
-            text: [people(change.step), summary(change.step, steps.after)]
-              .filter(Boolean)
-              .join(' · '),
+            stepNumber: change.index + 1,
+            text: summary(change.step, steps.after),
           },
         ];
       }
       case 'changed': {
-        const label = t('flow.step.named', { number: change.index + 1, title: change.step.title });
         // Going from a member to the user changes both; one line says it.
         const fields = change.fields.filter(
           (name) => name !== 'type' || !change.fields.includes('agentIds'),
@@ -160,8 +163,9 @@ export const useFlowText = (groupId?: string, leaderId = '') => {
           }),
           isProse: name === 'instruction' || name === 'passCriteria',
           key: `changed-${change.step.id}-${name}`,
-          label,
+          label: change.step.title,
           stepId: change.step.id,
+          stepNumber: change.index + 1,
         }));
       }
       case 'limit': {

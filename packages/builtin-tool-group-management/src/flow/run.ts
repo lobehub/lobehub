@@ -66,6 +66,7 @@ const buildExecution = (
             : 'pending';
           return {
             agentId,
+            awaitsApproval: memberStatus === 'pending' && !!source?.awaitsApproval,
             content,
             cost: source?.pluginState?.totalCost,
             endedAt:
@@ -423,6 +424,7 @@ export const deriveFlowRuns = (
       .reduce((sum, reply) => sum + (reply.cost ?? 0), 0);
 
     return {
+      awaitsApproval: status === 'running' && last.members.some((member) => member.awaitsApproval),
       cost: executions.reduce((sum, execution) => sum + execution.cost, 0) + leaderCost,
       currentIndex,
       duration: steps.reduce((sum, item) => sum + item.duration, 0),

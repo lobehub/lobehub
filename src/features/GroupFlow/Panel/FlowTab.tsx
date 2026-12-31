@@ -11,7 +11,7 @@ import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 
 import { FlowAvatars } from '../FlowAvatar';
-import StepStatusIcon from '../StepStatusIcon';
+import StepRail from '../StepRail';
 import { useGroupPanelStore } from '../store';
 import { type FlowRuns, useLatestFlowUpdate } from '../useFlowRuns';
 import { useFlowTalk } from '../useFlowTalk';
@@ -21,21 +21,6 @@ import FlowCanvas from './FlowCanvas';
 const EMPTY_STEPS: GroupFlowStep[] = [];
 
 const styles = stylex.create({
-  card: {
-    cursor: 'pointer',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
-    borderRadius: '10px',
-    backgroundColor: cssVar.colorBgContainer,
-  },
-  link: {
-    width: '1px',
-    height: '12px',
-    marginInlineStart: '22px',
-    backgroundColor: cssVar.colorBorderSecondary,
-  },
-  marked: { borderColor: { 'default': cssVar.colorInfoBorder, ':hover': cssVar.colorInfo } },
   option: {
     paddingBlockStart: '12px',
     borderBlockStartWidth: '1px',
@@ -140,52 +125,43 @@ const FlowTab = memo<FlowTabProps>(({ canEdit, context, flowRuns }) => {
       {flowView === 'canvas' ? (
         <FlowCanvas context={context} marks={marks} statusOf={statusOf} steps={steps} />
       ) : (
-        <Flexbox paddingInline={16}>
+        <Flexbox paddingInline={8}>
           {steps.map((step, index) => {
             const mark = marks.get(step.id);
             return (
-              <Flexbox key={step.id}>
-                {index > 0 && <div {...stylex.props(styles.link)} />}
-                <Flexbox
-                  data-testid={'flow-panel-step'}
-                  gap={2}
-                  paddingBlock={10}
-                  paddingInline={12}
-                  onClick={() => openStep(step.id)}
-                  {...stylex.props(styles.card, !!mark && styles.marked)}
-                >
-                  <Flexbox horizontal align={'center'} gap={8}>
-                    <StepStatusIcon number={index + 1} status={statusOf(step)} />
-                    <Text ellipsis weight={500}>
-                      {step.title}
-                    </Text>
-                    {(step.agentIds?.length ?? 0) > 1 && (
-                      <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
-                        {t('flow.step.parallel')}
-                      </Text>
-                    )}
-                    {mark && (
-                      <Text fontSize={12} style={{ flex: 'none' }} type={'info'}>
-                        {t(`flow.mark.${mark}`)}
-                      </Text>
-                    )}
-                    <Flexbox flex={1} />
-                    <FlowAvatars
-                      agentIds={flowPeople(step, context.agentId)}
-                      groupId={groupId}
-                      size={20}
-                    />
-                  </Flexbox>
-                  <Text
-                    ellipsis
-                    fontSize={12}
-                    style={{ paddingInlineStart: 28 }}
-                    type={'secondary'}
-                  >
-                    {summary(step, steps)}
+              <StepRail
+                data-testid={'flow-panel-step'}
+                key={step.id}
+                link={index < steps.length - 1 ? 'next' : undefined}
+                number={index + 1}
+                status={statusOf(step)}
+                onClick={() => openStep(step.id)}
+              >
+                <Flexbox horizontal align={'center'} gap={8}>
+                  <Text ellipsis weight={500}>
+                    {step.title}
                   </Text>
+                  {(step.agentIds?.length ?? 0) > 1 && (
+                    <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+                      {t('flow.step.parallel')}
+                    </Text>
+                  )}
+                  {mark && (
+                    <Text fontSize={12} style={{ flex: 'none' }} type={'info'}>
+                      {t(`flow.mark.${mark}`)}
+                    </Text>
+                  )}
+                  <Flexbox flex={1} />
+                  <FlowAvatars
+                    agentIds={flowPeople(step, context.agentId)}
+                    groupId={groupId}
+                    size={20}
+                  />
                 </Flexbox>
-              </Flexbox>
+                <Text ellipsis fontSize={12} type={'secondary'}>
+                  {summary(step, steps)}
+                </Text>
+              </StepRail>
             );
           })}
         </Flexbox>

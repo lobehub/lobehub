@@ -27,10 +27,10 @@ import Deliveries from './Deliveries';
 import StepRow from './StepRow';
 
 const HEAD_HEIGHT = 44;
-const STEP_HEIGHT = 34;
+const STEP_HEIGHT = 38;
 
 const styles = stylex.create({
-  body: { paddingBlock: '6px', paddingInline: '8px' },
+  body: { padding: '4px' },
   head: { minHeight: '44px', paddingInline: '12px' },
   headOpen: {
     borderBlockEndWidth: '1px',
@@ -163,12 +163,13 @@ const RunCardBody = memo<RunCardBodyProps>(({ context, isPast, run }) => {
           )}
         </Flexbox>
         {open && (
-          <Flexbox gap={2} {...stylex.props(styles.body)}>
+          <Flexbox {...stylex.props(styles.body)}>
             {run.steps.map((item, index) => (
               <StepRow
                 context={context}
                 expanded={isOver && item.attempts > 1}
                 isCurrent={index === run.currentIndex}
+                isLast={index === run.steps.length - 1}
                 item={item}
                 key={item.step.id}
                 now={now}

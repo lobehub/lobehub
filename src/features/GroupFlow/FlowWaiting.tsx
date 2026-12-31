@@ -6,7 +6,8 @@ import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 import { useFlowRuns } from './useFlowRuns';
 
 interface FlowWaitingProps {
-  children: (waiting: boolean) => ReactNode;
+  /** `approval`: the run goes on, but a member stands still until it may use a tool. */
+  children: (waiting?: 'approval' | 'hold') => ReactNode;
   groupId: string;
   topicId: string;
 }
@@ -22,7 +23,9 @@ const FlowWaiting = memo<FlowWaitingProps>(({ children, groupId, topicId }) => {
   );
   const { latest } = useFlowRuns({ agentId, groupId, scope: 'group', topicId });
 
-  return children(latest?.status === 'waiting');
+  return children(
+    latest?.awaitsApproval ? 'approval' : latest?.status === 'waiting' ? 'hold' : undefined,
+  );
 });
 
 FlowWaiting.displayName = 'GroupFlowWaiting';

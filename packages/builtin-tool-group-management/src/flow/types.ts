@@ -3,6 +3,8 @@ import type { GroupFlowHoldReason, GroupFlowStep, GroupRunLimits } from '@lobech
 /** One member's part in one `runFlowStep` call. */
 export interface FlowMemberResult {
   agentId: string;
+  /** It asked to use a tool and stands still until the user allows it. */
+  awaitsApproval?: boolean;
   content: string;
   cost?: number;
   endedAt?: number;
@@ -21,6 +23,8 @@ export interface FlowMemberResult {
  */
 export interface FlowSourceMessage {
   agentId?: string | null;
+  /** The work behind this row stands still until the user allows a tool. */
+  awaitsApproval?: boolean;
   content?: string | null;
   /** Model spend recorded on an assistant message, in USD. */
   cost?: number;
@@ -78,6 +82,8 @@ export interface FlowStepRun {
 export type FlowRunStatus = 'completed' | 'running' | 'stopped' | 'waiting';
 
 export interface FlowRun {
+  /** Somebody at work needs the user's permission to go on. Only while it runs. */
+  awaitsApproval?: boolean;
   cost: number;
   /** The step the run stands at. */
   currentIndex: number;

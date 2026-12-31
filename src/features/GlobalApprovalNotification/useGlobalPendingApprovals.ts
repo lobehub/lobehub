@@ -8,6 +8,7 @@ import {
   type PendingIntervention,
 } from '@/features/Conversation/store/slices/data/pendingInterventions';
 import { type ConversationContext } from '@/features/Conversation/types';
+import { useGroupPanelStore } from '@/features/GroupFlow/store';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors, displayMessageSelectors } from '@/store/chat/selectors';
 import { type Operation } from '@/store/chat/slices/operation/types';
@@ -65,6 +66,7 @@ export const collectGlobalApprovals = (
   operations: Record<string, Operation>,
   activeKey: string | null,
   portalKey?: string,
+  askingThreadId?: string,
 ): GlobalApprovalGroup[] => {
   // Build the authoritative bucketKey → context map from in-flight runs.
   const contextByKey = new Map<string, ConversationContext>();
@@ -90,6 +92,8 @@ export const collectGlobalApprovals = (
     // first, then message-field fallback). Without it we can't read the bucket.
     const context = contextByKey.get(key) ?? reconstructContextFromMessages(messages, key);
     if (!context) continue;
+    // A group member's question already takes the place of the group's composer.
+    if (askingThreadId && context.threadId === askingThreadId) continue;
 
     groups.push({ context, interventions, key });
   }
@@ -123,9 +127,11 @@ export const useGlobalPendingApprovals = (): GlobalApprovalGroup[] => {
     [activeAgentId, portalTopicId],
   );
 
+  const askingThreadId = useGroupPanelStore((s) => s.askingThreadId);
+
   const groups = useMemo(
-    () => collectGlobalApprovals(dbMessagesMap, operations, activeKey, portalKey),
-    [dbMessagesMap, operations, activeKey, portalKey],
+    () => collectGlobalApprovals(dbMessagesMap, operations, activeKey, portalKey, askingThreadId),
+    [askingThreadId, dbMessagesMap, operations, activeKey, portalKey],
   );
 
   // The island reads the same pending list, recomputed only on store changes.

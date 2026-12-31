@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { crewOf, replacedBy } from '../crew';
 import FlowAvatar, { FLOW_USER_ID, FlowAvatars, useFlowPersonName } from '../FlowAvatar';
 import { formatClock, formatSpend } from '../format';
-import StepStatusIcon from '../StepStatusIcon';
+import StepRail from '../StepRail';
 import { useGroupPanelStore } from '../store';
 import { useFlowMember } from '../useFlowMember';
 
@@ -26,13 +26,8 @@ const styles = stylex.create({
     borderRadius: '6px',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
   },
-  members: {
-    marginInlineStart: '9px',
-    paddingInlineStart: '17px',
-    borderInlineStartWidth: '1px',
-    borderInlineStartStyle: 'solid',
-    borderInlineStartColor: cssVar.colorBorderSecondary,
-  },
+  // The names start where the title does, their hover reaches a little further.
+  members: { marginBlockStart: '4px', marginInline: '-6px' },
   meta: {
     flex: 'none',
     fontSize: '12px',
@@ -44,9 +39,11 @@ const styles = stylex.create({
   selected: { backgroundColor: cssVar.colorFillTertiary },
 });
 
-const Meta = memo<{ parts: (string | undefined)[] }>(({ parts }) => (
-  <span {...stylex.props(styles.meta)}>{parts.filter(Boolean).join(' · ')}</span>
-));
+const Meta = memo<{ parts: (string | undefined)[] }>(({ parts }) => {
+  const text = parts.filter(Boolean).join(' · ');
+  // An empty one would still take up the gap before it.
+  return text ? <span {...stylex.props(styles.meta)}>{text}</span> : null;
+});
 Meta.displayName = 'FlowStepMeta';
 
 interface MemberRowProps {
@@ -93,7 +90,10 @@ const MemberRow = memo<MemberRowProps>((props) => {
       gap={8}
       paddingBlock={4}
       paddingInline={6}
-      onClick={() => openMember(member.messageId)}
+      onClick={(event) => {
+        event.stopPropagation();
+        openMember(member.messageId);
+      }}
       {...stylex.props(styles.hit, selected && styles.selected)}
     >
       <FlowAvatar
@@ -123,116 +123,117 @@ interface StepRowProps {
   /** Show who did what, also for a step that is over. */
   expanded?: boolean;
   isCurrent: boolean;
+  isLast: boolean;
   item: FlowStepRun;
   now: number;
   number: number;
   run: FlowRun;
 }
 
-const StepRow = memo<StepRowProps>(({ context, expanded, isCurrent, item, now, number, run }) => {
-  const { t } = useTranslation('agentGroup');
-  const openOutput = useGroupPanelStore((s) => s.openOutput);
-  const openStep = useGroupPanelStore((s) => s.openStep);
-  const { step } = item;
-  const active = run.status === 'running' && isCurrent;
+const StepRow = memo<StepRowProps>(
+  ({ context, expanded, isCurrent, isLast, item, now, number, run }) => {
+    const { t } = useTranslation('agentGroup');
+    const openOutput = useGroupPanelStore((s) => s.openOutput);
+    const openStep = useGroupPanelStore((s) => s.openStep);
+    const { step } = item;
+    const active = run.status === 'running' && isCurrent;
 
-  const isAgents = step.type === 'agents';
-  const started = item.executions.length > 0;
-  const showMembers =
-    isAgents &&
-    started &&
-    item.status !== 'pending' &&
-    (expanded || ['error', 'rejected', 'running', 'stopped'].includes(item.status));
-  const done = item.members.filter((member) => member.status === 'completed').length;
-  const people =
-    step.type === 'confirm'
-      ? [FLOW_USER_ID]
-      : step.type === 'leader'
-        ? [context.agentId]
-        : crewOf(item);
-  // One round back is enough to compare with; the panel keeps all of them.
-  const shown = expanded
-    ? item.executions
-    : item.executions.filter((execution) => execution.attempt >= item.attempts - 1);
-  const redone = item.executions.filter((execution) => execution.attempt > 1 && !execution.retry);
+    const isAgents = step.type === 'agents';
+    const started = item.executions.length > 0;
+    const showMembers =
+      isAgents &&
+      started &&
+      item.status !== 'pending' &&
+      (expanded || ['error', 'rejected', 'running', 'stopped'].includes(item.status));
+    const done = item.members.filter((member) => member.status === 'completed').length;
+    const people =
+      step.type === 'confirm'
+        ? [FLOW_USER_ID]
+        : step.type === 'leader'
+          ? [context.agentId]
+          : crewOf(item);
+    // One round back is enough to compare with; the panel keeps all of them.
+    const shown = expanded
+      ? item.executions
+      : item.executions.filter((execution) => execution.attempt >= item.attempts - 1);
+    const redone = item.executions.filter((execution) => execution.attempt > 1 && !execution.retry);
 
-  const backToIndex = run.steps.findIndex((other) => other.step.id === step.onFail?.backTo);
-  const note =
-    item.status === 'pending' && backToIndex >= 0
-      ? t('flow.step.backTo', { number: backToIndex + 1 })
-      : item.status === 'waiting'
-        ? t('flow.step.waitingFree')
-        : undefined;
+    const backToIndex = run.steps.findIndex((other) => other.step.id === step.onFail?.backTo);
+    const note =
+      item.status === 'pending' && backToIndex >= 0
+        ? t('flow.step.backTo', { number: backToIndex + 1 })
+        : item.status === 'waiting'
+          ? t('flow.step.waitingFree')
+          : undefined;
 
-  const meta =
-    showMembers && step.agentIds && step.agentIds.length > 1 && item.status !== 'completed'
-      ? [t('flow.step.progress', { done, total: item.members.length })]
-      : started && step.type !== 'confirm' && item.status !== 'pending'
-        ? [
-            item.rejections > 0
-              ? t('flow.step.rejections', { count: item.rejections })
-              : redone.length > 0
-                ? t('flow.step.redone', { count: redone.length })
-                : undefined,
-            formatClock(item.duration),
-            formatSpend(item.cost),
-          ]
-        : [];
+    const meta =
+      showMembers && step.agentIds && step.agentIds.length > 1 && item.status !== 'completed'
+        ? [t('flow.step.progress', { done, total: item.members.length })]
+        : started && step.type !== 'confirm' && item.status !== 'pending'
+          ? [
+              item.rejections > 0
+                ? t('flow.step.rejections', { count: item.rejections })
+                : redone.length > 0
+                  ? t('flow.step.redone', { count: redone.length })
+                  : undefined,
+              formatClock(item.duration),
+              formatSpend(item.cost),
+            ]
+          : [];
 
-  const open = () => {
-    const result = item.members.findLast((member) => member.status === 'completed');
-    if (result) openOutput(result.messageId);
-    else openStep(step.id);
-  };
+    const open = () => {
+      const result = item.members.findLast((member) => member.status === 'completed');
+      if (result) openOutput(result.messageId);
+      else openStep(step.id);
+    };
 
-  return (
-    <Flexbox data-status={item.status} data-testid={'flow-step'} gap={2}>
-      <Flexbox
-        horizontal
-        align={'center'}
-        gap={10}
-        paddingBlock={5}
-        paddingInline={4}
+    return (
+      <StepRail
+        data-status={item.status}
+        data-testid={'flow-step'}
+        link={isLast ? undefined : 'next'}
+        number={number}
+        status={active && run.awaitsApproval ? 'waiting' : item.status}
         onClick={open}
-        {...stylex.props(styles.hit)}
       >
-        <StepStatusIcon number={number} status={item.status} />
-        <Text
-          ellipsis
-          type={item.status === 'pending' || item.status === 'skipped' ? 'secondary' : undefined}
-          weight={item.status === 'pending' || item.status === 'skipped' ? undefined : 500}
-        >
-          {step.title}
-        </Text>
-        {showMembers && item.status === 'running' && (step.agentIds?.length ?? 0) > 1 && (
-          <Meta parts={[t('flow.step.parallel')]} />
-        )}
-        {note && <Meta parts={[note]} />}
-        <Flexbox flex={1} />
-        {!showMembers && <FlowAvatars agentIds={people} groupId={context.groupId} size={18} />}
-        <Meta parts={meta} />
-      </Flexbox>
-      {showMembers && (
-        <Flexbox {...stylex.props(styles.members)}>
-          {shown.flatMap((execution) =>
-            execution.members.map((member) => (
-              <MemberRow
-                active={active}
-                attempt={item.attempts > 1 ? execution.attempt : undefined}
-                context={context}
-                execution={execution}
-                key={`${execution.id}-${member.agentId}`}
-                member={member}
-                now={now}
-                run={run}
-              />
-            )),
+        <Flexbox horizontal align={'center'} gap={10}>
+          <Text
+            ellipsis
+            type={item.status === 'pending' || item.status === 'skipped' ? 'secondary' : undefined}
+            weight={item.status === 'pending' || item.status === 'skipped' ? undefined : 500}
+          >
+            {step.title}
+          </Text>
+          {showMembers && item.status === 'running' && (step.agentIds?.length ?? 0) > 1 && (
+            <Meta parts={[t('flow.step.parallel')]} />
           )}
+          {note && <Meta parts={[note]} />}
+          <Flexbox flex={1} />
+          {!showMembers && <FlowAvatars agentIds={people} groupId={context.groupId} size={18} />}
+          <Meta parts={meta} />
         </Flexbox>
-      )}
-    </Flexbox>
-  );
-});
+        {showMembers && (
+          <Flexbox {...stylex.props(styles.members)}>
+            {shown.flatMap((execution) =>
+              execution.members.map((member) => (
+                <MemberRow
+                  active={active}
+                  attempt={item.attempts > 1 ? execution.attempt : undefined}
+                  context={context}
+                  execution={execution}
+                  key={`${execution.id}-${member.agentId}`}
+                  member={member}
+                  now={now}
+                  run={run}
+                />
+              )),
+            )}
+          </Flexbox>
+        )}
+      </StepRail>
+    );
+  },
+);
 
 StepRow.displayName = 'FlowStepRow';
 
