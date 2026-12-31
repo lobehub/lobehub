@@ -65,7 +65,10 @@ const streamProcedure = deviceProcedure.use(async (opts) => {
         rowId: row.id,
       },
       isOwner: row.userId === ctx.userId,
-      streamGrants: new DeviceStreamGrantModel(ctx.serverDB, ctx.workspaceId),
+      streamGrants: new DeviceStreamGrantModel(ctx.serverDB, ctx.workspaceId, {
+        ownerId: row.userId,
+        personalDeviceId: row.sharedFromDeviceId,
+      }),
       workspaceId: ctx.workspaceId,
       workspaceRole: (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole,
     },
@@ -306,25 +309,28 @@ export const streamGrantsRouter = router({
     }),
 
   /**
-   * Take a grant back, or withdraw a request: the owner for anyone, a colleague for their own. A
-   * running picture is cut at once.
+   * Take a grant back, or withdraw a request: the one whose screen it is for anyone, a colleague for
+   * their own. A running picture is cut at once.
    */
   revokeDeviceStream: streamProcedure
     .input(z.object({ deviceId: deviceIdInput, grantId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const grant = await ctx.streamGrants.findById(input.grantId);
       if (!grant || grant.deviceId !== input.deviceId) throw notFound();
-      if (!ctx.isOwner && grant.granteeId !== ctx.userId) throw notFound();
+      // The owner the grant is about: the computer's row may have passed to someone else since.
+      const ownerId = grant.requestContext?.screen?.ownerId;
+      if (!ownerId || (ctx.userId !== ownerId && ctx.userId !== grant.granteeId)) throw notFound();
 
       const revoked = await ctx.streamGrants.revoke({
         deviceId: input.deviceId,
         id: grant.id,
         revokedBy: ctx.userId,
       });
+      // As it was closed, not as read above: it may have been approved, and opened, in between.
+      const closed = revoked ?? (await ctx.streamGrants.findById(grant.id));
       // Also when it was already closed: that is how a cut the gateway missed is tried again.
       const disconnected =
-        grant.status !== 'approved' ||
-        (await deviceGateway.revokeStreamGrant(ctx.device.ownerId, grant.id));
+        closed?.status !== 'approved' || (await deviceGateway.revokeStreamGrant(ownerId, grant.id));
       if (revoked) {
         const { workspaceId } = ctx;
         afterUnscoped(() => notifyDeviceStreamDecision({ requestId: grant.id, workspaceId }));
@@ -332,7 +338,7 @@ export const streamGrantsRouter = router({
       return {
         /** False when the gateway could not be told: the picture then ends within five minutes. */
         disconnected,
-        revoked,
+        revoked: !!revoked,
       };
     }),
 });

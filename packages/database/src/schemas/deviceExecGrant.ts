@@ -52,6 +52,11 @@ export type DeviceExecGrantStatus = (typeof DEVICE_EXEC_GRANT_STATUSES)[number];
 export interface DeviceExecRequestContext {
   /** The agent run that asked, when the request came from one. */
   operationId?: string;
+  /**
+   * `view` and `control` only: whose screen was asked for, and on which of their own devices. The
+   * workspace's row for a computer can pass to another member; consent does not pass with it.
+   */
+  screen?: { ownerId: string; personalDeviceId: string };
 }
 
 export const deviceExecGrants = pgTable(

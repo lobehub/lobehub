@@ -5,7 +5,9 @@ import { eq } from 'drizzle-orm';
 import { decodeJwt, exportJWK, generateKeyPair } from 'jose';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DeviceModel } from '@/database/models/device';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import { DeviceStreamGrantModel } from '@/database/models/deviceStreamGrant';
 import {
   agentOperations,
   agents,
@@ -284,7 +286,85 @@ describe('the ticket', () => {
   });
 });
 
+describe('when the computer passes to another member', () => {
+  const pass = (userId: string, personalDeviceId: string) =>
+    new DeviceModel(serverDB, userId, WS).overwriteSharedWorkspaceDevice(MAC, {
+      sharedFromDeviceId: personalDeviceId,
+      visibility: 'public',
+    });
+  const boss = () => as(BOSS, 'owner');
+
+  it('what the last owner allowed does not show the new owner’s screen', async () => {
+    const grantId = await ask({ access: 'control' });
+    await allow(grantId);
+    await mint('control');
+    await pass(BOSS, 'boss-mac-personal');
+    for (const access of ['view', 'control'] as const)
+      await expect(mint(access)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await mia().getDeviceStreamAccess({ deviceId: MAC })).toEqual({
+      grant: null,
+      request: null,
+    });
+    expect(await boss().listDeviceStreamGrants({ deviceId: MAC })).toEqual([]);
+
+    // Still the last owner's to take back, at the gateway under their name.
+    await expect(boss().revokeDeviceStream({ deviceId: MAC, grantId })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await lin().revokeDeviceStream({ deviceId: MAC, grantId });
+    expect(revokeStreamGrant).toHaveBeenCalledWith(LIN, grantId);
+  });
+
+  it('nor does it count for another of the same owner’s devices', async () => {
+    await allow(await ask());
+    await pass(LIN, 'lin-other-personal');
+    await expect(mint()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('a request that waits is not theirs to answer; asking again tells them', async () => {
+    const before = await ask();
+    await pass(BOSS, 'boss-mac-personal');
+    const answer = { decision: 'approve' as const, deviceId: MAC };
+    await expect(boss().decideDeviceStream({ ...answer, requestId: before })).rejects.toMatchObject(
+      { code: 'CONFLICT' },
+    );
+
+    const after = await ask();
+    expect(after).not.toBe(before);
+    expect(requested).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ownerUserId: BOSS, requestId: after }),
+    );
+    await boss().decideDeviceStream({ ...answer, requestId: after });
+    expect(await mint()).toMatchObject({ deviceId: 'boss-mac-personal', ownerId: BOSS });
+  });
+});
+
 describe('taking it back', () => {
+  it('cuts the picture when the owner said yes while the colleague was withdrawing', async () => {
+    const grantId = await ask();
+    const read = DeviceStreamGrantModel.prototype.findById;
+    vi.spyOn(DeviceStreamGrantModel.prototype, 'findById').mockImplementationOnce(async function (
+      this: DeviceStreamGrantModel,
+      id,
+    ) {
+      const row = await read.call(this, id);
+      await allow(grantId);
+      return row;
+    });
+    revokeStreamGrant.mockResolvedValueOnce(false);
+    expect(await mia().revokeDeviceStream({ deviceId: MAC, grantId })).toEqual({
+      disconnected: false,
+      revoked: true,
+    });
+    expect(revokeStreamGrant).toHaveBeenCalledWith(LIN, grantId);
+  });
+
+  it('does not bother the gateway for a request nobody answered', async () => {
+    const grantId = await ask();
+    await mia().revokeDeviceStream({ deviceId: MAC, grantId });
+    expect(revokeStreamGrant).not.toHaveBeenCalled();
+  });
+
   it('cuts the picture at the gateway under the owner’s name', async () => {
     const grantId = await ask();
     await allow(grantId);

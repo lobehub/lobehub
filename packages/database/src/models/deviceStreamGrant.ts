@@ -15,6 +15,12 @@ const STREAM_ACTIONS: DeviceStreamAccess[] = ['control', 'view'];
 /** Longest reason kept on a request. */
 export const DEVICE_STREAM_REASON_MAX = 500;
 
+/** Whose screen it is, and which of their own devices shows it. */
+export interface DeviceStreamScreen {
+  ownerId: string;
+  personalDeviceId: string;
+}
+
 export interface RequestDeviceStreamParams {
   access: DeviceStreamAccess;
   deviceId: string;
@@ -48,11 +54,15 @@ export interface DeviceStreamGrantWithContext {
  *
  * A grant either follows one run (`operation` scope: it stops counting when the run settles) or
  * holds for a while (`user` scope). Both always have an end date.
+ *
+ * Each is for one `screen`, kept on the row. When the workspace's row for the computer passes to
+ * another member, what the last owner was asked or allowed no longer counts here.
  */
 export class DeviceStreamGrantModel {
   constructor(
     private db: LobeChatDatabase,
     private workspaceId: string,
+    private screen: DeviceStreamScreen,
   ) {}
 
   private get own() {
@@ -60,6 +70,10 @@ export class DeviceStreamGrantModel {
       eq(deviceExecGrants.workspaceId, this.workspaceId),
       inArray(deviceExecGrants.action, STREAM_ACTIONS),
     );
+  }
+
+  private get sameScreen() {
+    return sql`(${deviceExecGrants.requestContext}->'screen'->>'ownerId' = ${this.screen.ownerId} and ${deviceExecGrants.requestContext}->'screen'->>'personalDeviceId' = ${this.screen.personalDeviceId})`;
   }
 
   /** The run a grant follows has not settled. Read live, so the grant ends with it. */
@@ -70,6 +84,7 @@ export class DeviceStreamGrantModel {
   private active(now: Date) {
     return and(
       this.own,
+      this.sameScreen,
       eq(deviceExecGrants.status, 'approved'),
       isNull(deviceExecGrants.revokedAt),
       // No end date matches nothing: a screen is never shared for good.
@@ -84,6 +99,7 @@ export class DeviceStreamGrantModel {
   private get pending() {
     return and(
       this.own,
+      this.sameScreen,
       eq(deviceExecGrants.status, 'pending'),
       isNull(deviceExecGrants.revokedAt),
     );
@@ -105,12 +121,35 @@ export class DeviceStreamGrantModel {
       granteeId: params.granteeId,
       note: reason,
       operationId,
-      requestContext: operationId ? { operationId } : null,
+      requestContext: { ...(operationId ? { operationId } : {}), screen: this.screen },
       status: 'pending',
       workspaceId: this.workspaceId,
     };
     assertDeviceGrantTarget(values);
+    const sameAsk = and(
+      eq(deviceExecGrants.action, params.access),
+      eq(deviceExecGrants.deviceId, params.deviceId),
+      eq(deviceExecGrants.granteeId, params.granteeId),
+      operationId
+        ? eq(deviceExecGrants.operationId, operationId)
+        : isNull(deviceExecGrants.operationId),
+    );
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      // One still waiting on the computer's last owner would hold the place of this one, and the
+      // owner now would never hear of it.
+      await this.db
+        .update(deviceExecGrants)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            this.own,
+            sameAsk,
+            eq(deviceExecGrants.status, 'pending'),
+            isNull(deviceExecGrants.revokedAt),
+            sql`${this.sameScreen} is not true`,
+          ),
+        );
+
       const [inserted] = await this.db
         .insert(deviceExecGrants)
         .values(values)
@@ -121,17 +160,7 @@ export class DeviceStreamGrantModel {
       const [refreshed] = await this.db
         .update(deviceExecGrants)
         .set({ ...(reason ? { note: reason } : {}), updatedAt: new Date() })
-        .where(
-          and(
-            this.pending,
-            eq(deviceExecGrants.action, params.access),
-            eq(deviceExecGrants.deviceId, params.deviceId),
-            eq(deviceExecGrants.granteeId, params.granteeId),
-            operationId
-              ? eq(deviceExecGrants.operationId, operationId)
-              : isNull(deviceExecGrants.operationId),
-          ),
-        )
+        .where(and(this.pending, sameAsk))
         .returning();
       if (refreshed) return { created: false, request: refreshed };
       // Decided between the insert and the update: ask again.
@@ -242,9 +271,16 @@ export class DeviceStreamGrantModel {
       .where(and(eq(deviceExecGrants.id, id), this.own));
   }
 
-  /** Take back a grant, or withdraw a request. False when it was already closed. */
-  async revoke(params: { deviceId: string; id: string; revokedBy: string }): Promise<boolean> {
-    const rows = await this.db
+  /**
+   * Take back a grant, or withdraw a request. Resolves the row as this closed it, so an approval
+   * that came in meanwhile shows; `undefined` when it was already closed.
+   */
+  async revoke(params: {
+    deviceId: string;
+    id: string;
+    revokedBy: string;
+  }): Promise<DeviceExecGrantItem | undefined> {
+    const [row] = await this.db
       .update(deviceExecGrants)
       .set({ revokedAt: new Date(), revokedBy: params.revokedBy })
       .where(
@@ -255,8 +291,8 @@ export class DeviceStreamGrantModel {
           isNull(deviceExecGrants.revokedAt),
         ),
       )
-      .returning({ id: deviceExecGrants.id });
-    return rows.length > 0;
+      .returning();
+    return row;
   }
 
   /** Who may watch or control the device now, and who is asking; newest first. */
