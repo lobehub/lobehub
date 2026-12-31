@@ -67,6 +67,46 @@ func TestAClosedShareStopsTheTurn(t *testing.T) {
 	}
 }
 
+// A lost right and a deleted conversation are errors of different kinds: people are
+// told to look at their key, or to open the conversation again.
+func TestLostRights(t *testing.T) {
+	const gone = "Conversation parent message a1 no longer exists. It was likely deleted while the operation was running."
+	left, deleted := &store.Denied{Reason: "not a member"}, &store.Denied{Reason: "deleted", Gone: true}
+	for name, c := range map[string]struct {
+		denied        *store.Denied
+		during        string
+		calls         int
+		kind, message string
+	}{
+		"while the model asks for a tool":         {left, "model", 0, "PermissionDenied", "not a member"},
+		"while a tool runs":                       {left, "tool", 1, "PermissionDenied", "not a member"},
+		"deleted while the model asks for a tool": {deleted, "model", 0, "ConversationParentMissing", gone},
+		"deleted while a tool runs":               {deleted, "tool", 1, "ConversationParentMissing", gone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
+				if c.during == "model" {
+					w.deny(c.denied)
+				}
+				return says("", `write {}`)(ctx, r)
+			}, says("never")}
+			w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+				if c.during == "tool" {
+					w.deny(c.denied)
+				}
+				return gives("written")(ctx, r, receive)
+			}
+			w.start(w.request())
+			w.engine()
+			w.finished("error", "error")
+			w.equal(len(w.requests), 1)
+			w.equal(len(w.calls), c.calls)
+			w.is(fmt.Sprintf(`[%q, %q]`, c.kind, c.message), `SELECT jsonb_build_array(error ->> 'type', error ->> 'message') FROM agent_operations WHERE id = 'op'`)
+		})
+	}
+}
+
 // Every other loss of rights is an error, and is noticed before the next request too.
 func TestRightsAreReadBeforeEveryRequest(t *testing.T) {
 	w := newWorld(t)

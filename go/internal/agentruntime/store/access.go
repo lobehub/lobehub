@@ -17,6 +17,9 @@ import (
 // Denied says why a turn may not go on.
 type Denied struct {
 	Reason string
+	// Gone is set when the agent or the conversation was deleted. Nobody lost a right
+	// then, and the previous engine did not find the message to go on from.
+	Gone bool
 	// Quiet is set when the turn ends as if somebody had stopped it, without an
 	// error. The previous engine did so once a share or an account was closed.
 	Quiet bool
@@ -27,17 +30,17 @@ type Denied struct {
 // `AgentShareModel.isRunStillAuthorized`.
 func (s *Store) Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (*Denied, error) {
 	scope := start.GetScope()
-	reason, err := s.refusal(ctx, scope)
-	switch {
-	case err != nil:
+	denied, err := s.refusal(ctx, scope)
+	if err != nil {
 		return nil, err
-	case reason != "":
-		return &Denied{Reason: reason, Quiet: scope.GetVisitor() != nil}, nil
 	}
-	return nil, nil
+	if denied != nil {
+		denied.Quiet = scope.GetVisitor() != nil
+	}
+	return denied, nil
 }
 
-func (s *Store) refusal(ctx context.Context, scope *agentruntimev1.TurnScope) (string, error) {
+func (s *Store) refusal(ctx context.Context, scope *agentruntimev1.TurnScope) (*Denied, error) {
 	q := db.New(s.pool)
 	ask := db.ReadAccessParams{
 		AgentID: scope.GetAgentId(), TopicID: scope.GetTopicId(), Child: scope.GetParentTurnId() != "",
@@ -49,33 +52,33 @@ func (s *Store) refusal(ctx context.Context, scope *agentruntimev1.TurnScope) (s
 	access, err := q.ReadAccess(ctx, ask)
 	switch {
 	case err != nil:
-		return "", err
+		return nil, err
 	case !access.Conversation:
-		return "The agent or the conversation is no longer available", nil
+		return &Denied{Reason: "The agent or the conversation is no longer available", Gone: true}, nil
 	case !access.Thread:
-		return "The thread is no longer available", nil
+		return &Denied{Reason: "The thread is no longer available", Gone: true}, nil
 	}
 	if visitor := scope.GetVisitor(); visitor != nil {
 		if admitted, err := s.admits(ctx, access.Share, visitor); err != nil {
-			return "", err
+			return nil, err
 		} else if !admitted {
-			return "The agent is no longer shared", nil
+			return &Denied{Reason: "The agent is no longer shared"}, nil
 		}
 	}
 	if ask.WorkspaceID == nil {
-		return "", nil
+		return nil, nil
 	}
 	resources, err := q.ReadWorkspaceAccess(ctx, db.ReadWorkspaceAccessParams{
 		WorkspaceID: ask.WorkspaceID, UserID: ask.UserID, AgentID: ask.AgentID, Child: ask.Child,
 		TopicID: ask.TopicID, GroupID: given(scope.GetGroupId()),
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !slices.ContainsFunc(resources, func(r db.ReadWorkspaceAccessRow) bool { return !usable(r) }) {
-		return "", nil
+		return nil, nil
 	}
-	return "The agent may no longer be used in this workspace", nil
+	return &Denied{Reason: "The agent may no longer be used in this workspace"}, nil
 }
 
 // admits follows `AgentShareModel.admitsRun`. Share is what ReadAccess found.

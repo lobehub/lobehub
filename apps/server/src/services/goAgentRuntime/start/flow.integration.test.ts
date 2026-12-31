@@ -17,6 +17,7 @@ import { listFollowUps } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { MessageService } from '@/server/services/message';
 import type * as SkillAuthoring from '@/server/services/skillRegistry/skillAuthoring';
+import { TrashService } from '@/server/services/trash';
 
 import {
   agentId,
@@ -981,6 +982,55 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
         send: asking,
       }));
     });
+
+    // What the user removes goes to the trash, with the conversations of an agent.
+    const removals: Record<string, () => Promise<unknown>> = {
+      'the agent': () => new TrashService(db, userId).trashAgent(agentId),
+      'the conversation': () => new TrashService(db, userId).trashTopics([topicId]),
+    };
+    for (const [what, remove] of Object.entries(removals))
+      it(`ends once ${what} was deleted while a tool ran`, async () => {
+        const { stored } = await compare(() => {
+          const { promise, resolve } = Promise.withResolvers<void>();
+          const begun = Promise.withResolvers<void>();
+          atWork.current = async () => {
+            atWork.current = undefined;
+            begun.resolve();
+            await promise;
+          };
+          return {
+            act: async () => {
+              await begun.promise;
+              await remove();
+              resolve();
+            },
+            end: 'error',
+            // Only Go also keeps the error with the answer, which nobody sees any more.
+            read: async () => {
+              const [{ completionReason, error, llmCalls }] = await operations();
+              const { message, type } = error as { message: string; type: string };
+              return {
+                completionReason,
+                llmCalls,
+                // The one names the tool message, the other the answer that called it.
+                message: message.replace(/msg_\w+/, '<message>'),
+                type,
+              };
+            },
+            replies: [{ calls: [look('call_1')], text: 'Let me look.' }, { text: 'I can write.' }],
+          };
+        });
+        expect(stored).toEqual([
+          {
+            completionReason: 'error',
+            llmCalls: 1,
+            message: expect.stringMatching(
+              /^Conversation parent message <message> no longer exists/,
+            ),
+            type: 'ConversationParentMissing',
+          },
+        ]);
+      });
 
     it('goes on after a worker was killed', async () => {
       const { promise, resolve } = Promise.withResolvers<void>();

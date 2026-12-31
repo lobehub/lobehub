@@ -391,6 +391,9 @@ func (t *turn) denied(d *store.Denied) error {
 		}
 		return ErrStopped
 	}
+	if d.Gone {
+		return &failure{t.gone()}
+	}
 	return &failure{js.Obj("errorType", "PermissionDenied", "message", d.Reason)}
 }
 
