@@ -106,8 +106,17 @@ describe('a turn started again', () => {
     const { context, ...rest } = JSON.parse(toJsonString(StartRequestSchema, request));
     const { firstMessagesJson, materialsJson, ...others } = context;
     const { toolRun, ...materials } = JSON.parse(materialsJson);
-    // It says when it was taken.
-    delete materials.sandbox.snapshot?.takenAt;
+    const { snapshot } = materials.sandbox;
+    if (snapshot) {
+      // It says when it was taken, and holds its facts in the order they were
+      // found, which no request shows.
+      const { takenAt: _, ...facts } = snapshot;
+      materials.sandbox.snapshot = Object.fromEntries(
+        Object.keys(facts)
+          .sort()
+          .map((name) => [name, facts[name]]),
+      );
+    }
     const { run } = await openToolRuntime(
       deployment,
       request.turnId,
