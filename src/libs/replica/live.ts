@@ -35,6 +35,13 @@ export interface ReplicaLiveOptions<TParams, TData> {
   /** What to listen to: a fixed list, or computed from the params and the current data. */
   topics:
     readonly RealtimeTopic[] | ((params: TParams, data: TData | undefined) => RealtimeTopic[]);
+  /**
+   * Skip the re-read when a view mounts again while push vouches for the copy in memory (read
+   * after the last notice or resync, within `liveMs`). Only for a resource whose every server
+   * write sends a notice of its topics: a write without one stays unseen for up to `liveMs`.
+   * Default `false`: every mount re-reads.
+   */
+  trustOnMount?: boolean;
 }
 
 /**
@@ -45,6 +52,11 @@ export interface ReplicaLiveOptions<TParams, TData> {
  */
 export interface ReplicaLivePort {
   getStatus: (topics: readonly RealtimeTopic[]) => RealtimeStatus;
+  /**
+   * When something of `topics` last may have changed, or `undefined` when push cannot vouch for
+   * a copy read before. Absent: never vouches, so every mount re-reads.
+   */
+  noticedAt?: (topics: readonly RealtimeTopic[]) => number | undefined;
   subscribe: (topic: RealtimeTopic, handler: (event: RealtimeEvent) => void) => () => void;
   subscribeStatus: (topics: readonly RealtimeTopic[], listener: () => void) => () => void;
 }
@@ -133,6 +145,31 @@ const useLiveTopics = (
   }, [key]);
 };
 
+/**
+ * Remembers when each successful head read of a live slice started, per slot (scope + key): a
+ * notice that lands while a read is in flight must not count as covered by that read. The slot
+ * is taken when the read starts, so a read that outlives a scope switch stays with its scope.
+ */
+export const trackReadStarts = <TParams, TFetched>(
+  fetcher: (params: TParams, cursor?: unknown) => Promise<TFetched>,
+  slotOf: (params: TParams) => string,
+) => {
+  const starts = new Map<string, number>();
+  return {
+    fetcher: async (params: TParams, cursor?: unknown): Promise<TFetched> => {
+      // A later page confirms only its own rows, not the entry a mount would re-read.
+      if (cursor !== undefined) return fetcher(params, cursor);
+      const startedAt = Date.now();
+      const slot = slotOf(params);
+      const data = await fetcher(params);
+      // Concurrent reads: the replica keeps the newest, so the latest start wins.
+      starts.set(slot, Math.max(starts.get(slot) ?? 0, startedAt));
+      return data;
+    },
+    startedAt: (slot: string): number | undefined => starts.get(slot),
+  };
+};
+
 /** Notifies live views whenever their slice writes its view, so `activeWhile` re-reads it. */
 export const createLiveWrites = () => {
   const listeners = new Set<() => void>();
@@ -160,6 +197,11 @@ interface SliceWithSync<TParams> {
 }
 
 interface WithLiveContext<TStore, TParams, TData> {
+  /**
+   * When the read that put the server's value of `key` in memory started; `undefined` when the
+   * entry in memory is not one the server confirmed in this scope (absent, or from storage).
+   */
+  confirmedAt: (key: string) => number | undefined;
   get: () => TStore;
   live: ReplicaLiveOptions<TParams, TData>;
   resource: { key: (params: TParams) => string; name?: string };
@@ -175,10 +217,25 @@ const defaultLiveMs = (topics: readonly RealtimeTopic[]) =>
     ? RUN_LIVE_REFRESH_MS
     : REALTIME_SAFETY_REFRESH_MS;
 
+/**
+ * Whether push vouches for the copy in memory: the server's read of it started after the last
+ * notice or resync of its topics, and within the safety window, so a missed notice still costs
+ * at most `maxAgeMs`.
+ */
+const isVouched = (
+  readAt: number | undefined,
+  topics: readonly RealtimeTopic[],
+  maxAgeMs: number,
+): boolean => {
+  if (readAt === undefined || topics.length === 0) return false;
+  const noticedAt = port?.noticedAt?.(topics);
+  return noticedAt !== undefined && readAt > noticedAt && Date.now() - readAt < maxAgeMs;
+};
+
 /** Wrap a slice's `useSync` so it polls and listens as `live` declares. */
 export const withLive = <TSlice extends SliceWithSync<TParams>, TStore, TParams, TData>(
   slice: TSlice,
-  { get, live, resource, view, writes }: WithLiveContext<TStore, TParams, TData>,
+  { confirmedAt, get, live, resource, view, writes }: WithLiveContext<TStore, TParams, TData>,
 ): TSlice => {
   const baseUseSync = slice.useSync;
 
@@ -218,13 +275,20 @@ export const withLive = <TSlice extends SliceWithSync<TParams>, TStore, TParams,
     const listening = topics.length > 0 ? topicsKey : '';
 
     const status = useLiveStatus(listening, topics);
-    const refreshInterval = idle
-      ? 0
-      : liveRefreshInterval(status, fallbackMs, live.liveMs ?? defaultLiveMs(topics));
+    const liveMs = live.liveMs ?? defaultLiveMs(topics);
+    const refreshInterval = idle ? 0 : liveRefreshInterval(status, fallbackMs, liveMs);
+    // A view that mounts again (a route the user returns to) skips the re-read while push
+    // vouches for the copy; any notice since then re-reads as before.
+    const vouched =
+      live.trustOnMount === true &&
+      !idle &&
+      status === 'live' &&
+      isVouched(confirmedAt(resource.key(params as TParams)), topics, liveMs);
 
     const sync = baseUseSync(params, {
       ...options,
       refreshInterval,
+      ...(vouched && { revalidateIfStale: false }),
       ...(live.pauseWhenHidden === false && { refreshWhenHidden: true }),
     });
     useLiveTopics(listening, topics, () => sync.revalidate());

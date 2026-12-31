@@ -7,6 +7,7 @@ import type { ReplicaLiveOptions, ReplicaLivePort } from './live';
 
 const realtime = {
   handlers: [] as Array<{ handler: (event: never) => unknown; topic: RealtimeTopic }>,
+  noticedAt: undefined as number | undefined,
   status: 'off' as RealtimeStatus,
   statusListeners: new Set<() => void>(),
   statusTopics: [] as unknown[],
@@ -14,7 +15,7 @@ const realtime = {
 
 vi.mock('@/libs/realtime', () => ({}));
 
-const { createLiveWrites, setReplicaLivePort, withLive } = await import('./live');
+const { createLiveWrites, setReplicaLivePort, trackReadStarts, withLive } = await import('./live');
 type LiveOptions = ReplicaLiveOptions<string, { running: boolean }>;
 
 const fakePort: ReplicaLivePort = {
@@ -22,6 +23,7 @@ const fakePort: ReplicaLivePort = {
     realtime.statusTopics = [...topics];
     return realtime.status;
   },
+  noticedAt: () => realtime.noticedAt,
   subscribe: (topic, handler) => {
     const entry = { handler: handler as never, topic };
     realtime.handlers.push(entry);
@@ -52,7 +54,7 @@ interface Store {
 const GOALS: RealtimeTopic = { kind: 'user', topic: 'goals' };
 const RUN: RealtimeTopic = { kind: 'operation' };
 
-const setup = (live: LiveOptions) => {
+const setup = (live: LiveOptions, confirmedAt: (key: string) => number | undefined = () => {}) => {
   const state: Store = { map: {} };
   const writes = createLiveWrites();
   const useSync = vi.fn(
@@ -66,6 +68,7 @@ const setup = (live: LiveOptions) => {
   const slice = withLive<{ useSync: typeof useSync }, Store, string, { running: boolean }>(
     { useSync },
     {
+      confirmedAt,
       get: () => state,
       live,
       resource: { key: (id: string) => id } as never,
@@ -86,6 +89,7 @@ const lastSchedule = (useSync: ReturnType<typeof setup>['useSync']) =>
 describe('withLive', () => {
   beforeEach(() => {
     realtime.handlers = [];
+    realtime.noticedAt = undefined;
     realtime.status = 'off';
     realtime.statusListeners.clear();
     realtime.statusTopics = [];
@@ -226,6 +230,98 @@ describe('withLive', () => {
     expect(options).not.toHaveProperty('live');
     expect(useSync.mock.calls.at(-1)?.[0]).toBe('a');
     expect(subscribedTopics()).toEqual([]);
+  });
+
+  describe('trustOnMount', () => {
+    const trusted: LiveOptions = { fallbackMs: 0, topics: [GOALS], trustOnMount: true };
+    const mount = (live: LiveOptions, readAt: number | undefined) => {
+      const { slice, useSync } = setup(live, () => readAt);
+      renderHook(() => slice.useSync('g1'));
+      return lastSchedule(useSync).revalidateIfStale;
+    };
+
+    it('keeps the copy on mount when it was read after the last notice', () => {
+      realtime.status = 'live';
+      realtime.noticedAt = Date.now() - 10_000;
+      expect(mount(trusted, Date.now() - 5000)).toBe(false);
+    });
+
+    it('reads again when a notice or resync landed after the read', () => {
+      realtime.status = 'live';
+      realtime.noticedAt = Date.now() - 1000;
+      expect(mount(trusted, Date.now() - 5000)).toBeUndefined();
+    });
+
+    it('reads again once the copy is older than the safety net', () => {
+      realtime.status = 'live';
+      realtime.noticedAt = 0;
+      expect(mount(trusted, Date.now() - 5 * 60_000 - 1)).toBeUndefined();
+    });
+
+    it('reads again when the copy was never confirmed in this session', () => {
+      realtime.status = 'live';
+      realtime.noticedAt = 0;
+      expect(mount(trusted, undefined)).toBeUndefined();
+    });
+
+    it('reads again while push is not live, or when the slice does not opt in', () => {
+      realtime.noticedAt = 0;
+      realtime.status = 'connecting';
+      expect(mount(trusted, Date.now())).toBeUndefined();
+      realtime.status = 'live';
+      expect(mount({ ...trusted, trustOnMount: false }, Date.now())).toBeUndefined();
+    });
+  });
+
+  describe('trackReadStarts', () => {
+    it('dates a read by its start, so a notice during the read is not covered by it', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+      const read = Promise.withResolvers<string>();
+      const tracked = trackReadStarts(
+        () => read.promise,
+        (id: string) => id,
+      );
+      const pending = tracked.fetcher('a');
+      now.mockReturnValue(200);
+      read.resolve('data');
+      await expect(pending).resolves.toBe('data');
+      expect(tracked.startedAt('a')).toBe(100);
+      now.mockRestore();
+    });
+
+    it('keeps the latest start when reads overlap', async () => {
+      const now = vi.spyOn(Date, 'now');
+      const reads = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];
+      let call = 0;
+      const tracked = trackReadStarts(
+        () => reads[call++].promise,
+        (id: string) => id,
+      );
+      now.mockReturnValue(100);
+      const first = tracked.fetcher('a');
+      now.mockReturnValue(150);
+      const second = tracked.fetcher('a');
+      reads[1].resolve('new');
+      await second;
+      reads[0].resolve('old');
+      await first;
+      expect(tracked.startedAt('a')).toBe(150);
+      now.mockRestore();
+    });
+
+    it('records nothing for a failed read or a later page', async () => {
+      const tracked = trackReadStarts(
+        async (id: string, cursor?: unknown) => {
+          if (id === 'bad') throw new Error('down');
+          return cursor;
+        },
+        (id: string) => id,
+      );
+      await expect(tracked.fetcher('bad')).rejects.toThrow('down');
+      await expect(tracked.fetcher('a', 2)).resolves.toBe(2);
+      expect(tracked.startedAt('bad')).toBeUndefined();
+      expect(tracked.startedAt('a')).toBeUndefined();
+    });
   });
 
   it('refuses a refreshInterval of its own on a live slice', () => {

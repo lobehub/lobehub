@@ -22,6 +22,20 @@ const workspaceMemberIds = async (db: LobeChatDatabase, workspaceId: string) => 
   return rows.map((row) => row.userId);
 };
 
+/**
+ * Who reads what `userId` changed: every active member of the workspace when the change belongs
+ * to one, only the user's own clients otherwise.
+ */
+export const scopeRecipients = ({
+  db,
+  userId,
+  workspaceId,
+}: {
+  db: LobeChatDatabase;
+  userId: string;
+  workspaceId?: string | null;
+}): Recipients => (workspaceId ? { db, userIds: [userId], workspaceId } : { userIds: [userId] });
+
 /** Resolve recipients to distinct, non-empty user ids. Rejects when a lookup fails. */
 export const resolveRecipients = async (to: Recipients): Promise<string[]> => {
   const ids =

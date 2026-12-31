@@ -4,8 +4,14 @@
  * to views listening on it. Notices carry no data: a view re-reads through the API.
  */
 export const REALTIME_USER_TOPICS = {
+  /** An agent the user can see changed: its config, meta, visibility, or it was created or deleted. */
+  agents: 'agents',
+  /** An agent's documents changed: created, edited, renamed, moved, deleted or restored. */
+  agentDocs: 'agentdocs',
   /** Agent Signal receipts were written for one of the user's topics. */
   agentSignal: 'agentsignal',
+  /** An agent's own skills changed: created, updated, rolled back, deleted or moved. */
+  agentSkills: 'agentskills',
   /** The user's briefs: one was created, read, resolved or deleted. */
   briefs: 'briefs',
   /** A tool approval or question of a run the user can see was answered or stopped. */
@@ -20,6 +26,8 @@ export const REALTIME_USER_TOPICS = {
   generations: 'generations',
   /** A goal the user can see moved: status, graph, clarification, gate or metric. */
   goals: 'goals',
+  /** The Home daily brief was generated again. */
+  homeBrief: 'homebrief',
   /** The inbox: a notification was delivered, read or archived. */
   notifications: 'notifications',
   /** A run the user can see started, parked or settled (the team board follows the workspace). */
