@@ -362,6 +362,7 @@
   "unarchiveSuccess": "频道已取消归档",
   "unarchiveThread": "取消归档线程",
   "unarchiveThreadSuccess": "线程已取消归档",
+  "unavailable": "无权查看此频道，或频道已不存在。",
   "unnamedAgent": "未命名 Agent",
   "unreadMentions": "{{count}} 条未读提及",
   "userCard.action.accept": "接受",
