@@ -31,6 +31,7 @@ import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
+import { queueWaitsForRunEnd } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUpMode';
 import { selectCurrentTurnTodosFromMessages } from '@/store/chat/slices/message/selectors/dbMessage';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
@@ -323,10 +324,13 @@ const ChatInput = memo<ChatInputProps>(
     // A run that takes no message mid-run keeps every follow-up in the tray until
     // it ends, unless "restart agents that can't steer" stops it for the message.
     const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
+    // So does a message ahead of it that waits: the tray keeps its order.
+    const followUpBehavior = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
     const followUpWaitsForRunEnd = useChatStore(
       (s) =>
-        operationSelectors.isQueueDrainedAtRunEnd(context)(s) &&
-        !(restartUnsteerableRun && operationSelectors.isRunSteerUnsupported(context)(s)),
+        queueWaitsForRunEnd(operationSelectors.getQueuedMessages(context)(s), followUpBehavior) ||
+        (operationSelectors.isQueueDrainedAtRunEnd(context)(s) &&
+          !(restartUnsteerableRun && operationSelectors.isRunSteerUnsupported(context)(s))),
     );
 
     // Computed state
