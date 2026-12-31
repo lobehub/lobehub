@@ -4,6 +4,7 @@ import type { IEditor } from '@lobehub/editor';
 import { ReactMentionPlugin, ReactTablePlugin, ReactToolbarPlugin } from '@lobehub/editor';
 import { Editor } from '@lobehub/editor/react';
 import { ActionIcon, Block, createStaticStyles, Flexbox, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { CodeXmlIcon, LetterTextIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -37,11 +38,15 @@ const styles = createStaticStyles(({ css }) => ({
       min-height: 300px;
     }
   `,
-  sourceEditor: css`
-    min-height: 300px;
-    background: transparent;
-  `,
 }));
+
+const xstyles = stylex.create({
+  sourceEditor: {
+    minHeight: '300px',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+});
 
 interface EditorCanvasProps {
   description?: ReactNode;
@@ -504,10 +509,10 @@ const AgentEditorCanvas = memo<AgentEditorCanvasProps>(({ agentId, description, 
           </div>
           {activeEditorMode === 'source' && contentInit && (
             <CodeEditorPane
-              className={styles.sourceEditor}
               language={'markdown'}
               readOnly={!editable || streamingInProgress}
               value={sourceMarkdown}
+              xstyle={xstyles.sourceEditor}
               onChange={handleSourceChange}
             />
           )}

@@ -2,7 +2,6 @@ import {
   Accordion,
   Button,
   createStaticStyles,
-  cx,
   Flexbox,
   ScrollArea,
   Skeleton,
@@ -17,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import MarkdownMessage from '@/features/Conversation/Markdown';
 import { useAutoScroll } from '@/hooks/useAutoScroll';
 import { useDensity } from '@/styles/density';
+import { sx } from '@/styles/sx';
 import { type ChatCitationItem } from '@/types/index';
 
 import { STEP_TRIGGER_STYLES } from '../stepTriggerStyles';
@@ -104,7 +104,7 @@ const Thinking = memo<ThinkingProps>((props) => {
               scrollFade
               className={stylex.props(styles.scrollRoot).className}
               viewportProps={{
-                className: cx(stylex.props(styles.contentScroll).className, fallback.contentScroll),
+                className: sx(styles.contentScroll, fallback.contentScroll).className,
                 ref: ref as RefObject<HTMLDivElement>,
                 onScroll: handleScroll,
               }}
