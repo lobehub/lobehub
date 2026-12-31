@@ -3,6 +3,7 @@ import { HomeIcon, SearchIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useBusinessNavItems } from '@/business/client/hooks/useBusinessNavItems';
 import { getRouteById } from '@/config/routes';
 import { getMarketplaceEntryPath, MARKETPLACE_SEGMENT } from '@/features/Marketplace/paths';
 import { useGlobalStore } from '@/store/global';
@@ -42,6 +43,7 @@ export const useNavLayout = (): NavLayout => {
   const { t } = useTranslation(['common', 'chat']);
   const toggleCommandMenu = useGlobalStore((s) => s.toggleCommandMenu);
   const { showMarket, hideGitHub } = useServerConfigStore(featureFlagsSelectors);
+  const businessNavItems = useBusinessNavItems();
 
   const topNavItems = useMemo(
     () =>
@@ -58,6 +60,7 @@ export const useNavLayout = (): NavLayout => {
           title: t('tab.home'),
           url: '/',
         },
+        ...businessNavItems,
         {
           icon: getRouteById('tasks')!.icon,
           additionalActiveTabs: ['goals', 'goal', 'task'],
@@ -80,7 +83,7 @@ export const useNavLayout = (): NavLayout => {
           url: '/resource',
         },
       ] as NavItem[],
-    [t, toggleCommandMenu],
+    [t, toggleCommandMenu, businessNavItems],
   );
 
   const bottomMenuItems = useMemo(
