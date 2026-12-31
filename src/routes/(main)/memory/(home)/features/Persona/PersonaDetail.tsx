@@ -1,9 +1,10 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the headings, paragraphs and lists Markdown renders have no prop
 import { createStaticStyles, Markdown } from '@lobehub/ui';
 import { memo } from 'react';
 
 import { densityVars } from '@/styles/densityVars';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   markdown: css`
     h2 {
       margin-block: 24px 12px;
@@ -50,7 +51,7 @@ interface PersonaDetailProps {
 
 const PersonaDetail = memo<PersonaDetailProps>(({ children }) => {
   return (
-    <Markdown className={styles.markdown} enableImageGallery={false} enableLatex={false}>
+    <Markdown className={fallback.markdown} enableImageGallery={false} enableLatex={false}>
       {children}
     </Markdown>
   );
