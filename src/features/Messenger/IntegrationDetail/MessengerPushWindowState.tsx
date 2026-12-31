@@ -26,11 +26,10 @@ const styles = stylex.create({
     width: '4px',
     height: '16px',
     borderRadius: '2px',
-    backgroundColor: cssVar.colorFillSecondary,
-    backgroundImage: 'none',
-  },
-  statBarFilled: {
-    backgroundColor: cssVar.colorInfo,
+    backgroundColor: {
+      'default': cssVar.colorFillSecondary,
+      ':is([data-filled="true"])': cssVar.colorInfo,
+    },
     backgroundImage: 'none',
   },
 });
@@ -39,11 +38,7 @@ const styles = stylex.create({
 const QuotaBars = memo<{ remaining: number; total: number }>(({ remaining, total }) => (
   <Flexbox horizontal align="center" gap={3}>
     {Array.from({ length: total }, (_, index) => (
-      <div
-        data-filled={index < remaining}
-        key={index}
-        {...stylex.props(styles.statBar, index < remaining && styles.statBarFilled)}
-      />
+      <div data-filled={index < remaining} key={index} {...stylex.props(styles.statBar)} />
     ))}
   </Flexbox>
 ));

@@ -26,9 +26,8 @@ const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'center',
 
-    // QR_SIZE + 16
-    width: '164px',
-    height: '164px',
+    width: `${QR_SIZE + 16}px`,
+    height: `${QR_SIZE + 16}px`,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,

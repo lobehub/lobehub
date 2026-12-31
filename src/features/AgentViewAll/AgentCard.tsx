@@ -78,7 +78,8 @@ const styles = stylex.create({
     // Neutral face plate for emoji avatars without a background color;
     // images and colored avatars paint over it. The fill is translucent, so it
     // sits on an opaque card-color base: a cover image would show through it.
-    backgroundImage: `linear-gradient(${cssVar.colorFillTertiary}, ${cssVar.colorFillTertiary})`,
+    // The shorthand's second layer is the colour, so the image list keeps an empty `none` layer.
+    backgroundImage: `linear-gradient(${cssVar.colorFillTertiary}, ${cssVar.colorFillTertiary}), none`,
     backgroundColor: cssVar.colorBgContainer,
     backgroundClip: 'padding-box',
   },
