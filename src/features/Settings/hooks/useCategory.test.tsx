@@ -95,7 +95,6 @@ describe('settings useCategory', () => {
       SettingsTabs.Conversation,
       SettingsTabs.Hotkey,
       SettingsTabs.Notification,
-      SettingsTabs.Referral,
     ]);
     // Memory settings are one entry of the Agent group, not a section of memory pages.
     expect(groupKeys(SettingsGroupKey.Agent)?.at(-1)).toBe(SettingsTabs.Memory);
@@ -103,10 +102,11 @@ describe('settings useCategory', () => {
     expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
 
     // The personal subscription is the personal space's, like a workspace's.
+    // Invoices live as a tab inside Usage & balance; Referral rewards sit under Plans & billing.
     expect(groupKeys(SettingsGroupKey.Subscription)).toEqual([
       SettingsTabs.Plans,
       SettingsTabs.Usage,
-      SettingsTabs.Invoices,
+      SettingsTabs.Referral,
     ]);
     // Connection keeps the MCP shortcut even when webhook-gated entries are hidden.
     expect(groupKeys(SettingsGroupKey.Connection)).toEqual([SettingsTabs.Mcp]);
@@ -164,7 +164,7 @@ describe('settings useCategory', () => {
       SettingsTabs.Plans,
       SettingsTabs.CodingPlans,
       SettingsTabs.Usage,
-      SettingsTabs.Invoices,
+      SettingsTabs.Referral,
     ]);
     expect(items?.find((item) => item.key === SettingsTabs.CodingPlans)?.label).toBe(
       'Business tab',

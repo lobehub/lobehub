@@ -24,7 +24,6 @@ import {
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
-  ReceiptText,
   Sparkles,
   Stethoscope,
   TagIcon,
@@ -137,11 +136,6 @@ export const useCategory = () => {
         key: SettingsTabs.Notification,
         label: t('tab.notification'),
       },
-      enableBusinessFeatures && {
-        icon: Gift,
-        key: SettingsTabs.Referral,
-        label: tSubscription('tab.referral'),
-      },
     ].filter(Boolean) as CategoryItem[];
 
     groups.push({
@@ -163,13 +157,14 @@ export const useCategory = () => {
           key: SettingsTabs.CodingPlans,
           label: codingPlansTab.label,
         },
-        // One entry for usage and balance: `/settings/credits` redirects into it.
+        // One entry for usage, balance and invoices: `/settings/credits` and
+        // `/settings/invoices` redirect into it.
         {
           icon: ChartPieIcon,
           key: SettingsTabs.Usage,
           label: tSubscription('tab.usage'),
         },
-        { icon: ReceiptText, key: SettingsTabs.Invoices, label: tSubscription('tab.invoices') },
+        { icon: Gift, key: SettingsTabs.Referral, label: tSubscription('tab.referral') },
       ].filter(Boolean) as CategoryItem[];
 
       groups.push({

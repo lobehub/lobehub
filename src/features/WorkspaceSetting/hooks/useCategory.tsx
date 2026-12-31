@@ -25,7 +25,6 @@ import {
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
-  ReceiptText,
   ScrollText,
   Sparkles,
   Stethoscope,
@@ -94,7 +93,7 @@ export interface WorkspaceSettingCategoryItem {
   label: string;
   /**
    * Tabs whose content this page now holds, so settings search sends their
-   * keywords here (Usage holding the balance for billing viewers).
+   * keywords here (Usage holding the balance and invoices for billing viewers).
    */
   mergedTabs?: readonly WorkspaceSettingsTabs[];
 }
@@ -240,17 +239,17 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.CodingPlans,
               label: codingPlansTab.label,
             },
-            // One entry for usage and balance, like personal settings:
-            // `/:slug/settings/credits` redirects into it. The balance is
-            // readable by Admin-or-higher, so members see plain usage; the
-            // page keeps the money-moving controls (top-up, auto top-up)
-            // behind the narrower subscription gate.
+            // One entry for usage, balance and invoices, like personal settings:
+            // `/:slug/settings/credits` and `/:slug/settings/invoices` redirect
+            // into it. Balance and invoices are readable by Admin-or-higher, so
+            // members see plain usage; the page keeps the money-moving controls
+            // (top-up, auto top-up) behind the narrower subscription gate.
             canViewBilling
               ? {
                   icon: ChartPieIcon,
                   key: WorkspaceSettingsTabs.Usage,
                   label: tSubscription('tab.usage'),
-                  mergedTabs: [WorkspaceSettingsTabs.Credits],
+                  mergedTabs: [WorkspaceSettingsTabs.Credits, WorkspaceSettingsTabs.Invoices],
                 }
               : {
                   icon: ChartPieIcon,
@@ -263,11 +262,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: HandCoins,
               key: WorkspaceSettingsTabs.Budget,
               label: tSubscription('tab.budget'),
-            },
-            canViewBilling && {
-              icon: ReceiptText,
-              key: WorkspaceSettingsTabs.Invoices,
-              label: tSubscription('tab.invoices'),
             },
           ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Subscription,
