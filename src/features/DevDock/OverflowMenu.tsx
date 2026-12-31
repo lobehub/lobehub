@@ -30,9 +30,12 @@ const styles = stylex.create({
     borderColor: 'currentcolor',
     borderRadius: '4px',
     color: { 'default': cssVar.colorTextQuaternary, ':hover': cssVar.colorText },
+    // Hidden only inside the menu, as the original scoped it to the popup; the reveal
+    // selectors outrank the hide by specificity.
     opacity: {
-      'default': 0,
-      ':focus-visible': 1,
+      'default': null,
+      ':is([role="menu"] *)': 0,
+      ':is([role="menu"] :focus-visible)': 1,
       ':is([role^="menuitem"]:hover *)': 1,
     },
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },

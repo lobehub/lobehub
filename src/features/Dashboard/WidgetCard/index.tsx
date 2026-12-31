@@ -31,12 +31,10 @@ const styles = stylex.create({
       ':focus-within': 1,
       '@media (hover: none)': 1,
       [stylex.when.ancestor(':hover', widgetCardMarker)]: 1,
+      // A run in flight keeps the actions (the spinning refresh) visible.
+      [stylex.when.ancestor('[data-widget-running="true"]', widgetCardMarker)]: 1,
     },
     transition: `opacity ${cssVar.motionDurationMid}`,
-  },
-  /** `data-widget-running`: a run in flight keeps the actions (the spinning refresh) visible. */
-  actionsRunning: {
-    opacity: 1,
   },
   body: {
     /* Views size their headline to the card (cqi / cqh) and drop details when it is short. */
@@ -202,10 +200,8 @@ const WidgetCard = memo<WidgetCardProps>(
             <Flexbox
               data-widget-actions
               horizontal
+              className={stylex.props(styles.actions).className}
               gap={2}
-              className={
-                stylex.props(styles.actions, health.running && styles.actionsRunning).className
-              }
               onClick={(event) => event.stopPropagation()}
             >
               {actions}

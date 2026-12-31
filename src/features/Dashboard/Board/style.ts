@@ -68,24 +68,27 @@ export const gridStyles = stylex.create({
     borderStyle: 'none',
     borderColor: 'currentcolor',
     borderRadius: cssVar.borderRadiusSM,
-    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorText },
+    color: {
+      'default': cssVar.colorTextTertiary,
+      ':hover': cssVar.colorText,
+      ':is([data-active="true"])': cssVar.colorText,
+    },
     opacity: {
       'default': 0.6,
       ':focus-visible': 1,
+      ':is([data-active="true"])': 1,
       [stylex.when.ancestor(':hover', editCellMarker)]: 1,
     },
-    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillSecondary },
+    backgroundColor: {
+      'default': 'transparent',
+      ':hover': cssVar.colorFillSecondary,
+      ':is([data-active="true"])': cssVar.colorFillSecondary,
+    },
     backgroundImage: 'none',
     outlineWidth: { 'default': null, ':focus-visible': '2px' },
     outlineStyle: { 'default': null, ':focus-visible': 'solid' },
     outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
     transition: `opacity ${cssVar.motionDurationMid}`,
-  },
-  /** `data-active`: a pointer resize is in flight. */
-  resizeHandleActive: {
-    color: cssVar.colorText,
-    opacity: 1,
-    backgroundColor: cssVar.colorFillSecondary,
   },
 });
 
