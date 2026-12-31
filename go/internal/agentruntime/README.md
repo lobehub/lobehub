@@ -418,7 +418,7 @@ gateway with a device bridge does not have this route.
 go test -race -tags nodynamic ./...
 go vet -tags nodynamic ./...
 # Optional product-client test with Bun and an installed, compatible checkout
-LOBEHUB_CHECKOUT="$PWD/.." go test ./gateway -run TestProductMux -count=1
+LOBEHUB_CHECKOUT="$PWD/.." go test ./internal/agentgateway -run TestProductMux -count=1
 ```
 
 [Compare model requests](../parity/README.md) tells how requests and whole turns are

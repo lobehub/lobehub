@@ -15,6 +15,8 @@ final class NoticePill: NSView {
     label.font = .systemFont(ofSize: 12, weight: .medium)
     label.textColor = .white
     label.lineBreakMode = .byTruncatingTail
+    // The window keeps the remote window's size: a long line is cut short, never widening it.
+    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     label.translatesAutoresizingMaskIntoConstraints = false
     addSubview(label)
     NSLayoutConstraint.activate([

@@ -664,6 +664,25 @@ describe('signDeviceRunToken', () => {
     });
   });
 
+  it('lets the run post to Channels when asked to', async () => {
+    await signDeviceRunToken({ channelPost: true, operationId: 'op-1', userId: 'user-1' });
+    expect(mockSignHeteroOperationJWT).toHaveBeenLastCalledWith(
+      expect.objectContaining({ capabilities: ['caller:act', 'channel:post', 'work:write'] }),
+    );
+  });
+
+  it('binds a sandbox command’s Channel grant to its run', async () => {
+    await preprocessLhCommand('lh channel list', 'user-1', {
+      channelPost: true,
+      operationId: 'op-1',
+    });
+    expect(mockSignUserJWT).toHaveBeenLastCalledWith('user-1', undefined, {
+      channelPostOperationId: 'op-1',
+    });
+    await preprocessLhCommand('lh channel list', 'user-1', { operationId: 'op-1' });
+    expect(mockSignUserJWT).toHaveBeenLastCalledWith('user-1');
+  });
+
   it.each([
     ['a share visitor run', { operationId: 'op-1', shareVisitor: true, userId: 'user-1' }],
     ['no operation', { userId: 'user-1' }],

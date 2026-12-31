@@ -1,6 +1,30 @@
 import { type SecurityBlacklistConfig } from '@lobechat/types';
 
 /**
+ * Commands that print or open a file, matched as whole words so `headers`,
+ * `category` or `service` do not count. Variants such as `zcat`, `nvim` and
+ * `emacsclient` are listed because a word boundary would otherwise drop them.
+ */
+const ENV_READER_COMMAND =
+  '\\b(?:[a-z]*cat|z?less|z?more|g?head|(?:g|multi)?tail|[a-z]*vim(?:diff)?|[a-z]*vi|[egr]?view|nano|emacs(?:client)?|code)\\b';
+
+/**
+ * `.env`, `.env.local`, `.envrc`, `.envs/…` at the start of a file name. The
+ * character before the dot must not belong to an identifier or a call, which
+ * leaves out `os.environ` and `process.env`. A shell escape (`\.env`) counts.
+ */
+const ENV_DOTFILE = '[^\\w)\\]\\\\]\\\\?\\.env(?:rc|s)?(?![A-Za-z])';
+
+/**
+ * `prod.env`, `app.env.local`, `app.envrc`: a named env file. It reads like a
+ * property access, so the usual runtime objects are left out unless a folder
+ * comes first, and so is anything that goes on as code (`c.env.DB`,
+ * `Deno.env.get(…)`).
+ */
+const ENV_NAMED_FILE =
+  '(?:[\\\\/]|[^\\w-](?!(?:process|meta|Deno|Bun|os|self|this)\\\\?\\.env))[\\w-]+\\\\?\\.env(?:rc)?(?:\\.[a-z][\\w-]*){0,3}(?![\\w.[(=/])';
+
+/**
  * Default Security Blacklist
  *
  * These rules block execution and require human intervention by default.
@@ -168,7 +192,7 @@ export const DEFAULT_SECURITY_BLACKLIST: SecurityBlacklistConfig = [
     description: 'securityBlacklist.envFiles',
     match: {
       command: {
-        pattern: '(cat|less|more|head|tail|vim|nano|vi|emacs|code).*\\.env.*',
+        pattern: `${ENV_READER_COMMAND}.*(?:${ENV_DOTFILE}|${ENV_NAMED_FILE})`,
         type: 'regex',
       },
     },
@@ -178,7 +202,10 @@ export const DEFAULT_SECURITY_BLACKLIST: SecurityBlacklistConfig = [
     description: 'securityBlacklist.envFiles',
     match: {
       path: {
-        pattern: '.*\\.env.*',
+        // `.env*` files and `.envs/` folders, or `<name>.env*` unless it is a
+        // source file such as `vite.env.d.ts`
+        pattern:
+          '(?:^|[\\\\/])\\.env(?:rc|s)?(?![A-Za-z])|[^\\\\/]\\.env(?:rc)?(?![A-Za-z])(?!\\.(?:d\\.)?[cm]?[jt]sx?$)',
         type: 'regex',
       },
     },

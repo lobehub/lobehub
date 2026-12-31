@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { users } from '../../schemas';
@@ -56,6 +56,11 @@ const projectedAccount = async () =>
 beforeEach(async () => {
   await db.delete(users);
   await db.insert(users).values([{ id: 'alice' }, { id: 'bob' }]);
+});
+
+// The files of a worker share one database: a connection left here shows up in the next file.
+afterEach(async () => {
+  await db.delete(users);
 });
 
 describe('ComposioAccountModel', () => {

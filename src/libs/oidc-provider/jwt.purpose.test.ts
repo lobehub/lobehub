@@ -72,8 +72,12 @@ describe('validateOIDCJWT token purposes', () => {
 
   it('rejects the other device gateway tokens as a login', async () => {
     const { validateOIDCJWT } = await import('./jwt');
-    const { signDeviceExecToken, signTunnelAccessToken, signWorkspaceDeviceToken } =
-      await import('@/libs/trpc/utils/internalJwt');
+    const {
+      signDeviceExecToken,
+      signDeviceStreamToken,
+      signTunnelAccessToken,
+      signWorkspaceDeviceToken,
+    } = await import('@/libs/trpc/utils/internalJwt');
 
     await expect(
       validateOIDCJWT(await signTunnelAccessToken({ userId: 'user-1' })),
@@ -87,6 +91,15 @@ describe('validateOIDCJWT token purposes', () => {
       workspaceId: 'workspace-1',
     });
     await expect(validateOIDCJWT(execToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    const { token: streamToken } = await signDeviceStreamToken({
+      access: 'view',
+      deviceId: 'device-1',
+      grantExpiresAt: new Date(Date.now() + 60_000),
+      grantId: 'grant-0001',
+      ownerId: 'user-2',
+      userId: 'user-1',
+    });
+    await expect(validateOIDCJWT(streamToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
   // The tickets are in addresses, and a visitor of a shared agent has one, too.

@@ -1,0 +1,83 @@
+name: Go Engine Comparison
+
+# Plays whole conversations on the engine in TypeScript and on the one in Go,
+# with a real worker and a stand-in for the vendor, and compares every request
+# byte for byte. Go plays each one twice: LobeHub Server builds the first
+# request of a turn, and Go builds it. The tests of "Go CI" repeat recordings and
+# do not start LobeHub Server.
+on:
+  push:
+    branches:
+      - canary
+    paths: &paths
+      - '.github/workflows/go-engine-comparison.yml'
+      - 'apps/server/src/modules/AgentRuntime/**'
+      - 'apps/server/src/modules/Mecha/**'
+      - 'apps/server/src/services/agentRuntime/**'
+      - 'apps/server/src/services/contextReplay/**'
+      - 'apps/server/src/services/goAgentRuntime/**'
+      - 'go/**'
+      - 'packages/agent-runtime/**'
+      - 'packages/context-engine/**'
+      - 'packages/conversation-flow/**'
+      - 'packages/mecha/**'
+      - 'proto/**'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compare:
+    name: Both Engines Ask the Same (${{ matrix.share }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+        ports:
+          - 6379:6379
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Install deps
+        run: pnpm i
+
+      # One file at a time: all of them use the same database.
+      - name: Compare
+        run: >-
+          bunx vitest run --project server --maxWorkers=1 apps/server/src/services/goAgentRuntime/start/{parity,flow,history,sources,switching,relay,longTopic}.integration.test.ts
+        env:
+          AGENT_RUNTIME_INTEROP_REDIS_URL: redis://localhost:6379/9
+          AGENT_RUNTIME_INTEROP_SHARE: ${{ matrix.share }}
+          DATABASE_TEST_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          TEST_SERVER_DB: '1'

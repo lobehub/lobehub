@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { normalizeAuvArgv, runAuvCommand, toAuvToolOutput } from './computerUse';
+import { isAuvSetupArgv, normalizeAuvArgv, runAuvCommand, toAuvToolOutput } from './computerUse';
 
 describe('normalizeAuvArgv', () => {
   it('adds --json to an invoke command', () => {
@@ -29,6 +29,58 @@ describe('normalizeAuvArgv', () => {
     [['invoke', 'display.capture', 'a\0b'], 'NUL bytes'],
   ])('rejects %j', (argv, message) => {
     expect(() => normalizeAuvArgv({ argv })).toThrow(message);
+  });
+});
+
+describe('normalizeAuvArgv with macOS helper setup', () => {
+  const options = { macosHelperSetup: true };
+
+  it('rejects setup unless the device allows it', () => {
+    expect(() => normalizeAuvArgv({ argv: ['setup', 'macos-helper', 'status'] })).toThrow(
+      'Only "auv invoke" commands are allowed',
+    );
+  });
+
+  it.each(['install', 'status', 'uninstall'])('adds --json to %s', (command) => {
+    const argv = normalizeAuvArgv({ argv: ['setup', 'macos-helper', command] }, options);
+    expect(argv).toEqual(['setup', 'macos-helper', command, '--json']);
+    expect(isAuvSetupArgv(argv)).toBe(true);
+  });
+
+  it('runs the System Settings openers and help as they are', () => {
+    expect(
+      normalizeAuvArgv({ argv: ['setup', 'macos-helper', 'open-accessibility-settings'] }, options),
+    ).toEqual(['setup', 'macos-helper', 'open-accessibility-settings']);
+    expect(
+      normalizeAuvArgv({ argv: ['setup', 'macos-helper', 'install', '--help'] }, options),
+    ).toEqual(['setup', 'macos-helper', 'install', '--help']);
+  });
+
+  it('still validates invoke commands', () => {
+    expect(normalizeAuvArgv({ argv: ['invoke', 'display.list'] }, options)).toEqual([
+      'invoke',
+      'display.list',
+      '--json',
+    ]);
+    expect(isAuvSetupArgv(['invoke', 'display.list'])).toBe(false);
+  });
+
+  it.each([
+    [['serve', '--help'], 'Only "auv invoke" and "auv setup macos-helper" commands'],
+    [['setup', 'windows-helper', 'install'], 'AUV setup only supports'],
+    [['setup', 'macos-helper', 'reinstall'], 'AUV setup only supports'],
+    [['setup', 'macos-helper'], 'AUV setup only supports'],
+    [
+      ['setup', 'macos-helper', 'install', '--helper-app', '/tmp/Other.app'],
+      'Unsupported AUV setup option: --helper-app',
+    ],
+    [
+      ['setup', 'macos-helper', 'install', '--helper-app=/tmp/Other.app'],
+      'Unsupported AUV setup option',
+    ],
+    [['setup', 'macos-helper', 'status', '--store-root', '/tmp'], 'Unsupported AUV setup option'],
+  ])('rejects %j', (argv, message) => {
+    expect(() => normalizeAuvArgv({ argv }, options)).toThrow(message);
   });
 });
 

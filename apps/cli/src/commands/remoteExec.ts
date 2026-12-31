@@ -118,6 +118,8 @@ export async function executeRemoteDeviceCommand(params: {
   cwd?: string;
   deviceId: string;
   env: Record<string, string>;
+  /** Opaque Brain-Hand ticket redeemed by the Hand device for run-scoped env + credentials. */
+  envTicket?: string;
   gateway?: string;
   /** Called once the device has answered, i.e. the id reached a live machine. */
   onConnected?: () => void;
@@ -148,6 +150,7 @@ export async function executeRemoteDeviceCommand(params: {
       cwd: params.cwd,
       deviceId: params.deviceId,
       env: params.env,
+      ...(params.envTicket ? { envTicket: params.envTicket } : {}),
       gatewayUrl: target.gatewayUrl,
       onConnected: params.onConnected,
       ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),

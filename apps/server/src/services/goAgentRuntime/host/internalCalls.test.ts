@@ -1,15 +1,19 @@
 // @vitest-environment node
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { ContextReplaySnapshot } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { messages } from '@/database/schemas';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import * as replay from '@/server/services/contextReplay';
+import * as legacy from '@/server/services/contextReplay/legacySources';
+import { redisService } from '@/server/services/redis';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import * as client from '../turn/client';
 import {
   clean,
   deployment,
@@ -150,6 +154,46 @@ describe('calls Go makes for itself', () => {
 
     // Without an answer nothing may be sent to a model.
     find.mockRejectedValueOnce(new Error('database'));
+    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
+  });
+
+  it('says which documents of old snapshots no request can have shown', async () => {
+    const snapshot = (invocationId: string, ...sourceIds: string[]) =>
+      ({ changes: [], invocationId, sourceIds }) as unknown as ContextReplaySnapshot;
+    // One in each store.
+    const ofGo = snapshot('answer_go', 'project:p', 'document:a', 'document:b');
+    const before = snapshot('answer_before', 'document:b', 'document:c');
+    const getView = vi.fn(async () => ({
+      remainingSnapshotIds: [],
+      snapshots: [{ assistantMessageId: 'answer_go', snapshotJson: JSON.stringify(ofGo) }],
+    }));
+    vi.spyOn(client, 'turnClient').mockReturnValue({ getView } as never);
+    vi.spyOn(redisService.contextReplay, 'getMany').mockResolvedValue({
+      snapshots: { answer_before: before },
+      storeFailed: false,
+    });
+    const narrow = vi.spyOn(legacy, 'narrowLegacyDocumentSources');
+    narrow.mockImplementationOnce(async (_, given) => given);
+    narrow.mockResolvedValueOnce({
+      answer_before: snapshot('answer_before', 'document:c'),
+      answer_go: snapshot('answer_go', 'project:p'),
+    });
+    const host = new ToolHost(services(db));
+    const message = await internal('find_unused_document_sources', {
+      ids: ['answer_go', 'answer_before'],
+    });
+    const states = [await executeResult(host, message), await executeResult(host, message)].map(
+      ({ stateJson }) => parse(stateJson),
+    );
+    expect(states).toEqual([{}, { unused: ['document:a', 'document:b'] }]);
+    expect(narrow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: ids.agent, topicId: ids.topic, userId: ids.user }),
+      { answer_before: before, answer_go: ofGo },
+      { replace: expect.any(Function) },
+    );
+
+    // Without an answer nothing may be sent to a model.
+    narrow.mockRejectedValueOnce(new Error('database'));
     expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
   });
 

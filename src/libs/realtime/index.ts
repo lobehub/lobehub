@@ -14,7 +14,13 @@ import {
 import { getUserStoreState, useUserStore } from '@/store/user';
 
 import { coalesceRefresh } from './coalesce';
-import { type RealtimeEvent, RealtimeHub, type RealtimeStatus, type RealtimeTopic } from './hub';
+import {
+  type GatewayTopic,
+  type RealtimeEvent,
+  RealtimeHub,
+  type RealtimeStatus,
+  type RealtimeTopic,
+} from './hub';
 import { ResourceEventSource } from './resourceSource';
 import { openResourceStream } from './resourceStream';
 import { combineRealtimeStatus, topicSources } from './status';
@@ -185,6 +191,20 @@ export const getTopicsStatus = (topics: readonly RealtimeTopic[]): RealtimeStatu
   ]);
 };
 
+/**
+ * When something of `topics` last may have changed (see `RealtimeHub.noticedAt`). `undefined`
+ * when push cannot vouch: not live, or a resource topic, whose stream is open only while a view
+ * listens, so a change made while none did goes unheard.
+ */
+export const getTopicsNoticedAt = (topics: readonly RealtimeTopic[]): number | undefined => {
+  const gatewayTopics: GatewayTopic[] = [];
+  for (const topic of topics) {
+    if (topic.kind === 'resource') return;
+    gatewayTopics.push(topic);
+  }
+  return gatewayTopics.length > 0 ? realtimeHub.noticedAt(gatewayTopics) : undefined;
+};
+
 export const useRealtimeTopicsStatus = (topics: readonly RealtimeTopic[]): RealtimeStatus => {
   useAttach();
   const key = JSON.stringify(topics);
@@ -213,6 +233,7 @@ const watchSession = () => {
 // Live replicas (`createReplicaSlice({ live })`) reach the realtime layer through this port.
 setReplicaLivePort({
   getStatus: getTopicsStatus,
+  noticedAt: getTopicsNoticedAt,
   subscribe: subscribeRealtimeTopic,
   subscribeStatus: (topics, listener) => {
     watchSession();

@@ -1,4 +1,5 @@
 #include "PublisherPeer.h"
+#include "RdpUdpRtp.h"
 
 #include <rtc/rtc.hpp>
 
@@ -255,6 +256,10 @@ struct lsp_publisher {
   // Spreads a large IDR over a few milliseconds instead of one burst a congested hop would drop.
   double pacingBitsPerSecond = 60'000'000;
   std::mutex mutex;
+  /** The rdp-udp track once lsp_add_rdp_udp added it, and the next sequence number on it. */
+  std::shared_ptr<rtc::Track> rdpUdp;
+  uint16_t rdpUdpSequence = 0;
+  std::mutex rdpUdpMutex;
   /** Cleared by lsp_close: callbacks check it, so none reaches a "user" being torn down. */
   std::atomic<bool> live{true};
 
@@ -534,6 +539,64 @@ int lsp_open_channel(lsp_publisher *publisher, lsp_channel channel) {
   });
 }
 
+int lsp_add_rdp_udp(lsp_publisher *publisher) {
+  std::lock_guard opening(publisher->openMutex);
+  if (!publisher->live) {
+    lastError = "closed";
+    return -1;
+  }
+  {
+    std::lock_guard lock(publisher->rdpUdpMutex);
+    if (publisher->rdpUdp) return 0;
+  }
+  return guarded([&] {
+    rtc::Description::Video media(lobe_rdp_udp::kMid, rtc::Description::Direction::SendRecv);
+    media.addVideoCodec(lobe_rdp_udp::kPayloadType, lobe_rdp_udp::kCodec);
+    // Both directions' SSRCs: libdatachannel routes an incoming packet only by an SSRC listed in a
+    // description, and the viewer answers with none of its own.
+    media.addSSRC(lobe_rdp_udp::kPublisherSsrc, kCname);
+    media.addSSRC(lobe_rdp_udp::kViewerSsrc, kCname);
+    auto track = publisher->pc->addTrack(media);
+    track->onMessage(
+        [publisher](rtc::binary packet) {
+          const uint8_t *payload = nullptr;
+          size_t length = 0;
+          if (!publisher->live || !publisher->callbacks.on_rdp_udp) return;
+          if (lobe_rdp_udp::Unwrap(packet.data(), packet.size(), &payload, &length))
+            publisher->callbacks.on_rdp_udp(publisher->callbacks.user, payload, length);
+        },
+        nullptr);
+    {
+      std::lock_guard lock(publisher->rdpUdpMutex);
+      publisher->rdpUdp = track;
+    }
+    // Auto-negotiation is off: the new section goes out in an offer of our own. Not stored as added
+    // when that fails, so a later call tries again rather than taking it as done.
+    try {
+      publisher->pc->setLocalDescription();
+    } catch (...) {
+      std::lock_guard lock(publisher->rdpUdpMutex);
+      publisher->rdpUdp.reset();
+      throw;
+    }
+  });
+}
+
+bool lsp_send_rdp_udp(lsp_publisher *publisher, const uint8_t *data, size_t size) {
+  if (!publisher->live || size == 0 || size > lobe_rdp_udp::kMaxDatagram) return false;
+  std::lock_guard lock(publisher->rdpUdpMutex);
+  if (!publisher->rdpUdp || !publisher->rdpUdp->isOpen()) return false;
+  auto packet = lobe_rdp_udp::Wrap(lobe_rdp_udp::kPublisherSsrc, publisher->rdpUdpSequence++, data, size);
+  bool sent = false;
+  guarded([&] { sent = publisher->rdpUdp->send(packet.data(), packet.size()); });
+  return sent;
+}
+
+bool lsp_rdp_udp_open(lsp_publisher *publisher) {
+  std::lock_guard lock(publisher->rdpUdpMutex);
+  return publisher->rdpUdp && publisher->rdpUdp->isOpen();
+}
+
 bool lsp_video_open(lsp_publisher *publisher) { return publisher->video && publisher->video->isOpen(); }
 
 int lsp_selected_pair(lsp_publisher *publisher, char *local, size_t localSize, char *remote, size_t remoteSize) {
@@ -564,7 +627,13 @@ void lsp_destroy(lsp_publisher *publisher) {
   // resetCallbacks waits for a callback in flight, so none reaches "user" after this returns.
   std::vector<std::shared_ptr<rtc::DataChannel>> channels;
   for (int index = 0; index < LSP_CHANNEL_COUNT; index++) channels.push_back(publisher->channel(index));
+  std::shared_ptr<rtc::Track> rdpUdp;
+  {
+    std::lock_guard lock(publisher->rdpUdpMutex);
+    rdpUdp = std::move(publisher->rdpUdp);
+  }
   guarded([&] {
+    if (rdpUdp) rdpUdp->resetCallbacks();
     for (auto &channel : channels)
       if (channel) channel->resetCallbacks();
     if (publisher->video) publisher->video->resetCallbacks();
@@ -572,6 +641,7 @@ void lsp_destroy(lsp_publisher *publisher) {
     publisher->pc->resetCallbacks();
   });
   channels.clear();
+  rdpUdp.reset();
   {
     std::lock_guard slot(publisher->channelMutex);
     for (auto &channel : publisher->channels) channel.reset();

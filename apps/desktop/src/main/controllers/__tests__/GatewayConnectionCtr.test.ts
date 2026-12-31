@@ -1338,7 +1338,7 @@ describe('GatewayConnectionCtr', () => {
         'auv-capture',
         'lobe-computer-use',
       );
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.waitFor(() => expect(client.sendToolCallResponse).toHaveBeenCalled());
 
       expect(mockLocalFileCtr.readFile).toHaveBeenCalledWith({ path: '/runs/a.webp' });
       expect(client.sendToolCallResponse).toHaveBeenCalledWith({

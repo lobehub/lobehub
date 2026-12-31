@@ -56,7 +56,7 @@ export interface StreamPlatform extends StreamFunctions {
 
 /**
  * The capture backend for this platform: electron-mac-stream. Only a Mac publishes from the app;
- * Windows publishes through its remote control service (apps/remote-control-win), not from here.
+ * Windows publishes through its remote control service (LobeHub Cloud's native/remote-control-win), not from here.
  */
 export const createStreamPlatform = (
   platform: NodeJS.Platform,

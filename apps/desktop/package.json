@@ -52,8 +52,8 @@
     "update-server": "sh scripts/update-test/run-test.sh"
   },
   "dependencies": {
-    "@auv-js/cli": "0.0.43",
-    "@auv-js/sdk": "0.0.43",
+    "@auv-js/cli": "0.0.46",
+    "@auv-js/sdk": "0.0.46",
     "@lobechat/mcp-elicitation": "workspace:*",
     "@lobehub/fluent-emoji": "^5.0.0",
     "@lydell/node-pty": "1.2.0-beta.15",
@@ -62,7 +62,8 @@
     "font-list": "^2.1.0",
     "get-windows": "^9.3.0",
     "node-datachannel": "^0.33.7",
-    "node-screenshots": "^0.2.8"
+    "node-screenshots": "^0.2.8",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.78",

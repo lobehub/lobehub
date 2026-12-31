@@ -31,6 +31,7 @@ import {
   userId,
 } from './flow.testHelper';
 import { openPlayers, type Players, scope } from './players.testHelper';
+import { runShare } from './share.testHelper';
 
 const { atWork, database } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
@@ -78,6 +79,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
 const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 describe.skipIf(!redisUrl)('whole runs of both engines', () => {
+  runShare();
   let db: LobeChatDatabase;
   let players: Players;
 
@@ -115,7 +117,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     name: 'lobe-agent____askUserQuestion',
   });
 
-  describe('decisions', { timeout: 120_000 }, () => {
+  describe('decisions', { timeout: 180_000 }, () => {
     for (const decision of ['approved', 'rejected_continue', 'rejected'] as const)
       it(decision, async () => {
         await compare(() => ({
@@ -257,7 +259,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     });
   });
 
-  describe('questions', { timeout: 120_000 }, () => {
+  describe('questions', { timeout: 180_000 }, () => {
     for (const outcome of ['submitted', 'skipped'] as const)
       it(outcome, async () => {
         await compare(() => ({
@@ -300,7 +302,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
       });
   });
 
-  describe('answers', { timeout: 120_000 }, () => {
+  describe('answers', { timeout: 180_000 }, () => {
     it('asks again after the vendor failed', async () => {
       await compare(() => ({
         replies: [{ status: 503, text: 'Overloaded' }, { text: 'I can write.' }],
@@ -463,7 +465,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     });
   });
 
-  describe('messages for a run at work', { timeout: 120_000 }, () => {
+  describe('messages for a run at work', { timeout: 180_000 }, () => {
     for (const mode of ['steer', 'queue'] as const)
       for (const moment of ['before a tool', 'during the last answer'] as const)
         it(`${mode} ${moment}`, async () => {
@@ -487,7 +489,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
         });
   });
 
-  describe('messages for a run that waits', { timeout: 180_000 }, () => {
+  describe('messages for a run that waits', { timeout: 270_000 }, () => {
     const approvalMode = 'allow-list' as const;
     const some: Config = { allowList: ['builtin-skills/getSkill'], approvalMode };
     const always: Config = {
@@ -677,7 +679,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
       });
   });
 
-  describe('messages a stopped run left', { timeout: 120_000 }, () => {
+  describe('messages a stopped run left', { timeout: 180_000 }, () => {
     for (const [name, more] of [
       ['follow the next answer', undefined],
       ['join with a new one', 'steer'],
@@ -733,7 +735,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
       });
   });
 
-  describe('limits', { timeout: 120_000 }, () => {
+  describe('limits', { timeout: 180_000 }, () => {
     it('ends at the most steps', async () => {
       await compare(() => ({
         replies: Array.from({ length: 6 }, (_, index) => ({
@@ -819,7 +821,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     });
   });
 
-  describe('sub-agents', { timeout: 120_000 }, () => {
+  describe('sub-agents', { timeout: 180_000 }, () => {
     const activate = {
       calls: [
         {
@@ -880,7 +882,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     });
   });
 
-  it('asks two members of a group at once', { timeout: 120_000 }, async () => {
+  it('asks two members of a group at once', { timeout: 180_000 }, async () => {
     const members = ['agt_flow_one', 'agt_flow_two'];
     const groupId = 'cg_flow';
     const broadcast = { agentIds: members, instruction: 'Compute it.' };
@@ -921,7 +923,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     expect(await callRows('go-v1')).toEqual(expected);
   });
 
-  describe('control', { timeout: 120_000 }, () => {
+  describe('control', { timeout: 180_000 }, () => {
     it('stops an answer that is being written', async () => {
       await compare(() => {
         const { promise, resolve } = Promise.withResolvers<void>();

@@ -33,8 +33,14 @@ const NO_RUN_GATHER_THREAD =
 const NO_RUN_RENAME_THREAD =
   'No running Agent conversation to rename a Thread in: pass <threadId> and --channel <channelId> (from `lh channel list`) to rename a Thread as yourself';
 
+const NO_RUN_DECIDE =
+  'Putting decisions needs a running Agent: run it from the Agent run that asks';
+
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
+
+const STATUS_NEEDS_LOGIN =
+  '--status is not available in an Agent run: each Thread in the list shows its own status';
 
 const ONE_CONVERSATION = 'Pass either --channel or --exchange, not both';
 
@@ -55,7 +61,8 @@ const isRefusedRun = (error: unknown) =>
  *   `LOBEHUB_OPERATION_ID` (Lobot or LobeHub desktop running the run's commands): reads stay in the
  *   run's Channel (its own conversation, or another Thread of it by `--thread`), a conversation
  *   with another Agent (`--exchange`), or, with the run token, another group Channel both the run's
- *   Agent and its requester are in (`--channel`); an Agent it asks is asked as the run's Agent.
+ *   Agent and its requester are in (`--channel`); an Agent it asks is asked as the run's Agent. A
+ *   Task run has no conversation of its own, so it always names one.
  * - The caller's own login (device login, a user `LOBEHUB_JWT`): `--channel` names any Channel the
  *   caller is a member of, checked like the app checks it, and Threads can be archived.
  * An operation-token run never falls back to the device owner's account.
@@ -176,10 +183,13 @@ export const registerChannelCommand = (program: Command) => {
       .option('--active', 'Only Threads where you have a queued or running reply')
       .option('--before <threadId>', 'Exclusive cursor: nextBefore of the previous page')
       .option('--limit <count>', 'Threads per page (1–20, default 10)', numberOption)
-      .option('--channel <channelId>', 'List every Thread of this Channel as yourself')
+      .option(
+        '--channel <channelId>',
+        'List the Threads of this Channel (from `channel list`): in an Agent run, one you and your requester are both in; with your own login, any of yours',
+      )
       .option(
         '--status <status>',
-        'With --channel: only `active` or `archived` Threads',
+        'With --channel and your own login: only `active` or `archived` Threads',
         (value) => {
           if (value !== 'active' && value !== 'archived')
             throw new Error('Expected `active` or `archived`');
@@ -195,7 +205,8 @@ export const registerChannelCommand = (program: Command) => {
           limit?: number;
           status?: 'active' | 'archived';
         }) => {
-          if (options.channel) {
+          // As for `history`: a run token reads another Channel through the run's own route.
+          if (options.channel && !hasOperationToken()) {
             outputJson(
               await listOwnThreads(await getChannelUserApi(), {
                 channelId: options.channel,
@@ -205,11 +216,13 @@ export const registerChannelCommand = (program: Command) => {
             return;
           }
           if (!inChannelRun()) throw new Error(NO_RUN_CHANNEL);
+          if (options.status) throw new Error(STATUS_NEEDS_LOGIN);
           const channel = await getChannelApi();
           outputJson(
             await channel.listThreads.query({
               activeOnly: options.active,
               before: options.before,
+              channelId: options.channel,
               limit: options.limit,
             }),
           );
@@ -476,11 +489,11 @@ export const registerChannelCommand = (program: Command) => {
   channel
     .command('decide')
     .description(
-      'Put a round of calls and work to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card',
+      'Put a round of calls and work, or a report with what waits for them, to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card, or goes to the Thread an item names as its `source`. In a scheduled Task the card goes where the Task posts its results, or to your direct conversation with its owner',
     )
     .requiredOption(
       '-f, --file <path>',
-      'JSON file `{ "title"?, "items": [...] }` (1 to 10 items, as the builtin requestDecisions takes them); - reads stdin',
+      'JSON file `{ "title"?, "report"?, "items": [...] }` (up to 10 items, at least 1 without a report, as the builtin requestDecisions takes them); - reads stdin',
     )
     .option(
       '--request-key <key>',
@@ -488,7 +501,7 @@ export const registerChannelCommand = (program: Command) => {
     )
     .option('--json', 'Print structured JSON')
     .action(async (options: { file: string; requestKey?: string }) => {
-      if (!inChannelRun()) throw new Error(NO_RUN_POST);
+      if (!inChannelRun()) throw new Error(NO_RUN_DECIDE);
       let input: ChannelRequestDecisionsParams;
       try {
         const raw =

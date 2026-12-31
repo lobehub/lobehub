@@ -38,6 +38,10 @@ public final class ViewerSession: @unchecked Sendable {
   public var onClipboard: (@Sendable (Data, _ binary: Bool) -> Void)?
   public var onRdpAvailable: (@Sendable (Bool) -> Void)?
   public var onRdp: (@Sendable (Data) -> Void)?
+  /// The publisher's rdp-udp track opened: RDP-UDP datagrams can go both ways from now on.
+  public var onRdpUdpOpen: (@Sendable () -> Void)?
+  /// One RDP-UDP datagram from the publisher.
+  public var onRdpUdp: (@Sendable (Data) -> Void)?
   public var onFiles: (@Sendable (Data, _ binary: Bool) -> Void)?
 
   /// Latest control-channel round trip.
@@ -109,6 +113,15 @@ public final class ViewerSession: @unchecked Sendable {
       // A still screen produces no frames, so nothing would ever reveal that a keyframe is missing.
       session.queue.async { session.requestKeyframe() }
     }
+    callbacks.on_rdp_udp_open = { user in
+      guard let session = ViewerSession.session(user) else { return }
+      session.queue.async { session.onRdpUdpOpen?() }
+    }
+    callbacks.on_rdp_udp = { user, data, size in
+      guard let session = ViewerSession.session(user), let data else { return }
+      let bytes = Data(bytes: data, count: size)
+      session.queue.async { session.onRdpUdp?(bytes) }
+    }
     callbacks.on_rtp = { user, media, data, size in
       guard let session = ViewerSession.session(user), let data else { return }
       let bytes = Data(bytes: data, count: size)
@@ -139,6 +152,10 @@ public final class ViewerSession: @unchecked Sendable {
   public var controlOpen: Bool { withViewer { lsv_channel_open($0, LSP_CHANNEL_CONTROL) } ?? false }
   public var rdpOpen: Bool { withViewer { lsv_channel_open($0, LSP_CHANNEL_RDP) } ?? false }
   public func sendRdp(_ data: Data) { _ = send(LSP_CHANNEL_RDP, data, binary: true) }
+  public var rdpUdpOpen: Bool { withViewer { lsv_rdp_udp_open($0) } ?? false }
+  public func sendRdpUdp(_ data: Data) {
+    _ = withViewer { viewer in data.withUnsafeBytes { lsv_send_rdp_udp(viewer, $0.bindMemory(to: UInt8.self).baseAddress, data.count) } }
+  }
   public var filesOpen: Bool { withViewer { lsv_channel_open($0, LSP_CHANNEL_FILES) } ?? false }
 
   /// The kind of path ICE settled on, once it has.

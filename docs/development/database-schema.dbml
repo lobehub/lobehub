@@ -2012,6 +2012,7 @@ table channel_messages {
     agent_id [name: 'channel_messages_agent_id_idx']
     (channel_id, thread_id, sequence) [name: 'channel_messages_request_sequence_idx']
     (channel_id, id) [name: 'channel_messages_routing_pending_idx']
+    (metadata, metadata) [name: 'channel_messages_inbound_webhook_op_idx']
     
     
     

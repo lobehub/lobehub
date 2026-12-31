@@ -1,14 +1,19 @@
-import type {
-  InboundWebhookChannelRouteInput,
-  InboundWebhookDeliveryTargets,
-  InboundWebhookItem,
-  InboundWebhookRouteItem,
+import {
+  INBOUND_WEBHOOK_DIRECT_CHANNEL,
+  type InboundWebhookChannelRouteInput,
+  type InboundWebhookDeliveryTargets,
+  type InboundWebhookItem,
+  type InboundWebhookRouteItem,
 } from '@lobechat/types';
 
 export type DeliveryTargetChannel = InboundWebhookDeliveryTargets['channels'][number];
+export type DeliveryTargetDirectChannel = NonNullable<
+  InboundWebhookDeliveryTargets['directChannel']
+>;
 
 export interface DraftRouteMeta {
   channelTitle: string | null;
+  isDirect?: boolean;
   threadTitle: string | null;
 }
 
@@ -16,11 +21,21 @@ export interface DraftRouteMeta {
 export const routeTargetKey = (channelId: string, threadId?: string | null): string =>
   threadId ? `${channelId}:${threadId}` : channelId;
 
+/** Target key used for the Agent's direct Channel before or after it has been opened. */
+export const directChannelTargetId = (direct: DeliveryTargetDirectChannel): string =>
+  direct.channelId ?? INBOUND_WEBHOOK_DIRECT_CHANNEL;
+
+/** Whether the Agent's direct Channel is already claimed by another route of this webhook. */
+export const isDirectChannelTaken = (
+  direct: DeliveryTargetDirectChannel,
+  taken: ReadonlySet<string>,
+): boolean =>
+  taken.has(INBOUND_WEBHOOK_DIRECT_CHANNEL) ||
+  (direct.channelId !== null && taken.has(routeTargetKey(direct.channelId)));
+
 /**
  * Targets (`channelId` or `channelId:threadId`) already claimed by another route of this webhook.
- * A fallback `delivery` target does not block creating a route on the same destination: active
- * routes take precedence and fall back to `delivery` only when paused or removed. `editing` is
- * the route being changed, which may keep its own target.
+ * `editing` is the route being changed, which may keep its own target.
  */
 export const takenRouteTargets = (
   item: Pick<InboundWebhookItem, 'routes'>,
@@ -30,6 +45,7 @@ export const takenRouteTargets = (
   for (const route of item.routes ?? []) {
     if (route.id === editing?.id) continue;
     taken.add(routeTargetKey(route.channelId, route.threadId));
+    if (route.isDirect && !route.threadId) taken.add(INBOUND_WEBHOOK_DIRECT_CHANNEL);
   }
   return taken;
 };
@@ -59,6 +75,27 @@ export const firstAvailableThreadId = (
   )?.threadId;
 };
 
+/** Initial draft routes when creating a new webhook: direct Channel (every call) when available. */
+export const defaultDraftRoutes = (
+  targets: InboundWebhookDeliveryTargets | undefined,
+  createId: () => string = () => crypto.randomUUID(),
+): InboundWebhookRouteItem[] => {
+  if (!targets?.available || !targets.directChannel) return [];
+  return [
+    {
+      channelId: directChannelTargetId(targets.directChannel),
+      channelTitle: targets.directChannel.title,
+      enabled: true,
+      id: createId(),
+      instructions: '',
+      isDirect: true,
+      projectId: null,
+      threadId: null,
+      threadTitle: null,
+    },
+  ];
+};
+
 /** Add or update an unsaved draft route on a webhook that has not been created yet. */
 export const upsertDraftRoute = (
   routes: InboundWebhookRouteItem[],
@@ -71,7 +108,8 @@ export const upsertDraftRoute = (
     channelTitle: meta.channelTitle,
     enabled: input.enabled ?? true,
     id: input.id ?? createId(),
-    instructions: input.instructions,
+    instructions: input.instructions?.trim() ?? '',
+    ...(meta.isDirect ? { isDirect: true } : {}),
     projectId: null,
     threadId: input.threadId ?? null,
     threadTitle: input.threadId ? meta.threadTitle : null,
@@ -81,7 +119,9 @@ export const upsertDraftRoute = (
   }
   const targetKey = routeTargetKey(nextItem.channelId, nextItem.threadId);
   const existingIndex = routes.findIndex(
-    (entry) => routeTargetKey(entry.channelId, entry.threadId) === targetKey,
+    (entry) =>
+      routeTargetKey(entry.channelId, entry.threadId) === targetKey ||
+      (!!meta.isDirect && !!entry.isDirect && !entry.threadId && !nextItem.threadId),
   );
   if (existingIndex >= 0) {
     return routes.map((entry, index) =>

@@ -737,6 +737,20 @@ describe('restoreServerQueuedMessages', () => {
     expect(queue()).toHaveLength(0);
   });
 
+  it('does not bring back one withdrawn while the queue was being read', async () => {
+    const reading = Promise.withResolvers<any[]>();
+    vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockReturnValueOnce(reading.promise as any);
+    startRun();
+    get().enqueueMessage(key, queued('q1', { serverDelivery: 'server', serverRequest: request }));
+
+    const restoring = restoreServerQueuedMessages(get, context);
+    get().removeQueuedMessage(key, 'q1');
+    reading.resolve([pending('q1'), pending('q2')]);
+    await restoring;
+
+    expect(queue().map((message) => message.id)).toEqual(['q2']);
+  });
+
   it('restores one a run is already delivering as on its way', async () => {
     vi.spyOn(aiAgentService, 'listQueuedFollowUps')
       .mockResolvedValueOnce([pending('q1', { delivering: true })])

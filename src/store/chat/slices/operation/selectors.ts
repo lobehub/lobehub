@@ -1108,6 +1108,9 @@ const isQueueDrainPending = (context: MessageMapKeyInput) => (s: ChatStoreState)
 // Send now keeps its item queued until the interrupt is confirmed; that wait is
 // part of the hand-off too, but its own send must not be re-queued.
 const isSteerHandoffPending = (context: MessageMapKeyInput) => (s: ChatStoreState) => {
+  // What it sends can leave the queue before the stop is confirmed.
+  if (context.agentId && s.sendingNow[messageMapKey(context)]?.length) return true;
+
   const host = getIdleQueueHost(context)(s);
   if (isDrainingQueueHost(host)) return true;
 

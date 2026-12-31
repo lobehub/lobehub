@@ -30,9 +30,20 @@ typedef struct {
 
 // Called on the viewer's FreeRDP queue. The connected socket is borrowed.
 lh_rdp *lh_rdp_new(int fd, lh_rdp_callbacks callbacks);
-// `drive` shows in Windows as This PC › LobeHub, `folder` (optional) as Transfer.
+// `drive` shows in Windows as This PC › LobeHub, `folder` (optional) as Transfer. `datagram`: one end of
+// a connected datagram socket pair the app relays for RDP-UDP, owned from here on, or -1 for TCP only.
 bool lh_rdp_connect(lh_rdp *, const char *domain, const char *name, const char *password,
-                    lh_rdp_layout layout, bool clipboard, const char *drive, const char *folder);
+                    lh_rdp_layout layout, bool clipboard, const char *drive, const char *folder, int datagram);
+// RDP-UDP: offers it to Windows with this datagram socket (owned from here on), or -1 not to.
+void lh_rdp_set_datagram(lh_rdp *, int datagram);
+bool lh_rdp_offers_udp(lh_rdp *);
+// What FreeRDP's multitransport is handed, once: the socket, then -1.
+int lh_rdp_take_datagram(lh_rdp *);
+// RDP-UDP's tunnel carries the dynamic channels (graphics among them) now. Call on the FreeRDP queue.
+bool lh_rdp_udp_ready(lh_rdp *);
+// The connection ended because its RDP-UDP tunnel broke down after it was ready: FreeRDP ends the
+// whole connection then, and a new one over TCP only gets the desktop back.
+bool lh_rdp_ended_by_udp(lh_rdp *);
 // The name Windows shows this Mac by, as in "LobeHub on <name>".
 const char *lh_rdp_client_name(lh_rdp *);
 bool lh_rdp_tick(lh_rdp *);

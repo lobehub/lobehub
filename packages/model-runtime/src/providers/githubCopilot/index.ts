@@ -18,6 +18,7 @@ import { convertOpenAIMessages } from '../../core/protocols/openaiChatCompletion
 import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from '../../core/protocols/openaiResponses/inputs';
 import { OpenAIResponsesStream } from '../../core/protocols/openaiResponses/stream';
+import { convertChatCompletionToolToResponseTool } from '../../core/protocols/openaiResponses/tools';
 import { withProviderEvents } from '../../core/providerEvents';
 import { type ChatMethodOptions, type ChatStreamPayload } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
@@ -352,7 +353,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           strictToolPairing: true,
         });
 
-        const responseTools = tools?.map(this.convertChatCompletionToolToResponseTool);
+        const responseTools = tools?.map(convertChatCompletionToolToResponseTool);
         const responsePayload = {
           ...responseRest,
           ...(reasoning || reasoning_effort
@@ -540,10 +541,6 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
 
     return { ...payload, stream: true };
   }
-
-  private convertChatCompletionToolToResponseTool = (tool: any): OpenAI.Responses.Tool => {
-    return { type: tool.type, ...tool.function } as any;
-  };
 
   private async executeWithRetry<T>(
     fn: () => Promise<T>,

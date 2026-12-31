@@ -17,7 +17,7 @@ import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { createCodexQuotaReader } from '@/services/codexQuota';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 
-import QuotaAccountSwitcher from './QuotaAccountSwitcher';
+import { QuotaAccountActions, QuotaAccountIdentityHeader } from './QuotaAccountHeader';
 import type { QuotaMenuHelpers, QuotaWindowItem } from './QuotaMenu';
 import QuotaMenu, { createQuotaSourceKey } from './QuotaMenu';
 
@@ -492,6 +492,8 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
       getErrorText={getErrorText}
       getWindows={getWindows}
       hasExtraData={hasExtraData}
+      renderHeaderActions={(quota) => <QuotaAccountActions provider="codex" snapshot={quota} />}
+      renderIdentity={(quota, meta) => <QuotaAccountIdentityHeader meta={meta} snapshot={quota} />}
       retainLastSnapshotOnError={false}
       sourceKey={sourceKey}
       title={t('heteroAgent.codexQuota.title')}
@@ -534,9 +536,6 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
           </>
         );
       }}
-      renderHeader={(quota) => (
-        <QuotaAccountSwitcher placement="top" provider="codex" snapshot={quota} />
-      )}
     />
   );
 });

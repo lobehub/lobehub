@@ -23,6 +23,9 @@ export default {
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
+  'systemAgent.channelSummary.modelDesc':
+    'Sums up a channel or thread when you use /summary. Only you see the summary.',
+  'systemAgent.channelSummary.title': 'Channel summary',
   'systemAgent.contextCompression.modelDesc':
     'Model that summarizes long conversations when the prompt cache has expired',
   'systemAgent.contextCompression.title': 'Context compression',
@@ -1856,6 +1859,9 @@ export default {
   'settingAgent.driver.groupHarness': 'Built-in',
   'settingAgent.driver.groupExternal': 'External agent',
   'settingAgent.driver.externalCustom': 'Other external agent',
+  'settingAgent.driver.externalOther': 'Other',
+  'settingAgent.driver.tagExternal': 'External',
+  'settingAgent.driver.tagHarness': 'Built-in',
   'settingAgent.driver.externalPicker.confirm': 'Use this agent',
   'settingAgent.driver.externalPicker.device': 'Runs on',
   'settingAgent.driver.externalPicker.devicePlaceholder': 'Select an online device',

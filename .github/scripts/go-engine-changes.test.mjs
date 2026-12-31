@@ -19,8 +19,8 @@ describe('code that both engines have', () => {
     assert.deepEqual(findUnfollowed([engine, 'go/internal/agentruntime/README.md'], ''), [engine]);
     assert.deepEqual(findUnfollowed([engine, 'go/pkg/mtls/mtls.go'], ''), [engine]);
     // A single file that Go copied, in a package it otherwise has nothing of.
-    const text = 'packages/device-gateway-client/src/deviceTransportError.ts';
-    assert.deepEqual(findUnfollowed([text, 'packages/device-gateway-client/src/http.ts'], ''), [
+    const text = 'packages/builtin-tool-auv/src/commands.ts';
+    assert.deepEqual(findUnfollowed([text, 'packages/builtin-tool-auv/src/manifest.ts'], ''), [
       text,
     ]);
     const digest = 'packages/utils/src/stableJsonDigest.ts';

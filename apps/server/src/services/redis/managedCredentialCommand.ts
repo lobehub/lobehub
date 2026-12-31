@@ -49,3 +49,34 @@ export const managedCredentialRun = createManagedDeviceTicket(
 
 /** The same on a computer the run's requester connected themselves, redeemed with their login. */
 export const ownCredentialRun = createUserTicket(runSchema, RedisKeys.agentRun.ownCredentialRun);
+
+const HAND_EXEC_ENV_TTL_MS = 4 * 60 * 60 * 1000;
+
+const handExecEnvSchema = z.strictObject({
+  agentType: id,
+  deviceId: z.string().min(1).max(64),
+  operationId: id,
+  /** The run's own workspace: a workspace run may use the requester's personal Hand device. */
+  runWorkspaceId: id.optional(),
+  userId: id,
+  /** The workspace the Hand device belongs to; absent for a personal device. */
+  workspaceId: id.optional(),
+});
+export type HandExecEnvTicketInput = z.infer<typeof handExecEnvSchema>;
+
+/**
+ * Brain-Hand exec env ticket for a managed cloud Hand device. Only references enter Redis;
+ * redemption re-checks live operation status and `heteroHand` binding on every call.
+ */
+export const managedHandExecEnv = createManagedDeviceTicket(
+  handExecEnvSchema,
+  RedisKeys.agentRun.managedHandExecEnv,
+  { ttlMs: HAND_EXEC_ENV_TTL_MS },
+);
+
+/** Brain-Hand exec env ticket for a Hand computer the run's requester connected themselves. */
+export const ownHandExecEnv = createUserTicket(
+  handExecEnvSchema,
+  RedisKeys.agentRun.ownHandExecEnv,
+  { ttlMs: HAND_EXEC_ENV_TTL_MS },
+);

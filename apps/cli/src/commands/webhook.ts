@@ -56,7 +56,10 @@ function addSettingsOptions(command: Command) {
     )
     .option('--topic <topicId>', 'The shared topic to continue (one of yours; implies reuse)')
     .option('--auto-approve', 'Automatically approve tools that normally require approval')
-    .option('--channel <channelId>', "Post each run's answer to this Channel (chn_...)")
+    .option(
+      '--channel <channelId>',
+      'Post each run\'s answer to this Channel (chn_..., or "direct" for your direct Channel)',
+    )
     .option('--thread <threadId>', 'Post to this Thread (cht_...) of the Channel instead');
 }
 
@@ -134,7 +137,8 @@ export function registerWebhookCommand(program: Command) {
           `${pc.dim('Identifier'.padEnd(12))}${item.identifier} ${pc.dim('(how the agent knows it; fixed)')}`,
         );
         printKey(item, secret);
-        if (item.source.delivery) console.log(`Each run's answer is posted to ${targetOf(item)}.`);
+        if (item.routes?.some((route) => route.enabled) || item.source.delivery)
+          console.log(`Each run's answer is posted to ${targetOf(item)}.`);
         if (item.endpoint) {
           console.log();
           console.log(curlUsage(item.endpoint));
@@ -161,8 +165,8 @@ export function registerWebhookCommand(program: Command) {
     .action(
       guarded(async (id: string, options: WebhookSettingsOptions & JsonOption) => {
         const client = await getTrpcClient();
-        const { source } = await getWebhook(client, id, 'edit');
-        const changes = buildUpdateInput(source, options);
+        const { item: current, source } = await getWebhook(client, id, 'edit');
+        const changes = buildUpdateInput(source, options, current.routes);
         const item: InboundWebhookItem = await client.inboundWebhook.update.mutate({
           id,
           ...changes,
@@ -333,18 +337,18 @@ export function registerWebhookCommand(program: Command) {
       }),
     );
 
-  // ── route (Layer 2 Channel delivery routes) ───────────
+  // ── route (Channel delivery targets) ──────────────────
 
   const route = webhook
     .command('route')
     .alias('routes')
     .description(
-      'Manage Layer 2 Channel delivery routes on a custom webhook (fan out one webhook to multiple Channels)',
+      'Manage Channel delivery targets on a custom webhook (direct Channel, group Channels, or Threads)',
     );
 
   route
     .command('list <webhookId>')
-    .description('List Layer 2 Channel routes configured on a custom webhook')
+    .description('List Channel targets configured on a custom webhook')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
       guarded(async (webhookId: string, options: JsonOption) => {
@@ -362,11 +366,18 @@ export function registerWebhookCommand(program: Command) {
   route
     .command('set <webhookId>')
     .description(
-      'Add or update a Layer 2 Channel delivery route on a custom webhook (upserts by Channel/Thread unless --route is given)',
+      'Add or update a Channel delivery target on a custom webhook (upserts by Channel/Thread unless --route is given)',
     )
-    .requiredOption('--channel <channelId>', 'Target Channel (chn_...)')
+    .requiredOption(
+      '--channel <channelId>',
+      'Target Channel (chn_..., or "direct" for the agent\'s direct Channel)',
+    )
     .option('--thread <threadId>', 'Optional target Thread (cht_...) inside the Channel')
-    .requiredOption('--instructions <text>', 'Screening criteria and formatting instructions')
+    .option(
+      '--instructions <text>',
+      'Optional screening criteria and formatting instructions; omit to post on every call',
+    )
+    .option('--no-instructions', 'Clear route instructions so it posts on every call')
     .option('--route <routeId>', 'Update an existing route by id (rt_...)')
     .option('--disabled', 'Save the route in paused state')
     .option('--auto-approve', 'Enable auto-approve on the webhook if not already enabled')
@@ -379,13 +390,15 @@ export function registerWebhookCommand(program: Command) {
             autoApprove?: boolean;
             channel: string;
             disabled?: boolean;
-            instructions: string;
+            instructions?: string | false;
             route?: string;
             thread?: string;
           },
         ) => {
           const client = await getTrpcClient();
           await getWebhook(client, webhookId, 'edit');
+          const instructions =
+            options.instructions === false ? '' : options.instructions?.trim() || undefined;
           const result: { item: InboundWebhookItem; route: InboundWebhookRouteItem } =
             await client.inboundWebhook.upsertRoute.mutate({
               ...(options.autoApprove && { autoApprove: true }),
@@ -394,14 +407,17 @@ export function registerWebhookCommand(program: Command) {
                 channelId: options.channel,
                 ...(options.disabled && { enabled: false }),
                 ...(options.route && { id: options.route }),
-                instructions: options.instructions,
+                ...(instructions !== undefined && { instructions }),
                 ...(options.thread && { threadId: options.thread }),
               },
             });
           if (options.json !== undefined) return outputJson(result.route, jsonFields(options));
-          const target = result.route.threadId
-            ? `${result.route.channelTitle || result.route.channelId} · ${result.route.threadTitle || result.route.threadId}`
+          const channelLabel = result.route.isDirect
+            ? 'Direct channel'
             : result.route.channelTitle || result.route.channelId;
+          const target = result.route.threadId
+            ? `${channelLabel} · ${result.route.threadTitle || result.route.threadId}`
+            : channelLabel;
           console.log(
             `${pc.green('✓')} Saved route ${pc.bold(result.route.id)} on ${pc.bold(titleOf(result.item))} → ${target}`,
           );
@@ -411,9 +427,9 @@ export function registerWebhookCommand(program: Command) {
 
   route
     .command('remove <webhookId>')
-    .description('Remove a Layer 2 Channel delivery route from a custom webhook')
+    .description('Remove a Channel delivery target from a custom webhook')
     .option('--route <routeId>', 'Route id (rt_...) to remove')
-    .option('--channel <channelId>', 'Remove the route targeting this Channel (chn_...)')
+    .option('--channel <channelId>', 'Remove the target for this Channel (chn_..., or "direct")')
     .option('--thread <threadId>', 'With --channel: remove the route targeting this Thread')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(

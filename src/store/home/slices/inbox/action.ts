@@ -1,3 +1,5 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
 import { type HomeDailyBriefResponse, homeService } from '@/services/home';
 import { type TopicListItem, topicService } from '@/services/topic';
@@ -50,6 +52,12 @@ export class HomeInboxActionImpl {
       actionPrefix: n('dailyBrief'),
       fetcher: () => homeService.getDailyBrief(),
       get,
+      // Generated once a day by a job that announces it: Home re-reads only on that notice.
+      live: {
+        fallbackMs: 0,
+        topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.homeBrief }],
+        trustOnMount: true,
+      },
       set,
       stateKey: 'homeDailyBriefReplica',
       view: recordLens<HomeStore, HomeDailyBriefResponse>('homeDailyBriefMap'),

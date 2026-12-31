@@ -138,7 +138,7 @@ export function registerLifecycleCommands(task: Command) {
     )
     .option(
       '--device <target>',
-      'Target device ID, or use "local" for the current connected device',
+      'Device for this run only (ID, or "local" for the current connected device); "task edit --device" pins every run',
     )
     .option('-f, --follow', 'Follow agent output in real-time (default: run in background)')
     .option('--topics <n>', 'Run N topics in sequence (default: 1, implies --follow)', '1')

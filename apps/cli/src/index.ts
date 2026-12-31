@@ -16,12 +16,20 @@ dropOwnCompileCacheEnv();
  * other invocation takes the full program, unchanged.
  */
 const isHeteroExec = process.argv[2] === 'hetero' && process.argv[3] === 'exec';
+const isHeteroInspect =
+  process.argv[2] === 'hetero' &&
+  (process.argv[3] === 'detect' || process.argv[3] === 'scan' || process.argv[3] === 'models');
 const isDeviceCmd = process.argv[2] === 'device';
 
 const loadProgram = async () => {
   if (isHeteroExec) {
     const program = createBaseProgram();
     (await import('./commands/hetero')).registerHeteroCommand(program);
+    return program;
+  }
+  if (isHeteroInspect) {
+    const program = createBaseProgram();
+    (await import('./commands/hetero/inspect')).registerHeteroInspectCommand(program);
     return program;
   }
   if (isDeviceCmd) {

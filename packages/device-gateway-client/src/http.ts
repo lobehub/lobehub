@@ -572,6 +572,20 @@ export class GatewayHttpClient {
     return data.samples ?? [];
   }
 
+  /**
+   * End what a stream grant allows at once: the gateway closes its running
+   * session and refuses the tickets already signed for it. `userId` is the
+   * device's owner.
+   */
+  async revokeStreamGrant(userId: string, grantId: string): Promise<void> {
+    const res = await this.post(
+      '/api/device/stream/revoke',
+      { grantId, userId },
+      { timeout: DEVICE_QUERY_TIMEOUT_MS },
+    );
+    if (!res.ok) throw new Error(`Device gateway stream revoke responded ${res.status}`);
+  }
+
   // ─── Tunnel registry (gateway admin API) ───
   //
   // These do NOT reach the device: they manage the slug → { device, port }

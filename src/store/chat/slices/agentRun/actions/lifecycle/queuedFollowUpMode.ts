@@ -1,6 +1,10 @@
 import type { FollowUpBehavior } from '@lobechat/types';
 
-import { isClientHeldQueuedMessage, type QueuedMessage } from '@/store/chat/slices/operation/types';
+import {
+  isClientHeldQueuedMessage,
+  isServerDeliveringQueuedMessage,
+  type QueuedMessage,
+} from '@/store/chat/slices/operation/types';
 
 import { getFollowUpMode } from './followUpMode';
 
@@ -25,6 +29,16 @@ export const leadingSteerCount = (
   );
   return firstHeld === -1 ? queue.length : firstHeld;
 };
+
+/**
+ * Whether a message waits for the run end, so one sent now waits behind it even
+ * when it steers. Takes the setting, for a component to follow its changes.
+ */
+export const queueWaitsForRunEnd = (queue: QueuedMessage[], setting: FollowUpBehavior): boolean =>
+  queue.some(
+    (message) =>
+      !isServerDeliveringQueuedMessage(message) && (message.followUpMode ?? setting) === 'queue',
+  );
 
 /** Whether the queue's head steers the running turn: then the run hands its turn back for it. */
 export const headSteers = (queue: QueuedMessage[] | undefined): boolean =>
