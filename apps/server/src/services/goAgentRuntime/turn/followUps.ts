@@ -9,6 +9,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { goOperation } from '@/database/utils/operationSource';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { redisService } from '@/server/services/redis';
+import type { HostStore } from '@/server/services/redis/agentRuntimeHost';
 import {
   STEER_QUEUE_MAX_ENTRIES,
   type SteerQueueScope,
@@ -121,37 +122,61 @@ export class TurnFollowUps {
       return 'withdrawn';
     }
     await forgetSteer(store, operation, entry.id);
-    // One of an earlier turn, which would count again now.
-    if (store !== stores.main) await forgetSteer(stores.main, operation, entry.id);
+    await this.forgetEarlier(operation, entry.id, store);
     return status === SignalStatus.FULL ? 'full' : 'ended';
   }
 
   /**
-   * What an earlier turn of the conversation was given, whichever it was. A topic without a Go turn
-   * never depends on the Go store, nor one without a marked turn on the store of those.
+   * Where the turns of a conversation keep what they were given. A topic without a Go turn never
+   * depends on the Go store, nor one without a marked turn on the store of those.
    */
-  private async givenIn(scope: SteerQueueScope, id: string) {
+  private async placesOf(topicId: string): Promise<HostStore[]> {
     const { db, stores } = this.services;
     const newestTurn = async (...conditions: SQL[]) => {
       const [turn] = await db
         .select({ metadata: agentOperations.metadata })
         .from(agentOperations)
-        .where(and(eq(agentOperations.topicId, scope.topicId), goOperation(), ...conditions))
+        .where(and(eq(agentOperations.topicId, topicId), goOperation(), ...conditions))
         .orderBy(desc(agentOperations.createdAt))
         .limit(1);
       return turn;
     };
     const turn = await newestTurn();
-    if (!turn) return;
+    if (!turn) return [];
     const marked = await newestTurn(
       // What a turn was given is not kept any longer. It saves reading all of a long topic.
       gte(agentOperations.createdAt, new Date(Date.now() - 2 * steerKeptMs)),
       sql`${agentOperations.metadata} #> '{turn,hostStore}' is not null`,
     );
-    const places = new Set([stores.main, ...(marked ? [stores.storeOf(marked)] : [])]);
-    const given = await Promise.all([...places].map((store) => givenSteer(store, scope, id)));
+    return [...new Set([stores.main, ...(marked ? [stores.storeOf(marked)] : [])])];
+  }
+
+  /** What an earlier turn of the conversation was given, whichever it was. */
+  private async givenIn(scope: SteerQueueScope, id: string) {
+    const places = await this.placesOf(scope.topicId);
+    const given = await Promise.all(places.map((store) => givenSteer(store, scope, id)));
     // One that a turn gave back can have gone to the next, which has its keys elsewhere.
     return given.reduce((last, next) => (isLater(next, last) ? next : last), undefined);
+  }
+
+  /**
+   * After a turn refused a message, one that had it before must not count again: the engine answers
+   * a signal it knows as it did the first time, so the message would seem to wait there. With the
+   * keys of both in one store, the later turn has replaced it.
+   */
+  private async forgetEarlier(operation: HostOperation, id: string, own: HostStore) {
+    if (!operation.topicId) return;
+    try {
+      const places = await this.placesOf(operation.topicId);
+      await Promise.all(
+        places.filter((store) => store !== own).map((store) => forgetSteer(store, operation, id)),
+      );
+    } catch (error) {
+      turnLog.warn('Could not forget which earlier turn had a message', {
+        error,
+        operationId: operation.id,
+      });
+    }
   }
 
   /**

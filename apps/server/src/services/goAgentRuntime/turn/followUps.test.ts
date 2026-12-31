@@ -9,6 +9,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentOperations, messages, topics, users } from '@/database/schemas';
 import { redisService } from '@/server/services/redis';
 import { ENGINE_REDIS, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { drainOwnFollowUps, type QueuedFollowUp } from '../../aiAgent/steerQueue';
@@ -368,11 +369,67 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       expect(await inQueue()).toEqual([]);
     });
 
+    /** A stopped turn gave a message back, and the next one has no room for it. */
+    const refuseByNext = async (first?: string, second?: string) => {
+      await start({ metadata: mark(first) });
+      const stores = both();
+      await send('again-1');
+      const [operation] = await db
+        .select()
+        .from(agentOperations)
+        .where(eq(agentOperations.id, turnId));
+      await end('interrupted');
+      await returnSteers(db, stores.storeOf(operation), operation as never, waiting());
+      await startNext(second);
+      services.signal.mockReset();
+      // Go looks for the signal before it looks whether the turn has ended.
+      services.signal.mockImplementation(async ({ turnId: to }) =>
+        answer(to === turnId ? SignalStatus.DUPLICATE : SignalStatus.FULL),
+      );
+      // It goes along with the first message that may join.
+      await send('behind-1');
+      expect(asked()).toEqual([['again-1', next]]);
+      return stores;
+    };
+    const asked = () => services.signal.mock.calls.map(([init]) => [init.signalId, init.turnId]);
+
+    it.each([
+      ['turned on', undefined, ENGINE_REDIS],
+      ['turned off again', ENGINE_REDIS, undefined],
+    ])(
+      'does not say that a message waits where an earlier turn had it (%s)',
+      async (_name, first, second) => {
+        await refuseByNext(first, second);
+        for (const id of ['again-1', 'behind-1']) await queue.remove(scope, id);
+        // Its sender took it out of the queue, and sends it once more.
+        services.signal.mockReset().mockResolvedValue(answer());
+        expect(await send('again-1')).toMatchObject({ queued: true });
+        expect(asked()).toEqual([['again-1', next]]);
+      },
+    );
+
+    it('goes on when it cannot forget what a marked turn had', async () => {
+      const logged = vi.spyOn(turnLog, 'warn').mockImplementation(() => {});
+      await start({ metadata: mark(ENGINE_REDIS) });
+      const stores = both();
+      await end('interrupted');
+      await startNext();
+      vi.spyOn(stores.all[1], 'delete').mockRejectedValue(new Error('away'));
+      services.signal.mockResolvedValue(answer(SignalStatus.FULL));
+      expect(await send('full-1')).toEqual({ queued: false, reason: 'full' });
+      expect(logged).toHaveBeenCalledOnce();
+      logged.mockRestore();
+    });
+
     it('asks the Redis of marked turns only where there was one', async () => {
       const stores = both();
-      const asked = vi.spyOn(stores.all[1], 'get').mockRejectedValue(new Error('away'));
+      const read = vi.spyOn(stores.all[1], 'get').mockRejectedValue(new Error('away'));
+      const removed = vi.spyOn(stores.all[1], 'delete');
       expect(await send('main-1')).toMatchObject({ queued: true });
-      expect(asked).not.toHaveBeenCalled();
+      services.signal.mockResolvedValueOnce(answer(SignalStatus.FULL));
+      expect(await send('main-3')).toEqual({ queued: false, reason: 'full' });
+      expect(read).not.toHaveBeenCalled();
+      expect(removed).not.toHaveBeenCalled();
       await startNext(ENGINE_REDIS);
       await expect(send('main-2')).rejects.toThrow('away');
     });
