@@ -6,7 +6,7 @@ import { type SecurityBlacklistConfig } from '@lobechat/types';
  * `emacsclient` are listed because a word boundary would otherwise drop them.
  */
 const ENV_READER_COMMAND =
-  '\\b(?:[a-z]*cat|z?less|z?more|g?head|(?:g|multi)?tail|[a-z]*vim(?:diff)?|nano|vi|emacs(?:client)?|code)\\b';
+  '\\b(?:[a-z]*cat|z?less|z?more|g?head|(?:g|multi)?tail|[a-z]*vim(?:diff)?|[a-z]*vi|[egr]?view|nano|emacs(?:client)?|code)\\b';
 
 /**
  * `.env`, `.env.local`, `.envrc`, `.envs/…` at the start of a file name. The
@@ -16,12 +16,13 @@ const ENV_READER_COMMAND =
 const ENV_DOTFILE = '[^\\w)\\]\\\\]\\\\?\\.env(?:rc|s)?(?![A-Za-z])';
 
 /**
- * `prod.env`, `app.env.local`, `app.envrc`: a named env file. It reads like a property
- * access, so the usual runtime objects are left out, and so is anything that
- * goes on as code (`c.env.DB`, `Deno.env.get(…)`).
+ * `prod.env`, `app.env.local`, `app.envrc`: a named env file. It reads like a
+ * property access, so the usual runtime objects are left out unless a folder
+ * comes first, and so is anything that goes on as code (`c.env.DB`,
+ * `Deno.env.get(…)`).
  */
 const ENV_NAMED_FILE =
-  '[^\\w-](?!(?:process|meta|Deno|Bun|os|self|this)\\\\?\\.env)[\\w-]+\\\\?\\.env(?:rc)?(?:\\.[a-z][\\w-]*){0,3}(?![\\w.[(=])';
+  '(?:[\\\\/]|[^\\w-](?!(?:process|meta|Deno|Bun|os|self|this)\\\\?\\.env))[\\w-]+\\\\?\\.env(?:rc)?(?:\\.[a-z][\\w-]*){0,3}(?![\\w.[(=/])';
 
 /**
  * Default Security Blacklist
@@ -204,7 +205,7 @@ export const DEFAULT_SECURITY_BLACKLIST: SecurityBlacklistConfig = [
         // `.env*` files and `.envs/` folders, or `<name>.env*` unless it is a
         // source file such as `vite.env.d.ts`
         pattern:
-          '(?:^|[\\\\/])\\.env(?:rc|s)?(?![A-Za-z])|[^\\\\/]\\.env(?![A-Za-z])(?!\\.(?:d\\.)?[cm]?[jt]sx?$)',
+          '(?:^|[\\\\/])\\.env(?:rc|s)?(?![A-Za-z])|[^\\\\/]\\.env(?:rc)?(?![A-Za-z])(?!\\.(?:d\\.)?[cm]?[jt]sx?$)',
         type: 'regex',
       },
     },
