@@ -115,9 +115,12 @@ class Agent(BaseAgent):
                     "image": DATABASE_IMAGE,
                     "command": ["postgres", "-c", "shared_preload_libraries=pg_search,pg_cron", "-c", "fsync=off"],
                     "environment": {"POSTGRES_DB": "lobehub", "POSTGRES_PASSWORD": None},
+                    # Often only until it is up: the check of LobeHub takes a second of CPU, all through the answer.
                     "healthcheck": {
                         "test": ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lobehub"],
-                        "interval": "1s",
+                        "interval": "60s",
+                        "start_interval": "1s",
+                        "start_period": "300s",
                         "retries": 120,
                     },
                     "networks": ["lobehub"],
@@ -129,7 +132,9 @@ class Agent(BaseAgent):
                     "environment": {"DATABASE_URL": None, **dict.fromkeys(env)},
                     "healthcheck": {
                         "test": ["CMD", *ENTRY, "health"],
-                        "interval": "1s",
+                        "interval": "60s",
+                        "start_interval": "1s",
+                        "start_period": "300s",
                         "retries": 300,
                     },
                     "networks": ["lobehub", *networks],
