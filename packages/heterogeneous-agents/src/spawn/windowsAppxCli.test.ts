@@ -24,7 +24,10 @@ const CODEX_PACKAGE = 'OpenAI.Codex_26.1209.5187.0_x64__2p2nqsd0c76g0';
 const CODEX_ROOT = `C:\\Program Files\\WindowsApps\\${CODEX_PACKAGE}`;
 const CODEX_CLI = `${CODEX_ROOT}\\app\\resources\\codex.exe`;
 
-type Reply = { error?: Error & Record<string, unknown>; stdout?: string };
+type Reply = {
+  error?: Error & { code?: string; killed?: boolean; signal?: string };
+  stdout?: string;
+};
 
 /**
  * Answer each spawned process by what it runs, so the test does not depend on
@@ -34,7 +37,7 @@ type Reply = { error?: Error & Record<string, unknown>; stdout?: string };
 const host = (reply: (file: string, args: string[]) => Reply | undefined) => {
   execFileMock.mockImplementation(((file: string, args: string[], opts: any, cb: any) => {
     const callback = typeof opts === 'function' ? opts : cb;
-    const answer = reply(file, args) ?? {
+    const answer: Reply = reply(file, args) ?? {
       error: Object.assign(new Error(`spawn ${file} ENOENT`), { code: 'ENOENT' }),
     };
     callback(answer.error ?? null, { stderr: '', stdout: answer.stdout ?? '' });
