@@ -13,6 +13,7 @@ import {
   signalDecisions,
   signals,
   topics,
+  userConnectors,
   users,
 } from '@/database/schemas';
 import { listFollowUps } from '@/server/services/aiAgent/steerQueue/followUps';
@@ -30,16 +31,24 @@ import { wakeInboundWebhook } from './waker';
  *   docker run -d -p 127.0.0.1:6392:6379 redis:7-alpine
  *   STEER_QUEUE_REAL_REDIS_URL=redis://127.0.0.1:6392 vitest run apps/server/src/services/inboundWebhook/waker.steer.realRedis.test.ts
  */
-const { policy, state } = vi.hoisted(() => {
+const { go, policy, state } = vi.hoisted(() => {
   vi.stubEnv('REDIS_URL', process.env.STEER_QUEUE_REAL_REDIS_URL);
   vi.stubEnv('REDIS_PREFIX', 'webhook-steer-' + crypto.randomUUID());
   for (const name of ['REDIS_DATABASE', 'REDIS_PASSWORD', 'REDIS_TLS', 'REDIS_USERNAME'])
     vi.stubEnv(name, undefined);
   return {
+    // A turn that took the message, and answers so for as long as it lives.
+    go: {
+      couldJoin: async () => true,
+      given: async () => 'queued',
+      held: async () => [],
+      queue: async () => 'queued',
+    },
     policy: { allowList: [], approvalMode: 'manual' as const },
     state: { value: {} as any },
   };
 });
+vi.mock('@/server/services/goAgentRuntime/turn/followUps', () => ({ turnFollowUps: () => go }));
 vi.mock('./featureGate', () => ({ isWebhookEnabled: async () => true }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: {
@@ -86,13 +95,13 @@ const execute = vi.fn(async (params: any) => {
 });
 const wake = (target = {}) =>
   wakeInboundWebhook(db, id, { execute, intervention: async () => policy }, target);
-const call = async (n: number) => {
+const call = async (n: number, address: Record<string, string> = { threadKey: 'ticket' }) => {
   const [row] = await db
     .insert(signals)
     .values({
       agentId,
       externalId: `${id}:${n}`,
-      metadata: { address: { threadKey: 'ticket', webhookId: id } },
+      metadata: { address: { ...address, webhookId: id } },
       occurredAt: new Date(Date.UTC(2026, 11, 31, 8, 0, n)),
       payload: { body: { call: `call-${n}` }, headers: {} },
       scopeKey: `inbound-webhook:${id}`,
@@ -208,6 +217,70 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('webhook calls during a
     },
   );
 
+  it('is the same for the events of an MCP subscription, whose missed events stay known', async () => {
+    const connectorId = '5b0c2a7e-6c1d-4f4e-9a55-0d6f7f1f2a11';
+    await db.insert(topics).values({ agentId, id: scope.topicId, userId });
+    await db.insert(userConnectors).values({
+      id: connectorId,
+      identifier: 'linear',
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: 'https://mcp.example.com',
+      name: 'Linear',
+      sourceType: 'custom',
+      status: 'connected',
+      userId,
+    });
+    id = (
+      await model.create({
+        agentId,
+        config: { arguments: {}, eventName: 'issue.created' },
+        connectorId,
+        kind: 'mcp_events',
+        secret: 'whsec_test',
+        status: 'active',
+        topicId: scope.topicId,
+        verification: { scheme: 'standard_webhooks' },
+      })
+    ).id;
+    const event = (n: number) =>
+      db.insert(signals).values({
+        agentId,
+        externalId: `${id}:${n}`,
+        occurredAt: new Date(Date.UTC(2026, 11, 31, 8, 0, n)),
+        payload: { issue: `issue-${n}` },
+        scopeKey: `inbound-webhook:${id}`,
+        source: 'mcp-events',
+        type: 'issue.created',
+        userId,
+      });
+    await event(1);
+    await wake();
+    await event(2);
+    const joined = await wake();
+    expect(joined).toMatchObject({ outcome: 'steered' });
+    await nextModelCall('op-steer-1');
+    const [message] = await db.select().from(messages).where(eq(messages.userId, userId));
+    expect(message.content).toContain('issue-2');
+    expect(message.metadata).toMatchObject({
+      externalOrigin: { provider: 'mcp-events', resourceId: id },
+      trigger: RequestTrigger.McpEvent,
+    });
+
+    // The run ends without reading the last batch, which said that events may be missing.
+    await model.mergeState(id, { truncated: true });
+    await event(3);
+    const { check } = await wake();
+    await finish('op-steer-1');
+    expect(await wake({ check: check!.token, group: check!.group })).toEqual({
+      outcome: 'processed',
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[1][0].prompt).toContain('truncated="true"');
+    expect(execute.mock.calls[1][0].prompt).toContain('issue-3');
+    expect(await statuses()).toEqual(['processed', 'processed', 'processed']);
+  });
+
   it('wait for a run with other approval settings, and do not hand it anything', async () => {
     await call(1);
     await wake();
@@ -233,23 +306,47 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('webhook calls during a
       topicId: scope.topicId,
       topicMode: 'reuse',
     });
-    const [signal] = await db
-      .insert(signals)
-      .values({
-        agentId,
-        externalId: `${id}:x`,
-        metadata: { address: { webhookId: id } },
-        occurredAt: new Date(),
-        payload: { body: {}, headers: {} },
-        scopeKey: `inbound-webhook:${id}`,
-        source: 'webhook',
-        type: 'webhook',
-        userId,
-      })
-      .returning();
-    expect(signal).toBeDefined();
+    await call(1, {});
     expect(await wake()).toEqual({ outcome: 'deferred' });
     expect((await redisService.steerQueue.snapshot(scope)).waiting).toEqual([]);
+
+    // A run of its own takes the next call in, until the Channel is changed under it.
+    await finish('op-user');
+    expect(await wake()).toEqual({ outcome: 'processed' });
+    state.value.userInterventionConfig = { ...policy, unattended: true };
+    await call(2, {});
+    expect(await wake()).toMatchObject({ outcome: 'steered' });
+    const { config } = (await model.findById(id))!;
+    await model.update(id, { config: { ...config, delivery: { channelId: 'other' } } } as never);
+    await call(3, {});
+    expect(await wake()).toEqual({ outcome: 'deferred' });
+  });
+
+  it('count as delivered once a Go turn wrote them, while it still runs', async () => {
+    const operationId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
+    await seed({ topicId: scope.topicId, topicMode: 'reuse' });
+    await db.insert(topics).values({ agentId, id: scope.topicId, userId });
+    await db.insert(agentOperations).values({
+      agentId,
+      id: operationId,
+      status: 'running',
+      topicId: scope.topicId,
+      userId,
+    });
+    await call(1, {});
+    const { check } = await wake();
+    const again = { check: check!.token, group: check!.group };
+    expect(await wake(again)).toMatchObject({ outcome: 'steered' });
+
+    await db.insert(messages).values({
+      content: 'call-1',
+      metadata: { turnLink: { queuedEntryIds: [`webhook-${check!.token}`] } } as never,
+      role: 'user',
+      topicId: scope.topicId,
+      userId,
+    });
+    expect(await wake(again)).toEqual({ outcome: 'processed' });
+    expect(await statuses()).toEqual(['processed']);
   });
 
   it('are held back once the run has five batches it did not read, and follow after it did', async () => {

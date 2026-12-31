@@ -41,7 +41,6 @@ vi.mock('@/server/services/redis', () => ({
 }));
 vi.mock('@/server/services/inboundWebhook/scheduler', () => ({
   scheduleInboundWebhookGroupWake: scheduleWake,
-  scheduleInboundWebhookWake: vi.fn(),
 }));
 vi.mock('./kinds/mcpEvents/subscription', () => ({
   maintainMcpSubscription: vi.fn(),

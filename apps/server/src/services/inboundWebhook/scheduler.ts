@@ -1,7 +1,10 @@
 import { redisService } from '@/server/services/redis';
 import { InboundWebhookWorkflow } from '@/server/workflows/inboundWebhook';
 
-/** Delivery/sweep scheduling stays outside the worker to keep the static graph acyclic. */
+/**
+ * Wake a webhook for whatever still waits (sweep). Scheduling stays outside the worker to keep the
+ * static graph acyclic.
+ */
 export async function scheduleInboundWebhookWake(id: string, delaySeconds = 10): Promise<void> {
   if (!(await redisService.inboundWebhook.claimWakeWindow(id))) return;
   try {

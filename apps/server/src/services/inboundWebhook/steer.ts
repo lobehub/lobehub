@@ -1,21 +1,29 @@
+import { createHash } from 'node:crypto';
+
 import type {
   ExternalOriginMetadata,
+  InboundWebhookChannelDelivery,
+  InboundWebhookChannelRoute,
   RequestTrigger,
   UserInterventionConfig,
 } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
-import { agentOperations, signalDecisions } from '@/database/schemas';
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import type { InboundWebhookView } from '@/database/models/inboundWebhook';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 import type { QueuedFollowUp } from '@/server/services/aiAgent/steerQueue';
 import { appendBoundFollowUp } from '@/server/services/aiAgent/steerQueue/append';
 import { canJoinRunningTurn } from '@/server/services/aiAgent/steerQueue/inject';
 import { findOwnLiveRuns, isRunAlive } from '@/server/services/aiAgent/steerQueue/liveRuns';
+import { readWrittenFollowUps } from '@/server/services/aiAgent/steerQueue/written';
 import { turnFollowUps } from '@/server/services/goAgentRuntime/turn/followUps';
 import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { redisService } from '@/server/services/redis';
 
+import { webhookRouteDigest } from './routeGrant';
 import {
   readSteeredClaims,
   releaseWebhookSignalClaim,
@@ -50,26 +58,42 @@ const scopeOf = (claim: WebhookSignalClaim, topicId: string) => ({
   userId: claim.row.userId,
 });
 
-/** Whether this webhook started the run, so the run also reports where the webhook wants it. */
-const startedByWebhook = async (
+/**
+ * The Channel targets of a webhook, as one value; undefined when it has none. A run takes its report
+ * hook, its delivery instructions and its route grant from them at its start.
+ */
+export const channelTargetsOf = (
+  row: InboundWebhookView,
+  delivery: InboundWebhookChannelDelivery | undefined,
+  routes: InboundWebhookChannelRoute[],
+): string | undefined =>
+  delivery || routes.length
+    ? createHash('sha256')
+        .update(
+          JSON.stringify([
+            row.id,
+            delivery?.channelId,
+            delivery?.threadId,
+            routes.map(webhookRouteDigest).sort(),
+          ]),
+        )
+        .digest('hex')
+    : undefined;
+
+const operationsOf = (db: LobeChatDatabase, { row }: WebhookSignalClaim) =>
+  new AgentOperationModel(db, row.userId, row.workspaceId ?? undefined);
+
+/** Writes down where a run this webhook started reports, for the batches that may join it. */
+export const recordChannelTargets = async (
   db: LobeChatDatabase,
-  { row }: WebhookSignalClaim,
+  claim: WebhookSignalClaim,
   operationId: string,
+  channelTargets: string,
 ) => {
-  const [decision] = await db
-    .select({ id: signalDecisions.id })
-    .from(signalDecisions)
-    .where(
-      and(
-        eq(signalDecisions.userId, row.userId),
-        eq(signalDecisions.scopeKey, `inbound-webhook:${row.id}`),
-        eq(signalDecisions.operationId, operationId),
-        // Not a run it only steered.
-        eq(signalDecisions.finalReason, 'event_delivery'),
-      ),
-    )
-    .limit(1);
-  return !!decision;
+  await operationsOf(db, claim)
+    .mergeMetadata(operationId, { webhookChannelTargets: channelTargets })
+    // Later batches wait for the end of the run then.
+    .catch((error) => console.error('[inboundWebhook:steer] Recording targets failed', error));
 };
 
 /**
@@ -84,10 +108,13 @@ const canJoin = async (db: LobeChatDatabase, operationId: string, entry: QueuedF
 };
 
 export interface WebhookSteerRequest {
+  /**
+   * Where its results go ({@link channelTargetsOf}). Only a run this webhook started with the same
+   * targets reports there: not one a person started, nor one from before the targets were edited.
+   */
+  channelTargets?: string;
   externalOrigin: ExternalOriginMetadata;
   prompt: string;
-  /** Its results go to a Channel, which only a run this webhook started does. */
-  reportsToChannel: boolean;
   topicId: string;
   trigger: RequestTrigger;
   userInterventionConfig: UserInterventionConfig;
@@ -114,7 +141,10 @@ export const steerIntoLiveRun = async (
   const scope = scopeOf(claim, topicId);
   const [operationId] = await findOwnLiveRuns(ctx, scope);
   if (!operationId) return 'idle';
-  if (request.reportsToChannel && !(await startedByWebhook(db, claim, operationId))) return 'busy';
+  if (request.channelTargets) {
+    const run = await operationsOf(db, claim).findById(operationId);
+    if (run?.metadata?.webhookChannelTargets !== request.channelTargets) return 'busy';
+  }
 
   const entry: QueuedFollowUp = {
     createdAt: Date.now(),
@@ -180,6 +210,8 @@ const fateOf = async (
   if (state === 'removed') return 'lost';
   if (alive) {
     if (state === 'queued') return 'waiting';
+    // Go answers the same for a message it holds and one it has read; the conversation tells.
+    if (followUps && (await readWrittenFollowUps(db, scope, [id])).has(id)) return 'delivered';
     const given = await followUps?.given(scope, id);
     if (given === 'taken') return 'delivered';
     return given ? 'waiting' : 'lost';
@@ -216,7 +248,7 @@ export const settleSteeredClaims = async (
         steered: true,
         topicId: claim.steer!.topicId,
       });
-    if (fate === 'lost') await releaseWebhookSignalClaim(db, claim, false);
+    if (fate === 'lost') await releaseWebhookSignalClaim(db, claim, true);
   }
   return claims;
 };

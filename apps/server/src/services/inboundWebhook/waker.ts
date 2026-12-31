@@ -34,7 +34,9 @@ import {
   webhookRouteGrantKey,
 } from './routeGrant';
 import {
+  channelTargetsOf,
   MAX_WAITING_STEERS_PER_GROUP,
+  recordChannelTargets,
   settleSteeredClaims,
   steerCheckDelay,
   steerIntoLiveRun,
@@ -48,7 +50,7 @@ import {
   WEBHOOK_WAKE_RENEW_MS,
   type WebhookSignalClaim,
 } from './wakeClaim';
-import { wakeGroupOf } from './wakeGroup';
+import { nextBatch, wakeGroupOf } from './wakeGroup';
 
 /**
  * Runs one wake starts: one. Whatever else is waiting (another thread, or more calls than one
@@ -82,7 +84,7 @@ export interface InboundWebhookWakeTarget {
   group?: string;
 }
 
-/** One claimed batch's result, with the group it ran, for kinds that run deliveries in groups. */
+/** One claimed batch's result, with the group it ran. */
 interface BatchResult extends WebhookWakeResult {
   groupKey?: string;
   /** The group has more waiting than the batch carries. */
@@ -116,7 +118,7 @@ const checkOf = (
   claim: WebhookSignalClaim,
 ) => ({
   delaySeconds: steerCheckDelay(claim),
-  group: wakeGroupOf(kind, row, claim.batch[0])!,
+  group: wakeGroupOf(kind, row, claim.batch[0]),
   token: claim.token,
 });
 
@@ -237,25 +239,23 @@ export async function wakeInboundWebhook(
   }
   // Groups whose live run already holds as many batches as it may.
   const full = new Set<string>();
-  if (kind.live) {
-    const { delivered, waiting } = await settleSteeredClaims(db, row);
-    const isFull = (claims: WebhookSignalClaim[], key: string) =>
-      claims.filter(({ batch }) => kind.groupKey!(row, batch[0]) === key).length >=
-      MAX_WAITING_STEERS_PER_GROUP;
-    const checked = (claims: WebhookSignalClaim[]) =>
-      claims.find(({ token }) => token === target.check);
-    // Later deliveries have a wake of their own, unless the run was holding them back.
-    const again = checked(waiting);
-    if (again) return { check: checkOf(kind, row, again), outcome: 'steered' };
-    const taken = checked(delivered);
-    if (taken && !isFull([...delivered, ...waiting], kind.groupKey!(row, taken.batch[0])))
-      return { outcome: 'processed' };
-    for (const { batch } of waiting) {
-      const key = kind.groupKey!(row, batch[0]);
-      if (isFull(waiting, key)) full.add(key);
-    }
+  const { delivered, waiting } = await settleSteeredClaims(db, row);
+  const isFull = (claims: WebhookSignalClaim[], key: string) =>
+    claims.filter(({ batch }) => kind.groupKey(row, batch[0]) === key).length >=
+    MAX_WAITING_STEERS_PER_GROUP;
+  const checked = (claims: WebhookSignalClaim[]) =>
+    claims.find(({ token }) => token === target.check);
+  // Later deliveries have a wake of their own, unless the run was holding them back.
+  const again = checked(waiting);
+  if (again) return { check: checkOf(kind, row, again), outcome: 'steered' };
+  const taken = checked(delivered);
+  if (taken && !isFull([...delivered, ...waiting], kind.groupKey(row, taken.batch[0])))
+    return { outcome: 'processed' };
+  for (const { batch } of waiting) {
+    const key = kind.groupKey(row, batch[0]);
+    if (isFull(waiting, key)) full.add(key);
   }
-  const attempts = kind.groupSignals && !target.group ? MAX_GROUP_ATTEMPTS_PER_WAKE : 1;
+  const attempts = !target.group ? MAX_GROUP_ATTEMPTS_PER_WAKE : 1;
   let outcome = 'empty';
   // Groups this wake could not run (busy topic, failed start, lost claim). They wait for a later
   // wake; skipping them keeps one stuck thread from holding back the others behind it.
@@ -268,11 +268,12 @@ export async function wakeInboundWebhook(
     // One run per wake: the rest, if any, is the next wake's.
     if (outcome === 'processed' || outcome === 'steered') {
       // What else came in for a woken group waits for the end of its window.
-      const more = target.group
-        ? next.overflow
-        : kind.groupSignals && (await stillWaiting(db, row, kind));
+      const more = target.group ? next.overflow : await stillWaiting(db, row, kind);
       return { ...(next.check && { check: next.check }), outcome: more ? 'more' : outcome };
     }
+    // The subscription goes on after all: the events beside its end notice run next.
+    if (outcome === 'recovered')
+      return { outcome: (await stillWaiting(db, row, kind)) ? 'more' : outcome };
     // Settled without a run (paused, feature off): look at what else is waiting.
     if (outcome === 'ignored') continue;
     // The run window is the webhook's, not one group's: nothing else may run either.
@@ -285,7 +286,7 @@ export async function wakeInboundWebhook(
   return { outcome: deferred ? 'deferred' : outcome };
 }
 
-/** Claim one batch (a kind's group, or everything waiting) and start at most one run for it. */
+/** Claim one batch of one group and start at most one run for it. */
 async function wakeOnce(
   db: LobeChatDatabase,
   kind: InboundWebhookKindHandler,
@@ -300,31 +301,26 @@ async function wakeOnce(
   const claim = await claimWebhookSignals(db, row, {
     // A group another wake holds is skipped too: its first run may still be creating the
     // thread's Topic, and a second run beside it would start another one.
-    group: kind.groupSignals
-      ? (candidates, leased) => {
-          const mine = only
-            ? candidates.filter((signal) => wakeGroupOf(kind, row, signal) === only)
-            : candidates;
-          const batch = kind.groupSignals!(
-            row,
-            mine,
-            new Set([
-              ...blocked,
-              ...leased.flatMap((signal) => (kind.groupKey ? [kind.groupKey(row, signal)] : [])),
-            ]),
-          );
-          heldElsewhere = !!only && mine.length > 0 && batch.length === 0;
-          overflow = mine.length > batch.length;
-          return batch;
-        }
-      : undefined,
+    group: (candidates, leased) => {
+      const mine = only
+        ? candidates.filter((signal) => wakeGroupOf(kind, row, signal) === only)
+        : candidates;
+      const batch = nextBatch(
+        kind,
+        row,
+        mine,
+        new Set([...blocked, ...leased.map((signal) => kind.groupKey(row, signal))]),
+      );
+      heldElsewhere = !!only && mine.length > 0 && batch.length === 0;
+      overflow = mine.length > batch.length;
+      return batch;
+    },
     source: kind.signalSource,
   });
   // The group's own wake must not pass over it: nothing else would come back for it soon.
   if (!claim) return { outcome: heldElsewhere ? 'deferred' : 'empty' };
   const result = await runClaim(db, kind, row, model, deps, claim);
-  const groupKey = kind.groupKey?.(row, claim.batch[0]);
-  return groupKey ? { ...result, groupKey, overflow } : result;
+  return { ...result, groupKey: kind.groupKey(row, claim.batch[0]), overflow };
 }
 
 /** Start the run for a claimed batch, settling every signal of it however that ends. */
@@ -377,7 +373,8 @@ async function runClaim(
     const routes = claim.row.kind === 'generic' ? activeWebhookRoutes(claim.row.config) : [];
     const hasRoutes = routes.length > 0;
     const effectiveDelivery = hasRoutes ? undefined : claim.row.config.delivery;
-    const hasChannelTarget = !!effectiveDelivery || hasRoutes;
+    const channelTargets = channelTargetsOf(claim.row, effectiveDelivery, routes);
+    const hasChannelTarget = !!channelTargets;
     const reportHook = effectiveDelivery ? createWebhookChannelReportHook(db, id) : undefined;
     if ((effectiveDelivery && !reportHook) || (hasRoutes && !isChannelDeliveryAvailable())) {
       await model.update(id, { lastError: 'channel_unavailable' });
@@ -438,12 +435,12 @@ async function runClaim(
           unattended: true,
         }
       : policy;
-    if (kind.live && run.topicId) {
+    if (run.topicId) {
       // Starts no run, so it does not count towards the run limit.
       const steered = await steerIntoLiveRun(db, claim, {
+        channelTargets,
         externalOrigin: run.externalOrigin,
         prompt: run.prompt,
-        reportsToChannel: hasChannelTarget,
         topicId: run.topicId,
         trigger: kind.trigger,
         userInterventionConfig,
@@ -516,6 +513,7 @@ async function runClaim(
           topicId: result.topicId ?? run.topicId,
         });
       handled = true;
+      if (channelTargets) await recordChannelTargets(db, claim, result.operationId, channelTargets);
       await model.recordRunStarted(id);
       return { outcome: 'processed' };
     } catch (error) {

@@ -23,6 +23,8 @@ import { buildMcpEventPrompt } from './wakePrompt';
 export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
   canCheck: true,
   expiresAt: (row) => row.state.refreshBefore ?? null,
+  /** All events of a subscription run in its one Topic. */
+  groupKey: () => 'events',
   isEnabled: isWebhookEnabled,
   maintain: maintainMcpSubscription,
   async onPersisted({ model, row }, event) {
@@ -85,7 +87,7 @@ export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
         }
       }
       if (recovered) {
-        // Preserve any actual events in the same debounce window for the next run.
+        // Preserve any actual events of the same batch for the next wake.
         await ctx.settle('ignored', 'subscription_recovered', [termination]);
         return { outcome: 'recovered' };
       }

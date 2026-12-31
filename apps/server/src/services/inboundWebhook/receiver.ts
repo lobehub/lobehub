@@ -12,7 +12,7 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import { getInboundWebhookKind } from './kinds';
 import type { InboundDeliveryStatus, InboundWebhookKindHandler } from './kinds/types';
 import { DELIVERIES_PER_MINUTE_PER_MEMBER, deliveryScopeOf } from './limits';
-import { scheduleInboundWebhookGroupWake, scheduleInboundWebhookWake } from './scheduler';
+import { scheduleInboundWebhookGroupWake } from './scheduler';
 import { wakeGroupOf } from './wakeGroup';
 
 export const INBOUND_WEBHOOK_MAX_BODY_BYTES = 256 * 1024;
@@ -24,8 +24,7 @@ const wakeAfterDelivery = (
 ) =>
   afterUnscoped(async () => {
     try {
-      if (kind.live) await scheduleInboundWebhookGroupWake(row.id, wakeGroupOf(kind, row, signal)!);
-      else await scheduleInboundWebhookWake(row.id);
+      await scheduleInboundWebhookGroupWake(row.id, wakeGroupOf(kind, row, signal));
     } catch {
       console.error('[inboundWebhook:receive] Wake enqueue failed; sweep will retry', row.id);
     }

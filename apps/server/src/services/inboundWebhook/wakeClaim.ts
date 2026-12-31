@@ -193,7 +193,7 @@ export async function readSteeredClaims(
   const claims = new Map<string, WebhookSignalClaim>();
   for (const signal of rows) {
     const wake = signal.metadata.extra?.inboundWebhookWake as
-      { steer: WebhookSteer; token: string } | undefined;
+      { steer: WebhookSteer; token: string; truncated?: boolean } | undefined;
     if (!wake) continue;
     const claim = claims.get(wake.token);
     if (claim) claim.batch.push(signal);
@@ -203,7 +203,7 @@ export async function readSteeredClaims(
         row,
         steer: wake.steer,
         token: wake.token,
-        truncated: false,
+        truncated: !!wake.truncated,
       });
   }
   return [...claims.values()];
