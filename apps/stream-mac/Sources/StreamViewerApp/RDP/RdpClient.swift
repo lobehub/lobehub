@@ -13,7 +13,9 @@ struct RdpLogin {
   /// The folder the person chose to share too, as This PC › Transfer.
   let folder: URL?
   let clipboard: Bool
-  let layout: RdpLayout
+  /// RDP-UDP when the PC opens the track (RdpUdpPreference).
+  let udp: Bool
+  var layout: RdpLayout
 
   var credentials: (domain: String, user: String) {
     let parts = account.split(separator: "\\", maxSplits: 1, omittingEmptySubsequences: false)

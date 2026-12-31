@@ -390,6 +390,9 @@ export default {
   'streaming.rdp.droppedMany': 'Dropped {{count}} items on {{pc}}.',
   'streaming.rdp.ended': 'Left high-performance mode. Back to the normal stream…',
   'streaming.rdp.leave': 'Back to the normal stream',
+  'streaming.rdp.driverRestart':
+    "Windows' display driver restarted. Reconnecting high-performance mode…",
+  'streaming.rdp.udp': 'Smoother on weak networks (UDP)',
   'streaming.rdp.udpFallback':
     'The UDP connection dropped. Reconnecting high-performance mode over TCP…',
   'streaming.rdp.failed':

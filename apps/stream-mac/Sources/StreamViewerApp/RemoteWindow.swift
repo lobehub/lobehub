@@ -40,8 +40,10 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var lastCursor: ControlMessage.Cursor?
   var waitingForDesktop = false
   var rdp: RdpClient?
-  /// The PC opened the rdp-udp track for this session (it asked, in its hello, when RdpUdpSetting allowed).
+  /// The PC opened the rdp-udp track for this session (asked for in the hello).
   var rdpUdpOpen = false
+  /// When RDP came back by itself after Windows' display driver crashed (RdpRecovery).
+  var rdpResumes: [Date] = []
   var rdpClipboard: Timer?
   var rdpView = RdpViewState()
   var rdpDrops = RdpDrops()
@@ -269,8 +271,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       "decoders": ["h264": true, "hevc": true], "windows": true, "android": true,
       "viewport": ["width": Int(screen.width * scale), "height": Int(screen.height * scale)],
     ]
-    // Only a viewer that says so gets the rdp-udp track: the PC adds it by a new offer.
-    if RdpUdpSetting.allowed() { hello["rdpUdp"] = true }
+    // Only a viewer that says so gets the rdp-udp track: the PC adds it by a new offer. Whether a
+    // connection uses it is the sign-in sheet's choice (RdpUdpPreference).
+    hello["rdpUdp"] = true
     send(hello)
     let quality = qualityStore.read()
     bar.quality = quality

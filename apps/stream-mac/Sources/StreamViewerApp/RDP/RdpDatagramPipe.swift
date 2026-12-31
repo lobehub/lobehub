@@ -1,16 +1,24 @@
 import Foundation
 
-/// Whether RDP may go over RDP-UDP on the stream's rdp-udp track. Off until RDP-UDP has been tried on
-/// the public internet (design document/rdp-udp-tunnel, rollout); `defaults write <app> rdpUdp -bool
-/// true` turns it on, `false` forces TCP again.
+/// Whether RDP goes over RDP-UDP for one PC: the sign-in sheet's weak-network box, kept per PC and
+/// ticked until the person unticks it. Unticked, the connection stays on TCP.
+struct RdpUdpPreference {
+  private let defaults: UserDefaults
+  private let key: String
+
+  init(defaults: UserDefaults = .standard, deviceId: String) {
+    self.defaults = defaults
+    key = "lobehub.streaming.rdp-udp.\(deviceId)"
+  }
+
+  func read() -> Bool { defaults.object(forKey: key) as? Bool ?? true }
+
+  func write(_ on: Bool) { defaults.set(on, forKey: key) }
+}
+
 enum RdpUdpSetting {
-  static let key = "rdpUdp"
-  static func allowed(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
-  /// FreeRDP gets a datagram path only when the switch allows it and the PC opened the track.
+  /// FreeRDP gets a datagram path only when the person wants it and the PC opened the track.
   static func offers(allowed: Bool, trackOpen: Bool) -> Bool { allowed && trackOpen }
-  /// A connection whose RDP-UDP tunnel broke down ends whole (FreeRDP does that); once the desktop
-  /// was shown and the person did not cancel, it gets one more connection, over TCP only.
-  static func reconnectsOverTcp(endedByUdp: Bool, shown: Bool, cancelled: Bool) -> Bool { endedByUdp && shown && !cancelled }
 }
 
 /// RDP-UDP datagrams between FreeRDP and the helper's rdp-udp track: one end of a datagram

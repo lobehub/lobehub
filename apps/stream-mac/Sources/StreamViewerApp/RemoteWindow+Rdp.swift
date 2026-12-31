@@ -31,11 +31,14 @@ extension RemoteWindow {
     password.placeholderString = T("streaming.rdp.password")
     let clipboard = NSButton(checkboxWithTitle: T("streaming.rdp.clipboard"), target: nil, action: nil)
     let files = NSButton(checkboxWithTitle: T("streaming.rdp.folder"), target: nil, action: nil)
-    let fields = NSStackView(views: [account, password, clipboard, files])
+    let udpPreference = RdpUdpPreference(deviceId: deviceId)
+    let udp = NSButton(checkboxWithTitle: T("streaming.rdp.udp"), target: nil, action: nil)
+    udp.state = udpPreference.read() ? .on : .off
+    let fields = NSStackView(views: [account, password, clipboard, files, udp])
     fields.orientation = .vertical
     fields.alignment = .leading
     fields.spacing = 8
-    fields.frame = NSRect(x: 0, y: 0, width: 340, height: 122)
+    fields.frame = NSRect(x: 0, y: 0, width: 340, height: 150)
     account.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
     password.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
     dialog.accessoryView = fields
@@ -54,6 +57,7 @@ extension RemoteWindow {
         self.showToast(T("streaming.rdp.required"))
         return
       }
+      udpPreference.write(udp.state == .on)
       var folder: URL?
       if files.state == .on {
         let panel = NSOpenPanel()
@@ -69,7 +73,7 @@ extension RemoteWindow {
       let layout = RdpDisplay.initial(screen: screen, backing: self.window.backingScaleFactor,
                                       scale: RdpScalePreference(deviceId: self.deviceId).read())
       self.startRdp(.init(account: user, password: password.stringValue, drive: self.rdpTransferFolder(), folder: folder,
-                          clipboard: clipboard.state == .on, layout: layout))
+                          clipboard: clipboard.state == .on, udp: udp.state == .on, layout: layout))
     }
   }
 
@@ -84,7 +88,7 @@ extension RemoteWindow {
 
   func startRdp(_ login: RdpLogin) {
     guard bar.rdpAvailable, state == "connected", rdp == nil else { return }
-    let udp = RdpUdpSetting.offers(allowed: RdpUdpSetting.allowed(), trackOpen: rdpUdpOpen)
+    let udp = RdpUdpSetting.offers(allowed: login.udp, trackOpen: rdpUdpOpen)
     guard let client = RdpClient(send: link.sendRdp, sendDatagram: udp ? link.sendRdpUdp : nil) else {
       showToast(T("streaming.rdp.unavailable"))
       return
@@ -162,13 +166,26 @@ extension RemoteWindow {
     client.onEnd = { [weak self, weak client] opened in
       guard let self, let client, self.rdp === client else { return }
       self.endRdp()
-      if RdpUdpSetting.reconnectsOverTcp(endedByUdp: client.endedByUdp, shown: received, cancelled: cancelled) {
+      switch RdpRecovery.after(endedByUdp: client.endedByUdp, failure: client.failure, shown: received, cancelled: cancelled,
+                               resumes: self.rdpResumes, now: Date()) {
+      case .overTcp:
         // As FreeRDP's own clients do: TCP only for the rest of this session, once Windows has let
         // go of the connection that ended (it drops a new one that comes during that teardown).
         self.rdpUdpOpen = false
         self.showToast(T("streaming.rdp.udpFallback"))
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startRdp(login) }
         return
+      case .resume:
+        // Back into the same Windows session, at the window's size from the start, so no resize
+        // follows the connection.
+        self.rdpResumes.append(Date())
+        self.showToast(T("streaming.rdp.driverRestart"))
+        var again = login
+        again.layout = RdpDisplay.layout(points: self.view.bounds.size, backing: self.window.backingScaleFactor,
+                                         scale: RdpScalePreference(deviceId: device).read())
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startRdp(again) }
+        return
+      case .none: break
       }
       if cancelled || received { return }
       guard opened else { self.showToast(T("streaming.rdp.unavailable")); return }

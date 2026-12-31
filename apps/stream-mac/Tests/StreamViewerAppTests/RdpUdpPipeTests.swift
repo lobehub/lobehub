@@ -14,21 +14,45 @@ private func waitUntil(_ condition: () -> Bool) async {
   for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
 }
 
-@Test func rdpUdpIsOffOutOfTheBoxAndOnlyWithTheSwitchAndTheTrack() throws {
+@Test func rdpUdpIsOnForAPcUntilItsSignInBoxIsUnticked() throws {
   let defaults = try #require(UserDefaults(suiteName: "rdp-udp-\(UUID().uuidString)"))
-  #expect(!RdpUdpSetting.allowed(defaults))
-  defaults.set(true, forKey: RdpUdpSetting.key)
-  #expect(RdpUdpSetting.allowed(defaults))
+  let pc = RdpUdpPreference(defaults: defaults, deviceId: "pc-1")
+  #expect(pc.read(), "ticked out of the box")
+  pc.write(false)
+  #expect(!pc.read())
+  #expect(RdpUdpPreference(defaults: defaults, deviceId: "pc-2").read(), "kept per PC")
+  pc.write(true)
+  #expect(pc.read())
   #expect(RdpUdpSetting.offers(allowed: true, trackOpen: true))
   #expect(!RdpUdpSetting.offers(allowed: true, trackOpen: false), "an older PC never opens the track")
   #expect(!RdpUdpSetting.offers(allowed: false, trackOpen: true), "the switch forces TCP")
 }
 
 @Test func onlyAShownConnectionTheUdpTunnelEndedComesBackOverTcp() {
-  #expect(RdpUdpSetting.reconnectsOverTcp(endedByUdp: true, shown: true, cancelled: false))
-  #expect(!RdpUdpSetting.reconnectsOverTcp(endedByUdp: false, shown: true, cancelled: false), "another end is not RDP-UDP's")
-  #expect(!RdpUdpSetting.reconnectsOverTcp(endedByUdp: true, shown: false, cancelled: false), "never shown: the sign-in failed")
-  #expect(!RdpUdpSetting.reconnectsOverTcp(endedByUdp: true, shown: true, cancelled: true))
+  let now = Date()
+  func after(udp: Bool, shown: Bool = true, cancelled: Bool = false) -> RdpRecovery {
+    RdpRecovery.after(endedByUdp: udp, failure: 0, shown: shown, cancelled: cancelled, resumes: [], now: now)
+  }
+  #expect(after(udp: true) == .overTcp)
+  #expect(after(udp: false) == .none, "another end is not RDP-UDP's")
+  #expect(after(udp: true, shown: false) == .none, "never shown: the sign-in failed")
+  #expect(after(udp: true, cancelled: true) == .none)
+}
+
+@Test func aSessionWindowsDisplayDriverEndedComesBackAtMostTwiceAMinute() {
+  let now = Date()
+  func after(failure: UInt32 = RdpRecovery.driverFailure, shown: Bool = true, cancelled: Bool = false, resumes: [TimeInterval] = []) -> RdpRecovery {
+    RdpRecovery.after(endedByUdp: false, failure: failure, shown: shown, cancelled: cancelled,
+                      resumes: resumes.map { now.addingTimeInterval(-$0) }, now: now)
+  }
+  #expect(RdpRecovery.driverFailure == 0x0001_0011, "FreeRDP's ERRINFO_CLOSE_STACK_ON_DRIVER_FAILURE")
+  #expect(after() == .resume)
+  #expect(after(resumes: [20]) == .resume)
+  #expect(after(resumes: [20, 40]) == .none, "a third crash within a minute: Windows keeps failing, stop")
+  #expect(after(resumes: [61, 90]) == .resume, "older ones no longer count")
+  #expect(after(failure: 0x0002_0014) == .none, "a refused password is not a driver crash")
+  #expect(after(shown: false) == .none)
+  #expect(after(cancelled: true) == .none)
 }
 
 @Test func whatThePcSendsOverRdpUdpCountsTowardsTheBitrateTheStatsShow() async throws {
