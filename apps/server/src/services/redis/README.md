@@ -8,7 +8,7 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   minutes. A miss or no Redis runs the aggregate over `agent_operations` directly.
 - `deviceSystemInfo.remember`: principal/device scoped answers, three minute default freshness;
   callers may request a freshness bound through the existing gateway API.
-- `edgeConfig.read`: Edge Config items in the private-network Redis at `INTERNAL_REDIS_URL`, one
+- `edgeConfig.read`: Edge Config items in the private-network Redis at `CONFIG_REDIS_URL`, one
   `edge-config:<item>` key of JSON per item (no `REDIS_PREFIX`), read with one MGET. A missing
   key or invalid JSON reads as not set; a failed read throws, and the
   store is skipped for five seconds after it. Server code reads it through `EdgeConfig` from
@@ -105,7 +105,7 @@ per-scope overrides. A read with a safe answer without Redis (`[]`, `0`, unknown
 A read whose caller must not take "no Redis" for "empty" uses `getPatientRedisServiceClient(scope)`,
 which reads through an open circuit. Add a separate connection only for a
 transport requirement such as pub/sub or blocking commands, or for another Redis instance:
-`getInternalRedisClient()` is the `INTERNAL_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
+`getInternalRedisClient()` is the `CONFIG_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.
 `cache.ts` holds the generic cache/claim policy (read-through caching, the atomic claim with its
 process-local fallback) internal to this directory: it is not re-exported, so callers cannot reach
