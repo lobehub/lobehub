@@ -404,6 +404,7 @@ export class RunRestService extends BaseService {
         ...modelOverride,
         prompt: input.input,
         runAt: input.scheduledAt,
+        trigger: RequestTrigger.Api,
       });
       return {
         id: null,
