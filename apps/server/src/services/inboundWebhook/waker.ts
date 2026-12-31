@@ -226,7 +226,7 @@ export async function wakeInboundWebhook(
       return {
         outcome: kind.groupSignals && (await stillWaiting(db, row, kind)) ? 'more' : outcome,
       };
-    // Settled without a run (paused, feature off): look at what else is waiting.
+    // Settled without a run (paused): look at what else is waiting.
     if (outcome === 'ignored') continue;
     // The run window is the webhook's, not one group's: nothing else may run either.
     if (outcome === 'capped' || !next.groupKey) return { outcome };
@@ -315,10 +315,6 @@ async function runClaim(
       topicId: extra.topicId,
     });
   try {
-    if (!(await kind.isEnabled(row.userId))) {
-      await settle('ignored', 'feature_disabled');
-      return { outcome: 'ignored' };
-    }
     // Resolve whether this wake posts via the single-target completion hook (`direct`), via the
     // whitelisted `deliverToRoute` tool (`routes`), or stays in its Topic (`topic`). When this
     // server has nowhere to post (no Channel implementation), fail fast instead of losing answers.

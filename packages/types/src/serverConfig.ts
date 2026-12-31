@@ -81,8 +81,12 @@ export type IFeatureFlagsState = {
   enableMcpApps: boolean;
   /** Predicted next message in the empty input (`next_message_suggestion`). */
   enableNextMessageSuggestion: boolean | undefined;
-  /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */
-  enableWebhook: boolean | undefined;
+  /**
+   * @deprecated The `webhook` flag is retired and inbound webhooks are always on. Always `true`
+   * because released desktop clients still read it to show the Webhook and Automations entries.
+   * Remove once those clients are no longer supported.
+   */
+  enableWebhook: boolean;
   /**
    * Every agent has a knowledge base of its own, and one tool for all of them
    * (`agent_knowledge_space`). On by default.

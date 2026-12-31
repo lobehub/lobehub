@@ -346,27 +346,6 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     expect((await InboundWebhookModel.queryStalePending(db)).map((r) => r.id)).toEqual([stale.id]);
   });
 
-  it('pages due rows earliest first, continuing after a given row', async () => {
-    const at = (offset: number) => new Date(Date.now() - 10_000 + offset);
-    const rows = await Promise.all(
-      [0, 1000, 1000, 2000].map((offset) =>
-        model.create(input({ nextMaintenanceAt: at(offset), status: 'active' })),
-      ),
-    );
-    const all = await InboundWebhookModel.queryMaintenance(db);
-    expect(all.map((r) => r.id).sort()).toEqual(rows.map((r) => r.id).sort());
-    const pages = [];
-    let after: { id: string; nextMaintenanceAt: Date } | undefined;
-    for (;;) {
-      const page = await InboundWebhookModel.queryMaintenance(db, 1, after);
-      if (!page.length) break;
-      pages.push(page[0].id);
-      after = { id: page[0].id, nextMaintenanceAt: page[0].nextMaintenanceAt! };
-    }
-    // Every row exactly once, in the same order as one unpaged read, ties included.
-    expect(pages).toEqual(all.map((r) => r.id));
-  });
-
   it('atomically reserves a bounded number of wakes and resets an expired hour', async () => {
     const row = await model.create(input({ status: 'active' }));
     const reservations = await Promise.all(
@@ -423,25 +402,6 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     expect(
       await model.updateIfStatus(row.id, { lastError: 'timeout', status: 'error' }, ['active']),
     ).toMatchObject({ lastError: 'timeout', status: 'error', state: {} });
-  });
-
-  it('pushes still-due rows past the sweep without touching ones rescheduled since', async () => {
-    const due = new Date(Date.now() - 1000);
-    const rescheduled = new Date(Date.now() + 60_000);
-    const dueRow = await model.create(input({ nextMaintenanceAt: due, status: 'active' }));
-    const laterRow = await model.create(
-      input({ nextMaintenanceAt: rescheduled, status: 'active' }),
-    );
-    const doneRow = await model.create(input({ nextMaintenanceAt: due, status: 'terminated' }));
-    const until = new Date(Date.now() + 3_600_000);
-
-    await InboundWebhookModel.deferMaintenance(db, [], until);
-    expect((await model.findById(dueRow.id))?.nextMaintenanceAt).toEqual(due);
-
-    await InboundWebhookModel.deferMaintenance(db, [dueRow.id, laterRow.id, doneRow.id], until);
-    expect((await model.findById(dueRow.id))?.nextMaintenanceAt).toEqual(until);
-    expect((await model.findById(laterRow.id))?.nextMaintenanceAt).toEqual(rescheduled);
-    expect((await model.findById(doneRow.id))?.nextMaintenanceAt).toEqual(due);
   });
 
   it('applies topic and user limits, including subscriptions being created or deleted', async () => {

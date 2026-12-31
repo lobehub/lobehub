@@ -17,18 +17,12 @@ import type { ToolRuleRequest } from './types';
 const WEBHOOK = 'builtin-webhook';
 const CHANNEL = 'lobe-channel';
 
-/** The tool facts a server run assembles, with the `webhook` flag as the user resolves it. */
-const run = ({
-  enableWebhook,
-  runtimePluginIds,
-}: {
-  enableWebhook?: boolean;
-  runtimePluginIds?: string[];
-}) => {
+/** The tool facts a server run assembles for a user with no feature flag on. */
+const run = ({ runtimePluginIds }: { runtimePluginIds?: string[] } = {}) => {
   const request: ToolRuleRequest = {
     agent: { chatConfig: {}, plugins: [] },
     // As `toolDiscovery` does: feature-gated tools leave the pool with the disabled ids.
-    disabledPluginIds: getFeatureDisabledToolIds({ enableWebhook }),
+    disabledPluginIds: getFeatureDisabledToolIds({}),
     executionTarget: 'sandbox',
     localExecutionReady: false,
     model: { canUseFC: true },
@@ -45,17 +39,8 @@ const run = ({
 };
 
 describe('webhook tool availability', () => {
-  it('is not offered, discoverable or activatable while the webhook flag is off', () => {
-    for (const enableWebhook of [undefined, false]) {
-      const { pool, rules } = run({ enableWebhook });
-      expect(rules.excludedIdentifiers.has(WEBHOOK)).toBe(true);
-      expect(pool.manifestMap[WEBHOOK]).toBeUndefined();
-      expect(pool.isManifestIngestAllowed(WEBHOOK)).toBe(false);
-    }
-  });
-
-  it('is discoverable on demand with the flag on, never a default tool', () => {
-    const { pool, rules } = run({ enableWebhook: true });
+  it('is discoverable on demand, never a default tool', () => {
+    const { pool, rules } = run();
     expect(rules.excludedIdentifiers.has(WEBHOOK)).toBe(false);
     expect(pool.manifestMap[WEBHOOK]?.identifier).toBe(WEBHOOK);
     expect(rules.defaultToolIds).not.toContain(WEBHOOK);
@@ -70,7 +55,7 @@ describe('webhook tool availability', () => {
   });
 
   it('is discoverable in a Channel run', () => {
-    const { pool, rules } = run({ enableWebhook: true, runtimePluginIds: [CHANNEL] });
+    const { pool, rules } = run({ runtimePluginIds: [CHANNEL] });
     expect(rules.rules[CHANNEL]).toBe(true);
     expect(pool.manifestMap[WEBHOOK]?.identifier).toBe(WEBHOOK);
   });

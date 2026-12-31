@@ -28,7 +28,6 @@ import { redisService } from '@/server/services/redis';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 
 import { listInboundWebhookDeliveries } from './deliveries';
-import { isWebhookEnabled } from './featureGate';
 import { canConfigureInboundWebhook, canManageInboundWebhook, inboundWebhookItems } from './items';
 import { getInboundWebhookKind } from './kinds';
 import {
@@ -46,7 +45,6 @@ import { removeInboundWebhook } from './lifecycle';
 export type InboundWebhookManageErrorCode =
   | 'bad_request'
   | 'conflict'
-  | 'disabled'
   | 'forbidden'
   | 'not_found'
   | 'rate_limited'
@@ -181,11 +179,6 @@ export class InboundWebhookManager {
     return row;
   }
 
-  private async assertEnabled() {
-    if (!(await isWebhookEnabled(this.scope.userId)))
-      throw new InboundWebhookManageError('disabled', 'Webhooks are not enabled.');
-  }
-
   /**
    * Its task, its key, a test run and what callers sent act on the agent: `use` to see, `edit` to
    * change or run. A workspace admin may stop a colleague's webhook without driving that agent.
@@ -211,7 +204,6 @@ export class InboundWebhookManager {
   }
 
   private async manageableGeneric(id: string) {
-    await this.assertEnabled();
     const row = await this.manageable(id);
     return guard(async () => asGeneric(row));
   }
@@ -240,7 +232,6 @@ export class InboundWebhookManager {
 
   deliveryTargets(agentId: string): Promise<InboundWebhookDeliveryTargets> {
     return guard(async () => {
-      await this.assertEnabled();
       await this.assertAgentAccess(agentId, 'edit');
       return listAgentDeliveryTargets(this.db, this.ownScope, agentId);
     });
@@ -251,7 +242,6 @@ export class InboundWebhookManager {
     input: GenericWebhookChanges & { agentId: string },
   ): Promise<InboundWebhookItemWithSecret> {
     return guard(async () => {
-      await this.assertEnabled();
       await this.assertAgentAccess(input.agentId, 'edit');
       const { row, secret } = await createGenericWebhook(this.db, this.ownScope, input);
       await this.audit('webhook.created', row, {
@@ -268,7 +258,6 @@ export class InboundWebhookManager {
     input: GenericWebhookChanges & { paused?: boolean },
   ): Promise<InboundWebhookItem> {
     return guard(async () => {
-      await this.assertEnabled();
       const found = await this.manageable(id);
       // An MCP Events subscription is set up in its conversation; only its name, which is how
       // lists show it, changes here.
@@ -463,12 +452,6 @@ export class InboundWebhookManager {
           'bad_request',
           'This automation does not support checking.',
         );
-      if (!(await kind.isEnabled(row.userId)))
-        // The caller's own feature may be on; it is the owner's that is off.
-        throw new InboundWebhookManageError(
-          'forbidden',
-          'MCP Events is disabled for this subscription owner.',
-        );
       if (!(await redisService.inboundWebhook.claimCheck(row.id)))
         throw new InboundWebhookManageError(
           'rate_limited',
@@ -481,7 +464,7 @@ export class InboundWebhookManager {
         row.workspaceId ?? undefined,
         await KeyVaultsGateKeeper.initWithEnvKey(),
       );
-      await kind.maintain({ db: this.db, featureEnabled: true, model, row });
+      await kind.maintain({ db: this.db, model, row });
       await this.checkChannelDelivery(model, row);
       const updated = await model.findById(row.id);
       if (!updated || updated.status === 'deleting') throw notFound();
