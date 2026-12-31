@@ -36,7 +36,16 @@ const styles = stylex.create({
     fontSize: cssVar.fontSizeSM,
     fontWeight: 500,
     textTransform: 'capitalize',
-    backgroundColor: 'transparent',
+    color: {
+      'default': null,
+      ':is([data-active="true"])': cssVar.colorText,
+      ':is([data-active="false"])': cssVar.colorTextTertiary,
+      ':is([data-active="false"]:hover)': cssVar.colorText,
+    },
+    backgroundColor: {
+      'default': 'transparent',
+      ':is([data-active="true"])': cssVar.colorFillSecondary,
+    },
     backgroundImage: 'none',
     transition: {
       'default': 'color 0.15s ease, background 0.15s ease',
@@ -46,13 +55,6 @@ const styles = stylex.create({
     outlineStyle: { 'default': null, ':focus-visible': 'solid' },
     outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
     outlineOffset: { 'default': null, ':focus-visible': '-1px' },
-  },
-  filterButtonActive: {
-    color: cssVar.colorText,
-    backgroundColor: cssVar.colorFillSecondary,
-  },
-  filterButtonInactive: {
-    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorText },
   },
   filterContainer: {
     overflow: 'hidden',
@@ -350,11 +352,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
               {(['all', 'easy', 'medium', 'hard'] as const).map((f) => (
                 <button
                   data-active={diffFilter === f}
-                  {...stylex.props(
-                    styles.filterButton,
-                    diffFilter === f && styles.filterButtonActive,
-                    diffFilter !== f && styles.filterButtonInactive,
-                  )}
+                  {...stylex.props(styles.filterButton)}
                   key={f}
                   onClick={() => {
                     onDiffFilterChange(f);
