@@ -682,7 +682,7 @@
               "provider": "lobehub"
             }
           },
-          "waits": []
+          "waits": [1000, 2000]
         }
       }
     },
@@ -741,7 +741,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": []
+          "waits": [1000, 2000]
         }
       }
     },
@@ -1918,7 +1918,7 @@
               "message": "terminated"
             }
           },
-          "waits": []
+          "waits": [1000, 2000]
         }
       }
     },
@@ -1981,7 +1981,7 @@
               "traceId": "log-1"
             }
           },
-          "waits": []
+          "waits": [1000, 2000]
         }
       }
     },
