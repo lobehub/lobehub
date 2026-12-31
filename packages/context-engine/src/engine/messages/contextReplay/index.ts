@@ -91,6 +91,7 @@ const structuralProcessors = new Set([
   'GroupRoleTransformProcessor',
   'ActivationResultTrimProcessor',
   'StaleToolResultTrimProcessor',
+  'ScreenCaptureWindowProcessor',
   'PlaceholderVariablesProcessor',
   'ReactionFeedbackProcessor',
   'AgentSenderMessageProcessor',

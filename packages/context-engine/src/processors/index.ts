@@ -44,6 +44,10 @@ export {
   withholdRevokedDocumentReads,
 } from './RevokedDocumentResultFilter';
 export {
+  type ScreenCaptureWindowConfig,
+  ScreenCaptureWindowProcessor,
+} from './ScreenCaptureWindow';
+export {
   cacheEconomicsForProvider,
   DEFAULT_PROTECTED_TOOL_IDENTIFIERS,
   type StaleToolResultTrimConfig,

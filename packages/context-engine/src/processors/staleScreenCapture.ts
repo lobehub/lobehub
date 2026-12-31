@@ -1,6 +1,13 @@
 import type { Message } from '../types';
 
-const COMPUTER_USE = 'builtin-computer-use';
+export const COMPUTER_USE_IDENTIFIER = 'builtin-computer-use';
+
+const TRIMMED_CAPTURE_PREFIX = '[screen capture trimmed';
+
+const imagesOf = ({ pluginState }: Message): unknown[] | undefined => {
+  const images = (pluginState as { images?: unknown } | undefined)?.images;
+  return Array.isArray(images) ? images : undefined;
+};
 
 /**
  * What an old screen capture is trimmed to, or `undefined` for any other result.
@@ -11,14 +18,26 @@ const COMPUTER_USE = 'builtin-computer-use';
  */
 export const trimStaleScreenCapture = (
   identifier: string | undefined,
-  { pluginState }: Message,
+  message: Message,
 ): string | undefined => {
-  const { images, output } = (pluginState ?? {}) as {
-    images?: unknown[];
-    output?: { artifacts?: { file_path?: unknown }[] };
-  };
-  if (identifier !== COMPUTER_USE || !images?.length) return undefined;
+  const images = imagesOf(message);
+  if (identifier !== COMPUTER_USE_IDENTIFIER || !images?.length) return undefined;
 
-  const path = output?.artifacts?.find((artifact) => typeof artifact?.file_path === 'string');
-  return `[screen capture trimmed — the screen may have changed since. Capture again if you need the current screen.${path ? ` The earlier image is still at ${path.file_path}.` : ''}]`;
+  const { output } = (message.pluginState ?? {}) as { output?: { artifacts?: unknown } };
+  const artifacts = Array.isArray(output?.artifacts)
+    ? (output.artifacts as { file_path?: unknown }[])
+    : [];
+  const path = artifacts.find((artifact) => typeof artifact?.file_path === 'string');
+  return `${TRIMMED_CAPTURE_PREFIX} — the screen may have changed since. Capture again if you need the current screen.${path ? ` The earlier image is still at ${path.file_path}.` : ''}]`;
+};
+
+/**
+ * Whether a result is a screen capture, still attached or already trimmed to the
+ * placeholder above. Counting the trimmed ones too keeps a capture's position in
+ * the run fixed when another processor trims it first.
+ */
+export const isScreenCapture = (identifier: string | undefined, message: Message): boolean => {
+  if (identifier !== COMPUTER_USE_IDENTIFIER || message.pluginError) return false;
+  if (imagesOf(message)?.length) return true;
+  return typeof message.content === 'string' && message.content.startsWith(TRIMMED_CAPTURE_PREFIX);
 };

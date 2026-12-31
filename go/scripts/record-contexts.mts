@@ -4,7 +4,7 @@
  * line is one request; the snapshot of a step is part of the next one's input.
  * Lines with a "helper" are calls of the functions around the engine.
  *
- *   TZ=UTC tsx scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] [documents] [libraries] > contexts.jsonl
+ *   TZ=UTC tsx scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] [documents] [libraries] [captures] > contexts.jsonl
  *
  * With "full" every stage's messages are written instead of their digest, and
  * the result. "long" and "flood" record only histories that need trimming,
@@ -12,6 +12,7 @@
  * message is not stored, and the steps have the form they have in memory then.
  * With "documents" the agent loses documents while a turn runs that uses them,
  * and with "libraries" a library that most of the tool calls do not read.
+ * With "captures" most tool calls take a picture of the screen.
  */
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -227,11 +228,38 @@ const aboutLibraries = (cases: Cases) => {
   });
 };
 
+/** The same rows, but most of their calls take a picture of the screen. */
+const asCaptures = (cases: Cases) => {
+  const captures = new Map<unknown, boolean>();
+  const isCapture = (id: unknown) => {
+    if (!captures.has(id)) captures.set(id, cases.chance(0.7));
+    return captures.get(id)!;
+  };
+  const rename = (call: Any, id: unknown) => {
+    if (!isCapture(id)) return call;
+    return call.function ? { ...call, function: { ...call.function, name: 'builtin-computer-use____screenshot' } } : { ...call, apiName: 'screenshot', identifier: 'builtin-computer-use' };
+  };
+  const state = (own: Any) => ({
+    ...own,
+    ...(cases.chance(0.9) && { images: cases.some(2, () => ({ mediaType: 'image/png', url: cases.pick(['https://cdn.example.com/s.png', 'https://cdn.example.com/t.png']) }), 1) }),
+    ...(cases.chance(0.8) && { output: { artifacts: cases.pick<Any>([[{ file_path: `/runs/${cases.int(100)}.png` }], [{ content_type: 'image/png' }, { file_path: '/runs/b.png' }], [{ file_path: 7 }], []]) } }),
+  });
+  return (message: Any): Any => {
+    const id = message.tool_call_id ?? message.id;
+    return {
+      ...message,
+      ...(message.role === 'tool' && isCapture(id) && { ...(message.plugin && { plugin: rename(message.plugin, id) }), pluginState: state(message.pluginState) }),
+      ...Object.fromEntries(['tools', 'tool_calls'].filter((key) => message[key]).map((key) => [key, message[key].map((call: Any) => rename(call, call.id))])),
+      ...(message.children && { children: message.children.map((child: Any) => ({ ...child, ...(child.tools && { tools: child.tools.map((call: Any) => rename(call, call.id)) }) })) }),
+    };
+  };
+};
+
 const conversation = async (cases: Cases, name: string) => {
   const memory = modes.includes('memory');
   const losing = modes.includes('documents');
   const library = modes.includes('libraries');
-  const long = modes.includes('long') || cases.chance(0.12);
+  const long = modes.includes('long') || cases.chance(0.12) || (modes.includes('captures') && cases.chance(0.5));
   const replay = losing || library || cases.chance(0.6);
   cases.webby = cases.chance(0.3);
   cases.files = cases.chance(0.4);
@@ -257,7 +285,8 @@ const conversation = async (cases: Cases, name: string) => {
   }
   // What the size of the results needs to matter.
   if (messages.length > 500) input = { ...input, enableAgentMode: undefined, enableHistoryCount: undefined, enableStaleToolResultTrim: undefined };
-  const adapt = library ? aboutLibraries(cases) : (message: Any) => message;
+  const adapt = library ? aboutLibraries(cases) : modes.includes('captures') ? asCaptures(cases) : (message: Any) => message;
+  if (modes.includes('captures')) messages = messages.map(adapt);
   if (library) {
     input = { ...input, agentGroup: undefined, knowledge: { fileContents: [], knowledgeBases: [{ id: 'kb_1', name: 'Tea' }, ...(cases.chance(0.5) ? [{ id: 'kb_2', name: 'Coffee' }] : [])] } };
     messages = messages.map(adapt);
