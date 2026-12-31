@@ -26,7 +26,7 @@ final class HomeSidebar: NSViewController {
     document.addSubview(stack)
     scroll.documentView = document
 
-    let add = NSButton(title: T("streaming.home.addComputer"), image: NSImage(systemSymbolName: "plus", accessibilityDescription: nil)!,
+    let add = NSButton(title: T("streaming.home.addComputer"), image: NSImage(systemSymbolName: "plus", accessibilityDescription: T("streaming.home.addComputer"))!,
                        target: self, action: #selector(addComputer))
     add.isBordered = false
     add.imagePosition = .imageLeading

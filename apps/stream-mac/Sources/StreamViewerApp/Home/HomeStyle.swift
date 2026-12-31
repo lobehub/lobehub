@@ -92,6 +92,8 @@ enum HomeStyle {
   static func button(_ title: String, symbol: String?, primary: Bool = false, target: AnyObject?, action: Selector?) -> NSButton {
     let button = NSButton(title: title, target: target, action: action)
     if let symbol { button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil); button.imagePosition = .imageLeading }
+    // VoiceOver reads the title, not the symbol's name ("Mac", "flash").
+    button.setAccessibilityLabel(title)
     button.controlSize = .large
     button.bezelStyle = .push
     if primary {
