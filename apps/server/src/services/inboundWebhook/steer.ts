@@ -113,13 +113,16 @@ const canJoin = async (db: LobeChatDatabase, operationId: string, entry: QueuedF
   return !state || canJoinRunningTurn(entry, state);
 };
 
-/** What a run of the conversation itself carries: one a person started, or one from before triggers. */
-const isRunOfPerson = ({ trigger }: AgentOperationItem) =>
-  !trigger || trigger === RequestTrigger.Chat;
+/**
+ * A run that answers only in its conversation: one a person started, or one from before triggers.
+ * Not one with hooks: in the Topic of a Task, what it says at its end becomes the Task's result.
+ */
+const isRunOfPerson = ({ metadata, trigger }: AgentOperationItem) =>
+  (!trigger || trigger === RequestTrigger.Chat) && !(metadata?._hooks as unknown[])?.length;
 
 /**
  * Where a run reports, or undefined when a batch must not join it. Only known kinds of runs count:
- * any other can answer elsewhere (a bot in its chat, a Channel) or have tools of its caller (the
+ * any other can answer elsewhere (a bot in its chat, a Channel, a Task) or have tools of its caller (the
  * Runs and Responses APIs), none of which the webhook's own run would reach.
  */
 const targetsOfRun = (run?: AgentOperationItem | null): string | undefined => {

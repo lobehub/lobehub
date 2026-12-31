@@ -339,14 +339,16 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('webhook calls during a
     expect(await wake()).toMatchObject({ outcome: 'steered' });
   });
 
-  it.each(['api', 'openapi', 'bot', 'channel', 'inbox'])(
+  it.each(['api', 'openapi', 'bot', 'channel', 'inbox', 'chat in the Topic of a Task'])(
     'wait for a run that can answer elsewhere or has tools of its caller (%s)',
-    async (trigger) => {
+    async (kind) => {
+      const [trigger, ofTask] = kind.split(' in ');
       await db.delete(signals).where(eq(signals.userId, userId));
       await db.insert(topics).values({ agentId, id: scope.topicId, userId });
       await db.insert(agentOperations).values({
         agentId,
         id: 'op-caller',
+        ...(ofTask && { metadata: { _hooks: [{ id: 'task-on-complete', type: 'onComplete' }] } }),
         status: 'running',
         topicId: scope.topicId,
         trigger,
