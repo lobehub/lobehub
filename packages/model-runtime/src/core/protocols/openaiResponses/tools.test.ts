@@ -52,7 +52,7 @@ describe('convertChatCompletionToolToResponseTool', () => {
         mode: { anyOf: [{ type: 'string' }, { type: 'null' }] },
         query: { type: 'string' },
       },
-      required: ['query'],
+      required: ['mode', 'query'],
       type: 'object',
     };
 
@@ -65,6 +65,73 @@ describe('convertChatCompletionToolToResponseTool', () => {
       type: 'function',
     });
     expect(converted).not.toHaveProperty('strict');
+  });
+
+  // Production: Channel `postMessage` declares `progress` optional and refuses it next to
+  // `channelId`. Strict mode made every property required, so GPT had to send both and all
+  // 20 posts of a run were refused.
+  it('declares a schema with an optional property non-strict, so the model can omit it', () => {
+    const parameters = {
+      additionalProperties: false,
+      properties: {
+        channelId: { type: 'string' },
+        content: { type: 'string' },
+        progress: { enum: ['update', 'action'], type: 'string' },
+      },
+      required: ['channelId', 'content'],
+      type: 'object',
+    };
+
+    expect(convertChatCompletionToolToResponseTool(tool(parameters))).toEqual({
+      description: 'test tool',
+      name: 'test____tool',
+      parameters,
+      strict: false,
+      type: 'function',
+    });
+  });
+
+  it.each([
+    ['no required list', { properties: { a: { type: 'string' } } }],
+    [
+      'an optional property of an array item',
+      {
+        properties: {
+          list: {
+            items: { properties: { a: { type: 'string' } }, required: [], type: 'object' },
+            type: 'array',
+          },
+        },
+        required: ['list'],
+      },
+    ],
+    [
+      'an object that lists no properties',
+      { properties: { params: { type: 'object' } }, required: ['params'] },
+    ],
+    [
+      'a nullable object that lists no properties',
+      { properties: { params: { type: ['object', 'null'] } }, required: ['params'] },
+    ],
+    [
+      'a map',
+      {
+        properties: {
+          env: { additionalProperties: { type: 'string' }, properties: {}, type: 'object' },
+        },
+        required: ['env'],
+      },
+    ],
+  ])('declares a schema strict mode would tighten non-strict: %s', (_, parameters) => {
+    expect(
+      convertChatCompletionToolToResponseTool(tool({ type: 'object', ...parameters })),
+    ).toMatchObject({ strict: false });
+  });
+
+  it('keeps a tool that takes no arguments as it was', () => {
+    expect(
+      convertChatCompletionToolToResponseTool(tool({ properties: {}, type: 'object' })),
+    ).not.toHaveProperty('strict');
   });
 
   it('declares a union schema such as modifyNodes non-strict', () => {
@@ -147,9 +214,10 @@ describe('convertChatCompletionToolToResponseTool', () => {
     const parameters = {
       properties: {
         not: { type: 'boolean' },
-        shape: { const: { oneOf: [] }, type: 'object' },
+        shape: { const: { oneOf: [] }, type: 'string' },
         variant: { enum: ['oneOf', 'allOf'], type: 'string' },
       },
+      required: ['not', 'shape', 'variant'],
       type: 'object',
     };
 

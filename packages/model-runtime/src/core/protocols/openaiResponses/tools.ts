@@ -48,16 +48,37 @@ const SUBSCHEMA_KEYWORDS = [
 ] as const;
 
 /**
- * Whether a schema uses a keyword strict mode does not support, anywhere a subschema can
- * sit. Only schema positions are visited: a property that happens to be named `not`, or an
- * `enum` / `const` / `default` value shaped like a schema, is data.
+ * Whether strict mode would change what an object schema accepts. It makes every property
+ * required and allows no property that is not listed, so an optional argument has to be
+ * sent, and a free-form object can only be empty.
  */
-const usesStrictUnsupportedKeyword = (schema: unknown): boolean => {
-  if (Array.isArray(schema)) return schema.some(usesStrictUnsupportedKeyword);
+const isTightenedByStrictMode = ({
+  additionalProperties,
+  properties,
+  required,
+  type,
+}: Record<string, unknown>): boolean => {
+  if (additionalProperties !== undefined && additionalProperties !== false) return true;
+  if (!properties || typeof properties !== 'object')
+    return type === 'object' || (Array.isArray(type) && type.includes('object'));
+
+  const requiredNames: unknown[] = Array.isArray(required) ? required : [];
+  return Object.keys(properties).some((name) => !requiredNames.includes(name));
+};
+
+/**
+ * Whether strict mode cannot express a schema as written, anywhere a subschema can sit:
+ * it uses an unsupported keyword, or {@link isTightenedByStrictMode}. Only schema positions
+ * are visited: a property that happens to be named `not`, or an `enum` / `const` /
+ * `default` value shaped like a schema, is data.
+ */
+const breaksStrictMode = (schema: unknown): boolean => {
+  if (Array.isArray(schema)) return schema.some(breaksStrictMode);
   if (!schema || typeof schema !== 'object') return false;
 
   const node = schema as Record<string, unknown>;
   if (STRICT_UNSUPPORTED_KEYWORDS.some((keyword) => keyword in node)) return true;
+  if (isTightenedByStrictMode(node)) return true;
 
   for (const keyword of SUBSCHEMA_MAP_KEYWORDS) {
     const map = node[keyword];
@@ -65,17 +86,17 @@ const usesStrictUnsupportedKeyword = (schema: unknown): boolean => {
       map &&
       typeof map === 'object' &&
       !Array.isArray(map) &&
-      Object.values(map).some(usesStrictUnsupportedKeyword)
+      Object.values(map).some(breaksStrictMode)
     )
       return true;
   }
 
-  return SUBSCHEMA_KEYWORDS.some((keyword) => usesStrictUnsupportedKeyword(node[keyword]));
+  return SUBSCHEMA_KEYWORDS.some((keyword) => breaksStrictMode(node[keyword]));
 };
 
 /**
- * Whether a tool's `parameters` schema is one strict mode cannot express. Besides the
- * keywords above anywhere in the schema, strict mode requires an object root, so a root
+ * Whether a tool's `parameters` schema is one strict mode cannot express. Besides what
+ * {@link breaksStrictMode} finds anywhere in the schema, strict mode requires an object root, so a root
  * `anyOf` (a common discriminated-union shape) is unsupported too; `anyOf` below the root
  * is fine.
  */
@@ -84,7 +105,7 @@ const isStrictUnsupportedParameters = (parameters: unknown): boolean =>
     typeof parameters === 'object' &&
     !Array.isArray(parameters) &&
     'anyOf' in parameters) ||
-  usesStrictUnsupportedKeyword(parameters);
+  breaksStrictMode(parameters);
 
 /**
  * Convert a Chat Completions function tool into a Responses function tool.
@@ -103,7 +124,12 @@ const isStrictUnsupportedParameters = (parameters: unknown): boolean =>
  * replayed with the history, every later turn of the conversation fails. Such a tool is
  * declared `strict: false` explicitly, the way Codex declares all of its tools: it was
  * already running non-strict at the top level, so only the item's validation changes.
- * Schemas strict mode can express keep their exact previous serialization, and a
+ *
+ * A schema strict mode can only take by tightening it is declared `strict: false` too.
+ * With `strict` omitted, OpenAI rewrites it: optional properties become required, so the
+ * model has to invent a value for each. Channel `postMessage` refuses `progress` next to
+ * `channelId`, and GPT could not leave it out.
+ * Schemas strict mode can express as written keep their exact previous serialization, and a
  * `strict` the caller set is kept as is.
  */
 export const convertChatCompletionToolToResponseTool = (
