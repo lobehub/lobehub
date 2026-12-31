@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { DEFAULT_SYSTEM_AGENT_CONFIG } from '@lobechat/const';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 
@@ -46,6 +46,10 @@ describe('resolveWorkspaceModel', () => {
     mocks.llmConfig = {};
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('uses the default model in a workspace without a key for the picked provider', async () => {
     await expect(resolve()).resolves.toEqual({ model, provider });
     expect(mocks.getAiProviderById).toHaveBeenCalledWith('deepseek', 'ws-1');
@@ -61,6 +65,27 @@ describe('resolveWorkspaceModel', () => {
     mocks.llmConfig = { DEEPSEEK_API_KEY: 'sk-server' };
 
     await expect(resolve()).resolves.toEqual(picked);
+  });
+
+  it.each([
+    ['ollama', 'OLLAMA_PROXY_URL'],
+    ['magpie', 'MAGPIE_PROXY_URL'],
+    ['lmstudio', 'LMSTUDIO_PROXY_URL'],
+    ['unsloth', 'UNSLOTH_PROXY_URL'],
+  ])('keeps %s, which takes no key, when the deployment supplies its address', async (id, env) => {
+    mocks.getAiProviderById.mockResolvedValue({ id });
+    const local = { model: 'qwen3', provider: id };
+    vi.stubEnv(env, '');
+    await expect(resolve(local)).resolves.toEqual({ model, provider });
+
+    vi.stubEnv(env, 'http://models.internal:1234');
+    await expect(resolve(local)).resolves.toEqual(local);
+  });
+
+  it('uses the default model when the deployment supplies an address but no key', async () => {
+    vi.stubEnv('DEEPSEEK_PROXY_URL', 'https://proxy.internal');
+
+    await expect(resolve()).resolves.toEqual({ model, provider });
   });
 
   it('keeps a local model that runs on the device of the user', async () => {

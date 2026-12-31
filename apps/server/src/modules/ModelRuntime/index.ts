@@ -30,7 +30,7 @@ import {
 import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
-import { getDefaultModelProviderList } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList, isLocalProvider } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
@@ -767,8 +767,8 @@ export const hasProviderConnection = async (
   return (
     Object.keys(account).length > 0 ||
     !!options.deploymentCredential ||
-    // Ollama takes no key: an address from the deployment is all it needs.
-    (runtimeProvider === ModelProvider.Ollama && !!options.baseURL)
+    // A local provider takes no key: an address from the deployment is all it needs.
+    (isLocalProvider(runtimeProvider) && !!options.baseURL)
   );
 };
 
