@@ -116,7 +116,6 @@ const TabItem = memo<TabItemProps>(
     // merely transparent. A lone tab is not closable at all (see tabClose).
     const closable = isTabClosable(totalCount);
     const closeInert = !closable || (tier !== 'full' && tier !== 'compact');
-    const closeRevealable = !closeInert;
 
     const isDragging = !!drag;
 
@@ -330,7 +329,7 @@ const TabItem = memo<TabItemProps>(
           {...stylex.props(
             styles.tabTitle,
             tier === 'icon' && styles.tabTitleHidden,
-            closeRevealable && styles.tabTitleReserved,
+            closable && (tier === 'full' || tier === 'compact') && styles.tabTitleReserved,
           )}
         >
           {meta.title}
@@ -342,7 +341,10 @@ const TabItem = memo<TabItemProps>(
           size="small"
           style={CLOSE_BUTTON_STYLE}
           className={
-            stylex.props(styles.closeIcon, closeRevealable && styles.closeIconRevealed).className
+            stylex.props(
+              styles.closeIcon,
+              closable && (tier === 'full' || tier === 'compact') && styles.closeIconRevealed,
+            ).className
           }
           onClick={handleClose}
         />

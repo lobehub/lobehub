@@ -8,7 +8,6 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
-import { sx } from '@/styles/sx';
 
 import { APP_ICONS } from './apps';
 import { useOpenInApp } from './useOpenInApp';
@@ -106,8 +105,12 @@ const OpenInAppButton = memo<OpenInAppButtonProps>(({ workingDirectory, classNam
   if (!isDesktop || !workingDirectory) return null;
   if (!ready) return null;
 
+  const wrapperClassName = [stylex.props(styles.root).className, className]
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <div {...sx(styles.root, className)}>
+    <div className={wrapperClassName}>
       <Tooltip title={t('tooltip', { appName: defaultDisplayName })}>
         <div
           aria-label={t('tooltip', { appName: defaultDisplayName })}

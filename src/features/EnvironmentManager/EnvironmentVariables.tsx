@@ -135,7 +135,6 @@ const EnvRow = memo<{
   onRemove: () => Promise<void>;
   onSave: (entry: Entry) => Promise<void>;
 }>(({ divided, entry, onRemove, onSave }) => {
-  const rowClassName = stylex.props(styles.row, divided && styles.rowDivided).className;
   const { t } = useTranslation('setting');
   const { t: tCommon } = useTranslation('common');
   const [draft, setDraft] = useState<Entry | null>(null);
@@ -160,7 +159,13 @@ const EnvRow = memo<{
 
   if (draft) {
     return (
-      <Flexbox horizontal align={'center'} className={rowClassName} gap={8} wrap={'wrap'}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.row, divided && styles.rowDivided).className}
+        gap={8}
+        wrap={'wrap'}
+      >
         <Input
           autoFocus
           aria-invalid={!!error}
@@ -221,7 +226,13 @@ const EnvRow = memo<{
   }
 
   return (
-    <Flexbox horizontal align={'center'} className={rowClassName} gap={8} wrap={'wrap'}>
+    <Flexbox
+      horizontal
+      align={'center'}
+      className={stylex.props(styles.row, divided && styles.rowDivided).className}
+      gap={8}
+      wrap={'wrap'}
+    >
       <span {...sx(styles.mono, { flex: 1 })}>{entry[0]}</span>
       {/* Shown, not starred out: the hint above says these are stored in the
           clear and copied into every instance, and a mask would promise a

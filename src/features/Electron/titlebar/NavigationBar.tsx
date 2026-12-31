@@ -51,13 +51,10 @@ const styles = stylex.create({
     borderRadius: { 'default': null, ':is([data-popup-open])': cssVar.borderRadiusSM },
     backgroundColor: { 'default': null, ':is([data-popup-open])': cssVar.colorFillTertiary },
   },
-  // Applied with data-resizing: the titlebar follows the sidebar width without a transition.
-  resizing: {
-    transition: 'none',
-  },
   root: {
     transition: {
       'default': `width 0.2s ${cssVar.motionEaseOut}`,
+      ':is([data-resizing])': 'none',
       '@media (prefers-reduced-motion: reduce)': 'none',
     },
   },
@@ -119,7 +116,7 @@ const NavigationBar = memo(() => {
     <Flexbox
       horizontal
       align="center"
-      className={stylex.props(styles.root, navPanelResizing && styles.resizing).className}
+      className={stylex.props(styles.root).className}
       data-resizing={navPanelResizing || undefined}
       data-width={leftPanelWidth}
       gap={8}
