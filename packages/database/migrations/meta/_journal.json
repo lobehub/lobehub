@@ -1869,6 +1869,13 @@
       "when": 1798616673844,
       "tag": "0266_device_auth_decoupling",
       "breakpoints": true
+    },
+    {
+      "idx": 267,
+      "version": "7",
+      "when": 1798715257622,
+      "tag": "0267_task_channel_read_allowance",
+      "breakpoints": true
     }
   ],
   "version": "6"

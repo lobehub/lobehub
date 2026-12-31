@@ -1,11 +1,13 @@
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
+import type { TaskChannelReadAllowance } from './channelRead';
 import type { TaskCredentialAllowance } from './credential';
 import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
 import { readTaskChannelDelivery } from './delivery';
 import type { TaskLabelRef } from './label';
 
 export * from './archive';
+export * from './channelRead';
 export * from './credential';
 export * from './delivery';
 export * from './execution';
@@ -415,6 +417,8 @@ export interface TaskItem {
   assigneeAgentId: string | null;
   assigneeUserId: string | null;
   automationMode: TaskAutomationMode | null;
+  /** Whether the Task's own ticks may read Channels. See `TaskChannelReadAllowance`. */
+  channelReadAllowance?: TaskChannelReadAllowance | null;
   completedAt: Date | null;
   config: unknown;
   context: unknown;
@@ -523,6 +527,7 @@ export interface NewTask {
   assigneeAgentId?: string | null;
   assigneeUserId?: string | null;
   automationMode?: TaskAutomationMode | null;
+  channelReadAllowance?: TaskChannelReadAllowance | null;
   completedAt?: Date | null;
   config?: unknown;
   context?: unknown;

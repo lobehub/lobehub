@@ -10,12 +10,13 @@ import { isUniqueViolation } from '../../utils/uniqueViolation';
 export const DEFAULT_TASK_IDENTIFIER_PREFIX = 'T';
 
 /**
- * Columns no create or update writes. `credentialAllowance` has its own writer
- * (`TaskModel.setCredentialAllowance`), reached only from a person's own session:
- * an Agent's tool or the CLI must never be able to hand itself saved credentials.
+ * Columns no create or update writes. `credentialAllowance` and `channelReadAllowance` have their
+ * own writers (`TaskModel.setCredentialAllowance`, `setChannelReadAllowance`), reached only from a
+ * person's own session: an Agent's tool or the CLI must never be able to hand itself saved
+ * credentials or a person's Channels.
  */
 export type TaskProtectedColumn =
-  'createdByUserId' | 'credentialAllowance' | 'id' | 'identifier' | 'seq';
+  'channelReadAllowance' | 'createdByUserId' | 'credentialAllowance' | 'id' | 'identifier' | 'seq';
 
 /** Columns whose change is worth a line in the task activity feed. */
 export const TRACKED_TASK_COLUMNS = [

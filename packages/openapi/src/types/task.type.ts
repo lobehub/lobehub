@@ -299,12 +299,23 @@ const TaskCredentialAllowanceSchema = z
   })
   .meta({ id: 'TaskCredentialAllowance' });
 
+const TaskChannelReadAllowanceSchema = z
+  .object({
+    agentId: z.string(),
+    allowedAt: z.string(),
+    allowedBy: z.string(),
+    contentHash: z.string(),
+  })
+  .meta({ id: 'TaskChannelReadAllowance' });
+
 const taskRowShape = {
   accessedAt: dateTimeSchema,
   archivedAt: dateTimeSchema.nullable(),
   assigneeAgentId: z.string().nullable(),
   assigneeUserId: z.string().nullable(),
   automationMode: TaskAutomationModeSchema.nullable(),
+  /** Whether the Task's own ticks may read Channels, set only by its creator in LobeHub. */
+  channelReadAllowance: TaskChannelReadAllowanceSchema.nullable(),
   completedAt: dateTimeSchema.nullable(),
   config: TaskConfigSchema.nullable(),
   context: TaskContextSchema.nullable(),

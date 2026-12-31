@@ -10,7 +10,11 @@ import { seqOwnership, type TaskModelContext, taskOwnership } from './context';
 import { normalizeTaskRefs, type TaskProtectedColumn } from './utils';
 
 const withoutProtectedColumns = <T extends Record<string, unknown>>(data: T) => {
-  const { credentialAllowance: _, ...rest } = data as T & { credentialAllowance?: unknown };
+  const {
+    channelReadAllowance: _read,
+    credentialAllowance: _credentials,
+    ...rest
+  } = data as T & { channelReadAllowance?: unknown; credentialAllowance?: unknown };
   return rest;
 };
 

@@ -3853,6 +3853,7 @@ export type TaskListItem = {
     assigneeAgentId: string | null;
     assigneeUserId: string | null;
     automationMode: 'heartbeat' | 'schedule' | null;
+    channelReadAllowance: TaskChannelReadAllowance | null;
     completedAt: string | null;
     config: TaskConfig | null;
     context: TaskContext | null;
@@ -3892,6 +3893,13 @@ export type TaskListItem = {
         completed: number;
         total: number;
     };
+};
+
+export type TaskChannelReadAllowance = {
+    agentId: string;
+    allowedAt: string;
+    allowedBy: string;
+    contentHash: string;
 };
 
 export type TaskConfig = {
@@ -4025,6 +4033,7 @@ export type Task = {
     assigneeAgentId: string | null;
     assigneeUserId: string | null;
     automationMode: 'heartbeat' | 'schedule' | null;
+    channelReadAllowance: TaskChannelReadAllowance | null;
     completedAt: string | null;
     config: TaskConfig | null;
     context: TaskContext | null;

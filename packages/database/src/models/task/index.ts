@@ -3,6 +3,7 @@ import type {
   NewTask,
   TaskActivityLogPayload,
   TaskActivityLogType,
+  TaskChannelReadAllowance,
   TaskCredentialAllowance,
   TaskItem,
   TaskVerifyConfig,
@@ -414,6 +415,22 @@ export class TaskModel {
     const [task] = await this.db
       .update(tasks)
       .set({ credentialAllowance: allowance, updatedAt: new Date() })
+      .where(and(eq(tasks.id, id), taskOwnership(this.ctx)))
+      .returning();
+    return task ?? null;
+  }
+
+  /**
+   * The only writer of `channel_read_allowance` (`null` clears it). Callers are responsible for the
+   * person check: see `task.setChannelReadAllowance`.
+   */
+  async setChannelReadAllowance(
+    id: string,
+    allowance: TaskChannelReadAllowance | null,
+  ): Promise<TaskItem | null> {
+    const [task] = await this.db
+      .update(tasks)
+      .set({ channelReadAllowance: allowance, updatedAt: new Date() })
       .where(and(eq(tasks.id, id), taskOwnership(this.ctx)))
       .returning();
     return task ?? null;

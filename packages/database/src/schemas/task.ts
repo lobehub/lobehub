@@ -3,6 +3,7 @@ import type {
   BriefMetadata,
   TaskActivityLogPayload,
   TaskActivityLogType,
+  TaskChannelReadAllowance,
   TaskCredentialAllowance,
 } from '@lobechat/types';
 import { isNotNull, isNull, sql } from 'drizzle-orm';
@@ -97,6 +98,8 @@ export const tasks = pgTable(
     // Saved credentials the Task's own scheduled / heartbeat runs may use. Kept out of `config`,
     // which Task updates, Agent tools and the CLI all write: only the responsible person's own session sets it.
     credentialAllowance: jsonb('credential_allowance').$type<TaskCredentialAllowance>(),
+    /** Whether the Task's own runs may read Channels, set only by its creator in LobeHub. */
+    channelReadAllowance: jsonb('channel_read_allowance').$type<TaskChannelReadAllowance>(),
     error: text('error'),
 
     // Visibility (mirrors agent.visibility semantics). Workspace-mode rows can be

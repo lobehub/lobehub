@@ -11897,6 +11897,10 @@ components:
                 - heartbeat
                 - schedule
             - type: "null"
+        channelReadAllowance:
+          anyOf:
+            - $ref: "#/components/schemas/TaskChannelReadAllowance"
+            - type: "null"
         completedAt:
           anyOf:
             - type: string
@@ -12068,6 +12072,7 @@ components:
         - assigneeAgentId
         - assigneeUserId
         - automationMode
+        - channelReadAllowance
         - completedAt
         - config
         - context
@@ -12104,6 +12109,22 @@ components:
         - workspaceId
         - labels
       additionalProperties: false
+    TaskChannelReadAllowance:
+      type: object
+      properties:
+        agentId:
+          type: string
+        allowedAt:
+          type: string
+        allowedBy:
+          type: string
+        contentHash:
+          type: string
+      required:
+        - agentId
+        - allowedAt
+        - allowedBy
+        - contentHash
     TaskConfig:
       type: object
       properties:
@@ -12388,6 +12409,10 @@ components:
                 - heartbeat
                 - schedule
             - type: "null"
+        channelReadAllowance:
+          anyOf:
+            - $ref: "#/components/schemas/TaskChannelReadAllowance"
+            - type: "null"
         completedAt:
           anyOf:
             - type: string
@@ -12540,6 +12565,7 @@ components:
         - assigneeAgentId
         - assigneeUserId
         - automationMode
+        - channelReadAllowance
         - completedAt
         - config
         - context
