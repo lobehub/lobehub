@@ -513,11 +513,23 @@ const DeviceCard = memo<DeviceCardProps>(
                   {displayName}
                 </Text>
                 {isCodingPlanDevice(device) && <CodingPlanDeviceBadge />}
-                {device.scope === 'workspace' &&
-                  device.visibility === 'private' &&
-                  !adminGovernance?.memberPrivateBadge && (
+                {adminGovernance?.memberPrivateBadge ? (
+                  <Tooltip title={adminGovernance.privateLockTooltip}>
+                    <Tag
+                      color={'warning'}
+                      icon={<Icon icon={LockIcon} />}
+                      size={'small'}
+                      style={{ flex: 'none' }}
+                    >
+                      {adminGovernance.memberPrivateBadge}
+                    </Tag>
+                  </Tooltip>
+                ) : (
+                  device.scope === 'workspace' &&
+                  device.visibility === 'private' && (
                     <PrivateLockIcon title={adminGovernance?.privateLockTooltip} />
-                  )}
+                  )
+                )}
               </Flexbox>
               <Flexbox
                 horizontal
@@ -525,20 +537,6 @@ const DeviceCard = memo<DeviceCardProps>(
                 gap={6}
                 style={{ minWidth: 0, overflow: 'hidden' }}
               >
-                {adminGovernance?.memberPrivateBadge && (
-                  <Tooltip title={adminGovernance.privateLockTooltip}>
-                    <Tag
-                      color={'warning'}
-                      icon={<Icon icon={LockIcon} />}
-                      size={'small'}
-                      style={{ flex: 'none', maxWidth: 180 }}
-                    >
-                      <Text ellipsis fontSize={12} style={{ color: 'inherit' }}>
-                        {adminGovernance.memberPrivateBadge}
-                      </Text>
-                    </Tag>
-                  </Tooltip>
-                )}
                 {platformLabel && !isGovernanceOnly && (
                   <Text fontSize={13} style={{ flex: 'none' }} type={'secondary'}>
                     {platformLabel}
