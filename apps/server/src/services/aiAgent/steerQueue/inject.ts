@@ -67,7 +67,7 @@ export const injectQueuedFollowUp = async (
     (entry) => !!entry.subAgentSteer,
   );
   // One author per message: a different sender's follow-ups wait their turn.
-  const { agentSender, taken: joining } = takeSameSenderFollowUps(joinable);
+  const { agentSender, externalOrigin, taken: joining } = takeSameSenderFollowUps(joinable);
   const held = entries.filter((entry) => !joining.includes(entry));
   // Back at the head, for the hand-back at the next decision point. Should
   // that fail, they stay in the batch and return when it lapses.
@@ -87,7 +87,7 @@ export const injectQueuedFollowUp = async (
       return;
     }
 
-    if (agentSender) {
+    if (agentSender || externalOrigin) {
       const recorded = await new AgentOperationModel(
         ctx.db,
         ctx.userId,
@@ -115,6 +115,7 @@ export const injectQueuedFollowUp = async (
       groupId,
       metadata: buildUserTurnMetadata({
         agentSender,
+        externalOrigin,
         // Sent when typed, in the run's timezone, not when the run took it.
         sentAt: buildSentAt(followUpsSentAt(joining), state.world?.userTimezone),
         steer: true,

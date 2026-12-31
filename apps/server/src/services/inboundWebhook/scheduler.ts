@@ -12,3 +12,19 @@ export async function scheduleInboundWebhookWake(id: string, delaySeconds = 10):
     throw error;
   }
 }
+
+/**
+ * Wake one group (thread) of a webhook for a delivery: at once when nothing came in lately, else
+ * at the end of the current 10-second window, together with everything else that comes in by then.
+ */
+export async function scheduleInboundWebhookGroupWake(id: string, group: string): Promise<void> {
+  const delayMs = await redisService.inboundWebhook.enterWakeWindow(id, group);
+  if (delayMs === undefined) return;
+  try {
+    await InboundWebhookWorkflow.triggerWake({ group, id }, Math.ceil(delayMs / 1000));
+  } catch (error) {
+    console.error('[inboundWebhook:schedule] Could not enqueue wake', id, error);
+    await redisService.inboundWebhook.leaveWakeWindow(id, group);
+    throw error;
+  }
+}

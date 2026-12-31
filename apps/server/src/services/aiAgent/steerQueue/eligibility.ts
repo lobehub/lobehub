@@ -29,7 +29,7 @@ const canonical = (value: unknown): string =>
  * way.
  */
 const matchesRunningTurnSettings = (
-  request: QueuedFollowUp['request'],
+  { externalOrigin, request }: QueuedFollowUp,
   turn: RunningTurn,
 ): boolean => {
   const runDeviceId = turn.deviceId;
@@ -39,10 +39,11 @@ const matchesRunningTurnSettings = (
   if (request.clientProtocol && request.clientProtocol !== (turn.clientProtocol ?? 1)) {
     return false;
   }
-  if (!!request.acceptsArtboardWorks !== !!turn.acceptsArtboardWorks) return false;
-  if (!!request.acceptsFileWorks !== !!turn.acceptsFileWorks) return false;
-  if (!!request.acceptsImageToolErrorCard !== !!turn.acceptsImageToolErrorCard) {
-    return false;
+  // What the client can show. An outside event was sent from no client.
+  if (!externalOrigin) {
+    if (!!request.acceptsArtboardWorks !== !!turn.acceptsArtboardWorks) return false;
+    if (!!request.acceptsFileWorks !== !!turn.acceptsFileWorks) return false;
+    if (!!request.acceptsImageToolErrorCard !== !!turn.acceptsImageToolErrorCard) return false;
   }
 
   if (request.llmExecutor) {
@@ -83,5 +84,5 @@ export const canJoinTurn = (entry: QueuedFollowUp, turn: RunningTurn): boolean =
   if (!request.agentId || !runAgentId || request.agentId !== runAgentId) return false;
   if (entry.subAgentSteer) return true;
 
-  return matchesRunningTurnSettings(request, turn);
+  return matchesRunningTurnSettings(entry, turn);
 };

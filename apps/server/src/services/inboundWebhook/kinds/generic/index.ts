@@ -52,6 +52,7 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
       .slice(0, MAX_EVENTS_PER_PROMPT);
   },
   isEnabled: isWebhookEnabled,
+  live: true,
   async parseDelivery(ctx, request) {
     if (ctx.row.status === 'paused')
       return { response: { error: 'Webhook is paused' }, status: 409 };

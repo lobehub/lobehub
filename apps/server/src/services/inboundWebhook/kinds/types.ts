@@ -108,6 +108,12 @@ export interface InboundWebhookKindHandler<K extends InboundWebhookKind = Inboun
     exclude: ReadonlySet<string>,
   ) => SignalItem[];
   isEnabled: (userId: string) => Promise<boolean>;
+  /**
+   * Deliveries are a conversation with the Agent: the first one wakes it at once, later ones are
+   * merged per group in 10-second windows, and join the run that is live in their Topic. Absent:
+   * each wake waits 10 seconds and then for the Topic to be free. Needs `groupKey`.
+   */
+  readonly live?: boolean;
   maintain?: (ctx: InboundWebhookContext<K>) => Promise<void>;
   /** After a new delivery is stored, before it is acknowledged (e.g. advance a stream cursor). */
   onPersisted?: (ctx: InboundWebhookContext<K>, event: NormalizedWebhookEvent) => Promise<void>;

@@ -56,8 +56,8 @@ export class TurnFollowUps {
   /** Hands a message to the running turn. The same entry can be handed over again. */
   private async give(operation: HostOperation, entry: QueuedFollowUp, queued = 0): Promise<Given> {
     const { db, signal, store } = this.services;
-    const { agentSender, request } = entry;
-    if (agentSender) {
+    const { agentSender, externalOrigin, request } = entry;
+    if (agentSender || externalOrigin) {
       // From here on the turn does not only answer what its user typed.
       const model = new AgentOperationModel(
         db,
@@ -83,6 +83,7 @@ export class TurnFollowUps {
           metadataJson: JSON.stringify({
             ...buildUserTurnMetadata({
               agentSender,
+              externalOrigin,
               steer: true,
               trigger: request.trigger ?? RequestTrigger.Chat,
             }),
@@ -198,6 +199,11 @@ export class TurnFollowUps {
         }),
       );
     return 'queued';
+  }
+
+  /** Whether this turn could take the message in, by the settings it started with. */
+  async couldJoin(turnId: string, entry: QueuedFollowUp) {
+    return this.joins(await findTurn(this.services.db, turnId), entry);
   }
 
   private joins = async (operation: HostOperation, entry: QueuedFollowUp) =>

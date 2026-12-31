@@ -128,6 +128,7 @@ This foundation does not migrate existing runtime, bot or OAuth stores.
   state is written under both the channel and a Discord thread key. Every read returns
   `undefined` without Redis; the caller waits for nothing and falls back to its existing wake.
 
-- `inboundWebhook`: delivery replay claims (24 hours), wake debounce (10 seconds), manual checks
+- `inboundWebhook`: delivery replay claims (24 hours), wake debounce (10 seconds), merge windows of a
+  generic webhook's threads (10 seconds, in the internal Redis when `INTERNAL_REDIS_URL` is set), manual checks
   (30 seconds), maintenance/sweep slots (one minute). Claims fall back to a process-local map;
   durable signal uniqueness remains the event deduplication boundary across instances.

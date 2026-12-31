@@ -75,6 +75,20 @@ describe('canJoinRunningTurn', () => {
     expect(canJoinRunningTurn(followUp('a', 1, { acceptsArtboardWorks: true }), state)).toBe(false);
   });
 
+  it('takes an outside event whatever the client shows, but only with the same approvals', () => {
+    const run = {
+      ...state,
+      host: { acceptsFileWorks: true },
+      userInterventionConfig: { allowList: [], approvalMode: 'manual' },
+    } as unknown as AgentState;
+    const event = (approvalMode: 'auto-run' | 'manual') => ({
+      ...followUp('a', 1, { userInterventionConfig: { allowList: [], approvalMode } }),
+      externalOrigin: { kind: 'generic', provider: 'webhook', resourceId: 'w' } as const,
+    });
+    expect(canJoinRunningTurn(event('manual') as QueuedFollowUp, run)).toBe(true);
+    expect(canJoinRunningTurn(event('auto-run') as QueuedFollowUp, run)).toBe(false);
+  });
+
   it('takes a parent’s steer instruction whatever the sub-agent run’s settings', () => {
     const subAgentRun = {
       ...state,

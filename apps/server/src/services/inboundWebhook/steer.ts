@@ -1,0 +1,222 @@
+import type {
+  ExternalOriginMetadata,
+  RequestTrigger,
+  UserInterventionConfig,
+} from '@lobechat/types';
+import { and, eq } from 'drizzle-orm';
+
+import { agentOperations, signalDecisions } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
+import type { QueuedFollowUp } from '@/server/services/aiAgent/steerQueue';
+import { appendBoundFollowUp } from '@/server/services/aiAgent/steerQueue/append';
+import { canJoinRunningTurn } from '@/server/services/aiAgent/steerQueue/inject';
+import { findOwnLiveRuns, isRunAlive } from '@/server/services/aiAgent/steerQueue/liveRuns';
+import { turnFollowUps } from '@/server/services/goAgentRuntime/turn/followUps';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { redisService } from '@/server/services/redis';
+
+import {
+  readSteeredClaims,
+  releaseWebhookSignalClaim,
+  renewWebhookSignalClaim,
+  settleWebhookSignals,
+  type WebhookSignalClaim,
+} from './wakeClaim';
+
+/**
+ * Batches of one group a live run may hold before it takes them in. More wait and go as one: the
+ * run reads them all at once anyway, and the queue is shared with what the user types.
+ */
+export const MAX_WAITING_STEERS_PER_GROUP = 5;
+
+const CHECK_MIN_SECONDS = 10;
+const CHECK_MAX_SECONDS = 300;
+
+/** When to look again whether a run took a batch in: soon at first, later the longer it runs. */
+export const steerCheckDelay = (claim: WebhookSignalClaim) =>
+  Math.round(
+    Math.min(
+      CHECK_MAX_SECONDS,
+      Math.max(CHECK_MIN_SECONDS, (Date.now() - (claim.steer?.at ?? Date.now())) / 10_000),
+    ),
+  );
+
+/** One entry per claim, so handing the same batch over again never delivers it twice. */
+const entryIdOf = ({ token }: WebhookSignalClaim) => `webhook-${token}`;
+
+const scopeOf = (claim: WebhookSignalClaim, topicId: string) => ({
+  topicId,
+  userId: claim.row.userId,
+});
+
+/** Whether this webhook started the run, so the run also reports where the webhook wants it. */
+const startedByWebhook = async (
+  db: LobeChatDatabase,
+  { row }: WebhookSignalClaim,
+  operationId: string,
+) => {
+  const [decision] = await db
+    .select({ id: signalDecisions.id })
+    .from(signalDecisions)
+    .where(
+      and(
+        eq(signalDecisions.userId, row.userId),
+        eq(signalDecisions.scopeKey, `inbound-webhook:${row.id}`),
+        eq(signalDecisions.operationId, operationId),
+        // Not a run it only steered.
+        eq(signalDecisions.finalReason, 'event_delivery'),
+      ),
+    )
+    .limit(1);
+  return !!decision;
+};
+
+/**
+ * Asked before anything is queued: a run that cannot take the batch in would end early for it
+ * (TypeScript engine), or keep it until the end. The run asks again when it reads the queue.
+ */
+const canJoin = async (db: LobeChatDatabase, operationId: string, entry: QueuedFollowUp) => {
+  if (isTurn(operationId)) return !!(await turnFollowUps(db)?.couldJoin(operationId, entry));
+  // A CLI agent (Claude Code, Codex) has no state here; its session takes any text.
+  const state = await new AgentRuntimeCoordinator().loadAgentState(operationId);
+  return !state || canJoinRunningTurn(entry, state);
+};
+
+export interface WebhookSteerRequest {
+  externalOrigin: ExternalOriginMetadata;
+  prompt: string;
+  /** Its results go to a Channel, which only a run this webhook started does. */
+  reportsToChannel: boolean;
+  topicId: string;
+  trigger: RequestTrigger;
+  userInterventionConfig: UserInterventionConfig;
+}
+
+/**
+ * Hand a claimed batch to the run that is live in its Topic, which reads it before its next model
+ * call. The signals stay `pending`, marked with the run, until {@link settleSteeredClaims} sees
+ * that the run took them in. The entry is join-only: a run that ends first never turns it into a
+ * turn without the webhook's settings, it comes back here instead.
+ *
+ * - `steered`: the run has it, or may have it.
+ * - `idle`: no run of the owner is live; start one.
+ * - `busy`: a run is live that cannot take it in; try later.
+ */
+export const steerIntoLiveRun = async (
+  db: LobeChatDatabase,
+  claim: WebhookSignalClaim,
+  request: WebhookSteerRequest,
+): Promise<'busy' | 'idle' | 'steered'> => {
+  const { row } = claim;
+  const { topicId } = request;
+  const ctx = { db, userId: row.userId, workspaceId: row.workspaceId };
+  const scope = scopeOf(claim, topicId);
+  const [operationId] = await findOwnLiveRuns(ctx, scope);
+  if (!operationId) return 'idle';
+  if (request.reportsToChannel && !(await startedByWebhook(db, claim, operationId))) return 'busy';
+
+  const entry: QueuedFollowUp = {
+    createdAt: Date.now(),
+    externalOrigin: request.externalOrigin,
+    followUpMode: 'steer',
+    id: entryIdOf(claim),
+    joinOnly: true,
+    request: {
+      agentId: row.agentId,
+      appContext: { topicId },
+      prompt: request.prompt,
+      trigger: request.trigger,
+      userInterventionConfig: request.userInterventionConfig,
+    },
+    userId: row.userId,
+  };
+  if (!(await canJoin(db, operationId, entry))) return 'busy';
+
+  // Written down first: a crash after the append must not start the same batch a second time.
+  claim.steer = { at: Date.now(), operationId, topicId };
+  if (!(await renewWebhookSignalClaim(db, claim))) {
+    claim.steer = undefined;
+    return 'busy';
+  }
+  const outcome = await appendBoundFollowUp(ctx, operationId, { entry, scope }).catch((error) => {
+    console.error('[inboundWebhook:steer] Handing a batch to a run failed', row.id, error);
+    return 'unknown' as const;
+  });
+  if (outcome === 'queued' || outcome === 'unknown') return 'steered';
+
+  claim.steer = undefined;
+  return outcome === 'ended' && (await renewWebhookSignalClaim(db, claim)) ? 'idle' : 'busy';
+};
+
+const GIVE_BACK_MS = 10 * 60_000;
+
+const endedLongAgo = async (db: LobeChatDatabase, operationId: string) => {
+  const [operation] = await db
+    .select({ completedAt: agentOperations.completedAt })
+    .from(agentOperations)
+    .where(eq(agentOperations.id, operationId))
+    .limit(1);
+  const endedAt = operation?.completedAt;
+  return !operation || (!!endedAt && Date.now() - endedAt.getTime() > GIVE_BACK_MS);
+};
+
+/** What became of a batch a run was given: `lost` ones are free to start a run of their own. */
+const fateOf = async (
+  db: LobeChatDatabase,
+  claim: WebhookSignalClaim,
+): Promise<'delivered' | 'lost' | 'waiting'> => {
+  const { row } = claim;
+  const { operationId, topicId } = claim.steer!;
+  const scope = scopeOf(claim, topicId);
+  const id = entryIdOf(claim);
+  // Asked before the queue is read: what a run did up to its end is there then.
+  const alive = await isRunAlive({ db, workspaceId: row.workspaceId }, row.userId, operationId);
+  const followUps = isTurn(operationId) ? turnFollowUps(db) : undefined;
+  const state = await redisService.steerQueue.entryState(scope, id, { remove: !alive });
+  if (state === 'taken') return 'delivered';
+  // Unknown without Redis; being delivered, it is taken or comes back.
+  if (!state || state === 'delivering') return 'waiting';
+  if (state === 'removed') return 'lost';
+  if (alive) {
+    if (state === 'queued') return 'waiting';
+    const given = await followUps?.given(scope, id);
+    if (given === 'taken') return 'delivered';
+    return given ? 'waiting' : 'lost';
+  }
+  const taken = await followUps?.takeBack(scope, id);
+  if (taken === 'taken') return 'delivered';
+  // The turn gives back what it left shortly after its end. One that never does lost it.
+  return taken === 'delivering' && !(await endedLongAgo(db, operationId)) ? 'waiting' : 'lost';
+};
+
+/**
+ * Settle the batches runs took in, and free those whose run ended without them.
+ *
+ * @returns every batch by what became of it
+ */
+export const settleSteeredClaims = async (
+  db: LobeChatDatabase,
+  row: WebhookSignalClaim['row'],
+): Promise<Record<'delivered' | 'lost' | 'waiting', WebhookSignalClaim[]>> => {
+  const claims: Record<'delivered' | 'lost' | 'waiting', WebhookSignalClaim[]> = {
+    delivered: [],
+    lost: [],
+    waiting: [],
+  };
+  for (const claim of await readSteeredClaims(db, row)) {
+    const fate = await fateOf(db, claim).catch((error) => {
+      console.error('[inboundWebhook:steer] Checking a batch failed', row.id, error);
+      return 'waiting' as const;
+    });
+    claims[fate].push(claim);
+    if (fate === 'delivered')
+      await settleWebhookSignals(db, claim, claim.batch, 'processed', 'steered_into_run', {
+        operationId: claim.steer!.operationId,
+        steered: true,
+        topicId: claim.steer!.topicId,
+      });
+    if (fate === 'lost') await releaseWebhookSignalClaim(db, claim, false);
+  }
+  return claims;
+};

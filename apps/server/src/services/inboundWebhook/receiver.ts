@@ -1,5 +1,7 @@
+import type { SignalItem } from '@lobechat/types';
 import { z } from 'zod';
 
+import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { SignalModel } from '@/database/models/signal';
 import type { LobeChatDatabase } from '@/database/type';
@@ -8,18 +10,24 @@ import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { getInboundWebhookKind } from './kinds';
-import type { InboundDeliveryStatus } from './kinds/types';
+import type { InboundDeliveryStatus, InboundWebhookKindHandler } from './kinds/types';
 import { DELIVERIES_PER_MINUTE_PER_MEMBER, deliveryScopeOf } from './limits';
-import { scheduleInboundWebhookWake } from './scheduler';
+import { scheduleInboundWebhookGroupWake, scheduleInboundWebhookWake } from './scheduler';
+import { wakeGroupOf } from './wakeGroup';
 
 export const INBOUND_WEBHOOK_MAX_BODY_BYTES = 256 * 1024;
 
-const wakeAfterDelivery = (id: string) =>
+const wakeAfterDelivery = (
+  row: InboundWebhookView,
+  kind: InboundWebhookKindHandler,
+  signal: SignalItem,
+) =>
   afterUnscoped(async () => {
     try {
-      await scheduleInboundWebhookWake(id);
+      if (kind.live) await scheduleInboundWebhookGroupWake(row.id, wakeGroupOf(kind, row, signal)!);
+      else await scheduleInboundWebhookWake(row.id);
     } catch {
-      console.error('[inboundWebhook:receive] Wake enqueue failed; sweep will retry', id);
+      console.error('[inboundWebhook:receive] Wake enqueue failed; sweep will retry', row.id);
     }
   });
 
@@ -95,7 +103,8 @@ export async function receiveInboundWebhook(
     const existing = await signalModel.findByExternalId(kind.signalSource, externalId);
     if (existing) {
       await model.recordDelivery(row.id, !event.control);
-      if (existing.status === 'pending' || existing.status === 'failed') wakeAfterDelivery(row.id);
+      if (existing.status === 'pending' || existing.status === 'failed')
+        wakeAfterDelivery(row, kind, existing);
       return kind.acknowledge?.(existing, true) ?? { body: {}, status: 200 };
     }
     // The ledger's unique (source, external_id) constraint arbitrates concurrent writers.
@@ -119,7 +128,8 @@ export async function receiveInboundWebhook(
     await model.recordDelivery(row.id, !event.control);
     // Queue publication happens after the response. A slow queue cannot make a
     // persisted delivery miss the server's acknowledgement deadline; sweep repairs failures.
-    if (persisted.status === 'pending' || persisted.status === 'failed') wakeAfterDelivery(row.id);
+    if (persisted.status === 'pending' || persisted.status === 'failed')
+      wakeAfterDelivery(row, kind, persisted);
     return (
       kind.acknowledge?.(persisted, false) ?? {
         body: handled.response ?? {},

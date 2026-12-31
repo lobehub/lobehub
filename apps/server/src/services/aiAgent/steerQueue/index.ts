@@ -4,6 +4,7 @@ import { isGoOperation } from '@lobechat/const/operationId';
 import type {
   AgentSenderMetadata,
   ComposerUserMessage,
+  ExternalOriginMetadata,
   FollowUpBehavior,
   MessageMetadata,
 } from '@lobechat/types';
@@ -79,6 +80,12 @@ export interface QueuedFollowUp extends SteerQueueEntry {
    */
   composer?: { editorData?: Record<string, unknown>; filesPreview?: Record<string, unknown>[] };
   /**
+   * The outside event the server queued this for (a webhook call), set by the
+   * server only. It keeps its source on the message, never merges with what the
+   * user typed, and is not listed among the user's own follow-ups.
+   */
+  externalOrigin?: ExternalOriginMetadata;
+  /**
    * The Follow-up behavior it was sent with, when not the owner's setting
    * (Cmd/Ctrl+Enter sends with the opposite one). Unset: the setting decides.
    */
@@ -153,9 +160,11 @@ export const mergeQueuedFollowUps = (entries: QueuedFollowUp[]): QueuedFollowUpR
 };
 
 const senderKey = (entry: QueuedFollowUp) =>
-  entry.agentSender
-    ? [entry.agentSender.agentId, entry.agentSender.topicId, entry.agentSender.threadId].join('|')
-    : '';
+  entry.externalOrigin
+    ? `external|${entry.externalOrigin.provider}|${entry.externalOrigin.resourceId}`
+    : entry.agentSender
+      ? [entry.agentSender.agentId, entry.agentSender.topicId, entry.agentSender.threadId].join('|')
+      : '';
 
 /**
  * Split off the leading follow-ups that share one author — the person, or one
@@ -166,7 +175,12 @@ const senderKey = (entry: QueuedFollowUp) =>
  */
 export const takeSameSenderFollowUps = (
   entries: QueuedFollowUp[],
-): { agentSender?: AgentSenderMetadata; rest: QueuedFollowUp[]; taken: QueuedFollowUp[] } => {
+): {
+  agentSender?: AgentSenderMetadata;
+  externalOrigin?: ExternalOriginMetadata;
+  rest: QueuedFollowUp[];
+  taken: QueuedFollowUp[];
+} => {
   const sorted = [...entries].sort((a, b) => a.createdAt - b.createdAt);
   if (sorted.length === 0) return { rest: [], taken: [] };
   const key = senderKey(sorted[0]);
@@ -175,6 +189,7 @@ export const takeSameSenderFollowUps = (
 
   return {
     agentSender: sorted[0].agentSender,
+    externalOrigin: sorted[0].externalOrigin,
     rest: sorted.slice(taken.length),
     taken,
   };
