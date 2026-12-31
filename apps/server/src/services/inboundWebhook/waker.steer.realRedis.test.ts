@@ -339,8 +339,8 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('webhook calls during a
     expect(await wake()).toMatchObject({ outcome: 'steered' });
   });
 
-  it.each(['api', 'openapi'])(
-    'wait for a run of an API caller (%s), which can have tools of that caller',
+  it.each(['api', 'openapi', 'bot', 'channel', 'inbox'])(
+    'wait for a run that can answer elsewhere or has tools of its caller (%s)',
     async (trigger) => {
       await db.delete(signals).where(eq(signals.userId, userId));
       await db.insert(topics).values({ agentId, id: scope.topicId, userId });

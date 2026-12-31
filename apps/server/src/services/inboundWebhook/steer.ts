@@ -113,21 +113,22 @@ const canJoin = async (db: LobeChatDatabase, operationId: string, entry: QueuedF
   return !state || canJoinRunningTurn(entry, state);
 };
 
-/** Undefined for a run of a webhook or an event that did not write its targets down (yet). */
-const targetsOfRun = (run?: AgentOperationItem | null): string | undefined => {
-  const written = run?.metadata?.webhookChannelTargets;
-  if (typeof written === 'string') return written;
-  const mayReport =
-    run?.trigger === RequestTrigger.Webhook || run?.trigger === RequestTrigger.McpEvent;
-  return run && !mayReport ? NO_TARGETS : undefined;
-};
+/** What a run of the conversation itself carries: one a person started, or one from before triggers. */
+const isRunOfPerson = ({ trigger }: AgentOperationItem) =>
+  !trigger || trigger === RequestTrigger.Chat;
 
 /**
- * A run of the Runs API or the Responses API can have tools and a tool choice of its caller, which
- * the webhook's own run would not have. What a batch says must not reach them.
+ * Where a run reports, or undefined when a batch must not join it. Only known kinds of runs count:
+ * any other can answer elsewhere (a bot in its chat, a Channel) or have tools of its caller (the
+ * Runs and Responses APIs), none of which the webhook's own run would reach.
  */
-const isRunOfCaller = (run?: AgentOperationItem | null) =>
-  run?.trigger === RequestTrigger.Api || run?.trigger === 'openapi';
+const targetsOfRun = (run?: AgentOperationItem | null): string | undefined => {
+  // Written down by the webhook or event that started the run. Until then, and for one that did not,
+  // its trigger is not one of a person's run.
+  const written = run?.metadata?.webhookChannelTargets;
+  if (typeof written === 'string') return written;
+  return run && isRunOfPerson(run) ? NO_TARGETS : undefined;
+};
 
 export interface WebhookSteerRequest {
   /**
@@ -168,7 +169,6 @@ export const steerIntoLiveRun = async (
   // Both ways: a webhook without targets must not speak in a run that posts to another's Channel.
   const run = await operationsOf(db, claim).findById(operationId);
   if (targetsOfRun(run) !== request.channelTargets) return 'busy';
-  if (isRunOfCaller(run)) return 'busy';
 
   const entry: QueuedFollowUp = {
     createdAt: Date.now(),
