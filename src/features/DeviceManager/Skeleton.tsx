@@ -89,36 +89,25 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillQuaternary,
     backgroundImage: 'none',
   },
-  // Always two rows of cards, whatever the column count the grid steps to:
-  // cards 3–4 show from two columns, 5–6 from three, 7–8 from four.
-  hiddenBelowTwoColumns: {
-    display: { 'default': 'none', '@container device-grid (min-width: 560px)': 'flex' },
-  },
-  hiddenBelowThreeColumns: {
-    display: { 'default': 'none', '@container device-grid (min-width: 880px)': 'flex' },
-  },
-  hiddenBelowFourColumns: {
-    display: { 'default': 'none', '@container device-grid (min-width: 1200px)': 'flex' },
+  // Always two rows of cards, whatever the column count the grid steps to: cards 3–4
+  // show from two columns, 5–6 from three, 7–8 from four. Only the grid skeleton
+  // renders cards, so their position in the grid is their position here.
+  cardInTwoRows: {
+    display: {
+      'default': 'flex',
+      ':nth-child(n + 3)': 'none',
+      '@container device-grid (min-width: 560px) and (not (min-width: 880px))': {
+        'default': 'flex',
+        ':nth-child(n + 5)': 'none',
+      },
+      '@container device-grid (min-width: 880px) and (not (min-width: 1200px))': {
+        'default': 'flex',
+        ':nth-child(n + 7)': 'none',
+      },
+      '@container device-grid (min-width: 1200px)': 'flex',
+    },
   },
 });
-
-/** Which column step a skeleton card first shows at, so the grid always holds two rows. */
-const cardVisibility = (index: number) => {
-  switch (Math.floor(index / 2)) {
-    case 0: {
-      return null;
-    }
-    case 1: {
-      return styles.hiddenBelowTwoColumns;
-    }
-    case 2: {
-      return styles.hiddenBelowThreeColumns;
-    }
-    default: {
-      return styles.hiddenBelowFourColumns;
-    }
-  }
-};
 
 /** A text placeholder centered in the line box of the text it stands in for. */
 const Line = ({
@@ -135,8 +124,8 @@ const Line = ({
   </Flexbox>
 );
 
-const CardSkeleton = ({ index = 0 }: { index?: number }) => (
-  <div {...stylex.props(styles.card, cardVisibility(index))}>
+const CardSkeleton = () => (
+  <div {...stylex.props(styles.card, styles.cardInTwoRows)}>
     <Flexbox className={stylex.props(styles.body).className}>
       <Flexbox horizontal align={'center'} gap={16}>
         <SkeletonBar height={48} radius={12} width={48} />
@@ -160,7 +149,7 @@ const CardSkeleton = ({ index = 0 }: { index?: number }) => (
 export const DeviceGridSkeleton = memo(() => (
   <DeviceGrid>
     {Array.from({ length: 8 }, (_, index) => (
-      <CardSkeleton index={index} key={index} />
+      <CardSkeleton key={index} />
     ))}
   </DeviceGrid>
 ));
