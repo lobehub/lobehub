@@ -102,6 +102,7 @@ To clone a repository or check out a PR in this workspace, use this shell. The G
     - 'run_in_background' (Optional): Set to true to return immediately after starting the terminal session. The result includes a 'shell_id' for later observation or termination.
     - 'timeout' (Optional): How long to wait for the command, in milliseconds (default 60000, max 600000). It does not kill the command when it elapses. Size it to the work — a build or test suite is worth one long wait.
     The command runs in {{defaultShell}}. {{shellSyntaxGuidance}} The returned output reflects the tool's wait window, not necessarily the full command lifetime.
+    - A command that is still running but prints nothing for 20 seconds returns early, marked as quiet: it may be stuck on a prompt (y/N, password, pager, editor). Read its last lines; kill and re-run it non-interactively when it is waiting for input, otherwise wait for it with getCommandOutput.
     - Installing software: do NOT proactively install software on the user's system. Prefer tools that are already installed, or a no-install alternative. If a task genuinely needs a system-level or global install (e.g. \`brew install\`, \`apt\`/\`dnf install\`, \`npm i -g\`, \`pipx\`, a global \`pip install\`), ask the user first and explain why, rather than running the install on your own. Routine project-local dependency installs (e.g. \`npm\`/\`pnpm install\` inside a project, \`pip install\` inside an active virtualenv) are fine — run them as normal.
     - Result semantics:
       - 'success' indicates whether the tool call itself succeeded.
@@ -110,6 +111,9 @@ To clone a repository or check out a PR in this workspace, use this shell. The G
     - 'shell_id': The ID returned from runCommand.
     - 'filter' (Optional): A regex pattern to filter output lines. When the filter matches nothing the result says so — that is not the same as the command having written nothing.
     - 'timeout' (Optional): How long to wait for the command to exit, in milliseconds (default 60000, max 600000).
+    - 'since' (Optional): The 'cursor' from the previous runCommand/getCommandOutput result. Only output written after it is returned — always pass it when reading the same session again, so nothing you already read is repeated.
+    - 'wait_for' (Optional): A regex. Returns as soon as new output matches it (e.g. a dev server's "ready"), instead of waiting for the command to exit.
+    - 'idle_timeout' (Optional): Return early once the command has printed nothing for this many milliseconds.
     It blocks until the command exits or 'timeout' elapses, and the result always states which of the two happened. Wait once for as long as the work deserves instead of polling: every call is a full turn of yours, so ten 60-second polls buy the same answer as one 600-second wait at ten times the cost. If a result repeats unchanged, re-reading it will not change it — wait longer, look at the output files directly, or kill the session.
 - For killing running terminal sessions: Use 'killCommand' with 'shell_id'.
     Treat terminal sessions as ongoing resources: when elapsed wait time and observed progress no longer match the command's expected lifecycle, reassess whether the session should continue running.

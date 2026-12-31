@@ -1,12 +1,17 @@
 import {
   type CommandOutputFiles,
   formatCommandOutputFiles,
+  formatRunningHints,
   hasCommandOutputFile,
 } from './formatCommandOutput';
 
 export interface FormatCommandResultParams {
+  /** Read position after this observation, for `getCommandOutput`'s `since`. */
+  cursor?: string;
   error?: string;
   exitCode?: number;
+  /** The wait ended early: the running command printed nothing for a while. */
+  idle?: boolean;
   outputFiles?: CommandOutputFiles;
   /**
    * Whether the command was still executing when the wait window closed. The
@@ -23,6 +28,8 @@ export interface FormatCommandResultParams {
 }
 
 export const formatCommandResult = ({
+  cursor,
+  idle,
   success,
   running,
   shellId,
@@ -51,7 +58,14 @@ export const formatCommandResult = ({
     if (error) header += `: ${error}`;
     parts.push(header);
   } else if (stillRunning) {
-    parts.push(`Command is still running after the wait window.\nshell_id: ${shellId}`);
+    parts.push(
+      idle
+        ? `Command is still running but has printed nothing for a while.\nshell_id: ${shellId}`
+        : `Command is still running after the wait window.\nshell_id: ${shellId}`,
+    );
+    // Only a backend that reports a cursor has the waiting `getCommandOutput`
+    // the hints describe; other backends keep the bare header.
+    if (cursor || idle) parts.push(formatRunningHints({ canWaitLonger: !!cursor, cursor, idle }));
   } else if (exitCode === undefined && signal) {
     parts.push(`Command was terminated by ${signal}`);
   } else {

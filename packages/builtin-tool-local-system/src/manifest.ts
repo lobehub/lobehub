@@ -238,7 +238,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 60_000,
       description:
-        'Start a terminal session to execute a shell command and return console output collected during the wait window (60 seconds by default, up to 600000ms via `timeout`). If the command is still running after the wait window, the result includes `shell_id` for later observation or termination.',
+        'Start a terminal session to execute a shell command and return console output collected during the wait window (60 seconds by default, up to 600000ms via `timeout`). If the command is still running after the wait window — or prints nothing for 20 seconds, which usually means it is waiting for input — the result includes `shell_id` and a `cursor` for later observation or termination.',
       humanIntervention: 'required',
       name: LocalSystemApiName.runCommand,
       parameters: {
@@ -281,7 +281,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 60_000,
       description:
-        'Retrieve output from a running or completed background shell command. Blocks until the command exits or `timeout` elapses, then reports whether it is still running. Prefer one long wait over repeated short polls.',
+        "Retrieve output from a running or completed background shell command. Blocks until the command exits, new output matches `wait_for`, or `timeout` elapses, then reports whether it is still running. Pass the previous result's `cursor` as `since` to get only new output. Prefer one long wait over repeated short polls.",
       name: LocalSystemApiName.getCommandOutput,
       parameters: {
         properties: {
@@ -294,10 +294,25 @@ export const LocalSystemManifest: BuiltinToolManifest = {
             description: 'The ID of the background shell to retrieve output from',
             type: 'string',
           },
+          idle_timeout: {
+            description:
+              'Return early once the running command has printed nothing for this many milliseconds (it may be waiting for input). Off by default.',
+            type: 'number',
+          },
+          since: {
+            description:
+              'The `cursor` from the previous runCommand/getCommandOutput result for this shell. Only output written after it is returned, so pass it on every follow-up read.',
+            type: 'string',
+          },
           timeout: {
             description:
               'How long to wait for the command to exit, in milliseconds (default 60000, max 600000). Does not kill the command when it elapses. Raise it instead of calling this repeatedly — each call is a full model turn, so ten 60s polls cost ten turns to learn what one 600s wait reports once.',
             type: 'number',
+          },
+          wait_for: {
+            description:
+              'Regex. Return as soon as new output has a matching line (e.g. "ready|listening" for a dev server) instead of waiting for the command to exit.',
+            type: 'string',
           },
         },
         required: ['shell_id'],

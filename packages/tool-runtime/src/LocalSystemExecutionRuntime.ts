@@ -350,7 +350,10 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
         return this.getCommandOutput({
           commandId: args.shell_id,
           filter: args.filter,
+          idleTimeout: args.idle_timeout,
+          since: args.since,
           timeout: args.timeout,
+          waitFor: args.wait_for,
         });
       }
 
@@ -456,7 +459,14 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
       }
 
       case 'getCommandOutput': {
-        return { filter: params.filter, shell_id: params.commandId, timeout: params.timeout };
+        return {
+          filter: params.filter,
+          idle_timeout: params.idleTimeout,
+          shell_id: params.commandId,
+          since: params.since,
+          timeout: params.timeout,
+          wait_for: params.waitFor,
+        };
       }
 
       case 'killCommand': {

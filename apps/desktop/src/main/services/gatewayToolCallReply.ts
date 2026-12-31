@@ -6,9 +6,6 @@ import type {
 
 type WireResult = ToolCallResponseMessage['result'];
 
-/** The longest single local wait for a watched command (the shell's own cap). */
-const COMPLETION_OBSERVATION_TIMEOUT_MS = 600_000;
-
 interface ToolOutput {
   content: string;
   error?: unknown;
@@ -79,8 +76,13 @@ export const prepareToolCallReply = async ({
 }: ToolCallReplyParams): Promise<WireResult> => {
   if (!request.completion || !request.operationId) return result;
 
-  const { resolveWatchableShell, watchToolCallCompletion, withCompletionWatch } =
-    await import('@lobechat/device-gateway-client');
+  const {
+    buildWatchObservationArgs,
+    isWatchObservationFinal,
+    resolveWatchableShell,
+    watchToolCallCompletion,
+    withCompletionWatch,
+  } = await import('@lobechat/device-gateway-client');
   const shellId = resolveWatchableShell(request, result);
   if (!shellId) return result;
 
@@ -89,12 +91,12 @@ export const prepareToolCallReply = async ({
     getReporter,
     logger,
     observe: async () => {
-      const output = await runTool(identifier, 'getCommandOutput', {
-        shell_id: shellId,
-        timeout: COMPLETION_OBSERVATION_TIMEOUT_MS,
-      });
-      const running = (output.state as { running?: unknown } | undefined)?.running === true;
-      return { done: output.success === false || !running, result: toWireResult(output) };
+      const output = await runTool(
+        identifier,
+        'getCommandOutput',
+        buildWatchObservationArgs(shellId, result),
+      );
+      return { done: isWatchObservationFinal(output), result: toWireResult(output) };
     },
     operationId: request.operationId,
     toolCallId: request.completion.toolCallId,

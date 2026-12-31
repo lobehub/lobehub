@@ -90,6 +90,7 @@ describe('GatewayConnectionService tool call completion', () => {
       }),
     });
     expect(toolCallHandler).toHaveBeenLastCalledWith('lobe-local-system', 'getCommandOutput', {
+      idle_timeout: 60_000,
       shell_id: 'sh-1',
       timeout: 600_000,
     });

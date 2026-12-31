@@ -25,6 +25,7 @@ interface CommandStateShape {
   completionWatch?: unknown;
   error?: unknown;
   exitCode?: unknown;
+  idle?: unknown;
   isBackground?: unknown;
   running?: unknown;
   success?: unknown;
@@ -49,6 +50,10 @@ const runningShellId = (state: unknown): string | undefined => {
   if (shell.error) return undefined;
   if (shell.exitCode !== undefined && shell.exitCode !== null) return undefined;
   if (shell.success === false) return undefined;
+  // Returned early because it went quiet — likely waiting on a prompt. Parking
+  // would hold the run until the deadline on a command only the model can
+  // unstick, so the model gets the shell and its last lines instead.
+  if (shell.idle === true) return undefined;
   if (shell.isBackground === true || shell.running === true) return shell.commandId;
   return undefined;
 };

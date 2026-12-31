@@ -14,10 +14,25 @@ export const DEFAULT_COMPLETION_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const INITIAL_RETRY_DELAY_MS = 5000;
 const MAX_RETRY_DELAY_MS = 60_000;
 
+/** The longest single local wait for a watched command (the shell's own cap). */
+export const COMPLETION_OBSERVATION_TIMEOUT_MS = 600_000;
+
+/**
+ * A watched command that has printed nothing for this long is reported while
+ * still running. The server parks the run until the watch reports, so without
+ * this a command stuck on a prompt (or a dev server that went quiet after
+ * `ready`) held the run until the server's 30-minute deadline. Longer than
+ * `runCommand`'s own 20s idle window: a command only gets here after it kept
+ * printing through that window, so it has shown it is working.
+ */
+export const COMPLETION_IDLE_TIMEOUT_MS = 60_000;
+
 interface ShellStateShape {
   commandId?: unknown;
+  cursor?: unknown;
   error?: unknown;
   exitCode?: unknown;
+  idle?: unknown;
   isBackground?: unknown;
   running?: unknown;
 }
@@ -43,8 +58,42 @@ export const resolveWatchableShell = (
   if (typeof state.commandId !== 'string' || !state.commandId) return undefined;
   if (state.error) return undefined;
   if (state.exitCode !== undefined && state.exitCode !== null) return undefined;
+  // Returned early because it went quiet: it may be waiting on a prompt, and
+  // only the model can answer that. Hand it the shell instead of parking.
+  if (state.idle === true) return undefined;
   if (state.isBackground === true || state.running === true) return state.commandId;
   return undefined;
+};
+
+/**
+ * The `getCommandOutput` arguments a watch observes with: it waits for exit or
+ * for the command to go quiet, and reads from where the `runCommand` reply
+ * stopped so the model is not shown the same output twice.
+ */
+export const buildWatchObservationArgs = (
+  shellId: string,
+  result: Pick<ToolResult, 'state'>,
+): { idle_timeout: number; shell_id: string; since?: string; timeout: number } => {
+  const cursor = (result.state as ShellStateShape | undefined)?.cursor;
+  return {
+    idle_timeout: COMPLETION_IDLE_TIMEOUT_MS,
+    shell_id: shellId,
+    ...(typeof cursor === 'string' && cursor && { since: cursor }),
+    timeout: COMPLETION_OBSERVATION_TIMEOUT_MS,
+  };
+};
+
+/**
+ * Whether an observation ends the watch: the command exited (or could not be
+ * observed), or it went quiet — report that now so the parked run resumes.
+ */
+export const isWatchObservationFinal = (output: {
+  state?: unknown;
+  success?: boolean;
+}): boolean => {
+  if (output.success === false) return true;
+  const state = output.state as ShellStateShape | undefined;
+  return state?.running !== true || state.idle === true;
 };
 
 /** Mark a reply so the server knows a late result will follow and may park. */

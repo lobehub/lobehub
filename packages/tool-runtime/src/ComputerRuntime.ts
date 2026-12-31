@@ -449,8 +449,10 @@ export abstract class ComputerRuntime {
       const state: RunCommandState = {
         ...sessionState,
         commandId: r.commandId || r.shell_id,
+        ...(typeof r.cursor === 'string' && { cursor: r.cursor }),
         error: r.error,
         exitCode: r.exitCode ?? r.exit_code,
+        ...(r.idle === true && { idle: true }),
         isBackground: args.background || false,
         ...(isDerivedCommandOutput(r) ? {} : { output: r.output }),
         outputFiles,
@@ -462,8 +464,10 @@ export abstract class ComputerRuntime {
       };
 
       const content = formatCommandResult({
+        cursor: r.cursor,
         error: r.error,
         exitCode: r.exitCode ?? r.exit_code,
+        idle: r.idle === true,
         outputFiles,
         running: r.running,
         shellId: r.commandId || r.shell_id,
@@ -516,9 +520,12 @@ export abstract class ComputerRuntime {
 
       const state: GetCommandOutputState = {
         ...sessionState,
+        ...(typeof r.cursor === 'string' && { cursor: r.cursor }),
         durationMs: r.durationMs ?? r.duration_ms,
         error: r.error,
         exitCode,
+        ...(r.idle === true && { idle: true }),
+        ...(r.matched === true && { matched: true }),
         outputFiles,
         running,
         signal: r.signal,
@@ -529,7 +536,10 @@ export abstract class ComputerRuntime {
 
       const content = formatCommandOutput({
         canWaitLonger: this.supportsObservationTimeout,
+        cursor: r.cursor,
         durationMs: r.durationMs ?? r.duration_ms,
+        idle: r.idle === true,
+        matched: r.matched === true,
         error: r.error,
         exitCode,
         filter: args.filter,

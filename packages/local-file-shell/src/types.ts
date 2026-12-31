@@ -5,6 +5,12 @@ export interface RunCommandParams {
   cwd?: string;
   description?: string;
   env?: Record<string, string>;
+  /**
+   * Return early once the command has written nothing for this long while
+   * still running (ms). Catches a command stuck on a prompt the caller could
+   * not foresee. `0` disables it; see `DEFAULT_RUN_COMMAND_IDLE_TIMEOUT_MS`.
+   */
+  idle_timeout?: number;
   run_in_background?: boolean;
   /**
    * Maximum time to wait for this observation before returning.
@@ -14,6 +20,8 @@ export interface RunCommandParams {
 }
 
 export interface RunCommandResult {
+  /** Read position after this observation; pass it as `since` to read only newer output. */
+  cursor?: string;
   duration_ms?: number;
   error?: string;
   /**
@@ -23,6 +31,11 @@ export interface RunCommandResult {
    * never spawned, so it cannot stand in for liveness. Read `running`.
    */
   exit_code?: number;
+  /**
+   * The wait ended because the still-running command wrote nothing for
+   * `idle_timeout` — it may be waiting for input.
+   */
+  idle?: boolean;
   output?: string;
   output_files?: {
     stderr: { path: string; size: number; truncated: boolean };
@@ -63,15 +76,29 @@ export interface RunCommandResult {
 
 export interface GetCommandOutputParams {
   filter?: string;
+  /** See {@link RunCommandParams.idle_timeout}. Off unless given. */
+  idle_timeout?: number;
   shell_id: string;
+  /**
+   * A `cursor` from an earlier `runCommand` / `getCommandOutput` result: only
+   * output written after it is returned.
+   */
+  since?: string;
   /**
    * Maximum time to wait for this observation before returning.
    * Does not kill the process when the timeout elapses.
    */
   timeout?: number;
+  /**
+   * Regex: stop waiting as soon as new output (after `since`, or after this
+   * call started) has a line matching it — e.g. a dev server's `ready`.
+   */
+  wait_for?: string;
 }
 
 export interface GetCommandOutputResult {
+  /** Read position after this observation; pass it as `since` next time. */
+  cursor?: string;
   /**
    * Time in milliseconds from command start to this observation.
    * For running commands, this is elapsed time at observation time.
@@ -86,6 +113,10 @@ export interface GetCommandOutputResult {
    * never spawned, so it cannot stand in for liveness. Read `running`.
    */
   exit_code?: number;
+  /** See {@link RunCommandResult.idle}. */
+  idle?: boolean;
+  /** The wait ended because new output matched `wait_for`. */
+  matched?: boolean;
   output: string;
   output_files?: {
     stderr: { path: string; size: number; truncated: boolean };

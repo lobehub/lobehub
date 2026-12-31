@@ -114,12 +114,18 @@ export interface GetCommandOutputParams {
   commandId: string;
   /** Regex filter applied to the returned output lines. */
   filter?: string;
+  /** Return early once the running command has written nothing for this long (ms). */
+  idleTimeout?: number;
+  /** Cursor from an earlier result: only output written after it is returned. */
+  since?: string;
   /**
    * Max time to wait for this observation before returning (does not kill the
    * process). Forwarded to the service so callers polling a running command can
    * honor a per-call/gateway budget instead of the service's default wait.
    */
   timeout?: number;
+  /** Regex: return as soon as new output matches it. */
+  waitFor?: string;
 }
 
 export interface KillCommandParams {
@@ -266,8 +272,16 @@ export interface GlobFilesState {
 
 export interface RunCommandState {
   commandId?: string;
+  /** Read position after this observation (`getCommandOutput`'s `since`). */
+  cursor?: string;
   error?: string;
   exitCode?: number;
+  /**
+   * The wait window closed early because the running command printed nothing
+   * for a while — it may be waiting for input. Never parked: the model has to
+   * see the prompt.
+   */
+  idle?: boolean;
   isBackground: boolean;
   output?: string;
   outputFiles?: {
@@ -300,9 +314,14 @@ export interface RunCommandState {
 }
 
 export interface GetCommandOutputState {
+  cursor?: string;
   durationMs?: number;
   error?: string;
   exitCode?: number;
+  /** See {@link RunCommandState.idle}. */
+  idle?: boolean;
+  /** The wait ended because new output matched `waitFor`. */
+  matched?: boolean;
   outputFiles?: {
     stderr: { path: string; size: number; truncated: boolean };
     stdout: { path: string; size: number; truncated: boolean };

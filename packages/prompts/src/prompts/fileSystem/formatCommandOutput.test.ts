@@ -167,7 +167,7 @@ describe('formatCommandOutput', () => {
         "Command is still running.
         shell_id: sh-197
 
-        Pass a larger \`timeout\` (ms) to wait for it within a single call instead of polling repeatedly; \`killCommand\` ends the session.
+        To wait, call getCommandOutput once with a long \`timeout\` (up to 600000 ms) — it returns as soon as the command exits, or when new output matches \`wait_for\`. Do not poll with short timeouts; \`killCommand\` ends the session.
 
         Elapsed: 137s
 
@@ -206,7 +206,7 @@ describe('formatCommandOutput', () => {
       expect(result).toMatchInlineSnapshot(`
         "Command is still running.
 
-        Pass a larger \`timeout\` (ms) to wait for it within a single call instead of polling repeatedly; \`killCommand\` ends the session.
+        To wait, call getCommandOutput once with a long \`timeout\` (up to 600000 ms) — it returns as soon as the command exits, or when new output matches \`wait_for\`. Do not poll with short timeouts; \`killCommand\` ends the session.
 
         (no output yet)"
       `);

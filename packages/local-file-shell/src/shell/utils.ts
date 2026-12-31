@@ -29,6 +29,12 @@ export const buildOutputPreview = (
   filePath: string,
   headRatio: number,
   maxBytes = INLINE_OUTPUT_MAX_BYTES,
+  /**
+   * Byte offset to start from: everything before it was already returned to
+   * the caller (a `getCommandOutput` cursor). Past the end of the file — it
+   * was replaced underneath us — the whole file is read again.
+   */
+  startOffset = 0,
 ): OutputPreview => {
   let stat: fs.Stats;
   try {
@@ -38,15 +44,17 @@ export const buildOutputPreview = (
   }
 
   const size = stat.size;
-  if (size <= 0 || maxBytes <= 0) {
+  const start = startOffset > 0 && startOffset <= size ? Math.trunc(startOffset) : 0;
+  const available = size - start;
+  if (available <= 0 || maxBytes <= 0) {
     return { content: '', size, truncated: false };
   }
 
   const fd = fs.openSync(filePath, 'r');
   try {
-    if (size <= maxBytes) {
-      const buffer = Buffer.alloc(size);
-      fs.readSync(fd, buffer, 0, size, 0);
+    if (available <= maxBytes) {
+      const buffer = Buffer.alloc(available);
+      fs.readSync(fd, buffer, 0, available, start);
       return {
         content: stripAnsi(buffer.toString('utf8')),
         size,
@@ -57,13 +65,14 @@ export const buildOutputPreview = (
     const normalizedHeadRatio = Math.min(Math.max(headRatio, 0), 1);
     const headBytes = Math.floor(maxBytes * normalizedHeadRatio);
     const tailBytes = Math.max(0, maxBytes - headBytes);
-    const omittedBytes = Math.max(0, size - headBytes - tailBytes);
+    const omittedBytes = Math.max(0, available - headBytes - tailBytes);
 
     if (headBytes <= 0) {
-      const tail = Buffer.alloc(Math.min(maxBytes, size));
-      fs.readSync(fd, tail, 0, tail.length, Math.max(0, size - tail.length));
+      const tail = Buffer.alloc(Math.min(maxBytes, available));
+      fs.readSync(fd, tail, 0, tail.length, Math.max(start, size - tail.length));
+      const scope = start > 0 ? `${formatBytes(available)} of new output` : formatBytes(size);
       return {
-        content: `... [showing last ${formatBytes(tail.length)} of ${formatBytes(size)}; full output saved to: ${filePath}]\n${stripAnsi(tail.toString('utf8'))}`,
+        content: `... [showing last ${formatBytes(tail.length)} of ${scope}; full output saved to: ${filePath}]\n${stripAnsi(tail.toString('utf8'))}`,
         size,
         truncated: true,
       };
@@ -71,8 +80,8 @@ export const buildOutputPreview = (
 
     const head = Buffer.alloc(headBytes);
     const tail = Buffer.alloc(tailBytes);
-    fs.readSync(fd, head, 0, headBytes, 0);
-    fs.readSync(fd, tail, 0, tailBytes, Math.max(0, size - tailBytes));
+    fs.readSync(fd, head, 0, headBytes, start);
+    fs.readSync(fd, tail, 0, tailBytes, Math.max(start, size - tailBytes));
 
     return {
       content: `${stripAnsi(head.toString('utf8'))}\n... [omitted ${formatBytes(omittedBytes)}; full output saved to: ${filePath}]\n${stripAnsi(tail.toString('utf8'))}`,
@@ -81,6 +90,33 @@ export const buildOutputPreview = (
     };
   } finally {
     fs.closeSync(fd);
+  }
+};
+
+/**
+ * Read `[start, end)` of a file as text, at most `maxBytes` from the end of
+ * that range. Used to scan freshly written output for a pattern without
+ * re-reading what was already scanned.
+ */
+export const readOutputRange = (
+  filePath: string,
+  start: number,
+  end: number,
+  maxBytes: number,
+): string => {
+  const length = Math.min(Math.max(end - start, 0), maxBytes);
+  if (length <= 0) return '';
+
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buffer = Buffer.alloc(length);
+    const read = fs.readSync(fd, buffer, 0, length, end - length);
+    return stripAnsi(buffer.subarray(0, read).toString('utf8'));
+  } catch {
+    return '';
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 };
 
