@@ -68,6 +68,13 @@ func TestTheExample(t *testing.T) {
 	if text, err := os.ReadFile(payloads); err != nil || strings.Count(string(text), "\n") != 3 || !strings.Contains(string(text), `"payload":{"messages":`) {
 		t.Fatalf("%v %s", err, text)
 	}
+	out.Reset()
+	if code := run([]string{"-in", example, "-capture", address, "-fresh"}, nil, &out, &errors); code != 0 || !strings.Contains(out.String(), `"fresh":true`) {
+		t.Fatalf("exit %d: %s", code, &out)
+	}
+	if fresh := seen(); fresh != requests {
+		t.Fatalf("got %s, want %s", fresh, requests)
+	}
 	// The suffix keeps the requests of both runs apart.
 	if code := run([]string{"-in", example, "-capture", address, "-pictures", "own"}, nil, io.Discard, &errors); code != 0 || !strings.Contains(seen(), "/go/op_example-own.0.1/") {
 		t.Fatalf("exit %d", code)
