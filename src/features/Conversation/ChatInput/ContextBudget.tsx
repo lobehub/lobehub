@@ -49,7 +49,7 @@ const sectionColors: Record<string, string> = {
 };
 const colorOf = (id: string) => sectionColors[id] ?? cssVar.colorTextQuaternary;
 
-const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+export const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
 const percent = (n: number) => (n > 0 && n < 1 ? '<1%' : `${Math.round(n)}%`);
 
@@ -178,7 +178,13 @@ export const SectionTitle = ({ children, extra }: { children: string; extra?: st
 
 /** How much of the window the next request fills, by source, with the
  * compression threshold and the output reserve drawn where they fall. */
-const WindowBar = ({ value, warning }: { value: TurnContext; warning: boolean }) => {
+export const WindowBar = ({
+  value,
+  warning = false,
+}: {
+  value: Pick<TurnContext, 'compressionThreshold' | 'reserved' | 'sections' | 'window'>;
+  warning?: boolean;
+}) => {
   const { t } = useTranslation('chat');
   const window = value.window;
   const threshold = value.compressionThreshold;
@@ -362,7 +368,13 @@ const SectionRow = ({
 };
 
 /** Where the input goes, largest first, each source in its own color. */
-export const Composition = ({ value, note }: { value: TurnContext; note?: string }) => {
+export const Composition = ({
+  value,
+  note,
+}: {
+  note?: string;
+  value: Pick<TurnContext, 'sections'>;
+}) => {
   const { t } = useTranslation('chat');
   const label = (id: string, fallback: string) => {
     const key = Object.hasOwn(sectionLabels, id)
