@@ -36,8 +36,9 @@ export const CHANNEL_MESSAGE_KINDS = [
  * - `agentAccess`: an Agent asking its owner to let someone use it (`metadata.agentAccess`).
  * - `voice`: a person's recorded voice note (`metadata.voice`, see `ChannelMessageVoice`); the
  *   audio is its one attachment and `content` its transcript, empty when nothing was said.
- * - `digest`: what a person missed while away (`metadata.digest`, see `ChannelDigest`). Only its
- *   author reads it: every other read of the timeline leaves it out.
+ * - `digest`: a message only its author reads: every other read of the timeline leaves it out. Either
+ *   what they missed while away (`metadata.digest`, see `ChannelDigest`) or a private note, such as
+ *   the summary they asked for (`metadata.privateNote`).
  * - `decision`: a round of calls and work an Agent puts to its requester (`metadata.decision`, see
  *   `ChannelDecision`); each item lives on a Brief or a Task.
  */

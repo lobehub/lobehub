@@ -103,6 +103,7 @@ export const DEFAULT_SYSTEM_AGENT_CONFIG: UserServiceModelConfig = {
     model: typeof channelRoutingModel === 'string' ? channelRoutingModel : 'jev-1.14.0',
     provider: typeof channelRoutingProvider === 'string' ? channelRoutingProvider : 'typesafe',
   },
+  channelSummary: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
   contextCompression: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
   expertise: DEFAULT_SYSTEM_AGENT_ITEM,
   // The deployment default comes from `DEFAULT_FILES_CONFIG`, not `SYSTEM_AGENT`.
@@ -148,6 +149,7 @@ export const SERVICE_MODEL_TIER_SLOTS: Record<ServiceModelTier, UserServiceModel
     'nextMessageSuggestion',
     'followUpAction',
     'contextCompression',
+    'channelSummary',
   ],
   main: ['agentMeta', 'expertise', 'goal'],
   // Must stay vision-capable: the picker for this tier lists only vision models.
@@ -167,6 +169,35 @@ export const getTopicAutoSummaryPick = (
     ? { model: item.model, provider: item.provider }
     : {};
 
+/** The first complete model of `picks`, else the mini model. */
+const firstModel = (
+  picks: (Partial<SystemAgentItem> | Partial<ServiceModelTierItem> | null | undefined)[],
+): SystemAgentItem => {
+  const pick = picks.find((item) => item?.model && item.provider);
+
+  return {
+    model: pick?.model ?? DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
+    provider: pick?.provider ?? DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
+  };
+};
+
+/**
+ * The model a Channel summary runs on: the person's `channelSummary` pick, else
+ * their Flash tier, else `fallback`. The tier step matters for settings saved
+ * before the slot existed, as in `resolveContextCompressionModel`.
+ *
+ * @param fallback the system recommendation; the server passes the deployment's
+ * `SYSTEM_AGENT` choice
+ */
+export const resolveChannelSummaryModel = (
+  systemAgent?: {
+    channelSummary?: Partial<SystemAgentItem>;
+    tiers?: { flash?: Partial<ServiceModelTierItem> };
+  } | null,
+  fallback: Partial<SystemAgentItem> = DEFAULT_SYSTEM_AGENT_CONFIG.channelSummary,
+): SystemAgentItem =>
+  firstModel([systemAgent?.channelSummary, systemAgent?.tiers?.flash, fallback]);
+
 /**
  * The model cold-cache context compression runs on, on both the server and the
  * client runtime: the user's `contextCompression` pick, else their Flash tier,
@@ -183,13 +214,5 @@ export const resolveContextCompressionModel = (
     tiers?: { flash?: Partial<ServiceModelTierItem> };
   } | null,
   fallback: Partial<SystemAgentItem> = DEFAULT_SYSTEM_AGENT_CONFIG.contextCompression,
-): SystemAgentItem => {
-  const pick = [systemAgent?.contextCompression, systemAgent?.tiers?.flash, fallback].find(
-    (item) => item?.model && item.provider,
-  );
-
-  return {
-    model: pick?.model ?? DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
-    provider: pick?.provider ?? DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
-  };
-};
+): SystemAgentItem =>
+  firstModel([systemAgent?.contextCompression, systemAgent?.tiers?.flash, fallback]);
