@@ -75,8 +75,26 @@ func text(value any) string {
 }
 
 func sameTurn(t *testing.T, want *js.Object, blobs string) {
-	done := Config{Config: request.Config{Blobs: blobs}}.replay(t.Context(), string(js.Stringify(want.Get("input"))), 1)
+	config, input := Config{Config: request.Config{Blobs: blobs}}, string(js.Stringify(want.Get("input")))
+	done := config.replay(t.Context(), input, 1)
 	turn := parse(text(done.turn))
+	// The path of a turn whose first request is left to the engine is another
+	// one. It leads to the same.
+	config.Fresh = true
+	fresh := config.replay(t.Context(), input, 1)
+	if a, b := text(fresh.turn.End), text(done.turn.End); fresh.turn.Status != done.turn.Status || a != b || len(fresh.requests) != len(done.requests) {
+		t.Errorf("a fresh start is %s with %d requests, %s: %s", fresh.turn.Status, len(fresh.requests), a, text(fresh.turn.Problems))
+	}
+	for i := range min(len(fresh.requests), len(done.requests)) {
+		if diff := differ(string(js.Stringify(fresh.requests[i].single)), string(js.Stringify(done.requests[i].single))); diff != "" {
+			t.Fatalf("request %d of a fresh start%s", i, diff)
+		}
+	}
+	for _, table := range []func(*Turn) []json.RawMessage{func(t *Turn) []json.RawMessage { return t.Rows }, func(t *Turn) []json.RawMessage { return t.Groups }} {
+		if diff := differ(text(table(fresh.turn)), text(table(done.turn))); diff != "" {
+			t.Errorf("the rows of a fresh start%s", diff)
+		}
+	}
 	if done.turn.Status != Replayed {
 		t.Errorf("the turn is %s: %s", done.turn.Status, js.Stringify(turn.Without("rows", "groups")))
 	}
