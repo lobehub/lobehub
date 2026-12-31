@@ -15,7 +15,7 @@ import (
 
 const (
 	localSystem = "lobe-local-system"
-	browser     = "lobe-browser"
+	browser     = store.Browser
 	computerUse = store.ComputerUse
 	deviceMCP   = "lobe-device-mcp"
 	devicePick  = "lobe-remote-device"
@@ -26,12 +26,15 @@ const (
 	ticketLabel = "lobehub.agentruntime.v1.device-mcp"
 )
 
+var browserAPIs = []string{"navigate", "snapshot", "click", "fill", "press", "scroll", "setViewport", "screenshot", "readPage", "listTabs", "switchTab", "closeTab"}
+
 // The calls of the builtin device tools. A run may offer fewer of them.
 var builtins = map[string][]string{
 	localSystem: {"readFile", "searchFiles", "moveFiles", "writeFile", "editFile", "runCommand", "getCommandOutput", "killCommand", "grepContent", "globFiles"},
-	browser:     {"navigate", "snapshot", "click", "fill", "press", "scroll", "setViewport", "screenshot", "readPage", "listTabs", "switchTab", "closeTab"},
+	browser:     browserAPIs,
 	computerUse: {"runCommand"},
-	// A call from before the tool had its name.
+	// Calls from before the tools had their names.
+	store.FormerBrowser:     browserAPIs,
 	store.FormerComputerUse: {"runCommand"},
 }
 
@@ -56,6 +59,8 @@ type facts struct {
 }
 
 func (f *facts) mcp() bool { return builtins[f.identifier] == nil }
+
+func (f *facts) browses() bool { return store.CurrentTool(f.identifier) == browser }
 
 func (f *facts) usesComputer() bool { return store.CurrentTool(f.identifier) == computerUse }
 
@@ -131,9 +136,9 @@ func (f *facts) answer(arguments string) *js.Object {
 		return notShared(f.identifier, f.api)
 	case f.id == "" && f.usesComputer():
 		return failure("Error", "activeDeviceId is required for AUV device proxy execution")
-	case f.id != "" && f.identifier == browser && f.scope.GetAgentId() == "":
+	case f.id != "" && f.browses() && f.scope.GetAgentId() == "":
 		return failure("Error", "agentId is required for Browser device proxy execution")
-	case f.id != "" && f.identifier == browser && f.scope.GetTopicId() == "":
+	case f.id != "" && f.browses() && f.scope.GetTopicId() == "":
 		return failure("Error", "topicId is required for Browser device proxy execution")
 	}
 	if f.mcp() {
@@ -231,9 +236,10 @@ func (c *call) deviceCall(ctx context.Context) deviceCall {
 
 func (c *call) plainCall(ctx context.Context) deviceCall {
 	switch {
-	case c.identifier == browser:
+	case c.browses():
 		args := spread(c.args).Set("__agentId", c.scope.GetAgentId()).Set("__topicId", c.scope.GetTopicId())
-		return deviceCall{browser, c.api, args}
+		// Devices match this name exactly.
+		return deviceCall{store.FormerBrowser, c.api, args}
 	case c.usesComputer():
 		// Devices match this name exactly.
 		return deviceCall{store.FormerComputerUse, c.api, c.args}

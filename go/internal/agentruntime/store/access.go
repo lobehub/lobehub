@@ -183,8 +183,8 @@ func given(value string) *string {
 // manifest: LobeHub does not apply that setting to builtin tools.
 func (s *Store) Disabled(ctx context.Context, scope *agentruntimev1.TurnScope, identifier, api string) (bool, error) {
 	names := []string{CurrentTool(identifier)}
-	if names[0] == ComputerUse {
-		names = append(names, FormerComputerUse)
+	if former := formerTools[names[0]]; former != "" {
+		names = append(names, former)
 	}
 	var best *db.ReadConnectorsRow
 	for _, name := range names {
@@ -214,17 +214,24 @@ func (s *Store) Disabled(ctx context.Context, scope *agentruntimev1.TurnScope, i
 	return best != nil && best.Permission == "disabled", nil
 }
 
-// Computer Use has another name than before. Agents, connectors and calls keep
-// the one they were made with, and devices only know the former.
+// Computer Use and the browser have another name than before. Agents, connectors
+// and calls keep the one they were made with, and devices only know the former.
 const (
+	Browser           = "builtin-browser"
+	FormerBrowser     = "lobe-browser"
 	ComputerUse       = "builtin-computer-use"
 	FormerComputerUse = "lobe-computer-use"
 )
 
+var formerTools = map[string]string{Browser: FormerBrowser, ComputerUse: FormerComputerUse}
+
 // CurrentTool is what a device tool is called now, like
 // `normalizeBuiltinToolIdentifier`.
 func CurrentTool(identifier string) string {
-	if identifier == FormerComputerUse {
+	switch identifier {
+	case FormerBrowser:
+		return Browser
+	case FormerComputerUse:
 		return ComputerUse
 	}
 	return identifier

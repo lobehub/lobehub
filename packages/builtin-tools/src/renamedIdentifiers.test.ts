@@ -10,6 +10,7 @@ const LEGACY_IDS = [
   'lobe-agent-builder',
   'lobe-attachments',
   'lobe-brief',
+  'lobe-browser',
   'lobe-calculator',
   'lobe-goal-report',
   'lobe-goal-supervisor',

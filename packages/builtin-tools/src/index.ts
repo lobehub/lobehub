@@ -230,7 +230,7 @@ export const runtimeManagedToolIds = [
  * `builtin-skill-store`, `builtin-agent-builder`,
  * `builtin-group-agent-builder`, `builtin-group-management`, `agent-signal-review`,
  * `lobe-user-interaction`,
- * `lobe-local-system`, `lobe-browser`, `lobe-remote-device`, and the hidden system-only self-iteration tools),
+ * `lobe-local-system`, `builtin-browser`, `lobe-remote-device`, and the hidden system-only self-iteration tools),
  * see the denied-builtins section of
  * `apps/server/src/services/aiAgent/shareGate/README.md`.
  */
@@ -676,6 +676,14 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
 ];
 
 /**
+ * A business tool under the identifier of a tool above takes its place, so a deployment can give a
+ * tool more APIs instead of registering a second one next to it.
+ */
+const isReplacedByBusinessTool = (tool: LobeBuiltinTool): boolean =>
+  !businessBuiltinTools.includes(tool) &&
+  businessBuiltinTools.some(({ identifier }) => identifier === tool.identifier);
+
+/**
  * Hoist each tool's `manifest.meta` identity (title / avatar / description / tags)
  * onto the top level, so context-free consumers (UI lists, discovery, settings,
  * token estimation) read `tool.title` / `tool.avatar` directly instead of reaching
@@ -686,13 +694,15 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
  * mock individual builtin-tool packages (a stubbed manifest may lack `meta`). In
  * production every builtin manifest has a `meta`, so the hoisted fields are real.
  */
-export const builtinTools: LobeBuiltinTool[] = builtinToolRegistry.map((tool) => ({
-  ...tool,
-  avatar: tool.manifest?.meta?.avatar,
-  description: tool.manifest?.meta?.description,
-  tags: tool.manifest?.meta?.tags,
-  title: tool.manifest?.meta?.title,
-}));
+export const builtinTools: LobeBuiltinTool[] = builtinToolRegistry
+  .filter((tool) => !isReplacedByBusinessTool(tool))
+  .map((tool) => ({
+    ...tool,
+    avatar: tool.manifest?.meta?.avatar,
+    description: tool.manifest?.meta?.description,
+    tags: tool.manifest?.meta?.tags,
+    title: tool.manifest?.meta?.title,
+  }));
 
 // A saved pin on a user-selectable tool predates on-demand loading. Runtime additions
 // (mentions, media fallback, exact toolsets) are not user preferences and bypass this filter.

@@ -8,7 +8,7 @@ const pageState = {
 };
 
 export default defineFixtures({
-  identifier: 'lobe-browser',
+  identifier: 'builtin-browser',
   fixtures: {
     click: single({
       args: { ref: 'e12' },

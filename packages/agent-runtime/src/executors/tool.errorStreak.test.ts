@@ -16,7 +16,7 @@ const call = (apiName: string, args: object = {}): ChatToolPayload => ({
   apiName,
   arguments: JSON.stringify(args),
   id: `call-${seq++}`,
-  identifier: 'lobe-browser',
+  identifier: 'builtin-browser',
   type: 'builtin',
 });
 

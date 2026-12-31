@@ -84,7 +84,7 @@ const Screenshot = memo<BrowserMcpRenderProps>(({ content, pluginState }) => {
 
   return (
     <ToolResultImages
-      alt={t('builtins.lobe-browser.apiName.screenshot')}
+      alt={t('builtins.builtin-browser.apiName.screenshot')}
       images={images.map((image) => ({
         url: image.url,
         ...reservedImageProps(image, TOOL_RESULT_IMAGE_MAX_HEIGHT),

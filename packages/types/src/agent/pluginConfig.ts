@@ -62,6 +62,9 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['lobe-app', 'builtin-app'],
   ['lobe-attachments', 'builtin-attachments'],
   ['lobe-brief', 'builtin-brief'],
+  ['lobe-browser', 'builtin-browser'],
+  // Was a tool of its own before the browser took its calls.
+  ['lobe-browser-sign-in', 'builtin-browser'],
   ['lobe-calculator', 'builtin-calculator'],
   ['lobe-computer-use', 'builtin-computer-use'],
   ['lobe-goal-report', 'builtin-goal-report'],

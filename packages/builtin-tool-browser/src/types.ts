@@ -1,4 +1,4 @@
-export const BrowserIdentifier = 'lobe-browser';
+export const BrowserIdentifier = 'builtin-browser';
 
 export const BrowserApiName = {
   click: 'click',

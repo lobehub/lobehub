@@ -269,6 +269,8 @@ describe('renamed builtin tool identifiers', () => {
     expect(normalizeBuiltinToolIdentifier('lobe-skills')).toBe('builtin-skills');
     expect(normalizeBuiltinToolIdentifier('lobe-agent-database')).toBe('builtin-agent-database');
     expect(normalizeBuiltinToolIdentifier('lobe-app')).toBe('builtin-app');
+    expect(normalizeBuiltinToolIdentifier('lobe-browser')).toBe('builtin-browser');
+    expect(normalizeBuiltinToolIdentifier('lobe-browser-sign-in')).toBe('builtin-browser');
     expect(normalizeBuiltinToolIdentifier('lobe-goal')).toBe('lobe-goal');
     expect(normalizeBuiltinToolIdentifier('lobe-dashboard')).toBe('lobe-dashboard');
     expect(normalizeBuiltinToolIdentifier('lobe-user-interaction')).toBe('lobe-user-interaction');

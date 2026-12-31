@@ -7,11 +7,6 @@
  * browser; `lh connect` supplies the real `agent-browser` process.
  */
 
-/**
- * Tool identifier a device lists in `supportedTools` when it can run the
- * browser tool. Mirrors `BrowserIdentifier` in `@lobechat/builtin-tool-browser`,
- * which device runtimes do not import because it carries the React renders.
- */
 import {
   CODE_EDITOR_FOCUSED_SCRIPT,
   codeEditorTypingError,
@@ -29,6 +24,12 @@ import {
   parseBrowserViewport,
 } from './browserInput';
 
+/**
+ * The name of the browser tool between the server and a device: a device lists it in
+ * `supportedTools`, and the server sends calls under it. The tool the model sees is
+ * `builtin-browser` (`BrowserIdentifier` in `@lobechat/builtin-tool-browser`); this name must
+ * stay, because installed desktop apps and CLIs match it exactly.
+ */
 export const BROWSER_IDENTIFIER = 'lobe-browser';
 
 /** Matches the desktop `readPage` cap so both devices hand the model the same budget. */

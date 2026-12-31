@@ -229,7 +229,7 @@ describe('Agent first-turn tool payload', () => {
           ...capabilities,
           'builtin-attachments',
           'builtin-agent-mail',
-          'lobe-browser',
+          'builtin-browser',
           // Merged into the documents tool, which is what an activation gets instead.
           'builtin-knowledge-base',
           'lobe-agent-documents',

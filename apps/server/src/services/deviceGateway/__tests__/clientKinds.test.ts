@@ -8,11 +8,15 @@ import { resolveDeviceClientKinds } from '../clientKinds';
 describe('resolveDeviceClientKinds', () => {
   // `lh connect` runs the browser with agent-browser; which client serves a
   // call is chosen per device by `browserRuntime`, which pins `clientKinds`.
-  it('lets both clients run the browser tool', () => {
-    expect(
-      resolveDeviceClientKinds({ identifier: BrowserIdentifier, kind: 'tool', type: 'tool' }),
-    ).toEqual(['cli', 'desktop']);
-  });
+  it.each([BrowserIdentifier, 'lobe-browser'])(
+    'lets both clients run the browser tool, sent as %s',
+    (identifier) => {
+      expect(resolveDeviceClientKinds({ identifier, kind: 'tool', type: 'tool' })).toEqual([
+        'cli',
+        'desktop',
+      ]);
+    },
+  );
 
   // Which of the two serves a call is chosen per device by `auvRuntime`, from
   // the client that reports the capability.

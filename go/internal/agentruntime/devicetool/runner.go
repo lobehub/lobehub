@@ -188,7 +188,7 @@ func (c *call) ours() bool {
 		return false
 	case c.runs():
 		return !js.AsObject(c.args).Has("credentialKey")
-	case c.identifier == browser && c.id == "":
+	case c.browses() && c.id == "":
 		// A run without a device has the browser of its sandbox.
 		return false
 	case !c.mcp():
@@ -578,7 +578,7 @@ func (c *call) finished(ctx context.Context, answer *js.Object, owner Enrollment
 		}
 		message := js.Or(answer.Get("error"), answer.Get("content"))
 		return withoutReplay(js.Obj("content", answer.Get("content"), "error", js.Obj("code", "MCP_DEVICE_EXECUTION_ERROR", "message", message), "success", false))
-	case c.identifier == browser && c.api == "screenshot":
+	case c.browses() && c.api == "screenshot":
 		answer = c.storeScreenshot(ctx, answer)
 	case c.identifier == localSystem:
 		answer = c.outdated(answer)

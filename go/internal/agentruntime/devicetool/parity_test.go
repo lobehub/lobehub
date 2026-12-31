@@ -154,7 +154,7 @@ func runCall(t *testing.T, in *js.Object) any {
 	if err != nil {
 		t.Error(err)
 	}
-	browses := in.Get("identifier") == browser && !js.Truthy(js.AsObject(in.Get("device")).Get("id"))
+	browses := store.CurrentTool(js.AsString(in.Get("identifier"))) == browser && !js.Truthy(js.AsObject(in.Get("device")).Get("id"))
 	if known := builtins[js.AsString(in.Get("identifier"))]; *host > 0 && (browses || js.Truthy(reply.Get("status")) || !slices.Contains(known, js.AsString(in.Get("api")))) {
 		// The host does it with the code of the recorder.
 		return nil

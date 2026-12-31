@@ -508,9 +508,9 @@ func (r *trimReplay) trimResult(message object, index int, content string) (stri
 			return fmt.Sprintf("[readFile result trimmed: %s (lines %s-%s) — the same range was read again later. Refer to the newer read, or call readFile again if needed.]",
 				path, text(own.start), text(own.end)), "readSupersededByRead"
 		}
-	case identifier == "lobe-browser" && api == "snapshot":
+	case isBrowser(identifier) && api == "snapshot":
 		return "[browser snapshot result trimmed — stale page state. Take a new snapshot if you need the current page.]", "staleBrowserPage"
-	case identifier == "lobe-browser" && api == "readPage" && length > pageTextKeepChars:
+	case isBrowser(identifier) && api == "readPage" && length > pageTextKeepChars:
 		return fmt.Sprintf("%s\n[... trimmed %d chars of an earlier readPage result. Call readPage again on the page if you need the full text.]",
 			js.Head(content, pageTextKeepChars), length-pageTextKeepChars), "stalePageText"
 	case identifier == webBrowsing && isCrawl(api) && length > crawlKeepChars:
@@ -774,4 +774,9 @@ func webExcerpt(content string, keep int, onlyErrors bool, notice string) string
 		lines = append(lines, xmlHead(body, keep))
 	}
 	return "<" + root + ">\n" + strings.Join(lines, "\n") + "\n" + notice + "\n</" + root + ">"
+}
+
+// isBrowser knows the browser tool, also by its name before the rename.
+func isBrowser(identifier any) bool {
+	return identifier == "builtin-browser" || identifier == "lobe-browser"
 }
