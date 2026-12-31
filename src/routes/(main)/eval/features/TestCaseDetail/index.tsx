@@ -57,9 +57,6 @@ const styles = stylex.create({
     backgroundImage: 'none',
   },
 });
-
-const editorClassNames = { input: stylex.props(styles.editorInput).className };
-
 export interface TestCaseDetailProps {
   /** Shown in the breadcrumb; falls back to a generic label when unknown. */
   datasetName?: string;
@@ -200,7 +197,7 @@ const TestCaseDetail = memo<TestCaseDetailProps>(({ datasetName, testCase }) => 
               <TextArea
                 autoSize={{ maxRows: 12, minRows: 3 }}
                 className={stylex.props(styles.editor).className}
-                classNames={editorClassNames}
+                classNames={{ input: stylex.props(styles.editorInput).className }}
                 value={draft.input}
                 onChange={(e) => setDraft({ input: e.target.value })}
               />
@@ -230,7 +227,7 @@ const TestCaseDetail = memo<TestCaseDetailProps>(({ datasetName, testCase }) => 
           <TextArea
             autoSize={{ maxRows: 12, minRows: 3 }}
             className={stylex.props(styles.editor).className}
-            classNames={editorClassNames}
+            classNames={{ input: stylex.props(styles.editorInput).className }}
             value={draft.criteria}
             onChange={(e) => setDraft({ criteria: e.target.value })}
           />
@@ -249,7 +246,7 @@ const TestCaseDetail = memo<TestCaseDetailProps>(({ datasetName, testCase }) => 
           <TextArea
             autoSize={{ maxRows: 12, minRows: 3 }}
             className={stylex.props(styles.editor).className}
-            classNames={editorClassNames}
+            classNames={{ input: stylex.props(styles.editorInput).className }}
             placeholder={t('testCaseDetail.expected.placeholder')}
             value={draft.expected}
             onChange={(e) => setDraft({ expected: e.target.value })}
