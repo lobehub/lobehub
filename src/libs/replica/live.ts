@@ -152,18 +152,19 @@ interface ViewRefresh {
 
 /**
  * One refresh at a time per query, however many views of it are mounted: the hub hands a notice
- * to every view, and each would otherwise read the same thing again. Calls in one turn merge; a
- * notice during the read runs one more after it.
+ * to every view, and each would otherwise read the same thing again. The first call of a turn
+ * reads at once and the rest of that turn joins it; a notice in a later turn, during the read,
+ * runs one more after it.
  */
 const createViewRefreshes = () => {
-  const queries = new Map<string, { queued: boolean; run: () => void; views: Set<Revalidate> }>();
+  const queries = new Map<string, { joining: boolean; run: () => void; views: Set<Revalidate> }>();
   return (query: string, view: Revalidate): ViewRefresh => {
     let entry = queries.get(query);
     if (!entry) {
       const views = new Set<Revalidate>();
       let last: Revalidate | undefined;
       entry = {
-        queued: false,
+        joining: false,
         // Any view of the query revalidates it for all of them; the latest one is still mounted.
         run: coalesceRefresh(() => {
           for (const each of views) last = each;
@@ -181,12 +182,12 @@ const createViewRefreshes = () => {
         if (joined.views.size === 0 && queries.get(query) === joined) queries.delete(query);
       },
       refresh: () => {
-        if (joined.queued) return;
-        joined.queued = true;
+        if (joined.joining) return;
+        joined.joining = true;
         queueMicrotask(() => {
-          joined.queued = false;
-          joined.run();
+          joined.joining = false;
         });
+        joined.run();
       },
     };
   };
