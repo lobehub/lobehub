@@ -191,6 +191,79 @@ describe('DeviceModel', () => {
       expect(result.metadata).toEqual({ appVersion: '2.0.0', cliVersion: '1.2.3' });
     });
 
+    it('propagates refreshed metadata and machine fields to workspace rows shared from this personal device', async () => {
+      const syncWsId = 'device-model-ws-share-sync';
+      await serverDB
+        .insert(workspaces)
+        .values({ id: syncWsId, name: 'Sync WS', primaryOwnerId: userId, slug: syncWsId });
+      const wsModel = new DeviceModel(serverDB, userId, syncWsId);
+
+      // Personal desktop registers, and a workspace row previously enrolled by an old CLI is linked to it.
+      await deviceModel.register({
+        architecture: 'arm64',
+        deviceId: 'my-mac',
+        hostname: 'mac.local',
+        identitySource: 'machine-id',
+        metadata: { appVersion: '2.3.8', node: '22.0.0' },
+        platform: 'darwin',
+      });
+      await wsModel.registerWorkspaceDevice({
+        architecture: 'arm64',
+        deviceId: 'ws-my-mac',
+        hostname: 'old-host',
+        identitySource: 'machine-id',
+        metadata: { cliVersion: '0.0.64', node: '24.21.0' },
+        platform: 'darwin',
+        sharedFromDeviceId: 'my-mac',
+        workspaceId: syncWsId,
+      });
+      // An unlinked workspace device must stay untouched.
+      await wsModel.registerWorkspaceDevice({
+        deviceId: 'ws-other',
+        identitySource: 'machine-id',
+        metadata: { cliVersion: '0.0.60' },
+        workspaceId: syncWsId,
+      });
+
+      // Desktop upgrades and re-registers its personal row.
+      await deviceModel.register({
+        architecture: 'arm64',
+        deviceId: 'my-mac',
+        hostname: 'mac-v2.local',
+        identitySource: 'machine-id',
+        metadata: { appVersion: '2.3.12', electron: '35.0.0' },
+        platform: 'darwin',
+      });
+
+      const synced = await wsModel.findWorkspaceDeviceById('ws-my-mac');
+      expect(synced).toMatchObject({
+        architecture: 'arm64',
+        hostname: 'mac-v2.local',
+        metadata: {
+          appVersion: '2.3.12',
+          cliVersion: '0.0.64',
+          electron: '35.0.0',
+          node: '24.21.0',
+        },
+        platform: 'darwin',
+      });
+      expect((await wsModel.findWorkspaceDeviceById('ws-other'))?.metadata).toEqual({
+        cliVersion: '0.0.60',
+      });
+
+      // Backfilling personal device info also propagates to the shared twin.
+      await deviceModel.updateDeviceInfo('my-mac', {
+        metadata: { appVersion: '2.3.13', terminal: '1' },
+      });
+      expect((await wsModel.findWorkspaceDeviceById('ws-my-mac'))?.metadata).toEqual({
+        appVersion: '2.3.13',
+        cliVersion: '0.0.64',
+        electron: '35.0.0',
+        node: '24.21.0',
+        terminal: '1',
+      });
+    });
+
     it('should upsert on (userId, deviceId) and refresh machine fields', async () => {
       await deviceModel.register({
         architecture: 'x64',
@@ -611,18 +684,35 @@ describe('DeviceModel', () => {
 
       it('overwriteSharedWorkspaceDevice applies visibility and links the personal twin', async () => {
         const wsModel = new DeviceModel(serverDB, userId, wsId);
-        // pre-existing direct CLI enrollment: public, no share link
-        await wsModel.registerWorkspaceDevice(publicWorkspaceDeviceInput());
+        // pre-existing direct CLI enrollment: public, no share link, stale CLI metadata
+        await wsModel.registerWorkspaceDevice({
+          ...publicWorkspaceDeviceInput(),
+          metadata: { cliVersion: '0.0.64', node: '24.21.0' },
+        });
 
         // a plain re-share upsert would preserve 'public' — the confirmed
-        // overwrite must apply the explicit choice and link the personal row
+        // overwrite must apply the explicit choice, link the personal row, and
+        // merge the personal desktop metadata instead of leaving only cliVersion
         const row = await wsModel.overwriteSharedWorkspaceDevice('wdev', {
+          architecture: 'arm64',
+          hostname: 'mac.local',
+          metadata: { appVersion: '2.3.12', electron: '35.0.0' },
+          platform: 'darwin',
           sharedFromDeviceId: 'my-personal',
           visibility: 'private',
         });
         expect(row?.visibility).toBe('private');
         expect(row?.sharedFromDeviceId).toBe('my-personal');
         expect(row?.userId).toBe(userId);
+        expect(row?.architecture).toBe('arm64');
+        expect(row?.hostname).toBe('mac.local');
+        expect(row?.platform).toBe('darwin');
+        expect(row?.metadata).toEqual({
+          appVersion: '2.3.12',
+          cliVersion: '0.0.64',
+          electron: '35.0.0',
+          node: '24.21.0',
+        });
       });
 
       it('overwriteSharedWorkspaceDevice transfers ownership to the sharer on cross-user overwrite', async () => {

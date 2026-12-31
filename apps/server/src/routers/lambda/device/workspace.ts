@@ -271,6 +271,10 @@ export const workspaceRouter = router({
       if (existing) {
         const overwrite = (target: DeviceModel) =>
           target.overwriteSharedWorkspaceDevice(existing.deviceId, {
+            architecture: personal.architecture,
+            hostname: personal.hostname,
+            metadata: personal.metadata,
+            platform: personal.platform,
             sharedFromDeviceId: personal.deviceId,
             visibility: nextVisibility,
           });
@@ -302,9 +306,11 @@ export const workspaceRouter = router({
         const { identity } = result;
         const register = (target: DeviceModel) =>
           target.registerWorkspaceDevice({
+            architecture: personal.architecture,
             deviceId: identity.deviceId,
             hostname: personal.hostname,
             identitySource: parseReportedIdentitySource(identity.identitySource),
+            metadata: personal.metadata,
             platform: personal.platform,
             sharedFromDeviceId: personal.deviceId,
             visibility: input.visibility,
