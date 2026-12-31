@@ -107,7 +107,8 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
         <WideScreenContainer>
           <Flexbox gap={16} paddingBlock={16}>
             <Text type={'secondary'}>{t('webhook.desc')}</Text>
-            <ExecutionReadinessBanner agentId={agentId} />
+            {/* Where runs happen does not matter while the page only offers an upgrade. */}
+            {!(blocked && rows.length === 0) && <ExecutionReadinessBanner agentId={agentId} />}
             {blocked && rows.length > 0 && <PlanLimitNotice planLimit={blocked} />}
             <AsyncBoundary
               data={rows.length === 0 && planLimitLoading ? undefined : data}
