@@ -17,11 +17,13 @@ public struct HomeComputer: Equatable, Sendable {
   public var apps: [HomeApp]
   /// High Performance (RDP) is a Windows PC's.
   public var highPerformance: Bool
+  /// How it was reached the last time it was shown here.
+  public var lastConnection: LastConnection?
 }
 
 public struct RecentRow: Equatable, Sendable {
   public var entry: RecentEntry
-  /// Whether the computer is on the account and online now.
+  /// Whether the computer is on the account and can be opened now.
   public var online: Bool
 }
 
@@ -42,7 +44,8 @@ public struct HomeModel: Equatable, Sendable {
   public var recentSections: [RecentSection]
 
   public init(devices: [HomeDevice]?, signedIn: Bool?, apps: [ProxyAppInfo], running: Set<String>, recents: [RecentEntry],
-              thumbnail: (String) -> URL?, now: Date = Date(), calendar: Calendar = .current) {
+              thumbnail: (String) -> URL?, connection: (String) -> LastConnection? = { _ in nil }, now: Date = Date(),
+              calendar: Calendar = .current) {
     let devices = devices ?? []
     state = switch signedIn {
     case nil: .loading
@@ -61,9 +64,10 @@ public struct HomeModel: Equatable, Sendable {
         if a.1 != b.1 { return (a.1 ?? .distantPast) > (b.1 ?? .distantPast) }
         return a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
       }
-      return HomeComputer(device: device, thumbnail: thumbnail(device.id), apps: sorted.map(\.0), highPerformance: device.platform == "win32")
+      return HomeComputer(device: device, thumbnail: thumbnail(device.id), apps: sorted.map(\.0), highPerformance: device.platform == "win32",
+                          lastConnection: connection(device.id))
     }
-    let online = Set(devices.filter(\.online).map(\.id))
+    let online = Set(devices.filter(\.canStream).map(\.id))
     var sections: [RecentSection] = []
     for entry in recents.sorted(by: { $0.at > $1.at }) {
       let day: RecentDay = calendar.isDate(entry.at, inSameDayAs: now) ? .today
@@ -74,6 +78,6 @@ public struct HomeModel: Equatable, Sendable {
     recentSections = sections
   }
 
-  /// The computer shown first: the first online one, else the first.
-  public var defaultSelection: String? { (computers.first { $0.device.online } ?? computers.first)?.device.id }
+  /// The computer shown first: the first that can be opened, else the first.
+  public var defaultSelection: String? { (computers.first { $0.device.canStream } ?? computers.first)?.device.id }
 }

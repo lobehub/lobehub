@@ -85,10 +85,10 @@ final class ComputerTile: NSView {
     layer?.cornerCurve = .continuous
     translatesAutoresizingMaskIntoConstraints = false
     picture.image = HomeStyle.picture(computer.thumbnail, platform: computer.device.platform)
-    picture.dimmed = !computer.device.online
+    picture.dimmed = !computer.device.canStream
     let dot = HomeStyle.dot(online: computer.device.online)
     let name = HomeStyle.label(computer.device.name, weight: .semibold)
-    let status = HomeStyle.label(HomeStyle.status(computer.device), size: 11, color: .secondaryLabelColor)
+    let status = HomeStyle.label(HomeStyle.status(computer.device, connection: computer.lastConnection), size: 11, color: .secondaryLabelColor)
     for view in [picture, dot, name, status] { addSubview(view) }
     NSLayoutConstraint.activate([
       picture.topAnchor.constraint(equalTo: topAnchor, constant: 6),

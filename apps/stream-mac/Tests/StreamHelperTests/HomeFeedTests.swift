@@ -25,7 +25,8 @@ private let config = HelperGatewayConfig(deviceId: "self", gatewayUrl: "wss://gw
 
 private func answer(_ ids: [String]) -> Data {
   try! JSONSerialization.data(withJSONObject: ["result": ["data": ["json": ids.map {
-    ["deviceId": $0, "hostname": $0, "online": true, "lastSeen": "2026-12-31T10:00:00.000Z", "scope": "personal", "platform": "darwin"]
+    ["deviceId": $0, "hostname": $0, "online": true, "lastSeen": "2026-12-31T10:00:00.000Z", "scope": "personal", "platform": "darwin",
+     "metadata": ["streaming": "1"], "channels": [["channel": "desktop"]]]
   }]]])
 }
 
@@ -47,20 +48,62 @@ private final class Key {}
   #expect(server.requests.first?.value(forHTTPHeaderField: "Oidc-Auth") == "t1")
 }
 
-@Test func signedOutAsksNothing() {
+@Test func beforeLobeHubHandsOverItsSignInNothingIsSaid() {
   let server = FakeServer(); server.answer = answer(["pc"])
-  let feed = HomeFeed(fetch: server.fetch)
+  let feed = HomeFeed(signInGrace: 60, fetch: server.fetch)
   let inbox = Inbox(), key = Key()
   feed.subscribe(ObjectIdentifier(key), send: inbox.add)
+  flush(feed)
+  #expect(server.requests.isEmpty)
+  #expect(inbox.all.isEmpty)
+}
+
+@Test func noSignInAfterTheGraceIsSignedOut() async throws {
+  let server = FakeServer(); server.answer = answer(["pc"])
+  let feed = HomeFeed(signInGrace: 0.05, fetch: server.fetch)
+  let inbox = Inbox(), key = Key()
+  feed.subscribe(ObjectIdentifier(key), send: inbox.add)
+  try await Task.sleep(for: .milliseconds(200))
   flush(feed)
   #expect(server.requests.isEmpty)
   #expect(inbox.all.last?.signedIn == false)
   #expect(inbox.all.last?.devices == [])
 }
 
+@Test func aSignInThatDropsBrieflyKeepsTheList() async throws {
+  let server = FakeServer(); server.answer = answer(["pc"])
+  let feed = HomeFeed(signInGrace: 0.2, fetch: server.fetch)
+  feed.setConfig(config)
+  let inbox = Inbox(), key = Key()
+  feed.subscribe(ObjectIdentifier(key), send: inbox.add)
+  flush(feed)
+  feed.setConfig(nil)
+  flush(feed)
+  feed.setConfig(config)
+  try await Task.sleep(for: .milliseconds(400))
+  flush(feed)
+  #expect(!inbox.all.contains { $0.signedIn == false })
+  #expect(inbox.all.last?.devices?.map(\.id) == ["pc"])
+}
+
+@Test func aNewTokenReadsAgainWhenNothingWasRead() {
+  let server = FakeServer(); server.answer = nil
+  let feed = HomeFeed(fetch: server.fetch)
+  feed.setConfig(config)
+  let inbox = Inbox(), key = Key()
+  feed.subscribe(ObjectIdentifier(key), send: inbox.add)
+  flush(feed)
+  server.answer = answer(["pc"])
+  var next = config; next.token = "t2"
+  feed.setConfig(next)
+  flush(feed)
+  #expect(inbox.all.last?.devices?.map(\.id) == ["pc"])
+  #expect(server.requests.last?.value(forHTTPHeaderField: "Oidc-Auth") == "t2")
+}
+
 @Test func aNewSignInIsPushed() {
   let server = FakeServer(); server.answer = answer(["pc"])
-  let feed = HomeFeed(fetch: server.fetch)
+  let feed = HomeFeed(signInGrace: 0, fetch: server.fetch)
   let inbox = Inbox(), key = Key()
   feed.subscribe(ObjectIdentifier(key), send: inbox.add)
   flush(feed)
@@ -70,6 +113,7 @@ private final class Key {}
   #expect(inbox.all.last?.devices?.map(\.id) == ["pc"])
   feed.setConfig(nil)
   flush(feed)
+  for _ in 0..<20 where inbox.all.last?.signedIn != false { Thread.sleep(forTimeInterval: 0.01); flush(feed) }
   #expect(inbox.all.last?.signedIn == false)
 }
 

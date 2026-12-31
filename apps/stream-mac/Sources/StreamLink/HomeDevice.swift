@@ -9,8 +9,14 @@ public struct HomeDevice: Codable, Equatable, Sendable {
   public var platform: String?
   public var online: Bool
   public var lastSeen: Date?
+  /// Whether it can be shown now: online through a LobeHub desktop that publishes its screen.
+  public var canStream: Bool
+  /// A Windows PC's remote control state when it is not on (`off`, `otherUser`…), for the reason shown.
+  public var remoteControl: String?
 
-  public init(id: String, name: String, platform: String?, online: Bool, lastSeen: Date?) {
+  public init(id: String, name: String, platform: String?, online: Bool, lastSeen: Date?, canStream: Bool = false,
+              remoteControl: String? = nil) {
     self.id = id; self.name = name; self.platform = platform; self.online = online; self.lastSeen = lastSeen
+    self.canStream = canStream; self.remoteControl = remoteControl
   }
 }

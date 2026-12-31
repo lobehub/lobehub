@@ -55,3 +55,13 @@ private func entry(_ device: String, _ at: TimeInterval, app: String? = nil, hp:
   history.saveThumbnail(deviceId: "../evil", jpeg: Data([1]))
   #expect(!FileManager.default.fileExists(atPath: history.root.deletingLastPathComponent().appendingPathComponent("evil.jpg").path))
 }
+
+@Test func theLastConnectionIsKeptPerComputer() {
+  let history = RemoteHistory(root: tempRoot())
+  #expect(history.connection(deviceId: "pc") == nil)
+  history.saveConnection(deviceId: "pc", route: "lan", rttMs: 1.4)
+  history.saveConnection(deviceId: "studio", route: "relay", rttMs: 48)
+  history.saveConnection(deviceId: "pc", route: "direct", rttMs: 12)
+  #expect(history.connection(deviceId: "pc") == LastConnection(route: "direct", rttMs: 12))
+  #expect(history.connection(deviceId: "studio")?.route == "relay")
+}

@@ -20,6 +20,13 @@ public struct RecentEntry: Codable, Equatable, Sendable {
   var kind: String { "\(deviceId)|\(bundleId ?? "")|\(highPerformance)" }
 }
 
+/// How a computer was reached the last time it was shown: `lan`, `direct` or `relay`, and the round trip.
+public struct LastConnection: Codable, Equatable, Sendable {
+  public var route: String
+  public var rttMs: Double?
+  public init(route: String, rttMs: Double?) { self.route = route; self.rttMs = rttMs }
+}
+
 /// What the viewers leave for the home page: each computer's last picture and the recent sessions,
 /// under ~/Library/Application Support/LobeHub Remote. Every viewer app writes here, so each write
 /// reads the file again first.
@@ -61,6 +68,26 @@ public final class RemoteHistory: @unchecked Sendable {
       all.sort { $0.at > $1.at }
       write(Array(all.prefix(limit)))
     }
+  }
+
+  private var connectionsFile: URL { root.appendingPathComponent("connections.json") }
+
+  public func connection(deviceId: String) -> LastConnection? {
+    lock.withLock { readConnections()[deviceId] }
+  }
+
+  public func saveConnection(deviceId: String, route: String, rttMs: Double?) {
+    lock.withLock {
+      var all = readConnections()
+      all[deviceId] = LastConnection(route: route, rttMs: rttMs)
+      try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      if let data = try? JSONEncoder().encode(all) { try? data.write(to: connectionsFile, options: .atomic) }
+    }
+  }
+
+  private func readConnections() -> [String: LastConnection] {
+    guard let data = try? Data(contentsOf: connectionsFile) else { return [:] }
+    return (try? JSONDecoder().decode([String: LastConnection].self, from: data)) ?? [:]
   }
 
   public func thumbnailURL(deviceId: String) -> URL? {

@@ -25,9 +25,15 @@ enum HomeStyle {
     return dot
   }
 
-  /// "Online", or "Offline · 2 hours ago".
-  static func status(_ device: HomeDevice, now: Date = Date()) -> String {
-    if device.online { return T("streaming.home.online") }
+  /// "Online · Last time: Local network · 1 ms", or "Offline · 2 hours ago".
+  static func status(_ device: HomeDevice, connection: LastConnection? = nil, now: Date = Date()) -> String {
+    if device.online {
+      guard let connection else { return T("streaming.home.online") }
+      let route = T("streaming.home.route.\(connection.route)")
+      let last = connection.rttMs.map { T("streaming.home.lastConnection", ["route": route, "ms": String(Int($0.rounded()))]) }
+        ?? T("streaming.home.lastConnectionRoute", ["route": route])
+      return T("streaming.home.online") + " · " + last
+    }
     guard let seen = device.lastSeen else { return T("streaming.home.lastSeen", ["time": "—"]) }
     return T("streaming.home.lastSeen", ["time": relative(seen, now: now)])
   }
@@ -37,6 +43,14 @@ enum HomeStyle {
     formatter.unitsStyle = .short
     if let locale = ViewerStrings.shared.locale { formatter.locale = Locale(identifier: locale) }
     return formatter.localizedString(for: date, relativeTo: now)
+  }
+
+  /// Why a computer that is listed cannot be opened now; nil when it can.
+  static func unavailableNote(_ device: HomeDevice) -> String? {
+    if device.canStream { return nil }
+    if !device.online { return T("streaming.home.offlineNote", ["name": device.name]) }
+    if device.remoteControl == "off" { return T("streaming.home.remoteControlOff", ["name": device.name]) }
+    return T("streaming.home.notRunning", ["name": device.name])
   }
 
   static func platformName(_ platform: String?) -> String? {

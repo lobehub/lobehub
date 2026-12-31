@@ -44,7 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if let appearance = fixture["appearance"] as? String { NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua) }
       let devices = (fixture["devices"] as? [[String: Any]])?.map {
         HomeDevice(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", platform: $0["platform"] as? String,
-                   online: $0["online"] as? Bool ?? false, lastSeen: ($0["minutesAgo"] as? Double).map { Date().addingTimeInterval(-$0 * 60) })
+                   online: $0["online"] as? Bool ?? false, lastSeen: ($0["minutesAgo"] as? Double).map { Date().addingTimeInterval(-$0 * 60) },
+                   canStream: $0["canStream"] as? Bool ?? ($0["online"] as? Bool ?? false), remoteControl: $0["remoteControl"] as? String)
       }
       let home = HomeController(host: nil, socketPath: { nil })
       self.home = home
@@ -136,7 +137,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.activate()
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { proxy == nil && home == nil }
+  /// The home page quits with its window (it stops reading the computer list); the Dock opens it again.
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { proxy == nil }
+
+  /// ⌘Q and the Dock's Quit close no window: the desktop viewer keeps its last picture here too.
+  func applicationWillTerminate(_ notification: Notification) { remote?.keepLastPicture() }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
     if !hasVisibleWindows { proxy?.reopen(); home?.reopen() }
@@ -148,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.terminate(nil)
   }
 
-  /// The home page's menu: About, Hide, Quit, and Close Window, as any Mac app.
+  /// The home page's menu: Hide, Quit, Close Window, Edit and Window, as any Mac app.
   private func installHomeMenu() {
     let menu = NSMenu()
     let appItem = NSMenuItem()
@@ -163,6 +168,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     fileMenu.addItem(withTitle: String(localized: "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     fileItem.submenu = fileMenu
     menu.addItem(fileItem)
+    // The search field takes ⌘X / ⌘C / ⌘V / ⌘A through the Edit menu.
+    let editItem = NSMenuItem()
+    let editMenu = NSMenu(title: String(localized: "Edit"))
+    editMenu.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editItem.submenu = editMenu
+    menu.addItem(editItem)
+    let windowItem = NSMenuItem()
+    let windowMenu = NSMenu(title: String(localized: "Window"))
+    windowMenu.addItem(withTitle: String(localized: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windowItem.submenu = windowMenu
+    menu.addItem(windowItem)
+    NSApp.windowsMenu = windowMenu
     NSApp.mainMenu = menu
   }
 

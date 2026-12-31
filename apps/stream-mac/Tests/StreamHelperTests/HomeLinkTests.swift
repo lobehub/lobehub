@@ -9,7 +9,8 @@ import Testing
   let viewers = HelperViewers(send: { _ in })
   let feed = HomeFeed(fetch: { _, done in
     done(try! JSONSerialization.data(withJSONObject: ["result": ["data": ["json": [
-      ["deviceId": "pc", "hostname": "innei-pc", "online": true, "lastSeen": "2026-12-31T10:00:00.000Z", "platform": "win32"],
+      ["deviceId": "pc", "hostname": "innei-pc", "online": true, "lastSeen": "2026-12-31T10:00:00.000Z", "platform": "win32",
+       "metadata": ["streaming": "1"], "channels": [["channel": "desktop"]]],
     ]]]]))
   })
   feed.setConfig(HelperGatewayConfig(deviceId: "self", gatewayUrl: "wss://gw", serverUrl: "https://s", token: "t", userId: "u"))

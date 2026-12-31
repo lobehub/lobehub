@@ -40,7 +40,8 @@ final class HomeStage: NSView {
     header.spacing = 10
     let name = HomeStyle.label(device.name, size: 26, weight: .bold)
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let line = [HomeStyle.status(device), HomeStyle.platformName(device.platform)].compactMap { $0 }.joined(separator: " · ")
+    let line = [HomeStyle.status(device, connection: computer.lastConnection), HomeStyle.platformName(device.platform)]
+      .compactMap { $0 }.joined(separator: " · ")
     let status = HomeStyle.label(line, color: .secondaryLabelColor)
     let dot = HomeStyle.dot(online: device.online)
     let statusRow = NSStackView(views: [dot, status])
@@ -52,18 +53,18 @@ final class HomeStage: NSView {
 
     let picture = PictureView(cornerRadius: 12)
     picture.image = HomeStyle.picture(computer.thumbnail, platform: device.platform)
-    picture.dimmed = !device.online
+    picture.dimmed = !device.canStream
     picture.layer?.borderWidth = 0.5
     picture.layer?.borderColor = NSColor.separatorColor.cgColor
 
     let actions = NSStackView()
     actions.spacing = 10
     let open = HomeStyle.button(T("streaming.home.openDesktop"), symbol: "display", primary: true, target: self, action: #selector(openDesktop))
-    open.isEnabled = device.online
+    open.isEnabled = device.canStream
     actions.addArrangedSubview(open)
     if computer.highPerformance {
       let fast = HomeStyle.button(T("streaming.home.highPerformance"), symbol: "bolt", target: self, action: #selector(highPerformance))
-      fast.isEnabled = device.online
+      fast.isEnabled = device.canStream
       actions.addArrangedSubview(fast)
     }
     let more = HomeStyle.button("", symbol: "ellipsis", target: self, action: #selector(showMore(_:)))
@@ -80,15 +81,15 @@ final class HomeStage: NSView {
     ])
     stack.setCustomSpacing(14, after: header)
 
-    if device.online {
+    if let note = HomeStyle.unavailableNote(device) {
+      stack.addArrangedSubview(HomeStyle.label(note, color: .secondaryLabelColor))
+    } else {
       if computer.apps.isEmpty {
         stack.addArrangedSubview(HomeStyle.label(T("streaming.home.noApps", ["name": device.name]), size: 12, color: .tertiaryLabelColor))
       } else {
         stack.addArrangedSubview(dock(computer.apps))
         stack.addArrangedSubview(HomeStyle.label(T("streaming.home.appsHint"), size: 11, color: .tertiaryLabelColor))
       }
-    } else {
-      stack.addArrangedSubview(HomeStyle.label(T("streaming.home.offlineNote", ["name": device.name]), color: .secondaryLabelColor))
     }
   }
 

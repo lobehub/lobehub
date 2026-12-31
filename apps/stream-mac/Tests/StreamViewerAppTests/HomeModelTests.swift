@@ -6,8 +6,8 @@ import Testing
 private let now = ISO8601DateFormatter().date(from: "2026-12-31T15:00:00Z")!
 private let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
 
-private func device(_ id: String, online: Bool = true, platform: String? = "darwin") -> HomeDevice {
-  HomeDevice(id: id, name: id.uppercased(), platform: platform, online: online, lastSeen: now)
+private func device(_ id: String, online: Bool = true, platform: String? = "darwin", canStream: Bool? = nil) -> HomeDevice {
+  HomeDevice(id: id, name: id.uppercased(), platform: platform, online: online, lastSeen: now, canStream: canStream ?? online)
 }
 
 private func app(_ device: String, _ name: String?, id: String) -> ProxyAppInfo {
@@ -18,7 +18,8 @@ private func app(_ device: String, _ name: String?, id: String) -> ProxyAppInfo 
 private func build(devices: [HomeDevice]?, signedIn: Bool? = true, apps: [ProxyAppInfo] = [], running: Set<String> = [],
                    recents: [RecentEntry] = []) -> HomeModel {
   HomeModel(devices: devices, signedIn: signedIn, apps: apps, running: running, recents: recents,
-            thumbnail: { $0 == "pc" ? URL(fileURLWithPath: "/t/pc.jpg") : nil }, now: now, calendar: calendar)
+            thumbnail: { $0 == "pc" ? URL(fileURLWithPath: "/t/pc.jpg") : nil },
+            connection: { $0 == "pc" ? LastConnection(route: "lan", rttMs: 1) : nil }, now: now, calendar: calendar)
 }
 
 @Test func statesFollowTheSignInAndTheList() {
@@ -83,4 +84,17 @@ private func build(devices: [HomeDevice]?, signedIn: Bool? = true, apps: [ProxyA
   #expect(found[0].appName == "Calculator")
   #expect(found[0].bundleId == "Microsoft.WindowsCalculator")
   #expect(found[1].bundleId == nil)
+}
+
+@Test func aComputerThatCannotStreamIsNotOpenable() {
+  let model = build(devices: [device("cli", canStream: false), device("pc")],
+                    recents: [RecentEntry(deviceId: "cli", name: "CLI", at: now)])
+  #expect(model.defaultSelection == "pc")
+  #expect(model.recentSections.first?.rows.first?.online == false)
+}
+
+@Test func eachComputerKeepsItsLastConnection() {
+  let model = build(devices: [device("pc"), device("studio")])
+  #expect(model.computers[0].lastConnection == LastConnection(route: "lan", rttMs: 1))
+  #expect(model.computers[1].lastConnection == nil)
 }

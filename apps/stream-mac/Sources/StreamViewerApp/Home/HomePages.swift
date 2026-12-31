@@ -57,7 +57,8 @@ final class HomeAppsPage: HomeScrollPage {
     }
     for computer in computers {
       let device = computer.device
-      let note = device.online ? HomeStyle.platformName(device.platform) : T("streaming.home.appsOffline")
+      let note = device.canStream ? HomeStyle.platformName(device.platform)
+        : device.online ? HomeStyle.unavailableNote(device) : T("streaming.home.appsOffline")
       let header = NSStackView(views: [HomeStyle.dot(online: device.online), HomeStyle.label(device.name, weight: .semibold),
                                        HomeStyle.label(note ?? "", size: 12, color: .secondaryLabelColor)])
       header.spacing = 8
@@ -65,13 +66,13 @@ final class HomeAppsPage: HomeScrollPage {
       stack.addArrangedSubview(header)
       let grid = NSStackView()
       grid.spacing = 6
-      grid.alphaValue = device.online ? 1 : 0.45
+      grid.alphaValue = device.canStream ? 1 : 0.45
       let desktop = DesktopTile(computer)
-      desktop.onClick = { [weak self] in if device.online { self?.onOpenDesktop?(device) } }
+      desktop.onClick = { [weak self] in if device.canStream { self?.onOpenDesktop?(device) } }
       grid.addArrangedSubview(desktop)
       for app in computer.apps {
         let tile = AppTile(app, iconSize: 60)
-        tile.onClick = { [weak self] in if device.online { self?.onOpenApp?(app) } }
+        tile.onClick = { [weak self] in if device.canStream { self?.onOpenApp?(app) } }
         grid.addArrangedSubview(tile)
       }
       stack.addArrangedSubview(grid)

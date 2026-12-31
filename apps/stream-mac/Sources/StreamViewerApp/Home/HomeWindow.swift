@@ -8,13 +8,19 @@ public struct HomeActions {
   public var openApp: (URL) -> Void
   public var openLobeHub: () -> Void
   public var showAppsFolder: () -> Void
+  /// Read the computers again (after "Couldn't load").
+  public var retry: () -> Void
 
   public init(openDesktop: @escaping (HomeDevice) -> Void, highPerformance: @escaping (HomeDevice) -> Void, openApp: @escaping (URL) -> Void,
-              openLobeHub: @escaping () -> Void, showAppsFolder: @escaping () -> Void) {
+              openLobeHub: @escaping () -> Void, showAppsFolder: @escaping () -> Void, retry: @escaping () -> Void) {
     self.openDesktop = openDesktop; self.highPerformance = highPerformance; self.openApp = openApp
-    self.openLobeHub = openLobeHub; self.showAppsFolder = showAppsFolder
+    self.openLobeHub = openLobeHub; self.showAppsFolder = showAppsFolder; self.retry = retry
   }
 }
+
+/// How the home page stands with LobeHub: talking to its helper, waiting for it, unable to find
+/// it, or told the list could not be read.
+public enum HomeStatus: Equatable, Sendable { case live, connecting, noHost, unavailable }
 
 /// LobeHub Remote's home window (design "LobeHub Remote 首页"): the system sidebar of computers, a
 /// toolbar with Computers / Apps / Recent and a search field, and the page the tab picks.
@@ -27,7 +33,7 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
   private let tabs = NSSegmentedControl(labels: [T("streaming.home.computers"), T("streaming.home.apps"), T("streaming.home.recent")],
                                         trackingMode: .selectOne, target: nil, action: nil)
   private var model: HomeModel?
-  private var unavailable = false
+  private var status: HomeStatus = .connecting
   private var selected: String?
   private var query = ""
 
@@ -80,15 +86,15 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     render()
   }
 
-  /// The list could not be read and none was shown yet.
-  public func showUnavailable() {
-    unavailable = true
+  public func setStatus(_ next: HomeStatus) {
+    guard next != status else { return }
+    status = next
     render()
   }
 
   public func update(_ next: HomeModel) {
+    guard next != model else { return }
     model = next
-    unavailable = false
     if selected == nil || !next.computers.contains(where: { $0.device.id == selected }) { selected = next.defaultSelection }
     sidebar.show(filtered(next.computers), selected: selected)
     render()
@@ -108,9 +114,19 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
 
   private func render() {
     let page: NSView
-    switch (model?.state, unavailable) {
-    case (_, true) where model?.state != .ready:
-      page = HomeEmptyPage(symbol: "wifi.exclamationmark", title: T("streaming.home.computers"), note: T("streaming.home.unavailable"), action: nil)
+    switch (model?.state, status) {
+    case (_, .noHost):
+      let empty = HomeEmptyPage(symbol: "power", title: T("streaming.home.noHostTitle"), note: T("streaming.home.noHostNote"),
+                                action: T("streaming.home.openLobeHub"))
+      empty.onAction = actions.openLobeHub
+      page = empty
+    case (_, .connecting):
+      page = HomeEmptyPage(symbol: "desktopcomputer", title: T("streaming.home.computers"), note: T("streaming.home.connecting"), action: nil)
+    case (let state, .unavailable) where state != .ready:
+      let empty = HomeEmptyPage(symbol: "wifi.exclamationmark", title: T("streaming.home.computers"), note: T("streaming.home.unavailable"),
+                                action: T("streaming.home.tryAgain"))
+      empty.onAction = actions.retry
+      page = empty
     case (nil, _), (.loading?, _):
       page = HomeEmptyPage(symbol: "desktopcomputer", title: T("streaming.home.computers"), note: T("streaming.home.loading"), action: nil)
     case (.signedOut?, _):

@@ -8,10 +8,12 @@ private func payload(_ rows: [[String: Any]]) -> Data {
 }
 
 private func row(_ id: String, friendly: String? = nil, host: String? = nil, platform: String? = "darwin", online: Bool = false,
-                 lastSeen: String = "2026-12-31T10:00:00.000Z", scope: String = "personal", registered: Bool = true) -> [String: Any] {
+                 lastSeen: String = "2026-12-31T10:00:00.000Z", scope: String = "personal", registered: Bool = true,
+                 metadata: [String: String] = ["streaming": "1"], channels: [String]? = nil) -> [String: Any] {
   var row: [String: Any] = ["deviceId": id, "online": online, "lastSeen": lastSeen, "scope": scope, "registered": registered,
-                            "channels": [], "friendlyName": friendly ?? NSNull(), "hostname": host ?? NSNull(),
-                            "platform": platform ?? NSNull()]
+                            "channels": (channels ?? (online ? ["desktop"] : [])).map { ["channel": $0] },
+                            "friendlyName": friendly ?? NSNull(), "hostname": host ?? NSNull(),
+                            "platform": platform ?? NSNull(), "metadata": metadata]
   row["defaultCwd"] = NSNull()
   return row
 }
@@ -27,7 +29,7 @@ private func row(_ id: String, friendly: String? = nil, host: String? = nil, pla
   let devices = try #require(HomeDevices.parse(data, selfId: "self"))
   #expect(devices.map(\.id) == ["pc", "studio", "mini"])
   #expect(devices[0] == HomeDevice(id: "pc", name: "innei-pc", platform: "win32", online: true,
-                                   lastSeen: ISO8601DateFormatter.home.date(from: "2026-12-31T10:00:00.000Z")))
+                                   lastSeen: ISO8601DateFormatter.home.date(from: "2026-12-31T10:00:00.000Z"), canStream: true))
   #expect(devices[1].name == "Mac Studio")
 }
 
@@ -57,4 +59,28 @@ private func row(_ id: String, friendly: String? = nil, host: String? = nil, pla
   #expect(request.url?.absoluteString == "https://app.example.com/trpc/lambda/device.listDevices")
   #expect(request.value(forHTTPHeaderField: "Oidc-Auth") == "tok")
   #expect(request.httpMethod == "GET")
+}
+
+@Test func onlyComputersRunningLobeHubDesktopAreListed() throws {
+  let devices = try #require(HomeDevices.parse(payload([
+    row("cli", host: "server", online: true, metadata: [:], channels: ["cli"]),
+    row("mac", host: "mac", online: true),
+    row("old-pc", host: "old-pc", platform: "win32", metadata: ["remoteControl": "off"]),
+  ]), selfId: "x"))
+  #expect(devices.map(\.id) == ["mac", "old-pc"])
+}
+
+@Test func aComputerCanBeOpenedOnlyThroughALiveDesktopThatStreams() throws {
+  let devices = try #require(HomeDevices.parse(payload([
+    row("live", online: true),
+    row("cli-only", online: true, channels: ["cli"]),
+    row("pc-off", platform: "win32", online: true, metadata: ["remoteControl": "off"]),
+    row("asleep", online: false),
+  ]), selfId: "x"))
+  let byId = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
+  #expect(byId["live"]?.canStream == true)
+  #expect(byId["cli-only"]?.canStream == false)
+  #expect(byId["pc-off"]?.canStream == false)
+  #expect(byId["pc-off"]?.remoteControl == "off")
+  #expect(byId["asleep"]?.canStream == false)
 }
