@@ -1,4 +1,8 @@
-import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
+import {
+  DECISION_ANSWER_RULE,
+  DECISION_QUESTION_RULES,
+  DECISION_REPORT_RULES,
+} from './decisionQuestion';
 
 /**
  * Everything an Agent can do in a Channel, written once for both runtimes: a native run calls the
@@ -173,7 +177,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Ask your requester to choose',
   },
   requestDecisions: {
-    cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "items": [...] }`, items as the builtin tool takes them)',
+    cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "report"?, "items": [...] }`, items as the builtin tool takes them)',
     cliCommands: ['channel decide'],
     group: 'conversation',
     guide: ({ pick }) =>
@@ -183,6 +187,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
         ...DECISION_QUESTION_RULES.map((rule) => `  - ${rule}`),
         `  - ${DECISION_ANSWER_RULE}`,
         '  - The last confirmation is one more `decide` item, sent once every question is answered and before you act: title "As you decided, I will do this next", points listing what they decided and, one line per kind, the small steps that needed only their yes, with the actions "go ahead" and "change something" (type comment). Until then, mention those small steps in your lead-in. With no question to ask, send this confirmation right away; after a single question and nothing else pending, skip it and act.',
+        'For a report:',
+        ...DECISION_REPORT_RULES.map((rule) => `  - ${rule}`),
         ...(pick({ cli: 'cli' })
           ? [
               '  - Fields: `points: [{ label, text, note? }]` (up to 5), `actions: [{ key, label, type?: "resolve" | "comment", note?, points? }]`, `surface: { operations }` with the A2UI messages of one card (`lh card guide`), without buttons or inputs, up to 16 KB.',

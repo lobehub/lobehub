@@ -299,7 +299,7 @@ describe('Home sidebar body', () => {
     expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
   });
 
-  it('shows Skills as a first-level link and adds Memory to More for a layout saved before them', () => {
+  it('adds Skills and Memory to More for a layout saved before them', () => {
     mocks.navLayout.bottomMenuItems = [
       { key: 'image', title: 'Generation', url: '/image' },
       { key: 'skills', title: 'Skills', url: '/skills' },
@@ -315,8 +315,8 @@ describe('Home sidebar body', () => {
 
     render(<Body />);
 
-    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Generation,Memory');
-    expect(screen.getByText('Skills')).toBeInTheDocument();
+    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Generation,Skills,Memory');
+    expect(screen.queryByText('Skills')).not.toBeInTheDocument();
     expect(screen.getByText('Marketplace')).toBeInTheDocument();
   });
 

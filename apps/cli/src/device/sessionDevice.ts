@@ -24,6 +24,8 @@ const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 export interface SessionDevice {
   cwd?: string;
   deviceId: string;
+  /** Opaque Brain-Hand run-env ticket bound to this device; cleared on turn or device change. */
+  envTicket?: string;
   updatedAt: string;
   workspaceId?: string;
 }
@@ -31,6 +33,8 @@ export interface SessionDevice {
 export interface WriteSessionDeviceOptions {
   /** Remote default working directory; empty string clears it. */
   cwd?: string;
+  /** Opaque Brain-Hand run-env ticket; empty string clears it. */
+  envTicket?: string;
   /** Remote device workspace pool id; empty string clears it. */
   workspaceId?: string;
 }
@@ -53,6 +57,9 @@ export const readSessionDevice = (key = resolveSessionKey()): SessionDevice | un
     return {
       ...(typeof parsed.cwd === 'string' && parsed.cwd ? { cwd: parsed.cwd } : {}),
       deviceId: parsed.deviceId,
+      ...(typeof parsed.envTicket === 'string' && parsed.envTicket
+        ? { envTicket: parsed.envTicket }
+        : {}),
       updatedAt: String(parsed.updatedAt ?? ''),
       ...(typeof parsed.workspaceId === 'string' && parsed.workspaceId
         ? { workspaceId: parsed.workspaceId }
@@ -100,6 +107,12 @@ export const writeSessionDevice = (
         : sameDevice
           ? existing?.cwd
           : undefined;
+    const envTicket =
+      options?.envTicket !== undefined
+        ? options.envTicket.trim() || undefined
+        : sameDevice
+          ? existing?.envTicket
+          : undefined;
     const workspaceId =
       options?.workspaceId !== undefined
         ? options.workspaceId.trim() || undefined
@@ -109,6 +122,7 @@ export const writeSessionDevice = (
     const entry: SessionDevice = {
       ...(cwd ? { cwd } : {}),
       deviceId,
+      ...(envTicket ? { envTicket } : {}),
       updatedAt: new Date().toISOString(),
       ...(workspaceId ? { workspaceId } : {}),
     };

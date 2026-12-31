@@ -211,6 +211,7 @@ describe('skillsRuntime lh preprocessing', () => {
       {
         agentId: undefined,
         operationId: undefined,
+        channelPost: true,
         shareVisitorBlocked: false,
         topicId: 'topic-1',
         workspaceId: 'workspace-1',
@@ -247,6 +248,7 @@ describe('skillsRuntime lh preprocessing', () => {
       {
         agentId: 'agent-1',
         operationId: undefined,
+        channelPost: true,
         shareVisitorBlocked: false,
         topicId: 'topic-1',
         workspaceId: 'workspace-1',
@@ -282,6 +284,7 @@ describe('skillsRuntime lh preprocessing', () => {
     expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('lh agent run -a agt_123', 'user-1', {
       agentId: 'agent-1',
       operationId: 'op-abc',
+      channelPost: true,
       shareVisitorBlocked: false,
       topicId: 'topic-1',
       workspaceId: 'workspace-1',
@@ -311,6 +314,7 @@ describe('skillsRuntime lh preprocessing', () => {
     expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('lh agent edit agt_123 -t x', 'user-1', {
       agentId: undefined,
       operationId: undefined,
+      channelPost: true,
       shareVisitorBlocked: false,
       topicId: 'topic-1',
       workspaceId: 'workspace-1',

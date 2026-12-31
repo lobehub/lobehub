@@ -81,12 +81,6 @@ export interface LLMAttemptOutput {
    * ask for caching.
    */
   promptCache?: MessagePromptCache;
-  /**
-   * USD charge reported directly by an upstream aggregator (outside `usage`),
-   * propagated from `OnFinishData.providerReportedCost` for server-side retry
-   * guards. Never persisted on messages or streamed to clients.
-   */
-  providerReportedCost?: number;
   /** Adapter-produced structured reasoning metadata such as duration and signature. */
   reasoning?: ModelReasoning;
   reasoningParts: LLMAttemptContentPart[];

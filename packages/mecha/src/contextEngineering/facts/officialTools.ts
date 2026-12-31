@@ -1,6 +1,8 @@
+import { AgentManagementManifest } from '@lobechat/builtin-tool-agent-management';
 import { builtinTools } from '@lobechat/builtin-tools';
 import { type ConnectorCatalogItem, getConnectorCatalog } from '@lobechat/const';
 import type { AvailablePluginInfo, OfficialToolItem } from '@lobechat/context-engine';
+import type { LobeBuiltinTool } from '@lobechat/types';
 
 import type { ContextFactRequest } from './types';
 
@@ -8,15 +10,14 @@ const connectorIdentifier = (item: ConnectorCatalogItem) =>
   item.type === 'lobehub' ? item.provider.id : item.serverType.identifier;
 
 /**
- * Tools that only make sense for the agent they ship with; never offered as
- * something to create a new agent with.
+ * Discoverable builtin tools that should still be withheld from
+ * `<available_plugins>`.
+ *
+ * `lobe-agent-management` stays discoverable so an ordinary agent can activate
+ * it on demand when the user asks to create, update, or delegate to agents, but
+ * it is not a routine capability to recommend attaching to newly created agents.
  */
-const INTERNAL_TOOLS = new Set([
-  'lobe-agent-management',
-  'builtin-agent-builder',
-  'builtin-group-agent-builder',
-  'builtin-page-agent',
-]);
+const EXCLUDED_FROM_AVAILABLE_PLUGINS = new Set<string>([AgentManagementManifest.identifier]);
 
 /**
  * The official tool catalog as the agent / group builder prompt lists it:
@@ -78,14 +79,19 @@ export const listOfficialTools = (params: {
 };
 
 /**
- * Plugins the agent-management tool may attach to a new agent: every builtin
- * except the internal ones (hidden builtins included — web browsing and the
- * sandbox are real capabilities) and those gated off for the user, plus the
- * connector catalog.
+ * Plugins the agent-management tool may attach to a new agent: every
+ * discoverable builtin (hidden builtins included — web browsing and the sandbox
+ * are real capabilities; `discoverable: false` marks internal/system-role tools
+ * across the repo), minus explicit exclusions and tools gated off for the user,
+ * plus the connector catalog.
  */
 export const listAvailablePlugins = (
   features: ContextFactRequest['features'],
   gatedToolIds?: Set<string>,
+  tools: readonly Pick<
+    LobeBuiltinTool,
+    'discoverable' | 'identifier' | 'manifest'
+  >[] = builtinTools,
 ): AvailablePluginInfo[] => {
   const catalog = getConnectorCatalog({
     composio: features.composio,
@@ -94,8 +100,13 @@ export const listAvailablePlugins = (
   const connectorIdentifiers = new Set(catalog.map(connectorIdentifier));
   const plugins: AvailablePluginInfo[] = [];
 
-  for (const tool of builtinTools) {
-    if (connectorIdentifiers.has(tool.identifier) || INTERNAL_TOOLS.has(tool.identifier)) continue;
+  for (const tool of tools) {
+    if (tool.discoverable === false) continue;
+    if (
+      connectorIdentifiers.has(tool.identifier) ||
+      EXCLUDED_FROM_AVAILABLE_PLUGINS.has(tool.identifier)
+    )
+      continue;
     if (gatedToolIds?.has(tool.identifier)) continue;
     plugins.push({
       description: tool.manifest?.meta?.description,

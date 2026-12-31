@@ -36,8 +36,10 @@ import {
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
 import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { registerWorksForOperation } from '@/server/services/workRegistration';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
@@ -62,6 +64,8 @@ vi.mock('@/business/server/agent-run/workspaceRunConcurrency', { spy: true });
 vi.mock('@/business/server/agent-run/runFee', { spy: true });
 vi.mock('@/business/server/agent-run/runMeter', { spy: true });
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
+vi.mock('@/server/services/workRegistration', { spy: true });
+vi.mock('@/server/services/realtime/runNotices', () => ({ announceRunChange: vi.fn() }));
 vi.mock('@/server/services/agentSignal', () => ({
   emitAgentSignalSourceEvent: vi.fn(async (event: unknown) => ({
     deduped: false,
@@ -337,6 +341,27 @@ describe('finished, compared with the previous engine', () => {
     expect(releaseAgentRunSlot).toHaveBeenCalledWith(ids.user, ids.turn);
   });
 
+  it('registers what a run made a second time when the first one failed', async () => {
+    // As the previous engine: once when the run ends, and once more with its hooks.
+    const failed = { attempted: 1, failed: 1 };
+    vi.mocked(registerWorksForOperation)
+      .mockResolvedValueOnce(failed)
+      .mockRejectedValueOnce(new Error('sandbox gone'));
+    await seedTurn({});
+    await host(finished());
+    expect(registerWorksForOperation).toHaveBeenCalledTimes(2);
+
+    vi.mocked(registerWorksForOperation).mockClear().mockResolvedValue({ attempted: 1, failed: 0 });
+    await seedTurn({});
+    await host(finished({}, { eventId: 'another' }));
+    expect(registerWorksForOperation).toHaveBeenCalledTimes(1);
+
+    vi.mocked(registerWorksForOperation).mockClear();
+    await seedTurn({ completionReason: 'error', status: 'error' } as never);
+    await host(finished({ reason: 'error', status: 'error' }, { eventId: 'third' }));
+    expect(registerWorksForOperation).not.toHaveBeenCalled();
+  });
+
   it('writes nothing Go has written', async () => {
     const row = { completionReason: 'error', error: { message: 'x', type: 'E' }, status: 'error' };
     await seedTurn(row as never);
@@ -510,6 +535,25 @@ describe('parked and resumed', () => {
     });
     expect(signalAgentRunMeter).toHaveBeenCalledWith(expect.objectContaining({ state: 'working' }));
   });
+
+  it.each(['waiting_for_human', 'waiting_for_async_tool', 'waiting_for_client'] as const)(
+    'tells the clients that a turn went into %s and that it goes on',
+    async (status) => {
+      const change = { db, operationId: ids.turn, userId: ids.user, workspaceId: null };
+      await db.update(agentOperations).set({ status });
+      await new TurnEvents(services()).handle(parked(status));
+      expect(announceRunChange).toHaveBeenCalledTimes(1);
+
+      // Another wait may have begun by the time this arrives, and tells of itself.
+      await new TurnEvents(services()).handle(event({ case: 'resumed', value: { parkId: 'p' } }));
+      expect(announceRunChange).toHaveBeenCalledTimes(1);
+
+      await db.update(agentOperations).set({ status: 'running' });
+      await new TurnEvents(services()).handle(event({ case: 'resumed', value: { parkId: 'p' } }));
+      expect(announceRunChange).toHaveBeenCalledTimes(2);
+      expect(announceRunChange).toHaveBeenLastCalledWith(change);
+    },
+  );
 
   it('goes by what the turn goes on as, not by what started it', async () => {
     await db.update(agentOperations).set({

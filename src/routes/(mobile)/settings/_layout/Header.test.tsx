@@ -33,6 +33,7 @@ describe('mobile settings Header', () => {
     ['general', 'setting:workspaceSetting.tab.general'],
     ['members', 'setting:workspaceSetting.tab.members'],
     ['plans', 'subscription:tab.plans'],
+    ['invoices', 'subscription:tab.invoices'],
     ['billing', 'subscription:tab.billing'],
     ['credits', 'subscription:tab.credits'],
     ['devices', 'setting:tab.devices'],

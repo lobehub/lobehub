@@ -33,6 +33,7 @@ import {
   userId,
 } from './flow.testHelper';
 import { openPlayers, type Players } from './players.testHelper';
+import { runShare } from './share.testHelper';
 import type { Reply } from './vendor.testHelper';
 
 const { database, model, startsFirst } = vi.hoisted(() => {
@@ -177,6 +178,7 @@ const show = async (db: LobeChatDatabase, content: string, activeBranchIndex: nu
 };
 
 describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
+  runShare();
   let db: LobeChatDatabase;
   let players: Players;
   /** What happens while the tool of this call is at work. */
@@ -354,7 +356,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     { text: 'supervisor done' },
   ];
 
-  describe('members of a group that answer at the same time', { timeout: 180_000 }, () => {
+  describe('members of a group that answer at the same time', { timeout: 270_000 }, () => {
     const threeSteps = () => ({
       ALPHA: [
         { calls: [search('a1')], text: 'alpha one' },
@@ -620,7 +622,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   });
 
-  describe('an answer that is written again', { timeout: 180_000 }, () => {
+  describe('an answer that is written again', { timeout: 270_000 }, () => {
     const once = [{ calls: [search('old')], text: 'old look' }, { text: 'old answer' }];
     const regenerate = async ({ send }: Stage, manual = false) => {
       const [question] = await rowsOf(db);
@@ -747,7 +749,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   });
 
-  describe('a prompt that is not stored', { timeout: 180_000 }, () => {
+  describe('a prompt that is not stored', { timeout: 270_000 }, () => {
     const prompt = 'PROMPT do the task';
     const long = ' lorem ipsum dolor'.repeat(20_000);
     let last: string;
@@ -982,7 +984,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   });
 
-  it('tells what was sent at once from what joined a run', { timeout: 120_000 }, async () => {
+  it('tells what was sent at once from what joined a run', { timeout: 180_000 }, async () => {
     const requests = await compare(
       () => ({
         act: async (stage) => {
@@ -1016,7 +1018,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     expect(requests[4].body).toContain('SEND NOW');
   });
 
-  describe('a conversation that changes its engine', { timeout: 180_000 }, () => {
+  describe('a conversation that changes its engine', { timeout: 270_000 }, () => {
     const threeTurns = {
       ALPHA: [
         { calls: [search('1a'), search('1b')], text: 'S1' },

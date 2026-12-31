@@ -576,6 +576,38 @@ func TestReadTimesDoNotChange(t *testing.T) {
 	}
 }
 
+func TestStreamRetryClearsPartialState(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("model", "m", "provider", "lobehub")})
+	h.Show("op", piece("reasoning", "half thought"))
+	h.Show("op", piece("text", "half text"))
+	h.Show("op", piece("tool_calls", []any{js.Obj("id", "t1")}))
+	h.Show("op", engine.Update{Kind: "stream_retry", Answer: "a1", Call: "c1", Data: js.Obj("attempt", 2.0, "delayMs", 1000.0, "errorType", "ProviderStreamInterrupted", "maxAttempts", 4.0)})
+
+	view := h.Read("op", "owner", 0)
+	if view == nil {
+		t.Fatal("expected view after stream_retry")
+	}
+	var shown struct {
+		Text         string `json:"text"`
+		Reasoning    string `json:"reasoning"`
+		ToolsCalling []any  `json:"toolsCalling"`
+	}
+	if err := json.Unmarshal([]byte(view.GetViewJson()), &shown); err != nil {
+		t.Fatal(err)
+	}
+	if shown.Text != "" || shown.Reasoning != "" || len(shown.ToolsCalling) != 0 {
+		t.Fatalf("expected cleared stream state on retry, got %+v", shown)
+	}
+	if len(view.GetLlmCalls()) != 1 || view.GetLlmCalls()[0].GetState() != "failed" {
+		t.Fatalf("expected failed call timing, got %+v", view.GetLlmCalls())
+	}
+	h.Show("op", engine.Update{Kind: "left"})
+}
+
 // The route of a start is a placeholder. What counts is where the gateway is
 // when a turn is shown, and it can be away or move meanwhile.
 func TestAnEventGoesWhereTheGatewayIs(t *testing.T) {

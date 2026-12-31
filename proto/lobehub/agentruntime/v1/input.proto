@@ -55,6 +55,11 @@ message TurnContext {
   // Context snapshots that only the previous engine's store holds, and those of
   // Go whose sources the host shortened, by assistant message ID.
   map<string, string> snapshots_json = 3;
+  // Go builds the first request by itself, from materials that were collected
+  // for this Start. first_messages_json is empty then, and snapshots_json has
+  // only what the store of the previous engine holds. Go need not ask the host
+  // again for what may have changed before that request.
+  bool fresh = 4;
 }
 
 message Toolset {

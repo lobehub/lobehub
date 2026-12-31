@@ -80,9 +80,11 @@ AGENT_RUNTIME_METRICS_ADDR=:9092 go run ./cmd/agent-runtime-watchdog
 ```
 
 After SIGTERM a worker takes no more turns. Answers of models are finished
-however long they take, and tools get 10 minutes. The termination grace period
-of the platform should allow for that; a turn that is cut off goes on
-elsewhere. The watchdog puts turns that nobody works on back into the queue,
+however long they take, and tools get 10 minutes. All of it ends after 59
+minutes, and a turn that is cut off goes on elsewhere. [Every service stops the
+same way](../../README.md#how-a-service-stops), which also says how long the
+platform has to wait for each. The watchdog finishes the checks that have begun.
+It puts turns that nobody works on back into the queue,
 ends those that cannot go on, and logs an alert for every condition that needs
 a person. Run at least two replicas of it.
 
@@ -416,7 +418,7 @@ gateway with a device bridge does not have this route.
 go test -race -tags nodynamic ./...
 go vet -tags nodynamic ./...
 # Optional product-client test with Bun and an installed, compatible checkout
-LOBEHUB_CHECKOUT="$PWD/.." go test ./gateway -run TestProductMux -count=1
+LOBEHUB_CHECKOUT="$PWD/.." go test ./internal/agentgateway -run TestProductMux -count=1
 ```
 
 [Compare model requests](../parity/README.md) tells how requests and whole turns are

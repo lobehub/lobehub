@@ -15,6 +15,7 @@ import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibili
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
+import { recordTimings, timePart, type WorkTimings } from '@/server/utils/workTimings';
 
 import { goAgentRuntimeAdmissionError, withSwitchHint } from '../admissionError';
 import type { HostOperation } from '../host/operation';
@@ -27,6 +28,7 @@ import { buildRunState, collectContext, type RunSource } from './collect';
 import { noteFollowUpSettings } from './followUpSettings';
 import { buildStartRequest, type TurnTrace } from './request';
 import { snapshotStore } from './snapshots';
+import { mayViewAnswers } from './viewable';
 
 /** `metadata.turn` of an accepted turn. */
 export interface AcceptedTurn extends TurnTrace {
@@ -44,6 +46,11 @@ export interface AcceptedTurn extends TurnTrace {
   /** Why this engine has the turn. Only logged. */
   engineNote?: RunEngineNote;
   epoch?: number;
+  /**
+   * `engine` when the Go engine builds the first model request, instead of this server. Settled when
+   * the turn is accepted, so that a repeated Start does the same.
+   */
+  firstRequestBy?: 'engine';
   /** Settings a message has to agree with to join the turn. */
   followUpSettings?: RunningTurn;
   generation: number;
@@ -125,8 +132,11 @@ async function collect(
     }
   const deviceId = state.binding?.device?.id;
   if (deviceId) await noteFollowUpSettings(deps.db, operation.id, { deviceId });
-  const { previous, store } = snapshotStore(client);
-  const run = await collectContext(deps, state, store);
+  const byEngine =
+    turn.firstRequestBy === 'engine' &&
+    (await timePart('viewable', () => mayViewAnswers(deps, state)));
+  const { previous, store } = snapshotStore(client, { readsEngine: !byEngine });
+  const run = await collectContext(deps, state, store, { assemble: !byEngine });
   return buildStartRequest({
     db: deps.db,
     deployment,
@@ -169,13 +179,26 @@ async function call(client: Client, request: StartRequest) {
  *
  * @returns whether the engine has it. If not, a later restart finds out.
  */
-async function send(client: Client, request: StartRequest): Promise<boolean> {
+async function send(
+  client: Client,
+  request: StartRequest,
+  collected: WorkTimings,
+): Promise<boolean> {
+  const startedAt = performance.now();
   const byteLength = measure(request);
   const { turnId } = request;
   for (const pause of [...pausesMs, undefined])
     try {
       await call(client, request);
-      turnLog.info('A turn was handed over', { bytes: byteLength, operationId: turnId });
+      turnLog.info('A turn was handed over', {
+        bytes: byteLength,
+        collectMs: collected.ms,
+        // Who builds the first model request.
+        firstRequestBy: request.context?.fresh ? 'engine' : 'host',
+        handOverMs: Math.round(performance.now() - startedAt),
+        operationId: turnId,
+        parts: collected.parts,
+      });
       return true;
     } catch (cause) {
       if (cause instanceof Refused) throw cause;
@@ -225,10 +248,16 @@ async function handOver(
   turnId: string,
   collecting: () => Promise<StartRequest>,
 ) {
-  const request = await collecting();
+  let collected: WorkTimings = { ms: 0, parts: {} };
+  const request = await recordTimings(collecting, (timings, result) => {
+    collected = timings;
+    // The line of the hand-over has them otherwise.
+    if (!result)
+      turnLog.info('The context of a turn was not collected', { operationId: turnId, ...timings });
+  });
   // Somebody may have stopped it meanwhile. The engine would find out as well.
   if (!waitsForGo(await readTurn(db, turnId))) return;
-  await send(client, request);
+  await send(client, request, collected);
 }
 
 /** Starts a turn right after it was accepted, with all its process knows. */

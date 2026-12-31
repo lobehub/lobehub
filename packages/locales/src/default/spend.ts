@@ -25,6 +25,7 @@ export default {
   'table.columns.trigger.enums.asr': 'Voice transcription',
   'table.columns.trigger.enums.bot': 'Bot message',
   'table.columns.trigger.enums.builder_suggestion': 'Builder suggestions',
+  'table.columns.trigger.enums.channel_summary': 'Channel summary',
   'table.columns.trigger.enums.chat': 'Chat message',
   'table.columns.trigger.enums.cli': 'CLI',
   'table.columns.trigger.enums.context_compression': 'Context compression',

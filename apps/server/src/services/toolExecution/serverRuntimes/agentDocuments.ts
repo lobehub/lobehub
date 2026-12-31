@@ -12,6 +12,7 @@ import {
   LIBRARY_RUNTIME_WORDING,
   LibraryExecutionRuntime,
 } from '@lobechat/builtin-tool-agent-documents/libraryRuntime';
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 
 import { type AgentDocumentListItem, AgentDocumentModel } from '@/database/models/agentDocuments';
@@ -25,6 +26,7 @@ import {
 } from '@/server/services/agentDocuments/missingDocument';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
+import { emitChange, scopeRecipients } from '@/server/services/realtime';
 
 import { createKnowledgeBaseRuntime } from './knowledgeBase';
 import { withKnowledgeBaseSwitches } from './knowledgeBaseSwitches';
@@ -133,6 +135,11 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
     ) => {
       try {
         const result = await operation();
+        // Every write of this runtime passes here: views listing the agent's documents re-read.
+        emitChange(
+          REALTIME_USER_TOPICS.agentDocs,
+          scopeRecipients({ db, userId, workspaceId: await resolveWorkspaceId() }),
+        );
         await emitDocumentOutcome({
           agentId: input.agentId,
           agentDocumentId: input.getAgentDocumentId?.(result),

@@ -308,6 +308,19 @@ describe('scanHeterogeneousAgentsOnHost', () => {
     });
   });
 
+  it('passes on why a found CLI was rejected', async () => {
+    const error = 'Found C:\\codex.exe, but `--version` did not answer within 5s';
+    detectHeterogeneousCliCommandMock.mockImplementation(async (type: string) =>
+      type === 'codex' ? { available: false, error } : { available: false },
+    );
+    mockDshProbe({ available: false });
+
+    const agents = await scanHeterogeneousAgentsOnHost();
+
+    expect(agents.codex).toMatchObject({ available: false, reason: error });
+    expect(agents['claude-code']).not.toHaveProperty('reason');
+  });
+
   it('keeps the upgrade hint for a dsh older than the minimum version', async () => {
     mockDshProbe({ available: true, path: '/private/bin/dsh', version: '0.1.9' });
 

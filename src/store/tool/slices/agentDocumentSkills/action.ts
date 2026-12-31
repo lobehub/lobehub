@@ -1,4 +1,7 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { agentDocumentService } from '@/services/agentDocument';
 import { type StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
@@ -30,6 +33,8 @@ export class AgentDocumentSkillsActionImpl {
       // the unbounded `sourceType: 'web'` rows the full document list carries.
       fetcher: (agentId) => agentDocumentService.listDocuments({ agentId, excludeWeb: true }),
       get,
+      // Not every document write announces itself, so mounts still re-read, past a short window.
+      live: { fallbackMs: 0, topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.agentDocs }] },
       merge: (docs) => mapDocsToSkills(docs),
       set,
       stateKey: 'agentDocumentSkillsReplica',
@@ -63,7 +68,10 @@ export class AgentDocumentSkillsActionImpl {
    * return value.
    */
   useFetchAgentDocumentSkills = (agentId: string | undefined): ReplicaSyncResult =>
-    this.#skills.useSync(agentId ?? null, { revalidateOnFocus: false });
+    this.#skills.useSync(agentId ?? null, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      revalidateOnFocus: false,
+    });
 }
 
 export type AgentDocumentSkillsAction = Pick<

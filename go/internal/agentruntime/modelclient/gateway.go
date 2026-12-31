@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -80,6 +81,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		asks(request, converted)
 		var sent atomic.Bool
 		traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
+		began := time.Now()
 		answer, err := u.web.do(traced, u.web.host, converted.Client, next)
 		if err != nil {
 			return nil, gone(ctx, sent.Load(), err)
@@ -130,6 +132,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		keepPrice(asked, route)
 		if inline {
 			// Only this call has an image that the vendor cannot download.
+			u.imagesRefused(request, route, began)
 			continue
 		}
 		left--

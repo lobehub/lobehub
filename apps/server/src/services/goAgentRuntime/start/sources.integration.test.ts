@@ -12,7 +12,13 @@ import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
-import { agentDocuments, agents } from '@/database/schemas';
+import {
+  agentDocuments,
+  agents,
+  agentsKnowledgeBases,
+  knowledgeBases,
+  users,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { redisService } from '@/server/services/redis';
 
@@ -27,6 +33,7 @@ import {
   userId,
 } from './flow.testHelper';
 import { openPlayers, type Players } from './players.testHelper';
+import { runShare } from './share.testHelper';
 import type { Reply } from './vendor.testHelper';
 
 const { database } = vi.hoisted(() => {
@@ -52,7 +59,8 @@ const many = 260;
 const seededAt = new Date('2026-01-01T00:00:00Z');
 const first = 'The plan is to add six and seven.';
 
-describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout: 120_000 }, () => {
+describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout: 180_000 }, () => {
+  runShare();
   let players: Players;
   let redis: Redis;
 
@@ -343,6 +351,56 @@ describe.skipIf(!redisUrl)('the documents that a request depends on', { timeout:
       expect(seen[0]).toEqual([{ documents: 100, injectedSourcesOnly: true }]);
       expect(played.requests).toHaveLength(3);
       expect(played.requests[1].body).toContain(first);
+      expect(last(played).includes(first)).toBe(stays);
+    });
+  });
+
+  describe('a library', () => {
+    const id = 'kb_flow_tea';
+    const owner = 'user_flow_other';
+    const library = eq(knowledgeBases.id, id);
+
+    it.each([
+      [
+        'that was deleted',
+        async (db: LobeChatDatabase) => {
+          await db.delete(knowledgeBases).where(library);
+        },
+        true,
+      ],
+      [
+        'that the user may not use any more',
+        async (db: LobeChatDatabase) => {
+          await db.insert(users).values({ id: owner }).onConflictDoNothing();
+          await db.update(knowledgeBases).set({ userId: owner }).where(library);
+        },
+        false,
+      ],
+      [
+        'that the agent does not have any more',
+        async (db: LobeChatDatabase) => {
+          await db.delete(agentsKnowledgeBases).where(eq(agentsKnowledgeBases.agentId, agentId));
+        },
+        true,
+      ],
+    ])('%s', async (_name, lose, stays) => {
+      const played = await players.compare(() => ({
+        act: async (stage) => {
+          await stage.until('done');
+          await lose(stage.db);
+          await goOn(stage);
+        },
+        prepare: async (db) => {
+          // The one that the other owner got stays when the user goes.
+          await db.delete(knowledgeBases).where(library);
+          await db.insert(knowledgeBases).values({ description: 'Tea', id, name: 'Teas', userId });
+          await db
+            .insert(agentsKnowledgeBases)
+            .values({ agentId, enabled: true, knowledgeBaseId: id, userId });
+        },
+        replies: [{ text: first }, { text: 'It is 13.' }],
+      }));
+      expect(played.requests[0].body).toContain('Teas');
       expect(last(played).includes(first)).toBe(stays);
     });
   });

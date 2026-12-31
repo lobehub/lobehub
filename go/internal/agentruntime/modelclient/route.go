@@ -18,7 +18,8 @@ import (
 
 // channel is one route made ready to be called.
 type channel struct {
-	call modelruntime.Call
+	call  modelruntime.Call
+	route *agentruntimev1.ModelRoute
 	// name is the provider the user chose, for errors.
 	name string
 	// guarded is set when the user typed the address. All requests of the channel are
@@ -50,7 +51,7 @@ func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *
 		payload = payload.With("model", route.GetModel())
 	}
 	scope := request.Start.GetScope()
-	ch := &channel{name: route.GetProvider(), retries: -1, call: modelruntime.Call{
+	ch := &channel{route: route, name: route.GetProvider(), retries: -1, call: modelruntime.Call{
 		Payload: payload,
 		Options: modelruntime.Options{
 			User: scope.GetUserId(), TopicID: scope.GetTopicId(), SessionID: randomUUID(), ToolActivationContext: request.Activations,

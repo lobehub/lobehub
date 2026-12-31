@@ -73,6 +73,14 @@ describe('repeatableTools', () => {
     ).toEqual([{ apis: ['readMessage'], identifier: 'builtin-agent-mail' }]);
   });
 
+  it('has a browser look again, but not act', async () => {
+    const browser = manifest('lobe-browser', ['click', 'readPage', 'navigate', 'snapshot']);
+
+    expect(
+      await repeatableTools(db, stateOf({ manifestMap: { 'lobe-browser': browser } })),
+    ).toEqual([{ apis: ['readPage', 'snapshot'], identifier: 'lobe-browser' }]);
+  });
+
   it('covers a tool that the run only activates later', async () => {
     const skills = manifest('builtin-skills', ['readReference', 'runCommand']);
 

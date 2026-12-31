@@ -24,7 +24,7 @@ class EdgeConfig extends EdgeConfigReader {
 const url = process.env.EDGE_CONFIG_REAL_REDIS_URL;
 
 const env = vi.hoisted(() => ({
-  INTERNAL_REDIS_URL: undefined as string | undefined,
+  CONFIG_REDIS_URL: undefined as string | undefined,
 }));
 
 vi.mock('@/envs/redis', () => ({ redisEnv: env }));
@@ -43,7 +43,7 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
   });
 
   beforeEach(async () => {
-    env.INTERNAL_REDIS_URL = url;
+    env.CONFIG_REDIS_URL = url;
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const keys = await raw.keys('edge-config:*');
     if (keys.length > 0) await raw.del(...keys);
@@ -87,7 +87,7 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
     const wrong = new URL(url!);
     wrong.username = 'default';
     wrong.password = 'definitely-wrong';
-    env.INTERNAL_REDIS_URL = wrong.toString();
+    env.CONFIG_REDIS_URL = wrong.toString();
 
     await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow(
       'Edge Config Redis read failed',
@@ -96,7 +96,7 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
   });
 
   it('throws when nothing listens on the port', async () => {
-    env.INTERNAL_REDIS_URL = 'redis://127.0.0.1:1';
+    env.CONFIG_REDIS_URL = 'redis://127.0.0.1:1';
 
     await expect(new EdgeConfig().getAgentRestrictions()).rejects.toThrow(
       'Edge Config Redis read failed',
@@ -105,7 +105,7 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
 
   it('throws when the host never answers', async () => {
     // A non-routable address: the TCP handshake is never answered, so the connect timeout ends it.
-    env.INTERNAL_REDIS_URL = 'redis://10.255.255.1:6379';
+    env.CONFIG_REDIS_URL = 'redis://10.255.255.1:6379';
 
     await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow(
       'Edge Config Redis read failed',

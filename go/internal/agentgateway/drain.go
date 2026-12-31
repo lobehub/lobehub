@@ -12,13 +12,19 @@ import (
 )
 
 type admission struct {
-	draining                       atomic.Bool
+	// leaving only tells others to go elsewhere. draining refuses them.
+	leaving, draining              atomic.Bool
 	publishers, windows, activeRPC atomic.Int64
 	overload, slowWindows          atomic.Uint64
 }
 
-// Ready reports whether this gateway takes new connections.
-func (s *Server) Ready(context.Context) bool { return s.ready() }
+// Ready reports whether new connections should come here. This gateway takes
+// some even when they should not, until Drain.
+func (s *Server) Ready(context.Context) bool { return !s.gate.leaving.Load() && s.ready() }
+
+// Leave makes the gateway not ready. It works as before, because those that
+// connect to it do not know yet.
+func (s *Server) Leave() { s.gate.leaving.Store(true) }
 
 func (s *Server) ready() bool {
 	return !s.gate.draining.Load() && s.ctx.Err() == nil
@@ -59,7 +65,9 @@ func (s *Server) admit(r *http.Request, w http.ResponseWriter) (func(), bool) {
 }
 
 // Drain stops accepting new sessions and dispatches. In-flight sends and
-// callbacks keep their original route. Close cancels any remaining sockets.
+// callbacks keep their original route. Devices that nothing is under way with are
+// disconnected, so that they can be called by way of another replica. Close
+// cancels any remaining sockets. Whoever loses one connects again.
 func (s *Server) Drain(ctx context.Context) error {
 	s.gate.draining.Store(true)
 	if s.devices != nil {

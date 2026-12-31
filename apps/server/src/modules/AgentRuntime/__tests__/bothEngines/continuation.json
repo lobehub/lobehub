@@ -1,0 +1,1265 @@
+{
+  "cases": [
+    {
+      "name": "an answer in parts is asked for to its end",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}",
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two \"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":7,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":7}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":112}}"
+            ]
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"three \"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T2\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":2,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":2}],\"promptTokenCount\":107,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":107}],\"thoughtsTokenCount\":5,\"totalTokenCount\":114}}"
+            ]
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"four\"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":4,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4}],\"promptTokenCount\":109,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":109}],\"thoughtsTokenCount\":5,\"totalTokenCount\":118}}"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": "two ",
+            "type": "text"
+          },
+          {
+            "data": "three ",
+            "type": "text"
+          },
+          {
+            "data": "four",
+            "type": "text"
+          },
+          {
+            "data": "STOP",
+            "type": "stop"
+          },
+          {
+            "data": {
+              "inputTextTokens": 316,
+              "outputImageTokens": 0,
+              "outputReasoningTokens": 15,
+              "outputTextTokens": 13,
+              "totalInputTokens": 316,
+              "totalOutputTokens": 28,
+              "totalTokens": 344,
+              "cost": 0.001824
+            },
+            "type": "usage"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T2",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a part that only thinks is not the end",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":0,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":0}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":105}}"
+            ]
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"done\"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":4,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4}],\"promptTokenCount\":105,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":105}],\"thoughtsTokenCount\":5,\"totalTokenCount\":114}}"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "",
+            "type": "text"
+          },
+          {
+            "data": "done",
+            "type": "text"
+          },
+          {
+            "data": "STOP",
+            "type": "stop"
+          },
+          {
+            "data": {
+              "inputTextTokens": 205,
+              "outputImageTokens": 0,
+              "outputReasoningTokens": 10,
+              "outputTextTokens": 4,
+              "totalInputTokens": 205,
+              "totalOutputTokens": 14,
+              "totalTokens": 219,
+              "cost": 0.0011
+            },
+            "type": "usage"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lost connection goes on from the last checkpoint",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0,\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}",
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two \"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":5,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":5}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":110}}"
+            ],
+            "broken": true
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"three\"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":4,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4}],\"promptTokenCount\":105,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":105}],\"thoughtsTokenCount\":5,\"totalTokenCount\":114}}"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": "two ",
+            "type": "text"
+          },
+          {
+            "data": "three",
+            "type": "text"
+          },
+          {
+            "data": "STOP",
+            "type": "stop"
+          },
+          {
+            "data": {
+              "inputTextTokens": 205,
+              "outputImageTokens": 0,
+              "outputReasoningTokens": 10,
+              "outputTextTokens": 9,
+              "totalInputTokens": 205,
+              "totalOutputTokens": 19,
+              "totalTokens": 224,
+              "cost": 0.0012
+            },
+            "type": "usage"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an answer that just stops goes on as well",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0,\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}"
+            ]
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two\"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":4,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4}],\"promptTokenCount\":103,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":103}],\"thoughtsTokenCount\":5,\"totalTokenCount\":112}}"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": "two",
+            "type": "text"
+          },
+          {
+            "data": "STOP",
+            "type": "stop"
+          },
+          {
+            "data": {
+              "inputTextTokens": 203,
+              "outputImageTokens": 0,
+              "outputReasoningTokens": 10,
+              "outputTextTokens": 7,
+              "totalInputTokens": 203,
+              "totalOutputTokens": 17,
+              "totalTokens": 220,
+              "cost": 0.001152
+            },
+            "type": "usage"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a part that brings nothing is asked for again, three times",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}"
+            ]
+          },
+          {
+            "events": [],
+            "broken": true
+          },
+          {
+            "events": [],
+            "broken": true
+          },
+          {
+            "events": [],
+            "broken": true
+          },
+          {
+            "events": [],
+            "broken": true
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": {
+              "body": {
+                "message": "terminated",
+                "provider": "google"
+              },
+              "message": "terminated",
+              "name": "Stream parsing error",
+              "type": "ProviderBizError"
+            },
+            "type": "error"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a part that breaks off after its text is not",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}"
+            ]
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":4,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4}],\"promptTokenCount\":103,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":103}],\"thoughtsTokenCount\":5,\"totalTokenCount\":112}}"
+            ],
+            "broken": true
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": "two",
+            "type": "text"
+          },
+          {
+            "data": {
+              "body": {
+                "message": "terminated",
+                "provider": "google"
+              },
+              "message": "terminated",
+              "name": "Stream parsing error",
+              "type": "ProviderBizError"
+            },
+            "type": "error"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an error in the middle goes on from the last checkpoint",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0,\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}",
+              "data: {\"error\":{\"code\":429,\"message\":\"Resource has been exhausted\",\"status\":\"RESOURCE_EXHAUSTED\"}}"
+            ]
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two\"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":4,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4}],\"promptTokenCount\":103,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":103}],\"thoughtsTokenCount\":5,\"totalTokenCount\":112}}"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": "two",
+            "type": "text"
+          },
+          {
+            "data": "STOP",
+            "type": "stop"
+          },
+          {
+            "data": {
+              "inputTextTokens": 203,
+              "outputImageTokens": 0,
+              "outputReasoningTokens": 10,
+              "outputTextTokens": 7,
+              "totalInputTokens": 203,
+              "totalOutputTokens": 17,
+              "totalTokens": 220,
+              "cost": 0.001152
+            },
+            "type": "usage"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a refusal of the next part ends the answer",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}"
+            ]
+          },
+          {
+            "status": 429,
+            "body": {
+              "error": {
+                "code": 429,
+                "message": "Resource has been exhausted",
+                "status": "RESOURCE_EXHAUSTED"
+              }
+            }
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": {
+              "body": {
+                "message": "{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted\",\"status\":\"RESOURCE_EXHAUSTED\"}}",
+                "provider": "google"
+              },
+              "message": "{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted\",\"status\":\"RESOURCE_EXHAUSTED\"}}",
+              "name": "Stream parsing error",
+              "type": "QuotaLimitReached"
+            },
+            "type": "error"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the same token twice ends the answer",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}"
+            ]
+          },
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two \"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"CONTINUATION\",\"continuationToken\":\"T1\"}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":103,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":103}],\"thoughtsTokenCount\":5,\"totalTokenCount\":111}}"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": "two ",
+            "type": "text"
+          },
+          {
+            "data": {
+              "body": {
+                "name": "Stream parsing error",
+                "reason": "unexpected_end"
+              },
+              "message": "Stream ended unexpectedly",
+              "name": "Stream parsing error",
+              "type": "ProviderStreamInterrupted"
+            },
+            "type": "error"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          },
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "continuationToken": "T1",
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lost connection without a checkpoint is not asked for again",
+      "input": {
+        "model": "gemini-4-carbon",
+        "parts": [
+          {
+            "events": [
+              "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one \"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-4-carbon\",\"responseId\":\"r\",\"usageMetadata\":{\"candidatesTokenCount\":3,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3}],\"promptTokenCount\":100,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":100}],\"thoughtsTokenCount\":5,\"totalTokenCount\":108}}"
+            ],
+            "broken": true
+          }
+        ]
+      },
+      "output": {
+        "events": [
+          {
+            "data": "one ",
+            "type": "text"
+          },
+          {
+            "data": {
+              "body": {
+                "message": "terminated",
+                "provider": "google"
+              },
+              "message": "terminated",
+              "name": "Stream parsing error",
+              "type": "ProviderBizError"
+            },
+            "type": "error"
+          }
+        ],
+        "sent": [
+          {
+            "contents": [
+              {
+                "parts": [
+                  {
+                    "text": "hi"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "generationConfig": {
+              "maxOutputTokens": 200000
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "go": "go/pkg/modelruntime/stream_google_parts.go",
+  "typescript": "packages/model-runtime/src/providers/google/index.ts and the automatic continuation of @google/genai"
+}

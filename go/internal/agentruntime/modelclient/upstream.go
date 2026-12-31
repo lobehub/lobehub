@@ -62,6 +62,8 @@ type Upstream struct {
 	// googleClient gets tokens for the deployment. It may reach the metadata
 	// server of the machine, which connections to users' addresses may not.
 	googleClient *http.Client
+	// slow is slowBuilding.
+	slow time.Duration
 }
 
 var _ engine.Models = (*Upstream)(nil)
@@ -97,7 +99,7 @@ func New(c Config) (*Upstream, error) {
 		connections.host.Transport = c.Certificate.TransportLike(transport(nil, nil))
 	}
 	u := &Upstream{
-		Config: c, vault: vault, web: connections, patience: newPatience(c.Env), sleep: pause, random: rand.Float64,
+		slow: slowBuilding, Config: c, vault: vault, web: connections, patience: newPatience(c.Env), sleep: pause, random: rand.Float64,
 		copilots: newLRU[*modelruntime.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
 		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*agentruntimev1.ModelRoute](accounts),
 		googleClient: &http.Client{Timeout: 30 * time.Second},
@@ -143,12 +145,14 @@ func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channe
 		if err != nil {
 			return nil, err
 		}
+		asked := time.Now()
 		completion, err := u.exchange(ctx, request, ch, converted, emit)
 		var failure *modelruntime.Failure
 		if completion != nil || !errors.As(err, &failure) {
 			return completion, err
 		}
 		if failure.ImagesRefused {
+			u.imagesRefused(request, ch.route, asked)
 			ch.call.InlineImages = true
 			continue
 		}
@@ -168,9 +172,20 @@ func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channe
 	}
 }
 
+// imagesRefused logs that a request goes out once more because the vendor could
+// not load an image by its address. Nobody else sees that: the turn goes on, only
+// later.
+func (u *Upstream) imagesRefused(request *engine.Request, route *agentruntimev1.ModelRoute, asked time.Time) {
+	u.Log.Info("a vendor could not load the images of a request, it goes out again with the images inside",
+		append(about(request, route), "refusedAfterMs", time.Since(asked).Milliseconds())...)
+}
+
 // convert builds the request. One that cannot be built is an error the turn can
 // end with.
 func (u *Upstream) convert(ctx context.Context, request *engine.Request, ch *channel) (*modelruntime.Request, error) {
+	spent, began := &effort{}, time.Now()
+	defer func() { spent.tell(u.Log, u.slow, time.Since(began), request, ch.route) }()
+	ctx = spent.measured(ctx)
 	files := u.media.open(ctx)
 	ch.call.Assets = files
 	converted, err := modelruntime.Convert(&ch.call)
@@ -203,7 +218,21 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 		return nil, u.unanswered(ctx, ch, r, err)
 	}
 	defer func() { _ = answer.Body.Close() }()
-	return r.Read(ctx, answer, u.reading(request, ch), emit)
+	options := u.reading(request, ch)
+	options.Continue = func(token string) (*http.Response, error) {
+		next, err := r.After(token)
+		if err != nil {
+			return nil, err
+		}
+		_ = answer.Body.Close()
+		answered, err := u.send(ctx, ch, next)
+		if err != nil {
+			return nil, err
+		}
+		answer = answered
+		return answer, nil
+	}
+	return r.Read(ctx, answer, options, emit)
 }
 
 func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.ReadOptions {

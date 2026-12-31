@@ -43,6 +43,7 @@ import { SkillResourceService } from '@/server/services/skill/resource';
 import { resolveSkillZipUrl } from '@/server/services/skill/zipMaterializer';
 import { SkillRegistryService } from '@/server/services/skillRegistry';
 import { createSkillAuthoringService } from '@/server/services/skillRegistry/skillAuthoring';
+import { mayPostToChannels } from '@/server/services/toolExecution/channelPostAccess';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
 import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
@@ -149,6 +150,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     name: string,
   ) => Promise<{ fileHash: string; url: string } | undefined>;
   private isSkillGranted?: (identifier: string) => boolean;
+  private channelPost: boolean;
   private shareVisitorBlocked: boolean;
   private wrapSandbox?: SandboxWrapper;
 
@@ -194,6 +196,8 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     sandboxSpecification?: SandboxSessionSpecification;
     sandboxWorkingDir?: string;
     serverDB: LobeChatDatabase;
+    /** Whether `lh channel list|post` may act as this run's Agent. */
+    channelPost?: boolean;
     /** Agent Share only: `lh` must not mint a creator-scoped token for a visitor. */
     shareVisitorBlocked?: boolean;
     skillModel: AgentSkillModel;
@@ -225,6 +229,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     this.disabledSkillIds = options.disabledSkillIds ?? new Set();
     this.isLibrarySkillEnabled = options.isLibrarySkillEnabled;
     this.isSkillGranted = options.isSkillGranted;
+    this.channelPost = options.channelPost ?? false;
     this.shareVisitorBlocked = options.shareVisitorBlocked ?? false;
     this.wrapSandbox = options.wrapSandbox;
   }
@@ -320,6 +325,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // backstop for the day Agent Share grows an approval step and they open.
     const result = await preprocessLhCommand(lark.command, this.userId, {
       agentId: this.agentId,
+      channelPost: this.channelPost,
       operationId: this.operationId,
       shareVisitorBlocked: this.shareVisitorBlocked,
       topicId: this.topicId,
@@ -697,6 +703,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
         provider: device.provider,
         // Inside a run `lh` uses only the run's own sign-in, never the device's login.
         runToken: await signDeviceRunToken({
+          channelPost: this.channelPost,
           deviceId: device.deviceId,
           operationId: device.operationId,
           shareVisitor: this.shareVisitorBlocked,
@@ -1150,6 +1157,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       sandboxSpecification: sandbox.specification,
       sandboxWorkingDir: sandbox.workingDir,
       serverDB: context.serverDB,
+      channelPost: mayPostToChannels(context.botContext),
       shareVisitorBlocked: !!context.agentShareVisitor || !!context.answersSomeoneElse,
       skillModel,
       topicId: context.topicId,

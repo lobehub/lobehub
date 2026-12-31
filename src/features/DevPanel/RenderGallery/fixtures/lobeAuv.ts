@@ -67,6 +67,18 @@ export const lobeAuv = defineFixtures({
         },
       },
       {
+        args: {
+          argv: ['setup', 'macos-helper', 'install'],
+          reasoning: 'Install the LobeHub Computer Use helper',
+        },
+        label: 'macOS helper setup',
+        pluginState: {
+          argv: ['setup', 'macos-helper', 'install', '--json'],
+          exitCode: 0,
+          output: { helper_embedded: true, state: 'requires-approval' },
+        },
+      },
+      {
         args: { argv: ['invoke', '--help'] },
         label: 'Command help',
         pluginState: { argv: ['invoke', '--help'], output: 'Available commands: display.list' },

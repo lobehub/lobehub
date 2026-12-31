@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect"
@@ -14,6 +15,7 @@ import (
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 // most is the largest message of either side. Images travel in one.
@@ -52,7 +54,7 @@ func New(url, token string, certificate *mtls.Certificate) *Client {
 		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
 		TLSHandshakeTimeout: 5 * time.Second,
 		MaxIdleConnsPerHost: 64,
-		IdleConnTimeout:     4 * time.Second,
+		IdleConnTimeout:     shutdown.KeepIdle,
 	}
 	c := &Client{authorization: "Bearer " + token, silence: silence}
 	var transport http.RoundTripper = settings
@@ -75,10 +77,26 @@ func (c *Client) authorize(ctx context.Context) context.Context {
 	return ctx
 }
 
+// gone makes a connection that the host reset the same as one that it does not
+// take. The library reads it as a call that this side canceled.
+func gone(err error) error {
+	if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+		var known *connect.Error
+		if errors.As(err, &known) {
+			err = known.Unwrap()
+		}
+		return connect.NewError(connect.CodeUnavailable, err)
+	}
+	return err
+}
+
 // ExecuteTool passes on what the host reports until the call has a result.
 func (c *Client) ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) (err error) {
 	started := time.Now()
-	defer func() { c.called("ExecuteTool", started, err) }()
+	defer func() {
+		err = gone(err)
+		c.called("ExecuteTool", started, err)
+	}()
 	stream, err := c.host.ExecuteTool(c.authorize(ctx), request)
 	if err != nil {
 		return err
@@ -96,7 +114,10 @@ func (c *Client) ExecuteTool(ctx context.Context, request *agentruntimev1.Execut
 // device stop when ctx ends.
 func (c *Client) RelayModelCall(ctx context.Context, request *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) (err error) {
 	started := time.Now()
-	defer func() { c.called("RelayModelCall", started, err) }()
+	defer func() {
+		err = gone(err)
+		c.called("RelayModelCall", started, err)
+	}()
 	ctx, hangUp := context.WithCancelCause(ctx)
 	defer hangUp(nil)
 	silent := connect.NewError(connect.CodeUnavailable, errors.New("the host fell silent"))
@@ -123,6 +144,7 @@ func (c *Client) RelayModelCall(ctx context.Context, request *agentruntimev1.Rel
 func (c *Client) OnTurnEvent(ctx context.Context, event *agentruntimev1.TurnEvent) error {
 	started := time.Now()
 	_, err := c.host.OnTurnEvent(c.authorize(ctx), event)
+	err = gone(err)
 	c.called("OnTurnEvent", started, err)
 	return err
 }

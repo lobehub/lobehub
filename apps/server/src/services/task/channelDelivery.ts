@@ -1,4 +1,5 @@
 import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
+import { TASK_REPORT_CARD_INSTRUCTION } from '@lobechat/prompts';
 import type {
   RunChannelPostResult,
   TaskChannelDelivery,
@@ -134,7 +135,13 @@ export const describeTaskDelivery = (delivery: TaskChannelDelivery | null) =>
  */
 export const taskChannelDeliveryRun = (config: unknown) =>
   readTaskChannelDelivery(config)
-    ? { additionalPluginIds: [A2uiIdentifier], instructions: CHANNEL_DELIVERY_INSTRUCTION }
+    ? {
+        additionalPluginIds: [A2uiIdentifier],
+        // Without Channels (the open-source slot) there is no card to post either.
+        instructions:
+          CHANNEL_DELIVERY_INSTRUCTION &&
+          `${CHANNEL_DELIVERY_INSTRUCTION}\n\n${TASK_REPORT_CARD_INSTRUCTION}`,
+      }
     : undefined;
 
 /**

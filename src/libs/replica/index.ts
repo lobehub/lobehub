@@ -22,7 +22,7 @@ import { mutate, useClientDataSWR } from '@/libs/swr';
 import { getCacheScope, isScopeTrusted, useCacheScope } from '@/libs/swr/useCacheScope';
 
 import { notifyReplicaDevtools, registerReplicaDevtools } from './devtools';
-import { createLiveWrites, type ReplicaLiveOptions, withLive } from './live';
+import { createLiveWrites, type ReplicaLiveOptions, trackReadStarts, withLive } from './live';
 import { AppIndexedDBStorage, AppLocalStorage } from './storage';
 
 /**
@@ -194,16 +194,43 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
 ) => {
   const { get, set, stateKey, view } = options;
   const writes = live ? createLiveWrites() : undefined;
+  const fetcher = options.fetcher ?? resource.fetcher;
+  const slotOf = (scope: string, key: string) => `${scope}\u0000${key}`;
+  const readStarts =
+    live && fetcher
+      ? trackReadStarts(fetcher, (params: TParams) =>
+          slotOf(resource.scope.get(), resource.key(params)),
+        )
+      : undefined;
   const core = createCoreReplicaSlice(resource, {
     driver: replicaSWRDriver,
     ...options,
+    ...(readStarts && { fetcher: readStarts.fetcher }),
     set: (partial, replace, action) => {
       set(partial, replace, action);
       notifyReplicaDevtools();
       writes?.notify();
     },
   });
-  const slice = live && writes ? withLive(core, { get, live, resource, view, writes }) : core;
+  const slice =
+    live && writes
+      ? withLive(core, {
+          confirmedAt: (key) => {
+            const replica = (get() as Record<string, ReplicaState<TData> | undefined>)[
+              stateKey as string
+            ];
+            // Storage-hydrated or seeded copies were never confirmed in this session.
+            if (replica?.entries[key]?.source !== 'server') return;
+            return readStarts?.startedAt(slotOf(resource.scope.get(), key));
+          },
+          readingSince: (key) => readStarts?.readingSince(slotOf(resource.scope.get(), key)),
+          get,
+          live,
+          resource,
+          view,
+          writes,
+        })
+      : core;
 
   registerReplicaDevtools(resource, { get, slice, stateKey, view });
 

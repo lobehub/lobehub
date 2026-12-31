@@ -3,6 +3,7 @@ import type { AgentState } from '@lobechat/agent-runtime';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type { RepeatableToolSchema } from '@lobechat/proto/agent-runtime/input';
 
+import { BUSINESS_REPEATABLE_APIS } from '@/business/server/agent-run/agentRuntimeRepeatableTools';
 import type { LobeChatDatabase } from '@/database/type';
 import { readOnlyConnectorTools } from '@/server/services/connector/readOnlyTools';
 
@@ -85,6 +86,7 @@ export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>
   'lobe-a2ui': ['readCardDocs'],
   'lobe-activator': ['activateTools'],
   'lobe-agent-documents': ['readDocument', 'listDocuments'],
+  'lobe-browser': ['snapshot', 'screenshot', 'readPage', 'listTabs'],
   'lobe-canvas': ['readCanvasGuide', 'readCanvas', 'listCanvases'],
   'lobe-cloud-sandbox': [
     'listFiles',
@@ -142,7 +144,7 @@ export async function repeatableTools(
     const names = connector
       ? readOnly.get(connector.id)
       : type === 'builtin'
-        ? REPEATABLE_BUILTIN_APIS[identifier]
+        ? (REPEATABLE_BUILTIN_APIS[identifier] ?? BUSINESS_REPEATABLE_APIS[identifier])
         : undefined;
     const apis = api.map(({ name }) => name).filter((name) => names?.includes(name));
     return apis.length > 0 ? [{ apis, identifier }] : [];

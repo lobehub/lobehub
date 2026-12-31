@@ -396,6 +396,30 @@ export const useLauncherPlusMenuItems = ({
   );
 };
 
+/**
+ * The menu of a group chat's composer. A group is many agents, so rows that configure
+ * one agent (tools, knowledge, advanced params) have no clear subject here. Only the
+ * message rows remain: [upload] | [vault] | [set goal] | [formatting].
+ */
+export const useGroupPlusMenuItems = ({
+  close,
+}: {
+  close: () => void;
+}): ActionDropdownMenuItems => {
+  const { goalItems, typoItem, uploadItems } = useMessageMenuItems(close);
+  // The message goes to the supervisor, so its disabled credentials stay out of the list.
+  const agentId = useAgentId();
+  const disabledCredentialKeys = useAgentStore(
+    (s) => s.agentMap[agentId]?.chatConfig?.disabledCredentialKeys,
+  );
+  const vaultMenuItem = useVaultMenuItem(close, disabledCredentialKeys);
+
+  return useMemo(
+    () => joinMenuGroups([uploadItems, [vaultMenuItem], goalItems, [typoItem]]),
+    [goalItems, typoItem, uploadItems, vaultMenuItem],
+  );
+};
+
 export const useMainPlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuItems => {
   const closeDropdown = useCallback(() => close(), [close]);
   const toolsMenuItem = useToolsMenuItem(closeDropdown);
@@ -432,7 +456,10 @@ type PlusMenuItemsHook = (options: { close: () => void }) => ActionDropdownMenuI
  * inside the popup — so opening a conversation no longer pays for a menu nobody
  * opened.
  */
-const PlusActionBase = memo<{ useItems: PlusMenuItemsHook }>(({ useItems }) => {
+const PlusActionBase = memo<{
+  tooltip?: 'plus.contextTooltip' | 'plus.title';
+  useItems: PlusMenuItemsHook;
+}>(({ tooltip = 'plus.contextTooltip', useItems }) => {
   const { t } = useTranslation('chat');
   const { controlHeight, iconSize } = useDensityTokens();
 
@@ -440,7 +467,7 @@ const PlusActionBase = memo<{ useItems: PlusMenuItemsHook }>(({ useItems }) => {
     <ChatInputAction
       icon={PlusIcon}
       size={{ blockSize: controlHeight, borderRadius: controlHeight / 2, size: iconSize }}
-      title={t('plus.contextTooltip')}
+      title={t(tooltip)}
       tooltipProps={{ placement: 'top' }}
       dropdown={{
         menu: { useItems },
@@ -530,6 +557,13 @@ const Plus = () => (
 export const LauncherPlus = () => (
   <Suspense fallback={<PlusFallback />}>
     <PlusActionBase useItems={useLauncherPlusMenuItems} />
+  </Suspense>
+);
+
+/** The `+` of a group chat: message rows only, no agent configuration. See `useGroupPlusMenuItems`. */
+export const GroupPlus = () => (
+  <Suspense fallback={<PlusFallback />}>
+    <PlusActionBase tooltip={'plus.title'} useItems={useGroupPlusMenuItems} />
   </Suspense>
 );
 

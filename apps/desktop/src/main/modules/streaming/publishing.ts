@@ -12,7 +12,7 @@ import {
 /**
  * Whether this desktop publishes its display to the account's other desktops. A Mac does. Windows
  * does while its remote control service runs for this account and can stream now
- * (apps/remote-control-win, turned on in Settings › Devices): the service's publisher streams it
+ * (LobeHub Cloud's native/remote-control-win, turned on in Settings › Devices): the service's publisher streams it
  * over a gateway connection of its own. Other platforms only view.
  */
 export const publishesDesktop = (

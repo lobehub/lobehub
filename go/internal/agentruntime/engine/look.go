@@ -24,9 +24,20 @@ func (t *turn) describesSandbox(offer *agentruntime.ToolOffer) bool {
 	return slices.Contains(offer.Enabled, any(cloudSandbox)) || t.plan.device.GetId() == "" && slices.Contains(offer.Enabled, any(skillsTool))
 }
 
+// opening reports whether the request is the one the start was made for.
+func (t *turn) opening(summary bool) bool {
+	return !summary && t.Steps == 1 && len(t.talk.Rows) == 0 && !t.replanned()
+}
+
 // sentByHost reports whether the request is the one LobeHub assembled itself.
 func (t *turn) sentByHost(summary bool) bool {
-	return t.plan.start.GetContext().GetFirstMessagesJson() != "" && !summary && t.Steps == 1 && len(t.talk.Rows) == 0 && !t.replanned()
+	return t.plan.start.GetContext().GetFirstMessagesJson() != "" && t.opening(summary)
+}
+
+// justCollected reports whether the host looked at everything for this request,
+// whoever assembles it.
+func (t *turn) justCollected(summary bool) bool {
+	return t.sentByHost(summary) || t.plan.start.GetContext().GetFresh() && t.opening(summary)
 }
 
 // showsLive reports whether the request has placeholders whose values change
@@ -126,7 +137,7 @@ func (t *turn) shown(arguments object, messages []any, params object) {
 // after a summary the documents and skills. It reports whether anything did.
 func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *agentruntime.ToolOffer, params object) (bool, error) {
 	last := obj(t.plan.materials.Get("lookup"))
-	if last == nil || t.trial != nil || t.sentByHost(summary) {
+	if last == nil || t.trial != nil || t.justCollected(summary) {
 		return false, nil
 	}
 	group, before, user := object(nil), object(nil), object(nil)

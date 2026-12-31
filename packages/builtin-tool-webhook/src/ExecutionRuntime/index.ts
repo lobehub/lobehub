@@ -134,6 +134,7 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
         enabled: route.enabled,
         id: route.id,
         instructions: route.instructions,
+        ...(route.isDirect ? { isDirect: true } : {}),
         threadId: route.threadId,
         threadTitle: route.threadTitle,
       }))
@@ -319,15 +320,13 @@ export class WebhookExecutionRuntime {
   setWebhookRoute = (args: SetWebhookRouteArgs) =>
     this.result(async (): Promise<WebhookRouteState> => {
       const current = await this.own(args.webhookId);
-      const instructions = args.instructions?.trim();
-      if (!instructions)
-        throw new WebhookToolError('bad_request', 'Route instructions cannot be empty.');
+      const instructions = args.instructions === undefined ? undefined : args.instructions.trim();
       const target = await this.resolveRouteTarget(args.target);
       const enabled = args.enabled ?? true;
       const { item, route } = await this.service.upsertRoute(current.id, {
         channelId: target.channelId,
         enabled,
-        instructions,
+        ...(instructions !== undefined && { instructions }),
         ...(target.threadId ? { threadId: target.threadId } : {}),
       });
       return {
@@ -337,6 +336,7 @@ export class WebhookExecutionRuntime {
           enabled: route.enabled,
           id: route.id,
           instructions: route.instructions,
+          ...(route.isDirect ? { isDirect: true } : {}),
           threadId: route.threadId,
           threadTitle: route.threadTitle,
         },

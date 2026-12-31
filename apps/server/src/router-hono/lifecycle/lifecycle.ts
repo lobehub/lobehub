@@ -28,7 +28,11 @@ import { createServerMetrics } from './metrics/index';
 import { DEFAULT_SLOW_REQUEST_MS } from './metrics/slowRequests';
 
 export const DEFAULT_MANAGEMENT_PORT = 9090;
-export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 5000;
+/**
+ * How long a process that is told to stop takes requests as before. A load balancer learns it from
+ * the probes: three that are five seconds apart. `Notice` in go/pkg/shutdown is the same.
+ */
+export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 15_000;
 /** 29.5 minutes: fires before SIGKILL with `terminationGracePeriodSeconds: 1800`. */
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 1_770_000;
 /**
@@ -135,17 +139,6 @@ const unfinishedAfterTasks = () => {
   return queued + running;
 };
 
-/**
- * Makes a response the last one on its connection. Before the headers are written, Node then
- * sends `Connection: close`. The socket is ended once the response has been flushed either way:
- * a response that is already streaming, or one that sets `Connection: keep-alive` itself (as the
- * SSE helpers do), would otherwise keep the connection open for another request.
- */
-const closeConnectionAfter = (response: ServerResponse, socket: Socket) => {
-  if (!response.headersSent) response.shouldKeepAlive = false;
-  response.once('finish', () => socket.destroySoon());
-};
-
 interface OpenRequest {
   path: string;
   socket: Socket;
@@ -208,6 +201,19 @@ export async function createKubernetesLifecycle(
   let signalledAt = 0;
   const timers: NodeJS.Timeout[] = [];
   const open = new Map<ServerResponse, OpenRequest>();
+
+  /**
+   * Makes a response the last one on its connection, by telling the client so. One that has sent its
+   * headers, or that sets `Connection: keep-alive` itself as the SSE helpers do, told it otherwise:
+   * the client may be sending its next request there, which gets the answer that says so. Only when
+   * nothing new is accepted does such a connection end with its response.
+   */
+  const closeConnectionAfter = (response: ServerResponse, socket: Socket) => {
+    if (!response.headersSent) response.shouldKeepAlive = false;
+    response.once('finish', () => {
+      if (stoppedAccepting) socket.destroySoon();
+    });
+  };
 
   const management = createServer((request, response) => {
     const path = request.url?.split('?', 1)[0];

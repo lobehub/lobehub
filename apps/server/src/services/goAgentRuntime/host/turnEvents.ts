@@ -21,6 +21,7 @@ import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/co
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
@@ -252,6 +253,9 @@ export class TurnEvents {
   /** The user already started this turn, so a full cap does not stop it. */
   private async resume(operation: HostOperation, scope: TurnScope) {
     if (operation.status !== 'running') return;
+    // The previous engine starts another run for an answer, which tells of itself.
+    const { id: operationId, userId, workspaceId } = operation;
+    announceRunChange({ db: this.services.db, operationId, userId, workspaceId });
     await showRunning(this.services.db, operation);
     if (holdsSlot(operation, scope))
       await acquireAgentRunSlot({
@@ -303,6 +307,10 @@ export class TurnEvents {
       );
     // Before the hooks: that of a channel takes the messages that wait.
     await step('steers', () => returnSteers(db, store, operation, steers));
+    // As in the previous engine, which registers them when the run ends. The hooks then try again
+    // what failed here, and nothing else does.
+    if (isSuccessLikeCompletionReason(reason))
+      await step('works', () => lifecycle.registerFileWorks(id, state));
     await step('lifecycle', () =>
       lifecycle.dispatchHooks(id, state, reason, {
         // The report of the wait may not have reached the meter.

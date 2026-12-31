@@ -70,6 +70,47 @@ export type ChannelDeviceExecRequestCard = ChannelDeviceExecRequest & {
 };
 
 /**
+ * `metadata.deviceStreamRequest` of the message an Agent posts in its direct conversation with a
+ * computer's owner when a colleague asks to watch or control that computer. Only `requestId` (a
+ * `device_exec_grants` row) is authoritative; the rest is the server's snapshot at request time.
+ * Decided with `device.decideDeviceStream`, taken back with `device.revokeDeviceStream`.
+ */
+export interface ChannelDeviceStreamRequest {
+  /** What was asked for; `control` includes watching. */
+  access: 'control' | 'view';
+  /** The Agent the request came through: whose run it is for, or whose profile it was made on. */
+  agentId: string;
+  agentName: string | null;
+  deviceId: string;
+  deviceName: string | null;
+  /** The run the request is for; the grant can then end with it. */
+  operationId: string | null;
+  /** Why, in the colleague's words. */
+  reason: string | null;
+  requesterName: string | null;
+  requesterUserId: string;
+  requestId: string;
+  /** The workspace the computer is shared into; the decision is made in it. */
+  workspaceId: string;
+}
+
+/**
+ * A stream request card as the computer's owner sees it. `expired` once the request was withdrawn,
+ * or what it was allowed ended or was taken back.
+ */
+export type ChannelDeviceStreamRequestCard = ChannelDeviceStreamRequest & {
+  /** When an approval ends at the latest; null until there is one. */
+  expiresAt: Date | null;
+  /** What the owner allowed, which may be less than `access`; null until they did. */
+  grantedAccess: 'control' | 'view' | null;
+  /** The run in `operationId` has not settled, so an approval may follow it. */
+  runActive: boolean;
+  status: 'approved' | 'expired' | 'pending' | 'rejected';
+  /** Whether an approval ends with the run or lasts until `expiresAt`; null until there is one. */
+  until: 'run' | 'time' | null;
+};
+
+/**
  * Where a connector an Agent asks for comes from. Catalog sources (`lobehub`, `composio`,
  * `official`) connect through the flow the catalog owns; `custom` is an MCP server outside the
  * catalogs, connected by its URL.

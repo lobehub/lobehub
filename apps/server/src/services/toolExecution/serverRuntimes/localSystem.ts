@@ -12,6 +12,7 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
+import { mayPostToChannels } from '@/server/services/toolExecution/channelPostAccess';
 import {
   buildDeviceLhEnv,
   signDeviceRunToken,
@@ -192,6 +193,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             provider: context.provider,
             // Inside a run `lh` uses only the run's own sign-in, never the device's login.
             runToken: await signDeviceRunToken({
+              channelPost: mayPostToChannels(context.botContext),
               deviceId: context.activeDeviceId,
               operationId: context.operationId,
               shareVisitor: !!context.agentShareVisitor || !!context.answersSomeoneElse,
@@ -237,9 +239,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         const deviceWorkspaceId = await getDeviceWorkspaceId();
         // Only a command can outlive its call. The device may keep watching it
         // and report the final result later, which lets the transport park the
-        // run instead of the model polling.
+        // run instead of the model polling. A background start is answered with
+        // its `shell_id` at once, so nothing waits for its end.
         const completion =
-          api.name === LocalSystemApiName.runCommand
+          api.name === LocalSystemApiName.runCommand && finalArgs?.run_in_background !== true
             ? buildShellCompletion(context.toolCallId)
             : undefined;
         const execute = () =>

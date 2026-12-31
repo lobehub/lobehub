@@ -18,6 +18,9 @@ const runMeter = vi.hoisted(() => ({
 }));
 vi.mock('@/business/server/agent-run/runMeter', () => runMeter);
 
+const runNotices = vi.hoisted(() => ({ announceRunChange: vi.fn() }));
+vi.mock('@/server/services/realtime/runNotices', () => runNotices);
+
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));
 vi.mock('@/business/server/agent-run/agentInterventionReview', () =>
@@ -80,6 +83,33 @@ describe('CompletionLifecycle.dispatchHooks — error persistence', () => {
         type: ChatErrorType.FreePlanLimit,
       }),
     });
+  });
+
+  it('announces the settled run to the views following its workspace', async () => {
+    runNotices.announceRunChange.mockClear();
+    const lifecycle = buildLifecycle();
+    vi.spyOn(lifecycle as any, 'persistCompletion').mockResolvedValue({});
+    vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
+    vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
+
+    await lifecycle.dispatchHooks('op-1', { host: { hooks: [] }, status: 'done' }, 'done');
+
+    expect(runNotices.announceRunChange).toHaveBeenCalledWith({
+      db: {},
+      operationId: 'op-1',
+      userId: 'user-1',
+      workspaceId: undefined,
+    });
+  });
+
+  it('announces nothing when another owner already settled the run', async () => {
+    runNotices.announceRunChange.mockClear();
+    const lifecycle = buildLifecycle();
+    vi.spyOn(lifecycle as any, 'persistCompletion').mockResolvedValue(false);
+
+    await lifecycle.dispatchHooks('op-1', { host: { hooks: [] }, status: 'done' }, 'done');
+
+    expect(runNotices.announceRunChange).not.toHaveBeenCalled();
   });
 
   it("writes the error onto the run's own assistant row when a server run carries no assistantMessageId", async () => {

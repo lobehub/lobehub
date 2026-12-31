@@ -10,7 +10,6 @@ import {
   ChartPieIcon,
   CodeXmlIcon,
   ContainerIcon,
-  CreditCard,
   Database,
   FlaskConical,
   GaugeIcon,
@@ -119,11 +118,6 @@ export const useCategory = (): CategoryGroup[] => {
             icon: ChartPieIcon,
             key: SettingsTabs.Usage,
             label: t('subscription:tab.usage'),
-          }),
-          makeItem({
-            icon: CreditCard,
-            key: SettingsTabs.Billing,
-            label: t('subscription:tab.billing'),
           }),
           makeItem({
             icon: Gift,

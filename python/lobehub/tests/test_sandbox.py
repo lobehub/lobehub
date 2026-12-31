@@ -3,10 +3,12 @@
 import asyncio
 import base64
 import json
+import os
 import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from lobehub.sandbox import MAX_ARGUMENT, Sandbox
 
@@ -54,6 +56,13 @@ class SandboxTest(unittest.IsolatedAsyncioTestCase):
         _, body = await self.sandbox.answer(TERMINAL, {"command": f"cat <<'E' | wc -c\n{text}\nE"})
         self.assertEqual(body["stdout"].strip(), str(len(text) + 1))
         self.assertEqual(self.shell.uploads, 1)
+
+    async def test_the_path_of_the_image_is_kept(self):
+        path = f"/opt/venv/bin:{os.environ['PATH']}"
+        with patch.dict(os.environ, PATH=path):
+            for padding in ("", "#" * (MAX_ARGUMENT * 2)):
+                _, body = await self.sandbox.answer(TERMINAL, {"command": f'echo "$PATH"\n{padding}'})
+                self.assertEqual(body["stdout"].strip(), path)
 
     async def test_out_of_time_stops_the_command(self):
         status, body = await self.sandbox.answer(TERMINAL, {"command": "sleep 31.7; echo no", "timeout_ms": 1000})

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -55,11 +56,17 @@ func TestALongSnapshotIsReplacedByTheOneOfTheHost(t *testing.T) {
 	}
 	long := snapshot("old", "sourceIds", []any{"document:shown", "document:never shown"})
 	short := snapshot("old", "sourceIds", []any{"document:shown"}, "injectedSourcesOnly", true)
-	for name, test := range map[string]struct{ stored, given, used object }{
-		"stored here, shortened there":  {long, short, short},
-		"written by the engine before":  {nil, short, short},
-		"already shortened":             {short, long, short},
-		"too short to be shortened yet": {long, nil, long},
+	for name, test := range map[string]struct {
+		stored, given, used object
+		fresh               bool
+	}{
+		"stored here, shortened there":  {stored: long, given: short, used: short},
+		"written by the engine before":  {given: short, used: short},
+		"already shortened":             {stored: short, given: long, used: short},
+		"too short to be shortened yet": {stored: long, used: long},
+		// The host did not see what is stored here, so it does not replace it.
+		"given without a look at this one": {stored: long, given: short, used: long, fresh: true},
+		"only the host has it":             {given: short, used: short, fresh: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -69,6 +76,7 @@ func TestALongSnapshotIsReplacedByTheOneOfTheHost(t *testing.T) {
 			r := w.request()
 			r.Context.MaterialsJson = strings.Replace(strings.Replace(r.Context.MaterialsJson, `"input":{`, contextReplay, 1), `"messages":[`,
 				`"messages":[{"id":"before","role":"user","content":"first","createdAt":1,"updatedAt":1},{"id":"old","role":"assistant","content":"yes","parentId":"before","createdAt":2,"updatedAt":2},`, 1)
+			r.Context.Fresh = test.fresh
 			if test.stored != nil {
 				w.snapshots["old"] = test.stored
 			}
@@ -160,6 +168,102 @@ func TestAConversationWithADeletedLibraryIsSummarized(t *testing.T) {
 			w.engine()
 			w.finished("done", "done")
 			w.equal(summaries > 0, len(deleted) > 0)
+		})
+	}
+}
+
+// first is a turn after one answer, whose first request the engine builds itself.
+func (w *world) first(fresh bool) *agentruntimev1.StartRequest {
+	r := w.request()
+	r.Context.Fresh = fresh
+	r.Context.MaterialsJson = strings.Replace(strings.Replace(r.Context.MaterialsJson, `"input":{`, contextReplay, 1), `"messages":[`,
+		`"messages":[{"id":"before","role":"user","content":"first","createdAt":1,"updatedAt":1},{"id":"old","role":"assistant","content":"yes","parentId":"before","createdAt":2,"updatedAt":2},`, 1)
+	return r
+}
+
+// The host shortens what it reads itself. It does not read what is stored here
+// when the engine builds the first request, so the engine asks it to.
+func TestTheHostShortensALongSnapshotThatOnlyTheEngineRead(t *testing.T) {
+	document := func(i int) string { return fmt.Sprintf("document:00000000-0000-4000-8000-%012d", i) }
+	long := func(count int, rest ...any) object {
+		ids := []any{"file:kept"}
+		for i := range count {
+			ids = append(ids, document(i))
+		}
+		return js.Obj("invocationId", "old", "sessionKey", "p:m:agt:agent", "version", 1.0, "toolDefinitions", js.Obj(), "sourceIds", ids,
+			"changes", []any{js.Obj("key", "AgentDocumentContextInjector", "sourceIds", ids[1:], "messages", []any{})}).Assign(js.Obj(rest...))
+	}
+	never := document(7)
+	for name, test := range map[string]struct {
+		stored object
+		fresh  bool
+		// unused are the documents that no request can have shown, nil for a host
+		// from before it was asked.
+		unused []any
+		asked  int
+		kept   bool
+	}{
+		"from before only shown documents counted": {long(201), true, []any{never}, 1, true},
+		"when all of them may have been shown":     {long(201), true, []any{}, 1, false},
+		"with a host that does not know how":       {long(201), true, nil, 1, false},
+		"when it is short":                         {long(200), true, []any{never}, 0, false},
+		"when it was shortened":                    {long(201, "injectedSourcesOnly", true), true, []any{never}, 0, false},
+		// Then the host has read it.
+		"when the host built the request": {long(201), false, []any{never}, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.revoked, w.unused = []string{never}, test.unused
+			w.replies = []reply{says("", `read {}`), says("done")}
+			w.tools["read"] = gives("text")
+			w.snapshots["old"] = test.stored
+			w.start(w.first(test.fresh))
+			w.engine()
+			w.finished("done", "done")
+			w.equal(len(w.shortened), test.asked)
+			for i := range 2 {
+				w.equal(strings.Contains(w.sent(i), "first"), test.kept)
+			}
+			if test.asked == 0 {
+				return
+			}
+			w.equal(fmt.Sprint(w.shortened[0]), "[before old q a1]")
+			after := w.snapshots["old"]
+			w.equal(js.Truthy(after.Get("injectedSourcesOnly")), test.unused != nil)
+			for _, ids := range [][]any{list(after.Get("sourceIds")), list(obj(list(after.Get("changes"))[0]).Get("sourceIds"))} {
+				w.equal(slices.Contains(ids, any(never)), !test.kept)
+				w.equal(slices.Contains(ids, any(document(8))), true)
+			}
+		})
+	}
+}
+
+// The model answers with less than people see, and nothing else says why.
+func TestAHistoryThatIsLeftOutIsLogged(t *testing.T) {
+	for name, fresh := range map[string]bool{"built here": true, "built by the host, which logs it": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.revoked = []string{"file:secret-name"}
+			w.replies = []reply{says("", `read {}`), says("done")}
+			w.tools["read"] = gives("text")
+			w.snapshots["old"] = js.Obj("invocationId", "old", "sessionKey", "p:m:agt:agent", "version", 1.0, "toolDefinitions", js.Obj(),
+				"injectedSourcesOnly", true, "changes", []any{}, "sourceIds", []any{"file:secret-name", "file:open"})
+			r := w.first(fresh)
+			if !fresh {
+				r.Context.FirstMessagesJson = `[{"role":"user","content":"hi"}]`
+			}
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			w.equal(strings.Contains(w.sent(0), "first"), false)
+			logged := w.logged("context replay invalidated")
+			w.equal(len(logged), map[bool]int{true: 1, false: 0}[fresh])
+			if fresh {
+				w.equal(fmt.Sprint(logged[0]["sources"]), "map[file::1]")
+				w.equal(logged[0]["event"], "history_reset")
+				w.equal(logged[0]["invalidatedSnapshots"], 1.0)
+			}
+			w.equal(strings.Contains(w.lines.text.String(), "secret-name"), false)
 		})
 	}
 }

@@ -18,7 +18,7 @@ import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agen
 import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
 import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import { isClientLlmWaitableError } from '@lobechat/types';
-import { isRecord, pickNonEmptyString, toRecord } from '@lobechat/utils/object';
+import { isRecord, pickNonEmptyString } from '@lobechat/utils/object';
 
 import { llmRelayExecutor } from '@/services/llmRelay';
 import type { RelayProtocolChunk } from '@/services/llmRelay/protocolChunks';
@@ -51,6 +51,12 @@ import { refreshAfterNotify } from './notifyUpdate';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
 import { createSnapshotApplier } from './streamedSnapshot';
+import {
+  applyStreamEnd,
+  applyStreamRetryReset,
+  applyVisibleOutputEnd,
+  isDiscardedAttemptStreamRetry,
+} from './streamLifecycle';
 import {
   dispatchOnAfterCall,
   dispatchOnBeforeCall,
@@ -635,27 +641,32 @@ export const createGatewayEventHandler = (
         break;
       }
 
+      case 'stream_retry': {
+        enqueue(() => {
+          if (!isDiscardedAttemptStreamRetry(event.data)) return;
+          endReasoningIfNeeded();
+          accumulatedContent = '';
+          accumulatedReasoning = '';
+          if (relayRender?.messageId === currentAssistantMessageId) relayRender = undefined;
+          applyStreamRetryReset(get, {
+            assistantMessageId: currentAssistantMessageId,
+            dispatchContext,
+          });
+        });
+        break;
+      }
+
       case 'stream_end': {
         enqueue(() => {
-          const data = toRecord(event.data);
-          const finalContent = pickNonEmptyString(data?.finalContent);
+          const finalContent = applyStreamEnd(get, {
+            assistantMessageId: currentAssistantMessageId,
+            data: event.data,
+            dispatchContext,
+          });
           if (finalContent !== undefined) {
-            // Example: reasoning-only answers stream as reasoning chunks, then
-            // the server promotes that text into stream_end.finalContent. Apply
-            // it before ending reasoning so visible_output_end cannot leave an
-            // empty completed assistant bubble while waiting for terminal SoT.
             accumulatedContent = finalContent;
             hasStreamedContent = true;
-            get().internal_dispatchMessage(
-              {
-                id: currentAssistantMessageId,
-                type: 'updateMessage',
-                value: { content: accumulatedContent },
-              },
-              dispatchContext,
-            );
           }
-          get().internal_toggleToolCallingStreaming(currentAssistantMessageId, undefined);
           endReasoningIfNeeded();
         });
         break;
@@ -663,27 +674,12 @@ export const createGatewayEventHandler = (
 
       case 'visible_output_end': {
         enqueue(() => {
-          // Guard: only clear visible loading when the streamed content has
-          // actually landed in the store. If the message shell is missing (or
-          // text streamed but never applied), clearing here would show
-          // "loading done" with the answer still invisible —
-          // skip the hint instead and let agent_runtime_end reconcile content
-          // and loading in the same frame, i.e. the pre-early-hint behavior.
-          const stored = dbMessageSelectors.getDbMessageById(currentAssistantMessageId)(get());
-          if (!stored || (accumulatedContent && !stored.content)) return;
-
-          get().internal_toggleToolCallingStreaming(currentAssistantMessageId, undefined);
-          endReasoningIfNeeded();
-          // Example: CC/Codex may emit stream_end -> stream_start(newStep) for
-          // assistant-assistant transitions. Only this explicit producer signal
-          // means visible output is done; the operation still waits for
-          // agent_runtime_end to preserve terminal side-effect ordering.
-          get().updateOperationMetadata(operationId, { visibleLoadingDone: true });
-          // From here the sidebar item stops showing the running spinner (the
-          // answer is visibly complete) and — when the user isn't viewing the
-          // topic — shows the unread dot instead, ahead of markTopicUnread's
-          // persisted 'unread' at the terminal. See `isRunningTailUnread` in
-          // the sidebar topic Item.
+          applyVisibleOutputEnd(get, {
+            accumulatedContent,
+            assistantMessageId: currentAssistantMessageId,
+            endReasoningIfNeeded,
+            operationId,
+          });
         });
         break;
       }

@@ -82,6 +82,8 @@ describe('buildWorkspaceAwarePath', () => {
 
   it('skips prefix for personal-only top-level paths', () => {
     expect(buildWorkspaceAwarePath('/apps', 'acme')).toBe('/apps');
+    expect(buildWorkspaceAwarePath('/apps?source=menu', 'acme')).toBe('/apps?source=menu');
+    expect(buildWorkspaceAwarePath('/apps/companion', 'acme')).toBe('/acme/apps/companion');
     expect(buildWorkspaceAwarePath('/onboarding/agent', 'acme')).toBe('/onboarding/agent');
     expect(buildWorkspaceAwarePath('/me/profile', 'acme')).toBe('/me/profile');
     expect(buildWorkspaceAwarePath('/share/t/foo', 'acme')).toBe('/share/t/foo');
@@ -96,6 +98,7 @@ describe('buildWorkspaceAwarePath', () => {
     expect(buildWorkspaceAwarePath('/settings/general', 'acme')).toBe('/acme/settings/general');
     expect(buildWorkspaceAwarePath('/settings/members', 'acme')).toBe('/acme/settings/members');
     expect(buildWorkspaceAwarePath('/settings/plans', 'acme')).toBe('/acme/settings/plans');
+    expect(buildWorkspaceAwarePath('/settings/invoices', 'acme')).toBe('/acme/settings/invoices');
     expect(buildWorkspaceAwarePath('/settings/billing', 'acme')).toBe('/acme/settings/billing');
     expect(buildWorkspaceAwarePath('/settings/credits', 'acme')).toBe('/acme/settings/credits');
     expect(buildWorkspaceAwarePath('/settings/usage', 'acme')).toBe('/acme/settings/usage');

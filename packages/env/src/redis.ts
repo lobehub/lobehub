@@ -20,7 +20,9 @@ const parseRedisTls = (value?: string) => {
 export const getRedisEnv = () => {
   return createEnv({
     runtimeEnv: {
-      INTERNAL_REDIS_URL: process.env.INTERNAL_REDIS_URL?.trim() || undefined,
+      // INTERNAL_REDIS_URL is the former name, still read so existing deployments keep Edge Config.
+      CONFIG_REDIS_URL:
+        process.env.CONFIG_REDIS_URL?.trim() || process.env.INTERNAL_REDIS_URL?.trim() || undefined,
       REDIS_DATABASE: parseNumber(process.env.REDIS_DATABASE),
       REDIS_PASSWORD: process.env.REDIS_PASSWORD,
       REDIS_PREFIX: process.env.REDIS_PREFIX || 'lobechat',
@@ -33,9 +35,9 @@ export const getRedisEnv = () => {
        * A second Redis, reachable only on the private network, as `redis://` or
        * `rediss://` with credentials. Separate from REDIS_URL: none of the REDIS_*
        * options or the REDIS_PREFIX key prefix apply to it. Server-only. When set,
-       * Edge Config items are read from it.
+       * Edge Config items are read from it. Formerly INTERNAL_REDIS_URL (deprecated).
        */
-      INTERNAL_REDIS_URL: z.string().optional(),
+      CONFIG_REDIS_URL: z.string().optional(),
       REDIS_DATABASE: z.number().int().optional(),
       REDIS_PASSWORD: z.string().optional(),
       REDIS_PREFIX: z.string(),

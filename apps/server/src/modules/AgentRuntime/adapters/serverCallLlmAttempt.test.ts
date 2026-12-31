@@ -1075,37 +1075,4 @@ describe('ServerCallLlmAttempt', () => {
       expect(await settled).toMatchObject({ message: 'stopped by the user' });
     });
   });
-
-  describe('providerReportedCost snapshot propagation', () => {
-    it('propagates providerReportedCost from onCompletion onto snapshot even when the stream errors without usage', async () => {
-      const { attempt } = createAttempt(async ({ callback }) => {
-        await callback?.onCompletion?.({
-          providerReportedCost: 0.0012,
-          text: '',
-        });
-        await callback?.onError?.({
-          body: { message: 'terminated', provider: 'anthropic' },
-          message: 'terminated',
-          type: 'ProviderStreamInterrupted',
-        });
-      });
-
-      await expect(attempt.execute()).rejects.toMatchObject({
-        errorType: 'ProviderStreamInterrupted',
-      });
-
-      expect(attempt.snapshot().providerReportedCost).toBe(0.0012);
-    });
-
-    it('omits providerReportedCost from snapshot when the provider reports none', async () => {
-      const { attempt } = createAttempt(async ({ callback }) => {
-        await callback?.onText?.('ok');
-        await callback?.onCompletion?.({ finishReason: 'stop', text: 'ok' });
-      });
-
-      await attempt.execute();
-
-      expect(attempt.snapshot()).not.toHaveProperty('providerReportedCost');
-    });
-  });
 });

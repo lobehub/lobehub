@@ -32,6 +32,13 @@ describe('getAuvForegroundUse', () => {
     expect(use(...argv)).toBe('none');
   });
 
+  it.each(['install', 'open-accessibility-settings', 'status'])(
+    'lets helper setup %s pass, as it opens System Settings for the person',
+    (command) => {
+      expect(getAuvForegroundUse(['setup', 'macos-helper', command])).toBe('none');
+    },
+  );
+
   it.each([['display.capture'], ['display.captureRegion'], ['display.findText']])(
     'treats %s as a look at the screen',
     (command) => {
