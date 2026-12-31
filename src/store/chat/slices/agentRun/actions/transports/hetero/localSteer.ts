@@ -65,6 +65,7 @@ export interface LocalSteerOptions {
   };
   /** The message the next steer user message parents off (the run's spine), and its update. */
   spine: { get: () => string; set: (id: string) => void };
+  /** Called when what can be steered may have changed: the queue, or a "Send now" that settled. */
   subscribe: (listener: () => void) => () => void;
 }
 
@@ -145,6 +146,9 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
 
   const pump = async () => {
     if (stopped || pending || pumping || options.isWaitingForUser()) return;
+    // "Send now" is taking messages back to stop this run: one written into it
+    // meanwhile would be merged under a new id, and miss that send.
+    if (get().sendingNow?.[contextKey]?.length) return;
     // A head sent (or, unmarked, now set) to Queue: it and what follows go once the run ends.
     if (!hasJoinable()) return;
     if (!options.isReady()) {
@@ -404,7 +408,11 @@ export const startLocalSteer = (
     canWithdraw: options.agentType === 'claude-code',
     subscribe: (listener) =>
       useChatStore.subscribe((state, prev) => {
-        if (state.queuedMessages[contextKey] !== prev.queuedMessages[contextKey]) listener();
+        if (
+          state.queuedMessages[contextKey] !== prev.queuedMessages[contextKey] ||
+          state.sendingNow[contextKey] !== prev.sendingNow[contextKey]
+        )
+          listener();
       }),
   });
 };

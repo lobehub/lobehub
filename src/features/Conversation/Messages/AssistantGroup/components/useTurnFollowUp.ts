@@ -6,7 +6,7 @@ import { contextSelectors, dataSelectors, useConversationStore } from '../../../
 
 /** Whether a follow-up, read or still on its way, is shown right below this turn. */
 export const useHasFollowUpBelow = (rowId: string, isLatestItem?: boolean): boolean => {
-  const hasSteerBelow = useConversationStore(dataSelectors.hasSteerRowBelow(rowId));
+  const hasSteerBelow = useConversationStore(dataSelectors.hasOnlySteersBelow(rowId));
   const hasPending = useQueueView().pending.length > 0;
   return hasSteerBelow || (!!isLatestItem && hasPending);
 };
@@ -18,6 +18,6 @@ export const useHasFollowUpBelow = (rowId: string, isLatestItem?: boolean): bool
 export const useIsTurnHandingOff = (rowId: string, isLatestItem?: boolean): boolean => {
   const context = useConversationStore(contextSelectors.context);
   const isHandingOff = useChatStore(operationSelectors.isSteerHandoffPending(context));
-  const hasSteerBelow = useConversationStore(dataSelectors.hasSteerRowBelow(rowId));
+  const hasSteerBelow = useConversationStore(dataSelectors.hasOnlySteersBelow(rowId));
   return isHandingOff && (!!isLatestItem || hasSteerBelow);
 };

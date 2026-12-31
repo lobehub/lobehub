@@ -20,7 +20,7 @@ vi.mock('../../../hooks/useQueueView', () => ({
 }));
 vi.mock('../../../store', () => ({
   contextSelectors: { context: () => ({}) },
-  dataSelectors: { hasSteerRowBelow: () => () => state.steerBelow },
+  dataSelectors: { hasOnlySteersBelow: () => () => state.steerBelow },
   useConversationStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
 

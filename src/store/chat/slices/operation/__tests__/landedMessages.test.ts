@@ -51,6 +51,16 @@ describe('findUnwritten', () => {
     ).toEqual(['q2']);
   });
 
+  // The local transport writes a follow-up under its queue id. The next one
+  // with the same text, sent after the same message, is still on its way.
+  it('keeps a message written under one follow-up’s id from standing for another', () => {
+    const written = [message('a1', 'assistant', ''), message('q1', 'user', 'continue')];
+    const [first, second] = [queued('q1', 'continue'), queued('q2', 'continue')];
+
+    expect(ids(findUnwritten([first, second], written))).toEqual(['q2']);
+    expect(ids(findUnwritten([second, first], written))).toEqual(['q2']);
+  });
+
   it('does not take part of a sentence for the message', () => {
     const written = [message('a1', 'assistant', ''), message('u1', 'user', 'continue please')];
 

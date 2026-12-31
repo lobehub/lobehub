@@ -17,7 +17,11 @@ export const findUnwritten = (
   if (!messages?.length || queued.length === 0) return queued;
 
   const ids = new Set(messages.map((message) => message.id));
+  /** What is left of a written message's text once the queued ones it stands for are taken out. */
   const left = new Map<string, string>();
+  // Written under the queued message's own id: it stands for that one only,
+  // whatever order the two are looked at in.
+  for (const item of queued) if (ids.has(item.id)) left.set(item.id, SEPARATOR);
 
   return queued.filter((item) => {
     if (ids.has(item.id)) return false;

@@ -14,6 +14,7 @@ import {
 import type { ChatStore } from '@/store/chat/store';
 import { isLocalOnlyMessage, LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 
+import { reattachUntrackedHeteroRun } from '../transports/gateway/untrackedHeteroRun';
 import { leadingSteerCount } from './queuedFollowUpMode';
 
 export interface SendQueuedMessagesNowParams {
@@ -85,7 +86,9 @@ export const sendQueuedMessagesNow = async ({
   const indexes = new Map(
     msgs.map((msg) => [msg.id, queueOf().findIndex((queued) => queued.id === msg.id)]),
   );
-  const runningOpIds = operationSelectors.getRunningQueueBlockingOperationIds(context)(chat);
+  const runningOpIdsOf = () =>
+    operationSelectors.getRunningQueueBlockingOperationIds(context)(getChat());
+  let runningOpIds = runningOpIdsOf();
   /** Withdrawn: what this send carries. */
   const taken: QueuedMessage[] = [];
   let optimisticUserMessageId: string | undefined;
@@ -146,6 +149,15 @@ export const sendQueuedMessagesNow = async ({
     const heldByRun = await takeBack(msgs);
     if (taken.length === 0 && heldByRun.length === 0) return 'delivered';
     showPendingBubble();
+
+    // A remote CLI run whose stream this tab lost still works, with nothing here
+    // to stop it by: follow it again first. It would keep what it took, and the
+    // send would only be queued behind it. After the withdrawal, as following it
+    // reads back what the server still holds.
+    if (runningOpIds.length === 0) {
+      reattachUntrackedHeteroRun(getChat, context);
+      runningOpIds = runningOpIdsOf();
+    }
 
     // Cancel every blocker, including overlapping operations from a regenerate.
     const cancellationConfirmed = await Promise.all(

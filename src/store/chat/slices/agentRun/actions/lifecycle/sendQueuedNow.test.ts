@@ -202,6 +202,60 @@ describe('sendQueuedMessagesNow for one message', () => {
     ]);
   });
 
+  // The gateway can end the local operation of a remote CLI run while the CLI
+  // works on. With nothing to cancel here, Send now stopped nothing and sent
+  // nothing, or its send was queued behind the same run again.
+  it('follows a remote run this tab lost again, to stop it', async () => {
+    const { chat, order } = chatWith(true);
+    const lost = chat.operations['op-1'];
+    lost.status = 'completed';
+    chat.topicDataMap = {
+      any: {
+        items: [
+          {
+            id: 'tpc-1',
+            metadata: {
+              runningOperation: {
+                assistantMessageId: 'msg-1',
+                heteroType: 'claude-code',
+                operationId: 'server-op',
+              },
+            },
+          },
+        ],
+      },
+    };
+    // Like the real one, it starts the local operation before its first request.
+    chat.reconnectToGatewayOperation = vi.fn(async ({ operationId }) => {
+      order.push('reattach');
+      chat.operations['op-2'] = {
+        ...lost,
+        id: 'op-2',
+        metadata: { serverOperationId: operationId, startTime: 2 },
+        status: 'running',
+      };
+      chat.operationsByContext[contextKey].push('op-2');
+    });
+    let stopped = false;
+    chat.cancelOperation.mockImplementation(async () => {
+      order.push('cancel');
+      return (stopped = true);
+    });
+
+    await expect(
+      sendQueuedMessagesNow({
+        context,
+        contextKey,
+        getChat: () => chat,
+        msgs: [msg],
+        withdraw: async () => stopped,
+      }),
+    ).resolves.toBe('sent');
+
+    expect(order).toEqual(['reattach', 'cancel', 'send']);
+    expect(chat.cancelOperation).toHaveBeenCalledWith('op-2', expect.anything());
+  });
+
   it('sends nothing when the run wrote it before the interrupt landed', async () => {
     const { chat } = chatWith(true);
 
