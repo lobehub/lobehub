@@ -1138,7 +1138,7 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
 
   it('ends and leaves nothing behind when its conversation is deleted', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
-    const { store } = services();
+    const store = services().stores.main;
     registerTurnDeletion(async (tx, deleted) => {
       await noteDeleted(tx, deleted, {
         deploymentId: worker.deployment.AGENT_RUNTIME_DEPLOYMENT_ID,

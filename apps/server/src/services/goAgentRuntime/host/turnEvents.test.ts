@@ -38,7 +38,7 @@ import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
-import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { ENGINE_REDIS, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { registerWorksForOperation } from '@/server/services/workRegistration';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
@@ -103,7 +103,7 @@ const services = ({
       startNext: vi.fn<FollowUps['startNext']>(async () => {}),
     },
     signal: vi.fn<EventServices['signal']>(signal),
-    store: memoryStore(),
+    stores: hostStores(memoryStore()),
   }) satisfies EventServices;
 
 let sequence = 0;
@@ -197,6 +197,22 @@ describe('every event', () => {
     expect(values.followUps.startNext).toHaveBeenCalledTimes(1);
   });
 
+  it.each([undefined, ENGINE_REDIS])(
+    'is confirmed once its turn is gone, wherever its keys are (%s)',
+    async (hostStore) => {
+      const [main, engine] = [memoryStore(), memoryStore()];
+      const values = { ...services(), stores: hostStores(main, engine) };
+      await db.update(agentOperations).set({ metadata: { turn: { hostStore } } as never });
+      const [message, other] = [finished(), finished()];
+      await new TurnEvents(values).handle(message);
+      await db.delete(agentOperations).where(eq(agentOperations.id, ids.turn));
+      // Nothing says any more which of the two has it, and one may be away.
+      vi.spyOn(hostStore ? main : engine, 'get').mockRejectedValue(new Error('away'));
+      await new TurnEvents(values).handle(message);
+      expect(await codeOf(new TurnEvents(values).handle(other))).toBe(Code.NotFound);
+    },
+  );
+
   it('does not repeat the steps that were done when a later one failed', async () => {
     const values = services();
     const message = finished();
@@ -214,7 +230,7 @@ describe('every event', () => {
   it('is refused while another replica works on it', async () => {
     const values = services();
     const message = finished();
-    await values.store.setNew(`turn:event:${message.eventId}:lease`, '1', 60_000);
+    await values.stores.main.setNew(`turn:event:${message.eventId}:lease`, '1', 60_000);
     expect(await codeOf(new TurnEvents(values).handle(message))).toBe(Code.Unavailable);
     expect(settleAgentRunFee).not.toHaveBeenCalled();
   });
@@ -420,7 +436,7 @@ describe('steers', () => {
         order.push('hooks');
       });
     const conversation = { topicId: ids.topic, userId: ids.user };
-    await keepSteer(values.store, conversation, {
+    await keepSteer(values.stores.main, conversation, {
       entry: {
         createdAt: 7,
         id: 's1',
@@ -915,7 +931,7 @@ describe('children', () => {
     expect(patches()).toEqual(['']);
 
     const facts = toolRunFacts({ operationToolSet: { enabledToolIds: ['a'] } as never });
-    await keepParentCall(values, await toolRequest(facts));
+    await keepParentCall(values, { id: ids.turn } as never, await toolRequest(facts));
     await new TurnEvents(values).handle(childFinished());
     expect(patches()[1]).toBe('{"input":{"a":1}}');
     expect(refreshMaterials).toHaveBeenCalledExactlyOnceWith(
@@ -1102,7 +1118,7 @@ describe('children', () => {
     // Both can end before the action has returned.
     await end(1);
     expect(signalled(values).map(({ dispatchId }) => dispatchId)).toEqual(['anchor-0', 'anchor-1']);
-    await groupStarted(values, 'dispatch', childScope as never, {
+    await groupStarted(values, { id: ids.turn } as never, 'dispatch', childScope as never, {
       members: ['anchor-0', 'anchor-1'].map((id, index) => ({
         id,
         metadata: { groupMemberAnchor: { agentId: `member-${index}`, index } },

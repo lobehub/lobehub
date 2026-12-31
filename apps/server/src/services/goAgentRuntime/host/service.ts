@@ -6,7 +6,7 @@ import {
   type GoAgentRuntimeDeployment,
   requireGoAgentRuntimeDeployment,
 } from '@/server/modules/GoAgentRuntime/configuration';
-import { createHostStore, type HostStore } from '@/server/services/redis/agentRuntimeHost';
+import { createHostStores, type HostStores } from '@/server/services/redis/agentRuntimeHost';
 import { hostStream } from '@/server/utils/agentRuntimeHostObservation';
 
 import { turnClient } from '../turn/client';
@@ -26,7 +26,7 @@ export function createHostService(
     mergeMaterials,
     refreshMaterials,
   }: HostDependencies = hostDependencies(db),
-  store: HostStore = createHostStore(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
+  stores: HostStores = createHostStores(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
 ): ServiceImpl<typeof HostService> {
   const { attachTrace, signal } = turnClient(deployment);
   const common = {
@@ -34,7 +34,7 @@ export function createHostService(
     deployment,
     refreshMaterials,
     signal: (request: Parameters<typeof signal>[0]) => signal(request),
-    store,
+    stores,
   };
   const tools = new ToolHost({ ...common, children, lookAgain, mergeMaterials });
   const events = new TurnEvents({
@@ -68,7 +68,7 @@ export function reportExternalChildOf(
     deployment,
     refreshMaterials: hostDependencies(db).refreshMaterials,
     signal: (request) => signal(request),
-    store: createHostStore(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
+    stores: createHostStores(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
   };
   return reportExternalChild(services, child);
 }

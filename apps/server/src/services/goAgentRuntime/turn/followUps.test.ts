@@ -8,6 +8,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, topics, users } from '@/database/schemas';
 import { redisService } from '@/server/services/redis';
+import { ENGINE_REDIS, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { drainOwnFollowUps, type QueuedFollowUp } from '../../aiAgent/steerQueue';
@@ -297,13 +299,13 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId));
     await end();
-    await returnSteers(db, services.store, operation, waiting());
+    await returnSteers(db, services.stores.main, operation, waiting());
     services.signal.mockResolvedValue(undefined);
     expect(await send('left-1')).toMatchObject({ queued: true, state: 'queued' });
     expect(await inQueue()).toEqual(['left-1']);
 
     // Written by the turn, and forgotten by Go.
-    await keepSteer(services.store, scope, { entry: entry('left-2'), turnId });
+    await keepSteer(services.stores.main, scope, { entry: entry('left-2'), turnId });
     await db
       .update(messages)
       .set({ metadata: { turnLink: { queuedEntryIds: ['left-2'] } } as never, role: 'user' })
@@ -311,12 +313,134 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(await send('left-2')).toMatchObject({ queued: true, state: 'taken' });
   });
 
+  describe('when the next turn has its keys elsewhere', () => {
+    const next = turnId.replace('1798459200000', '1798459300000');
+    const mark = (hostStore?: string) =>
+      ({ turn: { epoch: 1, followUpSettings: settings, hostStore } }) as never;
+    const both = () => {
+      const stores = hostStores(memoryStore(), memoryStore());
+      go.services = services = fakeTurn(db, undefined, stores);
+      services.signal.mockImplementation(receive);
+      services.view.mockImplementation(async () =>
+        create(GetViewResponseSchema, { found: true, steers: waiting() }),
+      );
+      return stores;
+    };
+    const startNext = async (hostStore?: string) => {
+      ended = false;
+      inbox.clear();
+      await db.insert(agentOperations).values({
+        agentId: ids.agent,
+        createdAt: new Date(Date.now() + 1000),
+        id: next,
+        metadata: mark(hostStore),
+        status: 'running',
+        topicId: ids.topic,
+        trigger: 'chat',
+        userId: ids.user,
+      });
+    };
+
+    it.each([
+      ['turned on', undefined, ENGINE_REDIS],
+      ['turned off again', ENGINE_REDIS, undefined],
+    ])('finds a message in the turn that got it last (%s)', async (_name, first, second) => {
+      await start({ metadata: mark(first) });
+      const stores = both();
+      expect(await send('moves-1')).toMatchObject({ queued: true });
+      const [operation] = await db
+        .select()
+        .from(agentOperations)
+        .where(eq(agentOperations.id, turnId));
+      await end();
+      await returnSteers(db, stores.storeOf(operation), operation as never, waiting());
+      expect(await inQueue()).toEqual(['moves-1']);
+
+      await startNext(second);
+      const [later] = await db.select().from(agentOperations).where(eq(agentOperations.id, next));
+      const [waits] = (await queue.list(scope)) as QueuedFollowUp[];
+      await keepSteer(stores.storeOf(later), scope, { entry: waits, turnId: next });
+      await queue.remove(scope, 'moves-1');
+      inbox.set('moves-1', create(SteerSchema, { id: 'moves-1' }));
+      // Both know it. Asking the first turn again would bring it back into the queue.
+      services.signal.mockClear();
+      expect(await send('moves-1')).toMatchObject({ queued: true });
+      expect(services.signal.mock.calls.map(([{ turnId: to }]) => to)).toEqual([next]);
+      expect(await inQueue()).toEqual([]);
+    });
+
+    /** A stopped turn gave a message back, and the next one has no room for it. */
+    const refuseByNext = async (first?: string, second?: string) => {
+      await start({ metadata: mark(first) });
+      const stores = both();
+      await send('again-1');
+      const [operation] = await db
+        .select()
+        .from(agentOperations)
+        .where(eq(agentOperations.id, turnId));
+      await end('interrupted');
+      await returnSteers(db, stores.storeOf(operation), operation as never, waiting());
+      await startNext(second);
+      services.signal.mockReset();
+      // Go looks for the signal before it looks whether the turn has ended.
+      services.signal.mockImplementation(async ({ turnId: to }) =>
+        answer(to === turnId ? SignalStatus.DUPLICATE : SignalStatus.FULL),
+      );
+      // It goes along with the first message that may join.
+      await send('behind-1');
+      expect(asked()).toEqual([['again-1', next]]);
+      return stores;
+    };
+    const asked = () => services.signal.mock.calls.map(([init]) => [init.signalId, init.turnId]);
+
+    it.each([
+      ['turned on', undefined, ENGINE_REDIS],
+      ['turned off again', ENGINE_REDIS, undefined],
+    ])(
+      'does not say that a message waits where an earlier turn had it (%s)',
+      async (_name, first, second) => {
+        await refuseByNext(first, second);
+        for (const id of ['again-1', 'behind-1']) await queue.remove(scope, id);
+        // Its sender took it out of the queue, and sends it once more.
+        services.signal.mockReset().mockResolvedValue(answer());
+        expect(await send('again-1')).toMatchObject({ queued: true });
+        expect(asked()).toEqual([['again-1', next]]);
+      },
+    );
+
+    it('goes on when it cannot forget what a marked turn had', async () => {
+      const logged = vi.spyOn(turnLog, 'warn').mockImplementation(() => {});
+      await start({ metadata: mark(ENGINE_REDIS) });
+      const stores = both();
+      await end('interrupted');
+      await startNext();
+      vi.spyOn(stores.all[1], 'delete').mockRejectedValue(new Error('away'));
+      services.signal.mockResolvedValue(answer(SignalStatus.FULL));
+      expect(await send('full-1')).toEqual({ queued: false, reason: 'full' });
+      expect(logged).toHaveBeenCalledOnce();
+      logged.mockRestore();
+    });
+
+    it('asks the Redis of marked turns only where there was one', async () => {
+      const stores = both();
+      const read = vi.spyOn(stores.all[1], 'get').mockRejectedValue(new Error('away'));
+      const removed = vi.spyOn(stores.all[1], 'delete');
+      expect(await send('main-1')).toMatchObject({ queued: true });
+      services.signal.mockResolvedValueOnce(answer(SignalStatus.FULL));
+      expect(await send('main-3')).toEqual({ queued: false, reason: 'full' });
+      expect(read).not.toHaveBeenCalled();
+      expect(removed).not.toHaveBeenCalled();
+      await startNext(ENGINE_REDIS);
+      await expect(send('main-2')).rejects.toThrow('away');
+    });
+  });
+
   it('leaves the message to the client once the turn has ended', async () => {
     ended = true;
     expect(await send('idle-1')).toEqual({ queued: false, reason: 'idle' });
     expect(await inQueue()).toEqual([]);
     // Nothing remembers it, so the same ID can be sent to the next turn.
-    expect(await givenSteer(services.store, scope, 'idle-1')).toBeFalsy();
+    expect(await givenSteer(services.stores.main, scope, 'idle-1')).toBeFalsy();
     ended = false;
     expect(await send('idle-1')).toMatchObject({ queued: true });
   });
@@ -356,7 +480,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId));
     await end('interrupted');
-    await returnSteers(db, services.store, operation, waiting());
+    await returnSteers(db, services.stores.main, operation, waiting());
     // Go has them until the end is handled as a whole.
     expect(inTurn()).toEqual(['back-1', 'back-2']);
     expect(await listed()).toEqual(['back-1', 'back-2']);
@@ -409,7 +533,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId));
     await end();
-    await returnSteers(db, services.store, operation as never, waiting());
+    await returnSteers(db, services.stores.main, operation as never, waiting());
     expect(await inQueue()).toEqual(['job-1', 'job-2']);
     // No turn starts with them.
     expect(
@@ -443,7 +567,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .update(messages)
       .set({ metadata: { turnLink: { queuedEntryIds: ['read-1'] } } as never, role: 'user' })
       .where(eq(messages.id, ids.assistant));
-    await returnSteers(db, services.store, operation as never, []);
+    await returnSteers(db, services.stores.main, operation as never, []);
     expect(await queue.entryState(scope, 'read-1')).toBe('taken');
   });
 

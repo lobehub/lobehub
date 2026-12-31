@@ -35,7 +35,7 @@ import { findTurn } from './access';
 import { conflictOf } from './client';
 import type { TurnServices } from './services';
 
-type Services = Pick<TurnServices, 'db' | 'signal' | 'store'>;
+type Services = Pick<TurnServices, 'db' | 'signal' | 'stores'>;
 
 /** What proves that a client was given the call it reports on. */
 export interface ClientClaim {
@@ -167,13 +167,15 @@ const isParked = (state: unknown) =>
 
 /** Whether the engine may still store the card of a command that reported already. */
 async function mayStillWait(
-  { db, store }: Services,
+  { db, stores }: Services,
   turnId: string,
   toolCallId: string,
 ): Promise<DeferredShellWait> {
-  const { status } = await findTurn(db, turnId);
+  const turn = await findTurn(db, turnId);
+  const { status } = turn;
   if (isEnded({ status })) return 'operation_ended';
   if (status !== 'running') return 'no_step_in_flight';
+  const store = stores.storeOf(turn);
   const key: HostKey = `tool:shell-miss:${turnId}:${toolCallId}`;
   await store.setNew(key, String(Date.now()), DEFERRED_SHELL_MISS_TTL_SECONDS * 1000);
   const since = Number((await store.get(key)) ?? Date.now());

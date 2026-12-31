@@ -12,6 +12,7 @@ import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { isFirstRequestLeftToAgentRuntime } from '@/business/server/agent-run/agentRuntimeFirstRequest';
+import { areHostKeysInAgentRuntimeRedis } from '@/business/server/agent-run/agentRuntimeHostStore';
 import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
@@ -57,6 +58,7 @@ import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation'
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
+import { ENGINE_REDIS, hasEngineRedis } from '@/server/services/redis/agentRuntimeHost';
 import { countNewTopic, type NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
@@ -395,11 +397,13 @@ async function accept(
   );
 
   const engineBuildsFirst = await isFirstRequestLeftToAgentRuntime();
+  const keysInEngineRedis = hasEngineRedis() && (await areHostKeysInAgentRuntimeRedis());
 
   let afterCommit: (() => unknown)[] = [];
   let accepted: Accepted | undefined;
   let named: Awaited<ReturnType<typeof nameTurn>> | undefined;
-  const { store } = turnServices(db, deployment);
+  // Which turn it is comes before where it has its keys.
+  const store = turnServices(db, deployment).stores.main;
   try {
     const turn = await timePart('name', () =>
       nameTurn(store, command, {
@@ -418,6 +422,7 @@ async function accept(
           command,
           deployment,
           engineBuildsFirst,
+          keysInEngineRedis,
           named: turn,
           starting: { model, provider },
           tookOver,
@@ -488,6 +493,8 @@ interface WriteInput extends AcceptInput {
   deployment: GoAgentRuntimeDeployment;
   /** See `AcceptedTurn.firstRequestBy`. */
   engineBuildsFirst: boolean;
+  /** Of a turn without a parent. See `AcceptedTurn.hostStore`. */
+  keysInEngineRedis: boolean;
   /** The turn, and the topic it opens when it has none yet. */
   named: Awaited<ReturnType<typeof nameTurn>>;
   starting: { model: string; provider: string };
@@ -521,9 +528,9 @@ const write = async (
     const reserved = request.reservedOperationId
       ? requireReservation(existing, owner, request, resolvedAgentId)
       : undefined;
+    const parent = child && (await readOperation(db, child.parentTurn));
     // A child speaks for whom its parent speaks for.
-    const { channelBinding } =
-      (reserved ?? (child && (await readOperation(db, child.parentTurn))))?.appContext ?? {};
+    const { channelBinding } = (reserved ?? parent)?.appContext ?? {};
 
     // Again, on what is stored now.
     if (workspaceId)
@@ -716,6 +723,11 @@ const write = async (
       followUpSettings: followUpSettingsOf(params, !!shareGate),
       generation: branch.generation,
       historyRev: branch.historyRev,
+      hostStore: child
+        ? parent && acceptedTurn(parent)?.hostStore
+        : input.keysInEngineRedis
+          ? ENGINE_REDIS
+          : undefined,
       parentDispatchId: child?.dispatchId,
       stopAtMs: child?.stopAtMs,
       tracePolicy: shouldUseAgentS3Tracing() ? 'full' : 'off',

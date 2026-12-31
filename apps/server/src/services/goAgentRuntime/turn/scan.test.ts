@@ -47,7 +47,10 @@ const ended = (minutesAgo: number): Row => ({
 });
 
 const setup = () => {
-  const { report, store } = fakeTurn(db);
+  const {
+    report,
+    stores: { main: store },
+  } = fakeTurn(db);
   const restart = vi.fn(async (_turnId: string) => {});
   const tellEnd = vi.fn(async (_end: UntoldEnd) => {});
   const scan = () => scanTurns({ db, deploymentId, report, restart, store, tellEnd });

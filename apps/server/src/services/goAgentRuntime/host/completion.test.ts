@@ -11,7 +11,7 @@ import { VerifyRunModel } from '@/database/models/verifyRun';
 import { WorkModel } from '@/database/models/work';
 import { agentOperations, messagePlugins, messages, verifyRuns } from '@/database/schemas';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
-import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { scheduleVerifyOnCompletion } from '@/server/services/verify/completionDispatch';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
@@ -103,7 +103,7 @@ async function finish(reason: string, status = 'done') {
     deployment,
     followUps: { deliverBackgroundResults: async () => {}, startNext: async () => {} },
     signal: async () => create(SignalResponseSchema, { status: SignalStatus.ACCEPTED }),
-    store: memoryStore(),
+    stores: hostStores(memoryStore()),
   }).handle(
     create(TurnEventSchema, {
       epoch: 1n,
