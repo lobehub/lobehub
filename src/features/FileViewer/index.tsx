@@ -14,7 +14,7 @@ import FileLoading from './FileLoading';
 import NotSupport from './NotSupport';
 import AudioViewer from './Renderer/Audio';
 import CodeViewer from './Renderer/Code';
-import HTMLViewer from './Renderer/HTML';
+import HTMLViewer, { type HtmlPublishRenderProps } from './Renderer/HTML';
 import ImageViewer from './Renderer/Image';
 import MarkdownViewer from './Renderer/Markdown';
 import MSDocViewer from './Renderer/MSDoc';
@@ -33,6 +33,11 @@ interface FileViewerProps extends FileListItem {
   imageTools?: ReactNode;
   /** Host close action, surfaced in the image viewer's top bar. */
   onClose?: () => void;
+  /**
+   * Optional publish capability slot for HTML files. Hosts that hold publishable
+   * file/sandbox context wrap the renderer shell and supply live bar + trigger slots.
+   */
+  renderHtmlPublish?: (props: HtmlPublishRenderProps) => ReactNode;
   /** Forwarded to the PDF renderer; see {@link PDFViewerProps.showChunkHighlights}. */
   showChunkHighlights?: boolean;
   style?: CSSProperties;
@@ -78,7 +83,17 @@ const usePDFRenderer = (enabled: boolean) => {
  * Preview any file type.
  */
 const FileViewer = memo<FileViewerProps>((props) => {
-  const { id, style, fileType, url, name, imageTools, onClose, showChunkHighlights } = props;
+  const {
+    id,
+    style,
+    fileType,
+    url,
+    name,
+    imageTools,
+    onClose,
+    renderHtmlPublish,
+    showChunkHighlights,
+  } = props;
   const kind = getFileKind({ fileName: name, fileType, path: url });
   const { retry: retryPDFRenderer, state: pdfRendererState } = usePDFRenderer(kind === 'pdf');
 
@@ -143,7 +158,15 @@ const FileViewer = memo<FileViewerProps>((props) => {
       return <MSDocViewer fileId={id} fileName={name} fileType={fileType} url={url} />;
     }
     case 'html': {
-      return <HTMLViewer fileId={id} url={url} />;
+      return (
+        <HTMLViewer
+          fileId={id}
+          fileName={name}
+          key={url ?? id}
+          renderHtmlPublish={renderHtmlPublish}
+          url={url}
+        />
+      );
     }
     case 'markdown': {
       return <MarkdownViewer fileId={id} url={url} />;

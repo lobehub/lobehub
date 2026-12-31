@@ -1,6 +1,6 @@
 import { Flexbox, Icon, Markdown, Tabs } from '@lobehub/ui';
 import { BoltIcon, FileIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
@@ -8,6 +8,12 @@ import FileNotFound from '@/features/FileNotFound';
 import FileViewer from '@/features/FileViewer';
 import FileLoading from '@/features/FileViewer/FileLoading';
 import ImageEditTools from '@/features/FileViewer/ImageEditTools';
+import type { HtmlPublishRenderProps } from '@/features/FileViewer/Renderer/HTML';
+import {
+  PublishHtmlArtifactLiveBar,
+  PublishHtmlArtifactProvider,
+  PublishHtmlArtifactTrigger,
+} from '@/features/Portal/LocalFile/PublishHtmlArtifactButton';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
@@ -27,6 +33,8 @@ const getDefaultTab = (chunkText?: string) =>
 const FilePreview = () => {
   const previewFileId = useChatStore(chatPortalSelectors.previewFileId);
   const previewFileName = useChatStore(chatPortalSelectors.previewFileName);
+  const previewFilePath = useChatStore(chatPortalSelectors.previewFilePath);
+  const previewFileSandboxTopicId = useChatStore(chatPortalSelectors.previewFileSandboxTopicId);
   const chunkText = useChatStore(chatPortalSelectors.chunkText);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
   const { t } = useTranslation('portal');
@@ -39,6 +47,28 @@ const FilePreview = () => {
   useEffect(() => {
     setTabByTopic((prev) => ({ ...prev, [topicKey]: getDefaultTab(chunkText) }));
   }, [chunkText, previewFileId, topicKey]);
+
+  const canPublishHtml = !fromSource && Boolean(previewFilePath && previewFileSandboxTopicId);
+  const renderHtmlPublish = useMemo(
+    () =>
+      canPublishHtml
+        ? ({ children, content }: HtmlPublishRenderProps) => (
+            <PublishHtmlArtifactProvider
+              content={content}
+              filePath={previewFilePath!}
+              sandboxTopicId={previewFileSandboxTopicId!}
+              topicId={activeTopicId}
+              workingDirectory={''}
+            >
+              {children({
+                liveBar: <PublishHtmlArtifactLiveBar />,
+                trigger: <PublishHtmlArtifactTrigger />,
+              })}
+            </PublishHtmlArtifactProvider>
+          )
+        : undefined,
+    [activeTopicId, canPublishHtml, previewFilePath, previewFileSandboxTopicId],
+  );
 
   if (isLoading)
     return Loading ? (
@@ -63,6 +93,7 @@ const FilePreview = () => {
     <FileViewer
       {...data}
       imageTools={fromSource ? undefined : <ImageEditTools />}
+      renderHtmlPublish={renderHtmlPublish}
       showChunkHighlights={!fromSource}
     />
   );

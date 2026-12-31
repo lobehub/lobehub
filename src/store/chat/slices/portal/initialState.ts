@@ -60,8 +60,12 @@ export interface PortalFile {
   chunkId?: string;
   chunkText?: string;
   fileId: string;
+  /** Original sandbox or source file path when known by the opener. */
+  filePath?: string;
   /** The file name when the opener knows it, so the panel can prepare before the file loads. */
   name?: string;
+  /** Cloud sandbox topic id owning the file, when opened from a topic Work. */
+  sandboxTopicId?: string;
   /**
    * Render from this source instead of fetching the file item. An agent-share
    * visitor previews files the creator's run produced, which the visitor's

@@ -1,4 +1,8 @@
-import { classifyEditedFile, getBasename } from '@lobechat/builtin-tools/fileEditScan';
+import {
+  classifyEditedFile,
+  getBasename,
+  getFileExtension,
+} from '@lobechat/builtin-tools/fileEditScan';
 import {
   type CollectionWorkItem,
   type ExternalWorkResourceType,
@@ -37,6 +41,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
+import FileIcon from '@/components/FileIcon';
 import { isSlidesExtension, mimeTypeMap } from '@/components/FileIcon/config';
 import SlidesFileIcon from '@/components/FileIcon/SlidesFileIcon';
 import {
@@ -159,7 +164,7 @@ export type WorkOpenTarget =
    * `url` is the already-allowlisted download fallback for surfaces without a
    * chat portal (WorkGallery), so they don't recompute the file-metadata lookup.
    */
-  | { fileId: string; kind: 'filePreview'; name?: string; url?: string }
+  | { fileId: string; filePath?: string; kind: 'filePreview'; name?: string; url?: string }
   | { canvasId: string; kind: 'canvas'; version?: number }
   /**
    * Grid viewer of a collection Work. Summary rows carry the version's images;
@@ -282,6 +287,22 @@ const getFileBadgeIcon = (extension: string): WorkIcon | undefined => {
   return Icon;
 };
 
+const MAX_FILE_EXTENSION_ICONS = 128;
+const FILE_EXTENSION_ICONS = new Map<string, WorkIcon>();
+
+const getFileExtensionIcon = (extension: string): WorkIcon => {
+  let Icon = FILE_EXTENSION_ICONS.get(extension);
+  if (!Icon) {
+    if (FILE_EXTENSION_ICONS.size >= MAX_FILE_EXTENSION_ICONS) {
+      const oldest = FILE_EXTENSION_ICONS.keys().next().value;
+      if (oldest !== undefined) FILE_EXTENSION_ICONS.delete(oldest);
+    }
+    Icon = ({ size }) => <FileIcon fileName={`file.${extension}`} size={size} />;
+    FILE_EXTENSION_ICONS.set(extension, Icon);
+  }
+  return Icon;
+};
+
 /**
  * The per-version file identity (path / url / line deltas) lives in the version
  * metadata, which only summary rows carry (`event.metadata`); plain list rows
@@ -376,22 +397,27 @@ export const WORK_TYPE_DESCRIPTORS: {
         : null,
     getTitle: (item) => item.title,
   },
-  // Entity-format file Work (pptx / xlsx / docx / pdf, …). Non-entity edits
-  // never register as a Work — they surface in the in-chat "edited N files"
-  // aggregate card instead. The version metadata carries the file identity
-  // (path / url); plain list rows fall back to the denormalized `works` columns.
+  // File Work: sandbox entity edits (pptx / xlsx / docx / pdf, …) and any
+  // explicitly exported file (`exportFile`, including .html / images / etc.).
+  // Un-exported non-entity edits stay in the in-chat "edited N files" aggregate
+  // card. The version metadata carries the file identity (path / url); plain
+  // list rows fall back to the denormalized `works` columns.
   file: {
     // Subtitle is the description an agent gave the file; otherwise the
     // denormalized description column holds the file path.
     getDescription: (item) => item.description?.trim() || getFileWorkPath(item),
-    // Pick the branded file-type badge from the file's extension; unclassifiable
-    // paths (or a path-less list row) fall back to the generic file-text glyph.
+    // Pick the branded file-type badge for entity files; for non-entity files
+    // with an extension use the cached FileIcon; fall back to FileTextIcon when
+    // no extension exists.
     getIcon: (item) => {
       const path = getFileWorkPath(item);
       const classified = path ? classifyEditedFile(path) : undefined;
-      if (classified?.category !== 'entity') return FileTextIcon;
-      const extension = path!.split('.').pop()!.toLowerCase();
-      return getFileBadgeIcon(extension) ?? FILE_WORK_ICONS[classified.entityKind];
+      if (classified?.category === 'entity') {
+        const extension = path!.split('.').pop()!.toLowerCase();
+        return getFileBadgeIcon(extension) ?? FILE_WORK_ICONS[classified.entityKind];
+      }
+      const extension = path ? getFileExtension(path) : '';
+      return extension ? getFileExtensionIcon(extension) : FileTextIcon;
     },
     getIdentifier: (item) => item.identifier,
     // Prefer the in-app FilePreview portal via the file-store id (summary rows
@@ -406,7 +432,13 @@ export const WORK_TYPE_DESCRIPTORS: {
       if (metadata?.fileId) {
         // The file's own name: the title may be one an agent chose, without the extension.
         const name = metadata.filePath ? getBasename(metadata.filePath) : undefined;
-        return { fileId: metadata.fileId, kind: 'filePreview', name, url: safeUrl };
+        return {
+          fileId: metadata.fileId,
+          ...(metadata.filePath ? { filePath: metadata.filePath } : {}),
+          kind: 'filePreview',
+          name,
+          url: safeUrl,
+        };
       }
       return safeUrl ? { kind: 'external', url: safeUrl } : null;
     },

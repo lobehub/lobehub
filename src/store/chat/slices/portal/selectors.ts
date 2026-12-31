@@ -166,6 +166,8 @@ const currentFile = (s: ChatStoreState): PortalFile | undefined => {
 };
 
 const previewFileId = (s: ChatStoreState) => currentFile(s)?.fileId;
+const previewFilePath = (s: ChatStoreState) => currentFile(s)?.filePath;
+const previewFileSandboxTopicId = (s: ChatStoreState) => currentFile(s)?.sandboxTopicId;
 const chunkText = (s: ChatStoreState) => currentFile(s)?.chunkText;
 const previewFileName = (s: ChatStoreState) => currentFile(s)?.name;
 const previewFileSource = (s: ChatStoreState) => currentFile(s)?.source;
@@ -377,6 +379,8 @@ export const chatPortalSelectors = {
   currentFile,
   previewFileId,
   previewFileName,
+  previewFilePath,
+  previewFileSandboxTopicId,
   previewFileSource,
   previewFileSourceTopicId,
   chunkText,

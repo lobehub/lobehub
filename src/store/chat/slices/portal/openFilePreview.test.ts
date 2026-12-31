@@ -33,4 +33,21 @@ describe('openFilePreview', () => {
     });
     expect(chatPortalSelectors.previewFileSourceTopicId(result.current)).toBeUndefined();
   });
+
+  it('exposes filePath and sandboxTopicId through portal selectors', () => {
+    const { result } = renderHook(() => useChatStore());
+
+    act(() => {
+      result.current.clearPortalStack();
+      result.current.openFilePreview({
+        fileId: 'file_3',
+        filePath: '/workspace/report.html',
+        name: 'report.html',
+        sandboxTopicId: 'topic-sandbox-1',
+      });
+    });
+
+    expect(chatPortalSelectors.previewFilePath(result.current)).toBe('/workspace/report.html');
+    expect(chatPortalSelectors.previewFileSandboxTopicId(result.current)).toBe('topic-sandbox-1');
+  });
 });

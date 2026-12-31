@@ -11,6 +11,7 @@ import {
   normalizeScanPath,
   scanOperationFileEdits,
 } from '@lobechat/builtin-tools/fileEditScan';
+import { withoutCoveredFiles } from '@lobechat/builtin-tools/operationArtifacts';
 import type { WorkVersionCumulativeUsage, WorkVersionMetadata } from '@lobechat/types';
 import { isAgentOperationInFlight } from '@lobechat/types';
 import debug from 'debug';
@@ -111,16 +112,25 @@ export interface RegisterWorksForOperationOptions {
 const FILE_WORK_EXPORT_CONCURRENCY = 5;
 
 const UUID_PREFIXED_SEGMENT = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-(.+)$/;
+const UUID_SEGMENT = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 /**
- * Whether a file record's object key is the random-prefixed `<uuid>-<name>`
- * key `SandboxMiddlewareService.exportAndUploadFile` assigns by default — the
- * marker of an object no later export can overwrite. The remainder must equal
- * the record's own name, so a legacy filename-only key whose name merely
- * starts with a UUID is not mistaken for one.
+ * Whether a file record's object key is an immutable random-prefixed export key
+ * that no later export can overwrite:
+ * - Sandbox exports (`SandboxMiddlewareService.exportAndUploadFile`): `<uuid>-<name>` in the last segment.
+ * - Device exports (`exportDeviceFile.ts`): `files/<userId>/<uuid>/<name>`.
  */
-const isImmutableExportKey = (file: { name: string; url: string }) =>
-  UUID_PREFIXED_SEGMENT.exec(file.url.split('/').pop() ?? '')?.[1] === file.name;
+const isImmutableExportKey = (file: { name: string; url: string }) => {
+  const segments = file.url.split('/');
+  const last = segments.at(-1) ?? '';
+  if (UUID_PREFIXED_SEGMENT.exec(last)?.[1] === file.name) return true;
+  return (
+    segments.length >= 4 &&
+    segments[0] === 'files' &&
+    UUID_SEGMENT.test(segments.at(-2) ?? '') &&
+    last === file.name
+  );
+};
 
 /**
  * Run `task` over `items` with at most `limit` tasks in flight, collecting
@@ -281,9 +291,14 @@ const collectOperationRecords = async (
 
 /**
  * On operation completion, scan every file edited during the operation (and its
- * sub-operations), and register each ENTITY-format file (pptx/xlsx/docx/pdf, …)
- * as a `file` Work — exactly one new version per operation, its content exported
- * from the sandbox and persisted so the version has a durable, fetchable URL.
+ * sub-operations), and register:
+ * - each sandbox-backed ENTITY-format edit (pptx/xlsx/docx/pdf, …), and
+ * - each successful `exportFile` output (any extension, across both the
+ *   sandbox and `builtin-skills` export surfaces) that is not already covered
+ *   by a `collection` Work, `link` Work, or agent-created `file` Work in the
+ *   same operation
+ * as a `file` Work — exactly one new version per operation, reusing the
+ * immutable exported file record when present or exporting from the sandbox.
  *
  * Contract:
  * - A ROOT operation scans the whole operation tree so a sub-agent's edits are
@@ -291,13 +306,11 @@ const collectOperationRecords = async (
  *   (the root already covers it), EXCEPT an auto-repair op whose parent is
  *   already terminal — the parent will never re-scan, so the repair registers
  *   just its OWN edits (a new version). See the scan-scope block below.
- * - HTML / other files are skipped: HTML rides the artifact-hosting path and the
- *   rest fold into the frontend's aggregate "edited N files" card.
- * - Besides scanned EDITS, successfully `exportFile`-d entity paths register
- *   too: binary entity formats are produced by sandbox code execution (not by
- *   the text-based write/edit tools), so the export call is the only persisted
- *   record carrying their path. Both export surfaces count — the sandbox
- *   tool's `exportFile` and the skills tool's (`builtin-skills`) `exportFile`.
+ * - Un-exported HTML / other edits stay skipped by the edit scan and fold into
+ *   the frontend's aggregate "edited N files" card.
+ * - Successfully `exportFile`-d paths of any extension register too (unless
+ *   already covered by a same-operation `collection` Work by `fileId`, a `link`
+ *   Work by `coveredPaths`, or an agent-created `file` Work by exact `filePath`).
  * - `deleted` files are skipped (nothing to persist).
  * - One version per operation via the dedup key `op:${operationId}`; a retry of
  *   the same operation is idempotent — an existence probe short-circuits before
@@ -559,22 +572,16 @@ export const registerWorksForOperation = async (
     return resolveProvenance(entry.sourceToolCallIds)?.identifier === CLOUD_SANDBOX_IDENTIFIER;
   });
 
-  // Entity artifacts GENERATED inside the sandbox (executeCode / runCommand /
-  // a skill's execScript — python-pptx or pptxgenjs decks, reportlab PDFs,
-  // openpyxl sheets, …) never surface through the edit scanner: binary formats
-  // can't be written by the text-based writeFile / editFile, so the only
-  // persisted record carrying their path is the agent's `exportFile` call —
-  // the sandbox tool's, or the skills tool's when a skill drives the flow
-  // (see `resolveExportedSandboxPath`). Treat each successfully exported
-  // entity path as a registerable input too. Its version reuses the file record
-  // the agent's own `exportFile` call created (`exportedFileIdByPath`) instead
-  // of exporting and uploading the same bytes again, which left a duplicate
-  // object and a duplicate `files` row in the user's library for every exported
-  // file. Every export now owns a random, immutable object key (see
-  // `SandboxMiddlewareService.exportAndUploadFile`), so that record keeps its
-  // bytes for the version's lifetime. Last export per path wins; paths already
-  // covered by the edit scan keep their richer (line-delta) entries and still
-  // export the current sandbox file below.
+  // Artifacts explicitly exported via `exportFile` (binary formats produced by
+  // sandbox code execution, plus explicit deliverables such as `.html` / images
+  // across both the sandbox and `builtin-skills` export surfaces) register as
+  // `file` Works even when they are outside the entity edit scan. Versions
+  // reuse the immutable file record created by `exportFile`
+  // (`exportedFileIdByPath`) instead of uploading a duplicate copy. Exports
+  // already covered by a same-operation `collection` Work (`fileId`), `link`
+  // Work (`coveredPaths`), or agent-created `file` Work (exact `filePath`) are
+  // skipped below. Last export per path wins; paths already covered by the edit
+  // scan keep their richer (line-delta) entries.
   const editedPaths = new Set(entities.map((entry) => entry.path));
   const exportedByPath = new Map<string, EditedFileEntry>();
   const exportedFileIdByPath = new Map<string, string>();
@@ -583,7 +590,6 @@ export const registerWorksForOperation = async (
     if (record.error != null && record.error !== '') continue;
     const path = resolveExportedSandboxPath(record);
     if (!path || editedPaths.has(path)) continue;
-    if (classifyEditedFile(path).category !== 'entity') continue;
     const fileId = (record.state as { fileId?: unknown } | undefined)?.fileId;
     if (typeof fileId === 'string' && fileId) exportedFileIdByPath.set(path, fileId);
     else exportedFileIdByPath.delete(path);
@@ -596,18 +602,105 @@ export const registerWorksForOperation = async (
       sourceToolCallIds: [record.toolCallId],
     });
   }
+  const exportCandidatesBeforeDedup = exportedByPath.size;
+  let dedupedByCollection = 0;
+  let dedupedByCoveredPaths = 0;
+  let dedupedByExistingFileWork = 0;
+  const toolCallId = `op:${operationId}`;
+  if (exportedByPath.size > 0) {
+    try {
+      const byOp = await workModel.listSummariesByRootOperations({
+        includeFileWorks: true,
+        limit: 200,
+        rootOperationIds: [operationId],
+        types: ['collection', 'external', 'file'],
+      });
+      const existingWorks = byOp[operationId] ?? [];
+      if (existingWorks.length >= 200) {
+        log(
+          '[%s] Export dedup summary query hit limit=200 (%d works); results may be truncated',
+          operationId,
+          existingWorks.length,
+        );
+      }
+
+      const collectionFileIds = new Set<string>();
+      const linkCoveringWorks: typeof existingWorks = [];
+      const agentFileCoveringWorks: typeof existingWorks = [];
+      for (const work of existingWorks) {
+        if (work.type === 'collection') {
+          for (const item of work.event?.metadata?.collection?.items ?? []) {
+            if (typeof item?.fileId === 'string' && item.fileId) {
+              collectionFileIds.add(item.fileId);
+            }
+          }
+        } else if (work.type === 'external' && work.resourceType === 'link') {
+          linkCoveringWorks.push(work);
+        } else if (work.type === 'file' && work.event?.toolCallId !== toolCallId) {
+          agentFileCoveringWorks.push(work);
+        }
+      }
+
+      if (collectionFileIds.size > 0) {
+        for (const path of exportedByPath.keys()) {
+          const fileId = exportedFileIdByPath.get(path);
+          if (fileId && collectionFileIds.has(fileId)) {
+            exportedByPath.delete(path);
+            exportedFileIdByPath.delete(path);
+            dedupedByCollection += 1;
+          }
+        }
+      }
+
+      if (exportedByPath.size > 0 && linkCoveringWorks.length > 0) {
+        const before = Array.from(exportedByPath.values());
+        const remaining = withoutCoveredFiles(before, linkCoveringWorks);
+        const remainingPaths = new Set(remaining.map((entry) => entry.path));
+        for (const entry of before) {
+          if (!remainingPaths.has(entry.path)) {
+            exportedByPath.delete(entry.path);
+            exportedFileIdByPath.delete(entry.path);
+            dedupedByCoveredPaths += 1;
+          }
+        }
+      }
+
+      if (exportedByPath.size > 0 && agentFileCoveringWorks.length > 0) {
+        const before = Array.from(exportedByPath.values());
+        const remaining = withoutCoveredFiles(before, agentFileCoveringWorks);
+        const remainingPaths = new Set(remaining.map((entry) => entry.path));
+        for (const entry of before) {
+          if (!remainingPaths.has(entry.path)) {
+            exportedByPath.delete(entry.path);
+            exportedFileIdByPath.delete(entry.path);
+            dedupedByExistingFileWork += 1;
+          }
+        }
+      }
+    } catch (error) {
+      log(
+        '[%s] Failed to load existing Works for export dedup (non-fatal): %O',
+        operationId,
+        error,
+      );
+    }
+  }
   entities.push(...exportedByPath.values());
   log(
-    '[%s] File Work scan: operations=%d records=%d entityEdits=%d sandboxCandidates=%d exportCandidates=%d',
+    '[%s] File Work scan: operations=%d records=%d entityEdits=%d sandboxCandidates=%d exportBeforeDedup=%d exportCandidates=%d dedupCollection=%d dedupCoveredPaths=%d dedupExistingFileWork=%d',
     operationId,
     scanTree.length,
     records.length,
     scannedEntities.length,
     entities.length - exportedByPath.size,
+    exportCandidatesBeforeDedup,
     exportedByPath.size,
+    dedupedByCollection,
+    dedupedByCoveredPaths,
+    dedupedByExistingFileWork,
   );
   if (entities.length === 0) {
-    log('[%s] Skipping file Work registration: no sandbox-backed entity candidates', operationId);
+    log('[%s] Skipping file Work registration: no file Work candidates', operationId);
     return {
       ...(stampedAnchorMessageId ? { anchorMessageId: stampedAnchorMessageId } : {}),
       attempted: shellOutcome.attempted,
@@ -699,7 +792,7 @@ export const registerWorksForOperation = async (
   // contention within a single operation. The concurrency cap bounds the
   // sandbox/storage/DB fanout (see FILE_WORK_EXPORT_CONCURRENCY).
   // One-version-per-operation dedup key; also the object-key prefix below.
-  const toolCallId = `op:${operationId}`;
+  // `op:${operationId}` is defined above before export dedup and reused here.
 
   const settled = await mapWithConcurrency(
     entities,

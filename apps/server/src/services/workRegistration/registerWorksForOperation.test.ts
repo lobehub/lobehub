@@ -71,6 +71,7 @@ vi.mock('@/database/models/work', async (importOriginal) => ({
     return {
       fillAgentWorkCost: mockFillAgentWorkCost,
       findFileVersionByToolCall: mockFindFileVersionByToolCall,
+      listSummariesByRootOperations: vi.fn(async () => ({})),
       registerFile: mockRegisterFile,
       registerShellArtboardResult: mockRegisterShellArtboardResult,
       registerShellGithubResult: mockRegisterShellGithubResult,
@@ -640,9 +641,8 @@ describe('registerWorksForOperation', () => {
     });
   });
 
-  it('ignores failed, stateless, and non-entity builtin-skills exportFile records', async () => {
+  it('ignores failed and stateless builtin-skills exportFile records', async () => {
     mockListPlugins.mockResolvedValue([
-      skillsExportRow('a', '/workspace/notes.txt'),
       { ...skillsExportRow('bb', '/workspace/bad.pptx'), error: 'export boom' },
       // A failed skills export persists no state (success: false, content only).
       { ...skillsExportRow('ccc', '/workspace/failed.pptx'), state: undefined },
@@ -654,9 +654,8 @@ describe('registerWorksForOperation', () => {
     expect(mockExportAndUploadFile).not.toHaveBeenCalled();
   });
 
-  it('ignores non-entity, failed, and resultless exportFile records', async () => {
+  it('ignores failed and resultless exportFile records', async () => {
     mockListPlugins.mockResolvedValue([
-      exportRow('a', '/workspace/notes.txt'),
       { ...exportRow('bb', '/workspace/bad.pptx'), error: 'export boom' },
       { ...exportRow('ccc', '/workspace/pending.pptx'), state: undefined },
     ]);
