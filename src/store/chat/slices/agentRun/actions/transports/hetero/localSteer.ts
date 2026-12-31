@@ -76,6 +76,8 @@ interface PendingSteer {
    * the transport can expand with context); `content` when not reported.
    */
   deliveredText?: string;
+  /** What the user composed, so the written message looks like the one it was sent as. */
+  editorData?: Record<string, any>;
   messageId: string;
   /** The run ended while the write was still unanswered: its row was marked uncertain. */
   settledInFlight?: boolean;
@@ -190,6 +192,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     const merged = mergeQueuedMessages(taken);
     const steer: PendingSteer = {
       content: merged.content,
+      editorData: merged.editorData,
       messageId: crypto.randomUUID(),
       state: 'delivering',
       taken,
@@ -315,6 +318,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     const message = {
       agentId: context.agentId,
       content: steer.content,
+      editorData: steer.editorData,
       groupId: context.groupId ?? undefined,
       id: steer.messageId,
       metadata: { steer: true },

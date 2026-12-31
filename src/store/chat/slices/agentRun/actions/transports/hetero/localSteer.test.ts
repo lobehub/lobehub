@@ -149,6 +149,21 @@ describe('createLocalSteer', () => {
     expect(h.getQueue().map((m) => m.id)).toEqual(['q3']);
   });
 
+  it('writes the message as it was composed, so its bubble does not change when it is read', async () => {
+    const paragraph = { children: [{ text: 'first', type: 'text' }], type: 'paragraph' };
+    const editorData = { root: { children: [paragraph], type: 'root' } };
+    const h = createHarness([queued('q1', '**first**', { editorData })]);
+    await vi.waitFor(() => expect(steerCall()).toBeDefined());
+
+    await h.steer.confirm({ uuid: steerCall()!.messageId });
+
+    expect(messageService.createMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        editorData: { root: expect.objectContaining({ children: [paragraph] }) },
+      }),
+    );
+  });
+
   it('takes back a written steer Claude Code has not read, and steers what queues next', async () => {
     const h = createHarness([queued('q1', 'first')], false, { value: true }, true);
     await vi.waitFor(() => expect(h.getQueue()[0]).toMatchObject({ localSteerWithdrawable: true }));
