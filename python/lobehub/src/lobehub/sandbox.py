@@ -105,13 +105,14 @@ class Sandbox:
 
     async def terminal(self, input: dict[str, Any], timeout_ms: int | None) -> dict[str, Any]:
         file = f"/tmp/.lobehub-{uuid.uuid4().hex}"
-        command = f"sh -lc {shlex.quote(input['command'])}"
+        # No login shell: /etc/profile would replace the PATH the task's image sets.
+        command = f"sh -c {shlex.quote(input['command'])}"
         if len(command) > MAX_ARGUMENT:
             with tempfile.NamedTemporaryFile("w") as script:
                 script.write(input["command"])
                 script.flush()
                 await self.environment.upload_file(script.name, f"{file}.sh")
-            command = f"sh -l {file}.sh"
+            command = f"sh {file}.sh"
         # Harbor returns both streams as one, and stopping it leaves the command running: stderr goes to a
         # file, and so does the process group.
         wrapped = f"cut -d' ' -f5 /proc/self/stat >{file}.pid; {command} 2>{file}.err"

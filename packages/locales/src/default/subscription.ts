@@ -49,7 +49,7 @@ export default {
   'billingRecovery.planLocked':
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
-  'bonusCampaign.badge': '{{name}} · Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.badge': '{{name}} · Buy {{paid}}, get {{bonus}} free',
   'bonusCampaign.checkoutDescription': '{{name}}: {{paid}} paid months + {{bonus}} free months',
   'bonusCampaign.checkoutEnds':
     '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan runs until {{date}}.',
@@ -57,7 +57,7 @@ export default {
     '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan renews on {{date}}.',
   'bonusCampaign.checkoutUpsell':
     '{{name}}: switch to yearly billing to get {{bonus}} free months, {{total}} months of membership in total.',
-  'bonusCampaign.claim': 'Claim {{months}} Free Months',
+  'bonusCampaign.claim': 'Claim {{months}} free months',
   'bonusCampaign.countdown.days': 'Days',
   'bonusCampaign.countdown.hours': 'Hrs',
   'bonusCampaign.countdown.minutes': 'Min',
@@ -66,7 +66,7 @@ export default {
     'The {{name}} offer does not stack with your current discount, so this change includes no free months.',
   'bonusCampaign.offer': '{{plan}}: buy {{paid}} months, get {{bonus}} free',
   'bonusCampaign.offerAllPlans': 'Buy {{paid}} months, get {{bonus}} free',
-  'bonusCampaign.offerShort': 'Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.offerShort': 'Buy {{paid}}, get {{bonus}} free',
   'bonusCampaign.planOffers': '{{plan}}: {{offers}}',
   'bonusCampaign.termBonus': '+{{months}} mo free',
   'bonusCampaign.termBonusUpTo': 'Up to +{{months}} mo free',
@@ -500,7 +500,7 @@ export default {
   'limitation.chat.budgetReady.title': 'Balance ready',
   'limitation.chat.success.action': 'Continue chatting',
   'limitation.chat.success.desc':
-    'Your {{plan}} subscription has been upgraded successfully. Enjoy AI chatting. Your current plan includes:',
+    'Your {{plan}} subscription has been upgraded. Enjoy AI chatting. Your current plan includes:',
   'limitation.chat.success.title': 'Upgrade successful',
   'limitation.chat.topupSuccess.action': 'Continue chatting',
   'limitation.chat.topupSuccess.desc': 'Your top-up balance is now active. Enjoy AI chatting.',
@@ -584,7 +584,7 @@ export default {
   'limitation.image.budgetReady.title': 'Balance ready',
   'limitation.image.success.action': 'Continue generating',
   'limitation.image.success.desc':
-    'Your {{plan}} subscription has been upgraded successfully. Enjoy AI image generation. Your current plan includes:',
+    'Your {{plan}} subscription has been upgraded. Enjoy AI image generation. Your current plan includes:',
   'limitation.image.success.title': 'Upgrade successful',
   'limitation.image.topupSuccess.action': 'Continue generating',
   'limitation.image.topupSuccess.desc':
@@ -595,7 +595,7 @@ export default {
   'limitation.video.budgetReady.title': 'Balance ready',
   'limitation.video.success.action': 'Continue generating',
   'limitation.video.success.desc':
-    'Your {{plan}} subscription has been upgraded successfully. Enjoy AI video generation. Your current plan includes:',
+    'Your {{plan}} subscription has been upgraded. Enjoy AI video generation. Your current plan includes:',
   'limitation.video.success.title': 'Upgrade successful',
   'limitation.video.topupSuccess.action': 'Continue generating',
   'limitation.video.topupSuccess.desc':
@@ -642,7 +642,7 @@ export default {
   'payment.result.title': 'Subscription result',
   'payment.success.actions.startUsing': 'Start using',
   'payment.success.actions.viewBill': 'View billing history',
-  'payment.success.desc': 'Your subscription plan has been activated successfully',
+  'payment.success.desc': 'Your subscription plan has been activated',
   'payment.success.title': 'Subscription successful',
   'payment.switchSuccess.desc':
     'Your subscription will automatically downgrade from <bold>{{from}}</bold> to <bold>{{to}}</bold> on {{switchAt}}',
@@ -654,7 +654,7 @@ export default {
   'payment.upgradeFailed.alert.title': 'Common reasons for automatic payment failure',
   'payment.upgradeFailed.desc': 'Your subscription upgrade failed. Please check and try again',
   'payment.upgradeFailed.title': 'Upgrade failed',
-  'payment.upgradeSuccess.desc': 'Your subscription plan has been upgraded successfully',
+  'payment.upgradeSuccess.desc': 'Your subscription plan has been upgraded',
   'payment.upgradeSuccess.title': 'Upgrade successful',
   'plans.btn.contact': 'Contact us',
   'plans.btn.noAction': 'Plan locked',
@@ -665,8 +665,8 @@ export default {
   'plans.cloud.history': 'Unlimited conversation history',
   'plans.cloud.sync': 'Global cloud sync',
   'plans.cloud.title': 'Cloud service',
-  'plans.cloudMachine.title': 'Cloud Machines',
-  'plans.ownDevice.title': 'Own Devices',
+  'plans.cloudMachine.title': 'Cloud machines',
+  'plans.ownDevice.title': 'Own devices',
   'plans.compare.agentMemory': 'Agent memory',
   'plans.compare.agentRunCredit.runs': '{{runs}} runs (no model usage)',
   'plans.compare.agentRunFee': 'Agent run fee (per task)',
@@ -891,7 +891,7 @@ export default {
   'plans.payonce.renewNow': 'Renew now',
   'plans.payonce.switchDuration': 'Switch to {{duration}}',
   'plans.payonce.switchPlanOnPayOnceTooltip':
-    'Switch to auto-renewal on your current plan, or upgrade to a higher tier under One-time payment',
+    'Switch to auto-renewal on your current plan, or upgrade to a higher tier under one-time payment',
   'plans.payonce.switchToSubscription': 'Switch to auto-renew',
   'plans.payonce.switchToSubscriptionCheckoutNote':
     '$0.00 due today. Your current {{plan}} plan continues uninterrupted, and auto-renewal begins on {{date}}.',
@@ -911,7 +911,7 @@ export default {
   'plans.payonce.upgradeHint.fullPrice': 'Full price. Replaces your current plan',
   'plans.payonce.upgradeHint.noProration': "Days left on your current plan aren't credited",
   'plans.payonce.upgradeToYearly': 'Upgrade to yearly',
-  'plans.payonce.viewPayOncePlans': 'Upgrade with One-time',
+  'plans.payonce.viewPayOncePlans': 'Upgrade with one-time',
   'plans.plan.enterprise.contactSales': 'Contact sales',
   'plans.plan.enterprise.title': 'Enterprise',
   'plans.plan.free.desc': 'For first-time users',
@@ -1047,10 +1047,10 @@ export default {
   'qa.support.email': 'Email support',
   'qa.title': 'FAQ',
   'qa.workspace.list.cancel.a':
-    'Click "Cancel subscription" on the Billing tab. Auto-renewal stops at the end of the current billing cycle and the workspace falls back to the {{free}} plan. Pro features remain available until then.',
+    'Click "Cancel subscription" on the Plans tab. Auto-renewal stops at the end of the current billing cycle and the workspace falls back to the {{free}} plan. Pro features remain available until then.',
   'qa.workspace.list.cancel.q': 'How do I cancel a workspace subscription?',
   'qa.workspace.list.credits.a':
-    'Each workspace has its own shared balance, separate from any member’s personal balance. Every member’s usage draws from it, and the owner can monitor consumption on the Billing page.',
+    'Each workspace has its own shared balance, separate from any member’s personal balance. Every member’s usage draws from it, and the owner can monitor consumption under Usage & balance.',
   'qa.workspace.list.credits.q': 'How is the balance shared between workspace members?',
   'qa.workspace.list.intro.a':
     'A workspace is a shared space for team collaboration. Members share usage, agents, and knowledge bases inside the workspace, and it is billed independently from personal accounts.',
@@ -1063,7 +1063,7 @@ export default {
     '{{free}} is free and supports up to 3 members, ideal for trying out the workspace experience together. {{pro}} provides a monthly usage allowance and unlocks more team seats, seat management, priority support, and other advanced features.',
   'qa.workspace.list.plans.q': 'What is the difference between {{free}} and {{pro}}?',
   'qa.workspace.list.seats.a':
-    'Pro workspace owners can adjust the seat count from the Billing tab; each additional seat is billed monthly. Seat limits adjust automatically when downgrading to {{free}}.',
+    'Pro workspace owners can adjust the seat count from Plans or Usage & balance; each additional seat is billed monthly. Seat limits adjust automatically when downgrading to {{free}}.',
   'qa.workspace.list.seats.q': 'How do I add or manage seats?',
   'recurring.day': 'Daily',
   'recurring.fullYear': 'Full year',
@@ -1180,7 +1180,7 @@ export default {
   'tab.budget': 'Budget',
   'tab.credits': 'Balance',
   'tab.invoices': 'Invoices',
-  'tab.plans': 'Subscription plans',
+  'tab.plans': 'Plans',
   'tab.referral': 'Referral rewards',
   'tab.spend': 'Usage details',
   'tab.usage': 'Usage & balance',
