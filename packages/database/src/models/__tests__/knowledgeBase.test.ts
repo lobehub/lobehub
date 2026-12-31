@@ -1182,4 +1182,25 @@ describe('KnowledgeBaseModel', () => {
       });
     });
   });
+  describe('findExistingIds', () => {
+    it('should return an empty list for empty input', async () => {
+      const ids = await KnowledgeBaseModel.findExistingIds(serverDB, []);
+
+      expect(ids).toEqual([]);
+    });
+
+    it('should return only the ids that exist, whoever owns them', async () => {
+      const mine = await knowledgeBaseModel.create({ name: 'Mine' });
+      const other = await new KnowledgeBaseModel(serverDB, 'user2').create({ name: 'Theirs' });
+
+      const ids = await KnowledgeBaseModel.findExistingIds(serverDB, [
+        mine.id,
+        other.id,
+        'missing-kb-id',
+      ]);
+
+      expect([...ids].sort()).toEqual([mine.id, other.id].sort());
+    });
+  });
+
 });

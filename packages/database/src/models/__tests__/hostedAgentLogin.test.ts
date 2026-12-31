@@ -2,6 +2,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+
 import { getTestDB } from '../../core/getTestDB';
 import {
   agentProviderAccountLogins,
@@ -172,5 +174,19 @@ describe('HostedAgentLoginModel', () => {
       .set({ credentials: '00:00:00' })
       .where(eq(agentProviderAccounts.id, account.id));
     expect(await model.withCredentials(async () => undefined)).toBeUndefined();
+  });
+
+  it('treats credentials that do not hold JSON as no login', async () => {
+    const { account } = await model.save(identity('a'), credentials('a'));
+    const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
+    const notJson = await gateKeeper.encrypt('not json');
+    await serverDB
+      .update(agentProviderAccounts)
+      .set({ credentials: notJson })
+      .where(eq(agentProviderAccounts.id, account.id));
+
+    expect(await model.withCredentials(async () => undefined)).toBeUndefined();
+    // The account itself is still listed.
+    expect((await model.find())?.id).toBe(account.id);
   });
 });

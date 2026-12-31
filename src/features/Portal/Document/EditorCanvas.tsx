@@ -10,10 +10,28 @@ import { useAddCommentItem } from '@/features/PageEditor/EditorCanvas/useAddComm
 
 import { useResolvedDocumentId } from './documentViewContext';
 
-const EditorCanvas = memo<{ editor: IEditor }>(({ editor }) => {
+interface EditorCanvasProps {
+  editor: IEditor;
+  /** Shown in place of the stored body, for a document that is read in another form. */
+  markdown?: string;
+}
+
+const EditorCanvas = memo<EditorCanvasProps>(({ editor, markdown }) => {
   const documentId = useResolvedDocumentId();
   const commentable = !!useDocumentComments();
   const commentItem = useAddCommentItem(editor, commentable ? documentId : undefined);
+
+  if (markdown !== undefined)
+    return (
+      // Not bound to the document, so what is shown here can never be saved over it.
+      <SharedEditorCanvas
+        editable={false}
+        editor={editor}
+        editorData={{ content: markdown }}
+        entityId={markdown}
+        readonlySelectionItems={commentItem}
+      />
+    );
 
   return (
     // The panel is for reading; the full page edits.

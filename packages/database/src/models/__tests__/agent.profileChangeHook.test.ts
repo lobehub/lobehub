@@ -89,4 +89,21 @@ describe('AgentModel profile change hook', () => {
       expect.objectContaining({ previous: expect.objectContaining({ voice: 'xuesong' }) }),
     );
   });
+
+  it('reports a call voice written through update', async () => {
+    await new AgentModel(serverDB, userId).update(agentId, {
+      tts: { ttsService: 'openai', voice: { live: 'xuesong', openai: 'alloy' } },
+    });
+
+    expect(onAgentRenamed).toHaveBeenCalledTimes(1);
+    expect(onAgentRenamed.mock.calls[0][0].previous.voice).toBeNull();
+  });
+
+  it('stays quiet when a tts write leaves the call voice unset', async () => {
+    await new AgentModel(serverDB, userId).update(agentId, {
+      tts: { showAllLocaleVoice: true, ttsService: 'openai', voice: { openai: 'alloy' } },
+    });
+
+    expect(onAgentRenamed).not.toHaveBeenCalled();
+  });
 });

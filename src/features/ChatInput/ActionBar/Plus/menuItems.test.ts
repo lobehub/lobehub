@@ -2,7 +2,12 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { type ActionDropdownMenuItems } from '../components/ActionDropdown';
-import { useLauncherPlusMenuItems, useMainPlusMenuItems, useMobilePlusMenuItems } from './index';
+import {
+  useGroupPlusMenuItems,
+  useLauncherPlusMenuItems,
+  useMainPlusMenuItems,
+  useMobilePlusMenuItems,
+} from './index';
 
 vi.mock('@/utils/client/switchLang', () => ({ switchLang: vi.fn() }));
 
@@ -70,6 +75,20 @@ describe('Plus menu items', () => {
     const { result } = renderHook(() => useLauncherPlusMenuItems({ close: vi.fn() }));
 
     expect(rowKeys(result.current)).toEqual(['upload-file-or-image', 'set-topic-goal', 'typo']);
+  });
+
+  // A group is many agents: a tools, knowledge or params row would silently
+  // configure the supervisor alone.
+  it('offers a group chat no row that configures an agent', () => {
+    const { result } = renderHook(() => useGroupPlusMenuItems({ close: vi.fn() }));
+
+    expect(vaultMenuItem).toHaveBeenLastCalledWith(expect.any(Function), ['reports']);
+    expect(rowKeys(result.current)).toEqual([
+      'upload-file-or-image',
+      'vault',
+      'set-topic-goal',
+      'typo',
+    ]);
   });
 
   it('keeps the conversation rows on a conversation composer', () => {

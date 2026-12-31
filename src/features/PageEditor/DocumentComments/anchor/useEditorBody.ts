@@ -6,6 +6,14 @@ import { useEffect, useState } from 'react';
 const BODY_SETTLE_DELAY = 200;
 const BODY_SETTLE_MAX_WAIT = 1000;
 
+interface EditorBodyOptions {
+  /**
+   * Also follow text that changes without an editor update: a code block loads its own editor
+   * later and draws only the lines near the viewport.
+   */
+  watchDom?: boolean;
+}
+
 /**
  * The body element plus a revision that ticks whenever its text changes.
  *
@@ -13,7 +21,7 @@ const BODY_SETTLE_MAX_WAIT = 1000;
  * invalidates both the flattened text and the painted ranges (Lexical swaps
  * text nodes wholesale rather than mutating them in place).
  */
-export const useEditorBody = (editor?: IEditor) => {
+export const useEditorBody = (editor?: IEditor, { watchDom = false }: EditorBodyOptions = {}) => {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [revision, setRevision] = useState(0);
 
@@ -73,6 +81,21 @@ export const useEditorBody = (editor?: IEditor) => {
       unregisterRoot?.();
     };
   }, [editor]);
+
+  useEffect(() => {
+    if (!element || !watchDom) return;
+
+    const bump = debounce(() => setRevision((current) => current + 1), BODY_SETTLE_DELAY, {
+      maxWait: BODY_SETTLE_MAX_WAIT,
+    });
+    const observer = new MutationObserver(bump);
+    observer.observe(element, { characterData: true, childList: true, subtree: true });
+
+    return () => {
+      observer.disconnect();
+      bump.cancel();
+    };
+  }, [element, watchDom]);
 
   return { element, revision };
 };

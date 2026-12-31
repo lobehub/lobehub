@@ -159,3 +159,9 @@ describe('runs of the Go engine', () => {
     expect(await model.findOwnOperationById(operation.id)).toBeNull();
   });
 });
+
+describe('stillReadable with no sources', () => {
+  it('reads an empty source list as readable without reading the table', async () => {
+    expect(await model.stillReadable([])).toBe(true);
+  });
+});

@@ -18,7 +18,17 @@ const (
 	snapshotTTL = time.Hour
 	// snapshotBatch is how many are read at once: one can have 500 KB.
 	snapshotBatch = 16
+	// largeSnapshot is what one may have to be read with others when the reply has
+	// a limit.
+	largeSnapshot = snapshotBytes / snapshotBatch
 )
+
+// readUnlessLarge returns only the length of a snapshot that is larger than
+// ARGV[2], so that a batch has a limit too.
+const readUnlessLarge = `
+local text = redis.call('GETEX', KEYS[1], 'EX', ARGV[1])
+if text and #text > tonumber(ARGV[2]) then return #text end
+return text`
 
 // Snapshots keeps what each request added to the context, by user and answer.
 type Snapshots struct {
@@ -41,14 +51,14 @@ func (s *Snapshots) Read(ctx context.Context, user string, ids []string, most in
 	size := 0
 	for looked < len(ids) && (most == 0 || size < most) {
 		batch := ids[looked:min(looked+snapshotBatch, len(ids))]
-		if most > 0 {
-			// The reply must not grow far beyond its limit.
-			batch = batch[:1]
-		}
 		read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 		replies, err := s.db.Pipelined(read, func(p redis.Pipeliner) error {
 			for _, id := range batch {
-				p.GetEx(read, s.key(user, id), snapshotTTL)
+				if most > 0 {
+					p.Eval(read, readUnlessLarge, []string{s.key(user, id)}, int(snapshotTTL.Seconds()), largeSnapshot)
+				} else {
+					p.GetEx(read, s.key(user, id), snapshotTTL)
+				}
 			}
 			return nil
 		})
@@ -57,7 +67,24 @@ func (s *Snapshots) Read(ctx context.Context, user string, ids []string, most in
 			return nil, 0, err
 		}
 		for i, reply := range replies {
-			text, err := reply.(*redis.StringCmd).Result()
+			if most > 0 && size >= most {
+				// The reply must not grow far beyond its limit. The rest of the batch is
+				// read again.
+				break
+			}
+			looked++
+			var text string
+			var err error
+			switch reply := reply.(type) {
+			case *redis.StringCmd:
+				text, err = reply.Result()
+			case *redis.Cmd:
+				if _, large := reply.Val().(int64); large {
+					text, err = s.readOne(ctx, user, batch[i])
+				} else {
+					text, err = reply.Text()
+				}
+			}
 			if errors.Is(err, redis.Nil) {
 				continue
 			}
@@ -67,9 +94,14 @@ func (s *Snapshots) Read(ctx context.Context, user string, ids []string, most in
 			found[batch[i]] = text
 			size += len(text)
 		}
-		looked += len(batch)
 	}
 	return found, looked, nil
+}
+
+func (s *Snapshots) readOne(ctx context.Context, user, id string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
+	defer cancel()
+	return s.db.GetEx(ctx, s.key(user, id), snapshotTTL).Result()
 }
 
 func (s *Snapshots) Load(ctx context.Context, user string, ids []string) (map[string]*js.Object, error) {

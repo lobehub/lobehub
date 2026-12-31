@@ -19,6 +19,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { assertChannelDelivery } from '@/business/server/channel/runDelivery';
 import { resolveDefaultChannelDelivery } from '@/business/server/channel/webhookDeliveryTargets';
+import { getInboundWebhookLimits } from '@/business/server/inboundWebhookLimits';
 import type { InboundWebhookView, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';
@@ -146,7 +147,7 @@ export async function createGenericWebhook(
       status: 'active',
       verification: { scheme: 'bearer_token' },
     },
-    undefined,
+    await getInboundWebhookLimits(scope),
     // Under the creation locks, so two webhooks made at once for one agent cannot both take it.
     async (tx, config) => {
       const existing = await tx

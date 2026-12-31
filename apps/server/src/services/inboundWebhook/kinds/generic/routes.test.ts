@@ -3,7 +3,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { InboundWebhookModel } from '@/database/models/inboundWebhook';
+import { InboundWebhookLimitError, InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { agents, users } from '@/database/schemas';
 import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
 
@@ -16,6 +16,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   assertChannelDelivery: vi.fn(),
+  limits: vi.fn(),
   resolveDefaultChannelDelivery: vi.fn(),
   gateKeeper: {
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
@@ -28,6 +29,9 @@ vi.mock('@/business/server/channel/runDelivery', () => ({
 }));
 vi.mock('@/business/server/channel/webhookDeliveryTargets', () => ({
   resolveDefaultChannelDelivery: mocks.resolveDefaultChannelDelivery,
+}));
+vi.mock('@/business/server/inboundWebhookLimits', () => ({
+  getInboundWebhookLimits: mocks.limits,
 }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => mocks.gateKeeper },
@@ -55,6 +59,7 @@ const seedWebhook = async (autoApprove = true) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.limits.mockResolvedValue(null);
   mocks.resolveDefaultChannelDelivery.mockReset();
   mocks.assertChannelDelivery.mockImplementation(
     async (_db, _scope, _agentId, delivery) => delivery,
@@ -62,6 +67,20 @@ beforeEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: agentId, userId });
+});
+
+describe('creating a generic webhook', () => {
+  it('follows the limits the deployment sets, and has none by default', async () => {
+    await createGenericWebhook(db, { userId }, { agentId });
+    await createGenericWebhook(db, { userId }, { agentId });
+
+    mocks.limits.mockResolvedValue({ perMember: 2, topic: 2, user: 2 });
+    await expect(createGenericWebhook(db, { userId }, { agentId })).rejects.toBeInstanceOf(
+      InboundWebhookLimitError,
+    );
+    expect(mocks.limits).toHaveBeenLastCalledWith({ userId });
+    expect(await model.query({ agentId })).toHaveLength(2);
+  });
 });
 
 describe('generic webhook delivery settings', () => {

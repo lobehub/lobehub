@@ -1,12 +1,16 @@
 import type { Client } from '@connectrpc/connect';
 import type { TurnService } from '@lobechat/proto/agent-runtime/turn';
 import type { ContextReplaySnapshot } from '@lobechat/types';
+import { chunk } from 'es-toolkit/array';
+import pMap from 'p-map';
 
 import type { ContextSnapshotStore } from '@/server/services/contextReplay';
 import { redisService } from '@/server/services/redis';
 
 /** The most `GetView` reads at once. */
 const batchSize = 64;
+/** A long topic takes many of them. Each has a connection of its own, and up to 8 MiB to return. */
+const readsAtOnce = 4;
 
 /** For a turn that goes on: what its earlier requests added stays with the engine. */
 export const nothingAdded: ContextSnapshotStore = {
@@ -31,8 +35,8 @@ export function snapshotStore({ getView }: Pick<Client<typeof TurnService>, 'get
   const getMany: ContextSnapshotStore['getMany'] = async (userId, messageIds) => {
     const ids = [...new Set(messageIds)];
     const snapshots: Record<string, ContextReplaySnapshot> = {};
-    for (let at = 0; at < ids.length; at += batchSize) {
-      let wanted = ids.slice(at, at + batchSize);
+    const read = async (batch: string[]) => {
+      let wanted = batch;
       while (wanted.length > 0) {
         const view = await getView({ snapshotIds: wanted, snapshotUserId: userId });
         for (const { assistantMessageId, snapshotJson } of view.snapshots)
@@ -41,7 +45,8 @@ export function snapshotStore({ getView }: Pick<Client<typeof TurnService>, 'get
         if (view.remainingSnapshotIds.length >= wanted.length) break;
         wanted = view.remainingSnapshotIds;
       }
-    }
+    };
+    await pMap(chunk(ids, batchSize), read, { concurrency: readsAtOnce });
 
     const older = await own.getMany(
       userId,
