@@ -202,7 +202,7 @@ extension RemoteWindow {
     stats.width = Int(sourcePixels?.width ?? 0)
     stats.height = Int(sourcePixels?.height ?? 0)
     stats.fps = framesThisSecond
-    if let rdp { stats.receivedBps = rdp.pipe.takeReceivedBytes() * 8 }
+    if let rdp { stats.receivedBps = (rdp.pipe.takeReceivedBytes() + (rdp.datagrams?.takeReceivedBytes() ?? 0)) * 8 }
     else { stats.receivedBps = framesShown > 0 ? bytesThisSecond * 8 : nil }
     stats.encoderBps = encoder?.bitrate
     stats.link = encoder?.link?.rawValue

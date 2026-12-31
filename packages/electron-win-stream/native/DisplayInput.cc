@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 
 
@@ -11,9 +12,15 @@ namespace {
 // About what Chromium scrolls for one wheel notch (WHEEL_DELTA): 100 pixels.
 constexpr double kWheelUnitsPerPixel = WHEEL_DELTA / 100.0;
 
-LONG ToAbsolute(double unit) {
-  if (!std::isfinite(unit)) unit = 0;
-  return static_cast<LONG>(std::lround(std::fmin(1.0, std::fmax(0.0, unit)) * 65535.0));
+VirtualDesk Desk() {
+  VirtualDesk desk;
+  desk.primaryWidth = GetSystemMetrics(SM_CXSCREEN);
+  desk.primaryHeight = GetSystemMetrics(SM_CYSCREEN);
+  desk.left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+  desk.top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  desk.width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  desk.height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  return desk;
 }
 
 // SendInput returns 0 when User Interface Privilege Isolation turns the input away: a window of a
@@ -28,9 +35,9 @@ bool SendMouse(LONG dx, LONG dy, DWORD flags, DWORD data = 0) {
   return SendInput(1, &input, sizeof(INPUT)) == 1;
 }
 
-// Without MOUSEEVENTF_VIRTUALDESK, absolute coordinates span the primary display.
 void MoveTo(double x, double y) {
-  SendMouse(ToAbsolute(x), ToAbsolute(y), MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE);
+  auto [dx, dy] = AbsoluteOnDesk(x, y, Desk());
+  SendMouse(dx, dy, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK);
 }
 
 bool SendKey(uint32_t scanCode, bool down) {
@@ -62,6 +69,16 @@ LONG TakeWheelUnits(double &pending) {
 }
 
 }  // namespace
+
+std::array<long, 2> AbsoluteOnDesk(double x, double y, const VirtualDesk &desk) {
+  auto axis = [](double unit, int primary, int origin, int span) {
+    if (!std::isfinite(unit)) unit = 0;
+    double pixel = unit * std::max(1, primary);
+    double absolute = (pixel - origin) / std::max(1, span) * 65535.0;
+    return static_cast<long>(std::lround(std::fmin(65535.0, std::fmax(0.0, absolute))));
+  };
+  return {axis(x, desk.primaryWidth, desk.left, desk.width), axis(y, desk.primaryHeight, desk.top, desk.height)};
+}
 
 DisplayInput::~DisplayInput() { Close(); }
 

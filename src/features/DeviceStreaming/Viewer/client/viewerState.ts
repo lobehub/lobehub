@@ -133,7 +133,7 @@ export const connectionFromPeerState = (
 /**
  * Every code a session ends with that the viewer words (`streaming.ended.<code>`): from the device
  * gateway (busy, not_personal, self, target_offline, target_cannot_stream), the session managers of
- * this app, the Mac helper (apps/stream-mac) and the Windows service (apps/remote-control-win), and a
+ * this app, the Mac helper (apps/stream-mac) and the Windows service (LobeHub Cloud's native/remote-control-win), and a
  * PC turning an open down (remote_control_*, see publishRefusal).
  */
 export const STREAM_END_REASONS = [
