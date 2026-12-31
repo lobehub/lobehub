@@ -249,7 +249,9 @@ async function materialsOf({ db, deployment, hookTypes, run }: Omit<ContextReque
 }
 
 const contextOf = async ({ snapshots, ...input }: ContextRequest) => ({
-  firstMessagesJson: JSON.stringify(input.run.built.processedMessages),
+  ...(input.run.assembled
+    ? { firstMessagesJson: JSON.stringify(input.run.built.processedMessages) }
+    : { fresh: true }),
   materialsJson: JSON.stringify(await materialsOf(input)),
   snapshotsJson: snapshots,
 });

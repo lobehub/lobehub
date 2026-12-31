@@ -108,6 +108,11 @@ type world struct {
 	deleted []string
 	lost    []any
 
+	// unused are the documents that a long snapshot need not list, nil for a host
+	// from before it was asked. shortened is what it was asked for.
+	unused    []any
+	shortened []any
+
 	recorder Recorder
 	traced   func() bool
 	// tryAgain is how long the turn waits after each crash, usually not at all.
@@ -329,6 +334,12 @@ func (w *world) internal(r *agentruntimev1.ExecuteToolRequest, receive func(*age
 			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "Unknown internal call"}}})
 		}
 		state = js.Obj("held", w.held)
+	case "find_unused_document_sources":
+		w.shortened = append(w.shortened, arguments.Get("ids"))
+		if w.unused == nil {
+			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "Unknown internal call"}}})
+		}
+		state = js.Obj("unused", w.unused)
 	case "look_again":
 		w.looked = append(w.looked, arguments)
 		patch, err := w.facts(arguments)

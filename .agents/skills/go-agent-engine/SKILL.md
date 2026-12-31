@@ -121,7 +121,7 @@ Then:
 
 `sealed` values in `upstream.jsonl`, and `mark` and `trace` in `contexts.jsonl.gz`, are random and change with every recording. Leave such a file out of the commit when nothing else in it changed. `compare.sh` also exits with 1 as long as your change of Go is not committed; the lines of `go test` above that message have the result.
 
-CI does not record anything. It runs the Go tests with the committed recordings, and a few cases that both engines read, in `apps/server/src/modules/AgentRuntime/__tests__/bothEngines`. When one of those fails, make the change in the other engine first. Then `UPDATE_ENGINE_CASES=1` writes the new answers of the TypeScript engine.
+CI does not record anything. It runs the Go tests with the committed recordings, and a few cases that both engines read, in `apps/server/src/modules/AgentRuntime/__tests__/bothEngines`. When one of those fails, make the change in the other engine first. Then `UPDATE_ENGINE_CASES=1` writes the new answers of the TypeScript engine. `Go Engine Comparison` also plays whole conversations on both engines with real processes, for changes of the paths it lists; `go/internal/parity/README.md` tells how to run that.
 
 What no recording shows needs its own Go test: timing, a lost worker, signals that arrive in between, retries of the database. The tests of `internal/agentruntime/engine` have the helpers.
 

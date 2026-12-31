@@ -11,6 +11,7 @@ import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
+import { isFirstRequestLeftToAgentRuntime } from '@/business/server/agent-run/agentRuntimeFirstRequest';
 import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
@@ -393,6 +394,8 @@ async function accept(
     () => {},
   );
 
+  const engineBuildsFirst = await isFirstRequestLeftToAgentRuntime();
+
   let afterCommit: (() => unknown)[] = [];
   let accepted: Accepted | undefined;
   let named: Awaited<ReturnType<typeof nameTurn>> | undefined;
@@ -414,6 +417,7 @@ async function accept(
           agentSender,
           command,
           deployment,
+          engineBuildsFirst,
           named: turn,
           starting: { model, provider },
           tookOver,
@@ -482,6 +486,8 @@ interface WriteInput extends AcceptInput {
   agentSender: InternalExecAgentParams['agentSender'];
   command: Command;
   deployment: GoAgentRuntimeDeployment;
+  /** See `AcceptedTurn.firstRequestBy`. */
+  engineBuildsFirst: boolean;
   /** The turn, and the topic it opens when it has none yet. */
   named: Awaited<ReturnType<typeof nameTurn>>;
   starting: { model: string; provider: string };
@@ -706,6 +712,7 @@ const write = async (
       commandDigest: command.digest,
       deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
       engineNote: input.note,
+      ...(input.engineBuildsFirst && { firstRequestBy: 'engine' as const }),
       followUpSettings: followUpSettingsOf(params, !!shareGate),
       generation: branch.generation,
       historyRev: branch.historyRev,

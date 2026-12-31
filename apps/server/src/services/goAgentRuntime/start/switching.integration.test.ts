@@ -19,6 +19,7 @@ import { MessageService } from '@/server/services/message';
 import { switchTopicHarness } from '../harness';
 import { agentId, operationsOf, rowsOf, type Stage, topicId, userId } from './flow.testHelper';
 import { openPlayers, type Players } from './players.testHelper';
+import { runShare } from './share.testHelper';
 
 const { database, gate } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
@@ -49,7 +50,8 @@ vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
 
 const { AGENT_RUNTIME_INTEROP_REDIS_URL: redisUrl } = process.env;
 
-describe.skipIf(!redisUrl)('conversations that are switched', { timeout: 180_000 }, () => {
+describe.skipIf(!redisUrl)('conversations that are switched', { timeout: 270_000 }, () => {
+  runShare();
   let db: LobeChatDatabase;
   let players: Players;
   let workerUrl: string;
