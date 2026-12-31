@@ -42,6 +42,11 @@ export type HeteroOperationCapability =
   | 'agent:notify'
   | 'caller:act'
   /**
+   * Only the Channel reads (`listChannels`, `readMessages`, `readMessage`, `listThreads`) of a Task
+   * run. Unlike `channel:read`, it never writes: no reactions, no cards.
+   */
+  | 'channel:browse'
+  /**
    * Only `channel.requestDecisions`: a scheduled Task's run puts a card to the person whose Task it
    * is, where the Task posts its results.
    */
@@ -223,6 +228,7 @@ export const validateHeteroOperationClaims = (
         'acceptance:evidence',
         'agent:notify',
         'caller:act',
+        'channel:browse',
         'channel:decide',
         'channel:message',
         'channel:post',
