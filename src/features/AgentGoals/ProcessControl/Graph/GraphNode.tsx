@@ -20,6 +20,7 @@ import type { GoalGraphNodeKind } from '../../Experiments/model';
 import AssigneeProfileAvatar from '../AssigneeProfileAvatar';
 import { coordinatorNodeTitleKey } from '../coordinatorCopy';
 import type { GoalNodeView } from '../goalGraphViewModel';
+import { graphStatusRowMarker } from '../markers.stylex';
 import { KIND_COLOR, KIND_ICON } from '../shared';
 import { TASK_HOLD_VISUALS } from '../taskHold';
 import { useElapsed } from '../useElapsed';
@@ -151,13 +152,14 @@ const styles = stylex.create({
     display: 'flex',
     gap: '10px',
     alignItems: 'flex-start',
-    paddingBlockStart: '10px',
+    /* The status row owns the card's top padding; keep the head snug beneath it
+       (`.statusRow + div`: the head is the row's next sibling). */
+    paddingBlockStart: {
+      default: '10px',
+      [stylex.when.siblingBefore(':is(*)', graphStatusRowMarker)]: '6px',
+    },
     paddingBlockEnd: '10px',
     paddingInline: densityTokens['--lobe-density-content-gap'],
-  },
-  /* The status row owns the card's top padding; keep the head snug beneath it. */
-  headAfterStatus: {
-    paddingBlockStart: '6px',
   },
   human: {
     display: 'flex',
@@ -226,8 +228,6 @@ const styles = stylex.create({
     lineHeight: 1.35,
   },
 });
-
-const HANDLE_CLASS = stylex.props(styles.handle).className;
 
 export interface StateChip {
   color: string;
@@ -331,14 +331,14 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
   return (
     <div style={{ position: 'relative' }}>
       <Handle
-        className={HANDLE_CLASS}
+        className={stylex.props(styles.handle).className}
         isConnectable={false}
         position={Position.Top}
         type={'target'}
       />
       {/* A later round's plan is fed from beside it, by the group the break surfaced in. */}
       <Handle
-        className={HANDLE_CLASS}
+        className={stylex.props(styles.handle).className}
         id={'l'}
         isConnectable={false}
         position={Position.Left}
@@ -359,7 +359,7 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
         {/* Status reads first: its own top row, left-aligned, with the running
             clock riding right behind it (review: bottom placements read poorly). */}
         {showStatusRow && (
-          <div {...stylex.props(styles.statusRow)}>
+          <div {...stylex.props(styles.statusRow, graphStatusRowMarker)}>
             {highlighted && (
               <span {...sx(styles.chipText, { color: cssVar.colorWarningText })}>
                 {t('goalProcess.result.story.detourTag')}
@@ -394,7 +394,7 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
             )}
           </div>
         )}
-        <div {...stylex.props(styles.head, showStatusRow && styles.headAfterStatus)}>
+        <div {...stylex.props(styles.head)}>
           <div {...sx(styles.glyph, { background: palette.soft, color: palette.line })}>
             <Icon icon={presentation?.icon ?? KIND_ICON[kind]} size={ICON_SIZE.md} />
           </div>
@@ -458,7 +458,7 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
         )}
       </div>
       <Handle
-        className={HANDLE_CLASS}
+        className={stylex.props(styles.handle).className}
         isConnectable={false}
         position={Position.Bottom}
         type={'source'}
@@ -479,7 +479,7 @@ export const GhostNodeView = memo(() => {
   return (
     <div style={{ position: 'relative' }}>
       <Handle
-        className={HANDLE_CLASS}
+        className={stylex.props(styles.handle).className}
         isConnectable={false}
         position={Position.Top}
         type={'target'}

@@ -5,6 +5,7 @@ import '@xyflow/react/dist/style.css';
 import type { GoalGraphEdge } from '@lobechat/types';
 import { experimentMembers } from '@lobechat/utils/goalGraph';
 import { ActionIcon, Button, cssVar, cx, Flexbox, Segmented, Text } from '@lobehub/ui';
+import type { StyleXStyles } from '@stylexjs/stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   Background,
@@ -312,6 +313,8 @@ const Canvas = memo<
   > & {
     fullscreen: boolean;
     hiddenKinds: ReadonlySet<GoalGraphNodeKind>;
+    /** The frame the host draws around the canvas. */
+    xstyle?: StyleXStyles;
     /** Bump after the frame around the canvas changes size to keep the selection in view. */
     refitKey?: boolean;
     view: GraphViewMode;
@@ -341,6 +344,7 @@ const Canvas = memo<
     scopeBatch,
     showMainline,
     view,
+    xstyle,
   }) => {
     const { fitView, getInternalNode, getViewport, setCenter } = useReactFlow();
     const hasNavigation = !!navigation;
@@ -855,12 +859,7 @@ const Canvas = memo<
     return (
       <div
         ref={containerRef}
-        {...sx(
-          styles.canvas,
-          fullscreen && styles.full,
-          canvasFallback.canvas,
-          !fullscreen && { height: inlineHeight },
-        )}
+        {...sx(xstyle, canvasFallback.canvas, !fullscreen && { height: inlineHeight })}
       >
         {/* Embedded graphs keep ordinary scrolling available to the page.
             Both views support drag, pinch, double-click and zoom controls;
@@ -1124,6 +1123,7 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
               scopeBatch={scopeBatch}
               showMainline={showMainline}
               view={scopeId ? 'all' : view}
+              xstyle={[styles.canvas, styles.full]}
               navigation={
                 <Flexbox gap={8}>
                   {/* Title and view switch share one row, as in the inline header. */}
@@ -1189,6 +1189,7 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
           scopeBatch={scopeBatch}
           showMainline={showMainline}
           view={scopeId ? 'all' : view}
+          xstyle={styles.canvas}
           onEnter={navigation.enter}
           onInspect={(id) => openNode(props.graph.goal.id, id)}
           onSelect={selectNode}

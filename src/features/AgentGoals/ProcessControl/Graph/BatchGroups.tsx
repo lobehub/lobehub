@@ -316,8 +316,6 @@ const ROW_LABEL_WIDTH = layoutStyles.width(`${BATCH_ROW_LABEL}px`);
 const SQUARE_GAP = layoutStyles.gap(`${BATCH_SQUARE_GAP}px`);
 const SQUARE_SIZE = layoutStyles.size(`${BATCH_SQUARE}px`);
 
-const HANDLE_CLASS = stylex.props(styles.handle).className;
-
 const squareStyle = (state: BatchCellState) => {
   switch (state) {
     case 'human': {
@@ -347,10 +345,15 @@ const STAGE_HANDLE_TOP = 19;
  */
 const GroupHandles = () => (
   <>
-    <Handle className={HANDLE_CLASS} isConnectable={false} position={Position.Top} type="target" />
+    <Handle
+      className={stylex.props(styles.handle).className}
+      isConnectable={false}
+      position={Position.Top}
+      type="target"
+    />
     {/* Stages hand off left to right: in on the left, out on the right. */}
     <Handle
-      className={HANDLE_CLASS}
+      className={stylex.props(styles.handle).className}
       id="l"
       isConnectable={false}
       position={Position.Left}
@@ -359,13 +362,13 @@ const GroupHandles = () => (
     />
     {/* Bottom first: a link that names no handle takes the first source. */}
     <Handle
-      className={HANDLE_CLASS}
+      className={stylex.props(styles.handle).className}
       isConnectable={false}
       position={Position.Bottom}
       type="source"
     />
     <Handle
-      className={HANDLE_CLASS}
+      className={stylex.props(styles.handle).className}
       id="r"
       isConnectable={false}
       position={Position.Right}
@@ -1126,7 +1129,7 @@ export const BatchRoundFrame = memo<NodeProps>(({ data }) => {
   return (
     <div {...stylex.props(styles.frame)}>
       <Handle
-        className={HANDLE_CLASS}
+        className={stylex.props(styles.handle).className}
         id="l"
         isConnectable={false}
         position={Position.Left}
@@ -1134,7 +1137,7 @@ export const BatchRoundFrame = memo<NodeProps>(({ data }) => {
         type="target"
       />
       <Handle
-        className={HANDLE_CLASS}
+        className={stylex.props(styles.handle).className}
         id="r"
         isConnectable={false}
         position={Position.Right}

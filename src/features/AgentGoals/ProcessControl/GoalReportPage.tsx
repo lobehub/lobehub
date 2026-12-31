@@ -45,10 +45,6 @@ const styles = stylex.create({
     backgroundColor: 'transparent',
     backgroundImage: `linear-gradient(to bottom, transparent, ${cssVar.colorBgMask})`,
   },
-  // The expand layer's only child: it takes clicks back from the layer.
-  expandButton: {
-    pointerEvents: 'auto',
-  },
   // The sandboxed frame swallows clicks; this layer turns the clipped preview
   // into one target that opens the full report.
   hit: {
@@ -92,10 +88,11 @@ const GoalReportPage = memo<{ documentId: string }>(({ documentId }) => {
           }}
         />
         <div {...stylex.props(styles.expand)}>
+          {/* The expand layer's only child takes clicks back from the layer. */}
           <Button
-            className={stylex.props(styles.expandButton).className}
             icon={<Maximize2 size={'1em'} />}
             shape={'round'}
+            style={{ pointerEvents: 'auto' }}
             onClick={expand}
           >
             {t('goalProcess.result.report.expand')}
