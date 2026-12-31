@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { TRACING_SCENARIOS } from '@lobechat/const';
 import type { DecisionPayload, DecisionQuestions } from '@lobechat/model-runtime';
 import { StructuredOutputError } from '@lobechat/model-runtime';
-import type { CreateMessageParams, SendMessageServerResponse } from '@lobechat/types';
+import type {
+  CreateMessageParams,
+  SendMessageServerResponse,
+  UserSystemAgentConfigKey,
+} from '@lobechat/types';
 import {
   AiSendMessageServerSchema,
   DecisionOutputSchema,
@@ -42,6 +46,7 @@ import { resolveUserSentAt } from '@/server/services/aiAgent/sentAt';
 import { AiChatService } from '@/server/services/aiChat';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
+import { resolveWorkspaceModel } from '@/server/services/systemAgent/workspaceModel';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
 import { assertLegacyNewTopic, beginLegacyRound } from './_helpers/legacyTurnGuard';
@@ -74,6 +79,17 @@ const rethrowIdConflict = (error: unknown): never => {
 const { createPrefixedTimingContext, logTiming, runTimedStage } = createTimingHelpers(
   'lobe-server:chat:lobehub:timing',
 );
+
+/**
+ * Calls whose model comes from the user's personal Service Model settings. In a
+ * workspace without a key for it they run on the default model; every other call
+ * names its model on purpose and keeps it.
+ */
+const PERSONAL_MODEL_TASKS: Partial<Record<string, UserSystemAgentConfigKey>> = {
+  [TRACING_SCENARIOS.InputCompletion]: 'inputCompletion',
+  [TRACING_SCENARIOS.NextMessageSuggestion]: 'nextMessageSuggestion',
+  [TRACING_SCENARIOS.TopicTitle]: 'topic',
+};
 
 const aiChatProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -167,11 +183,25 @@ export const aiChatRouter = router({
     // (scenario / promptVersion / schemaName / inputHint / ...).
     let data: unknown;
     try {
+      const scenario = input.tracing?.scenario;
+      const taskKey =
+        typeof scenario === 'string' ? PERSONAL_MODEL_TASKS[scenario] : undefined;
+      const { model, provider } = taskKey
+        ? await resolveWorkspaceModel({
+            db: ctx.serverDB,
+            model: input.model,
+            provider: input.provider,
+            taskKey,
+            userId: ctx.userId,
+            workspaceId: ctx.workspaceId,
+          })
+        : input;
+
       data = await ctx.aiGenerationService.generateObject(
         {
           messages: input.messages,
-          model: input.model,
-          provider: input.provider,
+          model,
+          provider,
           schema: input.schema,
           tools: input.tools,
         },

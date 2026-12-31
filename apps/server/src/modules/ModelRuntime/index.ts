@@ -740,6 +740,39 @@ export const initModelRuntimeFromDB = async (
 };
 
 /**
+ * Whether this scope has anything to call `provider` with: a key or address
+ * saved here, or one the deployment supplies. Provider settings are stored per
+ * workspace, so one a member set up in their personal space may have nothing here.
+ *
+ * It does not try the key: a wrong one still counts, and its refusal is reported.
+ */
+export const hasProviderConnection = async (
+  db: LobeChatDatabase,
+  userId: string,
+  provider: string,
+  workspaceId?: string,
+): Promise<boolean> => {
+  if (provider === ModelProvider.LobeHub) return true;
+
+  const config = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
+    provider,
+    KeyVaultsGateKeeper.getUserKeyVaults,
+  );
+  const runtimeProvider = resolveRuntimeProvider(provider, config?.settings?.sdkType);
+  const { account, options } = describeProviderConnection(
+    provider,
+    buildPayloadFromKeyVaults((config?.keyVaults || {}) as ProviderKeyVaults, runtimeProvider),
+  );
+
+  return (
+    Object.keys(account).length > 0 ||
+    !!options.deploymentCredential ||
+    // Ollama takes no key: an address from the deployment is all it needs.
+    (runtimeProvider === ModelProvider.Ollama && !!options.baseURL)
+  );
+};
+
+/**
  * The provider-level “使用 Responses API 规范” switch (`ai_providers.config.enableResponseApi`).
  *
  * The browser runtime resolves it per request in `services/chat#getChatCompletion`, which

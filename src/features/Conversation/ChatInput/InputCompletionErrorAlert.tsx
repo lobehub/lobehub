@@ -3,12 +3,13 @@
 import { Button, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 
 import { useBusinessInputCompletionErrorAlert } from '@/business/client/hooks/useBusinessInputCompletionErrorAlert';
 import { NoticeAlert } from '@/components/NoticeAlert';
+import { getInputCompletionPauseReason } from '@/features/ChatInput/InputEditor/inputCompletionError';
 import { selectors, useChatInputStore } from '@/features/ChatInput/store';
 import type { InputCompletionError } from '@/features/ChatInput/store/initialState';
+import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
 export const InputCompletionErrorAlertContent = memo<{
   inputCompletionError: InputCompletionError;
@@ -28,14 +29,14 @@ export const InputCompletionErrorAlertContent = memo<{
       <Button size={'small'} variant={'primary'} onClick={clearInputCompletionError}>
         {t('input.inputCompletionError.retry')}
       </Button>
-      <Link to={'/settings/agent'}>
+      <WorkspaceLink to={'/settings/conversation#conversation-inputCompletion'}>
         <Button size={'small'}>{t('input.inputCompletionError.settings')}</Button>
-      </Link>
+      </WorkspaceLink>
     </Flexbox>
   );
 
-  // The title names what stopped; the business description, when there is one,
-  // says why and when it resumes. Before, that sentence stood in for the title
+  // The title names what stopped; the description says why and when it resumes,
+  // in the business copy's words when there is one. Before, that sentence stood in for the title
   // and never said it was the input suggestions that paused.
   return (
     <>
@@ -44,7 +45,12 @@ export const InputCompletionErrorAlertContent = memo<{
           closable
           showIcon
           action={action}
-          description={businessAlert.description}
+          description={
+            businessAlert.description ??
+            t(
+              `input.inputCompletionError.reason.${getInputCompletionPauseReason(inputCompletionError)}`,
+            )
+          }
           title={t('input.inputCompletionError.title')}
           type={'warning'}
           onClose={dismissInputCompletionError}
