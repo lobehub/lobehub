@@ -22,8 +22,11 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
  * (`lh channel list|send`), as the requester, never as the device owner. Only a Channel run gets
  * them: asking another Agent needs a Channel to bring what it concludes back to.
  *
- * `channel:post` gives a person's own Topic turn the directory and explicit-target text
- * posts as the running Agent. It grants no Channel history, progress updates or Agent asks.
+ * `channel:post` gives a run outside a Channel the directory and explicit-target text posts as
+ * the running Agent (`lh channel list|post`), whoever or whatever started it: the user's turn, a
+ * Task, a schedule, another Agent's message, a webhook. It grants no Channel history, progress
+ * updates or Agent asks. Only a run that answers someone other than its user goes without: a share
+ * visitor's, and a bot conversation's when the sender is not the bot's owner.
  *
  * `channel:browse` lets a Task run read the group Channels both its person and the Agent are in
  * (`lh channel list|history|message|thread list`), and no more.
@@ -69,6 +72,8 @@ export const heteroOperationCapabilities = (
      * typed: it never asks for keys.
      */
     agentSent?: boolean;
+    /** The turn answers someone in a bot conversation who is not the bot's owner. */
+    botGuest?: boolean;
     channel?: boolean;
     /** Whether this deployment provides Channels to the requester. */
     channelsEnabled?: boolean;
@@ -107,7 +112,9 @@ export const heteroOperationCapabilities = (
       ? ([...(options.taskRun ? (['channel:browse'] as const) : []), 'channel:decide'] as const)
       : []),
     'tools:exec',
-    ...(ownTopicTurn && options.channelsEnabled ? (['channel:post'] as const) : []),
+    ...(!options.channel && !options.botGuest && options.channelsEnabled
+      ? (['channel:post'] as const)
+      : []),
     ...(ownTopicTurn ? (['vault:request'] as const) : []),
     'work:write',
   ];

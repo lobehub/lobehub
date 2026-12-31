@@ -12,6 +12,7 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
+import { mayPostToChannels } from '@/server/services/toolExecution/channelPostAccess';
 import {
   buildDeviceLhEnv,
   signDeviceRunToken,
@@ -192,6 +193,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             provider: context.provider,
             // Inside a run `lh` uses only the run's own sign-in, never the device's login.
             runToken: await signDeviceRunToken({
+              channelPost: mayPostToChannels(context.botContext),
               deviceId: context.activeDeviceId,
               operationId: context.operationId,
               shareVisitor: !!context.agentShareVisitor || !!context.answersSomeoneElse,
