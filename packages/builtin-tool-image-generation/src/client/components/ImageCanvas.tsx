@@ -1,6 +1,7 @@
 'use client';
 
-import { Image } from '@lobehub/ui';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the develop keyframes end on blur(0); StyleX's CSS minifier rewrites that frame to blur(), so the reveal animation stays on emotion keyframes
+import { createStaticStyles, Image, keyframes } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { CSSProperties, ReactNode } from 'react';
@@ -40,10 +41,20 @@ const focus = stylex.keyframes({
 // and reveal are one continuous motion. Keyframes rather than a transition: a
 // cached image fires onLoad before the hidden state is painted, and a
 // transition would then skip straight to the end.
-const develop = stylex.keyframes({
-  from: { opacity: 0, filter: 'blur(28px) saturate(1.4)', transform: 'scale(1.04)' },
-  to: { opacity: 1, filter: 'blur(0) saturate(1)', transform: 'scale(1)' },
-});
+const develop = keyframes`
+  from { opacity: 0; filter: blur(28px) saturate(1.4); transform: scale(1.04); }
+  to { opacity: 1; filter: blur(0) saturate(1); transform: scale(1); }
+`;
+
+const fallback = createStaticStyles(({ css }) => ({
+  revealedDevelop: css`
+    animation: ${develop} 1100ms cubic-bezier(0.2, 0, 0, 1) both;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  `,
+}));
 
 // Fine film grain over the aura, so the blur reads as an emulsion developing
 // rather than a flat CSS gradient.
@@ -188,10 +199,6 @@ const styles = stylex.create({
   },
   revealedDevelop: {
     opacity: 1,
-    animationName: { default: develop, [REDUCED_MOTION]: 'none' },
-    animationDuration: { default: '1100ms', [REDUCED_MOTION]: 'initial' },
-    animationTimingFunction: { default: 'cubic-bezier(0.2, 0, 0, 1)', [REDUCED_MOTION]: 'initial' },
-    animationFillMode: { default: 'both', [REDUCED_MOTION]: 'initial' },
   },
 });
 
@@ -304,9 +311,10 @@ export const ImageCanvas = memo<ImageCanvasProps>(
         )}
         {url && (
           <div
-            {...stylex.props(
+            {...sx(
               styles.reveal,
               develops ? loaded && styles.revealedDevelop : styles.revealed,
+              develops && loaded && fallback.revealedDevelop,
             )}
           >
             <Image
