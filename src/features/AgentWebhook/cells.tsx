@@ -12,8 +12,8 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import {
+  AutomationStatusDot,
   AutomationStatusReason,
-  AutomationStatusTag,
 } from '@/features/Automations/AutomationStatus';
 import { EmptyValue, LastDeliveryCell } from '@/features/Automations/cells';
 import ChannelTarget, {
@@ -119,8 +119,8 @@ export const WebhookStatusCell = memo<{ item: InboundWebhookItem }>(({ item }) =
 
   return (
     <Flexbox gap={4} {...stylex.props(styles.statusCell)}>
-      <Flexbox horizontal gap={4} wrap={'wrap'}>
-        <AutomationStatusTag item={item} />
+      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+        <AutomationStatusDot item={item} />
         {autoApprove && <Tag color={'warning'}>{t('webhook.autoApproveTag')}</Tag>}
       </Flexbox>
       <AutomationStatusReason item={item} />
