@@ -56,7 +56,10 @@ export const isStaleSessionError = (error: unknown, era?: 'modern' | 'legacy'): 
  * Whether the failure means the pooled stdio subprocess is gone. The MCP
  * SDK surfaces a dead transport as `SdkError(SdkErrorCode.ConnectionClosed)`
  * for requests that were in flight when the process exited, and as
- * `SdkError(SdkErrorCode.NotConnected)` for requests issued after close.
+ * `SdkError(SdkErrorCode.NotConnected)` when the transport itself refuses to
+ * send. A request issued after close fails with a plain
+ * `Error('Not connected')`, which any code could throw, so it is not matched
+ * here: ask the client (`MCPClient.isClosed`) instead.
  *
  * Unlike `isStaleSessionError` this does NOT authorize a replay — the
  * request may have reached the server before the pipe died — but the dead

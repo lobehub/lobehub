@@ -28,7 +28,6 @@ import {
   tokensToCredentials,
 } from '../tokens';
 
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
 vi.mock('../refresh', () => ({
   scheduleStaleConnectorToolsRefresh: () => {},
   buildLastSyncedAtMap: () => new Map(),
@@ -140,8 +139,8 @@ describe('OAuth account routing over real HTTP and database', () => {
         const client = await resolveConnectorClient({
           authorizationServerUrl: discovery.authorizationServerUrl,
           existing: { scheme: 'dcr' },
+          identity: { clientMetadataUrl: 'http://localhost/client-metadata.json', redirectUri },
           metadata: discovery.metadata,
-          redirectUri,
           scopes,
         });
         const oidc = { ...client, issuer: discovery.authorizationServerUrl, redirectUri, scopes };
@@ -154,7 +153,7 @@ describe('OAuth account routing over real HTTP and database', () => {
             redirectUri,
             scopes,
             state: 'fixture-state',
-            prompt: 'select_account',
+            promptCandidates: ['select_account'],
           });
           const url = new URL(authorizationUrl);
           url.searchParams.set('account', account);

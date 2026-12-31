@@ -7,10 +7,6 @@ import { openAppLink } from './openAppLink';
 
 const mocks = vi.hoisted(() => ({ openSidebar: vi.fn(), openEntry: vi.fn() }));
 
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({}),
-  serverConfigSelectors: { enableMcpApps: () => true },
-}));
 vi.mock('@/store/global', () => ({
   useGlobalStore: { getState: () => ({ openWorkingSidebar: mocks.openSidebar }) },
 }));

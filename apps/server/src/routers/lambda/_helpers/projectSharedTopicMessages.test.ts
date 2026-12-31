@@ -1,4 +1,4 @@
-import { parse } from '@lobechat/conversation-flow';
+import { findLatestWorkRootOperationId, parse } from '@lobechat/conversation-flow';
 import {
   AgentRuntimeErrorType,
   ChatErrorType,
@@ -127,5 +127,111 @@ describe('projectSharedTopicMessages', () => {
       body: { traceId: 'trace-123' },
       type: ChatErrorType.InternalServerError,
     });
+  });
+
+  it('exposes no operation id, wherever the run recorded it', () => {
+    const operationId = 'op_1700000000000_agt_owner_tpc_shared_abc';
+    const intervention = { operationId, status: 'approved' as const };
+    const tool = {
+      apiName: 'callSubAgent',
+      arguments: '{}',
+      id: 'tool-1',
+      identifier: 'lobe-agent',
+      intervention,
+      type: 'builtin' as const,
+    };
+    const metadata = {
+      finishType: 'end_turn',
+      heterogeneousToolStateOperationId: operationId,
+      operationId,
+      work: { rootOperationId: operationId, userMessageId: 'question' },
+    };
+    const run = (id: string): UIChatMessage =>
+      message(id, {
+        children: [
+          {
+            content: 'Step',
+            council: [message(`${id}-council`, { metadata })],
+            id: `${id}-step`,
+            metadata,
+            tools: [
+              {
+                ...tool,
+                result: {
+                  content: 'Public result',
+                  id: `${id}-result`,
+                  state: { runs: [{ status: 'done', subOperationId: operationId }] },
+                },
+              },
+            ],
+          },
+        ],
+        metadata,
+        plugin: tool,
+        pluginIntervention: intervention,
+        pluginState: { operationId, operationIds: [operationId], status: 'done' },
+        tools: [tool],
+      });
+
+    const input = [
+      run('reply'),
+      message('nested', {
+        columns: [[run('column')]],
+        compressedMessages: [run('compressed')],
+        members: [run('member')],
+        tasks: [run('task')],
+      }),
+      message('verify', { metadata: { verifyOperationId: operationId }, role: 'verify' }),
+    ];
+
+    const result = projectSharedTopicMessages(input);
+
+    expect(JSON.stringify(result)).not.toContain(operationId);
+    expect(result[0].pluginState).toEqual({ status: 'done' });
+    expect(result[0].children?.[0].tools?.[0]).toMatchObject({
+      intervention: { status: 'approved' },
+      result: { content: 'Public result', state: { runs: [{ status: 'done' }] } },
+    });
+    // The round is still marked as one that ended with work, without naming the operation.
+    expect(findLatestWorkRootOperationId(result[0].metadata, result[0].children)).toBe(
+      'reply-step',
+    );
+    expect(input[0].metadata?.operationId).toBe(operationId);
+  });
+
+  it('shares only the metadata the page renders', () => {
+    const rendered = {
+      activeBranchIndex: 1,
+      finishType: 'end_turn',
+      performance: { tps: 10 },
+      reactions: [{ count: 1, emoji: '👍', users: ['user'] }],
+      signal: {
+        sourceToolCallId: 'call-1',
+        sourceToolName: 'Monitor',
+        type: 'tool-stdout' as const,
+      },
+      totalTokens: 12,
+      usage: { totalTokens: 12 },
+    };
+
+    const [result] = projectSharedTopicMessages([
+      message('answer', {
+        metadata: {
+          ...rendered,
+          contextReplay: {
+            changes: [],
+            invocationId: 'invocation',
+            sessionKey: 'session',
+            sourceIds: [],
+            system: [{ content: 'private system prompt', role: 'system' }],
+            version: 1,
+          },
+          heteroSessionId: 'native-session',
+          sourceDevice: { id: 'device-1', name: 'Owner laptop' },
+        },
+      }),
+    ]);
+
+    expect(result.metadata).toEqual(rendered);
   });
 });

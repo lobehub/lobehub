@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import os from 'node:os';
 import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -43,6 +44,7 @@ describe('serveExecSession', () => {
     const [execPath, args, options] = spawn.mock.calls[0]!;
     expect(execPath).toBe('/app/LobeHub');
     expect(args).toEqual(['/app/cli/dist/index.js', 'device', 'exec-serve']);
+    expect(options.cwd).toBe(os.homedir());
     expect(options.env.ELECTRON_RUN_AS_NODE).toBe('1');
     // Tokens stay off the command line.
     expect(args.join(' ')).not.toContain('device-token');

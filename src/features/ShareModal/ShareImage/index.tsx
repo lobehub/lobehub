@@ -1,3 +1,4 @@
+import { agentDisplayName } from '@lobechat/types';
 import { Button } from '@lobehub/ui';
 import { CopyIcon, DownloadIcon } from 'lucide-react';
 import { memo, useState } from 'react';
@@ -25,15 +26,21 @@ const DEFAULT_FIELD_VALUE: FieldType = {
 };
 
 const ShareImage = memo<{ mobile?: boolean }>(({ mobile }) => {
-  const currentAgentTitle = useAgentStore(agentSelectors.currentAgentDisplayName);
   const [fieldValue, setFieldValue] = useState<FieldType>(
     mobile ? { ...DEFAULT_FIELD_VALUE, widthMode: WidthMode.Narrow } : DEFAULT_FIELD_VALUE,
   );
   const { t } = useTranslation(['chat', 'common']);
   const { context, dbMessages, displayMessages } = useShareData();
+  // The topic may belong to another agent than the open one, e.g. from Home's Recent.
+  const headerAgentId = context.groupId ? undefined : context.agentId;
+  const agentTitle = useAgentStore((s) =>
+    headerAgentId
+      ? agentDisplayName(agentSelectors.getAgentMetaById(headerAgentId)(s))
+      : agentSelectors.currentAgentDisplayName(s),
+  );
   const { loading, onDownload, title } = useScreenshot({
     imageType: fieldValue.imageType,
-    title: currentAgentTitle ?? undefined,
+    title: agentTitle ?? undefined,
   });
   const { loading: copyLoading, onCopy } = useImgToClipboard();
 
@@ -91,7 +98,13 @@ const ShareImage = memo<{ mobile?: boolean }>(({ mobile }) => {
         </>
       }
     >
-      <Preview context={context} messages={dbMessages} title={title} {...fieldValue} />
+      <Preview
+        context={context}
+        headerAgentId={headerAgentId}
+        messages={dbMessages}
+        title={title}
+        {...fieldValue}
+      />
     </ExportLayout>
   );
 });

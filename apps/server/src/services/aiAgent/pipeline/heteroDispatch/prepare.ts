@@ -17,6 +17,7 @@ import {
   formatContextSelections,
   formatPageSelections,
   formatSentAtTag,
+  speakingStylePrompt,
 } from '@lobechat/prompts';
 import {
   applyTopicModelToHeterogeneousProvider,
@@ -139,8 +140,7 @@ export const prepareHeteroRun = async (
     ),
     channel: isChannelOperation,
     channelsEnabled:
-      isUserTurn &&
-      !operationTaskId &&
+      (isUserTurn || !!operationTaskId) &&
       !shareGate &&
       (await isChannelEnabled(deps.userId).catch(() => false)),
     shareVisitor: !!shareGate,
@@ -509,7 +509,7 @@ export const prepareHeteroRun = async (
     // (refused in `index.ts`).
     denyToolPermissions: shareGate ? true : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
-    // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
+    // narrows it (`forDeviceRuntime`), and the cloud sandbox does not take it.
     collaborationMode: await collaborationModePromise,
     githubToken,
     imageList: heteroImageList,
@@ -538,6 +538,7 @@ export const prepareHeteroRun = async (
         : buildHeterogeneousSystemPrompt(heteroType, {
             builtinTools: callerToolPlan.builtinTools,
             credentialRequests: capabilities.includes('vault:request'),
+            speakingStyle: speakingStylePrompt(agentConfig.chatConfig?.speakingStyle),
             systemRole: agentConfig.systemRole,
           }),
       callerToolPlan.systemPromptContext,
@@ -555,11 +556,13 @@ export const prepareHeteroRun = async (
     callerToolConflict: callerToolPlan.conflict,
     channelPost: capabilities.includes('channel:post'),
     conversationHistory,
+    credentialRequests: capabilities.includes('vault:request'),
     expertiseContext,
     heteroExecArgs,
     heteroParams,
     resumeSessionId,
     sandbox,
+    selectedSkillIds: userMessageMetadata?.selectedSkillIds,
     topic,
     topicRepos,
     unansweredUserTurns,

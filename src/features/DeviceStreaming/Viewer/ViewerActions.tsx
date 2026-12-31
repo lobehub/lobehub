@@ -13,6 +13,7 @@ import {
   LockIcon,
   RefreshCwIcon,
   Rotate3dIcon,
+  ScanIcon,
   SmartphoneIcon,
   Volume1Icon,
   Volume2Icon,
@@ -23,10 +24,12 @@ import { useTranslation } from 'react-i18next';
 
 import { electronStylish } from '@/styles/electron';
 
+import { keyRoute, publisherKeyboard } from './client/keyMapping';
 import { preloadDeviceScene } from './client/loadDeviceScene';
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import { isAndroidValue, isDesktopValue } from './client/viewerState';
 import FoldAction from './FoldAction';
+import KeyboardAction from './KeyboardAction';
 import QualityAction from './QualityAction';
 
 const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
@@ -67,14 +70,35 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
     viewer,
   } = props;
   const { t } = useTranslation('device');
-  const { clipboardBusy, clipboardSync, connection, quality, sound, sources, streaming } = snapshot;
+  const {
+    clipboardBusy,
+    clipboardSync,
+    connection,
+    modifierMode,
+    quality,
+    sound,
+    sources,
+    streaming,
+  } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
   const simulator = live && !isDesktopValue(streaming);
   const syncOffered = clipboardSync !== undefined && !simulator;
   const android = live && isAndroidValue(streaming);
+  const route = keyRoute(viewer.keyboard, publisherKeyboard(sources?.platform));
 
   return (
     <Flexbox horizontal align={'center'} className={electronStylish.nodrag} gap={2}>
+      {viewer.fitWindow && (
+        <ActionIcon
+          aria-label={t('streaming.fitWindow')}
+          disabled={!live}
+          icon={ScanIcon}
+          size={ACTION_SIZE}
+          title={t('streaming.fitWindow')}
+          tooltipProps={{ placement: 'bottom' }}
+          onClick={viewer.fitWindow}
+        />
+      )}
       <ActionIcon
         active={sound}
         aria-label={t(sound ? 'streaming.sound.on' : 'streaming.sound.off')}
@@ -207,6 +231,13 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
             tooltipProps={{ placement: 'bottom' }}
           />
         </DropdownMenu>
+      )}
+      {live && (
+        <KeyboardAction
+          mode={modifierMode}
+          route={route}
+          onChange={(mode) => viewer.setModifierMode(mode)}
+        />
       )}
       {quality && (
         <QualityAction

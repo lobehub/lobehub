@@ -50,7 +50,9 @@ import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
+import { useRefusedEngine } from './useRefusedEngine';
 import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 
 const styles = stylex.create({
@@ -172,6 +174,10 @@ const QuotaLimitError = dynamic(() => import('./QuotaLimitError'), { loading, ss
 
 const TraceIdError = dynamic(() => import('./TraceIdError'), { loading, ssr: false });
 
+const EngineRefusedCard = dynamic(() => import('./EngineRefusedCard'), {
+  loading,
+  ssr: false,
+});
 const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
   loading,
   ssr: false,
@@ -199,6 +205,7 @@ const hasLocalizedErrorMessage = (
 ): boolean => {
   if (errorType === undefined || errorType === null) return false;
   if (typeof errorType === 'number') return true;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
   if (getErrorCodeSpec(String(errorType))) return true;
   return LEGACY_LOCALIZED_ERROR_TYPES.has(String(errorType));
 };
@@ -235,6 +242,7 @@ const shouldShowTraceIdError = (
   const errorType = error.type;
   if (errorType === undefined || errorType === null) return true;
   if (typeof errorType === 'number') return false;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
 
   const spec = getErrorCodeSpec(String(errorType));
   if (spec?.isFallback) return true;
@@ -256,6 +264,7 @@ const getErrorAlertConfig = (
     case ChatErrorType.SystemTimeNotMatchError:
     case AgentRuntimeErrorType.AccountDeactivated:
     case AgentRuntimeErrorType.PermissionDenied:
+    case AgentRuntimeErrorType.UnsupportedClient:
     case AgentRuntimeErrorType.InsufficientQuota:
     case AgentRuntimeErrorType.ModelNotFound:
     case AgentRuntimeErrorType.QuotaLimitReached:
@@ -313,7 +322,9 @@ export const useErrorContent = (error: any) => {
     const finalErrorType = businessErrorType ?? messageError.type;
     const translatedMessage = hideMessage
       ? undefined
-      : getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
+      : (finalErrorType === AgentRuntimeErrorType.ProviderResponseTimeout &&
+          getResponseTimeoutMessage(t, messageError.body, providerName)) ||
+        getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
 
     return {
       message: businessMessage || translatedMessage || rawErrorMessage,
@@ -365,6 +376,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     const isStaticTranscript = useConversationStore((s) => s.transcriptSource === 'static');
     const sessionErrorBody = error?.body;
     const rawErrorMessage = getRawErrorMessage(error);
+    const refusedTopicId = useRefusedEngine(rawErrorMessage);
     const errorDetails = getErrorDetails(error);
     const localizedErrorMessage = hasLocalizedErrorMessage(error?.type)
       ? alertError?.message
@@ -494,7 +506,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       isHeterogeneousAgentStatusGuideError(sessionErrorBody) &&
       sessionErrorBody.code === HeterogeneousAgentSessionErrorCode.RateLimit;
     const rateLimitInfo = isHeterogeneousAgentStatusGuideError(sessionErrorBody)
-      ? readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: sessionErrorBody })
+      ? readHeterogeneousErrorContext({ type: 'HeteroAgentRuntimeError', body: sessionErrorBody })
       : undefined;
 
     // Where another account of the user's can take the run, continuing on it
@@ -627,6 +639,9 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         />
       );
 
+    if (refusedTopicId && canRetry)
+      return <EngineRefusedCard topicId={refusedTopicId} onRetry={handleManualRetry} />;
+
     if (enableBusinessFeatures && businessChatErrorMessageExtra)
       return businessChatErrorMessageExtra;
 
@@ -677,9 +692,13 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         }
 
         case AgentRuntimeErrorType.ExceededContextWindow: {
+          // The Go engine measured the context itself and says what does not fit.
+          const measured = sessionErrorBody?.code === 'context_budget';
+          const writable = canCreate && !isStaticTranscript && !isSharedTopic;
           return (
             <ExceededContextWindowError
-              canCompact={canCreate}
+              budgetFeedback={measured && writable ? rawErrorMessage : undefined}
+              canCompact={measured ? writable : canCreate}
               id={data.id}
               parentId={retryScopeId}
             />

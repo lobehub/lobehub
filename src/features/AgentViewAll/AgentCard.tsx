@@ -6,6 +6,7 @@ import { agentDisplayName, agentSecondaryDisplayName } from '@lobechat/types';
 import {
   Avatar,
   Block,
+  Center,
   ContextMenuTrigger,
   createStaticStyles,
   cx,
@@ -15,6 +16,7 @@ import {
 import { memo, type ReactNode, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import PrivateLockIcon from '@/components/PrivateLockIcon';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { densityVars } from '@/styles/densityVars';
 
@@ -91,9 +93,12 @@ export const cardStyles = createStaticStyles(({ css, cssVar }) => ({
       transform: scale(0.72);
     }
   `,
-  name: css`
+  nameRow: css`
     width: 100%;
     margin-block-start: 8px;
+  `,
+  name: css`
+    min-width: 0;
 
     font-size: ${densityVars.fontSize};
     font-weight: 600;
@@ -218,6 +223,8 @@ AgentCardGrid.displayName = 'AgentCardGrid';
 
 interface AgentCardProps {
   item: SidebarAgentItem;
+  /** Mark the item as private; only useful where shared ones list beside it. */
+  lock?: boolean;
   /** Toggle whether this item appears in the caller's sidebar. */
   onToggleSidebar?: (item: SidebarAgentItem) => void;
   /** Who owns the agent; shown in the bottom-left corner when given. */
@@ -226,7 +233,7 @@ interface AgentCardProps {
   sidebarHidden?: boolean;
 }
 
-const AgentCard = memo<AgentCardProps>(({ item, onToggleSidebar, owner, sidebarHidden }) => {
+const AgentCard = memo<AgentCardProps>(({ item, lock, onToggleSidebar, owner, sidebarHidden }) => {
   const { t } = useTranslation('common');
   const { description, id, type } = item;
   // Groups have no personal name, so this resolves to their title.
@@ -276,9 +283,12 @@ const AgentCard = memo<AgentCardProps>(({ item, onToggleSidebar, owner, sidebarH
                 <SidebarItemAvatar item={item} shape={'circle'} size={AVATAR_SIZE - 6} />
               </span>
             </AgentPendant>
-            <Text ellipsis className={cardStyles.name}>
-              {displayTitle}
-            </Text>
+            <Center horizontal className={cardStyles.nameRow} gap={6}>
+              <Text ellipsis className={cardStyles.name}>
+                {displayTitle}
+              </Text>
+              {lock && <PrivateLockIcon />}
+            </Center>
             <div className={cardStyles.roleRow}>
               {roleTag ? (
                 <span className={cardStyles.role} title={roleTag}>

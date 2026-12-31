@@ -24,6 +24,8 @@ const docsFilePath = (id: string) => `/resource/file/${seg(id)}`;
 export const resourcePath = {
   acceptance: (id: Id) => (id ? `/acceptance/${seg(id)}` : undefined),
   agent: (id: Id) => (id ? `/agent/${seg(id)}` : undefined),
+  /** The databases an agent can use, on deployments that have them. */
+  agentDatabases: (id: Id) => (id ? `/agent/${seg(id)}/database` : undefined),
   /** A board's own page under Docs; it needs no project. */
   artboard: (artboard: { id?: Id }) => (artboard.id ? artboardPagePath(artboard.id) : undefined),
   dashboard: (dashboard: { id?: Id; projectId?: Id }) => {
@@ -63,6 +65,8 @@ export const resourcePath = {
   },
   project: (id: Id) => (id ? `/project/${seg(id)}` : undefined),
   provider: (id: Id) => (id ? `/settings/provider/${seg(id)}` : undefined),
+  /** Opens beside its agent's skills, or in the library when no agent owns it. */
+  skill: (id: Id) => (id ? `/skills/${seg(id)}` : undefined),
   task: (task: { id?: Id; identifier?: Id; name?: Id }) =>
     task.identifier || task.id ? taskPath((task.identifier ?? task.id)!, task.name) : undefined,
   topic: (topic: { agentId?: Id; groupId?: Id; id?: Id }) => {

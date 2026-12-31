@@ -1,13 +1,25 @@
 import type { EnabledImageProviderModels } from '@/utils/defaultImageModel';
 
+export interface ResolveBusinessImageSizingParams {
+  aspectRatio?: string;
+  height?: number;
+  resolution?: string;
+  size?: string;
+  width?: number;
+}
+
 export interface ResolveBusinessImageModelParams {
   getEnabledProviderModels: () => Promise<EnabledImageProviderModels[]>;
   hasReferenceImage: boolean;
+  /** Validated sizing fields extracted from caller params, when present. */
+  imageParams?: ResolveBusinessImageSizingParams;
   model?: string;
   prompt: string;
   provider?: string;
   /** Distinct non-empty reference image URLs across `imageUrl` and `imageUrls`. */
   referenceImageCount: number;
+  /** Only server-managed provider configuration may be used, including during routing. */
+  serverManagedOnly?: boolean;
   userId: string;
   /** The user's own request, when the caller (e.g. the chat image tool) supplied it. */
   userRequest?: string;

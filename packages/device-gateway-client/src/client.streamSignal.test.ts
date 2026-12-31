@@ -65,6 +65,21 @@ describe('GatewayClient streaming signals', () => {
     });
   });
 
+  it('adds a later declaration to the earlier one, the later value of a field wins', async () => {
+    const streaming = { desktop: false, simulator: true };
+    client.setCapabilities({ terminalRpc: true });
+    client.setCapabilities({ streaming });
+    client.disconnect();
+    client.connect();
+    await vi.advanceTimersByTimeAsync(1);
+
+    const next = Reflect.get(client, 'ws') as MockSocket;
+    expect(JSON.parse(next.send.mock.calls[0][0] as string).capabilities).toEqual({
+      streaming,
+      terminalRpc: true,
+    });
+  });
+
   it('sends stream signals and surfaces the ones the gateway delivers', () => {
     client.sendStreamSignal({ kind: 'open', sessionId: 'session-1', targetDeviceId: 'laptop' });
     expect(JSON.parse(socket.send.mock.calls.at(-1)![0] as string)).toEqual({

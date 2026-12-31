@@ -3,6 +3,7 @@ import { normalizeTaskListFilter, type TaskListFilter, type TaskStatus } from '@
 import { useMemo } from 'react';
 
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { taskService } from '@/services/task';
 import type { StoreSetter } from '@/store/types';
 
@@ -311,7 +312,11 @@ export class TaskListSliceActionImpl {
   #useCollectionPage = (query: TaskListQuery, enabled: boolean): TaskCollectionPageResult => {
     const queryKey = taskListQueryKey(query);
     // A collection page is a deliberate view, not a live feed: no refetch on focus.
-    const sync = this.#taskList.useSync(query, { enabled, revalidateOnFocus: false });
+    const sync = this.#taskList.useSync(query, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      enabled,
+      revalidateOnFocus: false,
+    });
     const value = useTaskStore((s) => (enabled ? s.taskListMap[queryKey] : undefined));
     const data = useMemo(
       () => (value ? { data: value.items, total: value.total } : undefined),
@@ -597,7 +602,11 @@ export class TaskListSliceActionImpl {
       : undefined;
     const queryKey = query ? taskGroupListQueryKey(query) : undefined;
     // A board is a deliberate view, not a live feed: no refetch on focus.
-    const sync = this.#taskGroupList.useSync(query, { enabled, revalidateOnFocus: false });
+    const sync = this.#taskGroupList.useSync(query, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      enabled,
+      revalidateOnFocus: false,
+    });
     return this.#toSyncResult(
       sync,
       enabled ? queryKey : undefined,
@@ -727,7 +736,11 @@ export class TaskListSliceActionImpl {
       : undefined;
     const queryKey = query ? taskListQueryKey(query) : undefined;
     // No refetch on focus: a `complete` list walks up to two pages per sync.
-    const sync = this.#taskList.useSync(query, { enabled, revalidateOnFocus: false });
+    const sync = this.#taskList.useSync(query, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      enabled,
+      revalidateOnFocus: false,
+    });
     return this.#toSyncResult(
       sync,
       enabled ? queryKey : undefined,

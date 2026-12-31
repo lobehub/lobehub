@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isLlmRelayDeploymentReady } from '../deployment';
+import { isGoLlmRelayReady, isLlmRelayDeploymentReady } from '../deployment';
 
 const env = vi.hoisted(() => ({
   app: {} as Record<string, string | undefined>,
@@ -32,5 +32,13 @@ describe('isLlmRelayDeploymentReady', () => {
   it('is not ready without a gateway', () => {
     env.app.AGENT_GATEWAY_URL = undefined;
     expect(isLlmRelayDeploymentReady()).toBe(false);
+  });
+
+  it('serves the Go engine where its clients follow it through that gateway', () => {
+    env.app.AGENT_GATEWAY_URL = 'https://gw/';
+    expect(isGoLlmRelayReady({ AGENT_RUNTIME_GATEWAY_URL: 'https://gw' })).toBe(true);
+    expect(isGoLlmRelayReady({ AGENT_RUNTIME_GATEWAY_URL: 'https://go-gateway' })).toBe(false);
+    env.app.AGENT_GATEWAY_SERVICE_TOKEN = undefined;
+    expect(isGoLlmRelayReady({ AGENT_RUNTIME_GATEWAY_URL: 'https://gw' })).toBe(false);
   });
 });

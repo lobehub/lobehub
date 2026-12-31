@@ -4,6 +4,7 @@ import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
 import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
 import {
   AgentDocumentsManifest,
+  resolveAgentDocumentsManifest,
   resolveAgentDocumentsRestrictedManifest,
 } from '@lobechat/builtin-tool-agent-documents';
 import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
@@ -22,7 +23,7 @@ import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { BriefManifest } from '@lobechat/builtin-tool-brief';
-import { BrowserManifest } from '@lobechat/builtin-tool-browser';
+import { BrowserManifest, resolveBrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
@@ -150,10 +151,10 @@ export const chatModeAllowedToolIds = [
  * them. Without it the supervisor has no way to dispatch members and degrades
  * to a single-agent monologue.
  *
- * NOTE: `lobe-group-agent-builder` (member CRUD: searchAgent / inviteAgent /
+ * NOTE: `builtin-group-agent-builder` (member CRUD: searchAgent / inviteAgent /
  * createAgent) is deliberately excluded — it has no server runtime registered
  * (`apps/server/.../serverRuntimes`), so advertising it on a server-side
- * supervisor run would throw `Builtin tool "lobe-group-agent-builder" is not
+ * supervisor run would throw `Builtin tool "builtin-group-agent-builder" is not
  * implemented` the moment the model called it. Add it back here once a server
  * runtime exists.
  */
@@ -226,8 +227,8 @@ export const runtimeManagedToolIds = [
  * (`apps/server/src/services/toolExecution/serverRuntimes/*`), not just its
  * manifest. For the rationale behind every DENIED identifier
  * (`lobe-agent-management`, `lobe-task`, `lobe-creds`, `lobe-message`,
- * `lobe-skill-store`, `lobe-agent-builder`,
- * `lobe-group-agent-builder`, `lobe-group-management`, `agent-signal-review`,
+ * `builtin-skill-store`, `builtin-agent-builder`,
+ * `builtin-group-agent-builder`, `builtin-group-management`, `agent-signal-review`,
  * `lobe-user-interaction`,
  * `lobe-local-system`, `lobe-browser`, `lobe-remote-device`, and the hidden system-only self-iteration tools),
  * see the denied-builtins section of
@@ -249,11 +250,11 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // is skipped for visitor runs (see `cloudSandbox.ts` /
   // `preprocessLhCommand.ts`), and `lobe-creds` stays denied so
   // `~/.creds/env` is never written into that session either. See the
-  // allowed-builtins section of `shareGate/README.md` for the full rationale.
+  // share gate for the full rationale.
   CloudSandboxManifest.identifier,
   // Data-bearing tools whose whole-identifier grant AND per-API write/always-
   // blocked surface is further narrowed server-side by
-  // `DATA_TOOL_ACCESS_RULES` in `shareGate/dataToolRules.ts` — being on this allowlist only
+  // the share gate's data tool rules — being on this allowlist only
   // lets them survive to that narrower gate, it does not itself grant read or
   // write access.
   KnowledgeBaseManifest.identifier,
@@ -275,7 +276,7 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // API of the tool is blocked, the skill authoring APIs included. See the allowed-builtins section of
   // `shareGate/README.md`.
   SkillsManifest.identifier,
-  // `lobe-work`: on in every visitor run without a creator grant (see
+  // `builtin-work`: on in every visitor run without a creator grant (see
   // {@link AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS}). Its runtime takes the run
   // (operation, topic, tool call) from the execution context only, writes under
   // the share scope pinned to the visitor topic (`resolveRunWorkAccessScope`),
@@ -297,10 +298,9 @@ export const AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS = new Set<string>([WorkMani
 /**
  * Subset of {@link AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS} whose server-side
  * data grant is UNCONDITIONALLY `none` — surviving the master allowlist only
- * to be blocked outright by `DATA_TOOL_ACCESS_RULES` in
- * `apps/server/src/services/aiAgent/shareGate/dataToolRules.ts`, for every API and no matter
+ * to be blocked outright by the share gate's data tool rules, for every API and no matter
  * what the share config says. There is no knowledge-base or agent-file grant
- * in `AgentShareConfig` at all (see `applyShareGateToAgentConfig`), so a
+ * in `AgentShareConfig` at all, so a
  * visitor run can never reach the knowledge-base store. Agent Documents is
  * separately narrowed to share-scoped authoring APIs.
  *
@@ -415,6 +415,8 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: BrowserManifest.identifier,
     manifest: BrowserManifest,
+    // Context-aware: without a device it describes the sandbox's browser.
+    resolveManifest: resolveBrowserManifest,
     type: 'builtin',
   },
   {
@@ -454,6 +456,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     identifier: AgentDocumentsManifest.identifier,
     manifest: AgentDocumentsManifest,
+    resolveManifest: resolveAgentDocumentsManifest,
     resolveRestrictedManifest: resolveAgentDocumentsRestrictedManifest,
     type: 'builtin',
   },
@@ -499,7 +502,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     // On demand: hidden and absent from the defaults, but discoverable, so the activator enables
     // it when the agent has a collection or a published link to show. A share visitor's run gets it
-    // without a creator grant (see `shareGate/grants.ts`): its Works stay in the visitor's topic.
+    // without a creator grant: its Works stay in the visitor's topic.
     hidden: true,
     identifier: WorkManifest.identifier,
     manifest: WorkManifest,

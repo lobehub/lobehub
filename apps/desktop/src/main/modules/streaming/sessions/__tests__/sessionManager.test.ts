@@ -50,6 +50,7 @@ describe('StreamingSessionManager', () => {
   let manager: StreamingSessionManager;
   let ended: Array<{ reason: string; sessionId: string }>;
   let localNetworkDenied: Array<'publisher' | 'viewer'>;
+  let permissionsNeeded: string[];
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -57,6 +58,7 @@ describe('StreamingSessionManager', () => {
     hosts = [];
     ended = [];
     localNetworkDenied = [];
+    permissionsNeeded = [];
     manager = new StreamingSessionManager({
       createHost: () => {
         const host = new FakeHost();
@@ -65,6 +67,7 @@ describe('StreamingSessionManager', () => {
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
       onLocalNetworkDenied: (role) => localNetworkDenied.push(role),
+      onPermissionNeeded: (permission) => permissionsNeeded.push(permission),
     });
     manager.attachGateway(gateway);
   });
@@ -72,6 +75,43 @@ describe('StreamingSessionManager', () => {
   afterEach(() => vi.useRealTimers());
 
   describe('as the viewer', () => {
+    it('waits while the PC asks to turn remote control on, opening again until it answers', () => {
+      const { sessionId } = manager.openViewer('pc');
+      gateway.deliver({ fromDeviceId: 'pc', iceServers: ICE, kind: 'ice_servers', sessionId });
+      const reject = (reason: string) =>
+        gateway.deliver({ fromDeviceId: 'pc', kind: 'reject', payload: { reason }, sessionId });
+      reject('remote_control_asking');
+      expect(ended).toEqual([]);
+      expect(hosts[0].commands.at(-1)).toEqual({
+        reason: 'remote_control_asking',
+        type: 'waiting',
+      });
+      vi.advanceTimersByTime(2000);
+      expect(gateway.sent.filter((signal) => signal.kind === 'open')).toEqual([
+        { kind: 'open', sessionId, targetDeviceId: 'pc' },
+        { kind: 'open', sessionId, targetDeviceId: 'pc' },
+      ]);
+      // Waiting for the person at the PC does not count against connecting.
+      reject('remote_control_asking');
+      vi.advanceTimersByTime(29_000);
+      expect(ended).toEqual([]);
+      reject('remote_control_declined');
+      expect(ended).toEqual([{ reason: 'remote_control_declined', sessionId }]);
+    });
+
+    it('gives up waiting once the PC stops answering that it asks', () => {
+      const { sessionId } = manager.openViewer('pc');
+      gateway.deliver({ fromDeviceId: 'pc', iceServers: ICE, kind: 'ice_servers', sessionId });
+      gateway.deliver({
+        fromDeviceId: 'pc',
+        kind: 'reject',
+        payload: { reason: 'remote_control_asking' },
+        sessionId,
+      });
+      vi.advanceTimersByTime(31_000);
+      expect(ended).toEqual([{ reason: 'connect_timeout', sessionId }]);
+    });
+
     it('opens through the gateway, starts once ICE servers arrive, and holds signals until then', () => {
       const { sessionId } = manager.openViewer('mac');
       expect(gateway.sent).toEqual([{ kind: 'open', sessionId, targetDeviceId: 'mac' }]);
@@ -83,6 +123,21 @@ describe('StreamingSessionManager', () => {
       expect(hosts[0].commands).toEqual([
         { iceServers: ICE, role: 'viewer', type: 'start' },
         { message: { kind: 'description', sdp: 'v=0 offer', type: 'offer' }, type: 'signal' },
+      ]);
+    });
+
+    it("hands the streaming process the plan's relay limits from the gateway", () => {
+      const relayQuota = { bitrateMbps: 8, fileBytes: 52_428_800, remainingBytes: 1_000 };
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayQuota,
+        sessionId,
+      });
+      expect(hosts[0].commands).toEqual([
+        { iceServers: ICE, relayQuota, role: 'viewer', type: 'start' },
       ]);
     });
 
@@ -273,6 +328,23 @@ describe('StreamingSessionManager', () => {
   });
 
   describe('as the publisher', () => {
+    it('guides the person at this Mac to the permission streaming is missing', () => {
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      hosts[0].emit({ permission: 'screen', type: 'permission-needed' });
+      hosts[0].emit({ permission: 'accessibility', type: 'permission-needed' });
+      expect(permissionsNeeded).toEqual(['screen', 'accessibility']);
+
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      hosts[1].emit({ permission: 'screen', type: 'permission-needed' });
+      expect(permissionsNeeded).toHaveLength(2);
+    });
+
     it('tells the viewer when this Mac cannot reach the local network', () => {
       gateway.deliver({
         fromDeviceId: 'laptop',
@@ -515,5 +587,51 @@ describe('StreamingSessionManager', () => {
     manager.stopAll('signed_out');
     expect(ended.at(-1)).toEqual({ reason: 'signed_out', sessionId });
     expect(gateway.sent.at(-1)).toEqual({ kind: 'close', sessionId, targetDeviceId: 'mac' });
+  });
+
+  it('turns down an open on a desktop that does not publish, without starting a host', () => {
+    const quiet = new FakeGateway();
+    const started: FakeHost[] = [];
+    const off = new StreamingSessionManager({
+      canPublish: () => false,
+      createHost: () => {
+        const host = new FakeHost();
+        started.push(host);
+        return host;
+      },
+    });
+    off.attachGateway(quiet);
+    quiet.deliver({ fromDeviceId: 'viewer', iceServers: ICE, kind: 'open', sessionId: 's1' });
+    expect(started).toEqual([]);
+    expect(quiet.sent).toEqual([
+      {
+        kind: 'reject',
+        payload: { reason: 'publishing_unavailable' },
+        sessionId: 's1',
+        targetDeviceId: 'viewer',
+      },
+    ]);
+  });
+
+  it('turns an open down with the reason the desktop gives, and logs it', () => {
+    const quiet = new FakeGateway();
+    const lines: string[] = [];
+    const off = new StreamingSessionManager({
+      canPublish: () => false,
+      createHost: () => new FakeHost(),
+      log: (line) => lines.push(line),
+      refusal: (viewer) => (viewer === 'viewer' ? 'remote_control_off' : 'publishing_unavailable'),
+    });
+    off.attachGateway(quiet);
+    quiet.deliver({ fromDeviceId: 'viewer', iceServers: ICE, kind: 'open', sessionId: 's1' });
+    expect(quiet.sent).toEqual([
+      {
+        kind: 'reject',
+        payload: { reason: 'remote_control_off' },
+        sessionId: 's1',
+        targetDeviceId: 'viewer',
+      },
+    ]);
+    expect(lines).toEqual(['stream session s1: open from viewer turned down: remote_control_off']);
   });
 });

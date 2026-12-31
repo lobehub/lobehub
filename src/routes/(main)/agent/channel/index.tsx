@@ -136,7 +136,8 @@ const ChannelPage = () => {
       resourceId={aid}
       resourceType="agent"
     >
-      <ChannelContent />
+      {/* Switching agents stays on this route: a half-filled form must not carry over. */}
+      <ChannelContent key={aid} />
     </ResourceConfigAccessGate>
   );
 };

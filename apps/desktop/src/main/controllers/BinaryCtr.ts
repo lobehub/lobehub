@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { platform } from 'node:os';
 import { promisify } from 'node:util';
 
 import type {
@@ -45,20 +46,52 @@ export default class BinaryCtr extends ControllerModule {
     return this.manager.detect(name, force);
   }
 
+  /** Recent scans whose environment refresh already ran; see `beginScan`. */
+  private refreshedScanIds = new Set<string>();
+
+  /**
+   * Refresh the environment once per scan rather than once per agent.
+   *
+   * A list probes a dozen agents at once. Each used to drop the cached PATH and
+   * everything learned inside WSL, so every list that opened re-probed WSL —
+   * booting its VM and running the distro's shell start-up files — before it
+   * could show anything. A Rescan still starts from nothing; a list that merely
+   * opened re-reads PATH (an install since the last look should show) but
+   * keeps what WSL already told this process.
+   */
+  private beginScan({ id, rescan }: NonNullable<DetectHeterogeneousAgentCommandParams['scan']>) {
+    if (this.refreshedScanIds.has(id)) return;
+    this.refreshedScanIds.add(id);
+    // The picker and recommendations can overlap; bound the remembered ids.
+    if (this.refreshedScanIds.size > 64) {
+      const oldest = this.refreshedScanIds.values().next().value;
+      if (oldest !== undefined) this.refreshedScanIds.delete(oldest);
+    }
+    invalidateLoginShellPathCache({ keepWslCache: platform() === 'win32' && !rescan });
+  }
+
   @IpcMethod()
   async detectHeterogeneousAgentCommand(
     params: DetectHeterogeneousAgentCommandParams,
   ): Promise<BinaryStatus> {
     logger.debug('Detecting heterogeneous agent command:', params);
+    const { scan } = params;
+    if (scan) this.beginScan(scan);
+    // Without a scan this is a one-off check, which refreshes as it always did.
+    const refreshEnvironment = !scan;
+    // Only a Rescan the user asked for (or a one-off check) may boot a stopped distro.
+    const wslScope = platform() === 'win32' && scan && !scan.rescan ? 'running' : undefined;
+
     if (isLocalRuntimeHeterogeneousType(params.agentType)) {
       // DeepSeek Harness is the user-installed `dsh` CLI. Probe it the way the
       // launch path does, so the wizard never offers an agent that cannot run;
       // drop the cached login-shell PATH so a Rescan sees a fresh install.
-      invalidateLoginShellPathCache();
-      return detectDshCommand(params.command?.trim() || DSH_COMMAND);
+      if (refreshEnvironment) invalidateLoginShellPathCache();
+      return detectDshCommand(params.command?.trim() || DSH_COMMAND, undefined, { wslScope });
     }
     if (isExternalAgentType(params.agentType)) {
-      return resolveExternalAgentCommand(params.agentType);
+      if (refreshEnvironment) invalidateLoginShellPathCache();
+      return resolveExternalAgentCommand(params.agentType, { wslScope });
     }
 
     const defaultCommand = getHeterogeneousAgentConfigOrThrow(params.agentType).defaultCommand;
@@ -66,16 +99,18 @@ export default class BinaryCtr extends ControllerModule {
       // Keep the explicit Rescan result in the same manager entry that launch
       // preflight reads. This refreshes both the login-shell PATH and stale
       // negative/positive binary status in one operation.
-      return this.manager.detect(defaultCommand, true);
+      return this.manager.detect(defaultCommand, true, { refreshEnvironment, wslScope });
     }
 
     // This is the Connect Agent Rescan path, and it bypasses `BinaryManager`
     // for custom commands, which have no registered manager entry. A user
     // pressing Rescan after installing one still has to see the PATH that its
     // installer wrote, not the one cached at first scan.
-    invalidateLoginShellPathCache();
+    if (refreshEnvironment) invalidateLoginShellPathCache();
 
-    return detectHeterogeneousCliCommand(params.agentType, params.command);
+    return detectHeterogeneousCliCommand(params.agentType, params.command, undefined, {
+      wslScope,
+    });
   }
 
   /**

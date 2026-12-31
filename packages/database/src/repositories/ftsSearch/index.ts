@@ -145,7 +145,7 @@ export class FtsSearchRepo {
     const trimmedQuery = query.trim();
     const limits = this.calculateLimits(limitPerType, type, agentId, contextType);
     const excludeKnowledgeBaseIds = options.excludeKnowledgeBaseIds ?? [];
-    const { timeRange } = options;
+    const { sort, timeRange } = options;
     const searches: Promise<FtsSearchBackendResponse>[] = [];
 
     if ((!type || type === 'agent') && limits.agent > 0) {
@@ -157,7 +157,11 @@ export class FtsSearchRepo {
     if ((!type || type === 'topic') && limits.topic > 0) {
       searches.push(
         this.execute(
-          this.createRequest('topics', trimmedQuery, limits.topic, { agentId, timeRange }),
+          this.createRequest('topics', trimmedQuery, limits.topic, {
+            ...(agentId ? { agentId } : {}),
+            ...(sort ? { sort } : {}),
+            ...(timeRange ? { timeRange } : {}),
+          }),
         ),
       );
     }
@@ -165,8 +169,9 @@ export class FtsSearchRepo {
       searches.push(
         this.execute(
           this.createRequest('messages', trimmedQuery, limits.message, {
-            agentId,
-            timeRange,
+            ...(agentId ? { agentId } : {}),
+            ...(sort ? { sort } : {}),
+            ...(timeRange ? { timeRange } : {}),
           }),
         ),
       );

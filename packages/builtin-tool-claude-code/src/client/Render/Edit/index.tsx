@@ -1,7 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultDiff } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { CodeDiff, Flexbox } from '@lobehub/ui';
 import { Skeleton } from '@lobehub/ui';
 import path from 'path-browserify-esm';
 import { memo } from 'react';
@@ -21,17 +21,14 @@ const Edit = memo<BuiltinRenderProps<EditArgs>>(({ args }) => {
   const ext = filePath ? path.extname(filePath).slice(1).toLowerCase() : '';
 
   return (
-    <Flexbox gap={12} paddingInline={8}>
-      <CodeDiff
-        fileName={fileName || filePath}
+    <ToolResult>
+      <ToolResultDiff
+        fileName={fileName}
         language={ext || undefined}
         newContent={args.new_string ?? ''}
         oldContent={args.old_string ?? ''}
-        showHeader={!!fileName}
-        variant={'borderless'}
-        viewMode={'unified'}
       />
-    </Flexbox>
+    </ToolResult>
   );
 });
 

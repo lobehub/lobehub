@@ -6,12 +6,15 @@ vi.mock('@/business/server/connectorSkills', () => ({
   get businessConnectorSkills() {
     return business.module.businessConnectorSkills;
   },
+  get listBusinessSkillManifests() {
+    return business.module.listBusinessSkillManifests;
+  },
   get loadBusinessConnectorSkills() {
     return business.module.loadBusinessConnectorSkills;
   },
 }));
 
-const { loadBusinessConnectorSkills } = await import('./index');
+const { listBusinessSkillManifests, loadBusinessConnectorSkills } = await import('./index');
 
 const skill = { content: 'c', description: 'd', identifier: 'x', name: 'x', source: 'builtin' };
 
@@ -32,5 +35,15 @@ describe('loadBusinessConnectorSkills', () => {
 
   it('returns no skills when the build exports neither', async () => {
     expect(await loadBusinessConnectorSkills()).toEqual([]);
+  });
+});
+
+describe('listBusinessSkillManifests', () => {
+  it('returns what the business build lists, and nothing from one without the export', async () => {
+    expect(await listBusinessSkillManifests()).toEqual([]);
+
+    const { content: _content, ...manifest } = skill;
+    business.module.listBusinessSkillManifests = vi.fn().mockResolvedValue([manifest]);
+    expect(await listBusinessSkillManifests()).toEqual([manifest]);
   });
 });

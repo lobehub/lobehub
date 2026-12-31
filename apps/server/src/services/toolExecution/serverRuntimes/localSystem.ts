@@ -194,7 +194,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             runToken: await signDeviceRunToken({
               deviceId: context.activeDeviceId,
               operationId: context.operationId,
-              shareVisitor: !!context.agentShareVisitor,
+              shareVisitor: !!context.agentShareVisitor || !!context.answersSomeoneElse,
               userId: context.userId,
               workspaceId: contentWorkspaceId,
             }),
@@ -224,8 +224,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // A file tool or command entering a directory the run has not scanned
         // asks the device, in the same call, for that directory's agent files.
         // See `agentFileDiscovery`.
+        // Not for a visitor behind the fence: the agent files there are the visitor's own or the
+        // owner's shared material, neither of them this run's project.
         const scanRequest = buildAgentFileScanRequest({
-          agentFiles: context.agentFiles,
+          agentFiles: context.agentShareVisitor?.visitorFence ? undefined : context.agentFiles,
           apiName: api.name,
           args: finalArgs,
           workingDirectory: context.workingDirectory,
@@ -235,9 +237,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         const deviceWorkspaceId = await getDeviceWorkspaceId();
         // Only a command can outlive its call. The device may keep watching it
         // and report the final result later, which lets the transport park the
-        // run instead of the model polling.
+        // run instead of the model polling. A background start is answered with
+        // its `shell_id` at once, so nothing waits for its end.
         const completion =
-          api.name === LocalSystemApiName.runCommand
+          api.name === LocalSystemApiName.runCommand && finalArgs?.run_in_background !== true
             ? buildShellCompletion(context.toolCallId)
             : undefined;
         const execute = () =>
@@ -248,6 +251,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
               deviceId: context.activeDeviceId!,
               operationId: context.operationId,
               userId: context.userId!,
+              visitor: context.agentShareVisitor,
               // Workspace devices live under the `workspace:<id>` principal in
               // the gateway, so the relay needs the workspaceId to address the
               // right DO pool. Personal device runs resolve to undefined.
@@ -304,6 +308,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             getContentWorkspaceId,
             serverDB: context.serverDB,
             userId: context.userId!,
+            visitor: context.agentShareVisitor,
           });
 
         return withoutDeviceReplay(result);

@@ -224,4 +224,57 @@ describe('SkillZipRepository', () => {
     expect(kept.has(hashOf(1021))).toBe(true);
     expect(kept.has(hashOf(count))).toBe(true);
   });
+
+  describe('releaseUpload', () => {
+    const url = 'files/2026-12-26/pkg.zip';
+    const release = () => repository.releaseUpload({ hash: 'pkg', url }, deleteObjects);
+
+    it('deletes the object once the package is stored elsewhere, and keeps the package', async () => {
+      await storeZips(zip('pkg'));
+      await release();
+      expect(deleteObjects.mock.calls).toEqual([[[url]]]);
+      expect(await storedHashes()).toEqual(['pkg']);
+    });
+
+    it('deletes the object and its row when nothing took the package', async () => {
+      await storeZips(zip('pkg', url));
+      await release();
+      expect(deleteObjects.mock.calls).toEqual([[[url]]]);
+      expect(await storedHashes()).toEqual([]);
+    });
+
+    it('keeps the row of an object storage refused to delete', async () => {
+      await storeZips(zip('pkg', url));
+      deleteObjects.mockResolvedValue([url]);
+      await release();
+      expect(await storedHashes()).toEqual(['pkg']);
+    });
+
+    it('keeps an object a skill or another file still uses', async () => {
+      await storeZips(zip('pkg', url));
+      const skill = await createSkill('imported', otherUserId, 'pkg');
+      await release();
+
+      await serverDB.delete(agentSkills).where(eq(agentSkills.id, skill.id));
+      await serverDB.insert(files).values({
+        fileHash: 'pkg',
+        fileType: 'application/zip',
+        name: 'pkg.zip',
+        size: 1,
+        url,
+        userId: otherUserId,
+      });
+      await release();
+
+      expect(deleteObjects).not.toHaveBeenCalled();
+      expect(await storedHashes()).toEqual(['pkg']);
+    });
+
+    it('never deletes a stored package that was uploaded again', async () => {
+      await storeZips(zip('pkg'));
+      await repository.releaseUpload({ hash: 'pkg', url: 'skills/zip/pkg.zip' }, deleteObjects);
+      expect(deleteObjects).not.toHaveBeenCalled();
+      expect(await storedHashes()).toEqual(['pkg']);
+    });
+  });
 });

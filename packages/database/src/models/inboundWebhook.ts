@@ -78,6 +78,16 @@ export interface InboundWebhookQuery {
   topicId?: string;
 }
 
+/** How many webhooks of all kinds may exist, checked when one is created. */
+export interface InboundWebhookLimits {
+  /** Rows in a workspace, for each of its active members. */
+  perMember: number;
+  /** Subscriptions bound to one topic. */
+  topic: number;
+  /** One creator's rows in each scope: their personal space, or one workspace. */
+  user: number;
+}
+
 export class InboundWebhookConfigConflictError extends Error {
   constructor() {
     super('Webhook configuration changed. Reload the webhook and retry your edit.');
@@ -178,14 +188,54 @@ export class InboundWebhookModel {
   create = async (input: CreateInboundWebhook): Promise<InboundWebhookView> =>
     this.insert(this.db, await this.prepare(input));
 
+  /** Refuse one more row once a quota is full. Call it under the locks of `createWithLimits`. */
+  private assertWithinLimits = async (
+    tx: Transaction,
+    limits: InboundWebhookLimits,
+    topicId: string | null | undefined,
+  ) => {
+    if (this.workspaceId) {
+      const [workspaceCount] = await tx
+        .select({ count: count() })
+        .from(inboundWebhooks)
+        .where(eq(inboundWebhooks.workspaceId, this.workspaceId));
+      const members = await InboundWebhookModel.activeMemberCount(
+        tx as unknown as LobeChatDatabase,
+        this.workspaceId,
+      );
+      if (workspaceCount.count >= limits.perMember * Math.max(1, members))
+        throw new InboundWebhookLimitError('workspace');
+    }
+    const [userCount] = await tx
+      .select({ count: count() })
+      .from(inboundWebhooks)
+      .where(
+        and(
+          eq(inboundWebhooks.userId, this.userId),
+          this.workspaceId
+            ? eq(inboundWebhooks.workspaceId, this.workspaceId)
+            : isNull(inboundWebhooks.workspaceId),
+        ),
+      );
+    if (userCount.count >= limits.user) throw new InboundWebhookLimitError('user');
+    if (topicId) {
+      const [topicCount] = await tx
+        .select({ count: count() })
+        .from(inboundWebhooks)
+        .where(eq(inboundWebhooks.topicId, topicId));
+      if (topicCount.count >= limits.topic) throw new InboundWebhookLimitError('topic');
+    }
+  };
+
   /**
    * Parent-row locks serialize the creator, workspace and topic quotas, including pending and
-   * deleting rows. All kinds count together. A creator has `user` rows in each scope (personal, or
-   * one workspace); a workspace has `perMember` rows for each active member.
+   * deleting rows. All kinds count together. Without limits nothing is counted, but the locks are
+   * still taken: `finalizeConfig` relies on them.
    */
   createWithLimits = async (
     input: CreateInboundWebhook,
-    limits = { perMember: 50, topic: 10, user: 50 },
+    /** `null` = no limit. */
+    limits: InboundWebhookLimits | null,
     /**
      * Settle the config under the same locks, for a value that depends on the rows already there
      * (a generic webhook's identifier, unique per agent): creations serialized by the locks cannot
@@ -205,16 +255,6 @@ export class InboundWebhookModel {
           .from(workspaces)
           .where(eq(workspaces.id, this.workspaceId))
           .for('update');
-        const [workspaceCount] = await tx
-          .select({ count: count() })
-          .from(inboundWebhooks)
-          .where(eq(inboundWebhooks.workspaceId, this.workspaceId));
-        const members = await InboundWebhookModel.activeMemberCount(
-          tx as unknown as LobeChatDatabase,
-          this.workspaceId,
-        );
-        if (workspaceCount.count >= limits.perMember * Math.max(1, members))
-          throw new InboundWebhookLimitError('workspace');
       }
       if (input.topicId) {
         await tx
@@ -223,25 +263,7 @@ export class InboundWebhookModel {
           .where(eq(topics.id, input.topicId))
           .for('update');
       }
-      const [userCount] = await tx
-        .select({ count: count() })
-        .from(inboundWebhooks)
-        .where(
-          and(
-            eq(inboundWebhooks.userId, this.userId),
-            this.workspaceId
-              ? eq(inboundWebhooks.workspaceId, this.workspaceId)
-              : isNull(inboundWebhooks.workspaceId),
-          ),
-        );
-      if (userCount.count >= limits.user) throw new InboundWebhookLimitError('user');
-      if (input.topicId) {
-        const [topicCount] = await tx
-          .select({ count: count() })
-          .from(inboundWebhooks)
-          .where(eq(inboundWebhooks.topicId, input.topicId));
-        if (topicCount.count >= limits.topic) throw new InboundWebhookLimitError('topic');
-      }
+      if (limits) await this.assertWithinLimits(tx, limits, input.topicId);
       if (!finalizeConfig) return this.insert(tx, payload);
       const config = INBOUND_WEBHOOK_KIND_SCHEMAS[input.kind].config.parse(
         await finalizeConfig(tx, payload.config),

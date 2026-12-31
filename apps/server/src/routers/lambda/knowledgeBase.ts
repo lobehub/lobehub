@@ -16,7 +16,12 @@ import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
-import { openAgentSpace } from '@/server/services/agentSpace';
+import {
+  assertDocumentsMayLeaveLibrary,
+  fileIntoLibrary,
+  openAgentSpace,
+} from '@/server/services/agentSpace';
+import { copyStoredBody } from '@/server/services/document/bodyStorage';
 import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { FileService } from '@/server/services/file';
 import {
@@ -113,9 +118,10 @@ export const knowledgeBaseRouter = router({
       await assertKnowledgeItemsAccessible(ctx, input.ids);
 
       try {
-        return await ctx.knowledgeBaseModel.addFilesToKnowledgeBase(
-          input.knowledgeBaseId,
-          input.ids,
+        return await fileIntoLibrary(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+          input,
+          () => ctx.knowledgeBaseModel.addFilesToKnowledgeBase(input.knowledgeBaseId, input.ids),
         );
       } catch (e: any) {
         // Check for PostgreSQL unique constraint violation (code 23505)
@@ -254,6 +260,7 @@ export const knowledgeBaseRouter = router({
         input.targetWorkspaceId,
         ctx.userId,
         input.targetVisibility,
+        { copyStoredBody },
       );
     }),
 
@@ -430,6 +437,10 @@ export const knowledgeBaseRouter = router({
         workspaceId: kb.workspaceId ?? null,
       });
       await assertKnowledgeItemsAccessible(ctx, input.ids);
+      await assertDocumentsMayLeaveLibrary(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      );
 
       return ctx.knowledgeBaseModel.removeFilesFromKnowledgeBase(input.knowledgeBaseId, input.ids);
     }),

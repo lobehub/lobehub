@@ -23,12 +23,30 @@ export interface TopicListQuery extends IPaginationQuery {
   isInbox?: boolean;
 }
 
+/**
+ * A query parameter that repeats: `?key=a&key=b` arrives as an array, a lone
+ * `?key=a` as a string. A string also splits on commas, as the other list
+ * filters of this API do.
+ */
+const triggerList = z
+  .preprocess(
+    (value) =>
+      typeof value === 'string'
+        ? value
+            .split(',')
+            .map((trigger) => trigger.trim())
+            .filter(Boolean)
+        : value,
+    z.array(z.string()),
+  )
+  .optional();
+
 export const TopicListQuerySchema = z
   .object({
     agentId: z.string().nullish(),
-    excludeTriggers: z.array(z.string()).optional(),
+    excludeTriggers: triggerList,
     groupId: z.string().nullish(),
-    includeTriggers: z.array(z.string()).optional(),
+    includeTriggers: triggerList,
     isInbox: z
       .string()
       .optional()
@@ -63,18 +81,19 @@ export interface TopicUpdateRequest {
   title?: string;
 }
 
+/** The metadata a caller may set. A request replaces all of it. */
+export const TopicUpdateMetadataSchema = z.object({
+  model: z.string().optional(),
+  provider: z.string().optional(),
+  boundDeviceId: z.string().optional(),
+  workingDirectory: z.string().optional(),
+});
+
 export const TopicUpdateRequestSchema = z
   .object({
     favorite: z.boolean().optional(),
     historySummary: z.string().optional(),
-    metadata: z
-      .object({
-        model: z.string().optional(),
-        provider: z.string().optional(),
-        boundDeviceId: z.string().optional(),
-        workingDirectory: z.string().optional(),
-      })
-      .optional(),
+    metadata: TopicUpdateMetadataSchema.optional(),
     model: z
       .string()
       .min(1)

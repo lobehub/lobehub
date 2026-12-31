@@ -7,11 +7,18 @@ import { buildDefaultAnthropicPayload } from '../../core/anthropicCompatible';
 import { type LobeRuntimeAI } from '../../core/BaseAI';
 import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
 import { transformResponseAPIToStream } from '../../core/openaiCompatible';
+import { withAnthropicBeta } from '../../core/protocols/anthropicMessages/betaHeaders';
 import { AnthropicStream } from '../../core/protocols/anthropicMessages/stream';
+import {
+  resolveDropMismatchedThinking,
+  THINKING_BINDING_BETA,
+} from '../../core/protocols/anthropicMessages/thinkingBinding';
+import { withAcceptedToolUseIds } from '../../core/protocols/anthropicMessages/toolUseId';
 import { convertOpenAIMessages } from '../../core/protocols/openaiChatCompletions/messages';
 import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from '../../core/protocols/openaiResponses/inputs';
 import { OpenAIResponsesStream } from '../../core/protocols/openaiResponses/stream';
+import { withProviderEvents } from '../../core/providerEvents';
 import { type ChatMethodOptions, type ChatStreamPayload } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
@@ -24,6 +31,7 @@ import {
   type SignatureScopeKind,
 } from '../../utils/signatureScope';
 import { assertToolLimits } from '../../utils/validateToolLimits';
+import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
 import { resolveAnthropicEffort } from '../anthropic/modelId';
 import { isResponsesAPIModel } from '../openai/modelId';
 
@@ -231,24 +239,44 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           ...(rest as ChatStreamPayload),
           // The Messages API reads only `effort`; map the unified `reasoning_effort` like the Anthropic adapter.
           effort: resolveAnthropicEffort(model, rest.effort, rest.reasoning_effort),
+          // GPT and Claude share this provider, so a topic can hold signatures Claude refuses.
+          messages: withAcceptedToolUseIds(
+            normalizeClaudeThinkingHistoryMessages((rest as ChatStreamPayload).messages),
+            model,
+            model,
+          ),
           model,
         });
 
-        const finalPayload = { ...anthropicPayload, stream: shouldStream };
+        const droppingThinking = payload.dropMismatchedThinking
+          ? resolveDropMismatchedThinking(anthropicPayload.thinking)
+          : undefined;
+        const finalPayload = {
+          ...anthropicPayload,
+          ...(droppingThinking && { thinking: droppingThinking }),
+          stream: shouldStream,
+        };
 
         if (debugParams.chatCompletion()) {
           debugPayload(finalPayload);
         }
 
-        const response = await anthropicClient.messages.create(
+        const responsePromise = anthropicClient.messages.create(
           {
             ...finalPayload,
             metadata: options?.user ? { user_id: options.user } : undefined,
           },
           {
-            headers: options?.requestHeaders,
+            headers: droppingThinking
+              ? withAnthropicBeta(THINKING_BINDING_BETA, options?.requestHeaders)
+              : options?.requestHeaders,
             signal: options?.signal,
           },
+        );
+        const response = withProviderEvents(
+          await responsePromise,
+          await responsePromise.asResponse?.(),
+          options?.onProviderEvent,
         );
 
         const pricing = await getModelPricing(
@@ -303,6 +331,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           reasoning,
           max_tokens,
           verbosity,
+          dropMismatchedThinking: _dmt,
           preserveThinking: _pt,
           frequency_penalty: _frequencyPenalty,
           presence_penalty: _presencePenalty,
@@ -347,9 +376,14 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           debugPayload(responsePayload);
         }
 
-        const response = await client.responses.create(responsePayload, {
+        const responsePromise = client.responses.create(responsePayload, {
           signal: options?.signal,
         });
+        const response = withProviderEvents(
+          await responsePromise,
+          await responsePromise.asResponse?.(),
+          options?.onProviderEvent,
+        );
 
         if (shouldStream) {
           const stream = response as any;
@@ -395,7 +429,12 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
         );
       }
 
-      const { apiMode: _, preserveThinking: _pt, ...cleanedRest } = rest as any;
+      const {
+        apiMode: _,
+        dropMismatchedThinking: _dmt,
+        preserveThinking: _pt,
+        ...cleanedRest
+      } = rest as any;
       const thoughtSignatureScope = await this.getSignatureScope(
         model,
         'thought_signature',
@@ -417,9 +456,14 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
         debugPayload(chatCompletionPayload);
       }
 
-      let response = await client.chat.completions.create(chatCompletionPayload, {
+      const responsePromise = client.chat.completions.create(chatCompletionPayload, {
         signal: options?.signal,
       });
+      let response = withProviderEvents(
+        await responsePromise,
+        await responsePromise.asResponse?.(),
+        options?.onProviderEvent,
+      );
 
       if (shouldStream && debugParams.chatCompletion()) {
         const [prod, useForDebug] = (response as any).tee();

@@ -1,7 +1,10 @@
 import { useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-import { highlightMessageWhenScrollSettles } from '@/features/Portal/TopicComments/messageLocator';
+import {
+  findLocateTargetElement,
+  highlightMessageWhenScrollSettles,
+} from '@/features/Portal/TopicComments/messageLocator';
 
 import type { MessageDeepLink } from '../utils/messageDeepLink';
 
@@ -22,10 +25,7 @@ export const parseMessageIdFromHash = (hash: string) => {
   }
 };
 
-const hasMessageElement = (messageId: string) =>
-  Array.from(document.querySelectorAll<HTMLElement>('[data-message-id]')).some(
-    (element) => element.dataset.messageId === messageId,
-  );
+const hasMessageElement = (messageId: string) => Boolean(findLocateTargetElement(messageId));
 
 /**
  * Reads a message hash or `?locate=` target and consumes it after the

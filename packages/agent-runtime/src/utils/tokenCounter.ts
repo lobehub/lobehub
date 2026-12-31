@@ -45,8 +45,11 @@ export interface TokenCountOptions {
   tools?: unknown[];
 }
 
-/** Default max context window (128k tokens) */
-export const DEFAULT_MAX_CONTEXT = 128_000;
+/**
+ * Context window assumed when neither the user's model row nor the model card
+ * names one (1M tokens, what current mainstream models ship with).
+ */
+export const DEFAULT_MAX_CONTEXT = 1_000_000;
 
 /** Default threshold ratio (50% of max context) */
 export const DEFAULT_THRESHOLD_RATIO = 0.5;
@@ -67,7 +70,11 @@ export const MAX_KEEP_RECENT_RATIO = 0.15;
  * Calculate the compression threshold based on max context window
  */
 export function getCompressionThreshold(options: TokenCountOptions = {}): number {
-  const maxContext = options.maxWindowToken ?? DEFAULT_MAX_CONTEXT;
+  // A model row may store 0 for "not set"; that must not become a 0 threshold.
+  const maxContext =
+    options.maxWindowToken && options.maxWindowToken > 0
+      ? options.maxWindowToken
+      : DEFAULT_MAX_CONTEXT;
   const ratio = options.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO;
   return Math.floor(maxContext * ratio);
 }

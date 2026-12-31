@@ -1,0 +1,1515 @@
+{
+  "cases": [
+    {
+      "name": "an error after text",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                  "provider": "lobehub",
+                  "model": "claude-sonnet-4-5",
+                  "errorType": "ProviderBizError"
+                },
+                "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                "type": "ProviderBizError"
+              },
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error after thinking",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Hmm\"}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                  "provider": "lobehub",
+                  "model": "claude-sonnet-4-5",
+                  "errorType": "ProviderBizError"
+                },
+                "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                "type": "ProviderBizError"
+              },
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error after a tool call",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"search\",\"input\":{}}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                  "provider": "lobehub",
+                  "model": "claude-sonnet-4-5",
+                  "errorType": "ProviderBizError"
+                },
+                "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                "type": "ProviderBizError"
+              },
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error before anything can be seen",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "lobehub",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error after blank text",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" \\n\"}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "lobehub",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error in place of an answer",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "lobehub",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an overloaded vendor after text",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+                  "provider": "lobehub",
+                  "model": "claude-sonnet-4-5",
+                  "errorType": "ProviderBizError"
+                },
+                "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+                "type": "ProviderBizError"
+              },
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an overloaded vendor before anything can be seen",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+              "provider": "lobehub",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error without a message after text",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}",
+                  "provider": "lobehub",
+                  "model": "claude-sonnet-4-5",
+                  "errorType": "ProviderBizError"
+                },
+                "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}",
+                "type": "ProviderBizError"
+              },
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error that only says error, after text",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"error\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"error\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"error\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"error\"}}",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"error\"}}",
+                  "provider": "lobehub",
+                  "model": "claude-sonnet-4-5",
+                  "errorType": "ProviderBizError"
+                },
+                "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"error\"}}",
+                "type": "ProviderBizError"
+              },
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"error\"}}",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a lost connection after text",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}"
+        ],
+        "broken": true
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "causeName": "SocketError",
+              "causeMessage": "other side closed",
+              "errorType": "ProviderStreamInterrupted"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "terminated",
+                  "provider": "lobehub",
+                  "model": "claude-sonnet-4-5",
+                  "causeName": "SocketError",
+                  "causeMessage": "other side closed",
+                  "errorType": "ProviderStreamInterrupted"
+                },
+                "message": "terminated",
+                "type": "ProviderStreamInterrupted"
+              },
+              "message": "terminated",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a lost connection before anything can be seen",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}"
+        ],
+        "broken": true
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "causeName": "SocketError",
+              "causeMessage": "other side closed",
+              "errorType": "ProviderStreamInterrupted"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "lobehub",
+              "model": "claude-sonnet-4-5",
+              "causeName": "SocketError",
+              "causeMessage": "other side closed",
+              "errorType": "ProviderStreamInterrupted"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error after text, of the chat format",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}",
+          "data: {\"error\":{\"message\":\"The server had an error\",\"type\":\"server_error\",\"code\":null}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: The server had an error",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "The server had an error",
+              "provider": "openai",
+              "model": "gpt-4o",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "The server had an error",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "The server had an error",
+                  "provider": "lobehub",
+                  "model": "gpt-4o",
+                  "errorType": "ProviderBizError"
+                },
+                "message": "The server had an error",
+                "type": "ProviderBizError"
+              },
+              "message": "The server had an error",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error before anything can be seen, of the chat format",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}",
+          "data: {\"error\":{\"message\":\"The server had an error\",\"type\":\"server_error\",\"code\":null}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: The server had an error",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "The server had an error",
+              "provider": "openai",
+              "model": "gpt-4o",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "The server had an error",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "The server had an error",
+              "provider": "lobehub",
+              "model": "gpt-4o",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an exhausted account after text",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}",
+          "data: {\"error\":{\"message\":\"You exceeded your current quota\",\"type\":\"insufficient_quota\",\"code\":\"insufficient_quota\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: You exceeded your current quota",
+            "type": "InsufficientQuota",
+            "attribution": "user",
+            "category": "quota",
+            "countAsFailure": false,
+            "httpStatus": 429,
+            "isFallback": false,
+            "numericId": 2001,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "message": "You exceeded your current quota",
+              "code": "insufficient_quota",
+              "provider": "openai",
+              "model": "gpt-4o",
+              "errorType": "InsufficientQuota"
+            }
+          },
+          "waits": []
+        },
+        "platform": {
+          "stored": {
+            "message": "You exceeded your current quota",
+            "type": "InsufficientQuota",
+            "attribution": "provider",
+            "category": "quota",
+            "countAsFailure": true,
+            "httpStatus": 429,
+            "isFallback": false,
+            "numericId": 2001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "You exceeded your current quota",
+                  "code": "insufficient_quota",
+                  "provider": "lobehub",
+                  "model": "gpt-4o",
+                  "errorType": "InsufficientQuota"
+                },
+                "message": "You exceeded your current quota",
+                "type": "InsufficientQuota"
+              },
+              "message": "You exceeded your current quota",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a filter after text",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}",
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"content_filter\"}]}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: Provider blocked the response due to content policy.",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "chunk": {
+                "id": "c",
+                "object": "chat.completion.chunk",
+                "model": "gpt-4o",
+                "choices": [
+                  {
+                    "index": 0,
+                    "delta": {},
+                    "finish_reason": "content_filter"
+                  }
+                ]
+              },
+              "finishReason": "content_filter",
+              "model": "gpt-4o",
+              "provider": "openai",
+              "message": "LLM stream error: Provider blocked the response due to content policy."
+            }
+          },
+          "waits": []
+        },
+        "platform": {
+          "stored": {
+            "message": "Provider blocked the response due to content policy.",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "cause": {
+                "body": {
+                  "chunk": {
+                    "id": "c",
+                    "object": "chat.completion.chunk",
+                    "model": "gpt-4o",
+                    "choices": [
+                      {
+                        "index": 0,
+                        "delta": {},
+                        "finish_reason": "content_filter"
+                      }
+                    ]
+                  },
+                  "finishReason": "content_filter",
+                  "model": "gpt-4o",
+                  "provider": "lobehub"
+                },
+                "message": "Provider blocked the response due to content policy.",
+                "type": "ProviderContentPolicyViolation"
+              },
+              "message": "Provider blocked the response due to content policy.",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a chunk that cannot be read after text",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}",
+          "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"function\":null,\"id\":\"t\",\"index\":0}]}}]}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: chat response streaming chunk parse error, please contact your API Provider to fix it.",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "chat response streaming chunk parse error, please contact your API Provider to fix it.",
+              "context": {
+                "error": {
+                  "message": "Invalid tool call: function is null",
+                  "name": "Error"
+                },
+                "chunk": {
+                  "id": "c",
+                  "choices": [
+                    {
+                      "index": 0,
+                      "delta": {
+                        "tool_calls": [
+                          {
+                            "function": null,
+                            "id": "t",
+                            "index": 0
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "chat response streaming chunk parse error, please contact your API Provider to fix it.",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "chat response streaming chunk parse error, please contact your API Provider to fix it.",
+                  "context": {
+                    "error": {
+                      "message": "Invalid tool call: function is null",
+                      "name": "Error"
+                    },
+                    "chunk": {
+                      "id": "c",
+                      "choices": [
+                        {
+                          "index": 0,
+                          "delta": {
+                            "tool_calls": [
+                              {
+                                "function": null,
+                                "id": "t",
+                                "index": 0
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "type": "StreamChunkError"
+              },
+              "message": "chat response streaming chunk parse error, please contact your API Provider to fix it.",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a blocked answer after text",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash",
+        "events": [
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hel\"}]},\"index\":0}]}",
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[]},\"index\":0,\"finishReason\":\"SAFETY\"}]}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: The content was blocked for safety reasons. Please adjust it and try again.",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "context": {
+                "finishReason": "SAFETY"
+              },
+              "message": "The content was blocked for safety reasons. Please adjust it and try again.",
+              "provider": "google"
+            }
+          },
+          "waits": []
+        },
+        "platform": {
+          "stored": {
+            "message": "The content was blocked for safety reasons. Please adjust it and try again.",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "cause": {
+                "body": {
+                  "context": {
+                    "finishReason": "SAFETY"
+                  },
+                  "message": "The content was blocked for safety reasons. Please adjust it and try again.",
+                  "provider": "google"
+                },
+                "type": "ProviderContentPolicyViolation"
+              },
+              "message": "The content was blocked for safety reasons. Please adjust it and try again.",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a blocked answer before anything can be seen",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash",
+        "events": [
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[]},\"index\":0,\"finishReason\":\"SAFETY\"}]}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: The content was blocked for safety reasons. Please adjust it and try again.",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "context": {
+                "finishReason": "SAFETY"
+              },
+              "message": "The content was blocked for safety reasons. Please adjust it and try again.",
+              "provider": "google"
+            }
+          },
+          "waits": []
+        },
+        "platform": {
+          "stored": {
+            "type": "ProviderContentPolicyViolation",
+            "message": "The content was blocked for safety reasons. Please adjust it and try again.",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "context": {
+                "finishReason": "SAFETY"
+              },
+              "message": "The content was blocked for safety reasons. Please adjust it and try again.",
+              "provider": "google"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error after thinking, of a model that answers with images",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash-image",
+        "events": [
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hmm\",\"thought\":true}]},\"index\":0}]}",
+          "data: {\"error\":{\"code\":500,\"message\":\"Internal error encountered.\",\"status\":\"INTERNAL\"}}"
+        ],
+        "outputsImages": true
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: Internal error encountered.",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "code": 500,
+              "message": "Internal error encountered.",
+              "status": "INTERNAL",
+              "provider": "google"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "Internal error encountered.",
+            "name": "Stream parsing error",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "code": 500,
+              "message": "Internal error encountered.",
+              "status": "INTERNAL",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "the same of a model that does not",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash-image",
+        "events": [
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hmm\",\"thought\":true}]},\"index\":0}]}",
+          "data: {\"error\":{\"code\":500,\"message\":\"Internal error encountered.\",\"status\":\"INTERNAL\"}}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: Internal error encountered.",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "code": 500,
+              "message": "Internal error encountered.",
+              "status": "INTERNAL",
+              "provider": "google"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "Internal error encountered.",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "code": 500,
+                  "message": "Internal error encountered.",
+                  "status": "INTERNAL",
+                  "provider": "lobehub"
+                },
+                "message": "Internal error encountered.",
+                "name": "Stream parsing error",
+                "type": "ProviderBizError"
+              },
+              "message": "Internal error encountered.",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error after an image",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash-image",
+        "events": [
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"aGk=\"}}]},\"index\":0}]}",
+          "data: {\"error\":{\"code\":500,\"message\":\"Internal error encountered.\",\"status\":\"INTERNAL\"}}"
+        ],
+        "outputsImages": true
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: Internal error encountered.",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "code": 500,
+              "message": "Internal error encountered.",
+              "status": "INTERNAL",
+              "provider": "google"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "Internal error encountered.",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "body": {
+                  "code": 500,
+                  "message": "Internal error encountered.",
+                  "status": "INTERNAL",
+                  "provider": "lobehub"
+                },
+                "message": "Internal error encountered.",
+                "name": "Stream parsing error",
+                "type": "ProviderBizError"
+              },
+              "message": "Internal error encountered.",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a tool call of the wrong shape after text",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}",
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":5,\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]",
+            "type": 500,
+            "body": {
+              "name": "ZodError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "cause": {
+                "name": "ZodError",
+                "message": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]"
+              },
+              "message": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a tool call of the wrong shape before anything can be seen",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}",
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":5,\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}"
+        ]
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]",
+            "type": 500,
+            "body": {
+              "name": "ZodError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]",
+            "type": 500,
+            "body": {
+              "name": "ZodError"
+            }
+          },
+          "waits": []
+        }
+      }
+    }
+  ],
+  "go": "go/pkg/agentruntime/error_routed.go and go/internal/agentruntime/modelclient/gateway.go",
+  "typescript": "packages/model-runtime/src/core/RouterRuntime/chatAttempt.ts and chatStreamFallback.ts, serverCallLlmAttempt.ts"
+}

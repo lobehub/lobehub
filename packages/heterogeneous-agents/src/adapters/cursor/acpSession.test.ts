@@ -369,7 +369,7 @@ describe('CursorAcpSession', () => {
         normalizeHeterogeneousMessageError({
           body: data,
           message: data.message,
-          type: 'AgentRuntimeError',
+          type: 'HeteroAgentRuntimeError',
         }),
       ).toMatchObject({
         attribution: 'user',

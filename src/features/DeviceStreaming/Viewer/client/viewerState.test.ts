@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
+import device from '@/locales/default/device';
+
 import {
   connectionFromPeerState,
+  desktopGroupKey,
   DISPLAY_SOURCE,
   fromSourceValue,
   isAndroidValue,
   isDesktopValue,
   pickInitialSource,
   type SimulatorEntry,
+  STREAM_END_REASONS,
+  STREAM_ERROR_CODES,
+  streamsWindows,
+  takesFiles,
   toEndReason,
   toErrorCode,
   toSourceValue,
@@ -102,8 +109,78 @@ describe('toEndReason / toErrorCode', () => {
     expect(toEndReason('relay_unavailable')).toBe('relay_unavailable');
     expect(toEndReason('local_network_denied')).toBe('local_network_denied');
     expect(toEndReason('peer_local_network_denied')).toBe('peer_local_network_denied');
-    expect(toEndReason('rejected')).toBe('unknown');
+    expect(toEndReason('remote_control_off')).toBe('remote_control_off');
+    expect(toEndReason('made_up')).toBe('unknown');
     expect(toErrorCode('consent_denied')).toBe('consent_denied');
     expect(toErrorCode('decoder')).toBe('unknown');
+  });
+
+  it('has words for every code a session can end with or a publisher can report', () => {
+    const copy = device as Record<string, string>;
+    const missing = [
+      ...[...STREAM_END_REASONS, 'unknown'].map((reason) => `streaming.ended.${reason}`),
+      ...[...STREAM_ERROR_CODES, 'unknown'].map((code) => `streaming.error.${code}`),
+    ].filter((key) => !copy[key]);
+    expect(missing).toEqual([]);
+  });
+
+  it('words every reason the gateway, the publishers and the helpers end a session with', () => {
+    // apps/stream-mac (StreamHelper), apps/remote-control-win (SessionManager), the session
+    // manager here and the device gateway's streamSignal: keep in step when one adds a reason.
+    for (const reason of [
+      'app_gone',
+      'app_quit',
+      'busy',
+      'closed',
+      'connect_timeout',
+      'connection_failed',
+      'connection_lost',
+      'disconnected_on_host',
+      'helper_gone',
+      'host_exited',
+      'host_restarting',
+      'host_start_failed',
+      'host_stopped',
+      'local_network_denied',
+      'not_personal',
+      'peer_closed',
+      'peer_local_network_denied',
+      'publisher_failed',
+      'publishing_unavailable',
+      'rejected',
+      'relay_unavailable',
+      'remote_control_off',
+      'remote_control_other_account',
+      'remote_control_other_user',
+      'remote_control_outdated',
+      'remote_control_unreachable',
+      'remote_control_asking',
+      'remote_control_declined',
+      'remote_control_failed',
+      'replaced',
+      'self',
+      'signed_out',
+      'target_cannot_stream',
+      'target_offline',
+      'viewer_closed',
+      'viewer_failed',
+    ]) {
+      expect(toEndReason(reason)).toBe(reason);
+    }
+  });
+});
+
+describe('what the publisher offers', () => {
+  it('offers windows and file drops unless a Windows PC says it has neither', () => {
+    // A Mac, also one that predates the fields.
+    expect(streamsWindows({ windows: true })).toBe(true);
+    expect(streamsWindows({})).toBe(true);
+    expect(takesFiles({})).toBe(true);
+    expect(desktopGroupKey({})).toBe('streaming.source.groupMac');
+    // A Windows PC.
+    const pc = { files: false, platform: 'win32', windows: false };
+    expect(streamsWindows(pc)).toBe(false);
+    expect(takesFiles(pc)).toBe(false);
+    expect(desktopGroupKey(pc)).toBe('streaming.source.groupPc');
   });
 });

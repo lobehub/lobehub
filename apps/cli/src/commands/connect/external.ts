@@ -51,6 +51,7 @@ import {
   findConnectedAgents,
   splitCommandLine,
 } from '../agent/connect';
+import { runCreator } from '../agent/runCreator';
 import { resolveAppUrlBuilder } from '../task/url';
 import { buildDaemonArgs } from './daemonArgs';
 
@@ -216,6 +217,7 @@ const addExternalAgent = async (options: ExternalConnectOptions) => {
     });
     const name = connectedAgentDefaultName({ productTitle: config.title }) || registration.title;
     const result = (await client.agent.createAgent.mutate({
+      ...runCreator(),
       config: { ...config, name },
     } as any)) as { agentId?: string; id?: string };
     agentId = (result.agentId || result.id)!;

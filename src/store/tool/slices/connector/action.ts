@@ -24,7 +24,12 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { discoverService } from '@/services/discover';
 import { type LocalMcpTool, mcpService } from '@/services/mcp';
 import type { StoreSetter } from '@/store/types';
-import { ConnectorOAuthError, waitForConnectorOAuth } from '@/utils/connectorOAuth';
+import {
+  acceptsConnectorCallbackUrl,
+  type ConnectorAuthorization,
+  ConnectorOAuthError,
+  waitForConnectorOAuth,
+} from '@/utils/connectorOAuth';
 
 import type { ToolStore } from '../../store';
 import {
@@ -473,9 +478,9 @@ export class ConnectorActionImpl {
       // server could sync with. Migration mode has no connected baseline, so
       // every OAuth save takes this path, including one replacing an expired token.
       if (overrides?.auth?.type === 'oauth2') {
-        const authorizationUrl = await this.#get().startConnectorOAuth(migrated.id);
+        const authorization = await this.#get().startConnectorOAuth(migrated.id);
         try {
-          await waitForConnectorOAuth(oauthPopup, migrated.id, authorizationUrl);
+          await waitForConnectorOAuth(oauthPopup, migrated.id, authorization);
         } catch (error) {
           const dismissedConnected =
             error instanceof ConnectorOAuthError &&
@@ -540,18 +545,14 @@ export class ConnectorActionImpl {
     link: { mode: 'add' } | { mode: 'reauthorize'; linkId: string },
     options: ConnectorAccountFlowOptions = {},
   ): Promise<ConnectorAccountFlowResult> => {
-    const linksOf = () =>
-      [
-        ...(this.#get().connectors ?? []),
-        ...(this.#get().agentBoundConnectors ?? []),
-        ...Object.values(this.#get().agentConnectors ?? {}).flat(),
-      ].find((c) => c.id === connectorId)?.links ?? [];
+    const linksOf = () => this.#findConnector(connectorId)?.links ?? [];
     const before = linksOf();
     let flowId: string | undefined;
     try {
       options.signal?.throwIfAborted();
       const started = await lambdaClient.connector.startOAuth.mutate(
         {
+          acceptsCallbackUrl: await acceptsConnectorCallbackUrl(),
           id: connectorId,
           link,
         },
@@ -561,11 +562,11 @@ export class ConnectorActionImpl {
       const reported = await waitForConnectorOAuth(
         options.popup,
         connectorId,
-        started.authorizationUrl,
+        started,
         options.signal,
         link.mode === 'add',
       );
-      await this.#refreshConnectorLists();
+      await this.#refreshAfterAccountChange(connectorId);
       // The callback's own report, else the server's record of the flow (the
       // native window reports success alone), else the lists' difference: the
       // record is a fallback whose absence never fails a stored authorization
@@ -587,7 +588,7 @@ export class ConnectorActionImpl {
       // message: the window then reads as closed or never reporting back,
       // although the callback stored the account. The server recorded how the
       // flow ended, so ask it before calling the authorization lost.
-      const recovered = await this.#recoverAccountAuthorization(error, flowId);
+      const recovered = await this.#recoverAccountAuthorization(connectorId, error, flowId);
       if (recovered) return recovered;
       // Server rejections (a 403, an OAuth server that refuses registration)
       // carry the reason the caller shows; only the window flow is an OAuth error.
@@ -598,6 +599,7 @@ export class ConnectorActionImpl {
   };
 
   #recoverAccountAuthorization = async (
+    connectorId: string,
     error: unknown,
     flowId: string | undefined,
   ): Promise<ConnectorAccountFlowResult | undefined> => {
@@ -609,7 +611,7 @@ export class ConnectorActionImpl {
     } catch {
       return; // no completion recorded: the authorization did not finish
     }
-    await this.#refreshConnectorLists();
+    await this.#refreshAfterAccountChange(connectorId);
     return result;
   };
 
@@ -625,18 +627,54 @@ export class ConnectorActionImpl {
 
   /** Remove an account and refresh its connector, including last-account disconnection. */
   removeConnectorAccount = async (connectorId: string, linkId: string): Promise<void> => {
+    const connector = this.#findConnector(connectorId);
+    const scope = cacheScope.get();
     await lambdaClient.connector.deleteLink.mutate({ id: connectorId, linkId });
+    await this.#refreshAfterAccountChange(connectorId, connector, scope);
+  };
+
+  #findConnector = (id: string): ConnectorWithTools | undefined => {
+    const { agentBoundConnectors, agentConnectors, connectors } = this.#get();
+    return [
+      ...(connectors ?? []),
+      ...(agentBoundConnectors ?? []),
+      ...Object.values(agentConnectors ?? {}).flat(),
+    ].find((c) => c.id === id);
+  };
+
+  /**
+   * A Composio app also has an entry in the Composio list, made from its first
+   * account. The app goes with its last account, and its entry with it.
+   * `scope` is the one the change was made in: after a switch, the lists are
+   * another workspace's, whose connection of the same app must not be dropped.
+   */
+  #refreshAfterAccountChange = async (
+    connectorId: string,
+    before = this.#findConnector(connectorId),
+    scope = cacheScope.get(),
+  ): Promise<void> => {
     await this.#refreshConnectorLists();
+    if (cacheScope.get() !== scope) return;
+    if (!before?.metadata?.composio || before.agentId) return;
+    if (this.#findConnector(connectorId))
+      // The account change is stored either way: a failed re-read is not its failure
+      await this.#get()
+        .refreshComposioConnections()
+        .catch(() => {});
+    else this.#get().forgetComposioConnection(before.identifier);
   };
 
   /**
    * Begin the OAuth authorization-code flow for a custom connector and return
-   * the authorize URL for the caller to open in a popup. Resolves the client
+   * what `waitForConnectorOAuth` needs to open it and see it finish. Resolves the client
    * on the server: pre-registration, a Client ID Metadata Document, or DCR.
    */
-  startConnectorOAuth = async (id: string): Promise<string> => {
-    const { authorizationUrl } = await lambdaClient.connector.startOAuth.mutate({ id });
-    return authorizationUrl;
+  startConnectorOAuth = async (id: string): Promise<ConnectorAuthorization> => {
+    const { authorizationUrl, callbackUrl } = await lambdaClient.connector.startOAuth.mutate({
+      acceptsCallbackUrl: await acceptsConnectorCallbackUrl(),
+      id,
+    });
+    return { authorizationUrl, callbackUrl };
   };
 
   /**
@@ -675,6 +713,7 @@ export class ConnectorActionImpl {
       oidcConfig?: {
         clientId?: string;
         clientSecret?: string;
+        redirectUri?: string;
         scheme?: 'pre_registration' | 'dcr' | 'client_id_metadata_document';
       } | null;
       /** Puts back the source a failed install's `createConnector` moved the row off. */

@@ -16,11 +16,15 @@ describe('resolveDeviceClientKinds', () => {
 
   // Which of the two serves a call is chosen per device by `auvRuntime`, from
   // the client that reports the capability.
-  it('lets both clients run Computer Use', () => {
-    expect(
-      resolveDeviceClientKinds({ identifier: AuvIdentifier, kind: 'tool', type: 'tool' }),
-    ).toEqual(['desktop', 'cli']);
-  });
+  it.each([AuvIdentifier, 'lobe-computer-use'])(
+    'lets both clients run Computer Use, sent as %s',
+    (identifier) => {
+      expect(resolveDeviceClientKinds({ identifier, kind: 'tool', type: 'tool' })).toEqual([
+        'desktop',
+        'cli',
+      ]);
+    },
+  );
 
   it('lets any client run tools both clients implement', () => {
     expect(

@@ -8,13 +8,13 @@ import {
   Flexbox,
   Icon,
   QRCode,
-  Spin,
   Text,
 } from '@lobehub/ui';
 import { InfoIcon, QrCode, RefreshCw } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { agentBotProviderService } from '@/services/agentBotProvider';
 
 const QR_CODE_SIZE = 188;
@@ -170,7 +170,7 @@ const QrCodeAuth = memo<QrCodeAuthProps>(
               {t('channel.wechatGenerateQrCode')}
             </Button>
           )}
-          {state.stage === 'loading' && <Spin size="large" />}
+          {state.stage === 'loading' && <QrCodeSketch size={QR_CODE_SIZE} />}
           {state.stage === 'ready' && <QRCode size={QR_CODE_SIZE} value={state.imageUrl} />}
           {state.stage === 'error' && (
             <Flexbox className={styles.error} gap={12}>

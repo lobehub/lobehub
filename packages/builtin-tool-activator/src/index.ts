@@ -1,4 +1,8 @@
-export { ACTIVATE_TOOLS_AUDIT, activateToolsAudit } from './interventionAudit';
+export {
+  ACTIVATE_TOOLS_AUDIT,
+  activateToolsAudit,
+  APPROVAL_FREE_TOOL_IDS,
+} from './interventionAudit';
 export { LobeActivatorManifest } from './manifest';
 export { getSystemPrompt, getSystemPromptForShareVisitor, systemPrompt } from './systemRole';
 export {

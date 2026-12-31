@@ -79,7 +79,7 @@ describe('TaskLifecycleSliceAction', () => {
 
       const result = await useTaskStore.getState().runTask('T-1');
 
-      expect(taskService.run).toHaveBeenCalledWith('T-1', undefined);
+      expect(taskService.run).toHaveBeenCalledWith('T-1', { startedByPerson: true });
       expect(result).toEqual({ success: true });
     });
 
@@ -94,6 +94,7 @@ describe('TaskLifecycleSliceAction', () => {
       expect(taskService.run).toHaveBeenCalledWith('T-1', {
         continueTopicId: 'tpc_1',
         prompt: 'Focus on edge cases',
+        startedByPerson: true,
       });
     });
 

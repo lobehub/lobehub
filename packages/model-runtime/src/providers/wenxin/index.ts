@@ -2,9 +2,10 @@ import { ModelProvider } from 'model-bank';
 
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
+import { stripBaseURLPath } from '../../utils/baseURL';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import { createWenxinImage } from './createImage';
-import { createWenxinVideo } from './createVideo';
+import { createWenxinVideo, WENXIN_VERSION_PATH } from './createVideo';
 
 export interface WenxinModelCard {
   id: string;
@@ -42,7 +43,7 @@ export const params = {
     const { pollWenxinVideoStatus } = await import('./createVideo');
     return pollWenxinVideoStatus(inferenceId, {
       apiKey: options.apiKey,
-      baseURL: (options.baseURL || '').replace('/v2', ''),
+      baseURL: stripBaseURLPath(options.baseURL || '', WENXIN_VERSION_PATH),
     });
   },
   debug: {

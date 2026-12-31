@@ -73,7 +73,6 @@ const opensOnlyOnDesktop = (endpoint: McpEndpointShape, bound = false) =>
 
 export const selectMcpAppEntrypoints = (
   state: ToolStore,
-  enabled: boolean,
   agentId?: string,
   /**
    * The rows the server listed for the conversation (`connector.listForRun`),
@@ -84,7 +83,6 @@ export const selectMcpAppEntrypoints = (
   runRows?: RunConnectorRow[],
   discoveredPluginManifests?: Record<string, LobeTool['manifest']>,
 ): AppEntrypoint[] => {
-  if (!enabled) return [];
   // Each row under its tool prefix, as the server names it: a private row is
   // its own app beside the shared one of its connector, and a row mounted on
   // the agent keeps its own prefix (only an agent-owned row is bare)

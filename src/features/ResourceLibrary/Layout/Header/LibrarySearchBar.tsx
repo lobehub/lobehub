@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useUserStore } from '@/store/user';
 import { settingsSelectors } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 /**
  * Sidebar search for the current library. The value lives in the resource
@@ -43,7 +44,8 @@ const LibrarySearchBar = memo(() => {
   return (
     <SearchBar
       allowClear
-      enableShortKey
+      // A phone has no keyboard to press it on.
+      enableShortKey={!isMobileSurface()}
       placeholder={t('library.hierarchy.search.placeholder')}
       shortKey={hotkey}
       style={{ flex: 1, minWidth: 0 }}

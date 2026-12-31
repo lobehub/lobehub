@@ -5,6 +5,7 @@ import {
   isDesktop,
 } from '@lobechat/const';
 import {
+  EVERY_API_RESOLVE_CONTEXT,
   manifestBaseIdentifier,
   normalizeBuiltinToolIdentifier,
   type RenderDisplayControl,
@@ -106,6 +107,25 @@ const getManifestById =
         .find((i) => i.identifier === currentId) ??
       executableConnectorManifests(s).find((i) => i.identifier === currentId)
     );
+  };
+
+/**
+ * The approval policy of one tool API. The documents tool has more APIs in a run
+ * where it also covers the knowledge bases, and its static manifest lists none of
+ * them, so an API missing there is looked up in the merged one. Without it a call
+ * that must always ask would look like one that may be remembered.
+ */
+const getApiIntervention =
+  (id: string, apiName: string) =>
+  (s: ToolStoreState): ToolManifest['api'][number]['humanIntervention'] => {
+    const own = getManifestById(id)(s)?.api?.find((api) => api.name === apiName);
+    if (own) return own.humanIntervention;
+
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    return s.builtinTools
+      .find((tool) => tool.identifier === currentId)
+      ?.resolveManifest?.(EVERY_API_RESOLVE_CONTEXT)
+      ?.api.find((api) => api.name === apiName)?.humanIntervention;
   };
 
 // Get plugin manifest loading status
@@ -334,6 +354,7 @@ export const toolSelectors = {
   availableToolsForDiscovery,
   discoverableMetaList,
   executableConnectorManifests,
+  getApiIntervention,
   getManifestById,
   getManifestLoadingStatus,
   getPluginInstallError,

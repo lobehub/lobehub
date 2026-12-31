@@ -71,6 +71,7 @@ const serveDocument = async (request: Request, env: Env, pathname: string) => {
     headers: {
       'Cache-Control': 'no-cache',
       'Content-Type': 'text/html; charset=utf-8',
+      'X-Robots-Tag': 'noindex, nofollow',
     },
   });
 };

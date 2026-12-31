@@ -36,6 +36,12 @@ import { isTrpcErrorCode } from '@/utils/trpcError';
 
 import { initialState, type State, type VerifyCriterionEdit } from './initialState';
 import {
+  ACCEPTANCE_LIVE_POLL_MS,
+  acceptanceSessionTopic,
+  getAcceptanceBySubjectRefreshInterval,
+  isAcceptanceBundleMoving,
+} from './livePolicy';
+import {
   acceptanceBundleResource,
   acceptanceBySubjectKey,
   acceptanceBySubjectResource,
@@ -164,6 +170,11 @@ export class ActionImpl {
       get,
       // A poll that returns the same bundle keeps its reference, so a 5s
       // revalidation of a settled deliverable does not re-render every reader.
+      live: {
+        fallbackMs: (bundle) => (isAcceptanceBundleMoving(bundle) ? ACCEPTANCE_LIVE_POLL_MS : 0),
+        liveMs: ACCEPTANCE_LIVE_POLL_MS,
+        topics: (acceptanceId) => [acceptanceSessionTopic(acceptanceId)],
+      },
       merge: (incoming, confirmed) => (isEqual(incoming, confirmed) ? undefined : incoming),
       set,
       stateKey: 'acceptanceBundleReplica',
@@ -178,6 +189,13 @@ export class ActionImpl {
       // treat it as an explicit removal so the previous aggregate is not kept
       // (and re-persisted) by the merge.
       isMissing: (acceptance) => acceptance == null,
+      // No acceptance yet: a once-a-minute discovery poll. One that exists hears its stream.
+      live: {
+        fallbackMs: getAcceptanceBySubjectRefreshInterval,
+        liveMs: ACCEPTANCE_LIVE_POLL_MS,
+        topics: (_params, acceptance) =>
+          acceptance ? [acceptanceSessionTopic(acceptance.id)] : [],
+      },
       merge: (incoming, confirmed) => (isEqual(incoming, confirmed) ? undefined : incoming),
       set,
       stateKey: 'acceptanceBySubjectReplica',
@@ -462,15 +480,16 @@ export class ActionImpl {
 
   /**
    * Fetch orchestration only; the caller reads the bundle through
-   * `acceptanceBundleMap` (`verifySelectors.acceptanceBundle`). `refreshInterval`
-   * drives the live 5s poll of an in-flight round.
+   * `acceptanceBundleMap` (`verifySelectors.acceptanceBundle`). A moving round polls every 5s
+   * and every reader hears its status stream; `live: false` is a detail row that does neither.
    */
   useFetchAcceptanceBundle = (
     acceptanceId?: string | null,
-    options: { enabled?: boolean; refreshInterval?: number } = {},
+    options: { enabled?: boolean; live?: boolean } = {},
   ): ReplicaSyncResult =>
     this.#bundle.useSync(acceptanceId || null, {
       enabled: options.enabled ?? true,
+      live: options.live,
       onError: (error, { key, scope }) => {
         // A deleted (NOT_FOUND) or unauthorized (FORBIDDEN) bundle must not keep
         // rendering from the projection: drop the entry so the gate shows its
@@ -482,7 +501,6 @@ export class ActionImpl {
           this.#bundle.remove(key, scope);
         }
       },
-      refreshInterval: options.refreshInterval,
       revalidateOnFocus: true,
       revalidateOnReconnect: true,
     });
@@ -495,12 +513,11 @@ export class ActionImpl {
   useFetchAcceptanceBySubject = (
     subjectType: CreatableAcceptanceSubjectType,
     subjectId?: string | null,
-    options: { dedupingInterval?: number; enabled?: boolean; refreshInterval?: number } = {},
+    options: { dedupingInterval?: number; enabled?: boolean } = {},
   ): ReplicaSyncResult =>
     this.#bySubject.useSync(subjectId ? { subjectId, subjectType } : null, {
       ...(options.dedupingInterval !== undefined && { dedupingInterval: options.dedupingInterval }),
       enabled: options.enabled ?? true,
-      refreshInterval: options.refreshInterval,
       revalidateOnFocus: true,
       revalidateOnReconnect: true,
     });

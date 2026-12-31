@@ -12,6 +12,7 @@ import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import LibraryFavoriteButton from './LibraryFavoriteButton';
 import LibraryHead from './LibraryHead';
 import LibrarySearchBar from './LibrarySearchBar';
+import LibrarySettingsButton from './LibrarySettingsButton';
 import { useActiveLibraryId } from './useActiveLibraryId';
 
 const Header = memo(() => {
@@ -25,13 +26,18 @@ const Header = memo(() => {
       <SideBarHeaderLayout
         backTo={isAgentLibrary ? '/resource/library?tab=agents' : '/resource'}
         left={<LibraryHead id={id} />}
-        right={<LibraryFavoriteButton id={id} />}
         breadcrumb={[
           {
             href: `/resource/library/${id}`,
             title: t('tab.resource'),
           },
         ]}
+        right={
+          <>
+            <LibraryFavoriteButton id={id} />
+            <LibrarySettingsButton id={id} />
+          </>
+        }
       />
       {/*
         Search + create stay reachable from the sidebar no matter what the

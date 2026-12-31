@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   findByIds: vi.fn(),
   findBySlug: vi.fn(),
   getAccessLevel: vi.fn(),
+  getDocumentForViewer: vi.fn(),
   getResourceMeta: vi.fn(),
   getWorkspaceUsersPermissions: vi.fn(),
   isAncestorOf: vi.fn(async () => false),
@@ -117,6 +118,10 @@ vi.mock('@/server/services/resourcePermission', () => ({
 }));
 vi.mock('@/server/services/workspacePermission', () => ({
   hasWorkspaceScopedPermission: vi.fn(),
+}));
+vi.mock('@/server/services/documentAccess', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  getDocumentForViewer: mocks.getDocumentForViewer,
 }));
 vi.mock('@/server/services/knowledgeBaseAccess', () => ({
   assertContentsNotInRestrictedKnowledgeBase: mocks.assertContentsNotInRestrictedKnowledgeBase,
@@ -678,5 +683,56 @@ describe('documentRouter getFolderBreadcrumb', () => {
       { id: 'docs_root', name: 'Root', slug: 'root' },
     ]);
     expect(mocks.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe('documentRouter getDocumentById', () => {
+  const caller = () =>
+    documentRouter.createCaller({ serverDB: {}, userId: 'user-1', workspaceId: 'ws-1' } as any);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.assertContentsNotInRestrictedKnowledgeBase.mockResolvedValue(undefined);
+  });
+
+  // A reader shows the stored page's size notice from the server, the same
+  // measure a save reports, never the client's own serialization.
+  it('answers the stored page with its size', async () => {
+    const editorData = { root: { children: [], type: 'root' } };
+    mocks.getDocumentForViewer.mockResolvedValue({
+      content: '# Page',
+      editorData,
+      id: 'doc-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+
+    const doc = await caller().getDocumentById({ id: 'doc-1' });
+
+    expect(doc).toMatchObject({
+      id: 'doc-1',
+      size: {
+        bodyBytes: Buffer.byteLength(JSON.stringify(editorData)),
+        limit: null,
+        state: 'ok',
+      },
+    });
+  });
+
+  // A body in S3 is not read to be measured: its row carries its size.
+  it('measures a body stored in S3 by its recorded size', async () => {
+    mocks.getDocumentForViewer.mockResolvedValue({
+      bodyBytes: 900_000,
+      bodyKey: 'documents/doc-1/abc.json.gz',
+      content: '# Page',
+      editorData: { root: { children: [], type: 'root' } },
+      id: 'doc-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+
+    const doc = await caller().getDocumentById({ id: 'doc-1' });
+
+    expect(doc?.size).toMatchObject({ bodyBytes: 900_000 });
   });
 });

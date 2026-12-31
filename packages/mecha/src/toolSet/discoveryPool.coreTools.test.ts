@@ -62,13 +62,25 @@ describe('first-call core tools', () => {
     expect(functions).toContain('lobe-local-system____readFile');
     expect(functions).toContain('builtin-attachments____readAttachment');
     expect(functions.some((name) => name.startsWith('lobe-web-browsing____'))).toBe(true);
+    expect(functions.some((name) => name.startsWith('lobe-user-memory____'))).toBe(false);
+    expect(functions).not.toContain('lobe-cloud-sandbox____executeCode');
+  });
+
+  it('can run a command on the picked device without an activation turn', () => {
+    const picked = { device: { supportedTools: [] }, executionTarget: 'device' } as const;
+    expect(firstRequestFunctions(picked)).toContain('lobe-local-system____runCommand');
+    expect(firstRequestFunctions({ ...picked, localExecutionReady: false })).not.toContain(
+      'lobe-local-system____runCommand',
+    );
+  });
+
+  it('can search a linked knowledge base without an activation turn', () => {
+    expect(firstRequestFunctions()).toContain('builtin-knowledge-base____searchKnowledgeBase');
     expect(
-      functions.some(
-        (name) =>
-          name.startsWith('lobe-knowledge-base____') || name.startsWith('lobe-user-memory____'),
+      firstRequestFunctions({ hasEnabledKnowledgeBases: false }).some((name) =>
+        name.startsWith('builtin-knowledge-base____'),
       ),
     ).toBe(false);
-    expect(functions).not.toContain('lobe-cloud-sandbox____executeCode');
   });
 
   it('can execute in the selected sandbox without predeclaring a local executor', () => {

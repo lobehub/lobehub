@@ -1,8 +1,12 @@
 import { createStaticStyles, Flexbox } from '@lobehub/ui';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useUploadFiles } from '@/components/DragUploadZone';
+import {
+  type DroppedLocalPath,
+  type FolderUnsupportedReason,
+  useUploadFiles,
+} from '@/components/DragUploadZone';
 import { useHomeDailyBrief } from '@/hooks/useHomeDailyBrief';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
@@ -72,12 +76,28 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
   const provider = useAgentStore((s) =>
     agentByIdSelectors.getAgentModelProviderById(resolvedAgentId)(s),
   );
-  const { handleUploadFiles } = useUploadFiles({
+  const { canUploadImage, handleUploadFiles } = useUploadFiles({
     agentId: resolvedAgentId,
     contextKey: HOME_UPLOAD_CONTEXT_KEY,
     model,
     provider,
   });
+  // Provided by `EditorInput` only once the Home editor itself is mounted and
+  // the current Home chat can read local paths, so drops never silently hit
+  // `InputFallback` or a stale chat editor.
+  const [localPathHandler, setLocalPathHandler] = useState<
+    ((paths: DroppedLocalPath[]) => void) | null
+  >(null);
+  const [folderUnsupportedReason, setFolderUnsupportedReason] = useState<
+    FolderUnsupportedReason | undefined
+  >(undefined);
+  const handleLocalPathHandlerChange = useCallback(
+    (handler: ((paths: DroppedLocalPath[]) => void) | null) => {
+      setLocalPathHandler(() => handler);
+    },
+    [],
+  );
+  const enableLocalPathReference = !!localPathHandler;
 
   // Daily-generated input hint paired with the fixed Home greeting.
   const { currentPair } = useHomeDailyBrief();
@@ -94,6 +114,8 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
         loading={loading}
         placeholder={placeholder}
         send={send}
+        onFolderUnsupportedReasonChange={setFolderUnsupportedReason}
+        onLocalPathHandlerChange={handleLocalPathHandlerChange}
         onValueChange={onInputValueChange}
       />
     </div>
@@ -103,8 +125,12 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
     <Flexbox>
       <Flexbox ref={chatInputRef}>
         <InputDragUpload
+          enableLocalPathReference={enableLocalPathReference}
+          folderUnsupportedReason={folderUnsupportedReason}
           radius={HOME_INPUT_METRICS[density].radius}
           style={{ position: 'relative', zIndex: 1 }}
+          uploadImagesDirectly={canUploadImage}
+          onLocalPaths={localPathHandler ?? undefined}
           onUploadFiles={handleUploadFiles}
         >
           {editorSlot}

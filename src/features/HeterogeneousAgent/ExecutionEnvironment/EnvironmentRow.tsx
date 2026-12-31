@@ -174,7 +174,11 @@ const EnvironmentRow = ({
             </Text>
           </Flexbox>
         ) : device && providerType ? (
-          <DeviceCliNotice device={device} providerType={providerType} />
+          <DeviceCliNotice
+            device={device}
+            key={`${device.deviceId}:${providerType}`}
+            providerType={providerType}
+          />
         ) : null}
       </Flexbox>
     </div>

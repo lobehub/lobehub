@@ -45,6 +45,8 @@ const TaskInstruction = memo(() => {
   const persistedEditorData = useTaskStore(taskDetailSelectors.activeTaskEditorData);
   const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
   const taskWorkspaceId = useTaskStore(taskDetailSelectors.activeTaskWorkspaceId);
+  // The route may name the task by identifier; its lock events carry the database id.
+  const taskDatabaseId = useTaskStore(taskDetailSelectors.activeTaskDatabaseId);
   const persistedFiles = useTaskStore(taskDetailSelectors.activeTaskFiles);
   const updateTask = useTaskStore((s) => s.updateTask);
   const editor = useEditor();
@@ -70,6 +72,7 @@ const TaskInstruction = memo(() => {
     enabled: Boolean(taskId && canEditTask && taskWorkspaceId),
     isDirty: edited,
     resourceId: taskId ?? undefined,
+    stream: taskDatabaseId ? { id: taskDatabaseId, type: 'task' } : undefined,
   });
   // Read-only until the lock resolves, so the user can't start typing on a task
   // that turns out to be locked and get bounced mid-edit.

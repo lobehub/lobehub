@@ -16,8 +16,10 @@ import { langfuseEnv } from '@/envs/langfuse';
 import { toolsEnv } from '@/envs/tools';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
+import { isTrustedClientEnabled } from '@/libs/trusted-client';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { isLlmRelayDeploymentReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
 import {
   isLegacyPageCollabEnabled,
   isWorkspacePageCollabEnabled,
@@ -181,6 +183,8 @@ export const getServerGlobalConfig = async () => {
   const enableGatewayMode =
     ENABLE_BUSINESS_FEATURES || (!!appEnv.ENABLE_AGENT_GATEWAY && !!appEnv.AGENT_GATEWAY_URL);
 
+  const goDeviceGateway = goServesDevices();
+
   const config: GlobalServerConfig = {
     agentIdentityProviders:
       // A key alone cannot receive: the account secret is minted when
@@ -201,16 +205,16 @@ export const getServerGlobalConfig = async () => {
     ...(gatewayEnv.DEVICE_GATEWAY_PUBLIC_URL
       ? { deviceGatewayUrl: gatewayEnv.DEVICE_GATEWAY_PUBLIC_URL }
       : undefined),
+    // Clients log in to the Go gateway in another way.
+    ...(goDeviceGateway && { deviceGatewayEngine: 'go-v1', deviceGatewayUrl: goDeviceGateway }),
     disableEmailPassword: authEnv.AUTH_DISABLE_EMAIL_PASSWORD,
     enableBusinessFeatures: ENABLE_BUSINESS_FEATURES,
     enableEmailVerification: authEnv.AUTH_EMAIL_VERIFICATION,
     enableComposio: !!composioEnv.COMPOSIO_API_KEY,
     enableGatewayMode,
-    enableLobehubSkill: !!(appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID),
+    enableLobehubSkill: isTrustedClientEnabled(),
     enableMagicLink: authEnv.AUTH_ENABLE_MAGIC_LINK,
-    enableMarketTrustedClient: !!(
-      appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID
-    ),
+    enableMarketTrustedClient: isTrustedClientEnabled(),
     enablePageCollab: enableGatewayMode && isLegacyPageCollabEnabled(),
     enableUploadFileToServer: !!fileEnv.S3_SECRET_ACCESS_KEY,
     enableWorkspacePageCollab: enableGatewayMode && isWorkspacePageCollabEnabled(),
@@ -245,6 +249,10 @@ export const getServerGlobalConfig = async () => {
     oAuthSSOProviders: getBetterAuthSSOProviders(),
     // The provider's own issuer (`libs/oidc-provider/issuer.ts`).
     ...(appEnv.APP_URL ? { oidcIssuer: oidcIssuerUrl() } : undefined),
+    // Removing OIDC_SERVICE_URL, the way back to the built-in provider, brings the clients back too.
+    ...(authEnv.OIDC_SERVICE_URL && authEnv.OIDC_PUBLIC_URL
+      ? { oidcPublicUrl: authEnv.OIDC_PUBLIC_URL }
+      : undefined),
     sandbox: getSandboxDeployment(),
     systemAgent: {
       ...parseSystemAgent(appEnv.SYSTEM_AGENT),

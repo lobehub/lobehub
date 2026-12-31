@@ -1,8 +1,8 @@
 import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@lobechat/const/iconSize';
-import { Alert, Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Alert, Button, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { Loader2Icon, MonitorOffIcon } from 'lucide-react';
+import { MonitorOffIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -50,12 +50,7 @@ const Centered = ({ children, overPicture }: { children: ReactNode; overPicture?
 
 const Waiting = ({ overPicture, text }: { overPicture?: boolean; text: string }) => (
   <Centered overPicture={overPicture}>
-    <Icon
-      spin
-      icon={Loader2Icon}
-      size={ICON_SIZE.xxl}
-      style={{ color: cssVar.colorTextTertiary }}
-    />
+    <Spin size={ICON_SIZE.xxl} style={{ color: cssVar.colorTextTertiary }} variant={'network'} />
     <Text className={stylex.props(styles.message).className} type={'secondary'}>
       {text}
     </Text>
@@ -91,8 +86,18 @@ interface StageOverlayProps {
 const StageOverlay = memo<StageOverlayProps>(
   ({ closeLabel, deviceId, deviceName, onClose, onReopenSource, snapshot }) => {
     const { t } = useTranslation('device');
-    const { boot, connection, endReason, error, hasPicture, selected, sources, streaming } =
-      snapshot;
+    const {
+      boot,
+      connection,
+      endCode,
+      endReason,
+      error,
+      hasPicture,
+      selected,
+      sources,
+      streaming,
+      waiting,
+    } = snapshot;
     const access = missingAccess(snapshot);
     const shown = streaming ?? selected;
     const viewOnly =
@@ -142,6 +147,16 @@ const StageOverlay = memo<StageOverlayProps>(
             <Text className={stylex.props(styles.message).className} type={'secondary'}>
               {t(`streaming.ended.${endReason ?? 'unknown'}`, { name: deviceName })}
             </Text>
+            {endCode && (
+              <Flexbox horizontal gap={4} justify={'center'}>
+                <Text fontSize={12} type={'secondary'}>
+                  {t('streaming.ended.code')}
+                </Text>
+                <Text code fontSize={12} type={'secondary'}>
+                  {endCode}
+                </Text>
+              </Flexbox>
+            )}
           </Flexbox>
           <Flexbox horizontal gap={8} justify={'center'} wrap={'wrap'}>
             {endReason && LOCAL_NETWORK_END_REASONS.has(endReason) && (
@@ -152,7 +167,15 @@ const StageOverlay = memo<StageOverlayProps>(
         </Centered>
       );
     } else if (!sources) {
-      center = <Waiting text={t('streaming.status.connecting', { name: deviceName })} />;
+      center = (
+        <Waiting
+          text={
+            waiting === 'remote_control_asking'
+              ? t('streaming.status.remoteControlAsking', { name: deviceName })
+              : t('streaming.status.connecting', { name: deviceName })
+          }
+        />
+      );
     } else if (boot?.state === 'booting') {
       const name = sources.simulators.find((simulator) => simulator.udid === boot.udid)?.name;
       center = (

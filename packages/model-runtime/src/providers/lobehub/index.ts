@@ -15,7 +15,7 @@ const withToolResultAnchoring = (option: RouterOptionItem): RouterOptionItem => 
   ...option,
 });
 
-export const LobeHubAI = createRouterRuntime({
+export const lobehubRuntimeOptions: CreateRouterRuntimeOptions = {
   ...runtimeOptions,
   routers: async (options, context) => {
     const instances = typeof routers === 'function' ? await routers(options, context) : routers;
@@ -28,4 +28,6 @@ export const LobeHubAI = createRouterRuntime({
         : withToolResultAnchoring(router.options),
     }));
   },
-});
+};
+
+export const LobeHubAI = createRouterRuntime(lobehubRuntimeOptions);

@@ -80,7 +80,7 @@ optional:`),
     ).toEqual([
       { key: 'enabled', value: 'true' },
       { key: 'retries', value: '2' },
-      { key: 'resources', value: '["reference.md"]' },
+      { key: 'resources', value: 'reference.md' },
       { key: 'optional', value: '' },
     ]);
   });

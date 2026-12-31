@@ -4,8 +4,7 @@ export interface LocalMcpTool {
   description?: string;
   inputSchema?: Record<string, unknown>;
   /**
-   * The tool's MCP Apps metadata (thread entrypoint, display preference), kept
-   * by the server only while the user's `mcp_apps` flag is on.
+   * The tool's MCP Apps metadata (thread entrypoint, display preference).
    */
   mcpAppMeta?: NonNullable<ReturnType<typeof buildListedMcpAppMeta>>;
   toolName: string;

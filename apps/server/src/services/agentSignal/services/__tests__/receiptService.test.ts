@@ -3,9 +3,13 @@ import type { BaseAction, ExecutorResult } from '@lobechat/agent-signal';
 import { createSource } from '@lobechat/agent-signal';
 import { describe, expect, it, vi } from 'vitest';
 
+import { emitChange } from '@/server/services/realtime';
+
 import { AGENT_SIGNAL_POLICY_ACTION_TYPES } from '../../policies/types';
 import type { AgentSignalReceiptStore } from '../receiptService';
 import { persistAgentSignalReceipts, projectAgentSignalReceipts } from '../receiptService';
+
+vi.mock('@/server/services/realtime', () => ({ emitChange: vi.fn() }));
 
 const source = createSource({
   payload: {
@@ -120,6 +124,57 @@ describe('projectAgentSignalReceipts', () => {
 });
 
 describe('persistAgentSignalReceipts', () => {
+  const receiptFor = (id: string, userId: string) => ({
+    agentId: 'agent-1',
+    createdAt: 1,
+    detail: 'Saved this for future replies',
+    id,
+    kind: 'memory' as const,
+    sourceId: 'source-1',
+    sourceType: 'client.gateway.runtime_end',
+    status: 'applied' as const,
+    title: 'Memory saved',
+    topicId: 'topic-1',
+    userId,
+  });
+
+  it('tells the owners of the stored receipts, once each, so their open topics re-read', async () => {
+    vi.mocked(emitChange).mockClear();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store: AgentSignalReceiptStore = {
+      appendReceipt: vi.fn(async (receipt) => {
+        if (receipt.id === 'receipt-lost') throw new Error('redis unavailable');
+        return true;
+      }),
+      listReceipts: vi.fn(),
+    };
+
+    await persistAgentSignalReceipts(
+      [
+        receiptFor('receipt-1', 'user-1'),
+        receiptFor('receipt-2', 'user-1'),
+        receiptFor('receipt-lost', 'user-2'),
+      ],
+      { store },
+    );
+
+    expect(emitChange).toHaveBeenCalledTimes(1);
+    expect(emitChange).toHaveBeenCalledWith('agentsignal', { userIds: ['user-1'] });
+  });
+
+  it('tells nobody when no receipt was stored', async () => {
+    vi.mocked(emitChange).mockClear();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store: AgentSignalReceiptStore = {
+      appendReceipt: vi.fn().mockRejectedValue(new Error('redis unavailable')),
+      listReceipts: vi.fn(),
+    };
+
+    await persistAgentSignalReceipts([receiptFor('receipt-1', 'user-1')], { store });
+
+    expect(emitChange).not.toHaveBeenCalled();
+  });
+
   it('persists all receipts with the configured TTL', async () => {
     const store: AgentSignalReceiptStore = {
       appendReceipt: vi.fn().mockResolvedValue(true),

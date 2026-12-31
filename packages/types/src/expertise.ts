@@ -251,3 +251,11 @@ export interface ExpertiseIngestHistoryOptions {
   limit?: number;
   topicIds?: string[];
 }
+
+/**
+ * `rejectedReason` of a lesson the nightly upkeep archived because it stopped coming up in
+ * practice, as opposed to one a person archived (no reason) or a merge folded into another.
+ */
+export const EXPERTISE_RETIRED_UNUSED = 'unused';
+/** How long a lesson may go without coming up before the upkeep may archive it. */
+export const EXPERTISE_UNUSED_DAYS = 90;

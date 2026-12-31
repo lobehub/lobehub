@@ -20,6 +20,8 @@ export interface DocumentReferenceItem {
   documentId: string;
   /** Referenced in an earlier turn only, so listed without content. */
   earlierTurn?: boolean;
+  /** The lookup found no such document for this agent, so `readDocument` cannot read it either. */
+  notFound?: boolean;
   /** Document title */
   title?: string;
   /** Whether `content` was cut short of the full document */
@@ -40,9 +42,9 @@ const escapeAttr = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 const READABLE_HINT =
-  'The user referenced the following agent documents. Use their content as context. When a document is marked truncated, earlier_turn or unavailable, read it in full with the lobe-agent-documents readDocument tool using its id.';
+  'The user referenced the following agent documents. Use their content as context. When a document is marked truncated, earlier_turn or unavailable, read it in full with the lobe-agent-documents readDocument tool using its id. One marked not_found was deleted or belongs to another agent: do not try to read it, tell the user instead.';
 const UNREADABLE_HINT =
-  'The user referenced the following agent documents. Use their content as context. A document marked truncated only includes its beginning, and one marked earlier_turn or unavailable has no content here; you cannot read more of them in this conversation, so tell the user when the answer depends on the missing part.';
+  'The user referenced the following agent documents. Use their content as context. A document marked truncated only includes its beginning, and one marked earlier_turn, unavailable or not_found has no content here; you cannot read more of them in this conversation, so tell the user when the answer depends on the missing part.';
 
 const formatDocumentReferences = (
   items: DocumentReferenceItem[],
@@ -69,7 +71,7 @@ const formatDocumentReferences = (
     }
 
     if (item.content === undefined) {
-      lines.push(`<document ${attrs} status="unavailable" />`);
+      lines.push(`<document ${attrs} status="${item.notFound ? 'not_found' : 'unavailable'}" />`);
       continue;
     }
 

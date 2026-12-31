@@ -1,4 +1,5 @@
 import { createAsyncRouteContext } from '@/libs/trpc/async/context';
+import { toLoggableDatabaseError } from '@/libs/trpc/utils/databaseErrorLog';
 import { createResponseMeta } from '@/libs/trpc/utils/responseMeta';
 import { asyncRouter } from '@/server/routers/async';
 
@@ -12,7 +13,7 @@ export const asyncTRPCHandler = createTRPCHandler({
   endpoint: '/trpc/async',
   onError: ({ error, path, type }) => {
     console.info(`Error in tRPC handler (async) on path: ${path}, type: ${type}`);
-    console.error(error);
+    console.error(toLoggableDatabaseError(error));
   },
   responseMeta: createResponseMeta,
   router: asyncRouter,

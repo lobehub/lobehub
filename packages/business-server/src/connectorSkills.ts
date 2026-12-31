@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { BuiltinSkill } from '@lobechat/types';
+import type { BuiltinSkill, BuiltinSkillManifest } from '@lobechat/types';
 
 /**
  * Skills that only a business deployment offers, e.g. ones that teach a
@@ -7,14 +7,22 @@ import type { BuiltinSkill } from '@lobechat/types';
  *
  * At runtime they behave like builtin skills: the server lists them in a run's
  * skill pool, `activateSkill` returns their content and the agent-document
- * file view shows them. They never reach client-side skill listings, and a run
- * only gets one when {@link resolveBusinessConnectorSkillIds} offers it. The
- * open-source build has none.
+ * file view shows them. Clients only see the ones
+ * {@link listBusinessSkillManifests} returns, and a run only gets one when
+ * {@link resolveBusinessConnectorSkillIds} offers it. The open-source build has
+ * none.
  *
  * Loaded once per operation while its skill pool is built, and again on each
  * skill activation and skill file read, so implementations should cache.
  */
 export const loadBusinessConnectorSkills = async (): Promise<BuiltinSkill[]> => [];
+
+/**
+ * The skills of {@link loadBusinessConnectorSkills} an agent's skill list shows,
+ * so each agent can turn them off. Sent to the client, so never the content.
+ * Leave out the ones that follow another switch, such as a connector's.
+ */
+export const listBusinessSkillManifests = async (): Promise<BuiltinSkillManifest[]> => [];
 
 export interface BusinessConnectorSkillContext {
   /** The agent the run is for, so connectors resolve as they will in the run. */

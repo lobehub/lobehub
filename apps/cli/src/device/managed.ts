@@ -165,6 +165,8 @@ export interface ManagedDeviceToken {
    * lifetime even when the two clocks disagree.
    */
   issuedAt: number;
+  /** Optional server-directed `@lobehub/cli` version for fleet pinning or rollback. */
+  targetCliVersion?: string;
   token: string;
 }
 
@@ -182,6 +184,7 @@ export type ManagedTokenExchangeResult =
 /** The token route's 200 body. `expiresAt` is RFC 3339 with a `Z` or an offset. */
 const managedTokenResponseSchema = z.object({
   expiresAt: z.iso.datetime({ offset: true }),
+  targetCliVersion: z.string().min(1).optional(),
   token: z.string().min(1),
 });
 
@@ -230,6 +233,7 @@ export async function exchangeManagedDeviceToken({
     expiresAt: dayjs(parsed.data.expiresAt).valueOf(),
     issuedAt: serverDate?.isValid() ? serverDate.valueOf() : Date.now(),
     status: 'issued',
+    ...(parsed.data.targetCliVersion ? { targetCliVersion: parsed.data.targetCliVersion } : {}),
     token: parsed.data.token,
   };
 }

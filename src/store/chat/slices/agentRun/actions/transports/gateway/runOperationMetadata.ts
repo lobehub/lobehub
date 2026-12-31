@@ -1,3 +1,6 @@
+import type { UIChatMessage } from '@lobechat/types';
+
+import { isGoOperation } from '@/helpers/topicHarness';
 import type { Operation, OperationMetadata } from '@/store/chat/slices/operation/types';
 
 /**
@@ -29,6 +32,16 @@ export const gatewayRunOperationMetadata = ({
 });
 
 /**
+ * Whether an op mirrors a Go turn on a thread.
+ *
+ * Use when:
+ * - Judging a run by what its topic row says. Such a turn never touches the row: it is marked on
+ *   the thread, and its own subscription finds out when it is over.
+ */
+export const isIndependentThreadRun = ({ context, metadata }: Operation): boolean =>
+  !!context.threadId && isGoOperation(metadata.serverOperationId);
+
+/**
  * Whether a hub `op_lifecycle` notice reports the end of a run the user stopped in this tab.
  *
  * Use when:
@@ -52,3 +65,29 @@ export const isLocalStopNotice = (
       op.status === 'cancelled' &&
       op.metadata.serverOperationId === notice.operationId,
   );
+
+/** When the run began that a window reconnects to. */
+export const resolveRunStartTime = (
+  messagesMap: Record<string, UIChatMessage[]>,
+  assistantMessageId: string,
+  startedAt?: string,
+): number | undefined => {
+  // The message lookup races this reconnect's SWR against the messages-list
+  // fetch, so on a cold boot `messagesMap` can still be empty — the marker
+  // stamp is what keeps the anchor correct in exactly that case.
+  const markerStartedAt = startedAt ? Date.parse(startedAt) : Number.NaN;
+  const assistantMessage = Object.values(messagesMap)
+    .flat()
+    .find((m) => m.id === assistantMessageId);
+
+  // `createdAt` is typed as a number but, after a DB rehydrate, it can arrive
+  // as a Date / ISO string (the message service casts rows `as unknown` without
+  // converting). Normalize to epoch ms here so the elapsed-time math stays a
+  // number — passing a string/Invalid Date straight through makes
+  // `Date.now() - startTime` resolve to NaN and renders as "NaN:NaN".
+  const assistantMessageStart = assistantMessage?.createdAt
+    ? new Date(assistantMessage.createdAt).getTime()
+    : Number.NaN;
+
+  return [markerStartedAt, assistantMessageStart].find(Number.isFinite);
+};

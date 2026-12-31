@@ -1,5 +1,6 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import {
   createEditLocalFileInspector,
   createGlobLocalFilesInspector,
@@ -10,14 +11,14 @@ import {
 } from '@lobechat/shared-tool-ui/inspectors';
 import { RunCommandRender } from '@lobechat/shared-tool-ui/renders';
 import {
-  highlightTextStyles,
-  inspectorTextStyles,
-  shinyTextStyles,
-} from '@lobechat/shared-tool-ui/styles';
+  ToolResult,
+  ToolResultCode,
+  ToolResultDiff,
+  ToolResultOutput,
+  ToolResultText,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinInspector, BuiltinInspectorProps, BuiltinRenderProps } from '@lobechat/types';
-import { CodeDiff, Highlighter, Markdown } from '@lobehub/ui';
 import { Skeleton } from '@lobehub/ui';
-import { cx } from '@lobehub/ui';
 import path from 'path-browserify-esm';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -75,17 +76,11 @@ const KimiLabelInspector = memo<KimiLabelInspectorProps>(
     const value = args?.[field] || partialArgs?.[field] || '';
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-          {label}
-        </span>
-        {value && (
-          <>
-            <span>: </span>
-            <span className={highlightTextStyles.primary}>{value}</span>
-          </>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        subject={field === 'url' ? value.replace(/^https?:\/\//i, '') : value}
+        title={label}
+      />
     );
   },
 );
@@ -136,19 +131,19 @@ const EditInspector = memo<BuiltinInspectorProps<KimiEditArgs, EditState>>(
 );
 EditInspector.displayName = 'KimiCodeEditInspector';
 
+const getLanguage = (filePath?: string) =>
+  path
+    .extname(filePath ?? '')
+    .slice(1)
+    .toLowerCase() || undefined;
+
 const TextResult = memo<BuiltinRenderProps>(({ content }) => {
   if (!content) return null;
 
   return (
-    <Highlighter
-      wrap
-      language="text"
-      showLanguage={false}
-      style={{ maxHeight: 240, overflow: 'auto' }}
-      variant="borderless"
-    >
-      {content}
-    </Highlighter>
+    <ToolResult>
+      <ToolResultOutput>{content}</ToolResultOutput>
+    </ToolResult>
   );
 });
 TextResult.displayName = 'KimiCodeTextResult';
@@ -157,29 +152,22 @@ const MarkdownResult = memo<BuiltinRenderProps>(({ content }) => {
   if (!content) return null;
 
   return (
-    <Markdown style={{ maxHeight: 320, overflow: 'auto' }} variant="chat">
-      {content}
-    </Markdown>
+    <ToolResult>
+      <ToolResultText>{content}</ToolResultText>
+    </ToolResult>
   );
 });
 MarkdownResult.displayName = 'KimiCodeMarkdownResult';
 
 const ReadRender = memo<BuiltinRenderProps<KimiFileArgs>>(({ args, content }) => {
-  const filePath = args?.path ?? '';
   const source = useMemo(() => stripKimiLineNumbers(content ?? ''), [content]);
 
   if (!source) return null;
 
   return (
-    <Highlighter
-      wrap
-      language={path.extname(filePath).slice(1).toLowerCase() || 'text'}
-      showLanguage={false}
-      style={{ maxHeight: 240, overflow: 'auto' }}
-      variant="borderless"
-    >
-      {source}
-    </Highlighter>
+    <ToolResult>
+      <ToolResultCode language={getLanguage(args?.path)}>{source}</ToolResultCode>
+    </ToolResult>
   );
 });
 ReadRender.displayName = 'KimiCodeReadRender';
@@ -188,28 +176,16 @@ const WriteRender = memo<BuiltinRenderProps<KimiFileArgs>>(({ args }) => {
   if (!args) return <Skeleton.Text rows={4} />;
   if (!args.content) return null;
 
-  const extension = path
-    .extname(args.path ?? '')
-    .slice(1)
-    .toLowerCase();
-  if (extension === 'md' || extension === 'mdx') {
-    return (
-      <Markdown style={{ maxHeight: 240, overflow: 'auto' }} variant="chat">
-        {args.content}
-      </Markdown>
-    );
-  }
+  const language = getLanguage(args.path);
 
   return (
-    <Highlighter
-      wrap
-      language={extension || 'text'}
-      showLanguage={false}
-      style={{ maxHeight: 240, overflow: 'auto' }}
-      variant="borderless"
-    >
-      {args.content}
-    </Highlighter>
+    <ToolResult>
+      {language === 'md' || language === 'mdx' ? (
+        <ToolResultText>{args.content}</ToolResultText>
+      ) : (
+        <ToolResultCode language={language}>{args.content}</ToolResultCode>
+      )}
+    </ToolResult>
   );
 });
 WriteRender.displayName = 'KimiCodeWriteRender';
@@ -217,17 +193,15 @@ WriteRender.displayName = 'KimiCodeWriteRender';
 const EditRender = memo<BuiltinRenderProps<KimiEditArgs>>(({ args }) => {
   if (!args) return <Skeleton.Text rows={4} />;
 
-  const filePath = args.path ?? '';
   return (
-    <CodeDiff
-      fileName={path.basename(filePath) || filePath}
-      language={path.extname(filePath).slice(1).toLowerCase() || undefined}
-      newContent={args.new_string ?? ''}
-      oldContent={args.old_string ?? ''}
-      showHeader={!!filePath}
-      variant="borderless"
-      viewMode="unified"
-    />
+    <ToolResult>
+      <ToolResultDiff
+        fileName={path.basename(args.path ?? '')}
+        language={getLanguage(args.path)}
+        newContent={args.new_string ?? ''}
+        oldContent={args.old_string ?? ''}
+      />
+    </ToolResult>
   );
 });
 EditRender.displayName = 'KimiCodeEditRender';
@@ -245,7 +219,7 @@ export const KimiCodeInspectors: Record<string, BuiltinInspector> = {
   ) as BuiltinInspector,
   [KimiCodeApiName.Glob]: createGlobLocalFilesInspector(KimiCodeApiName.Glob) as BuiltinInspector,
   [KimiCodeApiName.Grep]: createGrepContentInspector({
-    noResultsKey: 'No results',
+    noResultsKey: 'builtins.lobe-local-system.inspector.noResults',
     translationKey: KimiCodeApiName.Grep,
   }) as BuiltinInspector,
   [KimiCodeApiName.Read]: createReadLocalFileInspector(KimiCodeApiName.Read) as BuiltinInspector,

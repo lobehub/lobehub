@@ -27,8 +27,14 @@ const numberOption = (value: string) => {
 const NO_RUN_THREAD =
   'Opening a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
 
+const NO_RUN_GATHER_THREAD =
+  'Moving messages into a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
+
 const NO_RUN_RENAME_THREAD =
   'No running Agent conversation to rename a Thread in: pass <threadId> and --channel <channelId> (from `lh channel list`) to rename a Thread as yourself';
+
+const NO_RUN_DECIDE =
+  'Putting decisions needs a running Agent: run it from the Agent run that asks';
 
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
@@ -311,6 +317,33 @@ export const registerChannelCommand = (program: Command) => {
   configureListThreads(thread.command('list'));
   configureCreateThread(thread.command('create'));
   thread
+    .command('gather [messageIds...]')
+    .description(
+      'Move messages of this Channel’s main timeline into a Thread under the earliest of them: by default your requester’s latest messages and your answers. The run goes on, and its answer is posted in that Thread',
+    )
+    .requiredOption(
+      '-t, --title <title>',
+      'Short title for the Thread, in the requester’s language (at most 100 characters)',
+    )
+    .option(
+      '--requested',
+      'The person asked for it; needed where Agents may not open Threads on their own',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (messageIds: string[], options: { requested?: boolean; title: string }) => {
+      if (!inChannelRun()) throw new Error(NO_RUN_GATHER_THREAD);
+      const channel = await getChannelApi();
+      if (!channel.gatherThread)
+        throw new Error('This server does not support moving messages into a Thread');
+      outputJson(
+        await channel.gatherThread.mutate({
+          ...(messageIds.length > 0 && { messageIds }),
+          ...(options.requested && { requested: true }),
+          title: options.title,
+        }),
+      );
+    });
+  thread
     .command('rename [threadId]')
     .description(
       'Rename a Thread in the current Channel (omit threadId to rename the Thread you are answering in), or pass --channel <channelId> with a threadId as yourself',
@@ -446,11 +479,11 @@ export const registerChannelCommand = (program: Command) => {
   channel
     .command('decide')
     .description(
-      'Put a round of calls and work to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card',
+      'Put a round of calls and work, or a report with what waits for them, to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card, or goes to the Thread an item names as its `source`. In a scheduled Task the card goes where the Task posts its results, or to your direct conversation with its owner',
     )
     .requiredOption(
       '-f, --file <path>',
-      'JSON file `{ "title"?, "items": [...] }` (1 to 10 items, as the builtin requestDecisions takes them); - reads stdin',
+      'JSON file `{ "title"?, "report"?, "items": [...] }` (up to 10 items, at least 1 without a report, as the builtin requestDecisions takes them); - reads stdin',
     )
     .option(
       '--request-key <key>',
@@ -458,7 +491,7 @@ export const registerChannelCommand = (program: Command) => {
     )
     .option('--json', 'Print structured JSON')
     .action(async (options: { file: string; requestKey?: string }) => {
-      if (!inChannelRun()) throw new Error(NO_RUN_POST);
+      if (!inChannelRun()) throw new Error(NO_RUN_DECIDE);
       let input: ChannelRequestDecisionsParams;
       try {
         const raw =

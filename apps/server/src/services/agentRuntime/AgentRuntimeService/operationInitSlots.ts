@@ -74,6 +74,7 @@ export const buildPreInitState = (
     initialLlmCalls = 0,
     initialStepCount = 0,
     interventionResolution,
+    maxLlmCalls,
     maxSteps,
     modelRuntimeConfig,
     operationId,
@@ -118,6 +119,7 @@ export const buildPreInitState = (
       documentId: appContext?.documentId ?? undefined,
       editingAgentId: appContext?.editingAgentId,
       editingGroupId: appContext?.editingGroupId,
+      engineNote: appContext?.engineNote,
       groupId: appContext?.groupId ?? undefined,
       lineage: {
         isSubAgent: appContext?.isSubAgent,
@@ -138,6 +140,7 @@ export const buildPreInitState = (
       userId,
       workspaceId,
     },
+    maxLlmCalls,
     maxSteps,
     // modelRuntimeConfig at state level for executor fallback
     modelRuntimeConfig,
@@ -171,6 +174,7 @@ export const buildPreInitState = (
     principal: {
       actor: {
         bot: botContext,
+        isolatedVisitorUserId: params.isolatedVisitorUserId,
         shareVisitor: agentShareVisitor,
       },
       audit: { clientIp: appContext?.clientIp, userAgent: appContext?.userAgent },

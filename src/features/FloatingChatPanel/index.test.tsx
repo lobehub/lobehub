@@ -175,6 +175,10 @@ vi.mock('@/features/Conversation/hooks/useChatFollowUp', () => ({
   useChatFollowUp: () => ({}),
 }));
 
+vi.mock('@/features/Conversation/hooks/useNextMessageSuggestion', () => ({
+  useNextMessageSuggestion: () => ({}),
+}));
+
 vi.mock('@/store/agent', () => ({
   useAgentStore: () => undefined,
 }));

@@ -1,0 +1,7 @@
+{
+  "source": {
+    "kind": "simulator",
+    "udid": "A1B2-C3"
+  },
+  "type": "select"
+}

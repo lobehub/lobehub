@@ -1,8 +1,8 @@
 import { LOBE_DEFAULT_MODEL_LIST, ModelProvider } from 'model-bank';
-import urlJoin from 'url-join';
 
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime/createRuntime';
+import { joinBaseURL, stripBaseURLPath } from '../../utils/baseURL';
 import { detectModelProvider, processMultiProviderModelList } from '../../utils/modelParse';
 import { responsesAPIModels } from '../openai/modelId';
 import { resolveProviderRouteModels } from '../utils/resolveProviderRouteModels';
@@ -149,7 +149,7 @@ const DEFAULT_BASE_URL = 'https://aihubmix.com';
 // DEFAULT_BASE_URL), stripping a trailing version suffix (e.g. /v1) so the
 // per-route suffixes below aren't doubled (…/v1/v1, …/v1/gemini).
 const resolveBaseURL = (options: { baseURL?: string | null }) =>
-  options.baseURL?.trim().replace(/\/v\d+[a-z]*\/?$/, '') || DEFAULT_BASE_URL;
+  stripBaseURLPath(options.baseURL?.trim() ?? '', /\/v\d+[a-z]*\/?$/) || DEFAULT_BASE_URL;
 
 export const params: CreateRouterRuntimeOptions = {
   debug: {
@@ -165,8 +165,9 @@ export const params: CreateRouterRuntimeOptions = {
     // Derive the gateway root from the configured client baseURL (stripping the
     // trailing /v1 etc.), falling back to the default gateway. This way a user who
     // points AiHubMix at a custom/backup endpoint fetches the model list from it too.
-    const clientBaseURL = ((client as any).baseURL as string) || urlJoin(DEFAULT_BASE_URL, '/v1');
-    const rootBaseURL = clientBaseURL.replace(/\/v\d+[a-z]*\/?$/, '') || DEFAULT_BASE_URL;
+    const clientBaseURL =
+      ((client as any).baseURL as string) || joinBaseURL(DEFAULT_BASE_URL, '/v1');
+    const rootBaseURL = stripBaseURLPath(clientBaseURL, /\/v\d+[a-z]*\/?$/) || DEFAULT_BASE_URL;
 
     // AiHubMix exposes two model list endpoints:
     // - https://aihubmix.com/v1/models     — returns per-user-group list only (~256 models)
@@ -178,7 +179,7 @@ export const params: CreateRouterRuntimeOptions = {
     const timeoutId = setTimeout(() => controller.abort(), 10_000);
 
     try {
-      const response = await fetch(urlJoin(rootBaseURL, '/api/v1/models'), {
+      const response = await fetch(joinBaseURL(rootBaseURL, '/api/v1/models'), {
         headers: {
           'Authorization': `Bearer ${apiKey}`,
           'APP-Code': 'LobeHub',
@@ -213,14 +214,14 @@ export const params: CreateRouterRuntimeOptions = {
       models: LOBE_DEFAULT_MODEL_LIST.map((m) => m.id).filter(
         (id) => detectModelProvider(id) === 'google',
       ),
-      options: { baseURL: urlJoin(resolveBaseURL(options), '/gemini') },
+      options: { baseURL: joinBaseURL(resolveBaseURL(options), '/gemini') },
     },
     {
       apiType: 'xai',
       models: LOBE_DEFAULT_MODEL_LIST.map((m) => m.id).filter(
         (id) => detectModelProvider(id) === 'xai',
       ),
-      options: { baseURL: urlJoin(resolveBaseURL(options), '/v1') },
+      options: { baseURL: joinBaseURL(resolveBaseURL(options), '/v1') },
     },
     {
       apiType: 'deepseek',
@@ -233,12 +234,12 @@ export const params: CreateRouterRuntimeOptions = {
         LOBE_DEFAULT_MODEL_LIST,
         runtimeContext?.model,
       ),
-      options: { baseURL: urlJoin(resolveBaseURL(options), '/v1') },
+      options: { baseURL: joinBaseURL(resolveBaseURL(options), '/v1') },
     },
     {
       apiType: 'openai',
       options: {
-        baseURL: urlJoin(resolveBaseURL(options), '/v1'),
+        baseURL: joinBaseURL(resolveBaseURL(options), '/v1'),
         chatCompletion: {
           useResponseModels: [...Array.from(responsesAPIModels), /gpt-\d(?!\d)/, /^o\d/],
         },

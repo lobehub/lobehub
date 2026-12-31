@@ -199,7 +199,10 @@ export interface PersonaTemplateProps extends ExtractorTemplateProps {
   userProfile?: string;
 }
 
-export interface PersonaExtractorOptions extends ExtractorOptions, PersonaTemplateProps {}
+export interface PersonaExtractorOptions extends ExtractorOptions, PersonaTemplateProps {
+  /** Extra metadata merged onto the model call (e.g. platform billing markers). */
+  metadata?: Record<string, unknown>;
+}
 
 export interface UserPersonaExtractionResult {
   diff?: string | null;

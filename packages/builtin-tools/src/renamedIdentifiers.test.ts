@@ -7,18 +7,25 @@ import { builtinTools, resolveUninstalledBuiltinTools } from './index';
 const registered = new Set(builtinTools.map((tool) => tool.identifier));
 const LEGACY_IDS = [
   'lobe-acceptance-evidence',
+  'lobe-agent-builder',
   'lobe-attachments',
   'lobe-brief',
   'lobe-calculator',
   'lobe-goal-report',
   'lobe-goal-supervisor',
+  'lobe-group-agent-builder',
+  'lobe-group-management',
+  'lobe-knowledge-base',
   'lobe-mcp-events',
+  'lobe-page-agent',
   'lobe-self-feedback-intent',
   'lobe-skill-maintainer',
+  'lobe-skill-store',
   'lobe-verify',
   'lobe-video-generation',
   'lobe-webhook',
   'lobe-webhook-delivery',
+  'lobe-work',
 ];
 
 describe('renamed builtin tools', () => {

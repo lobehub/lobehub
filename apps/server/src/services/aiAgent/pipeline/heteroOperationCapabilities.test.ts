@@ -86,6 +86,21 @@ describe('heteroOperationCapabilities', () => {
     );
   });
 
+  it('lets a Task run put a card to its person, and post nowhere else', () => {
+    const task = { channelsEnabled: true, taskId: 'task_1' };
+    expect(heteroOperationCapabilities('report daily', task)).toContain('channel:decide');
+    expect(heteroOperationCapabilities('report daily', task)).not.toContain('channel:post');
+    expect(heteroOperationCapabilities('report daily', { taskId: 'task_1' })).not.toContain(
+      'channel:decide',
+    );
+    expect(heteroOperationCapabilities('hi', { ...task, agentSent: true })).not.toContain(
+      'channel:decide',
+    );
+    expect(heteroOperationCapabilities('hi', { ...task, channel: true })).not.toContain(
+      'channel:decide',
+    );
+  });
+
   it('keeps acceptance evidence out of a run with no Task', () => {
     expect(heteroOperationCapabilities('fix the build', {})).not.toContain('acceptance:evidence');
   });

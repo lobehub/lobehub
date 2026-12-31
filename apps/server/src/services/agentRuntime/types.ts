@@ -23,6 +23,7 @@ import type {
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
   LobeAgentChatConfig,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
@@ -573,6 +574,8 @@ export interface OperationCreationParams {
     documentId?: string | null;
     editingAgentId?: string;
     editingGroupId?: string;
+    /** Why the run has its engine, stored on `state.origin.engineNote`. */
+    engineNote?: RunEngineNote;
     groupId?: string | null;
     isSubAgent?: boolean;
     /**
@@ -691,6 +694,8 @@ export interface OperationCreationParams {
     sourceOperationId: string;
     sourceToolMessageIds: string[];
   };
+  /** Owner-scoped execution without owner context or any share grant. */
+  isolatedVisitorUserId?: string;
   /**
    * The client that started this run can execute relayed LLM attempts
    * (`llm_execute`). Stored on `state.host.llmExecutor`; a sub-agent run
@@ -698,6 +703,8 @@ export interface OperationCreationParams {
    * channel (`channelOperationId`).
    */
   llmExecutor?: AgentRunLlmExecutor;
+  /** See `AgentState.maxLlmCalls`. */
+  maxLlmCalls?: number;
   maxSteps?: number;
   modelRuntimeConfig?: any;
   /** Marks the source claim non-rollbackable once deterministic runtime state is durable. */

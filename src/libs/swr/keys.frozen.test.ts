@@ -58,8 +58,6 @@ const LEGACY_SWR_KEYS = [
   'goalKeys.pendingForIsland',
   'imageKeys.generationStatus',
   'imessageKeys.bridgeStatus',
-  'inboxKeys.unreadCount',
-  'inboxKeys.unreadMentions',
   'localFileKeys.claudeCodeMemory',
   'localFileKeys.gitWorkingTreeFiles',
   'localFileKeys.preview',

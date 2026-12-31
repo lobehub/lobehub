@@ -10,9 +10,11 @@ import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import DeviceStage from './DeviceStage';
 import FileTransfers from './FileTransfers';
+import { canvasPictureGeometry } from './pictureGeometry';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
+import SystemKeysNotice from './SystemKeysNotice';
 import UnlockPanel from './UnlockPanel';
 import { useRemoteCursor } from './useRemoteCursor';
 import ViewerActions from './ViewerActions';
@@ -28,8 +30,8 @@ const styles = stylex.create({
     width: '100%',
     height: '100%',
     objectFit: 'contain',
-    // Clicking the picture focuses it for typing; only keyboard focus draws the ring.
-    outline: { 'default': 'none', ':focus-visible': `2px solid ${cssVar.colorPrimary}` },
+    // Keep the picture unobstructed while allowing forced-colors mode to show focus.
+    outline: { 'default': null, ':focus-visible': '2px solid transparent' },
     outlineOffset: '-2px',
     touchAction: 'none',
   },
@@ -79,6 +81,7 @@ const StreamViewer = memo<StreamViewerProps>(
       snapshot.body && snapshot.body.udid === snapshot.streaming ? snapshot.body.body : undefined;
 
     useEffect(() => viewer.attachCanvas(canvasRef.current!), [viewer]);
+    const [picture] = useState(() => canvasPictureGeometry(() => canvasRef.current));
     useRemoteCursor(canvasRef, snapshot);
 
     // Back to the picture after picking a source, so typing reaches the stream again. The picker's
@@ -151,6 +154,7 @@ const StreamViewer = memo<StreamViewerProps>(
             />
           )}
           <canvas
+            data-lobe-focus-ring="off"
             data-testid={'stream-canvas'}
             ref={canvasRef}
             tabIndex={0}
@@ -168,9 +172,11 @@ const StreamViewer = memo<StreamViewerProps>(
             }}
           />
           <UnlockPanel deviceId={deviceId} deviceName={name} snapshot={snapshot} viewer={viewer} />
+          <SystemKeysNotice deviceName={name} snapshot={snapshot} />
           {!simulatorsOnly && (
             <FileTransfers
               deviceName={name}
+              picture={picture}
               snapshot={snapshot}
               viewer={viewer}
               onDropped={() => canvasRef.current?.focus()}

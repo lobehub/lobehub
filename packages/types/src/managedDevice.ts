@@ -53,6 +53,20 @@ export const isCodingPlanDevice = (device: {
   metadata?: Record<string, string> | null;
 }): boolean => isManagedCloudDevice(device) && device.metadata?.source === 'coding-plan';
 
+/** Metadata role value identifying a hidden platform-managed coding-plan Brain node. */
+export const HIDDEN_BRAIN_DEVICE_ROLE = 'coding-plan-brain';
+
+/**
+ * Whether a device is a hidden platform-managed Brain node (runs locked-down
+ * Claude Code with independent egress IP and in-memory OAuth credentials).
+ * Hidden from user device lists and blocked from interactive terminal, tunnel,
+ * file browsing, and `lh device exec` entry points.
+ */
+export const isHiddenBrainDevice = (device: {
+  identitySource?: string | null;
+  metadata?: Record<string, string> | null;
+}): boolean => isManagedCloudDevice(device) && device.metadata?.role === HIDDEN_BRAIN_DEVICE_ROLE;
+
 /** Phases from which the provider cannot bring a managed device online. */
 const UNWAKEABLE_MANAGED_DEVICE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
 

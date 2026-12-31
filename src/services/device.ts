@@ -120,6 +120,26 @@ class DeviceService {
     return lambdaClient.device.getAgentProfile.query(input);
   }
 
+  /** Newest release of an agent CLI; `latestVersion` is `null` when unknown. */
+  getAgentCliLatestVersion(agentType: string) {
+    return lambdaClient.device.getAgentCliLatestVersion.query({ agentType });
+  }
+
+  /** Start installing an agent CLI on a device; the device returns the running job. */
+  startAgentCliInstall(input: Parameters<DeviceClient['startAgentCliInstall']['mutate']>[0]) {
+    return lambdaClient.device.startAgentCliInstall.mutate(input);
+  }
+
+  /** Start updating an agent CLI on a device; the device returns the running job. */
+  startAgentCliUpdate(input: Parameters<DeviceClient['startAgentCliUpdate']['mutate']>[0]) {
+    return lambdaClient.device.startAgentCliUpdate.mutate(input);
+  }
+
+  /** The latest agent CLI install or update on a device, for polling a running one. */
+  getAgentCliJob(input: Parameters<DeviceClient['getAgentCliJob']['query']>[0]) {
+    return lambdaClient.device.getAgentCliJob.query(input);
+  }
+
   /** Scan a device for every known heterogeneous agent type in one pass. */
   scanAgents(input: Parameters<DeviceClient['scanAgents']['query']>[0]) {
     return lambdaClient.device.scanAgents.query(input);

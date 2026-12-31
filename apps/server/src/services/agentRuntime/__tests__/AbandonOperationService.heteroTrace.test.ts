@@ -8,8 +8,10 @@ const mocks = vi.hoisted(() => ({
   finishAgentRunMeter: vi.fn(async () => undefined),
   recordCompletion: vi.fn(async () => undefined),
   settleHeteroTrace: vi.fn(async () => true),
+  settleRunResources: vi.fn(),
 }));
 
+vi.mock('../settleRunResources', () => ({ settleRunResources: mocks.settleRunResources }));
 vi.mock('@/business/server/agent-run/runMeter', () => ({
   finishAgentRunMeter: mocks.finishAgentRunMeter,
 }));
@@ -86,6 +88,29 @@ describe('AbandonOperationService — device run trace', () => {
     mocks.settleHeteroTrace.mockClear();
     mocks.recordCompletion.mockClear();
     mocks.completeOperation.mockClear();
+    mocks.settleRunResources.mockClear();
+  });
+
+  it('returns the visitor’s own resources when neither snapshot nor hooks survive', async () => {
+    const visitorRunOwner = { userId: 'visitor', workspaceId: null };
+    await abandon(deviceRow({ visitorRunOwner }));
+    expect(mocks.completeOperation).not.toHaveBeenCalled();
+    expect(mocks.settleRunResources).toHaveBeenCalledExactlyOnceWith(
+      visitorRunOwner,
+      'op_x',
+      'error',
+    );
+  });
+
+  it('passes the original Workspace to the terminal lifecycle without settling it twice', async () => {
+    const visitorRunOwner = { userId: 'visitor', workspaceId: 'visitor-ws' };
+    await abandon(deviceRow({ _hooks: [{ id: 'task', type: 'onComplete' }], visitorRunOwner }));
+    expect(mocks.completeOperation).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user_x' }),
+      'error',
+      expect.objectContaining({ visitorRunOwner }),
+    );
+    expect(mocks.settleRunResources).not.toHaveBeenCalled();
   });
 
   it('writes the trace and totals of an abandoned device run', async () => {

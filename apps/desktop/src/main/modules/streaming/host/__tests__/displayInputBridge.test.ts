@@ -1,6 +1,7 @@
 import type { DisplayInput } from '@lobechat/electron-mac-stream';
 import { describe, expect, it, vi } from 'vitest';
 
+import { windowsScanCodeForCode } from '../../input/windowsScanCodes';
 import { applyDisplayInput } from '../displayInputBridge';
 
 const fakeInput = () => ({
@@ -71,5 +72,23 @@ describe('applyDisplayInput', () => {
       ['left', 'up', 0.2, 0.1],
     ]);
     expect(input.move).toHaveBeenCalledWith(0.2, 0.1);
+  });
+
+  it("sends Windows scan codes when given the Windows publisher's key mapping", () => {
+    const input = fakeInput();
+    applyDisplayInput(
+      input as DisplayInput,
+      { code: 'ArrowUp', phase: 'down', s: 1, t: 'key' },
+      windowsScanCodeForCode,
+    );
+    applyDisplayInput(
+      input as DisplayInput,
+      { code: 'KeyA', phase: 'up', s: 2, t: 'key' },
+      windowsScanCodeForCode,
+    );
+    expect(input.key.mock.calls).toEqual([
+      [0xe048, 'down'],
+      [0x1e, 'up'],
+    ]);
   });
 });

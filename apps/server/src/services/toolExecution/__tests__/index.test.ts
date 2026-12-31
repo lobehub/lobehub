@@ -26,8 +26,6 @@ vi.mock('@/server/services/deviceGateway', () => ({
 
 /** System info from an `lh connect` that runs tunneled MCP calls. */
 const mcpCapableCli = { ok: true, systemInfo: { supportedToolCallTypes: ['tool', 'mcp'] } };
-const mcpAppsEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: mcpAppsEnabled }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: vi.fn().mockResolvedValue(undefined),
 }));
@@ -892,22 +890,17 @@ describe('ToolExecutionService', () => {
       expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
     });
 
-    it.each([true, false])(
-      "passes the run owner's mcp_apps flag (%s) to the server MCP call",
-      async (enabled) => {
-        mcpAppsEnabled.mockResolvedValueOnce(enabled);
-        const callTool = vi.fn().mockResolvedValue({ ok: true });
-        const service = makeService({ callTool });
+    it('runs the server MCP call on a session that announces MCP Apps', async () => {
+      const callTool = vi.fn().mockResolvedValue({ ok: true });
+      const service = makeService({ callTool });
 
-        await service.executeTool(
-          mcpPayload,
-          contextWith({ name: 'my-mcp', type: 'http', url: 'https://mcp.example.com' }),
-        );
+      await service.executeTool(
+        mcpPayload,
+        contextWith({ name: 'my-mcp', type: 'http', url: 'https://mcp.example.com' }),
+      );
 
-        expect(mcpAppsEnabled).toHaveBeenCalledWith('user-1');
-        expect(callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: enabled }));
-      },
-    );
+      expect(callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: true }));
+    });
 
     it("gives the model only the text of an HTTP MCP result with a view, keeping the view's data in its state", async () => {
       const raw = {

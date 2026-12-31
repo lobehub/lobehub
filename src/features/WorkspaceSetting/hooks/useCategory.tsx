@@ -12,7 +12,6 @@ import {
   ChartPieIcon,
   CodeXmlIcon,
   ContainerIcon,
-  CreditCard,
   Database,
   EthernetPort,
   FlaskConical,
@@ -26,6 +25,7 @@ import {
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
+  ReceiptText,
   ScrollText,
   Sparkles,
   Stethoscope,
@@ -57,7 +57,7 @@ import {
   useServerConfigStore,
 } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { WorkspaceSettingsTabs } from '@/types/workspaceSettings';
 
 export enum WorkspaceSettingsGroupKey {
@@ -67,7 +67,6 @@ export enum WorkspaceSettingsGroupKey {
   Connection = 'connection',
   Data = 'data',
   General = 'general',
-  Memory = 'memory',
   Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
@@ -122,7 +121,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
   // up, never to Viewer. Without this the tab leads to a list request that
   // immediately 403s.
   const { allowed: canCreateContent } = usePermission('create_content');
-  const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
   const { hideDocs } = useServerConfigStore(featureFlagsSelectors);
   const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
@@ -267,9 +265,9 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               label: tSubscription('tab.budget'),
             },
             canViewBilling && {
-              icon: CreditCard,
-              key: WorkspaceSettingsTabs.Billing,
-              label: tSubscription('tab.billing'),
+              icon: ReceiptText,
+              key: WorkspaceSettingsTabs.Invoices,
+              label: tSubscription('tab.invoices'),
             },
           ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Subscription,
@@ -309,26 +307,19 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Labels,
               label: t('workspaceSetting.tab.labels'),
             },
-          ].filter(Boolean) as WorkspaceSettingCategoryItem[],
-          key: WorkspaceSettingsGroupKey.Agent,
-          scope: 'space',
-          title: t('workspaceSetting.group.agent'),
-        },
-        // The member's own memory, right under the Agent group as in personal
-        // settings. Its pages are personal in every space, so each links to
-        // `/settings/memory/*`; it sits in the space set to stay next to Agent.
-        {
-          items: [
+            // The member's own memory settings, listed where personal settings
+            // list them. They are personal in every space, so the item opens
+            // the personal page.
             {
               href: `/settings/${SettingsTabs.Memory}`,
               icon: BrainCircuit,
               key: SettingsTabs.Memory,
               label: t('tab.memory'),
             },
-          ],
-          key: WorkspaceSettingsGroupKey.Memory,
+          ].filter(Boolean) as WorkspaceSettingCategoryItem[],
+          key: WorkspaceSettingsGroupKey.Agent,
           scope: 'space',
-          title: t('tab.memory'),
+          title: t('workspaceSetting.group.agent'),
         },
         // What the workspace's agents run on and spend: machines, coding-agent
         // subscriptions, code environments and the drive. Each item keeps its
@@ -408,9 +399,10 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           scope: 'space',
           title: t('workspaceSetting.group.admin'),
         },
-        // What the workspace stores and the keys that act on it. Trash is
-        // visible to every role — the server shows owners the whole bin and
-        // members only what they deleted. API Key keeps its member-level gate.
+        // What the workspace stores and the developer credentials/apps that act
+        // on it. Trash is visible to every role — the server shows owners the
+        // whole bin and members only what they deleted. API Key keeps its
+        // member-level gate; OAuth apps are workspace-scoped.
         {
           items: [
             {
@@ -423,14 +415,18 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.APIKey,
               label: tAuth('tab.apikey'),
             },
+            {
+              icon: AppWindowIcon,
+              key: WorkspaceSettingsTabs.OAuthApps,
+              label: tAuth('tab.oauthApps'),
+            },
           ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Data,
           scope: 'space',
           title: t('group.data'),
         },
         // App preferences of the account set — low-frequency, so the sidebar
-        // starts it collapsed. Diagnostics (desktop only) and Labs are user preferences; OAuth
-        // apps keep their Labs gate.
+        // starts it collapsed. Diagnostics (desktop only) and Labs are user preferences.
         {
           items: [
             isDesktop && {
@@ -449,11 +445,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: Stethoscope,
               key: WorkspaceSettingsTabs.Advanced,
               label: t('tab.diagnostics'),
-            },
-            enableOAuthApps && {
-              icon: AppWindowIcon,
-              key: WorkspaceSettingsTabs.OAuthApps,
-              label: tAuth('tab.oauthApps'),
             },
             {
               icon: FlaskConical,
@@ -478,7 +469,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
       tLabs,
       tSubscription,
       slug,
-      enableOAuthApps,
       canManageWorkspace,
       canViewBilling,
       canCreateContent,

@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { GET } from './route';
@@ -88,7 +89,7 @@ describe('GET /oidc/extension-sign-in/[uid]', () => {
   });
 
   it('leaves an interaction it cannot read to the consent page', async () => {
-    mocks.getInteractionDetails.mockRejectedValue(new Error('interaction session not found'));
+    mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
 
     expect((await visit('uid-1')).headers.get('location')).toBe('/oauth/consent/uid-1');
   });

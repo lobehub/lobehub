@@ -52,21 +52,37 @@ export const AgentPluginEntrySchema: z.ZodType<AgentPluginEntry> = z.union([
  * message history. The goal and dashboard renames keep their own handling.
  */
 const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
+  // Reversed on purpose: the tool is not renamed yet. A client that does not know the
+  // new name shows its question as approve / reject, so released clients must learn it
+  // first. Swap the pair when the tool itself is renamed.
+  ['builtin-user-interaction', 'lobe-user-interaction'],
   ['lobe-acceptance-evidence', 'builtin-acceptance-evidence'],
+  ['lobe-agent-builder', 'builtin-agent-builder'],
   ['lobe-attachments', 'builtin-attachments'],
   ['lobe-brief', 'builtin-brief'],
   ['lobe-calculator', 'builtin-calculator'],
+  ['lobe-computer-use', 'builtin-computer-use'],
   ['lobe-goal-report', 'builtin-goal-report'],
   ['lobe-goal-supervisor', 'builtin-goal-supervisor'],
+  ['lobe-group-agent-builder', 'builtin-group-agent-builder'],
+  ['lobe-group-management', 'builtin-group-management'],
+  ['lobe-knowledge-base', 'builtin-knowledge-base'],
   ['lobe-mcp-events', 'builtin-mcp-events'],
+  ['lobe-page-agent', 'builtin-page-agent'],
   ['lobe-self-feedback-intent', 'builtin-self-feedback-intent'],
   ['lobe-skill-maintainer', 'builtin-skill-maintainer'],
+  ['lobe-skill-store', 'builtin-skill-store'],
   ['lobe-skills', 'builtin-skills'],
   ['lobe-verify', 'builtin-verify'],
   ['lobe-video-generation', 'builtin-video-generation'],
   ['lobe-webhook', 'builtin-webhook'],
   ['lobe-webhook-delivery', 'builtin-webhook-delivery'],
+  ['lobe-work', 'builtin-work'],
 ]);
+
+/** The current identifier of every renamed builtin tool, by the one it had. */
+export const renamedBuiltinTools = (): Record<string, string> =>
+  Object.fromEntries(RENAMED_BUILTIN_TOOL_IDENTIFIERS);
 
 /**
  * The current identifier of a renamed builtin tool, or `identifier` itself.

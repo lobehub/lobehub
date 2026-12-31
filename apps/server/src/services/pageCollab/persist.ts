@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import type { DocumentWriteSource } from '@lobechat/types';
+import type { DocumentSizeInfo, DocumentWriteSource } from '@lobechat/types';
 import debug from 'debug';
-import * as Y from 'yjs';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { withHeadlessEditorLock } from '@/server/services/agentDocuments/headlessEditor';
 import { DocumentService } from '@/server/services/document';
 import type {
   DocumentHistoryAttribution,
@@ -14,8 +12,8 @@ import type {
 import { redisService } from '@/server/services/redis';
 import { getResourceMeta } from '@/server/services/resourcePermission';
 
+import { type PageCollabCrdt, pageCrdtOf, roomCrdtOf } from './crdt';
 import { toStoredMarkdown } from './editorData';
-import { projectPageState } from './fork';
 
 const log = debug('lobe-server:page-collab:persist');
 
@@ -43,15 +41,31 @@ export class PageProjectionRejectedError extends Error {
 }
 
 /**
+ * A Yjs room on a page that moved to Loro. Answered as the gateway's
+ * `ROOM_NOT_ALLOWED`: the room is soft-deleted and its people told, instead of
+ * retrying a projection that can never be stored.
+ */
+export class PageRoomNotAllowedError extends Error {
+  constructor(documentId: string) {
+    super(`Page ${documentId} collaborates in its Loro room; this Yjs room is not stored`);
+    this.name = 'PageRoomNotAllowedError';
+  }
+}
+
+/**
  * Writes a room state to the stored page, the one place a collaborative page's
  * body reaches the `documents` row. The saved version is recorded under
- * `saveSource`, attributed to `history`.
+ * `saveSource`, attributed to `history`. Resolves the stored page's size
+ * against its limit, which the room relays to the people editing it, or
+ * `undefined` when the page no longer exists.
  */
 export const persistPageState = async (
   db: LobeChatDatabase,
   documentId: string,
   state: Uint8Array,
   options: {
+    /** The CRDT `state` is in: the room it came from. */
+    crdt?: PageCollabCrdt;
     history?: DocumentHistoryAttribution;
     saveSource: DocumentHistorySaveSource;
     /**
@@ -61,24 +75,36 @@ export const persistPageState = async (
      */
     writeSource?: DocumentWriteSource;
   },
-): Promise<boolean> => {
+): Promise<{ size: DocumentSizeInfo } | undefined> => {
   const meta = await getResourceMeta(db, 'document', documentId);
-  if (!meta) return false;
+  if (!meta) return;
 
-  const { editorData, erasedBody, lostBlocks, markdown, title } = await withHeadlessEditorLock(() =>
-    projectPageState(state),
-  );
+  const service = new DocumentService(db, meta.userId, meta.workspaceId ?? undefined);
+  const row = await service.getDocumentById(documentId);
+  if (!row) return;
+
+  // A page lives in one room. A Yjs room an older client reopened after the page
+  // moved to Loro holds a stale copy; storing it would overwrite the Loro room's.
+  const crdt = options.crdt ?? 'yjs';
+  const pageCrdt = pageCrdtOf(row);
+  if (pageCrdt === 'loro' && crdt === 'yjs') throw new PageRoomNotAllowedError(documentId);
+  if (pageCrdt !== crdt) {
+    throw new PageProjectionRejectedError(
+      documentId,
+      `the page collaborates in its ${pageCrdt} room, not this ${crdt} one`,
+    );
+  }
+
+  // Each CRDT takes the editor lock itself, if it reads the room on this thread.
+  const { editorData, erasedBody, lostBlocks, markdown, title, version } =
+    await roomCrdtOf(crdt).project(state);
   // A binding that fails to read the room exports an empty page; writing it
   // would erase the stored body and the version history's latest state.
   if (lostBlocks) throw new PageProjectionRejectedError(documentId);
 
-  const service = new DocumentService(db, meta.userId, meta.workspaceId ?? undefined);
-  const row = await service.getDocumentById(documentId);
-  if (!row) return false;
-
   // An empty room that never erased anything never received the stored body,
   // e.g. a seed whose body push was lost. Projecting it would blank the page.
-  if (!markdown.trim() && !erasedBody && row.content?.trim()) {
+  if (!markdown.trim() && row.content?.trim() && !erasedBody()) {
     throw new PageProjectionRejectedError(documentId, 'the room never received the stored body');
   }
 
@@ -102,7 +128,7 @@ export const persistPageState = async (
     await service.trySaveCurrentDocumentHistory(documentId, 'system');
   }
 
-  await service.updateDocument(documentId, {
+  const { size } = await service.updateDocument(documentId, {
     content: toStoredMarkdown(row, markdown),
     editorData: editorData as unknown as Record<string, unknown>,
     history: options.history,
@@ -115,9 +141,6 @@ export const persistPageState = async (
   });
   await redisService.pageCollab.rememberProjectedBody(documentId, bodyDigest(editorData));
   // A conditional write accepts the room only while it is still at this state.
-  await redisService.pageCollab.rememberPersistedRoomState(
-    documentId,
-    Y.encodeStateVectorFromUpdate(state),
-  );
-  return true;
+  await redisService.pageCollab.rememberPersistedRoomState(documentId, version);
+  return { size };
 };

@@ -216,8 +216,9 @@ describe('lh artboard skill init', () => {
     expect(skill).toContain('lh man artboard');
     expect(skill).toContain('lh artboard ops');
     expect(skill).toContain('lh artboard file write');
+    expect(skill).toContain('lh artboard check <id>');
     expect(skill).not.toMatch(
-      /lh artboard (?!create|edit|read|list|ops|push|publish|unpublish|delete|file (?:list|read|write|delete)\b|comment (?:list|reply|resolve|ask)\b|--help|skill)[a-z]/,
+      /lh artboard (?!create|edit|read|check|list|ops|push|publish|unpublish|delete|file (?:list|read|write|delete)\b|comment (?:list|reply|resolve|ask)\b|--help|skill)[a-z]/,
     );
     expect(skill).not.toMatch(/listArtboardComments|replyArtboardComment|askArtboardQuestion/);
   });

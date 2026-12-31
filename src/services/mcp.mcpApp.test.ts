@@ -60,7 +60,6 @@ vi.mock('@/libs/trpc/client', () => ({
 
 vi.mock('@/store/serverConfig/store', () => ({
   getServerConfigStoreState: () => ({
-    featureFlags: { enableMcpApps: true },
     serverConfig: { deviceGatewayConfigured: environment.deviceGatewayConfigured },
   }),
 }));

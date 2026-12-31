@@ -3,6 +3,7 @@ import { ordinaryDocumentAccessScope } from '@lobechat/types';
 
 import { AgentDocumentRepository } from '../../../repositories/agentDocument';
 import type { LobeChatDatabase, Transaction } from '../../../type';
+import type { DocumentBodyCopyOptions } from '../../../utils/documentBody';
 import type {
   AgentDocument,
   AgentDocumentContextQueryOptions,
@@ -281,8 +282,12 @@ export class AgentDocumentModel {
     return edits.movePath(this.ctx, documentId, params);
   }
 
-  async copy(documentId: string, newTitle?: string): Promise<AgentDocument | undefined> {
-    return this.repository.copy(documentId, newTitle);
+  async copy(
+    documentId: string,
+    newTitle?: string,
+    options?: DocumentBodyCopyOptions & Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
+  ): Promise<AgentDocument | undefined> {
+    return this.repository.copy(documentId, newTitle, options);
   }
 
   async updateToolLoadRule(
@@ -381,6 +386,47 @@ export class AgentDocumentModel {
     return queries.listBindingStatesByRefs(this.ctx, agentId, refs);
   }
 
+  /** Which of these document or binding ids this conversation has no readable binding for. */
+  async listUnreadableRefs(agentId: string, refs: string[]): Promise<string[]> {
+    return queries.listUnreadableRefs(this.ctx, agentId, refs);
+  }
+
+  /** Which of these binding, document or file ids are the agent's documents, with their binding ids. */
+  async findBindingIdsByRefs(agentId: string, ids: string[]): Promise<Record<string, string[]>> {
+    return queries.findBindingIdsByRefs(this.ctx, agentId, ids);
+  }
+
+  /** Which of these binding ids earlier prompts of a conversation may have shown. */
+  async listPossiblyInjectedBindingIds(
+    bindingIds: string[],
+    options: Parameters<typeof queries.listPossiblyInjectedBindingIds>[2],
+  ): Promise<string[]> {
+    return queries.listPossiblyInjectedBindingIds(this.ctx, bindingIds, options);
+  }
+
+  /** Which of these document or file ids the agent keeps out of conversations others can see. */
+  async listPrivateDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
+    return queries.listPrivateDocumentIds(this.ctx, ids, agentId);
+  }
+
+  /** Whether deleting this library would take a `private` document with it. */
+  async hasPrivateDocumentsInLibrary(knowledgeBaseId: string): Promise<boolean> {
+    return queries.hasPrivateDocumentsInLibrary(this.ctx, knowledgeBaseId);
+  }
+
+  /** Which of these document or file ids the current conversation may not use. */
+  async listHiddenDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
+    return queries.listHiddenDocumentIds(this.ctx, ids, agentId);
+  }
+
+  async findParentDocumentId(agentId: string, documentId: string): Promise<string | null> {
+    return tree.findParentDocumentId(this.ctx, agentId, documentId);
+  }
+
+  async hasHiddenDescendants(agentId: string, documentId: string): Promise<boolean> {
+    return tree.hasHiddenDescendants(this.ctx, agentId, documentId);
+  }
+
   async listRevokedFromAllAgents(documentIds: string[]): Promise<string[]> {
     return queries.listRevokedFromAllAgents(this.ctx, documentIds);
   }
@@ -446,6 +492,11 @@ export class AgentDocumentModel {
     options?: AgentDocumentQueryOptions,
   ): Promise<AgentDocument | undefined> {
     return queries.findByDocumentId(this.ctx, agentId, documentId, options);
+  }
+
+  /** Whether the agent may read this document or binding id, `undefined` when it holds none. */
+  async findReadAccess(agentId: string, ref: string): Promise<boolean | undefined> {
+    return queries.findReadAccess(this.ctx, agentId, ref);
   }
 
   async listByParent(

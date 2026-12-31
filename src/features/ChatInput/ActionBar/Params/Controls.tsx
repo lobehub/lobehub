@@ -4,7 +4,7 @@ import {
   resolveSubAgentModel,
 } from '@lobechat/const';
 import { resolveEffectiveReasoningChatConfig } from '@lobechat/model-runtime/utils/modelExtendParams';
-import { Flexbox, Icon, SliderWithInput, Spin, Switch, TextArea } from '@lobehub/ui';
+import { Button, Flexbox, Icon, SliderWithInput, Spin, Switch, TextArea } from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -20,10 +20,13 @@ import InfoTooltip from '@/components/InfoTooltip';
 import { ICON_SIZE } from '@/const/iconSize';
 import ModelSelect from '@/features/ModelSelect';
 import ControlsForm from '@/features/ModelSwitchPanel/components/ControlsForm';
+import { useSwitchTopicEngine } from '@/features/TopicEngine/useSwitchTopicEngine';
+import { useTopicEngine } from '@/features/TopicEngine/useTopicEngine';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
@@ -96,6 +99,7 @@ const styles = stylex.create({
   commonSection: { display: 'flex', flexDirection: 'column', paddingBlock: '0' },
   divider: { height: '1px', backgroundColor: cssVar.colorSplit, backgroundImage: 'none' },
   hint: { fontSize: '12px', lineHeight: '18px', color: cssVar.colorTextTertiary },
+  engine: { fontSize: '13px', lineHeight: '20px', color: cssVar.colorText },
   form: { margin: '0' },
   formSidebar: { display: 'flex', flex: '1', width: '100%', height: '100%', minHeight: '0' },
   header: {
@@ -310,6 +314,50 @@ const SliderField = ({
   />
 );
 
+const TopicEngineRow = ({ agentId }: { agentId: string }) => {
+  const { t } = useTranslation('setting');
+  const { allowed: canEdit } = usePermission('edit_own_content');
+  const topicId = useChatStore((s) =>
+    s.activeAgentId === agentId && !s.activeGroupId ? s.activeTopicId : undefined,
+  );
+  const engine = useTopicEngine({ agentId, topicId });
+  const switchEngine = useSwitchTopicEngine();
+  if (!engine || !topicId) return;
+
+  const isNewChosen = engine.choice === 'go-v1';
+  return (
+    <ControlRow
+      tag="engine"
+      title={t('settingModel.params.panel.engine')}
+      tooltip={t('settingModel.params.panel.engineScope')}
+      action={
+        <Flexbox horizontal align={'center'} gap={8}>
+          <span {...stylex.props(styles.engine)}>
+            {t(
+              engine.kept === 'paused'
+                ? 'settingModel.params.panel.enginePaused'
+                : engine.engine === 'go-v1'
+                  ? 'settingModel.params.panel.engineNew'
+                  : 'settingModel.params.panel.engineCurrent',
+            )}
+          </span>
+          <Button
+            disabled={!canEdit}
+            size={'small'}
+            onClick={() => void switchEngine(topicId, isNewChosen ? 'legacy' : 'go-v1')}
+          >
+            {t(
+              isNewChosen
+                ? 'settingModel.params.panel.engineToPrevious'
+                : 'settingModel.params.panel.engineToNew',
+            )}
+          </Button>
+        </Flexbox>
+      }
+    />
+  );
+};
+
 const Controls = ({ variant = 'popover' }: ControlsProps) => {
   const { t } = useTranslation(['setting', 'components']);
   const agentId = useAgentId();
@@ -509,6 +557,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
         </div>
         <div {...stylex.props(styles.body)}>
           <div {...stylex.props(styles.commonSection)}>
+            <TopicEngineRow agentId={agentId} />
             <ControlRow
               tag="compression"
               title={t('settingModel.params.panel.contextCompression')}

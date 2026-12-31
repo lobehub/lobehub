@@ -2,9 +2,9 @@ import { type AgentState, type ExecutorResult } from '@lobechat/agent-runtime';
 import { GroupOrchestrationRuntime, GroupOrchestrationSupervisor } from '@lobechat/agent-runtime';
 import { type TaskStatusResult } from '@lobechat/types';
 import debug from 'debug';
-import { type SWRResponse } from 'swr';
+import { type StoreApi, useStore } from 'zustand';
 
-import { useClientDataSWR } from '@/libs/swr';
+import { createReplicaSlice, recordLens } from '@/libs/replica';
 import { aiAgentService } from '@/services/aiAgent';
 import { getChatGroupStoreState } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
@@ -13,6 +13,8 @@ import { type ChatStore } from '@/store/chat/store';
 import { type GroupOrchestrationCallbacks } from '@/store/tool/slices/builtin/types';
 import { type StoreSetter } from '@/store/types';
 
+import { subAgentTaskStatusResource } from '../projection';
+
 const log = debug('lobe-store:group-orchestration');
 
 /**
@@ -20,11 +22,10 @@ const log = debug('lobe-store:group-orchestration');
  */
 const DEFAULT_MAX_ROUNDS = 10;
 
-// SWR key for polling task status
-const SWR_USE_POLLING_TASK_STATUS = 'SWR_USE_POLLING_TASK_STATUS';
+/** Status poll of a processing task while run notices are not live (ms). */
+export const TASK_STATUS_POLL_INTERVAL = 5000;
 
-// Polling interval for task status (5 seconds)
-const POLLING_INTERVAL = 5000;
+const isProcessing = (data: TaskStatusResult | undefined) => !data || data.status === 'processing';
 
 export interface GroupOrchestrationParams {
   groupId: string;
@@ -42,12 +43,32 @@ export const groupOrchestrationSlice = (set: Setter, get: () => ChatStore, _api?
   new GroupOrchestrationActionImpl(set, get, _api);
 
 export class GroupOrchestrationActionImpl {
+  readonly #api: StoreApi<ChatStore>;
   readonly #get: () => ChatStore;
+  /** Sub-agent task status per thread, viewed as `subAgentTaskStatusMap[threadId]`. */
+  readonly #taskStatus;
 
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
-    void _api;
-    void set;
+    this.#api = _api as StoreApi<ChatStore>;
     this.#get = get;
+    this.#taskStatus = createReplicaSlice(subAgentTaskStatusResource, {
+      actionPrefix: 'subAgentTaskStatus',
+      fetcher: ({ threadId }) => aiAgentService.getSubAgentTaskStatus({ threadId }),
+      get,
+      // The task finishes as a run in its card's topic: that notice re-reads it at once. A
+      // terminal task is read once (its detail panel loads the messages) and then left alone.
+      live: {
+        activeWhile: isProcessing,
+        fallbackMs: TASK_STATUS_POLL_INTERVAL,
+        // Activity and intermediate messages change mid-run without a notice: keep the 5s read.
+        liveMs: TASK_STATUS_POLL_INTERVAL,
+        topics: ({ topicId }, data) =>
+          isProcessing(data) ? [{ kind: 'operation', ...(topicId && { topicId }) }] : [],
+      },
+      set,
+      stateKey: 'subAgentTaskStatusReplica',
+      view: recordLens<ChatStore, TaskStatusResult>('subAgentTaskStatusMap'),
+    });
   }
 
   /**
@@ -391,45 +412,38 @@ export class GroupOrchestrationActionImpl {
     threadId: string | undefined,
     messageId: string | undefined,
     enabled: boolean,
-  ): SWRResponse<TaskStatusResult> => {
-    return useClientDataSWR<TaskStatusResult>(
-      enabled && threadId && messageId ? [SWR_USE_POLLING_TASK_STATUS, threadId] : null,
-      async ([, tid]: [string, string]) => {
-        return aiAgentService.getSubAgentTaskStatus({ threadId: tid });
-      },
-      {
-        revalidateOnFocus: false,
-        revalidateOnReconnect: false,
-        // Keep one fetch for terminal tasks so completed/failed detail panels can load messages,
-        // but stop interval polling afterward to avoid endless status requests.
-        refreshInterval: (data) => (!data || data.status === 'processing' ? POLLING_INTERVAL : 0),
-        onSuccess: (data) => {
-          if (data && messageId) {
-            // Update taskDetail and tasks (intermediate messages)
-            this.#get().internal_dispatchMessage({
-              id: messageId,
-              type: 'updateMessage',
-              value: {
-                taskDetail: data.taskDetail,
-                tasks: data.messages,
-              },
-            });
+  ): { data: TaskStatusResult | undefined } => {
+    const params =
+      enabled && threadId && messageId ? { threadId, topicId: this.#get().activeTopicId } : null;
+    this.#taskStatus.useSync(params, {
+      onSuccess: (data: TaskStatusResult | undefined) => {
+        if (!data || !messageId) return;
+        // Update taskDetail and tasks (intermediate messages)
+        this.#get().internal_dispatchMessage({
+          id: messageId,
+          type: 'updateMessage',
+          value: { taskDetail: data.taskDetail, tasks: data.messages },
+        });
 
-            // Update content when task is completed or failed
-            if (
-              (data.status === 'completed' || data.status === 'failed') &&
-              data.result !== undefined
-            ) {
-              this.#get().internal_dispatchMessage({
-                id: messageId,
-                type: 'updateMessage',
-                value: { content: data.result },
-              });
-            }
-          }
-        },
+        // Update content when task is completed or failed
+        if (
+          (data.status === 'completed' || data.status === 'failed') &&
+          data.result !== undefined
+        ) {
+          this.#get().internal_dispatchMessage({
+            id: messageId,
+            type: 'updateMessage',
+            value: { content: data.result },
+          });
+        }
       },
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+    });
+    const data = useStore(this.#api, (s) =>
+      threadId ? s.subAgentTaskStatusMap[threadId] : undefined,
     );
+    return { data: enabled ? data : undefined };
   };
 }
 

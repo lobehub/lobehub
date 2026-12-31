@@ -65,7 +65,12 @@ vi.mock('@/database/repositories/agentSpace', () => ({
   },
 }));
 
-vi.mock('@/server/services/agentSpace', () => ({ openAgentSpace: agentSpaceMocks.open }));
+vi.mock('@/server/services/agentSpace', () => ({
+  assertDocumentsMayLeaveLibrary: vi.fn(),
+  fileIntoLibrary: (_ctx: unknown, _params: unknown, addFiles: () => Promise<unknown>) =>
+    addFiles(),
+  openAgentSpace: agentSpaceMocks.open,
+}));
 
 vi.mock('@/business/server/lambda-routers/file', () => ({
   businessFileTransferStorageCheck: routerMocks.businessFileTransferStorageCheck,
@@ -580,11 +585,13 @@ describe('knowledgeBaseRouter', () => {
           targetWorkspaceId: null,
         }),
       );
+      // Bodies stored in S3 are re-stored under each copied document.
       expect(mockKnowledgeBaseModelCopyToWorkspace).toHaveBeenCalledWith(
         'kb-1',
         null,
         'test-user',
         undefined,
+        { copyStoredBody: expect.any(Function) },
       );
     });
 

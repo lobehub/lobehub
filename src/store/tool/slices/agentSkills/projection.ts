@@ -1,7 +1,7 @@
 import type { GitHubSkillCheck, SkillResourceTreeNode } from '@lobechat/types';
 
 import { arrayEntity, defineReplica, type ReplicaEntityAdapter } from '@/libs/replica';
-import type { agentSkillService } from '@/services/skill';
+import type { agentSkillService, SkillVersion } from '@/services/skill';
 
 type SkillListResponse = Awaited<ReturnType<typeof agentSkillService.list>>;
 
@@ -14,12 +14,13 @@ export type AgentSkillListItem = SkillListResponse['data'][number];
 export type AgentSkillDetailItem = NonNullable<SkillDetailResponse>;
 
 /**
- * A skill detail entry: the skill plus the resource tree fetched alongside it,
- * so a detail surface paints both from one replica value.
+ * A skill detail entry: the skill plus the resource tree and the versions fetched
+ * alongside it, so a detail surface paints them all from one replica value.
  */
 export interface AgentSkillDetail {
   resourceTree: SkillResourceTreeNode[];
   skillDetail?: AgentSkillDetailItem;
+  versions?: SkillVersion[];
 }
 
 /**

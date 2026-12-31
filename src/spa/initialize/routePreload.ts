@@ -1,3 +1,4 @@
+import { AGENT_RESOURCE_PRELOAD_ID } from '@/spa/router/agentResourcePreload';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 
 type RoutePreloadPriority = 'high' | 'low' | 'medium';
@@ -57,6 +58,12 @@ const createWebRoutePreloadTasks = (): RoutePreloadTask[] => [
     idleDelay: 1500,
     matches: matchesRoute('agents'),
     priority: 'high',
+  }),
+  createTask({
+    id: AGENT_RESOURCE_PRELOAD_ID,
+    idleDelay: 2500,
+    matches: matchesRoute('agent/[^/]+/(?:docs|skills/[^/]+)'),
+    priority: 'medium',
   }),
   createTask({
     id: 'tasks',

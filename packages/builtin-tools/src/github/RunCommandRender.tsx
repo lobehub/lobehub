@@ -1,9 +1,13 @@
 'use client';
 
+import { isCommandFinished } from '@lobechat/shared-tool-ui/run-command';
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultNoOutput,
+  ToolResultOutput,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Highlighter, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo } from 'react';
 
 import {
@@ -14,13 +18,6 @@ import {
   tryParseJson,
 } from './utils';
 
-const styles = stylex.create({
-  exitCode: { marginInlineStart: '8px', fontFamily: cssVar.fontFamilyCode, fontSize: '12px' },
-  exitCodeError: { color: cssVar.colorError },
-  exitCodeSuccess: { color: cssVar.colorSuccess },
-  sectionLabel: { marginBlockEnd: '4px', fontSize: '12px', color: cssVar.colorTextSecondary },
-});
-
 const GithubRunCommandRender = memo<
   BuiltinRenderProps<GithubRunCommandArgs, GithubRunCommandState>
 >(({ args, content, pluginState }) => {
@@ -29,8 +26,7 @@ const GithubRunCommandRender = memo<
 
   const output = getGithubOutput(pluginState, content);
   const stderr = pluginState?.stderr || '';
-  const exitCode = pluginState?.exitCode;
-  const success = pluginState?.success ?? (exitCode === undefined ? undefined : exitCode === 0);
+  const failed = pluginState?.success === false || !!pluginState?.exitCode;
 
   const { language: outputLanguage, body: outputBody } = useMemo(() => {
     const parsed = tryParseJson(output);
@@ -43,66 +39,16 @@ const GithubRunCommandRender = memo<
   if (!normalized && !output && !stderr) return null;
 
   return (
-    <Flexbox gap={12}>
-      {normalized && (
-        <div>
-          <Text className={stylex.props(styles.sectionLabel).className}>
-            Command
-            {success !== undefined && (
-              <span
-                className={`${stylex.props(styles.exitCode).className} ${
-                  stylex.props(success ? styles.exitCodeSuccess : styles.exitCodeError).className
-                }`}
-              >
-                exit {exitCode ?? (success ? 0 : 1)}
-              </span>
-            )}
-          </Text>
-          <Highlighter
-            wrap
-            language={'sh'}
-            showLanguage={false}
-            style={{ maxHeight: 160, overflow: 'auto', paddingInline: 8 }}
-            variant={'outlined'}
-          >
-            {`gh ${normalized}`}
-          </Highlighter>
-        </div>
-      )}
+    <ToolResult>
+      {normalized && <ToolResultCode language={'sh'}>{`gh ${normalized}`}</ToolResultCode>}
       {outputBody && (
-        <div>
-          <Text className={stylex.props(styles.sectionLabel).className}>Output</Text>
-          <Highlighter
-            wrap
-            language={outputLanguage}
-            showLanguage={outputLanguage === 'json'}
-            style={{ maxHeight: 360, overflow: 'auto', paddingInline: 8 }}
-            variant={'filled'}
-          >
-            {outputBody}
-          </Highlighter>
-        </div>
+        <ToolResultCode language={outputLanguage} maxHeight={360}>
+          {outputBody}
+        </ToolResultCode>
       )}
-      {stderr && (
-        <div>
-          <Text
-            className={stylex.props(styles.sectionLabel).className}
-            style={{ color: cssVar.colorError }}
-          >
-            Stderr
-          </Text>
-          <Highlighter
-            wrap
-            language={'text'}
-            showLanguage={false}
-            style={{ maxHeight: 200, overflow: 'auto', paddingInline: 8 }}
-            variant={'filled'}
-          >
-            {stderr}
-          </Highlighter>
-        </div>
-      )}
-    </Flexbox>
+      {stderr && <ToolResultOutput error={failed}>{stderr}</ToolResultOutput>}
+      {!outputBody && !stderr && isCommandFinished(pluginState) && <ToolResultNoOutput />}
+    </ToolResult>
   );
 });
 

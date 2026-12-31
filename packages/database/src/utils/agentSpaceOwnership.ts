@@ -3,7 +3,6 @@ import {
   eq,
   exists,
   inArray,
-  isNotNull,
   isNull,
   notExists,
   notInArray,
@@ -13,6 +12,7 @@ import {
 } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
+import { AgentAccess } from '../models/agentDocuments/types';
 import { agentDocuments, documents, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
 
@@ -38,13 +38,17 @@ export const agentSpacesOf = (agentIds: string[]) =>
  * Deleting an agent document only stamps the binding, so it can be restored; the
  * document row stays, in the space. Libraries the user filed the document into
  * are not the agent's to clean up and keep showing it.
+ *
+ * `agentReadable` also drops a document its agent may no longer read, for results that
+ * are handed to an agent. A person still sees it listed, to switch it back on.
  */
 export const notDeletedFromAgentSpace = (
   db: Db,
   document: { id: AnyPgColumn; knowledgeBaseId: AnyPgColumn },
+  options: { agentReadable?: boolean } = {},
 ) => {
   // One agent can hold a binding per member, so a live one outweighs a deleted one.
-  const ownerBindings = (state: SQL) =>
+  const ownerBindings = (state?: SQL) =>
     db
       .select({ one: sql`1` })
       .from(agentDocuments)
@@ -59,8 +63,17 @@ export const notDeletedFromAgentSpace = (
       .where(and(eq(agentDocuments.documentId, document.id), state));
 
   return or(
-    notExists(ownerBindings(isNotNull(agentDocuments.deletedAt))),
-    exists(ownerBindings(isNull(agentDocuments.deletedAt))),
+    notExists(ownerBindings()),
+    exists(
+      ownerBindings(
+        and(
+          isNull(agentDocuments.deletedAt),
+          options.agentReadable
+            ? sql`(${agentDocuments.accessSelf} & ${AgentAccess.READ}) <> 0`
+            : undefined,
+        ),
+      ),
+    ),
   );
 };
 

@@ -162,7 +162,7 @@ describe('InboundWebhookModel generic rows', () => {
 
   it('settles the config under the creation locks, validated like the input', async () => {
     const seen: unknown[] = [];
-    const row = await model.createWithLimits(generic(), undefined, async (tx, config) => {
+    const row = await model.createWithLimits(generic(), null, async (tx, config) => {
       // Runs inside the transaction: the rows already there are readable through it.
       seen.push(config);
       expect(tx).toBeDefined();
@@ -174,7 +174,7 @@ describe('InboundWebhookModel generic rows', () => {
 
     // A config the kind's schema refuses is not stored.
     await expect(
-      model.createWithLimits(generic(), undefined, async (_tx, config) => ({
+      model.createWithLimits(generic(), null, async (_tx, config) => ({
         ...config,
         identifier: 'Not An Identifier',
       })),

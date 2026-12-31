@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { mcpAppActions } from '@/store/mcpApp/action';
 import { mcpAppContext } from '@/store/mcpApp/context';
 import { mcpAppSelectors, useMcpAppStore } from '@/store/mcpApp/store';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 
 import { resolveDisplayMode } from './displayMode';
@@ -50,27 +49,25 @@ export const useMcpAppPresentation = ({
   title,
   toolCallId,
 }: AppPresentationOptions) => {
-  const enabled = useServerConfigStore(serverConfigSelectors.enableMcpApps);
   const view = useMcpAppStore(mcpAppSelectors.view(toolCallId));
   const panelAvailable = useMcpAppStore(mcpAppSelectors.panelAvailable(scope));
   useEffect(() => {
-    if (enabled)
-      mcpAppActions.registerView(toolCallId, {
-        identifier,
-        messageId,
-        scope,
-        title: title || identifier,
-        icon,
-        ...(location === 'fullscreen' && { inPanel: true }),
-      });
-  }, [enabled, toolCallId, identifier, messageId, scope, title, icon, location]);
+    mcpAppActions.registerView(toolCallId, {
+      identifier,
+      messageId,
+      scope,
+      title: title || identifier,
+      icon,
+      ...(location === 'fullscreen' && { inPanel: true }),
+    });
+  }, [toolCallId, identifier, messageId, scope, title, icon, location]);
 
   // Where the view lives follows what the tool and its resource declare,
   // decided before any frame mounts. Either host decides: a side panel tab
   // restored after a reload may have no message mounted. Same request as the
   // view's own.
   const useFetchMcpAppResource = useToolStore((s) => s.useFetchMcpAppResource);
-  const deciding = enabled && !!view && !view.placed;
+  const deciding = !!view && !view.placed;
   const { data, isLoading } = useFetchMcpAppResource(identifier, resourceUri, {
     agentId,
     onThisDevice,
@@ -102,7 +99,7 @@ export const useMcpAppPresentation = ({
   const supported = !view?.availableModes || view.availableModes.includes(mode);
   // The host whose location the view is in mounts its frame and owns it
   const [instance] = useState(() => ++lastHostInstance);
-  const runsFrame = enabled && !!view?.placed && mode === location;
+  const runsFrame = !!view?.placed && mode === location;
   useEffect(() => {
     if (runsFrame) mcpAppActions.ownFrame(toolCallId, instance);
   }, [instance, runsFrame, toolCallId]);
@@ -134,7 +131,6 @@ export const useMcpAppPresentation = ({
     },
   };
   return {
-    enabled,
     mode,
     panelAvailable,
     placed: !!view?.placed,

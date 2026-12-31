@@ -9,7 +9,6 @@ import type * as ConstVersion from '@/const/version';
 import { getPendingInterventions } from '@/features/Conversation/store/slices/data/pendingInterventions';
 import { aiAgentService } from '@/services/aiAgent';
 import { messageService } from '@/services/message';
-import { shareChatService } from '@/services/shareChat';
 import { topicService } from '@/services/topic';
 import { getChatGroupStoreState, useAgentGroupStore } from '@/store/agentGroup';
 import { topicSelectors } from '@/store/chat/slices/topic/selectors';
@@ -24,15 +23,6 @@ import { createMockMessage } from './fixtures';
 vi.mock('@/services/aiAgent', () => ({
   aiAgentService: {
     execAgentTask: vi.fn(),
-    interruptTask: vi.fn(),
-    refreshGatewayToken: vi.fn(),
-  },
-}));
-
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: {
-    execAgentTask: vi.fn(),
-    getTopics: vi.fn().mockResolvedValue([]),
     interruptTask: vi.fn(),
     refreshGatewayToken: vi.fn(),
   },
@@ -2406,132 +2396,113 @@ describe('GatewayActionImpl', () => {
     /**
      * @example A Stop while the start request is in flight stops the run and keeps the turn.
      */
-    it.each(['owner', 'share'] as const)(
-      'interrupts the %s server run when cancel aborts the in-flight start request',
-      async (surface) => {
-        // ROOT CAUSE:
-        //
-        // The caller abort signal was forwarded into the execAgentTask fetch.
-        // Aborting it rejected only the client promise; the server still
-        // persisted the turn and dispatched the run (for a connected device it
-        // spawned the native CLI). The client never learned the operation id,
-        // so nothing stopped that run, and the next send on the same Codex
-        // thread failed with "already has an active writer".
-        //
-        // Before: no interrupt ever reached the orphaned server run.
-        // After: it is interrupted when the result arrives, and the send keeps the
-        // persisted turn (rejecting it put the sent text back in the composer).
-        const controller = new AbortController();
-        const connectToGateway = vi.fn();
-        const [onMessageAccepted, onStartRequestSent] = [vi.fn(), vi.fn()];
-        const state: Record<string, any> = { gatewayConnections: {}, topicDataMap: {} };
-        const set = vi.fn((updater: any) => {
-          if (typeof updater === 'function') Object.assign(state, updater(state));
-          else Object.assign(state, updater);
-        });
-        const get = vi.fn(() => ({
-          ...state,
-          associateMessageWithOperation: vi.fn(),
-          completeOperation: vi.fn(),
-          connectToGateway,
-          getOperationAbortSignal: vi.fn(() => controller.signal),
-          internal_dispatchMessage: vi.fn(),
-          internal_dispatchTopic: vi.fn(),
-          internal_pinTopicStatus: vi.fn(),
-          moveQueuedMessages: vi.fn(),
-          moveVoiceMessages: vi.fn(),
-          onOperationCancel: vi.fn(),
-          replaceMessages: vi.fn(),
-          startOperation: vi.fn(() => ({ operationId: 'gw-op-local' })),
-          switchTopic: vi.fn(),
-        })) as any;
-        (globalThis as any).window = {
-          global_serverConfigStore: {
-            getState: () => ({ serverConfig: { agentGatewayUrl: 'https://gateway.test.com' } }),
-          },
-        };
-        const action = new GatewayActionImpl(set as any, get, undefined);
-        action.createClient = vi.fn(() => createMockClient());
+    it('interrupts the server run when cancel aborts the in-flight start request', async () => {
+      // ROOT CAUSE:
+      //
+      // The caller abort signal was forwarded into the execAgentTask fetch.
+      // Aborting it rejected only the client promise; the server still
+      // persisted the turn and dispatched the run (for a connected device it
+      // spawned the native CLI). The client never learned the operation id,
+      // so nothing stopped that run, and the next send on the same Codex
+      // thread failed with "already has an active writer".
+      //
+      // Before: no interrupt ever reached the orphaned server run.
+      // After: it is interrupted when the result arrives, and the send keeps the
+      // persisted turn (rejecting it put the sent text back in the composer).
+      const controller = new AbortController();
+      const connectToGateway = vi.fn();
+      const [onMessageAccepted, onStartRequestSent] = [vi.fn(), vi.fn()];
+      const state: Record<string, any> = { gatewayConnections: {}, topicDataMap: {} };
+      const set = vi.fn((updater: any) => {
+        if (typeof updater === 'function') Object.assign(state, updater(state));
+        else Object.assign(state, updater);
+      });
+      const get = vi.fn(() => ({
+        ...state,
+        associateMessageWithOperation: vi.fn(),
+        completeOperation: vi.fn(),
+        connectToGateway,
+        getOperationAbortSignal: vi.fn(() => controller.signal),
+        internal_dispatchMessage: vi.fn(),
+        internal_dispatchTopic: vi.fn(),
+        internal_pinTopicStatus: vi.fn(),
+        moveQueuedMessages: vi.fn(),
+        moveVoiceMessages: vi.fn(),
+        onOperationCancel: vi.fn(),
+        replaceMessages: vi.fn(),
+        startOperation: vi.fn(() => ({ operationId: 'gw-op-local' })),
+        switchTopic: vi.fn(),
+      })) as any;
+      (globalThis as any).window = {
+        global_serverConfigStore: {
+          getState: () => ({ serverConfig: { agentGatewayUrl: 'https://gateway.test.com' } }),
+        },
+      };
+      const action = new GatewayActionImpl(set as any, get, undefined);
+      action.createClient = vi.fn(() => createMockClient());
 
-        const persisted = {
+      const persisted = {
+        agentId: 'agent-1',
+        assistantMessageId: 'ast-1',
+        autoStarted: true,
+        createdAt: new Date().toISOString(),
+        message: 'ok',
+        operationId: 'server-op-inflight',
+        status: 'created',
+        success: true,
+        timestamp: new Date().toISOString(),
+        token: 'test-token',
+        topicId: 'topic-1',
+        userMessageId: 'usr-1',
+      } as const;
+      let finishOnServer!: () => void;
+      const serverFinished = new Promise<void>((resolve) => {
+        finishOnServer = resolve;
+      });
+      // Models fetch: an abort rejects the client promise immediately, while
+      // the server keeps executing the request it already received.
+      const startRequest = (_params: unknown, options?: { signal?: AbortSignal }) =>
+        new Promise<typeof persisted>((resolve, reject) => {
+          options?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation was aborted.', 'AbortError')),
+          );
+          void serverFinished.then(() => resolve(persisted));
+        });
+      vi.mocked(aiAgentService.execAgentTask).mockImplementation(startRequest as any);
+      vi.mocked(aiAgentService.interruptTask).mockResolvedValue({
+        deviceCancellationConfirmed: true,
+        operationId: 'server-op-inflight',
+        success: true,
+      });
+
+      const execution = action.executeGatewayAgent({
+        context: {
           agentId: 'agent-1',
-          assistantMessageId: 'ast-1',
-          autoStarted: true,
-          createdAt: new Date().toISOString(),
-          message: 'ok',
-          operationId: 'server-op-inflight',
-          status: 'created',
-          success: true,
-          timestamp: new Date().toISOString(),
-          token: 'test-token',
+          scope: 'main',
+          threadId: null,
           topicId: 'topic-1',
-          userMessageId: 'usr-1',
-        } as const;
-        let finishOnServer!: () => void;
-        const serverFinished = new Promise<void>((resolve) => {
-          finishOnServer = resolve;
-        });
-        // Models fetch: an abort rejects the client promise immediately, while
-        // the server keeps executing the request it already received.
-        const startRequest = (_params: unknown, options?: { signal?: AbortSignal }) =>
-          new Promise<typeof persisted>((resolve, reject) => {
-            options?.signal?.addEventListener('abort', () =>
-              reject(new DOMException('The operation was aborted.', 'AbortError')),
-            );
-            void serverFinished.then(() => resolve(persisted));
-          });
-        vi.mocked(aiAgentService.execAgentTask).mockImplementation(startRequest as any);
-        vi.mocked(shareChatService.execAgentTask).mockImplementation(startRequest as any);
-        vi.mocked(aiAgentService.interruptTask).mockResolvedValue({
-          deviceCancellationConfirmed: true,
+        },
+        message: 'Hello',
+        onMessageAccepted,
+        onStartRequestSent,
+        parentOperationId: 'parent-send-msg-op',
+      });
+      await vi.waitFor(() => expect(aiAgentService.execAgentTask).toHaveBeenCalledOnce());
+      expect(onStartRequestSent).toHaveBeenCalledOnce();
+
+      controller.abort('user cancelled');
+      finishOnServer();
+      await expect(execution).resolves.toEqual(persisted);
+      expect(connectToGateway).not.toHaveBeenCalled();
+      expect(onMessageAccepted).toHaveBeenCalledOnce();
+      /** @example The orphaned server run is interrupted by its real operation id. */
+      await vi.waitFor(() =>
+        expect(aiAgentService.interruptTask).toHaveBeenCalledWith({
           operationId: 'server-op-inflight',
-          success: true,
-        });
-        vi.mocked(shareChatService.interruptTask).mockResolvedValue({ success: true } as any);
-
-        const execution = action.executeGatewayAgent({
-          context: {
-            agentId: 'agent-1',
-            ...(surface === 'share' ? { agentShareId: 'share-1' } : {}),
-            scope: 'main',
-            threadId: null,
-            topicId: 'topic-1',
-          },
-          message: 'Hello',
-          onMessageAccepted,
-          onStartRequestSent,
-          parentOperationId: 'parent-send-msg-op',
-        });
-        const start =
-          surface === 'share' ? shareChatService.execAgentTask : aiAgentService.execAgentTask;
-        await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-        expect(onStartRequestSent).toHaveBeenCalledOnce();
-
-        controller.abort('user cancelled');
-        finishOnServer();
-        await expect(execution).resolves.toEqual(persisted);
-        expect(connectToGateway).not.toHaveBeenCalled();
-        expect(onMessageAccepted).toHaveBeenCalledOnce();
-        /** @example The orphaned server run is interrupted by its real operation id. */
-        if (surface === 'share') {
-          await vi.waitFor(() =>
-            expect(shareChatService.interruptTask).toHaveBeenCalledWith(
-              'share-1',
-              'topic-1',
-              'server-op-inflight',
-            ),
-          );
-          expect(aiAgentService.interruptTask).not.toHaveBeenCalled();
-        } else {
-          await vi.waitFor(() =>
-            expect(aiAgentService.interruptTask).toHaveBeenCalledWith({
-              operationId: 'server-op-inflight',
-              topicId: 'topic-1',
-            }),
-          );
-        }
-      },
-    );
+          topicId: 'topic-1',
+        }),
+      );
+    });
 
     /**
      * @example Send now receives the server's physical device cancellation result.
@@ -3942,186 +3913,6 @@ describe('GatewayActionImpl', () => {
       expect(startOperation).toHaveBeenCalledWith(
         expect.objectContaining({ context: expect.objectContaining({ agentId: 'agent-1' }) }),
       );
-    });
-
-    // Agent-share visitor surface: a visitor has no owner-scoped access to the
-    // creator's topic/operation rows, so the reconnect must route through the
-    // share-authorized `shareChat` mirror instead — mirrors the split
-    // `executeGatewayAgent` already makes for share runs.
-    describe('agent share visitor (agentShareId)', () => {
-      function createShareReconnectTestAction(assistantMessage: any) {
-        const startOperation = vi.fn(() => ({ operationId: 'gw-op-reconnect' }));
-        const connectToGateway = vi.fn();
-        let cancelHandler: (() => Promise<void>) | undefined;
-        const onOperationCancel = vi.fn((_opId: string, handler: () => Promise<void>) => {
-          cancelHandler = handler;
-        });
-        const state: Record<string, any> = {
-          activeAgentId: 'agent-1',
-          gatewayConnections: {},
-          messagesMap: { 'agent-1_topic-1': assistantMessage ? [assistantMessage] : [] },
-          topicDataMap: {},
-        };
-        const set = vi.fn((updater: any) => {
-          if (typeof updater === 'function') Object.assign(state, updater(state));
-          else Object.assign(state, updater);
-        });
-        const get = vi.fn(() => ({
-          ...state,
-          associateMessageWithOperation: vi.fn(),
-          connectToGateway,
-          onOperationCancel,
-          startOperation,
-        })) as any;
-
-        (globalThis as any).window = {
-          global_serverConfigStore: {
-            getState: () => ({ serverConfig: { agentGatewayUrl: 'https://gateway.test.com' } }),
-          },
-        };
-
-        vi.mocked(shareChatService.refreshGatewayToken).mockResolvedValue({
-          token: 'share-fresh-token',
-        } as any);
-
-        const action = new GatewayActionImpl(set as any, get, undefined);
-        action.createClient = vi.fn(() => createMockClient());
-
-        return { action, connectToGateway, getCancelHandler: () => cancelHandler, startOperation };
-      }
-
-      beforeEach(() => {
-        vi.mocked(shareChatService.getTopics).mockReset().mockResolvedValue([]);
-      });
-
-      afterEach(() => {
-        delete (globalThis as any).window;
-      });
-
-      it('refreshes the token through shareChatService, not the owner-scoped aiAgentService', async () => {
-        const { action } = createShareReconnectTestAction({ createdAt: 1, id: 'ast-1' });
-        vi.mocked(aiAgentService.refreshGatewayToken).mockClear();
-
-        await action.reconnectToGatewayOperation({
-          agentShareId: 'share-1',
-          assistantMessageId: 'ast-1',
-          operationId: 'server-op-1',
-          topicId: 'topic-1',
-        });
-
-        expect(shareChatService.refreshGatewayToken).toHaveBeenCalledWith('share-1', 'topic-1');
-        expect(aiAgentService.refreshGatewayToken).not.toHaveBeenCalled();
-      });
-
-      it('passes agentShareId into connectToGateway and the local operation context', async () => {
-        const { action, connectToGateway, startOperation } = createShareReconnectTestAction({
-          createdAt: 1,
-          id: 'ast-1',
-        });
-
-        await action.reconnectToGatewayOperation({
-          agentShareId: 'share-1',
-          assistantMessageId: 'ast-1',
-          operationId: 'server-op-1',
-          topicId: 'topic-1',
-        });
-
-        expect(connectToGateway).toHaveBeenCalledWith(
-          expect.objectContaining({ agentShareId: 'share-1', operationId: 'server-op-1' }),
-        );
-        expect(startOperation).toHaveBeenCalledWith(
-          expect.objectContaining({
-            context: expect.objectContaining({ agentShareId: 'share-1', topicId: 'topic-1' }),
-          }),
-        );
-      });
-
-      it('forwards cancellation through shareChatService.interruptTask, not the owner-scoped interrupt', async () => {
-        const { action, getCancelHandler } = createShareReconnectTestAction({
-          createdAt: 1,
-          id: 'ast-1',
-        });
-        vi.mocked(aiAgentService.interruptTask).mockClear();
-        vi.mocked(shareChatService.interruptTask).mockResolvedValue({} as any);
-
-        await action.reconnectToGatewayOperation({
-          agentShareId: 'share-1',
-          assistantMessageId: 'ast-1',
-          operationId: 'server-op-1',
-          topicId: 'topic-1',
-        });
-
-        await getCancelHandler()?.();
-
-        expect(shareChatService.interruptTask).toHaveBeenCalledWith(
-          'share-1',
-          'topic-1',
-          'server-op-1',
-        );
-        expect(aiAgentService.interruptTask).not.toHaveBeenCalled();
-      });
-
-      // The silent-end reconcile must read the topic through the share surface
-      // too: `topic.getTopicDetail` resolves with `findOwnTopicById`, so a
-      // visitor's read cannot see the creator-owned row and the reconcile would
-      // always answer "still running" — leaving a terminal-less share run stuck
-      // exactly like the owner path this fix repairs.
-      async function runSilentEnd(action: GatewayActionImpl, connectToGateway: any) {
-        await action.reconnectToGatewayOperation({
-          agentShareId: 'share-1',
-          assistantMessageId: 'ast-1',
-          heteroType: null,
-          operationId: 'server-op-1',
-          topicId: 'topic-1',
-        });
-
-        return connectToGateway.mock.calls[0]![0].onSilentEnd as () => Promise<boolean>;
-      }
-
-      it('reads the visitor topic through the share-authorized list, not the owner-scoped read', async () => {
-        const { action, connectToGateway } = createShareReconnectTestAction({
-          createdAt: 1,
-          id: 'ast-1',
-        });
-        vi.mocked(topicService.getTopicDetail).mockClear();
-        vi.mocked(shareChatService.getTopics).mockResolvedValue([
-          { id: 'topic-1', runningOperation: null },
-        ] as any);
-
-        const onSilentEnd = await runSilentEnd(action, connectToGateway);
-
-        await expect(onSilentEnd()).resolves.toBe(true);
-        expect(shareChatService.getTopics).toHaveBeenCalledWith('share-1');
-        expect(topicService.getTopicDetail).not.toHaveBeenCalled();
-      });
-
-      it('keeps waiting while the share projection still names a run on the topic', async () => {
-        const { action, connectToGateway } = createShareReconnectTestAction({
-          createdAt: 1,
-          id: 'ast-1',
-        });
-        vi.mocked(shareChatService.getTopics).mockResolvedValue([
-          { id: 'topic-1', runningOperation: { operationId: 'server-op-1' } },
-        ] as any);
-
-        const onSilentEnd = await runSilentEnd(action, connectToGateway);
-
-        await expect(onSilentEnd()).resolves.toBe(false);
-      });
-
-      it('keeps waiting when the share read itself fails', async () => {
-        const { action, connectToGateway } = createShareReconnectTestAction({
-          createdAt: 1,
-          id: 'ast-1',
-        });
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        vi.mocked(shareChatService.getTopics).mockRejectedValue(new Error('offline'));
-
-        const onSilentEnd = await runSilentEnd(action, connectToGateway);
-
-        await expect(onSilentEnd()).resolves.toBe(false);
-        expect(consoleError).toHaveBeenCalled();
-      });
     });
 
     // Captures the onSessionComplete handed to connectToGateway so we can drive

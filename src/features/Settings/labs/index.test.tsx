@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -73,6 +73,18 @@ afterEach(() => {
 });
 
 describe('Labs settings page', () => {
+  it('keeps every switch usable while another one is saving', () => {
+    renderPage();
+    const updateLab = vi.fn(() => new Promise<void>(() => {}));
+    act(() => useUserStore.setState({ updateLab }));
+    const [first, second] = screen.getAllByRole('switch');
+
+    fireEvent.click(first);
+    fireEvent.click(second);
+
+    expect(updateLab).toHaveBeenCalledTimes(2);
+  });
+
   it('explains that Labs features are experimental in a banner, not the header subtitle', () => {
     renderPage();
 
@@ -110,6 +122,13 @@ describe('Labs settings page', () => {
     expect(within(splitView).getByText('stage.alpha.label')).toBeDefined();
   });
 
+  it('offers the new agent engine as an alpha, also where it is not deployed yet', () => {
+    renderPage();
+
+    const title = screen.getByText('features.harnessSettings.title');
+    expect(within(title).getByText('stage.alpha.label')).toBeDefined();
+  });
+
   it('puts the self-evolving usage note on its own line below the description', () => {
     renderPage();
 
@@ -119,10 +138,12 @@ describe('Labs settings page', () => {
     expect(desc.nextElementSibling).toBe(note);
   });
 
-  it('renders the OAuth Apps lab toggle', () => {
-    renderPage();
+  it('does not list OAuth apps, artifact deployment or nightly review, which left Labs', () => {
+    const flags: string[] = LAB_FEATURES.map(({ flag }) => flag);
 
-    expect(screen.getByText('features.oauthApps.title')).toBeDefined();
+    expect(flags).not.toContain('enableOAuthApps');
+    expect(flags).not.toContain('enableArtifactDeployment');
+    expect(flags).not.toContain('enableNightlyReview');
   });
 
   it('does not render released Integrations as a lab toggle', () => {
@@ -153,7 +174,7 @@ describe('Labs settings page', () => {
     renderPage();
 
     const alphaTags = screen.getAllByText('stage.alpha.label');
-    const betaTags = screen.getAllByText('stage.beta.label');
+    const betaTags = screen.queryAllByText('stage.beta.label');
     // Every toggle carries exactly one stage tag — counted against the registry
     // rather than a literal, so adding an experiment does not fail this test for
     // the wrong reason.
@@ -167,23 +188,17 @@ describe('Labs settings page', () => {
     expect(screen.queryByText('group.workspace')).toBeNull();
   });
 
-  it('marks internal-testing experiments as alpha and usable ones as beta', () => {
+  it('marks internal-testing experiments as alpha', () => {
     renderPage();
 
     const claudeCodeSdk = screen.getByText('features.claudeCodeSdk.title');
     expect(within(claudeCodeSdk).getByText('stage.alpha.label')).toBeDefined();
-
-    const oauthApps = screen.getByText('features.oauthApps.title');
-    expect(within(oauthApps).getByText('stage.beta.label')).toBeDefined();
   });
 
-  it('explains what each stage means via the tag tooltip', () => {
+  it('explains what a stage means via the tag tooltip', () => {
     renderPage();
 
     const alphaTag = screen.getAllByText('stage.alpha.label')[0];
     expect(alphaTag.closest('[title="stage.alpha.desc"]')).not.toBeNull();
-
-    const betaTag = screen.getAllByText('stage.beta.label')[0];
-    expect(betaTag.closest('[title="stage.beta.desc"]')).not.toBeNull();
   });
 });

@@ -59,9 +59,7 @@ export const SKILL_AUTHORING_WRITE_API_NAMES: ReadonlySet<string> = new Set<stri
  * excluded because its only purpose is pulling artifacts out of an execution
  * those APIs would have started.
  *
- * Shared with the server share gate (`DATA_TOOL_ACCESS_RULES` in
- * `apps/server/src/services/aiAgent/shareGate/dataToolRules.ts`), which derives its block
- * list as "every API of this tool that is NOT in this set" — so a newly added
+ * Shared with the server share gate, which derives its block list as "every API of this tool that is NOT in this set" — so a newly added
  * skill API is denied to visitors by default rather than silently exposed.
  */
 export const AGENT_SHARE_SKILL_API_NAMES = new Set<string>([
@@ -182,6 +180,8 @@ export interface ReadReferenceParams {
 }
 
 export interface ReadReferenceState {
+  /** The skill is private: the user cannot open the reference card. */
+  contentPrivate?: boolean;
   encoding: 'base64' | 'utf8';
   fileType: string;
   fullPath?: string;
@@ -257,7 +257,10 @@ export type GetSkillArgs = AgentSkillTarget;
 
 export interface AgentSkillVersionItem {
   createdAt?: string;
+  /** Why the version exists, for the run that changes the skill next. */
   note?: string | null;
+  /** What changed for the user. */
+  summary?: string | null;
   version: number;
 }
 
@@ -280,12 +283,16 @@ export interface CreateSkillArgs {
   files?: AgentSkillFile[];
   /** Lowercase, digits and hyphens, e.g. `weekly-report`. */
   name: string;
-  /** Required: one line on why this version exists, shown in the version history. */
+  /** Required: one line on why this version exists, for the run that changes the skill next. */
   note: string;
+  /** What the skill does for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 /** What a write leaves behind: the skill and the version just published. */
 export interface AgentSkillWriteState {
+  /** The agent that owns the skill. Absent on results saved before it was recorded. */
+  agentId?: string;
   files: string[];
   id: string;
   name: string;
@@ -327,11 +334,13 @@ export interface UpdateSkillArgs extends AgentSkillTarget {
     upsert?: AgentSkillFile[];
   };
   /**
-   * Required: one line on why this version exists, shown in the version
-   * history. Writes inside one operation revise that operation's version, so
+   * Required: one line on why this version exists, for the run that changes
+   * the skill next. Writes inside one operation revise that operation's version, so
    * the note says what this write adds to it.
    */
   note: string;
+  /** What changes for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 export type UpdateSkillState = AgentSkillWriteState;

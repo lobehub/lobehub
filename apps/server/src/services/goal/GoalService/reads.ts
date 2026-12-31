@@ -16,6 +16,8 @@ import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
+import { findGoalCreatingTopicId } from '@/database/models/goalSourceTopic';
+import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 
 import { classifyRunFailure, QUOTA_RESET_MARGIN_MS } from '../recoveryPolicy';
@@ -48,6 +50,33 @@ export const graph = async (ctx: GoalServiceContext, goalId: string) => {
     runHeartbeats,
     spend,
   };
+};
+
+/**
+ * The conversation this goal was created from: its `topic` subject, or, for a
+ * goal whose row names none, the tool call that created it. `null` when there
+ * is none, or when that topic is gone or belongs to no agent — the goal page
+ * then has no conversation to open.
+ */
+export const sourceTopic = async (
+  ctx: GoalServiceContext,
+  goalId: string,
+): Promise<{ agentId: string; topicId: string } | null> => {
+  const goal = await ctx.goalModel.findById(goalId);
+  if (!goal) throw new TRPCError({ code: 'NOT_FOUND', message: 'Goal not found' });
+
+  const topicId =
+    goal.subjectType === 'topic' && goal.subjectId
+      ? goal.subjectId
+      : await findGoalCreatingTopicId(
+          ctx.db,
+          { userId: ctx.userId, workspaceId: ctx.workspaceId },
+          goal,
+        );
+  if (!topicId) return null;
+
+  const topic = await new TopicModel(ctx.db, ctx.userId, ctx.workspaceId).findOwnTopicById(topicId);
+  return topic?.agentId ? { agentId: topic.agentId, topicId: topic.id } : null;
 };
 
 /**

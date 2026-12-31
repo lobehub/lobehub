@@ -1,0 +1,15 @@
+{
+  "frame": {
+    "height": 800,
+    "width": 1280,
+    "x": -1440,
+    "y": 80
+  },
+  "type": "window-opened",
+  "window": {
+    "app": "Xcode",
+    "bundleId": "com.apple.dt.Xcode",
+    "id": 42,
+    "title": "Main.swift"
+  }
+}

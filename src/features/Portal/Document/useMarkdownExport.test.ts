@@ -5,6 +5,7 @@ import { useMarkdownExport } from './useMarkdownExport';
 
 const mocks = vi.hoisted(() => ({
   documentMeta: undefined as Record<string, unknown> | undefined,
+  flushEditorSync: vi.fn(),
   storeContent: undefined as string | undefined,
   toastSuccess: vi.fn(),
 }));
@@ -18,13 +19,18 @@ vi.mock('@lobehub/ui', () => ({
   toast: { error: vi.fn(), success: mocks.toastSuccess },
 }));
 
-vi.mock('@/store/document', () => ({
-  useDocumentStore: (selector: (s: unknown) => unknown) =>
-    selector({
-      documents: { doc_1: { content: mocks.storeContent } },
-      useFetchDocumentDetail: () => ({ data: mocks.documentMeta }),
+vi.mock('@/store/document', () => {
+  const state = () => ({
+    documents: { doc_1: { content: mocks.storeContent } },
+    flushEditorSync: mocks.flushEditorSync,
+    useFetchDocumentDetail: () => ({ data: mocks.documentMeta }),
+  });
+  return {
+    useDocumentStore: Object.assign((selector: (s: unknown) => unknown) => selector(state()), {
+      getState: state,
     }),
-}));
+  };
+});
 
 describe('useMarkdownExport', () => {
   beforeEach(() => {
@@ -68,6 +74,23 @@ describe('useMarkdownExport', () => {
     expect(anchor.download).toBe('Launch Brief.md');
     expect(await createObjectURL.mock.calls[0][0].text()).toBe('live edit');
     expect(mocks.toastSuccess).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
+  it('exports edits the store has not read from the editor yet', async () => {
+    mocks.storeContent = 'before the last keystrokes';
+    mocks.flushEditorSync.mockImplementation(() => {
+      mocks.storeContent = 'with the last keystrokes';
+    });
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:doc');
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    const { result } = renderHook(() => useMarkdownExport('doc_1'));
+    await act(() => result.current!());
+
+    expect(mocks.flushEditorSync).toHaveBeenCalledWith('doc_1');
+    expect(await createObjectURL.mock.calls[0][0].text()).toBe('with the last keystrokes');
     vi.unstubAllGlobals();
   });
 

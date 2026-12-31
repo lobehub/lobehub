@@ -768,6 +768,35 @@ describe('createServerContextFactProviders', () => {
         expect.objectContaining({ topicId: 'tpc_1', workspaceId: 'ws-from-origin' }),
       );
     });
+
+    // The facts are read before every model request, and a credential costs a
+    // request to GitHub that nothing here uses.
+    it('names the repositories without asking for a credential to clone them', async () => {
+      mockResolveSandboxSessionConfig.mockResolvedValueOnce({
+        claim: null,
+        initialization: {
+          environmentId: 'env-1',
+          name: 'Hello',
+          sources: [
+            { path: 'web', ref: 'main', url: 'https://github.com/octocat/Hello-World.git' },
+          ],
+        },
+        mode: 'ephemeral',
+      } as never);
+
+      const providers = createServerContextFactProviders({
+        ctx: { serverDB: {}, topicId: 'tpc_1', userId: 'owner-1' } as never,
+        state: {} as never,
+      });
+
+      await expect(providers.resolveSandboxPersistence!()).resolves.toEqual({
+        mode: 'ephemeral',
+        repositories: [{ folder: 'web', ref: 'main', repository: 'octocat/Hello-World' }],
+      });
+      expect(mockResolveSandboxSessionConfig).toHaveBeenLastCalledWith(
+        expect.objectContaining({ omitCloneCredentials: true }),
+      );
+    });
   });
 
   describe('findTopic', () => {

@@ -1,7 +1,25 @@
-import type { BuiltinToolManifest } from '@lobechat/types';
+import {
+  AGENT_CHARACTER_NOTE_COUNT,
+  AGENT_GENDERS,
+  AGENT_PERSONA_TRAIT_COUNT,
+  AGENT_PERSONA_TRAIT_LENGTH,
+  type BuiltinToolManifest,
+  MBTI_TYPES,
+  SPEAKING_STYLE_MAX_LENGTH,
+  ZODIAC_SIGNS,
+} from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
 import { AgentManagementApiName, AgentManagementIdentifier } from './types';
+
+const SPEAKING_STYLE_DESCRIPTION = `How the agent talks. Two parts work best: how it types (length, punctuation, spacing, the few filler words it uses and when), then three to five short lines it would really send in a chat, typed that way. Lines shape the voice far more than adjectives do. Only the style, not duties, looks or rules. The agent's replies and the short line that opens a reply in a group chat both follow it. At most ${SPEAKING_STYLE_MAX_LENGTH} characters; an empty string removes it.`;
+
+// An agent has two identity fields. Described as "display name", `title` took
+// the name whenever a user renamed an agent, and its role was lost.
+const AGENT_NAME_DESCRIPTION =
+  'The agent\'s personal name: what people call it ("Alice", "小艾"). Not its role, which is `title`.';
+const AGENT_TITLE_DESCRIPTION =
+  'The agent\'s role or job title: what it does ("Growth Analyst", "运营增长分析"). Not its name, which is `name`.';
 
 export const AgentManagementManifest: BuiltinToolManifest = {
   api: [
@@ -12,8 +30,12 @@ export const AgentManagementManifest: BuiltinToolManifest = {
       name: AgentManagementApiName.createAgent,
       parameters: {
         properties: {
+          name: {
+            description: `${AGENT_NAME_DESCRIPTION} Set it only when the user gives the agent a name.`,
+            type: 'string',
+          },
           title: {
-            description: 'The display name for the agent (required)',
+            description: `${AGENT_TITLE_DESCRIPTION} Required.`,
             type: 'string',
           },
           description: {
@@ -48,7 +70,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             type: 'string',
           },
           openingQuestions: {
-            description: 'Suggested questions to help users start the conversation',
+            description:
+              'Suggested questions to help users start the conversation. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
             items: { type: 'string' },
             type: 'array',
           },
@@ -75,6 +98,17 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           config: {
             description: 'Partial agent configuration to update',
             properties: {
+              chatConfig: {
+                description: 'Chat settings to change; settings left out are kept',
+                properties: {
+                  speakingStyle: {
+                    description: SPEAKING_STYLE_DESCRIPTION,
+                    maxLength: SPEAKING_STYLE_MAX_LENGTH,
+                    type: 'string',
+                  },
+                },
+                type: 'object',
+              },
               model: {
                 description: 'The AI model to use',
                 type: 'string',
@@ -97,7 +131,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
                 type: 'string',
               },
               openingQuestions: {
-                description: 'Suggested opening questions',
+                description:
+                  'Suggested opening questions. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
                 items: { type: 'string' },
                 type: 'array',
               },
@@ -107,8 +142,12 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           meta: {
             description: 'Partial metadata to update',
             properties: {
+              name: {
+                description: `${AGENT_NAME_DESCRIPTION} To rename an agent, change this and leave \`title\` alone.`,
+                type: 'string',
+              },
               title: {
-                description: 'Agent display name',
+                description: `${AGENT_TITLE_DESCRIPTION} Change it only when the role changes.`,
                 type: 'string',
               },
               description: {
@@ -124,6 +163,63 @@ export const AgentManagementManifest: BuiltinToolManifest = {
                 items: { type: 'string' },
                 type: 'array',
               },
+            },
+            type: 'object',
+          },
+          profile: {
+            description:
+              'Character card (角色卡) of the agent. Replaces the whole profile: include every field you want to keep — omitted fields are cleared, and an empty object clears the whole card. Leave `profile` out when the card should not change. To design the card and generate its artwork, read the character-card reference in the lobehub skill (references/character-card).',
+            properties: {
+              artworkDirection: {
+                description: 'Free-text appearance direction the character artwork follows',
+                type: 'string',
+              },
+              artworkReferenceImage: {
+                description: 'URL of a reference image that keeps the character consistent',
+                type: 'string',
+              },
+              artworkStyle: {
+                description:
+                  'Id of the artwork style preset (e.g. "anime", "lineArt", "lobe", "painterly", "pixel")',
+                type: 'string',
+              },
+              catchphrase: {
+                description:
+                  'The line this character always says; the quote on its card. At most 12 words or 18 Chinese characters, no quotation marks.',
+                type: 'string',
+              },
+              characterNotes: {
+                description: `Exactly ${AGENT_CHARACTER_NOTE_COUNT} captioned details: the first two are habits (filmable; one shows how it treats people, one is a small flaw), the last two are objects it carries (the first belongs to its job, the second says who it is).`,
+                items: {
+                  properties: {
+                    description: { type: 'string' },
+                    title: { type: 'string' },
+                  },
+                  required: ['title', 'description'],
+                  type: 'object',
+                },
+                maxItems: AGENT_CHARACTER_NOTE_COUNT,
+                minItems: AGENT_CHARACTER_NOTE_COUNT,
+                type: 'array',
+              },
+              characterSheet: {
+                description:
+                  'URL of the landscape character sheet: the full figure from three angles, expressions, the carried objects and a palette',
+                type: 'string',
+              },
+              fullBodyArtwork: {
+                description: 'URL of the head-to-toe artwork of the same character',
+                type: 'string',
+              },
+              gender: { enum: [...AGENT_GENDERS], type: 'string' },
+              mbti: { enum: [...MBTI_TYPES], type: 'string' },
+              personaTraits: {
+                description: `Character labels a friend would call it to its face — at least one is a flaw, none is a praise word from a job advert. At most ${AGENT_PERSONA_TRAIT_COUNT}, each at most ${AGENT_PERSONA_TRAIT_LENGTH} characters, no punctuation.`,
+                items: { type: 'string' },
+                maxItems: AGENT_PERSONA_TRAIT_COUNT,
+                type: 'array',
+              },
+              zodiac: { enum: [...ZODIAC_SIGNS], type: 'string' },
             },
             type: 'object',
           },
@@ -151,7 +247,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
 
     {
       description:
-        'Get the detailed configuration and metadata of an agent, including its system prompt, model, provider, plugins, and other settings. For heterogeneous agents (external CLI/runtime such as Claude Code or Codex) the result also describes the external runtime and its capabilities (filesystem/shell access, where it runs) — use this to judge whether the agent can carry out coding/software-engineering tasks.',
+        'Get the detailed configuration and metadata of an agent, including its system prompt, model, provider, plugins, character card (profile), and other settings. For heterogeneous agents (external CLI/runtime such as Claude Code or Codex) the result also describes the external runtime and its capabilities (filesystem/shell access, where it runs) — use this to judge whether the agent can carry out coding/software-engineering tasks.',
       name: AgentManagementApiName.getAgentDetail,
       parameters: {
         properties: {
@@ -166,7 +262,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Duplicate an existing agent to create a copy with the same configuration. Optionally provide a new title for the duplicated agent.',
+        'Duplicate an existing agent to create a copy with the same configuration. Optionally provide a new title (role) for the duplicated agent.',
       name: AgentManagementApiName.duplicateAgent,
       parameters: {
         properties: {
@@ -176,7 +272,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           },
           newTitle: {
             description:
-              'Optional new title for the duplicated agent. If not provided, the original title with a "Copy" suffix will be used.',
+              'Optional new title (role) for the duplicated agent. If not provided, the original title with a "Copy" suffix will be used.',
             type: 'string',
           },
         },

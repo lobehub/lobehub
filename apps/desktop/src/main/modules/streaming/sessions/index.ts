@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
+import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
 import {
   app,
   BrowserWindow,
@@ -10,11 +12,14 @@ import {
   nativeImage,
   powerSaveBlocker,
   safeStorage,
+  shell,
   Tray as ElectronTray,
   type WebContents,
 } from 'electron';
 
+import { resourcesDir } from '@/const/dir';
 import type { App } from '@/core/App';
+import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
@@ -23,30 +28,44 @@ import {
   CONSENT_BUTTONS,
   createDesktopAuthorizer,
 } from '../consent/desktopConsent';
-import { type PresenceTray, PublishingPresence } from '../consent/publishingPresence';
+import {
+  type PresenceTray,
+  PublishingPresence,
+  type PublishingSessionInfo,
+} from '../consent/publishingPresence';
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+import { mergePublishing, type NativeStreaming } from '../native/nativeStreaming';
+import { remoteControlFacts } from '../native/remoteControlCondition';
+import { PROMPT_STARTING_MS, RemoteControlPrompt } from '../native/remoteControlPrompt';
+import { remoteControlServiceState } from '../native/remoteControlService';
+import { electronPublishesDesktop, publishRefusal } from '../publishing';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
+import { createSystemKeys, missingSystemKeysPermission, systemKeysSupported } from './systemKeys';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
 import { openViewerWindow } from './viewerWindow';
 
 const logger = createLogger('streaming:sessions');
 
+/** What the runtime needs of a native publisher: the Mac helper and the Windows service share it. */
+type NativePublisher = Pick<NativeStreaming, 'follow' | 'supervisor' | 'viewersChanged'>;
+
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
- * What this machine can publish. Every Desktop can view; publishing needs macOS, and Simulators
- * need CoreSimulator (installed with Xcode).
+ * What this app's own gateway connection can publish. Every Desktop can view; a Mac publishes its
+ * desktop, and Simulators need CoreSimulator (installed with Xcode). Windows publishes through its
+ * remote control service, whose publisher declares the desktop on a connection of its own.
  */
 export const streamingCapabilities = (): DeviceCapabilities => {
   const mac = process.platform === 'darwin';
   return {
     streaming: {
-      desktop: mac,
+      desktop: electronPublishesDesktop(),
       simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
     },
   };
@@ -57,6 +76,45 @@ export const streamingCapabilities = (): DeviceCapabilities => {
  * whatever is in front. Not app-modal: an app-modal message box ignores its abort signal on macOS
  * (measured), so the 30-second timeout could never close it.
  */
+/**
+ * Windows, remote control not on yet: may a viewer that just tried to connect turn it on? On top of
+ * everything like the consent dialog; Not Now is the default, and closing it or no answer refuses.
+ */
+const showRemoteControlPrompt = async (
+  t: Translate,
+  viewerName: string | undefined,
+  signal: AbortSignal,
+) => {
+  const host = new BrowserWindow({
+    alwaysOnTop: true,
+    fullscreenable: false,
+    height: 200,
+    maximizable: false,
+    minimizable: false,
+    resizable: false,
+    title: t('remoteControlPrompt.title'),
+    width: 480,
+  });
+  try {
+    const { response } = await dialog.showMessageBox(host, {
+      buttons: [t('remoteControlPrompt.deny'), t('remoteControlPrompt.allow')],
+      cancelId: 0,
+      defaultId: 0,
+      detail: t('remoteControlPrompt.detail'),
+      message: t('remoteControlPrompt.message', {
+        viewer: viewerName ?? t('remoteControlPrompt.someone'),
+      }),
+      noLink: true,
+      signal,
+      title: t('remoteControlPrompt.title'),
+      type: 'question',
+    });
+    return response === 1 && !signal.aborted;
+  } finally {
+    host.destroy();
+  }
+};
+
 const showConsentDialog = async (t: Translate, viewerName: string, signal: AbortSignal) => {
   const host = new BrowserWindow({
     alwaysOnTop: true,
@@ -71,13 +129,17 @@ const showConsentDialog = async (t: Translate, viewerName: string, signal: Abort
   host.setVisibleOnAllWorkspaces(true);
   if (process.platform === 'darwin') app.focus({ steal: true });
   const deny = CONSENT_BUTTONS.indexOf('deny');
+  const pc = process.platform === 'win32';
   try {
     const { response } = await dialog.showMessageBox(host, {
       buttons: CONSENT_BUTTONS.map((choice) => t(`streamingConsent.${choice}`)),
       cancelId: deny,
       defaultId: deny,
-      detail: t('streamingConsent.detail'),
-      message: t('streamingConsent.message', { viewer: viewerName }),
+      // A Windows PC is asked by its service-side app: no hidden display for single windows there.
+      detail: t(pc ? 'streamingConsent.detailPc' : 'streamingConsent.detail'),
+      message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', {
+        viewer: viewerName,
+      }),
       noLink: true,
       signal,
       title: t('streamingConsent.title'),
@@ -125,9 +187,18 @@ const buildViewerMenu = (t: Translate) =>
     },
   ]);
 
-/** A menubar item of its own: it must show while streaming even when the app tray is hidden. */
+/**
+ * A menubar item of its own: it must show while streaming even when the app tray is hidden. macOS
+ * shows its title in the menu bar; Windows has no tray titles, so it gets the app's icon in the
+ * notification area with the title as its tooltip.
+ */
 const createPresenceTray = (): PresenceTray => {
-  const tray = new ElectronTray(nativeImage.createEmpty());
+  const mac = process.platform === 'darwin';
+  const tray = new ElectronTray(
+    mac
+      ? nativeImage.createEmpty()
+      : nativeImage.createFromPath(path.join(resourcesDir, 'tray.png')),
+  );
   return {
     destroy: () => tray.destroy(),
     setMenu: (items) =>
@@ -142,7 +213,7 @@ const createPresenceTray = (): PresenceTray => {
           ),
         ),
       ),
-    setTitle: (title) => tray.setTitle(title),
+    setTitle: (title) => (mac ? tray.setTitle(title) : tray.setToolTip(title)),
   };
 };
 
@@ -155,7 +226,19 @@ const createPresenceTray = (): PresenceTray => {
 export class StreamingRuntime {
   readonly sessions: StreamingSessionManager;
   readonly unattendedViewers: UnattendedViewers;
+  /** The desktop consent, shared by the Electron and the native publisher. */
+  readonly authorizeDesktop: ReturnType<typeof createDesktopAuthorizer>;
+  private readonly viewerCredentials: ViewerCredentials;
   private readonly portalViewers: PortalViewers;
+  private readonly presence: PublishingPresence;
+  private electronPublishing: PublishingSessionInfo[] = [];
+  private nativePublishing: PublishingSessionInfo[] = [];
+  private remoteControlPrompt?: RemoteControlPrompt;
+  /** Viewers the person at this PC turned remote control on for, until when their next session passes. */
+  private readonly promptApproved = new Map<string, number>();
+  private native?: NativePublisher;
+  /** Tells the person at this Mac that macOS keeps streaming off the local network, and how to fix it. */
+  readonly notifyLocalNetworkDenied: () => void;
   readonly viewerKeyboard: ViewerKeyboard;
 
   constructor(private readonly app: App) {
@@ -165,9 +248,12 @@ export class StreamingRuntime {
 
     this.unattendedViewers = new UnattendedViewers({
       read: () => store.get('streamingUnattendedViewers', {}),
-      write: (value) => store.set('streamingUnattendedViewers', value),
+      write: (value) => {
+        store.set('streamingUnattendedViewers', value);
+        this.native?.viewersChanged();
+      },
     });
-    const viewerCredentials = new ViewerCredentials(
+    const viewerCredentials = (this.viewerCredentials = new ViewerCredentials(
       {
         read: () => store.get('streamingViewerCredentials', {}),
         write: (value) => store.set('streamingViewerCredentials', value),
@@ -177,8 +263,8 @@ export class StreamingRuntime {
         encrypt: (plain) => safeStorage.encryptString(plain),
         isAvailable: () => safeStorage.isEncryptionAvailable(),
       },
-    );
-    const presence = new PublishingPresence({
+    ));
+    this.presence = new PublishingPresence({
       createTray: createPresenceTray,
       labels: {
         disconnect: (viewer) => menuT('streaming.disconnect', { viewer }),
@@ -193,7 +279,11 @@ export class StreamingRuntime {
             ? menuT('streaming.connected', { minutes, viewer })
             : menuT('streaming.viewing', { minutes, source, viewer }),
       },
-      onDisconnect: (sessionId) => this.sessions.close(sessionId, 'disconnected_on_host'),
+      onDisconnect: (sessionId) => {
+        if (this.nativePublishing.some((session) => session.id === sessionId))
+          this.native?.supervisor.endSession(sessionId);
+        else this.sessions.close(sessionId, 'disconnected_on_host');
+      },
       // The display must stay on to be captured; this also keeps the system awake.
       power: {
         start: () => powerSaveBlocker.start('prevent-display-sleep'),
@@ -201,24 +291,50 @@ export class StreamingRuntime {
       },
     });
 
-    const notifyLocalNetworkDenied = createLocalNetworkNotice({
+    const notifyLocalNetworkDenied = (this.notifyLocalNetworkDenied = createLocalNetworkNotice({
       relaunch: () => relaunchApp(app),
       t: dialogT,
-    });
+    }));
 
+    const authorize = createDesktopAuthorizer({
+      ask: (viewerName) =>
+        askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
+      viewers: this.unattendedViewers,
+    });
+    // A viewer the person at this PC just turned remote control on for is not asked a second time.
+    this.authorizeDesktop = async (viewerDeviceId, viewerName, credential) => {
+      const until = this.promptApproved.get(viewerDeviceId);
+      if (until !== undefined) {
+        this.promptApproved.delete(viewerDeviceId);
+        if (Date.now() < until) return { granted: true };
+      }
+      return authorize(viewerDeviceId, viewerName, credential);
+    };
     this.sessions = new StreamingSessionManager({
-      authorizeDesktop: createDesktopAuthorizer({
-        ask: (viewerName) =>
-          askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
-        viewers: this.unattendedViewers,
-      }),
+      authorizeDesktop: this.authorizeDesktop,
+      canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
+      refusal: (viewerDeviceId) => {
+        const base = publishRefusal();
+        const reason = this.remoteControlPrompt?.refuse(viewerDeviceId, base) ?? base;
+        if (process.platform === 'win32') {
+          // What the code was read from, for whoever reads this log after a viewer was turned down.
+          logger.info(
+            `remote control: service ${remoteControlServiceState()}, ${JSON.stringify(remoteControlFacts())}`,
+          );
+        }
+        return reason;
+      },
       onLocalNetworkDenied: (role) => {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
-      onPublishingChanged: (sessions) => presence.update(sessions),
+      onPermissionNeeded: (permission) => void this.guidePermission(permission),
+      onPublishingChanged: (sessions) => {
+        this.electronPublishing = sessions;
+        this.presence.update(mergePublishing(this.electronPublishing, this.nativePublishing));
+      },
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
         save: (publisherDeviceId, credential) => {
@@ -240,9 +356,14 @@ export class StreamingRuntime {
         }
       },
       getMenu: () => Menu.getApplicationMenu(),
+      onSystemKeys: (windowId, taken) => {
+        const state: MainBroadcastParams<'streamSystemKeysChanged'> = { taken };
+        BrowserWindow.fromId(windowId)?.webContents.send('streamSystemKeysChanged', state);
+      },
       resumeShortcuts: () => app.shortcutManager.resume(),
       setMenu: (menu) => Menu.setApplicationMenu(menu),
       suspendShortcuts: () => app.shortcutManager.suspend(),
+      takeSystemKeys: systemKeysSupported() ? createSystemKeys(logger) : undefined,
     });
 
     const localSessions = new LocalSessions({ createHost: forkStreamHost });
@@ -258,8 +379,69 @@ export class StreamingRuntime {
   }
 
   /** Binds streaming to the personal gateway connection `client`. */
-  serve(client: GatewayClient) {
+  /**
+   * Guides the person at this Mac to a permission streaming lacks with the onboarding's floating
+   * guide over System Settings (on macOS 27.3 control lives in System & App Protection Override,
+   * where the app has to be added by hand); where that cannot run, opens the pane alone.
+   */
+  async guidePermission(permission: GuidedPermission, options?: { relaunch?: boolean }) {
+    if (await this.app.permissionGuide.open(permission, options)) return;
+    await shell.openExternal(getSettingsPaneUrl(permission));
+  }
+
+  /**
+   * Guides this Mac's user to what a viewer window needs to take ⌘Tab and ⌘Space; `restart` when
+   * both are allowed already and only a new process picks them up.
+   */
+  async guideSystemKeysPermission(): Promise<'guided' | 'restart'> {
+    const missing = systemKeysSupported() ? missingSystemKeysPermission() : undefined;
+    if (!missing) return 'restart';
+    await this.guidePermission(missing);
+    return 'guided';
+  }
+
+  /** What other Macs issued this device, for the native viewer apps' sessions. */
+  allViewerCredentials() {
+    return this.viewerCredentials.all();
+  }
+
+  saveViewerCredential(publisherDeviceId: string, credential: string) {
+    if (!this.viewerCredentials.save(publisherDeviceId, credential)) {
+      logger.warn('No secure storage: the streamed Mac will ask again next time');
+    }
+  }
+
+  /**
+   * Windows: when a viewer finds remote control off, ask the person at this PC whether to turn it
+   * on (`enable`, one UAC prompt), instead of only turning the viewer down.
+   */
+  useRemoteControlPrompt(enable: () => Promise<{ ok: true } | { ok: false; reason: string }>) {
+    const dialogT: Translate = this.app.i18n.ns('dialog');
+    this.remoteControlPrompt = new RemoteControlPrompt({
+      approve: (viewerDeviceId) =>
+        this.promptApproved.set(viewerDeviceId, Date.now() + 2 * PROMPT_STARTING_MS),
+      ask: (viewerName, signal) => showRemoteControlPrompt(dialogT, viewerName, signal),
+      enable,
+      log: (message) => logger.info(message),
+      viewerName: (viewerDeviceId) =>
+        this.unattendedViewers.list().find((viewer) => viewer.deviceId === viewerDeviceId)?.name,
+    });
+  }
+
+  /** The Mac helper, or the Windows remote control service's publisher. */
+  attachNative(native: NativePublisher) {
+    this.native = native;
+  }
+
+  setNativePublishing(sessions: PublishingSessionInfo[]) {
+    this.nativePublishing = sessions;
+    this.presence.update(mergePublishing(this.electronPublishing, this.nativePublishing));
+  }
+
+  /** `connectionStatus`: the app's personal connection, which the native helper's sign-in follows. */
+  serve(client: GatewayClient, connectionStatus?: () => string | undefined) {
     client.setCapabilities(streamingCapabilities());
+    if (this.native && connectionStatus) this.native.follow(client, connectionStatus);
     this.sessions.attachGateway({
       get connected() {
         return client.connectionStatus === 'connected';

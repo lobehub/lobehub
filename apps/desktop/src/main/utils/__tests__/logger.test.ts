@@ -1,5 +1,6 @@
 import debug from 'debug';
 import electronLog from 'electron-log';
+import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getDesktopEnv } from '@/env';
@@ -48,7 +49,10 @@ vi.mock('@/env', () => ({
   }),
 }));
 
-const mockGetDesktopEnv = vi.mocked(getDesktopEnv);
+// Each case sets only the variables the logger reads.
+const mockGetDesktopEnv = vi.mocked(getDesktopEnv) as unknown as Mock<
+  () => Partial<ReturnType<typeof getDesktopEnv>>
+>;
 
 describe('logger', () => {
   const mockDebugLogger = vi.fn();

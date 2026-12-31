@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lambdaClient } from '@/libs/trpc/client';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 import { messageService } from '@/services/message';
-import { shareChatService } from '@/services/shareChat';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useUserStore } from '@/store/user';
 
@@ -32,14 +31,6 @@ vi.mock('@/libs/trpc/client', () => ({
       stopPendingApproval: { mutate: vi.fn().mockResolvedValue({ success: true }) },
       submitHeteroIntervention: { mutate: vi.fn().mockResolvedValue({ success: true }) },
     },
-  },
-}));
-
-// The share visitor's mirror of the owner endpoints, a business slot this build leaves empty.
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: {
-    resolveInterventionBySource: vi.fn(),
-    stopPendingApproval: vi.fn(),
   },
 }));
 
@@ -70,12 +61,6 @@ beforeEach(() => {
       status: 'unavailable',
       success: false,
     });
-  vi.mocked(shareChatService.resolveInterventionBySource)
-    .mockReset()
-    .mockResolvedValue({ handled: false });
-  vi.mocked(shareChatService.stopPendingApproval)
-    .mockReset()
-    .mockResolvedValue({ operationId: 'operation-share', success: true });
   useChatStore.setState({
     updateTopicStatus: vi.fn().mockResolvedValue(undefined),
     questionSubmissions: {},
@@ -98,6 +83,14 @@ const createToolMessageState = (
   dbMessagesMap: { [chatKey]: [toolMessage] },
   messagesMap: { [chatKey]: [toolMessage] },
 });
+
+const createToolCallMessage = () =>
+  createMockMessage({
+    id: 'tool-msg-1',
+    role: 'tool',
+    plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
+    tool_call_id: 'call-1',
+  });
 
 const createHeteroQuestionMessage = (parentId: string) =>
   createMockMessage({
@@ -648,11 +641,7 @@ describe('ConversationControl actions', () => {
       const builderTopicId = 'builder-topic';
 
       // Create tool message
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       // Setup store with global context and builder context messages
       const globalKey = messageMapKey({ agentId: globalAgentId, topicId: null });
@@ -738,11 +727,7 @@ describe('ConversationControl actions', () => {
       const globalTopicId = 'global-topic';
 
       // Create tool message
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       const globalKey = messageMapKey({ agentId: globalAgentId, topicId: globalTopicId });
 
@@ -827,11 +812,7 @@ describe('ConversationControl actions', () => {
       const agentId = 'global-agent';
       const topicId = 'global-topic';
 
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       const globalKey = messageMapKey({ agentId, topicId });
 
@@ -1618,117 +1599,6 @@ describe('ConversationControl actions', () => {
         expect(executeClientAgentSpy).not.toHaveBeenCalled();
 
         executeGatewayAgentSpy.mockRestore();
-      });
-    });
-  });
-
-  describe('share visitor', () => {
-    const agentId = 'shared-agent';
-    const topicId = 'visitor-topic';
-    const context: ConversationContext = {
-      agentId,
-      agentShareId: 'share-1',
-      scope: 'main',
-      topicId,
-    };
-    const chatKey = messageMapKey(context);
-
-    const seedShareCard = () => {
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-share',
-        pluginIntervention: {
-          batchId: 'batch-share',
-          operationId: 'operation-share',
-          status: 'pending',
-        },
-        role: 'tool',
-        tool_call_id: 'call-share',
-      } as any);
-      act(() => {
-        useChatStore.setState({
-          dbMessagesMap: { [chatKey]: [toolMessage] },
-          messagesMap: { [chatKey]: [toolMessage] },
-        });
-      });
-    };
-
-    it('answers through the share mirror and resumes on the share gateway', async () => {
-      const { result } = renderHook(() => useChatStore());
-      seedShareCard();
-      const executeGatewayAgentSpy = vi
-        .spyOn(result.current, 'executeGatewayAgent')
-        .mockResolvedValue({} as any);
-      const updateTopicStatusSpy = vi.mocked(result.current.updateTopicStatus);
-      updateTopicStatusSpy.mockClear();
-
-      await act(async () => {
-        await result.current.approveToolCalling('tool-msg-share', '', context);
-      });
-
-      expect(shareChatService.resolveInterventionBySource).toHaveBeenCalledWith(
-        'share-1',
-        topicId,
-        expect.objectContaining({
-          action: { scope: 'once', type: 'approve_tool' },
-          targets: [{ toolCallId: 'call-share', toolMessageId: 'tool-msg-share' }],
-        }),
-      );
-      expect(lambdaClient.aiAgent.resolveAgentInterventionBySource.mutate).not.toHaveBeenCalled();
-      // No durable store: the legacy resume goes out on the share gateway.
-      expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          context,
-          resumeApproval: expect.objectContaining({ decision: 'approved' }),
-        }),
-      );
-      // The visitor's topic belongs to the creator: no owner-scoped write.
-      expect(updateTopicStatusSpy).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['durable store', { handled: true, state: 'claimed' }],
-      ['legacy resume', { handled: false }],
-    ])(
-      'keeps a visitor\'s "don\'t ask again" in their own allow list (%s)',
-      async (_label, resolution) => {
-        const { result } = renderHook(() => useChatStore());
-        seedShareCard();
-        vi.mocked(shareChatService.resolveInterventionBySource).mockResolvedValue(
-          resolution as any,
-        );
-        vi.spyOn(result.current, 'executeGatewayAgent').mockResolvedValue({} as any);
-        const addToolToAllowList = vi.fn().mockResolvedValue(undefined);
-        useUserStore.setState({ addToolToAllowList });
-
-        await act(async () => {
-          await result.current.approveToolCalling('tool-msg-share', '', context, {
-            rememberToolKey: 'lobe-cloud-sandbox/runCommand',
-          });
-        });
-
-        // A server-side `remember` would write the creator's allow list.
-        expect(shareChatService.resolveInterventionBySource).toHaveBeenCalledWith(
-          'share-1',
-          topicId,
-          expect.objectContaining({ action: { scope: 'once', type: 'approve_tool' } }),
-        );
-        expect(addToolToAllowList).toHaveBeenCalledWith('lobe-cloud-sandbox/runCommand');
-      },
-    );
-
-    it('stops a parked share run through the share mirror', async () => {
-      const { result } = renderHook(() => useChatStore());
-      seedShareCard();
-
-      await act(async () => {
-        await result.current.stopPendingApproval(['tool-msg-share'], context);
-      });
-
-      expect(shareChatService.stopPendingApproval).toHaveBeenCalledWith('share-1', {
-        batchId: 'batch-share',
-        operationId: 'operation-share',
-        toolMessageIds: ['tool-msg-share'],
-        topicId,
       });
     });
   });
@@ -3005,7 +2875,7 @@ describe('ConversationControl actions', () => {
   // the code does NOW.
   // ===========================================================================
   describe('rejectAndContinueToolCalling client characterization (lifecycle refactor regression net)', () => {
-    it('runs rejectToolCalling (one op completes) then starts a NEW op and executes client agent with phase=user_input', async () => {
+    it('runs rejectToolCalling (one op completes) then starts a NEW op and executes client agent with phase=tool_result', async () => {
       const { result } = renderHook(() => useChatStore());
 
       const agentId = 'client-agent';
@@ -3053,10 +2923,10 @@ describe('ConversationControl actions', () => {
       expect(rejectToolCallingSpy).toHaveBeenCalledWith('tool-msg-1', 'not safe', undefined);
 
       // 2) Then a SECOND op is created and the client runtime continues with
-      //    phase overridden to 'user_input', resuming from the tool message.
+      //    phase overridden to 'tool_result', resuming from the tool message.
       expect(executeClientAgentSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          initialContext: expect.objectContaining({ phase: 'user_input' }),
+          initialContext: expect.objectContaining({ phase: 'tool_result' }),
           parentMessageId: 'tool-msg-1',
           parentMessageType: 'tool',
         }),

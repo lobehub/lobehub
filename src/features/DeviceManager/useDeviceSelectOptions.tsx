@@ -12,6 +12,7 @@ import { ExecutionTargetDeviceStatus } from '@/features/ExecutionTargetPicker';
 import { isCurrentMachineDevice, splitPickerDevices, useCurrentMachine } from './devicePicker';
 import { getDeviceIcon } from './getDeviceIcon';
 import { OfflineDevicesToggle } from './OfflineDevicesToggle';
+import { SelectActionRow, SelectRowIcon } from './SelectRow';
 
 /**
  * Select options for a plain device field, laid out like every other device
@@ -34,7 +35,7 @@ export const useDeviceSelectOptions = (
   const option = (device: DeviceListItem) => ({
     label: (
       <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-        {getDeviceIcon(device.platform, '1em')}
+        <SelectRowIcon>{getDeviceIcon(device.platform, '1em')}</SelectRowIcon>
         <Text ellipsis>{labels.get(device.deviceId)}</Text>
         {isCurrentMachineDevice(device, currentMachine) && (
           <Tag size={'small'} style={{ flex: 'none' }}>
@@ -63,11 +64,13 @@ export const useDeviceSelectOptions = (
       ? [
           {
             label: (
-              <OfflineDevicesToggle
-                count={folded.length}
-                expanded={showOffline}
-                onToggle={() => setShowOffline((v) => !v)}
-              />
+              <SelectActionRow>
+                <OfflineDevicesToggle
+                  count={folded.length}
+                  expanded={showOffline}
+                  onToggle={() => setShowOffline((v) => !v)}
+                />
+              </SelectActionRow>
             ),
             options: showOffline ? folded.map(option) : [],
           },

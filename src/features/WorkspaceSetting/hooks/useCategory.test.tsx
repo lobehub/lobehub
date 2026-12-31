@@ -110,16 +110,11 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Hotkey,
       WorkspaceSettingsTabs.Conversation,
     ]);
-    // A member's own memory is its own group right under Agent, as in personal settings.
-    const groupOrder = result.current.map((group) => group.key);
-    expect(groupOrder.indexOf(WorkspaceSettingsGroupKey.Memory)).toBe(
-      groupOrder.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
-    );
+    // A member's own memory settings close the Agent group, as in personal settings.
     expect(
-      result.current
-        .find((group) => group.key === WorkspaceSettingsGroupKey.Memory)
-        ?.items.map((item) => item.key),
-    ).toEqual([SettingsTabs.Memory]);
+      result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Agent)?.items.at(-1)
+        ?.key,
+    ).toBe(SettingsTabs.Memory);
     expect(generalGroup?.items.map((item) => item.key)).not.toContain(
       WorkspaceSettingsTabs.Profile,
     );
@@ -134,7 +129,7 @@ describe('workspace settings useCategory', () => {
     ]);
     expect(result.current.at(-1)?.key).toBe(WorkspaceSettingsGroupKey.System);
 
-    // Account tabs form their own set; Trash stays with the workspace.
+    // Account tabs form their own set; Trash and OAuth apps stay with the workspace.
     expect(
       result.current.filter((group) => group.scope === 'account').map((group) => group.key),
     ).toEqual([WorkspaceSettingsGroupKey.Account, WorkspaceSettingsGroupKey.System]);
@@ -142,7 +137,7 @@ describe('workspace settings useCategory', () => {
       result.current
         .find((group) => group.key === WorkspaceSettingsGroupKey.Data)
         ?.items.map((item) => item.key),
-    ).toEqual([WorkspaceSettingsTabs.Trash]);
+    ).toEqual([WorkspaceSettingsTabs.Trash, WorkspaceSettingsTabs.OAuthApps]);
   });
 
   it('groups devices, subscription accounts and environments & credentials under Runtime', () => {
@@ -162,9 +157,9 @@ describe('workspace settings useCategory', () => {
       wrapper: wrapperWithMcpEvents,
     });
     const orderedKeys = withConnection.current.map((group) => group.key);
-    // Runtime sits under the Agent group that uses it (after Memory), before Connection.
+    // Runtime sits under the Agent group that uses it, before Connection.
     expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource)).toBe(
-      orderedKeys.indexOf(WorkspaceSettingsGroupKey.Memory) + 1,
+      orderedKeys.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
     );
     expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Connection)).toBe(
       orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource) + 1,
@@ -189,11 +184,10 @@ describe('workspace settings useCategory', () => {
 
     const itemKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
 
-    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.OAuthApps);
-
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
-    expect(itemKeys).toContain(WorkspaceSettingsTabs.Billing);
+    expect(itemKeys).toContain(WorkspaceSettingsTabs.Invoices);
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
     // The balance lives on Usage, like personal settings.
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
     const usage = result.current
@@ -220,15 +214,9 @@ describe('workspace settings useCategory', () => {
     expect(getItemKeys()).toContain(WorkspaceSettingsTabs.Devices);
   });
 
-  it('shows OAuth Apps when the Labs preference is enabled', () => {
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
+  it('always shows OAuth Apps in the space Data group', () => {
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
+    const dataGroup = result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Data);
     const systemGroup = result.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.System,
     );
@@ -236,7 +224,11 @@ describe('workspace settings useCategory', () => {
       (group) => group.key === WorkspaceSettingsGroupKey.Agent,
     );
 
-    expect(systemGroup?.items.map((item) => item.key)).toContain(WorkspaceSettingsTabs.OAuthApps);
+    expect(dataGroup?.scope).toBe('space');
+    expect(dataGroup?.items.map((item) => item.key)).toContain(WorkspaceSettingsTabs.OAuthApps);
+    expect(systemGroup?.items.map((item) => item.key)).not.toContain(
+      WorkspaceSettingsTabs.OAuthApps,
+    );
     expect(agentGroup?.items.map((item) => item.key)).not.toContain(
       WorkspaceSettingsTabs.OAuthApps,
     );
@@ -256,38 +248,21 @@ describe('workspace settings useCategory', () => {
 
   // Viewers hold no `API_KEY_*` grant, so the tab would open onto a list
   // request that immediately 403s.
-  it('hides API Key from viewers but keeps Labs in the account System group (Diagnostics is desktop-only)', () => {
+  it('hides API Key from viewers while keeping OAuth Apps in Data and Labs in System (Diagnostics is desktop-only)', () => {
     mocks.canCreateContent = false;
     mocks.canManageWorkspace = false;
 
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
+    const dataGroup = result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Data);
     const systemGroup = result.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.System,
     );
 
-    expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.Labs,
-      WorkspaceSettingsTabs.About,
-    ]);
-  });
-
-  it('adds OAuth Apps to the viewer System group when the Labs preference is enabled', () => {
-    mocks.canCreateContent = false;
-    mocks.canManageWorkspace = false;
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
-    const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
-    const systemGroup = result.current.find(
-      (group) => group.key === WorkspaceSettingsGroupKey.System,
-    );
-
-    expect(systemGroup?.items.map((item) => item.key)).toEqual([
+    expect(dataGroup?.items.map((item) => item.key)).toEqual([
+      WorkspaceSettingsTabs.Trash,
       WorkspaceSettingsTabs.OAuthApps,
+    ]);
+    expect(systemGroup?.items.map((item) => item.key)).toEqual([
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
     ]);
@@ -299,7 +274,7 @@ describe('workspace settings useCategory', () => {
     const itemKeys = getItemKeys();
 
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
-    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Invoices);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Plans);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Usage);
     const usage = renderHook(() => useWorkspaceSettingCategory(), { wrapper })
@@ -322,7 +297,7 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.CodingPlans,
       WorkspaceSettingsTabs.Usage,
       WorkspaceSettingsTabs.Budget,
-      WorkspaceSettingsTabs.Billing,
+      WorkspaceSettingsTabs.Invoices,
     ]);
     expect(groupKeys(WorkspaceSettingsGroupKey.Resource)).not.toContain(
       WorkspaceSettingsTabs.CodingPlans,
