@@ -1574,6 +1574,22 @@ describe('TopicModel', () => {
       });
     });
 
+    it('stores the branch snapshot that a run startup reserves', async () => {
+      const topic = await topicModel.create({ title: 'branch' });
+      const turnBranch = {
+        activeTurnId: null,
+        generation: 1,
+        historyRev: 1,
+        id: 'branch-1',
+        tailMessageId: null,
+      };
+
+      const [updated] = await topicModel.updateMetadata(topic.id, {}, { status: 'running', turnBranch });
+
+      expect(updated.status).toBe('running');
+      expect(updated.metadata).toMatchObject({ turnBranch });
+    });
+
     it('deep-merges the onboardingSession sub-object', async () => {
       const topic = await topicModel.create({
         metadata: {

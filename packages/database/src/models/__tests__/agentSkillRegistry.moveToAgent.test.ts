@@ -576,3 +576,26 @@ describe('promoteToLibrary', () => {
     ).toHaveLength(2);
   });
 });
+
+describe('share and plugin guards', () => {
+  it('leaves a share alone when it names neither the old nor the new skill', async () => {
+    const skill = await install();
+    await serverDB
+      .insert(agentShares)
+      .values({ agentId: agentA, shareConfig: { skillGrants: ['first'] } });
+
+    await move(skill.id);
+
+    expect(await shareOf(agentA)).toEqual({ skillGrants: ['first'] });
+  });
+
+  it('promotes the skill when its agent no longer belongs to the caller', async () => {
+    const skill = await install();
+    await move(skill.id);
+    await serverDB.update(agents).set({ userId: memberId }).where(eq(agents.id, agentA));
+
+    expect(await registry.promoteToLibrary(agentA, skill.id, 'public')).toMatchObject({
+      ownerAgentId: null,
+    });
+  });
+});
