@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import StepStatusBox from '@/features/Conversation/components/StepStatusBox';
 
+import { isNotRunByEngine } from '../Detail/resolveRejectedCopyKey';
 import { hasToolResultBody, isPendingMcpToolResult } from '../toolResultBody';
 
 interface StatusIndicatorProps {
@@ -65,7 +66,13 @@ const StatusIndicator = memo<StatusIndicatorProps>(
           <Icon color={cssVar.colorTextTertiary} icon={CornerUpRight} />
         </Tooltip>
       ) : (
-        <Tooltip title={t('tool.intervention.toolRejected')}>
+        <Tooltip
+          title={t(
+            isNotRunByEngine(intervention?.rejectedReason)
+              ? 'tool.intervention.toolNotRun'
+              : 'tool.intervention.toolRejected',
+          )}
+        >
           <Icon color={cssVar.colorTextTertiary} icon={Ban} />
         </Tooltip>
       );
