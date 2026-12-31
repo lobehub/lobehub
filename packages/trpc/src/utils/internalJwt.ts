@@ -41,6 +41,11 @@ export type HeteroOperationCapability =
   /** Post the run's own reply through `agentNotify.notify` (external agent runs). */
   | 'agent:notify'
   | 'caller:act'
+  /**
+   * Only `channel.requestDecisions`: a scheduled Task's run puts a card to the person whose Task it
+   * is, where the Task posts its results.
+   */
+  | 'channel:decide'
   | 'channel:message'
   /**
    * Only `channel.postMessage` to the run's Agent's owner (`userId: 'owner'`): what a share
@@ -218,6 +223,7 @@ export const validateHeteroOperationClaims = (
         'acceptance:evidence',
         'agent:notify',
         'caller:act',
+        'channel:decide',
         'channel:message',
         'channel:post',
         'channel:read',
