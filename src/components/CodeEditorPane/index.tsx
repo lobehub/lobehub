@@ -10,7 +10,6 @@ import {
 import { createStaticStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { type StyleXStyles } from '@stylexjs/stylex';
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useIsDark } from '@/hooks/useIsDark';
@@ -252,8 +251,6 @@ export interface CodeEditorPaneProps {
   showStatusBar?: boolean;
   style?: CSSProperties;
   value: string;
-  /** Restyles the pane root; merged after its own styles. */
-  xstyle?: StyleXStyles;
 }
 
 const CodeEditorPane = memo<CodeEditorPaneProps>(
@@ -267,7 +264,6 @@ const CodeEditorPane = memo<CodeEditorPaneProps>(
     showStatusBar = false,
     onChange,
     onSave,
-    xstyle,
   }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const instanceRef = useRef<ICodeMirrorInstance | null>(null);
@@ -399,7 +395,7 @@ const CodeEditorPane = memo<CodeEditorPaneProps>(
     }, [isDark]);
 
     return (
-      <div {...sx(styles.container, xstyle, className, style)}>
+      <div {...sx(styles.container, className, style)}>
         <div {...sx(styles.editorArea, fallback.editorArea)}>
           <textarea ref={textareaRef} {...stylex.props(styles.textarea)} />
         </div>
