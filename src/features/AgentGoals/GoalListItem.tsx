@@ -25,16 +25,26 @@ import { useGoalItemMenu } from './useGoalMenuItems';
 /* A phone row wraps: the title takes the first line, agent / progress / menu
    the second. Same breakpoint as GoalProgress. */
 const PHONE = '@media (width <= 767px)';
-const AFTER_ROW = stylex.when.siblingBefore(':is(*)', goalListRowMarker);
 const HOVERED = ':is(:hover, [data-popup-open])';
 
 const styles = stylex.create({
   row: {
     minWidth: 0,
     borderRadius: 0,
-    borderBlockStartWidth: { default: null, [AFTER_ROW]: '1px' },
-    borderBlockStartStyle: { default: null, [AFTER_ROW]: 'solid' },
-    borderBlockStartColor: { default: null, [AFTER_ROW]: cssVar.colorBorderSecondary },
+    // A row after another one draws the divider above itself (`& + &`); rows
+    // are the only, contiguous children of the list.
+    borderBlockStartWidth: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalListRowMarker)]: '1px',
+    },
+    borderBlockStartStyle: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalListRowMarker)]: 'solid',
+    },
+    borderBlockStartColor: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalListRowMarker)]: cssVar.colorBorderSecondary,
+    },
     backgroundColor: { default: null, [HOVERED]: cssVar.colorFillQuaternary },
     backgroundImage: { default: null, [HOVERED]: 'none' },
     flexWrap: { default: null, [PHONE]: 'wrap' },

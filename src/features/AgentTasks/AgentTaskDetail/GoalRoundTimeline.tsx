@@ -50,16 +50,16 @@ const styles = stylex.create({
     position: 'relative',
     height: '11px',
     borderRadius: '4px',
-    backgroundColor: cssVar.colorInfoBgHover,
+    backgroundColor: {
+      'default': cssVar.colorInfoBgHover,
+      ':is([data-active="true"])': cssVar.colorInfo,
+    },
     backgroundImage: 'none',
     transition: 'transform 0.15s, filter 0.15s',
     /* Grow vertically and brighten — never horizontally: width is what encodes
       the round's duration, so stretching it on hover would lie about the data. */
     transform: { 'default': null, ':hover': 'scaleY(1.45)' },
     filter: { 'default': null, ':hover': 'brightness(1.25)' },
-  },
-  roundActive: {
-    backgroundColor: cssVar.colorInfo,
   },
   total: {
     flex: 'none',
@@ -136,8 +136,6 @@ const GoalRoundTimeline = memo<{ rounds?: GoalRound[] }>(({ rounds = [] }) => {
   const base = durations[0];
   // Total ends where the last round ends, for the same reason.
   const elapsed = Math.max(1, goalRoundEnd(rounds.at(-1)!.run, now) - start);
-  const isActiveRound = (status: string | null | undefined, index: number) =>
-    status === 'running' || index === rounds.length - 1;
 
   return (
     <Flexbox gap={8}>
@@ -155,11 +153,9 @@ const GoalRoundTimeline = memo<{ rounds?: GoalRound[] }>(({ rounds = [] }) => {
             verdict={report?.verdict}
           >
             <div
-              data-active={isActiveRound(run.status, index)}
+              data-active={run.status === 'running' || index === rounds.length - 1}
               data-goal-round={run.roundIndex ?? index + 1}
-              {...sx(styles.round, isActiveRound(run.status, index) && styles.roundActive, {
-                width: goalRoundWidth(durations[index], base),
-              })}
+              {...sx(styles.round, { width: goalRoundWidth(durations[index], base) })}
             >
               {/* An agent-verified round may carry no report at all, so the
                 run's own status is the more reliable failure signal. */}

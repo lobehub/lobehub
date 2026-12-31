@@ -34,6 +34,7 @@ import {
   type StoryChapterView,
 } from './goalResultState';
 import { type MainlineEmphasis, nodeEmphasis, resolveMainline } from './Graph/mainline';
+import { trailRowMarker } from './markers.stylex';
 import { KIND_COLOR, KIND_ICON } from './shared';
 
 /**
@@ -72,16 +73,24 @@ const styles = stylex.create({
     borderWidth: 0,
     borderStyle: 'none',
     borderColor: 'currentcolor',
+    /* Every row of a list after its first (the list's `> :not(:first-child)`;
+       rows are its only children). Longhands, so it outranks the row's own
+       "border: none", which would otherwise erase it. */
+    borderBlockStartWidth: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', trailRowMarker)]: '1px',
+    },
+    borderBlockStartStyle: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', trailRowMarker)]: 'solid',
+    },
+    borderBlockStartColor: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', trailRowMarker)]: cssVar.colorBorderSecondary,
+    },
     textAlign: 'start',
     backgroundColor: 'transparent',
     backgroundImage: 'none',
-  },
-  /* Every row of a list after its first. Longhands, so it outranks the row's
-     own "border: none", which would otherwise erase it. */
-  rowDivided: {
-    borderBlockStartWidth: '1px',
-    borderBlockStartStyle: 'solid',
-    borderBlockStartColor: cssVar.colorBorderSecondary,
   },
   rowOpenable: {
     cursor: 'pointer',
@@ -196,7 +205,6 @@ const summaryOf = (description?: string | null) =>
     .find(Boolean);
 
 const TrailItem = ({
-  divided,
   icon,
   meta,
   onClick,
@@ -205,8 +213,6 @@ const TrailItem = ({
   tone,
   trailing,
 }: {
-  /** Not the first row of its list: draws the rule between rows. */
-  divided?: boolean;
   icon: LucideIcon;
   meta?: ReactNode;
   onClick?: () => void;
@@ -219,11 +225,8 @@ const TrailItem = ({
     horizontal
     align={'center'}
     as={onClick ? 'button' : 'div'}
+    className={stylex.props(styles.row, onClick && styles.rowOpenable, trailRowMarker).className}
     gap={12}
-    className={
-      stylex.props(styles.row, divided && styles.rowDivided, onClick && styles.rowOpenable)
-        .className
-    }
     {...(onClick ? { onClick, type: 'button' as const } : {})}
   >
     <span {...sx(styles.tile, { background: tone.soft })}>
@@ -250,11 +253,9 @@ const TrailItem = ({
  * reader scrolling back to find the stage it belonged to.
  */
 const TrailFinding = ({
-  divided,
   onOpen,
   view,
 }: {
-  divided: boolean;
   onOpen: (nodeId: string) => void;
   view: GoalNodeView;
 }) => {
@@ -263,7 +264,6 @@ const TrailFinding = ({
 
   return (
     <TrailItem
-      divided={divided}
       icon={KIND_ICON.finding}
       title={view.node.title}
       tone={KIND_COLOR.finding}
@@ -280,12 +280,10 @@ const ARTIFACT_TONE = { line: cssVar.colorTextSecondary, soft: cssVar.colorFillT
 
 const TrailArtifact = ({
   artifact,
-  divided,
   isDocument,
   onOpen,
 }: {
   artifact: GoalArtifactView;
-  divided: boolean;
   /** The document already shown in full above — pointed at, not reopened. */
   isDocument: boolean;
   onOpen: (artifact: GoalArtifactView) => void;
@@ -298,7 +296,6 @@ const TrailArtifact = ({
 
   return (
     <TrailItem
-      divided={divided}
       icon={icon}
       title={artifact.title || artifact.identifier || t('goalProcess.deliverables.untitled')}
       tone={ARTIFACT_TONE}
@@ -428,18 +425,12 @@ const TrailStep = ({
       }
     >
       <div {...stylex.props(styles.list)}>
-        {step.findings.map((finding, index) => (
-          <TrailFinding
-            divided={index > 0}
-            key={finding.node.id}
-            view={finding}
-            onOpen={onSelect}
-          />
+        {step.findings.map((finding) => (
+          <TrailFinding key={finding.node.id} view={finding} onOpen={onSelect} />
         ))}
-        {step.artifacts.map((artifact, index) => (
+        {step.artifacts.map((artifact) => (
           <TrailArtifact
             artifact={artifact}
-            divided={step.findings.length + index > 0}
             isDocument={!!documentId && artifact.resourceId === documentId}
             key={artifact.workVersionId}
             onOpen={onOpenArtifact}
@@ -528,18 +519,12 @@ const StoryChapter = ({
       </Markdown>
       {hasItems && (
         <div {...stylex.props(styles.list)}>
-          {view.findings.map((finding, index) => (
-            <TrailFinding
-              divided={index > 0}
-              key={finding.node.id}
-              view={finding}
-              onOpen={onSelect}
-            />
+          {view.findings.map((finding) => (
+            <TrailFinding key={finding.node.id} view={finding} onOpen={onSelect} />
           ))}
-          {view.artifacts.map((artifact, index) => (
+          {view.artifacts.map((artifact) => (
             <TrailArtifact
               artifact={artifact}
-              divided={view.findings.length + index > 0}
               isDocument={!!documentId && artifact.resourceId === documentId}
               key={artifact.workVersionId}
               onOpen={onOpenArtifact}
