@@ -8,6 +8,7 @@ import {
 } from '@lobechat/builtin-tool-skills/executionRuntime';
 import { resolveShareAllowedSkillIds } from '@lobechat/const';
 import type { BuiltinSkill } from '@lobechat/types';
+import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
@@ -267,17 +268,28 @@ export const resolveSkillActivationResources = async (
         if (!result.success) {
           throw new Error(result.error || result.content || `globFiles failed: ${dir}`);
         }
-        let payload: { files?: unknown };
-        try {
-          payload = JSON.parse(result.content) as { files?: unknown };
-        } catch {
-          throw new Error(`globFiles returned a non-JSON payload for ${dir}`);
+        // Desktop & CLI `globFiles` run through `ComputerRuntime.globFiles`,
+        // which formats human-readable text in `content` and carries the
+        // structured file list on `state.files`. Fall back to JSON `content`
+        // only when `state.files` is absent (older clients).
+        const stateFiles = isRecord(result.state) ? result.state.files : undefined;
+        let files: unknown;
+        if (Array.isArray(stateFiles)) {
+          files = stateFiles;
+        } else {
+          let payload: { files?: unknown };
+          try {
+            payload = JSON.parse(result.content) as { files?: unknown };
+          } catch {
+            throw new Error(`globFiles returned a non-JSON payload for ${dir}`);
+          }
+          files = payload.files;
         }
-        if (!Array.isArray(payload.files)) return [];
+        if (!Array.isArray(files)) return [];
         // Files come back as paths relative to `scope` (POSIX). Strip any
         // absolute path the engine may have emitted so the runtime can
         // compare against normalized user-supplied relative paths.
-        return payload.files
+        return files
           .filter((f): f is string => typeof f === 'string')
           .map((f) => (f.startsWith(dir) ? f.slice(dir.length).replace(/^[/\\]+/, '') : f));
       },

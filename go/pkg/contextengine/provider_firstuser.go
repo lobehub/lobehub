@@ -488,6 +488,9 @@ func agentManagement(c object) string {
 	if len(providers)+len(plugins) > 0 {
 		rules = append(rules, "When creating or updating agents using the Agent Management tools, you can select from these available models and plugins. Use the exact IDs from this context when specifying model/provider/plugins parameters.")
 	}
+	if len(plugins) > 0 {
+		rules = append(rules, "The `available_plugins` list is ONLY for configuring agents via createAgent, updateAgent, or installPlugin — do NOT pass these plugin IDs to `activateTools`. Only tools listed in `<available_tools>` can be activated in the current conversation.")
+	}
 	if len(providers) > 0 {
 		rules = append(rules, "In `available_models`, `vision`, `video` and `audio` are always explicit and describe native delivery in this workspace, not the full capability of the model: `false` means this workspace will not send that media to the model natively, and a saved user model config can turn it off even when the catalog says the model supports it. So report `false` as \"not delivered in this workspace\", and check the model catalog (for example `lh model list <provider> --json`) before saying a model itself cannot handle a media type. Any other ability attribute that is absent (`functionCall`, `reasoning`, `files`) means unknown, not unsupported.")
 	}
