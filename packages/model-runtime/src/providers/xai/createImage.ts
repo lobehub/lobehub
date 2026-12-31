@@ -50,7 +50,8 @@ interface XAIImageRequest {
 
 interface XAIImageData {
   b64_json?: string | null;
-  revised_prompt: string;
+  mime_type?: string | null;
+  revised_prompt?: string;
   url?: string | null;
 }
 
@@ -137,13 +138,28 @@ export async function createXAIImage(
       throw new Error('No images generated in response');
     }
 
-    const imageUrl = data.data[0].url;
+    const imageData = data.data[0];
 
-    if (!imageUrl) {
-      throw new Error('No valid image URL in response');
+    if (!imageData) {
+      throw new Error('No valid image data in response');
     }
 
-    log('Image generated successfully: %s', imageUrl);
+    let imageUrl: string;
+
+    if (imageData.url) {
+      imageUrl = imageData.url;
+      log('Image generated successfully: %s', imageUrl);
+    } else if (imageData.b64_json) {
+      const mimeType = imageData.mime_type?.trim() || 'image/jpeg';
+      imageUrl = `data:${mimeType};base64,${imageData.b64_json}`;
+      log(
+        'Image generated successfully from base64 (mimeType: %s, length: %d)',
+        mimeType,
+        imageUrl.length,
+      );
+    } else {
+      throw new Error('No valid image URL or base64 data in response');
+    }
 
     return { imageUrl };
   } catch (error) {
