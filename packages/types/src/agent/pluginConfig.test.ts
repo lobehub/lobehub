@@ -267,6 +267,8 @@ describe('connectors', () => {
 describe('renamed builtin tool identifiers', () => {
   it('normalizes the legacy skills id and leaves other ids alone', () => {
     expect(normalizeBuiltinToolIdentifier('lobe-skills')).toBe('builtin-skills');
+    expect(normalizeBuiltinToolIdentifier('lobe-agent-database')).toBe('builtin-agent-database');
+    expect(normalizeBuiltinToolIdentifier('lobe-app')).toBe('builtin-app');
     expect(normalizeBuiltinToolIdentifier('lobe-goal')).toBe('lobe-goal');
     expect(normalizeBuiltinToolIdentifier('lobe-dashboard')).toBe('lobe-dashboard');
     expect(normalizeBuiltinToolIdentifier('lobe-user-interaction')).toBe('lobe-user-interaction');

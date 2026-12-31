@@ -3,7 +3,7 @@ import {
   ImageGenerationApiName,
   ImageGenerationIdentifier,
 } from '@lobechat/builtin-tool-image-generation';
-import type { ChatToolPayloadWithResult } from '@lobechat/types';
+import { type ChatToolPayloadWithResult, normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 import { getMcpAppFromState } from '@/libs/mcp/mcpApp';
 
@@ -60,7 +60,9 @@ const isA2uiCardTool = (tool: ChatToolPayloadWithResult): boolean =>
   !!(tool.result?.state as { surface?: unknown } | undefined)?.surface;
 
 const isRegisteredViewTool = (tool: ChatToolPayloadWithResult): boolean =>
-  !!viewApis.get(tool.identifier)?.has(tool.apiName) && !!tool.result && !tool.result.error;
+  !!viewApis.get(normalizeBuiltinToolIdentifier(tool.identifier))?.has(tool.apiName) &&
+  !!tool.result &&
+  !tool.result.error;
 
 export const isViewTool = (tool: ChatToolPayloadWithResult): boolean =>
   isA2uiCardTool(tool) || isRegisteredViewTool(tool);
