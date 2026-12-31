@@ -1,0 +1,86 @@
+/**
+ * @vitest-environment happy-dom
+ */
+import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
+import { cleanup, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { WebhookDeliveryCell } from './cells';
+
+vi.mock('@/features/Workspace/WorkspaceLink', () => ({
+  default: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+}));
+vi.mock('@/hooks/useChannelsEnabled', () => ({ useChannelsEnabled: () => true }));
+
+const HIDDEN = 'webhook.route.target.hidden';
+const TOPIC_ONLY = 'webhook.delivery.topic';
+
+const route = (patch: Partial<InboundWebhookRouteItem> = {}): InboundWebhookRouteItem => ({
+  channelId: 'chn_1',
+  channelTitle: 'Builds',
+  enabled: true,
+  id: 'rt_1',
+  instructions: '',
+  projectId: null,
+  threadId: null,
+  threadTitle: null,
+  ...patch,
+});
+
+const renderCell = (patch: Partial<InboundWebhookItem>) =>
+  render(
+    <WebhookDeliveryCell
+      item={
+        {
+          agent: { avatar: null, backgroundColor: null, id: 'agt_1', title: 'Helper' },
+          channel: null,
+          source: { autoApprove: false, kind: 'generic', topicMode: 'new' },
+          topic: null,
+          ...patch,
+        } as InboundWebhookItem
+      }
+    />,
+  );
+
+afterEach(cleanup);
+
+describe('WebhookDeliveryCell', () => {
+  it('links the creator to their direct Channel', () => {
+    renderCell({ routes: [route({ isDirect: true })] });
+    expect(screen.getByRole('link', { name: 'webhook.route.target.direct' })).toBeInTheDocument();
+    expect(screen.queryByText(HIDDEN)).toBeNull();
+  });
+
+  it('tells another member it posts to a Channel they are not in', () => {
+    renderCell({ hiddenRouteCount: 1 });
+    expect(screen.getByText(HIDDEN)).toBeInTheDocument();
+    expect(screen.queryByText(TOPIC_ONLY)).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText(/^\+/)).toBeNull();
+  });
+
+  it('counts the other Channels when the member is in none of them', () => {
+    renderCell({ hiddenRouteCount: 3 });
+    expect(screen.getByText(HIDDEN)).toBeInTheDocument();
+    expect(screen.getByText('+2')).toBeInTheDocument();
+  });
+
+  it('adds the Channels the member is not in to the ones after the first', () => {
+    renderCell({ hiddenRouteCount: 2, routes: [route(), route({ enabled: false, id: 'rt_2' })] });
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/channels/chn_1');
+    expect(screen.getByText('+2')).toBeInTheDocument();
+    expect(screen.queryByText(HIDDEN)).toBeNull();
+  });
+
+  it('names the hidden Channel when the only visible route is paused', () => {
+    renderCell({ hiddenRouteCount: 1, routes: [route({ enabled: false })] });
+    expect(screen.getByText(HIDDEN)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('says results stay in the Topic when every route is paused', () => {
+    renderCell({ routes: [route({ enabled: false })] });
+    expect(screen.getByText(TOPIC_ONLY)).toBeInTheDocument();
+  });
+});

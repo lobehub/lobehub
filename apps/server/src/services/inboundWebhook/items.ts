@@ -1,5 +1,6 @@
 import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
 import {
+  activeWebhookRoutes,
   genericWebhookIdentifierOf,
   normalizeGenericWebhookRoutes,
   resolveWebhookDeliveryPlan,
@@ -211,32 +212,36 @@ export async function inboundWebhookItems(
       const thread =
         target?.threadId &&
         delivery.threads.find((t) => t.id === target.threadId && t.channelId === target.channelId);
+      const canSeeRoute = (route: { channelId: string }) =>
+        canConfigure || delivery.channels.has(route.channelId);
+      const hiddenRouteCount = agentRow
+        ? activeWebhookRoutes({ routes: normalizedRoutes }).filter((route) => !canSeeRoute(route))
+            .length
+        : 0;
       const routes: InboundWebhookRouteItem[] | undefined =
         agentRow && row.kind === 'generic' && normalizedRoutes.length
-          ? normalizedRoutes
-              .filter((route) => canConfigure || delivery.channels.has(route.channelId))
-              .map((route) => {
-                const routeChannel = delivery.channels.get(route.channelId);
-                const routeThread =
-                  route.threadId &&
-                  delivery.threads.find(
-                    (t) => t.id === route.threadId && t.channelId === route.channelId,
-                  );
-                return {
-                  channelId: route.channelId,
-                  channelTitle: routeChannel ? routeChannel.title : null,
-                  enabled: route.enabled !== false,
-                  id: route.id,
-                  instructions: route.instructions ?? '',
-                  ...(routeChannel?.isDirect ? { isDirect: true } : {}),
-                  projectId: routeChannel ? routeChannel.projectId : null,
-                  threadId: route.threadId ?? null,
-                  threadTitle:
-                    routeChannel && routeThread
-                      ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
-                      : null,
-                };
-              })
+          ? normalizedRoutes.filter(canSeeRoute).map((route) => {
+              const routeChannel = delivery.channels.get(route.channelId);
+              const routeThread =
+                route.threadId &&
+                delivery.threads.find(
+                  (t) => t.id === route.threadId && t.channelId === route.channelId,
+                );
+              return {
+                channelId: route.channelId,
+                channelTitle: routeChannel ? routeChannel.title : null,
+                enabled: route.enabled !== false,
+                id: route.id,
+                instructions: route.instructions ?? '',
+                ...(routeChannel?.isDirect ? { isDirect: true } : {}),
+                projectId: routeChannel ? routeChannel.projectId : null,
+                threadId: route.threadId ?? null,
+                threadTitle:
+                  routeChannel && routeThread
+                    ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
+                    : null,
+              };
+            })
           : undefined;
       return [
         {
@@ -270,6 +275,7 @@ export async function inboundWebhookItems(
           // Holds no secret: the key goes in a header. Shown wherever the agent is.
           endpoint: row.kind === 'generic' && agentRow ? genericWebhookEndpoint(row.id) : null,
           expiresAt: kind.expiresAt?.(row) ?? null,
+          ...(hiddenRouteCount ? { hiddenRouteCount } : {}),
           id: row.id,
           identifier:
             row.kind === 'generic' ? genericWebhookIdentifierOf(row) : row.config.eventName,
