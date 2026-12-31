@@ -86,6 +86,21 @@ const stripUploadedImageMarkdown = (content: string, images: Array<{ url: string
   return sanitized.trim();
 };
 
+/** A stored file's `/f/<id>` link: it never expires, and anyone reading a reply can open it. */
+const LASTING_FILE_URL = /^https?:\/\/[^\s#()/?]+\/f\/[\w-]+$/i;
+
+/**
+ * Tells the model how to show people the images a tool returned. It sees the
+ * image but, with the link stripped above, not where it is stored, so an agent
+ * asked to send its screenshot looked for an upload tool and then said it could
+ * not. Only for lasting links: a signed one would be broken in the reply later.
+ */
+const createShowImageNote = (images: Array<{ url: string }>): string | undefined => {
+  const links = images.flatMap(({ url }) => (LASTING_FILE_URL.test(url) ? [`![](${url})`] : []));
+  if (links.length === 0) return;
+  return `[To show people this result's image, copy into your reply: ${links.join(' ')}]`;
+};
+
 /**
  * Stands in for a tool-result image this process cannot load, e.g. a desktop's
  * local file-server URL when the context is built on the server.
@@ -608,7 +623,7 @@ export class MessageContentProcessor extends BaseProcessor {
 
     // Every forwarded image arrives as an image part or a media ref, so its
     // markdown link leaves the text: the model gets the image once, never a
-    // URL to fetch.
+    // URL to fetch. A lasting link comes back below, with what it is for.
     let processedTextContent = stripUploadedImageMarkdown(textContent, images);
 
     // Native vision unavailable or image format unsupported: surface stable
@@ -643,6 +658,13 @@ export class MessageContentProcessor extends BaseProcessor {
       processedTextContent = processedTextContent
         ? `${processedTextContent}\n\n${placeholders}`
         : placeholders;
+    }
+
+    const showImageNote = createShowImageNote(images);
+    if (showImageNote) {
+      processedTextContent = processedTextContent
+        ? `${processedTextContent}\n\n${showImageNote}`
+        : showImageNote;
     }
 
     if (visionImages.length === 0) return { ...message, content: processedTextContent };

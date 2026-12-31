@@ -68,6 +68,14 @@ describe('channel instructions per runtime', () => {
     expect(CHANNEL_INSTRUCTIONS).not.toContain('lobehub_search');
   });
 
+  it('has every runtime send a picture whose url a tool gave, instead of saying it cannot', () => {
+    for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS]) {
+      expect(instructions).toContain('Your messages have no separate attachments');
+      expect(instructions).toContain('do not look for a way to export or upload it again');
+      expect(instructions).toContain('Never answer that you cannot attach a picture');
+    }
+  });
+
   it('asks every runtime for a line every so often on longer work, not before each call', () => {
     for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS]) {
       expect(instructions).toContain('Your first turn has nothing to report yet');
