@@ -310,7 +310,7 @@ export class InboundWebhookManager {
         channelTitle: null,
         enabled: route.enabled !== false,
         id: route.id,
-        instructions: route.instructions,
+        instructions: route.instructions ?? '',
         projectId: null,
         threadId: route.threadId ?? null,
         threadTitle: null,

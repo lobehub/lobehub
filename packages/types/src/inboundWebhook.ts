@@ -64,12 +64,15 @@ export interface InboundWebhookChannelDelivery {
 export const MAX_INBOUND_WEBHOOK_ROUTES = 20;
 /** Maximum length of a single route's screening / formatting instructions. */
 export const WEBHOOK_ROUTE_INSTRUCTIONS_MAX = 4000;
+/** Sentinel channelId accepted on create or route upsert to target the Agent's direct Channel. */
+export const INBOUND_WEBHOOK_DIRECT_CHANNEL = 'direct' as const;
+/** Stable synthetic route id used when projecting a legacy single-target `config.delivery`. */
+export const LEGACY_DELIVERY_ROUTE_ID = 'rt_delivery' as const;
 
 /**
- * Layer 2 Channel delivery route on a webhook source. One webhook (Layer 1: URL, key, ingress)
- * may hold many routes targeting different Channels or Threads, each with its own screening and
- * formatting instructions. When an event arrives, the Agent wakes once, evaluates every active
- * route, and delivers only to matching routes via the whitelisted delivery tool.
+ * Channel delivery target on a generic webhook. One webhook may hold many targets (its Agent's
+ * direct Channel, group Channels, or Threads), each optionally with its own screening and
+ * formatting instructions. Blank instructions deliver on every call using the webhook's main task.
  */
 export interface InboundWebhookChannelRoute {
   channelId: string;
@@ -77,12 +80,12 @@ export interface InboundWebhookChannelRoute {
   enabled?: boolean;
   /** Stable route id (`rt_…`), unique within the webhook; used as the delivery whitelist key. */
   id: string;
-  /** Screening criteria and formatting instructions for this Channel. */
-  instructions: string;
+  /** Optional screening criteria and formatting instructions; absent or blank posts on every call. */
+  instructions?: string;
   threadId?: string;
 }
 
-/** Input when adding or updating a Layer 2 route on a webhook. */
+/** Input when adding or updating a Channel route on a webhook. */
 export interface InboundWebhookChannelRouteInput {
   channelId: string;
   enabled?: boolean;
@@ -93,25 +96,125 @@ export interface InboundWebhookChannelRouteInput {
 }
 
 /**
- * Projected Layer 2 route returned by list/get APIs. Channel/Thread titles are populated only
- * when the caller is a member of that Channel, keeping private Channel names hidden.
+ * Projected Channel route returned by list/get APIs. Channel/Thread titles and direct-channel
+ * markers are populated only when the caller is a member of that Channel, keeping private
+ * Channels hidden.
  */
 export interface InboundWebhookRouteItem {
   channelId: string;
   channelTitle: string | null;
   enabled: boolean;
   id: string;
+  /** Empty string when unconditional (posts on every call). */
   instructions: string;
+  /** True when the target is the caller's 1-on-1 direct Channel with this Agent. */
+  isDirect?: boolean;
   projectId: string | null;
   threadId: string | null;
   threadTitle: string | null;
 }
 
-/** Active Layer 2 routes on a webhook config (enabled !== false). */
+/** Active Channel routes on a webhook config (enabled !== false). */
 export const activeWebhookRoutes = (config: {
   routes?: readonly InboundWebhookChannelRoute[];
 }): InboundWebhookChannelRoute[] =>
   (config.routes ?? []).filter((route) => route.enabled !== false);
+
+/**
+ * Normalize a generic webhook's legacy single-target `delivery` and `routes` into one unified list.
+ *
+ * - Only `routes`: returned as-is.
+ * - Only legacy `delivery`: projected as one enabled unconditional route (`rt_delivery`).
+ * - Both `delivery` and `routes`: if `delivery` duplicates a route target it is dropped; otherwise
+ *   it is appended as paused when any explicit route is active (preserving prior active-route
+ *   precedence without unexpectedly resuming posts), or enabled when all explicit routes are paused.
+ */
+export const normalizeGenericWebhookRoutes = (
+  config: Pick<GenericWebhookConfig, 'delivery' | 'routes'>,
+): InboundWebhookChannelRoute[] => {
+  const routes = [...(config.routes ?? [])];
+  const { delivery } = config;
+  if (!delivery || routes.length >= MAX_INBOUND_WEBHOOK_ROUTES) return routes;
+
+  const sameTarget = (route: InboundWebhookChannelRoute) =>
+    route.channelId === delivery.channelId &&
+    (route.threadId ?? undefined) === (delivery.threadId ?? undefined);
+  if (routes.some(sameTarget)) return routes;
+
+  const hasActiveExplicitRoute = routes.some((route) => route.enabled !== false);
+  routes.push({
+    channelId: delivery.channelId,
+    ...(hasActiveExplicitRoute ? { enabled: false } : {}),
+    id: LEGACY_DELIVERY_ROUTE_ID,
+    ...(delivery.threadId ? { threadId: delivery.threadId } : {}),
+  });
+  return routes;
+};
+
+/**
+ * Resolved runtime delivery strategy for a webhook wake:
+ * - `topic`: keep the run in its Topic only (no active Channel targets).
+ * - `direct`: single unconditional Channel target — uses the zero-extra-turn `onComplete` post hook.
+ * - `routes`: multiple targets or screened target(s) — uses the whitelisted `deliverToRoute` tool.
+ */
+export type WebhookDeliveryPlan =
+  | { kind: 'topic' }
+  | { delivery: InboundWebhookChannelDelivery; kind: 'direct' }
+  | { kind: 'routes'; routes: InboundWebhookChannelRoute[] };
+
+/**
+ * Snapshot of a webhook run's delivery mode recorded on `signal_decisions.metadata.extra` at wake
+ * time so historical call outcomes remain accurate even if the webhook's routes are edited later.
+ */
+export const INBOUND_WEBHOOK_DELIVERY_PLAN_SNAPSHOTS = [
+  'topic',
+  'direct',
+  'routes_always',
+  'routes_conditional',
+] as const;
+export type InboundWebhookDeliveryPlanSnapshot =
+  (typeof INBOUND_WEBHOOK_DELIVERY_PLAN_SNAPSHOTS)[number];
+
+export const snapshotWebhookDeliveryPlan = (
+  plan: WebhookDeliveryPlan,
+): InboundWebhookDeliveryPlanSnapshot => {
+  if (plan.kind === 'topic') return 'topic';
+  if (plan.kind === 'direct') return 'direct';
+  return plan.routes.some((route) => !!route.instructions?.trim())
+    ? 'routes_conditional'
+    : 'routes_always';
+};
+
+export const resolveWebhookDeliveryPlan = (
+  row:
+    | { config: Pick<GenericWebhookConfig, 'delivery' | 'routes'>; kind: 'generic' }
+    | { config: Pick<McpEventsWebhookConfig, 'delivery'>; kind: 'mcp_events' },
+): WebhookDeliveryPlan => {
+  if (row.kind === 'mcp_events') {
+    return row.config.delivery
+      ? { delivery: row.config.delivery, kind: 'direct' }
+      : { kind: 'topic' };
+  }
+  const active = activeWebhookRoutes(row.config);
+  if (active.length === 0) {
+    // Preserve legacy `config.delivery` fallback whenever no explicit route is active (including
+    // when a paused route targets the same Channel/Thread or all 20 route slots are paused).
+    return row.config.delivery
+      ? { delivery: row.config.delivery, kind: 'direct' }
+      : { kind: 'topic' };
+  }
+  if (active.length === 1 && !active[0].instructions?.trim()) {
+    const [only] = active;
+    return {
+      delivery: {
+        channelId: only.channelId,
+        ...(only.threadId ? { threadId: only.threadId } : {}),
+      },
+      kind: 'direct',
+    };
+  }
+  return { kind: 'routes', routes: active };
+};
 
 export interface McpEventsWebhookConfig {
   arguments: Record<string, unknown>;
@@ -207,9 +310,8 @@ export interface GenericWebhookConfig {
    */
   identifier?: string;
   /**
-   * Layer 2 Channel delivery routes: fan out one webhook source to multiple Channels or Threads,
-   * each with its own screening and formatting instructions. Active routes take precedence
-   * over the single delivery target.
+   * Channel delivery targets: one webhook can deliver to the Agent's direct Channel, group
+   * Channels, or Threads, each optionally with screening and formatting instructions.
    */
   routes?: InboundWebhookChannelRoute[];
   /**
@@ -290,6 +392,7 @@ export interface InboundWebhookItem {
    */
   channel: {
     id: string;
+    isDirect?: boolean;
     /** A project's Channel opens inside its project. */
     projectId: string | null;
     threadId: string | null;
@@ -344,7 +447,7 @@ export const InboundWebhookChannelRouteSchema = z
     channelId: z.string().min(1),
     enabled: z.boolean().optional(),
     id: z.string().min(1).max(64),
-    instructions: z.string().min(1).max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX),
+    instructions: z.string().max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX).optional(),
     threadId: z.string().min(1).optional(),
   })
   .strict();
@@ -471,8 +574,29 @@ export const InboundWebhookDataSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** A Channel (or Thread) where a webhook-triggered run actually posted a message. */
+export interface InboundWebhookDeliveredChannel {
+  /** Null when the caller is not a member of this Channel (redacted). */
+  channelId: string | null;
+  /** Null when the caller is not a member of this Channel (redacted). */
+  channelTitle: string | null;
+  isDirect?: boolean;
+  /** Real message id when visible; opaque client-only key when redacted. */
+  messageId: string;
+  projectId: string | null;
+  threadId: string | null;
+  threadTitle: string | null;
+}
+
+/** High-level Channel delivery outcome for a processed webhook call. */
+export type InboundWebhookDeliveryOutcome = 'posted' | 'silent' | 'topic_only';
+
 /** What happened to one delivery, as the webhook's delivery log shows it. */
 export interface InboundWebhookDeliveryItem {
+  /** Channels where this run posted messages; titles stay null when the caller is not a member. */
+  deliveredTo?: InboundWebhookDeliveredChannel[];
+  /** Delivery outcome for a processed run; null while pending, ignored, or failed. */
+  deliveryOutcome?: InboundWebhookDeliveryOutcome | null;
   id: string;
   /** Payload is blanked by signal retention; the row and its outcome remain. */
   payloadPurged: boolean;
