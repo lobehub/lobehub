@@ -268,7 +268,8 @@
                   }
                 },
                 "required": ["q"]
-              }
+              },
+              "strict": false
             }
           ]
         },
@@ -840,7 +841,8 @@
                   }
                 },
                 "required": ["q"]
-              }
+              },
+              "strict": false
             }
           ]
         },

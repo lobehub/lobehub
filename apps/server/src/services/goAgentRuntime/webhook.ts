@@ -1,4 +1,4 @@
-import { RequestTrigger } from '@lobechat/types';
+import { RequestTrigger, resolveWebhookDeliveryPlan } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
 import { ConnectorModel } from '@/database/models/connector';
@@ -68,11 +68,11 @@ export function webhookSource(
   settle: (db: LobeChatDatabase, operationId: string, topicId: string) => Promise<void>,
 ): WebhookSource {
   const { row } = claim;
+  const deliveryPlan = resolveWebhookDeliveryPlan(row);
   const grant: Binding = {
     id: row.id,
     revision: revision(row),
-    // Routes replace the single target, as they do for a legacy wake.
-    channel: !routed && !!row.config.delivery,
+    channel: !routed && deliveryPlan.kind === 'direct',
     termination:
       row.kind === 'mcp_events' &&
       claim.batch.some((item) => item.metadata.extra?.control === 'terminated'),

@@ -24,3 +24,8 @@ import Testing
   // Remote Desktop only where the PC offers it.
   #expect(WelcomeSheet.rows(.pc, rdp: true).map(\.key) == ["pcKeys", "pcFiles", "pcRdp"])
 }
+
+@Test func aPcThatStreamsItsWindowsSaysTheyPopOutFirst() {
+  #expect(WelcomeSheet.rows(.pc, rdp: true, windows: true).map(\.key) == ["pcPopOut", "pcKeys", "pcFiles", "pcRdp"])
+  #expect(WelcomeSheet.rows(.pc, rdp: false, windows: false).map(\.key) == ["pcKeys", "pcFiles"])
+}

@@ -86,6 +86,7 @@ export type PoolRequest =
       argv: string[];
       cwd?: string;
       env?: Record<string, string>;
+      envTicket?: string;
       op: 'exec';
       target: PoolTarget;
       tty?: { cols: number; rows: number };

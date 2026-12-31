@@ -15,6 +15,8 @@ type replayed struct {
 	others object
 	// input is the `contextReplay` of the request being built.
 	input object
+	// denied are the sources that cost a snapshot everything it had.
+	denied []string
 }
 
 // replay reads the snapshots of a conversation. What the turn may no longer
@@ -38,8 +40,10 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 		}
 		for _, id := range missing {
 			snapshot := found[id]
-			// The host also gives the ones stored here whose sources it shortened.
-			if text := t.plan.start.GetContext().GetSnapshotsJson()[id]; text != "" && !js.Truthy(snapshot.Get("injectedSourcesOnly")) {
+			// The host also gives the ones stored here whose sources it shortened,
+			// unless it left them to the engine.
+			replaces := snapshot == nil || !t.plan.start.GetContext().GetFresh() && !js.Truthy(snapshot.Get("injectedSourcesOnly"))
+			if text := t.plan.start.GetContext().GetSnapshotsJson()[id]; text != "" && replaces {
 				given, err := parseObject(text, "context snapshot")
 				if err != nil {
 					return nil, err
@@ -53,6 +57,9 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 				snapshot = given
 			}
 			t.snapshots[id] = snapshot
+		}
+		if err := t.shorten(ctx, ids, missing); err != nil {
+			return nil, err
 		}
 	}
 	var sources []string
@@ -82,6 +89,11 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 		}
 	}
 	out := &replayed{others: js.Obj()}
+	for _, source := range sources {
+		if denied[source] && !contextengine.IsWithholdable(source) {
+			out.denied = append(out.denied, source)
+		}
+	}
 	for _, id := range ids {
 		if snapshot := t.snapshots[id]; snapshot != nil {
 			out.others.Set(id, withoutSources(snapshot, denied))
@@ -97,6 +109,86 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 		out.input.Set("executionBinding", binding)
 	}
 	return out, nil
+}
+
+// mostDocuments is how many documents a snapshot may list before it is worth
+// finding out which of them it need not.
+const mostDocuments = 200
+
+// shorten takes the documents that no request can have shown out of snapshots
+// from when each document of the agent was a source. Losing one of them would
+// cost the whole history. The host does so with what it reads itself, which is
+// not what is stored here when the first request is left to the engine.
+func (t *turn) shorten(ctx context.Context, ids, loaded []string) error {
+	isLong := func(id string) bool {
+		snapshot := t.snapshots[id]
+		if snapshot == nil || js.Truthy(snapshot.Get("injectedSourcesOnly")) {
+			return false
+		}
+		documents := 0
+		for _, source := range list(snapshot.Get("sourceIds")) {
+			if strings.HasPrefix(str(source), "document:") {
+				documents++
+			}
+		}
+		return documents > mostDocuments
+	}
+	if t.trial != nil || !t.plan.start.GetContext().GetFresh() || !slices.ContainsFunc(loaded, isLong) {
+		return nil
+	}
+	state, err := t.askNewer(ctx, "find_unused_document_sources", js.Obj("ids", anys(ids)))
+	if err != nil {
+		return err
+	}
+	unused, known := js.AsArray(state.Get("unused"))
+	if !known {
+		return nil
+	}
+	used := func(sources any) []any {
+		return slices.DeleteFunc(slices.Clone(list(sources)), func(source any) bool { return slices.Contains(unused, source) })
+	}
+	for _, id := range ids {
+		snapshot := t.snapshots[id]
+		if snapshot == nil || js.Truthy(snapshot.Get("injectedSourcesOnly")) {
+			continue
+		}
+		changes := []any{}
+		for _, change := range list(snapshot.Get("changes")) {
+			changes = append(changes, obj(change).With("sourceIds", used(obj(change).Get("sourceIds"))))
+		}
+		short := snapshot.With("changes", changes, "injectedSourcesOnly", true, "sourceIds", used(snapshot.Get("sourceIds")))
+		t.snapshots[id] = short
+		// One that is not stored here stays away.
+		if err := t.Snapshots.Replace(ctx, t.plan.start.GetScope().GetUserId(), id, short); err != nil {
+			t.log.Warn("a shortened context snapshot could not be stored", "error", err)
+		}
+	}
+	return nil
+}
+
+// logReset says why the model does not see the earlier conversation. The
+// request often succeeds with less, so nothing else tells. Sources are only
+// named by their kind.
+func (t *turn) logReset(reset *contextengine.HistoryReset, denied []string) {
+	kinds := map[string]int{}
+	revoked := slices.Concat(reset.RevokedSourceIDs, denied)
+	slices.Sort(revoked)
+	for _, source := range slices.Compact(revoked) {
+		kind, name, named := strings.Cut(source, ":")
+		switch {
+		case !named:
+			kind = "(unknown)"
+		case name == "":
+			kind += ":(empty)"
+		default:
+			kind += ":"
+		}
+		kinds[kind]++
+	}
+	scope := t.plan.start.GetScope()
+	t.log.Warn("context replay invalidated", "event", "history_reset", "agentId", scope.GetAgentId(), "topicId", scope.GetTopicId(),
+		"invalidatedSnapshots", reset.InvalidatedSnapshots, "keptMessages", reset.KeptMessages, "requested", reset.Requested,
+		"sources", kinds, "totalMessages", reset.TotalMessages)
 }
 
 // withoutSources removes what a snapshot took from the denied sources. When

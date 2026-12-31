@@ -4,7 +4,12 @@ import {
   WebhookDeliveryIdentifier,
 } from '@lobechat/builtin-tool-webhook';
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
-import { activeWebhookRoutes, isInboundWebhookOfKind, RequestTrigger } from '@lobechat/types';
+import {
+  activeWebhookRoutes,
+  isInboundWebhookOfKind,
+  normalizeGenericWebhookRoutes,
+  RequestTrigger,
+} from '@lobechat/types';
 
 import { deliverWebhookRouteToChannel } from '@/business/server/channel/runDelivery';
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -80,7 +85,9 @@ export class WebhookDeliveryServerRuntime {
     )
       return errorResult('forbidden', 'Webhook does not belong to this operation.');
 
-    const route = activeWebhookRoutes(row.config).find((r) => r.id === routeId);
+    const route = activeWebhookRoutes({
+      routes: normalizeGenericWebhookRoutes(row.config),
+    }).find((r) => r.id === routeId);
     if (!route || !grant.routeDigests.includes(webhookRouteDigest(route)))
       return errorResult(
         'route_not_allowed',

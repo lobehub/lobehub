@@ -172,6 +172,11 @@ public final class HelperViewers: @unchecked Sendable {
     case let .files(binary, data):
       guard let session = linkSession[key].flatMap({ sessions[$0] }) else { return }
       deliver(session.files.fromLink(key, (binary, data)), in: session)
+    case let .rdpUdp(data):
+      // Only the window whose RDP connection this is, and only while it has one.
+      guard let session = linkSession[key].flatMap({ sessions[$0] }), session.mainLinks.contains(key),
+            let owner = session.rdpOwner, owner.key == key, let viewer = session.viewer else { return }
+      viewer.sendRdpUdp(data)
     case .video, .audio, .windowVideo: break
     }
   }
@@ -230,6 +235,7 @@ public final class HelperViewers: @unchecked Sendable {
       linkSession[key] = existing.id
       link.send(ViewerLinkMessage(type: "state", state: existing.state, sessionId: existing.id).frame())
       if main && existing.viewer?.rdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-available").frame()) }
+      if main && existing.viewer?.rdpUdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-udp-open").frame()) }
       // A viewer app joining a running session needs a keyframe to start decoding.
       if main { existing.viewer?.requestKeyframe() }
       if existing.viewer?.controlOpen == true { link.send(ViewerLinkMessage(type: "control-open").frame()) }
@@ -344,6 +350,15 @@ public final class HelperViewers: @unchecked Sendable {
               data.dropFirst().prefix(4) == owner.id else { return }
         session.links[owner.key]?.send(.rdp(data))
         if data.first == 5 { session.rdpOwner = nil }
+      }
+    }
+    viewer.onRdpUdpOpen = { [weak self] in
+      self?.queue.async { self?.forwardMain(id, ViewerLinkMessage(type: "rdp-udp-open").frame()) }
+    }
+    viewer.onRdpUdp = { [weak self] data in
+      self?.queue.async { [weak self] in
+        guard let session = self?.sessions[id], let owner = session.rdpOwner else { return }
+        session.links[owner.key]?.send(.rdpUdp(data))
       }
     }
     viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.filesFromPublisher(id, binary, data) } }

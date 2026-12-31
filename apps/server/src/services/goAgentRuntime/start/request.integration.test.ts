@@ -4,14 +4,9 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { DashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { AGENT_PLAN_FILE_TYPE } from '@lobechat/const';
-import {
-  GetViewResponseSchema,
-  type StartRequest,
-  StartRequestSchema,
-  StartResponseSchema,
-} from '@lobechat/proto/agent-runtime/turn';
+import { GetViewResponseSchema, StartRequestSchema } from '@lobechat/proto/agent-runtime/turn';
 import { RequestTrigger } from '@lobechat/types';
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveExecutionModelId } from '@/business/server/resolveExecutionModel';
@@ -23,42 +18,31 @@ import {
   agentOperations,
   agents,
   agentsFiles,
-  agentShares,
-  aiProviders,
   documents,
   files,
   messagePlugins,
   messages,
-  messagesFiles,
-  threads,
   topics,
-  users,
   userSettings,
   widgets,
   widgetVersions,
 } from '@/database/schemas';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
-import { AiAgentService } from '@/server/services/aiAgent';
 import type { QueuedFollowUp } from '@/server/services/aiAgent/steerQueue';
 import { canJoinTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
-import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { redisService } from '@/server/services/redis';
-import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import type { HostOperation } from '../host/operation';
 import { openToolRuntime } from '../host/runtime';
 import { readConversation } from './conversation';
 import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
-import { type AcceptedTurn, acceptedTurn, restart } from './launch';
-import type { Materials } from './materials';
+import { type AcceptedTurn, acceptedTurn } from './launch';
 import { materialsOfTurn } from './refresh.testHelper';
+import { agentId, sandboxed, secret, startsOf, topicId, userId } from './request.testHelper';
 
-const userId = 'user_start_request';
-const [agentId, otherId, topicId] = ['agt_start_request', 'agt_start_other', 'tpc_start_request'];
-const secret = 'sk-test-this-must-never-be-readable';
+const otherId = 'agt_start_other';
 const { deployment, onlineDevices, start } = vi.hoisted(() => {
   vi.setConfig({ testTimeout: 30_000 });
   vi.stubEnv('FEATURE_FLAGS', '+dashboard');
@@ -117,85 +101,16 @@ vi.mock('../turn/client', async (original) => ({
 
 const db = await getTestDB();
 const { before, finished, lookedAt, merged, question } = materialsOfTurn(db, deployment as never);
-const operationOf = async (id: string) =>
-  (await db.select().from(agentOperations).where(eq(agentOperations.id, id)))[0] as HostOperation;
-
-/** What the engine receives for a message to the agent. */
-async function begin(
-  params: Partial<InternalExecAgentParams> = {},
-  chatConfig: object = {},
-  agent: Partial<typeof agents.$inferInsert> = {},
-  { shareGate }: Partial<InternalExecAgentParams> = {},
-) {
-  await db
-    .update(agents)
-    .set({ ...agent, chatConfig: { newTopicHarness: 'go-v1', ...chatConfig } })
-    .where(eq(agents.id, agentId));
-  const { operationId } = await new AiAgentService(db, userId, {
-    includeShareVisitor: !!shareGate,
-  }).execAgent({
-    agentId,
-    appContext: { topicId },
-    clientCapabilities: ['go-v1'],
-    interactiveStart: true,
-    prompt: 'Hello',
-    trigger: RequestTrigger.Chat,
-    ...params,
-  });
-  for (const [work] of vi.mocked(afterUnscoped).mock.calls.splice(0)) await work();
-  expect(start).toHaveBeenCalledOnce();
-  const request = start.mock.calls[0][0] as StartRequest;
-  const materials = JSON.parse(request.context!.materialsJson) as Materials & { toolRun: string };
-  return { materials, operation: await operationOf(operationId), request };
-}
-
-const sandboxed = {
-  agencyConfig: { executionTarget: 'sandbox' as const },
-  plugins: ['lobe-cloud-sandbox'],
-};
-/** Files of a thread, which the messages of the topic do not show. */
-const [filesId, threadId] = ['msg_start_request_files', 'thd_start_request_files'];
-const upload = async (name: string) => {
-  const own = { id: threadId, topicId, type: 'standalone' as const, userId };
-  await db.insert(threads).values(own).onConflictDoNothing();
-  await db
-    .insert(messages)
-    .values({ agentId, id: filesId, role: 'user', threadId, topicId, userId })
-    .onConflictDoNothing();
-  const fileId = 'file_start_request_' + name;
-  await db
-    .insert(files)
-    .values({ fileType: 'text/plain', id: fileId, name, size: 1, url: name, userId });
-  await db.insert(messagesFiles).values({ fileId, messageId: filesId, userId });
-};
-const forget = (name: string) => db.delete(files).where(eq(files.id, 'file_start_request_' + name));
+const { begin, clean, forget, operationOf, seed, upload } = startsOf(db, start);
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  start.mockImplementation(async () => create(StartResponseSchema, {}));
-  await db.insert(users).values({ id: userId });
-  const vault = await KeyVaultsGateKeeper.initWithEnvKey();
-  await db.insert(aiProviders).values({
-    enabled: true,
-    id: 'openai',
-    keyVaults: await vault.encrypt(JSON.stringify({ apiKey: secret })),
-    source: 'builtin',
-    userId,
-  });
-  await db.insert(agents).values({ id: agentId, model: 'gpt-4o', provider: 'openai', userId });
-  await db.insert(topics).values({
-    agentId,
-    id: topicId,
-    metadata: { harness: 'go-v1' },
-    title: 'A conversation',
-    userId,
-  });
+  await seed();
 });
 afterEach(async () => {
   onlineDevices.length = 0;
   vi.restoreAllMocks();
-  await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
-  await db.delete(users).where(inArray(users.id, [userId]));
+  await clean();
 });
 
 describe('what the engine gets', () => {
@@ -484,93 +399,6 @@ describe('a repair after a verification', () => {
     // Only a sub-agent has a call of its parent to answer.
     expect(request.scope).toMatchObject({ parentTurnId: 'op_delivery' });
     expect(request.scope?.parentDispatchId).toBeUndefined();
-  });
-});
-
-describe('a turn started again', () => {
-  /** What was asked, with the sealed parts opened: every sealing differs. */
-  const asked = async (request: StartRequest) => {
-    const { context, ...rest } = JSON.parse(toJsonString(StartRequestSchema, request));
-    const { firstMessagesJson, materialsJson, ...others } = context;
-    const { toolRun, ...materials } = JSON.parse(materialsJson);
-    // It says when it was taken.
-    delete materials.sandbox.snapshot?.takenAt;
-    const { run } = await openToolRuntime(
-      deployment,
-      request.turnId,
-      JSON.stringify({ run: toolRun, step: { mode: 'single', model: 'm', provider: 'p' } }),
-    );
-    const { sealed } = rest.route.credential;
-    expect(sealed).toBeTruthy();
-    delete rest.route.credential;
-    delete rest.compression.summaryRoute?.credential;
-    return {
-      ...rest,
-      context: { ...others, firstMessages: JSON.parse(firstMessagesJson), materials },
-      run,
-    };
-  };
-  const cases: Record<string, () => Promise<Partial<InternalExecAgentParams> | void>> = {
-    'a message': async () => {},
-    'a message with context of its sender': async () => ({
-      additionalContexts: [
-        {
-          content: { text: 'The page shows 6 x 7.', type: 'text' },
-          placement: 'virtual_tail',
-          wrapper: { tag: 'page' },
-        },
-      ],
-      clientIp: '192.0.2.1',
-      instructions: 'Answer in French.',
-      maxSteps: 7,
-      userAgent: 'Browser/1',
-      userInterventionConfig: { allowList: ['a/b'], approvalMode: 'allow-list' },
-    }),
-    'an instruction no message holds': async () => {
-      const [{ id }] = await db
-        .insert(messages)
-        .values({ agentId, content: 'What is 1 + 1?', role: 'user', topicId, userId })
-        .returning({ id: messages.id });
-      return {
-        ephemeralUserMessage: 'Answer the user.',
-        parentMessageId: id,
-        suppressUserMessage: true,
-      };
-    },
-    'the message of a visitor': async () => {
-      await db
-        .update(topics)
-        .set({ senderId: userId, trigger: RequestTrigger.AgentShare })
-        .where(eq(topics.id, topicId));
-      const shareConfig = { allowReadMemory: false, toolGrants: [] };
-      const [{ shareId }] = await db
-        .insert(agentShares)
-        .values({ agentId, shareConfig, visibility: 'link' })
-        .returning({ shareId: agentShares.id });
-      const gate = { agentId, canUseDevice: false, shareConfig, shareId };
-      return {
-        shareGate: { ...gate, visitorUserId: userId } as never,
-        trigger: RequestTrigger.AgentShare,
-      };
-    },
-  };
-
-  it.each(Object.entries(cases))('asks the same as before, for %s', async (_name, prepare) => {
-    const params = (await prepare()) ?? {};
-    const { operation, request } = await begin(params, { enableAgentMode: true }, {}, params);
-    const age = (minutes: number) =>
-      db
-        .update(agentOperations)
-        .set({ createdAt: new Date(Date.now() - minutes * 60_000) })
-        .where(eq(agentOperations.id, operation.id));
-    start.mockClear();
-    await age(1);
-    await restart(db, operation.id, deployment);
-    expect(start).not.toHaveBeenCalled();
-    await age(3);
-    await restart(db, operation.id, deployment);
-    expect(start).toHaveBeenCalledOnce();
-    expect(await asked(start.mock.calls[0][0])).toEqual(await asked(request));
   });
 });
 

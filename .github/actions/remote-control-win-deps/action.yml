@@ -1,20 +1,37 @@
 name: Windows remote control dependencies
 description: >-
-  Restores what apps/remote-control-win/scripts/build-deps.ps1 builds (static OpenSSL through the
-  runner's vcpkg, static libdatachannel) so the Windows package's beforePack does not rebuild them
-  on every run, and points the build at the runner's vcpkg.
+  Restores what LobeHub Cloud's native/remote-control-win/scripts/build-deps.ps1 builds (static
+  OpenSSL through the runner's vcpkg, static libdatachannel) so the Windows package's beforePack
+  does not rebuild them on every run, and points the build at the runner's vcpkg. The program's
+  sources come with the Cloud overlay (desktop-build-setup) beside the checkout; without them the
+  package ships no remote control and there is nothing to restore.
 
 runs:
   using: composite
   steps:
+    - name: Find the remote control sources
+      id: source
+      shell: pwsh
+      run: |
+        $source = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'native/remote-control-win'
+        $deps = Join-Path $source 'scripts/build-deps.ps1'
+        if (Test-Path $deps) {
+          $patch = Join-Path $env:GITHUB_WORKSPACE 'apps/stream-mac/scripts/libjuice-duplicate-401.patch'
+          $hash = (Get-FileHash $deps, $patch | ForEach-Object Hash) -join '-'
+          "dir=$($source -replace '\\', '/')" >> $env:GITHUB_OUTPUT
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+        }
+
     - name: Use the runner's vcpkg
+      if: steps.source.outputs.dir != ''
       shell: pwsh
       run: echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
 
     - name: Cache native dependencies
+      if: steps.source.outputs.dir != ''
       uses: actions/cache@v6
       with:
         path: |
-          apps/remote-control-win/vendor
+          ${{ steps.source.outputs.dir }}/vendor
           ${{ env.VCPKG_ROOT }}/installed/x64-windows-static
-        key: remote-control-win-deps-${{ runner.os }}-${{ hashFiles('apps/remote-control-win/scripts/build-deps.ps1') }}
+        key: remote-control-win-deps-${{ runner.os }}-${{ steps.source.outputs.hash }}

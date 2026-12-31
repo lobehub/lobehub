@@ -45,6 +45,8 @@ type input struct {
 	single object
 	names  string
 	lacks  []string
+	// fresh is set when the first request is left to the engine.
+	fresh bool
 }
 
 // iteration is one step that asks the model, with what followed from it.
@@ -170,6 +172,34 @@ func parseInput(line, blobs string) (*input, error) {
 		}
 	}
 	return in, nil
+}
+
+// leaveFirstRequest makes the start one of a turn whose first request LobeHub
+// Server leaves to the engine: everything was collected just now.
+//
+// The materials then also say that the host has to be asked before each request
+// for something that changes by itself. A recording has nothing of that kind, or
+// the engine would never ask, and nobody would see whether it asks too early.
+func (in *input) leaveFirstRequest() {
+	in.fresh = true
+	if in.start.Context == nil {
+		in.start.Context = &agentruntimev1.TurnContext{}
+	}
+	in.start.Context.Fresh = true
+	value, _ := js.Parse(in.start.Context.MaterialsJson)
+	materials := obj(value)
+	if materials == nil || materials.Has("lookup") || materials.Has("live") {
+		return
+	}
+	in.start.Context.MaterialsJson = string(js.Stringify(materials.With(
+		"lookup", js.Obj(), "live", js.Obj("always", []any{"additionalContexts"}, "variables", []any{}))))
+}
+
+// opens reports whether the first request of the model is the one that the start
+// was made for. After a decision, a message or a summary it is another one.
+func (in *input) opens() bool {
+	first := in.iterations[0]
+	return in.start.GetCause() == nil && len(first.before) == 0 && first.kind != summaryKind
 }
 
 func (r reader) start(in *input, from object) error {

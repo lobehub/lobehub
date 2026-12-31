@@ -29,6 +29,8 @@ export enum RequestTrigger {
   Bot = 'bot',
   /** Agent builder suggestion chips. */
   BuilderSuggestion = 'builder_suggestion',
+  /** A person's private summary of a Channel conversation. */
+  ChannelSummary = 'channel_summary',
   Chat = 'chat',
   Cli = 'cli',
   /** Context compression summary that replaces older messages in a conversation. */
@@ -665,6 +667,11 @@ export interface HeteroBrainExecTarget {
   handDeviceId?: string;
   /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
   handDeviceWorkspaceId?: string;
+  /**
+   * Opaque ticket bound to this operation and Hand device; forwarded on `lh device exec`
+   * so the Hand redeems agent env vars and allowed Vault credentials directly from the server.
+   */
+  handEnvTicket?: string;
   /** Hand device OS, shell, and known user directories (`homePath`, `desktopPath`, ...). */
   handSystemInfo?: HeteroBrainExecHandSystemInfo;
   /** Resolved working directory on the Hand device. */
@@ -730,6 +737,7 @@ export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExe
   if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
   if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
     return false;
+  if (obj.handEnvTicket !== undefined && typeof obj.handEnvTicket !== 'string') return false;
   if (obj.handSystemInfo !== undefined && !isHeteroBrainExecHandSystemInfo(obj.handSystemInfo))
     return false;
   if (obj.handWorkingDirectory !== undefined && typeof obj.handWorkingDirectory !== 'string')

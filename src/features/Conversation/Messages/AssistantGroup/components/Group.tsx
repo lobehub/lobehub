@@ -3,7 +3,6 @@ import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { Fragment, memo, useEffect, useMemo } from 'react';
 
-import ContentLoading from '@/features/Conversation/Messages/components/ContentLoading';
 import ModelWaitNotice from '@/features/Conversation/Messages/components/ModelWaitNotice';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
@@ -34,6 +33,8 @@ import {
   splitProcessForFold,
 } from './segments';
 import SteerMessage from './SteerMessage';
+import TailRunningIndicator from './TailRunningIndicator';
+import { useIsTurnHandingOff } from './useTurnFollowUp';
 import type { WorkflowExpandLevelDefault } from './WorkflowCollapse';
 
 const styles = stylex.create({
@@ -118,6 +119,7 @@ const Group = memo<GroupChildrenProps>(
         ),
       isEqual,
     );
+    const isHandingOff = useIsTurnHandingOff(id, isLatestItem);
     const allBlocks = useMemo(() => chains.flatMap((chain) => chain.blocks), [chains]);
     const blockIds = useMemo(() => new Set(allBlocks.map((block) => block.id)), [allBlocks]);
     /** A stale group projection must receive persisted finish types before empty-block filtering. */
@@ -234,7 +236,7 @@ const Group = memo<GroupChildrenProps>(
       hasFinalAnswer: hasRenderableFinalAnswer(finalSegments),
       isGenerating,
       isLatestItem,
-      operationEnded: !views.some((view) => view.hasActiveOperation),
+      operationEnded: !isHandingOff && !views.some((view) => view.hasActiveOperation),
       processSegments: splits.flatMap((split) => [
         ...split.processSegments,
         ...split.liftedSegments,
@@ -288,7 +290,13 @@ const Group = memo<GroupChildrenProps>(
           </Fragment>
         ))}
         {!foldProcess && lastView.showTailRunningIndicator && (
-          <ContentLoading id={lastView.id} startTime={lastBlockCreatedAt} />
+          <TailRunningIndicator
+            hideBackgroundRunHint
+            id={lastView.id}
+            isLatestItem={isLatestItem}
+            rowId={id}
+            startTime={lastBlockCreatedAt}
+          />
         )}
         <ModelWaitNotice ids={messageIds} />
       </Flexbox>

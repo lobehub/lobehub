@@ -18,9 +18,13 @@ export interface WorkspaceAwareNavigateOptions extends NavigateOptions {
  * referral, system-tools, etc.) stays personal.
  */
 const PERSONAL_PATH_REGEX =
-  /^\/(?:apps|invite|onboarding|me|share|devtools|desktop-onboarding)(?:[/?#]|$)/;
+  /^\/(?:apps(?=[?#]|$)|invite|onboarding|me|share|devtools|desktop-onboarding)(?:[/?#]|$)/;
 
 const isPersonalPath = (to: string): boolean => PERSONAL_PATH_REGEX.test(to);
+
+const APPS_SUBPATH_REGEX = /^\/apps\/[^/?#]+/;
+
+const isMirroredAppsSubpath = (to: string): boolean => APPS_SUBPATH_REGEX.test(to);
 
 /**
  * Settings sub-paths that have a `/:workspaceSlug/settings/<tab>` mirror in
@@ -134,7 +138,13 @@ export const buildWorkspaceAwarePath = (
   if (to === `/${activeSlug}` || to.startsWith(`/${activeSlug}/`)) return to;
 
   const firstSegment = parseRootSegment(to);
-  if (firstSegment && !WORKSPACE_MIRRORED_ROOT_SEGMENTS.has(firstSegment)) return to;
+  if (
+    firstSegment &&
+    !isMirroredAppsSubpath(to) &&
+    !WORKSPACE_MIRRORED_ROOT_SEGMENTS.has(firstSegment)
+  ) {
+    return to;
+  }
 
   return `/${activeSlug}${to}`;
 };

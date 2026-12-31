@@ -117,6 +117,10 @@ const runFiles = (input: any) => resolveRunAgentFiles({
   world: { disabledPluginIds: input.device.disabledSkillIds, projectInstructions: (input.device.instructionPaths ?? []).map((path: string) => ({ path })) },
 }, input.device.id);
 
+/** The directories the run knows when a call needs a scan, or null. */
+const toScan = (input: any) =>
+  buildAgentFileScanRequest({ agentFiles: runFiles(input), apiName: input.api, args: input.args, workingDirectory: input.device.workingDirectory })?.knownDirs ?? null;
+
 const scan = () => pick([
   null, 'x', {}, { dirs: [] }, { dirs: 'x' },
   {
@@ -198,8 +202,11 @@ const stepOf = () => ({ ...maybe({ model: () => 'gpt', provider: () => 'openai',
 const FormerAuv = { ...AuvManifest, identifier: 'lobe-computer-use' };
 const COMMANDS = ['input.type', 'input.typeText', 'screen.', 'app', 'window.list.all', 'é'];
 const wrongCommand = () => {
-  const text = `error: unknown invoke command ${pick(COMMANDS)}; use \`auv invoke --help\``;
+  const unknown = `error: unknown invoke command ${pick(COMMANDS)}; use \`auv invoke --help\``;
+  const targeted = `error: ${pick(['Windows', 'Windows', 'Windows', 'windows'])} targeted keyboard input is not supported`;
+  const text = pick([unknown, unknown, targeted, targeted, `${unknown}\n${targeted}`, `${targeted}\n${unknown}`]);
   return pick([
+    () => ({ content: unknown, error: { message: targeted }, success: false }), () => ({ content: targeted, error: unknown, success: false }),
     () => ({ content: JSON.stringify({ argv: ['invoke', 'x'], exitCode: 2, stderr: text }), error: { message: text }, success: false }),
     () => ({ content: '', error: text, success: false }), () => ({ content: 'exit 2', error: text, success: false }), () => ({ content: null, error: { message: text }, success: false }),
     () => ({ content: text, success: false }), () => ({ content: text, success: true }), () => ({ content: '', error: { message: 'no display' }, success: false }),
@@ -253,8 +260,7 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
     });
     await record('targets', { command: command() }, (one: any) => extractCommandFileTargets(one.command));
     const target = pick(['editFile', 'readFile', 'writeFile', 'runCommand']);
-    await record('scan', { api: target, args: ARGUMENTS[target](), device: { ...known(), id: 'd1', workingDirectory: directory }, step: { discoveredAgentFiles: discovered() } }, (one: any) =>
-      buildAgentFileScanRequest({ agentFiles: runFiles(one), apiName: one.api, args: one.args, workingDirectory: one.device.workingDirectory })?.knownDirs ?? null);
+    await record('scan', { api: target, args: ARGUMENTS[target](), device: { ...known(), id: 'd1', workingDirectory: directory }, step: { discoveredAgentFiles: discovered() } }, toScan);
     await record('arguments', { text: argumentsOf(target) }, (one: any) => {
       const wrong = checkToolArguments(one.text);
       return wrong ? { content: wrong.content, error: { code: wrong.code, message: wrong.message }, success: false } : null;
@@ -294,6 +300,12 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
       return { card, ended };
     });
   }
+  // A backslash separates names on Windows only: elsewhere it is one of the file's own letters.
+  for (const workingDirectory of ['/work/app', 'C:\\work\\app'])
+    for (const path of ['\\', 'pkg\\', '\\\\', '..\\', 'pkg/\\', '/work/app/\\/', '/\\'])
+      for (const [api, args] of [['readFile', { path }], ['runCommand', { command: `tail '${path}'` }], ['runCommand', { command: `cd '${path}'` }]] as const)
+        await record('scan', { api, args, device: { id: 'd1', workingDirectory }, step: {} }, toScan);
+  await record('scan', { api: 'runCommand', args: { command: 'tail \\\\\nls' }, device: { id: 'd1', workingDirectory: '/work/app' }, step: {} }, toScan);
   for (const status of [400, 404, 413, 503, 504])
     for (const body of ['', ' DEVICE_NOT_FOUND ', JSON.stringify({ content: '工具调用超时（60s）', error: 'TIMEOUT', success: false })])
       await record('refusal', { body, status }, (one: any) => {

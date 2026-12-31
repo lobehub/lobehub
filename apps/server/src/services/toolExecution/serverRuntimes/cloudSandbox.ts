@@ -3,6 +3,7 @@ import { CloudSandboxExecutionRuntime } from '@lobechat/builtin-tool-cloud-sandb
 import debug from 'debug';
 
 import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
+import { mayPostToChannels } from '@/server/services/toolExecution/channelPostAccess';
 import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
   isDirectLhInvocation,
@@ -42,6 +43,8 @@ const withLhPreprocessing = (
   resolve: {
     /** Executing agent id, injected as `LOBEHUB_AGENT_ID` for CLI attribution. */
     agentId: string | undefined;
+    /** Whether `lh channel list|post` may act as this run's Agent. */
+    channelPost: boolean;
     /** This run's operation, so an `lh agent run` from here is attributed to its agent. */
     operationId: string | undefined;
     /** Originating topic id, injected as `LOBEHUB_TOPIC_ID`. */
@@ -104,6 +107,7 @@ const withLhPreprocessing = (
     const workspaceId = isLhCommand(command) ? await resolve.workspaceId() : undefined;
     const result = await preprocessLhCommand(lark.command, resolve.userId, {
       agentId: resolve.agentId,
+      channelPost: resolve.channelPost,
       operationId: resolve.operationId,
       shareVisitorBlocked: resolve.isShareVisitor,
       topicId: resolve.topicId,
@@ -150,6 +154,7 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
     const userId = context.userId;
     const preprocessed = withLhPreprocessing(sandboxService, {
       agentId: context.agentId,
+      channelPost: mayPostToChannels(context.botContext),
       feishuAuth: () =>
         resolveFeishuCliAuth(serverDB, userId, {
           agentId: context.agentId,

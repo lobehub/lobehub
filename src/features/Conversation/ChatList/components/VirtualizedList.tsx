@@ -45,6 +45,8 @@ import { useAutoScrollEnabled } from './AutoScroll/useAutoScrollEnabled';
 import BackBottom from './BackBottom';
 import HistoryPageError from './HistoryPageError';
 import HistoryPageSkeleton from './HistoryPageSkeleton';
+import PendingSteers from './PendingSteers';
+import PendingSteerFollow from './PendingSteers/PendingSteerFollow';
 import PrintTranscript from './PrintTranscript';
 
 const DebugInspector = lazy(() => import('./AutoScroll/DebugInspector'));
@@ -639,6 +641,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
                 return (
                   <div key={messageId} style={{ position: 'relative', width: '100%' }}>
                     {content}
+                    {isLastItem && <PendingSteers />}
                     {/* AutoScroll is placed inside the last Item so it only triggers when the last Item is visible */}
                     {isLastItem && isAutoScrollEnabled && !spacerActive && <AutoScroll />}
                   </div>
@@ -652,12 +655,14 @@ const VirtualizedList = memo<VirtualizedListProps>(
                   style={{ position: 'relative' }}
                 >
                   {content}
+                  {isLastItem && <PendingSteers />}
                   {isLastItem && isAutoScrollEnabled && !spacerActive && <AutoScroll />}
                 </WideScreenContainer>
               );
             }}
           </Virtualizer>
         </div>
+        <PendingSteerFollow />
         {/* BackBottom is placed outside VList so it remains visible regardless of scroll position */}
         <WideScreenContainer style={{ position: 'relative' }}>
           <BackBottom

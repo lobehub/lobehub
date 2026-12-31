@@ -4,7 +4,11 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
-import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
+import {
+  DECISION_ANSWER_RULE,
+  DECISION_QUESTION_RULES,
+  DECISION_REPORT_RULES,
+} from './decisionQuestion';
 
 const cliGuide = buildChannelToolGuide('cli');
 const nativeGuide = buildChannelToolGuide('native');
@@ -58,7 +62,8 @@ describe('channel capabilities', () => {
 
   it('tells both runtimes how to ask for a decision', () => {
     for (const guide of [cliGuide, nativeGuide])
-      for (const rule of DECISION_QUESTION_RULES) expect(guide).toContain(`\n  - ${rule}`);
+      for (const rule of [...DECISION_QUESTION_RULES, ...DECISION_REPORT_RULES])
+        expect(guide).toContain(`\n  - ${rule}`);
     // A native run reads the item's shape from the tool itself.
     expect(cliGuide).toContain('surface: { operations }');
     expect(nativeGuide).not.toContain('surface: { operations }');

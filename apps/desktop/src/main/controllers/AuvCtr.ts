@@ -1,10 +1,14 @@
-import { attachCapturedImages } from '@lobechat/device-control/computer-use';
+import {
+  attachCapturedImages,
+  createSharpCaptureEncoder,
+} from '@lobechat/device-control/computer-use';
 
 import AuvService, {
   type AuvConnectionSnapshot,
   type AuvRunCommandParams,
   type AuvRunCommandResult,
 } from '@/services/auvSrv';
+import { loadSharp } from '@/utils/loadSharp';
 
 import { ControllerModule, IpcMethod } from './index';
 import LocalFileCtr from './LocalFileCtr';
@@ -79,7 +83,8 @@ export default class AuvCtr extends ControllerModule {
 
   /**
    * Runs one typed AUV CLI command against the app-owned private daemon. A
-   * capture comes back with its picture uploaded, for local and remote calls.
+   * capture comes back with its picture shrunk to a lossy WebP and uploaded,
+   * for local and remote calls; the lossless original stays in AUV's run store.
    *
    * Triggering workflow:
    *
@@ -97,8 +102,10 @@ export default class AuvCtr extends ControllerModule {
    */
   @IpcMethod()
   async runCommand(params: AuvRunCommandParams): Promise<AuvRunCommandResult> {
-    return attachCapturedImages(await this.service.runCommand(params), (path) =>
-      this.app.getController(LocalFileCtr).readFile({ path }),
+    return attachCapturedImages(
+      await this.service.runCommand(params),
+      (path) => this.app.getController(LocalFileCtr).readFile({ path }),
+      { encode: createSharpCaptureEncoder(loadSharp) },
     );
   }
 }

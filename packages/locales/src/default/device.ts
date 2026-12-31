@@ -203,8 +203,12 @@ export default {
   'streaming.error.screen_recording_denied':
     'That Mac has not given LobeHub Screen Recording permission. System Settings is now open on it.',
   'streaming.error.source_stopped': 'What you were viewing has stopped',
+  'streaming.error.secure_desktop':
+    'The remote computer is waiting for someone to answer a prompt. Answer it from the whole desktop.',
   'streaming.error.source_unavailable': 'This is no longer available on the remote computer',
+  'streaming.error.too_many_windows': 'Up to 16 windows can be out at once. Put one back first.',
   'streaming.error.unknown': 'Something went wrong',
+  'streaming.error.window_unavailable': 'That window is no longer open on the remote computer',
   'streaming.error.windows_unavailable': "The remote computer's windows could not be listed",
   'streaming.files.dragOutFailed': "Couldn't bring the files over. {{reason}}",
   'streaming.files.cancel': 'Cancel',
@@ -371,14 +375,11 @@ export default {
   'streaming.rdp.certificateRefused': "The PC's certificate was not trusted, so nothing was sent.",
   'streaming.rdp.failedCode':
     'Remote Desktop did not start ({{code}}). Try again; if it keeps happening, send us this code.',
-  'streaming.rdp.account': 'Windows username or DOMAIN\\user',
   'streaming.rdp.certificate': 'Verify the certificate for {{name}}',
   'streaming.rdp.choose':
     'Windows can read, change, and delete files in this folder during the session. Open Transfer in This PC to copy files.',
-  'streaming.rdp.clipboard': 'Sync copied text and files while this window is active',
   'streaming.rdp.clipboardPermission':
     'Allow clipboard access for LobeHub Remote in macOS settings to sync copied text.',
-  'streaming.rdp.connect': 'Connect and lock Windows screen',
   'streaming.rdp.connecting': 'Connecting to Windows Remote Desktop…',
   'streaming.rdp.copied': '{{name}} is in This PC › LobeHub on {{computer}}.',
   'streaming.rdp.copiedMany': '{{count}} items are in This PC › LobeHub on {{computer}}.',
@@ -390,20 +391,29 @@ export default {
   'streaming.rdp.droppedMany': 'Dropped {{count}} items on {{pc}}.',
   'streaming.rdp.ended': 'Left high-performance mode. Back to the normal stream…',
   'streaming.rdp.leave': 'Back to the normal stream',
+  'streaming.rdp.driverRestart':
+    "Windows' display driver restarted. Reconnecting high-performance mode…",
+  'streaming.rdp.udpFallback':
+    'The UDP connection dropped. Reconnecting high-performance mode over TCP…',
+  'streaming.rdp.username': 'Windows username',
   'streaming.rdp.failed':
     'Could not sign in. Check the certificate, Windows password, and remote access permissions.',
   'streaming.rdp.filesFailed':
     'The files copied on Windows could not be put on this Mac’s clipboard.',
   'streaming.rdp.filesTooLarge':
     'What was copied on Windows is over {{size}}, so it stayed there. Copy it into This PC › LobeHub on {{computer}} instead.',
-  'streaming.rdp.folder': 'Choose a folder to share with Windows',
-  'streaming.rdp.lock':
-    'Signing in locks the screen on the Windows PC and may interrupt someone using it. Disconnecting leaves it locked. Sign in with your account password. A PIN won’t work.',
-  'streaming.rdp.login': 'Connect to {{name}} with RDP?',
   'streaming.rdp.mode': 'High Performance (RDP)',
   'streaming.rdp.noPicture': 'Windows desktop unavailable',
-  'streaming.rdp.password': 'Windows account password',
+  'streaming.rdp.options': 'Options',
+  'streaming.rdp.optClipboard': 'Sync clipboard',
+  'streaming.rdp.optFolder': 'Share a folder with Windows',
+  'streaming.rdp.optFps60': '60 fps',
+  'streaming.rdp.optUdp': 'UDP (smoother on weak networks)',
+  'streaming.rdp.password': 'Password (not your PIN)',
   'streaming.rdp.required': 'Enter your Windows username and password.',
+  'streaming.rdp.signIn': 'Connect',
+  'streaming.rdp.signInNote': "Windows locks this PC's screen while you're connected.",
+  'streaming.rdp.signInTitle': 'Sign in to {{name}}',
   'streaming.rdp.resume': 'If the Windows PC is locked, unlock it there and try again.',
   'streaming.rdp.scale': 'Remote Desktop Scale',
   'streaming.rdp.scaleFast': 'Fast',
@@ -482,6 +492,9 @@ export default {
   'streaming.welcome.pcKeys.detail':
     '⌘C, ⌘V and other ⌘ shortcuts arrive as Ctrl, ⌘Tab switches its apps and ⌘Space opens Start. To send the Windows key instead, pick it under the keyboard button in the toolbar. The first time, allow LobeHub to use Input Monitoring.',
   'streaming.welcome.pcKeys.title': 'Mac shortcuts work on {{name}}',
+  'streaming.welcome.pcPopOut.detail':
+    'Hold ⌥⌘ and point at a window in the picture, or use the window button in the toolbar. It becomes a window on this Mac and keeps its own title bar and buttons.',
+  'streaming.welcome.pcPopOut.title': 'Take one window out',
   'streaming.welcome.pcRdp.detail':
     'The bolt beside Fit in the toolbar switches to Remote Desktop: sharper text and smoother scrolling. You sign in to Windows, and the PC locks while you use it.',
   'streaming.welcome.pcRdp.title': 'Switch to Remote Desktop when it needs to be smoother',

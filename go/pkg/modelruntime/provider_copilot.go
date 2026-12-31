@@ -85,9 +85,7 @@ func (c *conversion) copilotRequest(payload *js.Object) (*Request, error) {
 		}
 		body.Set("text", text).Set("input", input).Set("model", model).Set("stream", stream)
 		if tools, ok := js.AsArray(rest.Get("tools")); ok {
-			body.Set("tools", mapObjects(tools, func(tool *js.Object) *js.Object {
-				return js.Obj("type", tool.Get("type")).Assign(js.AsObject(tool.Get("function")))
-			}))
+			body.Set("tools", mapObjects(tools, responsesTool))
 		}
 		r.reasoningScope = c.signatureScope("reasoning", model, "responses")
 		r.open = (*modelStream).openResponses

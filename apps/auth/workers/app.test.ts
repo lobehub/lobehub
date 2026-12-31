@@ -61,6 +61,32 @@ describe('auth worker serveDocument', () => {
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
   });
 
+  it('forwards POST /webapi/handoff to AUTH_API_BASE', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const assetsFetch = vi.fn();
+
+    const response = await worker.fetch(
+      new Request('https://lobehub.com/webapi/handoff', {
+        body: 'data=e30%3D',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        method: 'POST',
+      }),
+      {
+        ASSETS: { fetch: assetsFetch },
+        AUTH_API_BASE: 'https://app.lobehub.com',
+      },
+    );
+
+    expect(response.status).toBe(204);
+    expect(assetsFetch).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const forwarded = fetchSpy.mock.calls[0]?.[0] as Request;
+    expect(forwarded.url).toBe('https://app.lobehub.com/webapi/handoff');
+    expect(forwarded.method).toBe('POST');
+  });
+
   it('passes through non-OK asset responses unchanged', async () => {
     const assetsFetch = vi.fn(async () => new Response('Not found', { status: 404 }));
 

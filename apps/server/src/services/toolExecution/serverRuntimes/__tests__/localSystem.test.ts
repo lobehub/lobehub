@@ -637,7 +637,7 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
 
       expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith({
-        capabilities: ['caller:act', 'work:write'],
+        capabilities: ['caller:act', 'channel:post', 'work:write'],
         deviceId: 'device-1',
         expiresIn: '1h',
         operationId: 'op-1',
@@ -645,6 +645,18 @@ describe('localSystemRuntime', () => {
         workspaceId: 'ws-42',
       });
       expect(parseArgs().env).toMatchObject(RUN_SIGN_IN);
+    });
+
+    it('keeps the Channel grant from a bot conversation’s guest', async () => {
+      const proxy = buildProxy({
+        botContext: { isOwner: false } as never,
+        operationId: 'op-1',
+      });
+      await proxy[LocalSystemApiName.runCommand]({ command: 'lh channel list' });
+
+      expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith(
+        expect.objectContaining({ capabilities: ['caller:act', 'work:write'] }),
+      );
     });
 
     it.each([

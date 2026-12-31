@@ -11,6 +11,8 @@
 #include <winpr/crypto.h>
 #include <string.h>
 #include <freerdp/channels/disp.h>
+#include <freerdp/channels/drdynvc.h>
+#include <freerdp/multitransport.h>
 
 // FreeRDP's warnings and errors go to the system log (subsystem com.lobehub.remote, category rdp),
 // where a failed sign-in can be read afterwards: its console appender writes to a stderr nobody sees.
@@ -103,6 +105,10 @@ static void channel_disconnected(void *ctx, const ChannelDisconnectedEventArgs *
     freerdp_client_OnChannelDisconnectedEventHandler(ctx, event);
 }
 
+// RDP-UDP rides the datagram socket the app relays over its own encrypted path; FreeRDP never opens
+// a socket or dials an address for it (our patch to multitransport).
+static int datagram_connect(rdpContext *ctx) { return lh_rdp_take_datagram((lh_rdp *)ctx); }
+
 lh_rdp *lh_rdp_new(int fd, lh_rdp_callbacks callbacks) {
   route_logs();
   RDP_CLIENT_ENTRY_POINTS entry = { .Size = sizeof(entry), .Version = RDP_CLIENT_INTERFACE_VERSION,
@@ -112,12 +118,15 @@ lh_rdp *lh_rdp_new(int fd, lh_rdp_callbacks callbacks) {
   lh_rdp *rdp = (lh_rdp *)ctx;
   pthread_mutex_init(&rdp->lock, NULL);
   rdp->fd = fd;
+  rdp->datagram = -1;
+  lh_rdp_set_datagram(rdp, -1);
   rdp->callbacks = callbacks;
   ctx->instance->AuthenticateEx = NULL;
   ctx->instance->VerifyX509Certificate = verify;
   ctx->instance->PostConnect = connected;
   rdpTransportIo io = *freerdp_get_io_callbacks(ctx);
   io.TCPConnect = tunnel;
+  io.DatagramConnect = datagram_connect;
   if (!freerdp_set_io_callbacks(ctx, &io) ||
       PubSub_SubscribeChannelConnected(ctx->pubSub, channel_connected) < 0 ||
       PubSub_SubscribeChannelDisconnected(ctx->pubSub, channel_disconnected) < 0) {
@@ -127,10 +136,39 @@ lh_rdp *lh_rdp_new(int fd, lh_rdp_callbacks callbacks) {
   return rdp;
 }
 
+void lh_rdp_set_datagram(lh_rdp *rdp, int datagram) {
+  if (rdp->datagram >= 0) close(rdp->datagram);
+  rdp->datagram = datagram;
+  // Multitransport stays advertised (redirection needs it); without a datagram socket FreeRDP
+  // declines Windows' Initiate Multitransport Request, as it did before it was built with UDP.
+  (void)freerdp_settings_set_bool(rdp->client.context.settings, FreeRDP_SupportMultitransportUdp, datagram >= 0);
+}
+
+bool lh_rdp_offers_udp(lh_rdp *rdp) {
+  return freerdp_settings_get_bool(rdp->client.context.settings, FreeRDP_SupportMultitransportUdp);
+}
+
+int lh_rdp_take_datagram(lh_rdp *rdp) {
+  int fd = rdp->datagram;
+  rdp->datagram = -1;
+  return fd;
+}
+
+bool lh_rdp_udp_ready(lh_rdp *rdp) {
+  bool ready = freerdp_multitransport_get_tunnel_state(&rdp->client.context, TUNNELTYPE_UDPFECR) == FREERDP_MULTITRANSPORT_TUNNEL_READY;
+  if (ready) rdp->udpWasReady = true;
+  return ready;
+}
+
+bool lh_rdp_ended_by_udp(lh_rdp *rdp) {
+  return rdp->udpWasReady && freerdp_get_last_error(&rdp->client.context) == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED;
+}
+
 bool lh_rdp_connect(lh_rdp *rdp, const char *domain, const char *name, const char *password,
-                    lh_rdp_layout layout, bool clipboard, const char *drive, const char *folder) {
+                    lh_rdp_layout layout, bool clipboard, const char *drive, const char *folder, int datagram) {
   rdpContext *ctx = &rdp->client.context;
   rdpSettings *s = ctx->settings;
+  lh_rdp_set_datagram(rdp, datagram);
   if (!freerdp_settings_set_string(s, FreeRDP_ServerHostname, "windows") ||
       !freerdp_settings_set_string(s, FreeRDP_Username, name) ||
       !freerdp_settings_set_string(s, FreeRDP_Domain, domain) ||
@@ -176,6 +214,7 @@ bool lh_rdp_tick(lh_rdp *rdp) {
 
 void lh_rdp_free(lh_rdp *rdp) {
   rdpContext *ctx = &rdp->client.context;
+  lh_rdp_set_datagram(rdp, -1);
   freerdp_disconnect(ctx->instance);
   gdi_free(ctx->instance);
   lh_clipboard_free(rdp);

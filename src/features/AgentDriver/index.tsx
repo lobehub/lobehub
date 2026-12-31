@@ -4,7 +4,7 @@ import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
 import { CUSTOM_EXTERNAL_AGENT_TYPE, isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import { resolveExternalAgentId } from '@lobechat/types';
-import { confirmModal, cssVar, Flexbox, Text, toast } from '@lobehub/ui';
+import { confirmModal, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -45,15 +45,17 @@ interface DriverTileProps {
   label: string;
   onChoose: () => void;
   selected: boolean;
+  tag?: string;
 }
 
 /** One driver as a tile; the chosen one is filled, and one that cannot be picked is dimmed. */
-const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, selected }) => (
+const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, selected, tag }) => (
   <Flexbox
     horizontal
     align={'center'}
     aria-checked={selected}
-    gap={10}
+    aria-disabled={disabled}
+    gap={8}
     role={'radio'}
     style={getTileStyle({ disabled, selected })}
     tabIndex={disabled ? -1 : 0}
@@ -61,13 +63,24 @@ const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, sel
       if (!disabled) onChoose();
     }}
     onKeyDown={(event) => {
-      if (event.key === 'Enter' && !disabled) onChoose();
+      if (disabled) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        onChoose();
+      }
     }}
   >
     {icon}
-    <Text ellipsis style={{ fontWeight: selected ? 600 : 400 }}>
-      {label}
-    </Text>
+    <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ minWidth: 0 }}>
+      <Text ellipsis style={{ flex: 1, fontWeight: selected ? 600 : 400, minWidth: 0 }}>
+        {label}
+      </Text>
+      {tag && (
+        <Tag size={'small'} style={{ flex: 'none' }}>
+          {tag}
+        </Tag>
+      )}
+    </Flexbox>
   </Flexbox>
 ));
 
@@ -200,76 +213,50 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
     switchTo({ command: provider.command, kind: 'hetero', type: provider.type }, provider.title);
   };
 
-  const grid = (children: ReactNode) => (
+  const externalTag = t('settingAgent.driver.tagExternal');
+
+  const providerTile = (provider: (typeof CONNECTABLE_PROVIDERS)[number]) => (
+    <DriverTile
+      disabled={!canEdit}
+      icon={<provider.brand.Avatar size={ICON_SIZE.xl} />}
+      key={provider.type}
+      label={provider.title}
+      selected={provider.type === current}
+      tag={provider.kind === 'external' ? externalTag : undefined}
+      onChoose={() => choose(provider.type)}
+    />
+  );
+
+  // Every option sits in one flat grid so the whole list stays compact; tags mark only
+  // the built-in harness and external agents rather than stamping the majority CLI rows.
+  return (
     <div
       role={'radiogroup'}
       style={{
         display: 'grid',
         gap: 8,
-        gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(196px, 1fr))',
       }}
     >
-      {children}
+      <DriverTile
+        disabled={!canEdit}
+        icon={<ProductLogo size={ICON_SIZE.xl} style={{ flex: 'none' }} />}
+        label={harnessName}
+        selected={current === HARNESS}
+        tag={t('settingAgent.driver.tagHarness')}
+        onChoose={() => choose(HARNESS)}
+      />
+      {CONNECTABLE_PROVIDERS.filter((p) => p.kind !== 'external').map((p) => providerTile(p))}
+      {CONNECTABLE_PROVIDERS.filter((p) => p.kind === 'external').map((p) => providerTile(p))}
+      <DriverTile
+        disabled={!canEdit}
+        icon={<ExternalAgentIcon.Avatar size={ICON_SIZE.xl} />}
+        label={t('settingAgent.driver.externalOther')}
+        selected={current === CUSTOM_EXTERNAL_AGENT_TYPE}
+        tag={externalTag}
+        onChoose={() => choose(CUSTOM_EXTERNAL_AGENT_TYPE)}
+      />
     </div>
-  );
-
-  const providerTile = (provider: (typeof CONNECTABLE_PROVIDERS)[number]) => (
-    <DriverTile
-      disabled={!canEdit}
-      icon={<provider.brand.Avatar size={20} />}
-      key={provider.type}
-      label={provider.title}
-      selected={provider.type === current}
-      onChoose={() => choose(provider.type)}
-    />
-  );
-
-  const group = (title: string, children: ReactNode) => (
-    <Flexbox gap={8}>
-      <Text fontSize={12} type={'secondary'}>
-        {title}
-      </Text>
-      {children}
-    </Flexbox>
-  );
-
-  // Every option is in view, so the choice is a look rather than a lookup.
-  return (
-    <Flexbox gap={16}>
-      {group(
-        t('settingAgent.driver.groupHarness'),
-        grid(
-          <DriverTile
-            disabled={!canEdit}
-            icon={<ProductLogo size={ICON_SIZE.xl} style={{ flex: 'none' }} />}
-            label={harnessName}
-            selected={current === HARNESS}
-            onChoose={() => choose(HARNESS)}
-          />,
-        ),
-      )}
-      {group(
-        t('settingAgent.driver.groupCli'),
-        grid(
-          CONNECTABLE_PROVIDERS.filter((p) => p.kind !== 'external').map((p) => providerTile(p)),
-        ),
-      )}
-      {group(
-        t('settingAgent.driver.groupExternal'),
-        grid(
-          <>
-            {CONNECTABLE_PROVIDERS.filter((p) => p.kind === 'external').map((p) => providerTile(p))}
-            <DriverTile
-              disabled={!canEdit}
-              icon={<ExternalAgentIcon.Avatar size={ICON_SIZE.xl} />}
-              label={t('settingAgent.driver.externalCustom')}
-              selected={current === CUSTOM_EXTERNAL_AGENT_TYPE}
-              onChoose={() => choose(CUSTOM_EXTERNAL_AGENT_TYPE)}
-            />
-          </>,
-        ),
-      )}
-    </Flexbox>
   );
 });
 

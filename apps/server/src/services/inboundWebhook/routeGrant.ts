@@ -25,7 +25,7 @@ export const webhookRouteDigest = (route: InboundWebhookChannelRoute): string =>
         route.id,
         route.channelId,
         route.threadId,
-        route.instructions,
+        route.instructions?.trim() ?? '',
         route.enabled !== false,
       ]),
     )

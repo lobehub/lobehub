@@ -321,6 +321,39 @@ describe('RealtimeHub with the gateway of a second engine', () => {
     expect(changed).toHaveBeenCalled();
   });
 
+  it('dates the last notice of each topic, heard or not, only while live', () => {
+    const now = vi.spyOn(Date, 'now');
+    const mux = fakeMux();
+    const hub = hubFor(mux);
+    hub.ensure();
+    const GOALS = { kind: 'user', topic: 'goals' } as const;
+    const TASKS = { kind: 'user', topic: 'tasks' } as const;
+    expect(hub.noticedAt([GOALS])).toBeUndefined();
+
+    now.mockReturnValue(100);
+    mux.setStatus('connected');
+    expect(hub.noticedAt([GOALS])).toBe(100);
+
+    // No view listens to `goals`: its notice still dates every copy read before it.
+    now.mockReturnValue(200);
+    mux.emit('user_changed', { topic: 'goals' });
+    expect(hub.noticedAt([GOALS])).toBe(200);
+    expect(hub.noticedAt([TASKS])).toBe(100);
+    expect(hub.noticedAt([TASKS, GOALS])).toBe(200);
+
+    // A run-only socket coming back says nothing of the user's notices.
+    const second = fakeMux('connecting');
+    hub.follow(second as unknown as GatewayMuxClient);
+    now.mockReturnValue(300);
+    second.setStatus('connected');
+    expect(hub.noticedAt([TASKS])).toBe(100);
+    expect(hub.noticedAt([{ kind: 'operation' }])).toBe(300);
+
+    mux.setStatus('disconnected');
+    expect(hub.noticedAt([GOALS])).toBeUndefined();
+    now.mockRestore();
+  });
+
   it('forgets it after a reset', () => {
     const second = fakeMux('connected');
     const hub = hubFor(fakeMux('connected'));

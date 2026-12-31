@@ -7274,6 +7274,8 @@ CREATE INDEX "channel_messages_request_sequence_idx" ON "channel_messages" USING
 
 CREATE INDEX "channel_messages_routing_pending_idx" ON "channel_messages" USING btree ("channel_id","id") WHERE "channel_messages"."routing_status" = 'pending';
 
+CREATE INDEX "channel_messages_inbound_webhook_op_idx" ON "channel_messages" USING btree (("metadata"->>'webhookId'),("metadata"->>'operationId')) WHERE ("channel_messages"."metadata"->>'source') = 'inbound-webhook';
+
 CREATE INDEX "channel_sections_user_id_workspace_id_idx" ON "channel_sections" USING btree ("user_id","workspace_id");
 
 CREATE INDEX "channel_threads_channel_version_idx" ON "channel_threads" USING btree ("channel_id","version");

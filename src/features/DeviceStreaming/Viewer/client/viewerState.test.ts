@@ -125,7 +125,7 @@ describe('toEndReason / toErrorCode', () => {
   });
 
   it('words every reason the gateway, the publishers and the helpers end a session with', () => {
-    // apps/stream-mac (StreamHelper), apps/remote-control-win (SessionManager), the session
+    // apps/stream-mac (StreamHelper), native/remote-control-win in LobeHub Cloud (SessionManager), the session
     // manager here and the device gateway's streamSignal: keep in step when one adds a reason.
     for (const reason of [
       'app_gone',

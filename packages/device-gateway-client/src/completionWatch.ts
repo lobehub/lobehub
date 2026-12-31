@@ -24,9 +24,10 @@ interface ShellStateShape {
 
 /**
  * The shell a `runCommand` reply left running, when the server asked for a
- * late result. Mirrors the server's park predicate: a background spawn or a
- * foreground call that outlived its wait window, never a command that already
- * has an exit code or failed to start.
+ * late result. Mirrors the server's park predicate: a foreground call that
+ * outlived its wait window, never a background start (its caller holds the
+ * `shell_id` and reads it when it wants to), a command that already has an exit
+ * code or one that failed to start.
  */
 export const resolveWatchableShell = (
   request: Pick<ToolCallRequestMessage, 'completion' | 'operationId' | 'toolCall'>,
@@ -43,8 +44,8 @@ export const resolveWatchableShell = (
   if (typeof state.commandId !== 'string' || !state.commandId) return undefined;
   if (state.error) return undefined;
   if (state.exitCode !== undefined && state.exitCode !== null) return undefined;
-  if (state.isBackground === true || state.running === true) return state.commandId;
-  return undefined;
+  if (state.isBackground === true || state.running !== true) return undefined;
+  return state.commandId;
 };
 
 /** Mark a reply so the server knows a late result will follow and may park. */

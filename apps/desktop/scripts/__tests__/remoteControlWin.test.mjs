@@ -13,9 +13,13 @@ import {
 const KEY = 'ab'.repeat(32);
 const SEED = 'cd'.repeat(32);
 
-// A fake toolchain: CMake's build leaves the two files where the real one would.
+// A fake toolchain: CMake's build leaves the two files where the real one would. The checkout sits
+// as in Cloud and its CI overlay: lobehub/ beside native/remote-control-win.
 const fakeRepo = () => {
-  const repoRoot = mkdtempSync(path.join(os.tmpdir(), 'rc-repo-'));
+  const base = mkdtempSync(path.join(os.tmpdir(), 'rc-repo-'));
+  const repoRoot = path.join(base, 'lobehub');
+  const source = path.join(base, 'native', 'remote-control-win');
+  mkdirSync(repoRoot);
   const calls = [];
   const execute = vi.fn((file, args) => {
     calls.push([path.basename(file), ...args]);
@@ -29,7 +33,7 @@ const fakeRepo = () => {
       expect(readFileSync(args[2], 'utf8')).toBe(SEED);
     }
   });
-  return { calls, execute, outDir: path.join(repoRoot, 'out'), repoRoot };
+  return { calls, execute, outDir: path.join(repoRoot, 'out'), repoRoot, source };
 };
 
 describe('remoteControlFileVersion', () => {
@@ -46,10 +50,43 @@ describe('remoteControlFileVersion', () => {
 });
 
 describe('remoteControlBuildEnabled', () => {
-  it('builds on Windows unless turned off', () => {
-    expect(remoteControlBuildEnabled({}, 'win32')).toBe(true);
-    expect(remoteControlBuildEnabled({ LOBEHUB_RC_BUILD: '0' }, 'win32')).toBe(false);
-    expect(remoteControlBuildEnabled({}, 'darwin')).toBe(false);
+  const repoRoot = path.join(os.tmpdir(), 'checkout', 'lobehub');
+  const cloud = path.join(
+    os.tmpdir(),
+    'checkout',
+    'native',
+    'remote-control-win',
+    'CMakeLists.txt',
+  );
+  const withCloud = (file) => file === cloud;
+  const without = () => false;
+
+  it("builds on Windows from LobeHub Cloud's sources beside the checkout, unless turned off", () => {
+    expect(remoteControlBuildEnabled({}, 'win32', { exists: withCloud, repoRoot })).toBe(true);
+    expect(
+      remoteControlBuildEnabled({ LOBEHUB_RC_BUILD: '0' }, 'win32', {
+        exists: withCloud,
+        repoRoot,
+      }),
+    ).toBe(false);
+    expect(remoteControlBuildEnabled({}, 'darwin', { exists: withCloud, repoRoot })).toBe(false);
+  });
+
+  it('takes the sources from LOBEHUB_RC_SOURCE when it is set', () => {
+    const exists = (file) => file === path.join('/elsewhere', 'CMakeLists.txt');
+    expect(
+      remoteControlBuildEnabled({ LOBEHUB_RC_SOURCE: '/elsewhere' }, 'win32', { exists, repoRoot }),
+    ).toBe(true);
+  });
+
+  it("ships no remote control without Cloud's sources", () => {
+    expect(remoteControlBuildEnabled({}, 'win32', { exists: without, repoRoot })).toBe(false);
+  });
+
+  it('fails a build that overlaid Cloud but has no remote control sources', () => {
+    expect(() =>
+      remoteControlBuildEnabled({ CLOUD_DESKTOP: '1' }, 'win32', { exists: without, repoRoot }),
+    ).toThrow('native/remote-control-win');
   });
 });
 
@@ -59,6 +96,11 @@ describe('buildRemoteControlWin', () => {
     await buildRemoteControlWin({ ...repo, env: {}, version: '2.3.13-canary.5' });
 
     const configure = repo.calls.find(([file, first]) => file === 'cmake' && first === '-S');
+    expect(configure[2]).toBe(repo.source);
+    expect(configure).toContain(`-DLOBEHUB_ROOT=${repo.repoRoot}`);
+    const deps = repo.calls.find(([file]) => file === 'powershell.exe');
+    expect(deps).toContain(path.join(repo.source, 'scripts', 'build-deps.ps1'));
+    expect(deps.slice(-2)).toEqual(['-LobehubRoot', repo.repoRoot]);
     expect(configure).toContain('-DLOBEHUB_RC_TESTS=OFF');
     expect(configure).toContain('-DRC_VERSION=2.3.13.5');
     expect(configure).toContain('-DLOBEHUB_RC_PUBLIC_KEY=');

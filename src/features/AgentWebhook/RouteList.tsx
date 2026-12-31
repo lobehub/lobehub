@@ -2,6 +2,7 @@
 
 import { CHANNEL_URL } from '@lobechat/const';
 import {
+  INBOUND_WEBHOOK_DIRECT_CHANNEL,
   type InboundWebhookItem,
   type InboundWebhookRouteItem,
   MAX_INBOUND_WEBHOOK_ROUTES,
@@ -21,7 +22,14 @@ import {
 } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { HashIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import {
+  HashIcon,
+  MessageCircleIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -118,18 +126,21 @@ const RouteList = (props: RouteListProps) => {
             {t('webhook.route.add')}
           </Button>
         </Flexbox>
-        <span {...stylex.props(styles.hint)}>{t('webhook.route.emptyHint')}</span>
+        <span {...stylex.props(styles.hint)}>{t('webhook.route.emptyTopicOnly')}</span>
       </Flexbox>
     );
   }
 
   const shown = expanded ? routes : routes.slice(0, COLLAPSED_COUNT);
   const atLimit = routes.length >= MAX_INBOUND_WEBHOOK_ROUTES;
+  const allPaused = routes.every((route) => !(pending[route.id] ?? route.enabled));
 
-  const channelName = (route: InboundWebhookRouteItem) =>
-    route.channelTitle === null
+  const channelName = (route: InboundWebhookRouteItem) => {
+    if (route.isDirect) return t('webhook.route.target.direct');
+    return route.channelTitle === null
       ? t('webhook.route.target.hidden')
       : route.channelTitle.trim() || t('webhook.route.target.untitledChannel');
+  };
   const targetLabel = (route: InboundWebhookRouteItem) =>
     route.threadId
       ? t('webhook.route.target.thread', {
@@ -225,6 +236,11 @@ const RouteList = (props: RouteListProps) => {
         {shown.map((route) => {
           const enabled = pending[route.id] ?? route.enabled;
           const label = targetLabel(route);
+          const hasInstructions = !!route.instructions.trim();
+          const canLink =
+            isPersisted &&
+            route.channelId !== INBOUND_WEBHOOK_DIRECT_CHANNEL &&
+            (route.isDirect || route.channelTitle !== null);
           const switchLabel = t(
             enabled ? 'webhook.route.actions.pause' : 'webhook.route.actions.resume',
           );
@@ -240,13 +256,17 @@ const RouteList = (props: RouteListProps) => {
                 <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
                   <Icon
                     className={stylex.props(styles.icon).className}
-                    icon={HashIcon}
+                    icon={route.isDirect ? MessageCircleIcon : HashIcon}
                     size={ICON_SIZE.sm}
                   />
-                  {!isPersisted || route.channelTitle === null ? (
+                  {!canLink ? (
                     <Text
                       ellipsis
-                      type={!enabled || route.channelTitle === null ? 'secondary' : undefined}
+                      type={
+                        !enabled || (!route.isDirect && route.channelTitle === null)
+                          ? 'secondary'
+                          : undefined
+                      }
                     >
                       {label}
                     </Text>
@@ -263,9 +283,13 @@ const RouteList = (props: RouteListProps) => {
                   {!enabled && <Tag>{t('webhook.route.pausedTag')}</Tag>}
                 </Flexbox>
                 {/* Two lines, like the webhook's own task: touch has no hover to read a cut. */}
-                <Text ellipsis={{ rows: 2 }} style={{ fontSize: 12 }} type={'secondary'}>
-                  {route.instructions}
-                </Text>
+                {hasInstructions ? (
+                  <Text ellipsis={{ rows: 2 }} style={{ fontSize: 12 }} type={'secondary'}>
+                    {route.instructions}
+                  </Text>
+                ) : (
+                  <span {...stylex.props(styles.muted)}>{t('webhook.route.alwaysHint')}</span>
+                )}
               </Flexbox>
               {canEdit && (
                 <>
@@ -302,6 +326,11 @@ const RouteList = (props: RouteListProps) => {
                 ? t('webhook.route.showLess')
                 : t('webhook.route.showAll', { count: routes.length })}
             </Button>
+          </Flexbox>
+        )}
+        {allPaused && (
+          <Flexbox {...stylex.props(styles.row)}>
+            <span {...stylex.props(styles.hint)}>{t('webhook.route.allPausedHint')}</span>
           </Flexbox>
         )}
       </Flexbox>

@@ -107,7 +107,7 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
 
     expect(setItemMock).toHaveBeenCalledWith('lh_cid', 'cid-1');
     expect(beaconRequests).toHaveLength(1);
-    expect(beaconRequests[0]?.endpoint).toBe('/api/handoff');
+    expect(beaconRequests[0]?.endpoint).toBe('/webapi/handoff');
 
     const htmlPayload = await decodeBeaconBody(beaconRequests[0]?.body);
     expect(htmlPayload).toMatchObject({
@@ -243,7 +243,7 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/handoff',
+        '/webapi/handoff',
         expect.objectContaining({
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
