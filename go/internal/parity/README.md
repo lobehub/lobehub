@@ -118,7 +118,12 @@ true`. The first request is made from the materials with and without it. With it
   number of messages and the kinds of the sources.
 
 The requests, and what the turn stores, have to be the same with and without
-`-fresh`. The recordings of the tests are compared both ways.
+`-fresh`. The recordings of the tests are compared both ways. None of them has a
+long snapshot or loses history, so `fresh_test.go` has turns that do.
+
+All of this runs in a replay as in production. The engine only leaves it out when
+it estimates the size of a context (`trial` in the code), which starts no turn.
+Such an estimate is never fresh, and `estimate_test.go` tests it.
 
 A recording cannot show these parts of that path. Tests do:
 
