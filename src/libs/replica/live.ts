@@ -292,6 +292,14 @@ export const withLive = <TSlice extends SliceWithSync<TParams>, TStore, TParams,
       ...(live.pauseWhenHidden === false && { refreshWhenHidden: true }),
     });
     useLiveTopics(listening, topics, () => sync.revalidate());
+    // React may commit a render well after it ran (a route rendered while hidden, then shown):
+    // the copy that render vouched for may have been noticed since. SWR, told it was fresh, does
+    // not read on mount, so check again now; a render that did not vouch left the read to SWR.
+    const mountedKey = vouched ? resource.key(params as TParams) : undefined;
+    useEffect(() => {
+      if (mountedKey !== undefined && !isVouched(confirmedAt(mountedKey), topics, liveMs))
+        void sync.revalidate();
+    }, [mountedKey]);
     return sync;
   };
 

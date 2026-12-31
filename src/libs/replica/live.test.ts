@@ -1,4 +1,5 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
+import { Activity, createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RealtimeStatus, RealtimeTopic } from '@/libs/realtime/hub';
@@ -262,6 +263,38 @@ describe('withLive', () => {
       realtime.status = 'live';
       realtime.noticedAt = 0;
       expect(mount(trusted, undefined)).toBeUndefined();
+    });
+
+    it('reads when a vouched render commits after a notice landed, as a route shown again does', () => {
+      realtime.status = 'live';
+      realtime.noticedAt = Date.now() - 10_000;
+      const { slice, useSync } = setup(trusted, () => Date.now() - 5000);
+      const Probe = () => {
+        slice.useSync('g1');
+        return null;
+      };
+      // Rendered while hidden: that render vouches, but React commits it only once shown.
+      const probe = createElement(Probe);
+      const view = render(createElement(Activity, { children: probe, mode: 'hidden' }));
+      expect(lastSchedule(useSync).revalidateIfStale).toBe(false);
+
+      realtime.noticedAt = Date.now();
+      const renders = useSync.mock.calls.length;
+      view.rerender(createElement(Activity, { children: probe, mode: 'visible' }));
+
+      // React shows the hidden render as it is: SWR keeps the copy, so the slice must read.
+      expect(useSync.mock.calls.length).toBe(renders);
+      const revalidates = useSync.mock.results.map((call) => call.value.revalidate);
+      expect(revalidates.some((revalidate) => revalidate.mock.calls.length > 0)).toBe(true);
+    });
+
+    it('leaves the mount read to SWR when the committed render did not vouch', () => {
+      realtime.status = 'live';
+      realtime.noticedAt = Date.now() - 1000;
+      const { slice, useSync } = setup(trusted, () => Date.now() - 5000);
+      renderHook(() => slice.useSync('g1'));
+      const revalidates = useSync.mock.results.map((call) => call.value.revalidate);
+      expect(revalidates.every((revalidate) => revalidate.mock.calls.length === 0)).toBe(true);
     });
 
     it('reads again while push is not live, or when the slice does not opt in', () => {
