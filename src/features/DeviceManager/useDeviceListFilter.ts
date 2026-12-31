@@ -1,5 +1,5 @@
 import type { DeviceListItem, DeviceScope } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isCodingPlanDevice, isManagedCloudDevice } from '@lobechat/types';
 import { useState } from 'react';
 
 import type { ManagedDeviceCountQuota } from '@/business/client/hooks/useManagedDeviceQuota';
@@ -10,7 +10,7 @@ import {
 
 import { matchesDeviceSearch, normalizeDeviceSearch } from './deviceSearch';
 
-export type DeviceTab = 'cloud' | 'own' | 'private' | 'usage';
+export type DeviceTab = 'cloud' | 'codingPlan' | 'own' | 'private' | 'usage';
 
 interface DeviceListFilterOptions {
   /** Which device pool this list manages (`workspace` splits own devices into public vs private tabs). */
@@ -18,6 +18,7 @@ interface DeviceListFilterOptions {
 }
 
 interface ResolveDeviceTabsInput {
+  codingPlanCount?: number;
   managedCount: number;
   ownCount: number;
   pickedTab?: DeviceTab;
@@ -35,13 +36,17 @@ export interface ResolvedDeviceTabs {
 
 /**
  * Determine which device tabs are shown and which tab is active.
- * - Personal scope: shows Cloud + Self-hosted tabs only when both kinds exist.
+ * - Coding Plan devices get their own tab whenever present so the Cloud tab
+ *   stays aligned 1:1 with the subscription cloud-machine quota.
+ * - Personal scope: shows tabs when more than one device group exists (or when
+ *   the Usage tab is enabled).
  * - Workspace scope: once any self-hosted device exists (public or private),
  *   always separates shared self-hosted servers (`own`, counted against the
  *   workspace quota) from the caller's private devices (`private`, unlimited),
- *   with Cloud machines first when present.
+ *   with Cloud / Coding Plan tabs first when present.
  */
 export const resolveDeviceTabs = ({
+  codingPlanCount = 0,
   managedCount,
   ownCount,
   pickedTab,
@@ -50,15 +55,29 @@ export const resolveDeviceTabs = ({
   showUsageTab = false,
 }: ResolveDeviceTabsInput): ResolvedDeviceTabs => {
   if (scope === 'personal') {
+    const deviceTabs: DeviceTab[] = [
+      ...(managedCount > 0 ? (['cloud'] as const) : []),
+      ...(codingPlanCount > 0 ? (['codingPlan'] as const) : []),
+      ...(ownCount > 0 ? (['own'] as const) : []),
+    ];
     const baseTabs: DeviceTab[] =
-      managedCount > 0 && ownCount > 0
-        ? ['cloud', 'own']
+      deviceTabs.length > 1
+        ? deviceTabs
         : showUsageTab
-          ? [managedCount > 0 || ownCount === 0 ? 'cloud' : 'own']
+          ? deviceTabs.length === 1
+            ? deviceTabs
+            : ['cloud']
           : [];
     const availableTabs: DeviceTab[] = showUsageTab ? [...baseTabs, 'usage'] : baseTabs;
     const hasTabs = availableTabs.length > 1;
-    const defaultTab: DeviceTab = managedCount > 0 ? 'cloud' : ownCount > 0 ? 'own' : 'cloud';
+    const defaultTab: DeviceTab =
+      managedCount > 0
+        ? 'cloud'
+        : codingPlanCount > 0
+          ? 'codingPlan'
+          : ownCount > 0
+            ? 'own'
+            : 'cloud';
     const activeTab =
       hasTabs && pickedTab && availableTabs.includes(pickedTab) ? pickedTab : defaultTab;
 
@@ -66,17 +85,31 @@ export const resolveDeviceTabs = ({
   }
 
   const hasAnyOwn = ownCount > 0 || privateCount > 0;
+  const cloudTabs: DeviceTab[] = [
+    ...(managedCount > 0 ? (['cloud'] as const) : []),
+    ...(codingPlanCount > 0 ? (['codingPlan'] as const) : []),
+  ];
   const baseTabs: DeviceTab[] = hasAnyOwn
-    ? managedCount > 0
-      ? ['cloud', 'own', 'private']
-      : ['own', 'private']
-    : showUsageTab
-      ? ['cloud']
-      : [];
+    ? [...cloudTabs, 'own', 'private']
+    : cloudTabs.length > 1
+      ? cloudTabs
+      : showUsageTab
+        ? cloudTabs.length === 1
+          ? cloudTabs
+          : ['cloud']
+        : [];
   const availableTabs: DeviceTab[] = showUsageTab ? [...baseTabs, 'usage'] : baseTabs;
   const hasTabs = availableTabs.length > 1;
   const defaultTab: DeviceTab =
-    managedCount > 0 ? 'cloud' : ownCount > 0 ? 'own' : privateCount > 0 ? 'private' : 'cloud';
+    managedCount > 0
+      ? 'cloud'
+      : codingPlanCount > 0
+        ? 'codingPlan'
+        : ownCount > 0
+          ? 'own'
+          : privateCount > 0
+            ? 'private'
+            : 'cloud';
   const activeTab =
     hasTabs && pickedTab && availableTabs.includes(pickedTab) ? pickedTab : defaultTab;
 
@@ -112,14 +145,20 @@ export const resolveManagedQuotaPill = ({
   return { full, hasLimit, label };
 };
 
+const isPlanManagedDevice = (device: DeviceListItem) =>
+  isManagedCloudDevice(device) && !isCodingPlanDevice(device);
+
 /**
  * Partition and filter the device list for `DeviceManager`:
  * - Keyword search applies across every tab so tab pills reflect matches.
+ * - Managed cloud devices split into subscription-plan machines (`managedDevices`,
+ *   aligned 1:1 with the Cloud tab quota pill) and Coding Plan machines
+ *   (`codingPlanDevices`, which do not consume the subscription device quota).
  * - In workspace scope, self-hosted devices split into public collaborative
  *   servers (`ownDevices`, aligned 1:1 with the workspace own-device quota) and
  *   the caller's private devices (`privateDevices`, unlimited). The visibility
- *   filter therefore applies only to managed cloud devices, which can still be
- *   either public or private inside the Cloud tab.
+ *   filter therefore applies only to managed cloud tabs, which can hold both
+ *   public and private machines.
  */
 export const useDeviceListFilter = (
   devices: DeviceListItem[],
@@ -132,7 +171,8 @@ export const useDeviceListFilter = (
   const isSearching = normalizeDeviceSearch(keyword).length > 0;
   const searchedDevices = devices.filter((device) => matchesDeviceSearch(device, keyword));
 
-  const managedCount = devices.filter(isManagedCloudDevice).length;
+  const managedCount = devices.filter(isPlanManagedDevice).length;
+  const codingPlanCount = devices.filter(isCodingPlanDevice).length;
   const ownCount = devices.filter(
     (device) => !isManagedCloudDevice(device) && (!isWorkspace || device.visibility === 'public'),
   ).length;
@@ -143,7 +183,12 @@ export const useDeviceListFilter = (
 
   const managedDevices = searchedDevices.filter(
     (device) =>
-      isManagedCloudDevice(device) &&
+      isPlanManagedDevice(device) &&
+      (!isWorkspace || matchesVisibilityFilter(device.visibility === 'private', visibilityFilter)),
+  );
+  const codingPlanDevices = searchedDevices.filter(
+    (device) =>
+      isCodingPlanDevice(device) &&
       (!isWorkspace || matchesVisibilityFilter(device.visibility === 'private', visibilityFilter)),
   );
   const ownDevices = searchedDevices.filter(
@@ -155,10 +200,17 @@ export const useDeviceListFilter = (
       )
     : [];
 
-  const visibleDevices = [...managedDevices, ...ownDevices, ...privateDevices];
+  const visibleDevices = [
+    ...managedDevices,
+    ...codingPlanDevices,
+    ...ownDevices,
+    ...privateDevices,
+  ];
   const emptyKind: 'search' | 'visibility' = isSearching ? 'search' : 'visibility';
 
   return {
+    codingPlanCount,
+    codingPlanDevices,
     emptyKind,
     isSearching,
     keyword,
