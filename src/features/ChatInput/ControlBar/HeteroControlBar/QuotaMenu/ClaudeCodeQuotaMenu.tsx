@@ -16,7 +16,7 @@ import { useIsDeviceRpcEnabled } from '@/store/device';
 import { getElectronStoreState } from '@/store/electron';
 
 import { useSelectedHeteroModel } from '../../HeteroModel/useEffectiveHeteroProvider';
-import QuotaAccountSwitcher from './QuotaAccountSwitcher';
+import { QuotaAccountActions, QuotaAccountIdentityHeader } from './QuotaAccountHeader';
 import type { FetchQuotaOptions, QuotaWindowItem } from './QuotaMenu';
 import QuotaMenu, { createQuotaSourceKey } from './QuotaMenu';
 import {
@@ -354,6 +354,7 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       getUnavailableText={getUnavailableText}
       getWindows={getWindows}
       paused={!rpcEnabled}
+      renderIdentity={(quota, meta) => <QuotaAccountIdentityHeader meta={meta} snapshot={quota} />}
       shouldStopPolling={shouldStopPolling}
       sourceKey={sourceKey}
       title={t('heteroAgent.claudeQuota.title')}
@@ -367,13 +368,8 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
           />
         ) : undefined
       }
-      renderHeader={(quota) => (
-        <QuotaAccountSwitcher
-          deviceId={deviceId}
-          placement="top"
-          provider="claude-code"
-          snapshot={quota}
-        />
+      renderHeaderActions={(quota) => (
+        <QuotaAccountActions deviceId={deviceId} provider="claude-code" snapshot={quota} />
       )}
     />
   );

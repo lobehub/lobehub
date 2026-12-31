@@ -1042,6 +1042,13 @@ export default {
   'heteroAgent.quota.duration.minute_other': '{{count}}m',
   'heteroAgent.quota.used': '{{percent}}% used',
   'heteroAgent.quota.noData': 'Quota is not available yet.',
+  'heteroAgent.quota.pace.ahead': '{{points}} pts ahead of pace',
+  'heteroAgent.quota.pace.even': 'On pace',
+  'heteroAgent.quota.pace.exhausted': 'Limit reached. Available again {{time}}, in {{duration}}.',
+  'heteroAgent.quota.pace.lasts': 'On pace to last until it resets {{time}}.',
+  'heteroAgent.quota.pace.runsOut':
+    'At this pace it runs out in ~{{duration}} ({{time}}), {{gap}} before it resets.',
+  'heteroAgent.quota.pace.under': '{{points}} pts under pace',
   'heteroAgent.quota.refresh': 'Refresh quota',
   'heteroAgent.quota.refreshFailed': "Couldn't refresh quota. Showing the last available data.",
   'heteroAgent.quota.resetsIn': 'Resets in {{duration}}',
