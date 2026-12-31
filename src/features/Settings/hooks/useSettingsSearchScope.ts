@@ -8,12 +8,12 @@ import type {
 import { SettingsTabs } from '@/store/global/initialState';
 
 /**
- * Personal Usage holds the balance (`/settings/credits` redirects into it), so
- * it answers the balance keywords as well. Workspace settings mark the same
- * merge on their Usage item.
+ * Personal Usage holds the balance and invoices (`/settings/credits` and
+ * `/settings/invoices` redirect into it), so it answers their keywords as well.
+ * Workspace settings mark the same merge on their Usage item.
  */
 const MERGED_TABS: Partial<Record<string, readonly SettingsSearchTab[]>> = {
-  [SettingsTabs.Usage]: [SettingsTabs.Credits],
+  [SettingsTabs.Usage]: [SettingsTabs.Credits, SettingsTabs.Invoices],
 };
 
 /**

@@ -186,14 +186,17 @@ describe('workspace settings useCategory', () => {
 
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
-    expect(itemKeys).toContain(WorkspaceSettingsTabs.Invoices);
+    // Balance and invoices both live as tabs inside Usage & balance.
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
-    // The balance lives on Usage, like personal settings.
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Invoices);
     const usage = result.current
       .flatMap((group) => group.items)
       .find((item) => item.key === WorkspaceSettingsTabs.Usage);
-    expect(usage?.mergedTabs).toEqual([WorkspaceSettingsTabs.Credits]);
+    expect(usage?.mergedTabs).toEqual([
+      WorkspaceSettingsTabs.Credits,
+      WorkspaceSettingsTabs.Invoices,
+    ]);
 
     const connectionGroup = withConnection.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.Connection,
@@ -297,7 +300,6 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.CodingPlans,
       WorkspaceSettingsTabs.Usage,
       WorkspaceSettingsTabs.Budget,
-      WorkspaceSettingsTabs.Invoices,
     ]);
     expect(groupKeys(WorkspaceSettingsGroupKey.Resource)).not.toContain(
       WorkspaceSettingsTabs.CodingPlans,
