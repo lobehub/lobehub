@@ -16,6 +16,7 @@ import {
   heldAgentDocuments,
   revokedContextSources,
 } from '@/server/services/contextReplay';
+import { narrowLegacyDocumentSources } from '@/server/services/contextReplay/legacySources';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 import {
   resolveLhServerUrl,
@@ -25,6 +26,8 @@ import { uploadDeviceImageRead } from '@/server/services/toolExecution/serverRun
 import { resolveContentWorkspaceId } from '@/server/services/toolExecution/serverRuntimes/resolveWorkspaceScope';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
+import { snapshotStore } from '../start/snapshots';
+import { turnClient } from '../turn/client';
 import type { HostOperation } from './operation';
 import type { ContextLook, LookAgain, MergeMaterials } from './refresh';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
@@ -34,6 +37,7 @@ const ANCHOR_USER_MESSAGE = 'anchor_user_message';
 const CHECK_SOURCES = 'check_context_sources';
 const FIND_DELETED_SOURCES = 'find_deleted_sources';
 const FIND_HELD_DOCUMENTS = 'find_held_documents';
+const FIND_UNUSED_SOURCES = 'find_unused_document_sources';
 const LOOK_AGAIN = 'look_again';
 const REFRESH_MATERIALS = 'refresh_materials';
 const SIGN_DEVICE_RUN = 'sign_device_run';
@@ -49,6 +53,7 @@ export const isUnkept = ({ apiName, internal }: { apiName: string; internal: boo
     CHECK_SOURCES,
     FIND_DELETED_SOURCES,
     FIND_HELD_DOCUMENTS,
+    FIND_UNUSED_SOURCES,
     LOOK_AGAIN,
     REFRESH_MATERIALS,
     SIGN_DEVICE_RUN,
@@ -232,6 +237,9 @@ export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall
     case FIND_HELD_DOCUMENTS: {
       return findHeldDocuments(call);
     }
+    case FIND_UNUSED_SOURCES: {
+      return findUnusedSources(services, call);
+    }
     case LOOK_AGAIN: {
       return lookAround(services, call);
     }
@@ -278,6 +286,30 @@ async function findHeldDocuments(call: UnkeptCall) {
   const { ids } = idArguments.parse(JSON.parse(call.request.argumentsJson));
   const held = await heldAgentDocuments(documentAccess(call), ids);
   return { content: '', state: { held }, success: true };
+}
+
+/**
+ * Which documents the snapshots of these messages name as sources although no request can have shown
+ * them. The engine takes them out of the ones it stores, see `narrowLegacyDocumentSources`. Without
+ * `unused` that cannot be told, and the lists stay as they are.
+ */
+async function findUnusedSources({ deployment }: UnkeptServices, call: UnkeptCall) {
+  const { ids } = idArguments.parse(JSON.parse(call.request.argumentsJson));
+  const { store } = snapshotStore(turnClient(deployment));
+  const { snapshots, storeFailed } = await store.getMany(call.operation.userId, ids);
+  const narrowed = await narrowLegacyDocumentSources(documentAccess(call), snapshots, {
+    replace: storeFailed ? undefined : store.replace,
+  });
+  const unused = new Set<string>();
+  for (const [id, { sourceIds }] of Object.entries(snapshots)) {
+    const kept = new Set(narrowed[id].sourceIds);
+    for (const source of sourceIds) if (!kept.has(source)) unused.add(source);
+  }
+  return {
+    content: '',
+    state: narrowed === snapshots ? {} : { unused: [...unused] },
+    success: true,
+  };
 }
 
 export async function runInternalCall({ db, operation, request, run, step }: InternalCall) {

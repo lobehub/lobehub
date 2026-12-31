@@ -200,18 +200,19 @@ so the user's route has to check it first.
 envelope, no hooks. The identifier `lobehub-internal` that Go sends along gives
 no rights: a connector can have that name too, and its tools run as any other.
 
-| `api_name`              | `arguments_json`                                                                                         | Result                                                                                                                                                  |
-| ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call                          | `content` is the text for the model. When the archive fails it is only cut                                                                              |
-| `save_generated_image`  | `{data, mimeType?}`, base64                                                                              | `state_json` is `{fileId, url}`                                                                                                                         |
-| `upload_device_image`   | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                         |
-| `anchor_user_message`   | `{}`                                                                                                     | `state_json` is `{parentId}`: the message that a message of the user joining now follows, the last one of the branch the user looks at                  |
-| `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
-| `find_deleted_sources`  | `{ids: string[]}`: libraries that `check_context_sources` just called revoked                            | `state_json` is `{deleted: string[]}`: those that were deleted, and not merely closed to the user                                                       |
-| `find_held_documents`   | `{ids: string[]}`: what looks like the id of a document in tool calls and results                        | `state_json` is `{held: Record<id, bindingId[]>}`: only the documents of the agent                                                                      |
-| `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
-| `refresh_materials`     | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                 |
-| `look_again`            | See below                                                                                                | `state_json` is `{materialsPatch?}`, to apply before the request is made. Without it nothing is different                                               |
+| `api_name`                     | `arguments_json`                                                                                         | Result                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive_tool_result`          | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call                          | `content` is the text for the model. When the archive fails it is only cut                                                                                 |
+| `save_generated_image`         | `{data, mimeType?}`, base64                                                                              | `state_json` is `{fileId, url}`                                                                                                                            |
+| `upload_device_image`          | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                            |
+| `anchor_user_message`          | `{}`                                                                                                     | `state_json` is `{parentId}`: the message that a message of the user joining now follows, the last one of the branch the user looks at                     |
+| `check_context_sources`        | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                      |
+| `find_deleted_sources`         | `{ids: string[]}`: libraries that `check_context_sources` just called revoked                            | `state_json` is `{deleted: string[]}`: those that were deleted, and not merely closed to the user                                                          |
+| `find_held_documents`          | `{ids: string[]}`: what looks like the id of a document in tool calls and results                        | `state_json` is `{held: Record<id, bindingId[]>}`: only the documents of the agent                                                                         |
+| `find_unused_document_sources` | `{ids: string[]}`: the messages of the conversation that can have a context snapshot                     | `state_json` is `{unused?: string[]}`: the `document:` sources of these snapshots that no request can have shown. Absent when there is nothing to take out |
+| `sign_device_run`              | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed    |
+| `refresh_materials`            | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                    |
+| `look_again`                   | See below                                                                                                | `state_json` is `{materialsPatch?}`, to apply before the request is made. Without it nothing is different                                                  |
 
 `sign_device_run` and `anchor_user_message` are also evaluated on every request,
 and their answers are not kept here. The token must not reach a row, a log or a Trace.
@@ -228,6 +229,14 @@ Nobody lost a right when a library was deleted, so the conversation stays, unles
 it can hold text of the library. A host that does not know the question answers
 like for an unknown call, and Go then drops the earlier conversation, as for a
 source the user may no longer read.
+
+`find_unused_document_sources` is about snapshots from when every document of the
+agent was a source, without `injectedSourcesOnly`. Losing one of these documents
+costs the whole history. When this server builds the first request it shortens
+the lists of all snapshots it reads, and hands over those of Go it changed. With
+`TurnContext.fresh` it does not read the ones of Go, so Go asks, and only when one
+of them names more than 200 documents. A host that does not know the question
+leaves them as they are.
 
 `refresh_materials` is for a batch in which more than one call gave a patch.
 Those were made side by side, so a tool one call activated shows nothing of a
@@ -252,8 +261,8 @@ is an object and one of these holds:
 - The last summary in the history is not `lookup.compressionId`. Then
   `arguments_json` has `relist`.
 
-It does not ask for the first request when this server assembled it, nor for an
-estimate. `step` names what the turn changed since its start, as for a tool:
+It does not ask for the first request when this server assembled it or collected
+the materials for it (`TurnContext.fresh`), nor for an estimate. `step` names what the turn changed since its start, as for a tool:
 `activatedToolIds`, and `device` with `deviceScope` once the model picked one.
 `arguments_json` is:
 

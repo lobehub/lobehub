@@ -71,6 +71,19 @@ describe('snapshotStore', () => {
     expect(previous).toEqual({ m1: JSON.stringify(snapshotOf('m1')) });
   });
 
+  it('leaves out the ones of the engine when the engine reads them itself', async () => {
+    own.getMany.mockResolvedValue({ snapshots: { m1: snapshotOf('m1') }, storeFailed: false });
+    const { getView } = engine(['m0']);
+    const { previous, store } = snapshotStore({ getView: getView as any }, { readsEngine: false });
+
+    const { snapshots } = await store.getMany('user', idsOf(3));
+
+    expect(getView).not.toHaveBeenCalled();
+    expect(snapshots).toEqual({ m1: snapshotOf('m1') });
+    expect(own.getMany).toHaveBeenCalledWith('user', idsOf(3));
+    expect(previous).toEqual({ m1: JSON.stringify(snapshotOf('m1')) });
+  });
+
   it('fails when one of the requests does', async () => {
     const { getView, store } = engine([]);
     getView.mockRejectedValueOnce(new Error('unavailable'));

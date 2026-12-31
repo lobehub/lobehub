@@ -62,6 +62,8 @@ export interface RunSource {
 }
 
 export interface CollectedRun {
+  /** Whether the messages of the first request are built here. The Go engine does it otherwise. */
+  assembled: boolean;
   built: ServerCallLlmContextBuildResult;
   /** Facts of the model an alias or Auto stands for. */
   executionFacts?: FrozenModelFacts;
@@ -189,11 +191,15 @@ const attachmentPreviews = async (state: AgentState, tools: ServerCallLlmTooling
   return [...previewFileIds];
 };
 
-/** Assembles the first request of a run the way the previous engine's first step does. */
+/**
+ * Assembles the first request of a run the way the previous engine's first step does. Without
+ * `assemble` it stops at what that is made from, which is the same.
+ */
 export async function collectContext(
   { db, messageModel, workspaceId }: Pick<ExecAgentTurnDeps, 'db' | 'messageModel' | 'workspaceId'>,
   state: AgentState,
   snapshotStore: ContextSnapshotStore,
+  { assemble = true }: { assemble?: boolean } = {},
 ): Promise<CollectedRun> {
   const { modelRuntimeConfig, origin, plan, principal } = state;
   const { model, provider } = modelRuntimeConfig ?? {};
@@ -207,14 +213,17 @@ export async function collectContext(
   const offered = finishing
     ? resolveServerCallLlmTooling({ operationId: state.operationId, stepIndex }, asking)
     : tooling;
-  const previews = await timePart('attachmentPreviews', () =>
-    attachmentPreviews(state, finishing ? undefined : state.operationToolSet?.tools),
-  );
+  const previews = assemble
+    ? await timePart('attachmentPreviews', () =>
+        attachmentPreviews(state, finishing ? undefined : state.operationToolSet?.tools),
+      )
+    : [];
   const invocationId = origin?.assistantMessageId;
   let sandbox: SandboxContextSnapshot | undefined;
 
   const built = await timePart('firstRequest', () =>
     buildServerCallLlmContext({
+      assemble,
       contextReplay: invocationId ? { invocationId } : undefined,
       ctx: {
         agentShareVisitor: principal?.actor?.shareVisitor,
@@ -263,6 +272,7 @@ export async function collectContext(
       storedMessages({ db, messageModel, userId: origin.userId! }, state),
     ));
   return {
+    assembled: assemble,
     built,
     executionFacts: executionFacts || undefined,
     sandbox,

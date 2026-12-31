@@ -27,7 +27,9 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { queueFollowUp } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { redisService } from '@/server/services/redis';
+import type { TurnLogFields } from '@/server/utils/goAgentRuntimeLog';
 
+import { type Builder, letBuild } from './firstRequest.testHelper';
 import {
   agentId,
   type Engine,
@@ -68,7 +70,22 @@ export async function openPlayers(
   };
   const operations = () => operationsOf(db);
 
-  const play = async (scenario: Scenario, engine: Engine) => {
+  const handedOver: TurnLogFields[] = [];
+
+  /** `builder` is who builds the first request of each turn on Go. */
+  const play = async (scenario: Scenario, engine: Engine, builder: Builder = 'host') => {
+    const building = letBuild(builder);
+    try {
+      return await playScenario(scenario, engine);
+    } finally {
+      const turns = building.end();
+      handedOver.push(...turns);
+      const built = turns.map(({ firstRequestBy }) => firstRequestBy);
+      expect(new Set(built)).toEqual(new Set(built.length > 0 ? [builder] : []));
+    }
+  };
+
+  const playScenario = async (scenario: Scenario, engine: Engine) => {
     await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
     await db.delete(users).where(eq(users.id, userId));
     for (const { id } of (await redisService.steerQueue.snapshot(scope)).waiting)
@@ -247,26 +264,40 @@ export async function openPlayers(
   };
 
   /**
-   * Both engines have to ask the same. A turn does not read its history again, so
+   * Both engines have to ask the same, and Go too when it builds the first request
+   * of a turn by itself. A turn does not read its history again, so
    * what others write meanwhile reaches only the previous engine: with `reread`
    * such messages are not a failure but returned, for the test to say which it
    * expects. Nothing is taken out of a request before it is compared.
    */
   const compare = async (scenario: () => Scenario, { reread = false } = {}) => {
     const expected = await play(scenario(), 'legacy');
+    const outcomes = [];
+    for (const builder of ['host', 'engine'] as const)
+      outcomes.push(await compareGo(scenario(), expected, builder, reread));
+    expect(outcomes[1]).toEqual(outcomes[0]);
+    return { ...expected, onlyInPrevious: outcomes[0] };
+  };
+
+  const compareGo = async (
+    scenario: Scenario,
+    expected: Awaited<ReturnType<typeof play>>,
+    builder: Builder,
+    reread: boolean,
+  ) => {
     worker.log.length = 0;
-    const actual = await play(scenario(), 'go-v1').catch((error) => {
-      throw new Error(`${error}\n${worker.log.join('')}`);
+    const actual = await play(scenario, 'go-v1', builder).catch((error) => {
+      throw new Error(`first request by ${builder}: ${error}\n${worker.log.join('')}`);
     });
     if (process.env.AGENT_RUNTIME_INTEROP_DUMP)
       writeFileSync(
         path.join(
           process.env.AGENT_RUNTIME_INTEROP_DUMP,
-          `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
+          `${expect.getState().currentTestName}-${builder}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
         JSON.stringify({ actual, expected, log: worker.log.join('') }, null, 1),
       );
-    if (!reread) expect(actual.requests).toEqual(expected.requests);
+    if (!reread) expect(actual.requests, `first request by ${builder}`).toEqual(expected.requests);
     expect(actual.requests).toHaveLength(expected.requests.length);
     const onlyInPrevious = actual.requests.flatMap((request, index) => {
       const { body, ...rest } = expected.requests[index];
@@ -275,7 +306,8 @@ export async function openPlayers(
       return message ? [{ message, request: index }] : [];
     });
     expect(actual.stored).toEqual(expected.stored);
-    return { ...expected, onlyInPrevious };
+    expect(worker.log.join('')).not.toContain('context differs');
+    return onlyInPrevious;
   };
 
   /** Sends a message while a run is at work or waits. */
@@ -315,6 +347,8 @@ export async function openPlayers(
     },
     compare,
     db,
+    /** What was logged for each turn that Go was given. */
+    handedOver,
     newIds,
     play,
     queue,
