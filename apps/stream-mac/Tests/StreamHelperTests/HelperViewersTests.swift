@@ -191,6 +191,37 @@ private func negotiate(relayOnly: Bool) async throws -> (connected: Bool, sent: 
   #expect(relayed.sent.isEmpty)
 }
 
+@Test(arguments: [true, false]) func theOtherEndClosingUnannouncedEndsTheSession(hostLeaves: Bool) async throws {
+  let relay = FakeRelay()
+  relay.losesEndings = true
+  let viewers = HelperViewers(send: { relay.fromViewer($0) }, timing: .init(connectTimeout: 30, disconnectGrace: 0.3, localNetworkGrace: 5))
+  let log = Received.Lines()
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, timing: .init(connectTimeout: 30, disconnectGrace: 0.3, localNetworkGrace: 5))
+  sessions.log = { log.add($0) }
+  viewers.bindAddress = "127.0.0.1"
+  sessions.bindAddress = "127.0.0.1"
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-c-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "closed.app")))
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+  defer { app.close() }
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  if hostLeaves {
+    sessions.endAll(reason: "test")
+    try await eventually { received.messages.contains { $0.state == "ended" && $0.reason == "connection_lost" } }
+  } else {
+    viewers.endAll(reason: "test")
+    try await eventually { log.all.contains { $0.hasSuffix("ended: connection_lost") } }
+  }
+}
+
 @Test func aViewerBlockedFromTheLocalNetworkSaysSoInsteadOfWaitingForTheTimeout() async throws {
   final class Box: @unchecked Sendable { let lock = NSLock(); var opened: [String] = []; var kinds: [String] = []; var denied = 0 }
   let box = Box()

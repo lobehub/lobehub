@@ -108,7 +108,8 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   }
 
   /// The gateway connection is new, and with it the gateway's record of who is watching is gone: a
-  /// grant taken back now would not reach a guest that streams on, so guests open again.
+  /// grant taken back now would not reach a guest that streams on, so guests open again. The gateway
+  /// has no session left to pass the reason on in: the guest sees its connection lost.
   public func gatewayConnected() {
     queue.async {
       for session in self.sessions.values where session.guest != nil {
@@ -270,7 +271,8 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       session.localNetworkTimer?.cancel()
       session.localNetworkTimer = nil
       session.localNetworkBlocked = false
-    case "disconnected":
+    // Closed from the other end: its own word on why may still be on its way, or never come.
+    case "disconnected", "closed":
       let grace = DispatchWorkItem { [weak self] in
         guard let self, let current = sessions[sessionId] else { return }
         finish(current, reason: "connection_lost", notifyPeer: true)

@@ -378,7 +378,8 @@ public final class HelperViewers: @unchecked Sendable {
       session.connectTimer = nil
       broadcast(session, state: "connected")
       if let link = session.viewer?.link { forward(id, ViewerLinkMessage(type: "link", link: link.rawValue).frame()) }
-    case "disconnected":
+    // Closed from the other end: its own word on why may still be on its way, or never come.
+    case "disconnected", "closed":
       broadcast(session, state: "connecting")
       let grace = DispatchWorkItem { [weak self] in
         guard let self, let current = sessions[id] else { return }
