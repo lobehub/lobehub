@@ -19,6 +19,8 @@ type ToolOutcome struct {
 	Call    *js.Object
 	Success bool
 	Error   string
+	// Conflict is the ConflictOf the result.
+	Conflict []string
 }
 
 var digits = regexp.MustCompile(`[0-9]+`)
@@ -60,8 +62,13 @@ func NoteFailure(guard, call, result *js.Object) *js.Object {
 }
 
 // CountFailures adds the outcomes of one step to the guard. An API counts once
-// for a step, and not at all when one of its calls succeeded.
+// for a step, and not at all when one of its calls succeeded. Arguments that a
+// tool refused together are remembered for LimitCalls.
 func CountFailures(guard *js.Object, step []ToolOutcome) *js.Object {
+	return rememberConflicts(countStreaks(guard, step), step)
+}
+
+func countStreaks(guard *js.Object, step []ToolOutcome) *js.Object {
 	if len(step) == 0 {
 		return guard
 	}

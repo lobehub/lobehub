@@ -698,7 +698,7 @@ func (t *turn) answered(ctx context.Context, r *modelReply, messages []any) erro
 	t.reportReply(out)
 	refused := []refusal{}
 	for _, call := range limits.Refused {
-		refused = append(refused, refusal{ID: call.ID, Stale: call.Stale, Limit: call.Limit})
+		refused = append(refused, refusal{ID: call.ID, Stale: call.Stale, Limit: call.Limit, Conflict: call.Conflict})
 	}
 	t.replied(out, refused)
 	t.Round = &round{

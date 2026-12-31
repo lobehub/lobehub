@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { serializePartsForStorage } from '../utils/multimodalContent';
 import { sanitizeToolCallArguments } from '../utils/sanitizeToolCallArguments';
+import { findArgumentConflicts } from '../utils/toolArgumentConflict';
 import {
   hasIgnoredToolCallBudget,
   hasRepeatedToolCall,
@@ -357,16 +358,23 @@ export const finalizeCallLlmTurn = async ({
   // the model can still answer. A model that keeps asking after that feedback
   // gets the same stop as a repeated call.
   const budget = updateToolCallBudget(state, output.toolsCalling);
+  // Calls that send arguments their API already refused together.
+  const conflictCalls = findArgumentConflicts(
+    state.toolCallRepeatGuard,
+    output.toolsCalling,
+    new Set(budget.overBudgetCalls.map(({ toolCalling }) => toolCalling.id)),
+  );
   // Calls that keep returning the same result with nothing new in between —
   // including a model alternating between two reads, which the consecutive
   // count above never sees — get the same rejected-result treatment.
   const staleGuard = updateStaleToolCallGuard(
     state,
     output.toolsCalling,
-    new Set(budget.overBudgetCalls.map(({ toolCalling }) => toolCalling.id)),
+    new Set([...budget.overBudgetCalls, ...conflictCalls].map(({ toolCalling }) => toolCalling.id)),
   );
   const rejectedCalls = [
     ...budget.overBudgetCalls.map((call) => ({ ...call, kind: 'budget' as const })),
+    ...conflictCalls.map((call) => ({ ...call, kind: 'conflict' as const })),
     ...staleGuard.staleCalls.map((call) => ({ ...call, kind: 'stale' as const })),
   ];
   const overBudgetRounds =
@@ -384,6 +392,9 @@ export const finalizeCallLlmTurn = async ({
   const toolCallRepeatGuard = {
     ...repeatCounts,
     ...(Object.keys(budget.apiCalls).length > 0 && { apiCalls: budget.apiCalls }),
+    ...(state.toolCallRepeatGuard?.argumentConflicts && {
+      argumentConflicts: state.toolCallRepeatGuard.argumentConflicts,
+    }),
     ...(state.toolCallRepeatGuard?.errorStreaks && {
       errorStreaks: state.toolCallRepeatGuard.errorStreaks,
     }),
@@ -408,9 +419,11 @@ export const finalizeCallLlmTurn = async ({
             ? `Stopped after ${output.toolsCalling.length} tool calls were requested in one turn (limit ${TOOL_CALL_BURST_LIMIT}).`
             : stuckError
               ? `Stopped after ${stuckError.apiName} failed ${stuckError.count} times in a row with the same error.`
-              : rejectedCalls[0].kind === 'stale'
-                ? `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called with the same arguments although it returned the same result each time.`
-                : `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called past its limit of ${rejectedCalls[0].limit} calls.`,
+              : rejectedCalls[0].kind === 'conflict'
+                ? `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called with ${rejectedCalls[0].conflict.join(' and ')} together, which it refuses.`
+                : rejectedCalls[0].kind === 'stale'
+                  ? `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called with the same arguments although it returned the same result each time.`
+                  : `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called past its limit of ${rejectedCalls[0].limit} calls.`,
         finishReason: 'tool_call_repeat_limit',
         toolCalls: [],
         toolsCalling: [],
@@ -522,10 +535,11 @@ export const finalizeCallLlmTurn = async ({
         // already dropped them.
         ...(!stoppedByRepeatLimit &&
           rejectedCalls.length > 0 && {
-            overBudgetToolCalls: rejectedCalls.map(({ kind, limit, toolCalling }) => ({
-              id: toolCalling.id,
-              ...(kind === 'stale' && { kind }),
-              limit,
+            overBudgetToolCalls: rejectedCalls.map((call) => ({
+              id: call.toolCalling.id,
+              ...(call.kind === 'conflict' && { conflict: call.conflict }),
+              ...(call.kind === 'stale' && { kind: call.kind }),
+              limit: call.limit,
             })),
           }),
         result: { content: finalizedOutput.content, tool_calls: finalizedOutput.toolCalls },

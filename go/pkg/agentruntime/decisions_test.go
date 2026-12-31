@@ -25,7 +25,7 @@ func turnOf(in *js.Object) *Turn {
 		UnresolvedRounds: int(number(state.Get("unresolvedToolFeedbackRounds"))),
 	}
 	for _, over := range array(payload.Get("overBudgetToolCalls")) {
-		turn.OverLimit = append(turn.OverLimit, OverLimit{js.AsString(get(over, "id")), get(over, "kind") == "stale", number(get(over, "limit"))})
+		turn.OverLimit = append(turn.OverLimit, OverLimit{js.AsString(get(over, "id")), get(over, "kind") == "stale", number(get(over, "limit")), texts(get(over, "conflict"))})
 	}
 	for _, tool := range array(get(state, "operationToolSet", "tools")) {
 		turn.Offered = append(turn.Offered, nameOf(tool))

@@ -3,7 +3,7 @@ import type { Mock, vi } from 'vitest';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AgentRuntimeHost, LLMAttemptOutput } from '../transport';
-import type { AgentState } from '../types';
+import type { AgentState, GeneralAgentCallLLMResultPayload } from '../types';
 import { TOOL_ERROR_FEEDBACK_LIMIT, TOOL_ERROR_STOP_LIMIT } from '../utils/toolErrorStreak';
 import { finalizeCallLlmTurn } from './callLlmFinalizer';
 import { callTool, callToolsBatch } from './tool';
@@ -54,7 +54,7 @@ describe('repeated tool errors', () => {
 
   /** One LLM turn asking for `toolsCalling`; reports whether the guard cut it short. */
   const ask = async (state: AgentState, toolsCalling: ChatToolPayload[]) => {
-    const { newState } = await finalizeCallLlmTurn({
+    const { newState, nextContext } = await finalizeCallLlmTurn({
       assistantMessageId: 'assistant-1',
       events: [],
       host,
@@ -74,6 +74,7 @@ describe('repeated tool errors', () => {
     });
     return {
       answer: newState.messages.findLast((message) => message.role === 'assistant')?.content,
+      nextContext,
       state: newState,
       stopped: newState.toolCallRepeatGuard?.stoppedByRepeatLimit === true,
     };
@@ -231,5 +232,91 @@ describe('repeated tool errors', () => {
 
     expect((await ask(state, [call('fill'), call('click')])).stopped).toBe(false);
     expect((await ask(state, [call('fill')])).stopped).toBe(true);
+  });
+
+  // Production: a post to another Channel was refused 20 times in a row for sending `progress`
+  // next to `channelId`, while the model only reworded `content`.
+  describe('arguments a tool refuses together', () => {
+    const refused = {
+      content: 'Leave progress out',
+      error: { conflictingArguments: ['progress', 'channelId'], message: 'Leave progress out' },
+      success: false,
+    };
+    const post = (args: object) => call('postMessage', args);
+    const rejected = (
+      nextContext: Awaited<ReturnType<typeof finalizeCallLlmTurn>>['nextContext'],
+    ) => (nextContext?.payload as GeneralAgentCallLLMResultPayload).overBudgetToolCalls;
+
+    const refuse = async (state: AgentState, tool: ChatToolPayload, batch = false) => {
+      runTool.mockResolvedValueOnce({ attempts: 1, result: refused });
+      if (!batch)
+        return (
+          await callTool(host)(
+            { payload: { parentMessageId: 'assistant-1', toolCalling: tool }, type: 'call_tool' },
+            state,
+          )
+        ).newState;
+      runTool.mockResolvedValueOnce({ attempts: 1, result: { content: 'page', success: true } });
+      return (
+        await callToolsBatch(host)(
+          {
+            payload: { parentMessageId: 'assistant-1', toolsCalling: [tool, call('snapshot')] },
+            type: 'call_tools_batch',
+          },
+          state,
+        )
+      ).newState;
+    };
+
+    it.each([false, true])('runs the combination once only (in a batch: %s)', async (batch) => {
+      const state = await refuse(
+        createState(),
+        post({ channelId: 'chn', content: 'a', progress: 'update' }),
+        batch,
+      );
+
+      const again = post({ channelId: 'chn', content: 'b', progress: 'action' });
+      const asked = await ask(state, [again]);
+      expect(asked.stopped).toBe(false);
+      expect(rejected(asked.nextContext)).toEqual([
+        { conflict: ['progress', 'channelId'], id: again.id, limit: 0 },
+      ]);
+      expect(asked.state.toolCallRepeatGuard?.pendingCallIds).toBeUndefined();
+    });
+
+    it('runs the call once one of the arguments is left out', async () => {
+      const state = await refuse(
+        createState(),
+        post({ channelId: 'chn', content: 'a', progress: 'update' }),
+      );
+
+      for (const args of [
+        { channelId: 'chn', content: 'a' },
+        { channelId: 'chn', content: 'a', progress: null },
+        { channelId: '', content: 'a', progress: 'update' },
+      ])
+        expect(rejected((await ask(state, [post(args)])).nextContext)).toBeUndefined();
+    });
+
+    it('stops the run once the model ignored that twice', async () => {
+      const args = { channelId: 'chn', progress: 'update' };
+      let state = await refuse(createState(), post({ ...args, content: 'first' }));
+      const turns = [];
+      for (const content of ['second', 'third', 'fourth']) {
+        const asked = await ask(state, [post({ ...args, content })]);
+        ({ state } = asked);
+        turns.push([asked.stopped, asked.answer]);
+      }
+
+      expect(turns).toEqual([
+        [false, ''],
+        [false, ''],
+        [
+          true,
+          'Stopped after postMessage kept being called with progress and channelId together, which it refuses.',
+        ],
+      ]);
+      expect(runTool).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -227,5 +227,23 @@ const failing = async (steps: number, settings: { calls: () => any[]; result: (c
     const result = { content: 'x', success: chance(0.5), ...maybe({ executionTime: () => pick([0, 12, null]), stop: () => pick([true, false]), workRegistration: () => ({ type: 'skill' }), state: () => maybe({ type: () => 'blocked', phase: () => pick(['afterToolCall', 'beforeToolCall']) }, 0.8) }) };
     await record('resultMetadata', result, (input: any) => ({ blocked: isBlockedBeforeExecution(input) === true, metadata: toolResultMetadata(input) }));
   }
+  // Arguments that a tool refused together, and the calls that send them together again.
+  {
+    const post = (args: unknown) => ({ id: 'p', identifier: 'web', apiName: 'post', arguments: typeof args === 'string' ? args : JSON.stringify(args) });
+    const no = (conflictingArguments: unknown) => ({ content: 'no', error: { message: 'no', conflictingArguments }, success: false });
+    const known = { counts: {}, argumentConflicts: { '["web","post"]': [['a', 'b']] } };
+    for (const guard of [undefined, known, { counts: { x: 1 }, errorStreaks: { '["web","post"]': { count: 2, error: 'no', uninterrupted: 2 } } }])
+      for (const named of [['a', 'b'], ['a', 'c'], ['b', 'a'], ['a'], [], ['a', 5], 'a', null, { a: 1 }]) {
+        await record('failures', { guard, results: [{ call: post({}), result: no(named) }] }, failures);
+        await record('failures', { guard, results: [{ call: post({}), result: { ...no(named), success: true } }] }, failures);
+      }
+    await record('failures', { results: [no(['a', 'b']), no(['a', 'b']), no(['a', 'c'])].map((result) => ({ call: post({}), result })) }, failures);
+    for (const args of [{ a: 1, b: 2 }, { b: 'x', a: 'y', c: 1 }, { a: 1 }, { a: 1, b: null }, { a: '', b: 1 }, { a: 0, b: false }, { a: ' ', b: [] }, 'oops', '', 'null', '5', '[1]', '"ab"'])
+      for (const overBudgetRounds of [0, 1, 2]) for (const finishReason of ['tool_calls', 'abort']) await record('limits', { state: stateOf({ ...known, overBudgetRounds }, []), calls: [post(args)], finishReason }, limits);
+    const both = post({ a: 1, b: 2 });
+    const spent = { id: 's', identifier: 'web', apiName: 'search', arguments: '{"a":1,"b":2}' };
+    const more = { ...known, apiCalls: { '["web","search"]': 3 }, argumentConflicts: { ...known.argumentConflicts, '["web","search"]': [['a', 'b']] } };
+    for (const asked of [[both, spent], [spent, both], [both, { ...both, id: 'q' }], [both, dull]]) for (const overBudgetRounds of [0, 2]) await record('limits', { state: stateOf({ ...more, overBudgetRounds }, []), calls: asked, finishReason: 'tool_calls' }, limits);
+  }
   process.exit(0);
 })();

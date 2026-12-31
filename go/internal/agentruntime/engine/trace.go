@@ -288,6 +288,13 @@ func (t *turn) replied(out *agentruntime.Output, refused []refusal) {
 			if one.Stale {
 				item.Set("kind", "stale")
 			}
+			if len(one.Conflict) > 0 {
+				names := []any{}
+				for _, name := range one.Conflict {
+					names = append(names, name)
+				}
+				item.Set("conflict", names)
+			}
 			over = append(over, item)
 		}
 		payload.Set("overBudgetToolCalls", over)

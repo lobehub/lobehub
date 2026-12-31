@@ -125,7 +125,7 @@ const history = () => {
       ...maybe({ activatedStepTools: () => some(2, () => ({ id: pick(IDENTIFIERS) })) }, 0.4), plan: { execution: execution() }, principal: { policy: maybe({ userIntervention: () => ({ approvalMode: pick(['manual', 'auto-run', 'headless']), ...maybe({ unattended: () => true }, 0.2) }) }, 0.8) },
       operationToolSet: { enabledToolIds: [], manifestMap: map, tools: (list ?? []).map((name: string) => ({ function: { name } })) },
     };
-    const payload = { hasToolsCalling: resolved.length > 0, parentMessageId: 'p', result: { content: '', tool_calls: chance(0.1) ? [] : calls }, toolsCalling: resolved, ...(first && maybe({ overBudgetToolCalls: () => [{ id: first.id, limit: pick([3, 20.5]), ...maybe({ kind: () => 'stale' }, 0.4) }] }, 0.3)) };
+    const payload = { hasToolsCalling: resolved.length > 0, parentMessageId: 'p', result: { content: '', tool_calls: chance(0.1) ? [] : calls }, toolsCalling: resolved, ...(first && maybe({ overBudgetToolCalls: () => [{ id: first.id, limit: pick([3, 20.5]), ...maybe({ kind: () => 'stale' }, 0.4), ...maybe({ conflict: () => ['a', 'b'] }, 0.2) }] }, 0.3)) };
     const allowedToolNames = pick([undefined, undefined, listed(map).filter(() => chance(0.5)), []]);
     await record('reply', { config: { allowedToolNames }, context: { phase: 'llm_result', payload }, state, maxLength }, decide);
 

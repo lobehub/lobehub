@@ -37,6 +37,8 @@ type refusal struct {
 	ID    string  `json:"id"`
 	Stale bool    `json:"stale,omitempty"`
 	Limit float64 `json:"limit"`
+	// Conflict names arguments the tool already refused together.
+	Conflict []string `json:"conflict,omitempty"`
 }
 
 // step is a rules.Step with what was done about it.
@@ -199,7 +201,7 @@ func (t *turn) planRound() error {
 		in.Activated = append(in.Activated, str(obj(tool).Get("id")))
 	}
 	for _, one := range r.Refused {
-		in.OverLimit = append(in.OverLimit, agentruntime.OverLimit{ID: one.ID, Stale: one.Stale, Limit: one.Limit})
+		in.OverLimit = append(in.OverLimit, agentruntime.OverLimit{ID: one.ID, Stale: one.Stale, Limit: one.Limit, Conflict: one.Conflict})
 	}
 	steps, unknown, err := agentruntime.AfterReply(in)
 	if err != nil {
