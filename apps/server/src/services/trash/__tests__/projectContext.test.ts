@@ -106,9 +106,16 @@ describe('trash project context', () => {
     const companion = await messageModel.create({
       agentId: agent.id,
       content: '',
+      parentId: assistant.id,
       plugin: { apiName: 'search', arguments: '{}', identifier: 'web', type: 'default' },
       role: 'tool',
       tool_call_id: 'ctx-call',
+      topicId: a.id,
+    });
+    const other = await messageModel.create({
+      agentId: agent.id,
+      content: '',
+      role: 'user',
       topicId: b.id,
     });
     const noProject = await messageModel.create({
@@ -118,16 +125,17 @@ describe('trash project context', () => {
       topicId: plain.id,
     });
     const topicless = await messageModel.create({ agentId: agent.id, content: '', role: 'user' });
-    await service.trashMessages([assistant.id, noProject.id, topicless.id]);
+    await service.trashMessages([assistant.id, other.id, noProject.id, topicless.id]);
     const root = await registry.findByResource('message', assistant.id);
     expect(root?.projectId).toBe('ctx-a');
     expect(await registry.findByResource('message', companion.id)).toMatchObject({
-      projectId: 'ctx-b',
+      projectId: 'ctx-a',
       rootId: root!.id,
     });
+    expect((await registry.findByResource('message', other.id))?.projectId).toBe('ctx-b');
     expect((await registry.findByResource('message', noProject.id))?.projectId).toBeNull();
     expect((await registry.findByResource('message', topicless.id))?.projectId).toBeNull();
-    expect((await service.list()).items).toHaveLength(3);
+    expect((await service.list()).items).toHaveLength(4);
   });
 
   it('keeps a coordinator agent root null and registers each cascade child independently', async () => {
