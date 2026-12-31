@@ -59,8 +59,8 @@ bool KnownMime(const std::string &mime) { return mime == "text/plain" || mime ==
 }  // namespace
 
 ClipboardServer::ClipboardServer(Pasteboard *pasteboard, std::function<bool()> allowed,
-                                 std::function<void(clipboard::Wire)> send, std::chrono::milliseconds interval)
-    : pasteboard_(pasteboard), allowed_(std::move(allowed)), send_(std::move(send)), interval_(interval) {}
+                                 std::function<void(clipboard::Wire)> send, std::chrono::milliseconds interval, bool writeOnly)
+    : pasteboard_(pasteboard), allowed_(std::move(allowed)), send_(std::move(send)), interval_(interval), writeOnly_(writeOnly) {}
 
 ClipboardServer::~ClipboardServer() { Close(); }
 
@@ -97,7 +97,9 @@ void ClipboardServer::OnText(const std::string &text) {
   auto id = Count(message, "id");
   if (!id) return;
   std::string type = message["t"].get<std::string>();
-  if (type == "get") {
+  if (writeOnly_ && (type == "get" || type == "sync")) {
+    ReplyError(*id, "The clipboard of this PC was not shared with you.");
+  } else if (type == "get") {
     Read(*id);
   } else if (type == "sync") {
     auto visit = Count(message, "visit");

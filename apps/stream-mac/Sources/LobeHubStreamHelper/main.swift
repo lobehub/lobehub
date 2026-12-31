@@ -45,7 +45,8 @@ final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
 let box = RuntimeBox()
 // A Screen Recording grant reaches only a new process: once a fresh one has it, this helper makes way.
 let screenGrant = ScreenGrantWatcher(check: { ScreenGrantWatcher.freshCheck(executable: Bundle.main.executableURL!) })
-let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, makeOptions: {
+let refusedGrants = URL(fileURLWithPath: socket).deletingLastPathComponent().appendingPathComponent("refused-grants.json")
+let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, refusedGrantsFile: refusedGrants, makeOptions: {
   var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
                                         onPermissionNeeded: { permission in
                                           if permission == "screen" { screenGrant.refused() }

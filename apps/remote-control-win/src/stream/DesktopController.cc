@@ -14,6 +14,13 @@ double NowMs() {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// The messages a guest's viewer needs; everything else (files, Remote Desktop) is dropped.
+bool AdmitsGuest(const ControlMessage &message) {
+  return std::holds_alternative<control::Hello>(message) || std::holds_alternative<control::Select>(message) ||
+         std::holds_alternative<control::QualityLimits>(message) || std::holds_alternative<control::ListWindows>(message) ||
+         std::holds_alternative<control::Audio>(message) || std::holds_alternative<control::Unlock>(message);
+}
+
 }  // namespace
 
 DesktopController::DesktopController(Deps deps) : deps_(std::move(deps)) {
@@ -23,8 +30,9 @@ DesktopController::DesktopController(Deps deps) : deps_(std::move(deps)) {
                                           [peer](const json &message) { peer->SendControl(message); });
   auto shown = shown_;
   clipboard_ = std::make_unique<ClipboardServer>(
-      platform->Clipboard(), [shown] { return shown->load(); }, [peer](clipboard::Wire wire) { peer->SendClipboard(wire); });
-  if (FileHost *host = platform->Files()) {
+      platform->Clipboard(), [shown] { return shown->load(); }, [peer](clipboard::Wire wire) { peer->SendClipboard(wire); },
+      std::chrono::milliseconds(250), deps_.guest.has_value());
+  if (FileHost *host = deps_.guest ? nullptr : platform->Files()) {
     auto relayFileBytes = deps_.relayFileBytes;
     files_ = std::make_unique<FileReceiver>(FileReceiver::Deps{
         host, [shown] { return shown->load(); },
@@ -51,7 +59,7 @@ void DesktopController::Close() {
 }
 
 void DesktopController::OnControl(const ControlMessage &message) {
-  if (closed_) return;
+  if (closed_ || (deps_.guest && !AdmitsGuest(message))) return;
   // The one control for RDP itself: files the viewer put in its LobeHub drive, dropped where it let go.
   if (auto *drop = std::get_if<control::RdpDrop>(&message)) {
     DropOverRdp(*drop);
@@ -89,11 +97,11 @@ void DesktopController::OnControl(const ControlMessage &message) {
 }
 
 void DesktopController::OnInput(const InputMessage &message) {
-  if (!closed_ && input_) input_(message);
+  if (!closed_ && input_ && deps_.guest != GuestAccess::View) input_(message);
 }
 
 void DesktopController::OnClipboard(const std::vector<uint8_t> &data, bool binary) {
-  if (!closed_) clipboard_->OnMessage(data.data(), data.size(), binary);
+  if (!closed_ && deps_.guest != GuestAccess::View) clipboard_->OnMessage(data.data(), data.size(), binary);
 }
 
 void DesktopController::OnFiles(const std::vector<uint8_t> &data, bool binary) {
@@ -193,7 +201,7 @@ void DesktopController::SendSources() {
   json message = {{"type", "sources"},
                   {"display", {{"available", true}}},
                   // Dropped files are saved to Downloads and dropped where the viewer let go.
-                  {"files", deps_.platform->Files() != nullptr},
+                  {"files", !deps_.guest && deps_.platform->Files() != nullptr},
                   {"platform", "win32"},
                   {"quality", true},
                   // Windows has no Retina-style density to pick: the viewer offers none.
@@ -300,7 +308,7 @@ void DesktopController::OpenDesktop(uint64_t generation) {
     SendError("source_unavailable", error.empty() ? "The screen of the streamed PC could not be captured." : error.c_str());
     return;
   }
-  if (deps_.openInput) input_ = deps_.openInput();
+  if (deps_.openInput && deps_.guest != GuestAccess::View) input_ = deps_.openInput();
   cursor_->Watch(deps_.platform->MainDisplay().width);
   shown_->store(true);
   ApplyAudio();
@@ -353,7 +361,8 @@ void DesktopController::ReportEncoder() {
 // The desktop's sound goes with its picture; the viewer's switch only gates it.
 void DesktopController::ApplyAudio() {
   if (!capture_) return;
-  bool wanted = audioChoice_.value_or(true);
+  // A guest was shown the screen, not what is said in a call on it.
+  bool wanted = !deps_.guest && audioChoice_.value_or(true);
   if (!wanted && audio_) {
     audio_->Close();
     audio_.reset();
@@ -371,7 +380,8 @@ void DesktopController::SendError(const char *code, const char *message) {
 }
 
 bool DesktopController::RdpAllowed() {
-  return !closed_ && desktopAllowed_ && PermitsRdp(deps_.peer->CurrentLink(), deps_.relayBitrateMbps, deps_.relayFileBytes);
+  // Never for a guest: it signs in to Windows itself, past everything held back here.
+  return !closed_ && !deps_.guest && desktopAllowed_ && PermitsRdp(deps_.peer->CurrentLink(), deps_.relayBitrateMbps, deps_.relayFileBytes);
 }
 
 // Opens rdp-v1 for a viewer just allowed the desktop, as publisherController.ts does on Windows. Not

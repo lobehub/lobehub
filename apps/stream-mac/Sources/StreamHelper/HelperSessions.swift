@@ -61,19 +61,20 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   private let timing: Timing
   private let makeOptions: @Sendable () -> DesktopPublisherOptions
   private var sessions: [String: Session] = [:]
-  /// Grants whose guest the person here disconnected: a token still good for minutes must not let
-  /// them straight back in.
-  private var refusedGrants: Set<String> = []
+  /// A token still good for minutes must not let a guest the person here disconnected straight back in.
+  private let refusedGrants: RefusedGrants
   /// The gateway takes no token good for longer, so neither does a Mac whose clock runs behind.
   static let maxGuestSeconds: TimeInterval = 15 * 60
 
   /// `send` goes out over the helper's gateway connection; `makeOptions` configures each session's
-  /// publisher (its consent is filled in here).
-  public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard,
+  /// publisher (its consent is filled in here). `refusedGrantsFile` keeps the grants ended here across
+  /// restarts.
+  public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard, refusedGrantsFile: URL? = nil,
               makeOptions: @escaping @Sendable () -> DesktopPublisherOptions = {
                 DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) })
               }) {
     self.send = send; self.timing = timing; self.makeOptions = makeOptions
+    refusedGrants = RefusedGrants(file: refusedGrantsFile)
   }
 
   public var publishing: [PublishingSession] {
@@ -99,7 +100,9 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   public func end(sessionId: String) {
     queue.async {
       guard let session = self.sessions[sessionId] else { return }
-      if let guest = session.guest { self.refusedGrants.insert(guest.grantId) }
+      if let guest = session.guest, !self.refusedGrants.add(guest.grantId) {
+        self.log?("could not save the grant refused here; it is refused until this helper restarts")
+      }
       self.finish(session, reason: "disconnected_on_host", notifyPeer: true)
     }
   }

@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -61,6 +62,8 @@ class PublisherRuntime {
     std::function<void(const std::string &)> onLocale;
     std::function<void(const std::string &)> log;
     std::string bindAddress;
+    // Where grants the person here ended are kept across restarts; empty keeps them in memory.
+    std::filesystem::path refusedGrantsFile;
     std::chrono::milliseconds appGrace{30000};
     std::chrono::milliseconds consentTimeout{35000};
   };

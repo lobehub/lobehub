@@ -3,10 +3,14 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <map>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ViewerPeer.h"
@@ -37,16 +41,18 @@ struct FakeCapture : Capture {
   Waiter *waiter;
   std::atomic<int> keyframes{0};
   std::atomic<uint32_t> bitrate{0};
-  std::atomic<bool> closed{false};
+  // Outlives this: the session frees it as soon as it closed it.
+  std::shared_ptr<std::atomic<bool>> closed = std::make_shared<std::atomic<bool>>(false);
   void RequestKeyframe() override { keyframes++; }
   void SetBitrate(uint32_t value) override { waiter->Change([&] { bitrate = value; }); }
-  void Close() override { waiter->Change([&] { closed = true; }); }
+  void Close() override { waiter->Change([&] { *closed = true; }); }
 };
 
 struct FakeAudio : AudioCapture {
   Waiter *waiter;
-  std::atomic<bool> closed{false};
-  void Close() override { waiter->Change([&] { closed = true; }); }
+  // Outlives this: the session frees it as soon as it closed it.
+  std::shared_ptr<std::atomic<bool>> closed = std::make_shared<std::atomic<bool>>(false);
+  void Close() override { waiter->Change([&] { *closed = true; }); }
 };
 
 struct FakePasteboard : Pasteboard {
@@ -159,8 +165,13 @@ struct Loopback {
   std::string sessionId = "s-123456789";
   std::unique_ptr<SessionManager> sessions;
   lsv_viewer *viewer = nullptr;
+  std::atomic<int> inputsOpened{0};
+  std::atomic<int> inputs{0};
+  // Set, the viewer is a guest on this grant rather than one of the owner's devices.
+  std::optional<gateway::StreamGuest> guest;
+  std::string From() const { return guest ? "guest:" + guest->grantId : "mac"; }
 
-  explicit Loopback(SessionTiming timing = {}) {
+  explicit Loopback(SessionTiming timing = {}, std::filesystem::path refusedGrantsFile = {}) {
     SessionManager::Handlers handlers;
     handlers.send = [this](gateway::StreamSignal signal) { OnPublisherSignal(signal); };
     handlers.requestConsent = [this](const std::string &peer, const std::string &name, const std::optional<std::string> &credential,
@@ -170,7 +181,11 @@ struct Loopback {
         pendingConsent = answer;
       });
     };
-    sessions = std::make_unique<SessionManager>(platform, handlers, timing, "127.0.0.1");
+    handlers.openInput = [this] {
+      inputsOpened++;
+      return std::function<void(const InputMessage &)>([this](const InputMessage &) { waiter.Change([&] { inputs++; }); });
+    };
+    sessions = std::make_unique<SessionManager>(platform, handlers, timing, "127.0.0.1", refusedGrantsFile);
     lsv_callbacks callbacks{};
     callbacks.user = this;
     callbacks.on_local_description = [](void *user, const char *sdp, const char *type) {
@@ -210,14 +225,24 @@ struct Loopback {
   }
 
   ~Loopback() {
-    sessions.reset();
+    std::unique_ptr<SessionManager> ending;
+    {
+      std::lock_guard<std::mutex> lock(delivering);
+      ending = std::move(sessions);
+    }
+    ending.reset();
     lsv_destroy(viewer);
   }
 
-  void Open() { sessions->Handle(gateway::StreamSignalDelivery{"mac", std::nullopt, "open", json(), std::nullopt, std::nullopt, sessionId}); }
+  void Open() { Deliver("open", json()); }
 
+  // The viewer may still be signalling while the sessions go away.
+  std::mutex delivering;
   void Deliver(const std::string &kind, json payload) {
-    sessions->Handle(gateway::StreamSignalDelivery{"mac", std::nullopt, kind, std::move(payload), std::nullopt, std::nullopt, sessionId});
+    std::lock_guard<std::mutex> lock(delivering);
+    if (!sessions) return;
+    sessions->Handle(gateway::StreamSignalDelivery{From(), std::nullopt, kind, std::move(payload), std::nullopt, std::nullopt, sessionId,
+                                                   guest});
   }
 
   bool answerOffers = true;
@@ -235,6 +260,28 @@ struct Loopback {
   void SendControl(const json &message) {
     std::string text = message.dump();
     lsv_send(viewer, LSP_CHANNEL_CONTROL, reinterpret_cast<const uint8_t *>(text.data()), text.size(), false);
+  }
+
+  void SendInput(const json &message) {
+    std::string text = message.dump();
+    lsv_send(viewer, LSP_CHANNEL_INPUT, reinterpret_cast<const uint8_t *>(text.data()), text.size(), false);
+  }
+
+  // The reason a session was turned down or ended with.
+  bool WaitForReject(const std::string &session, const std::string &reason) {
+    return waiter.WaitFor([&] {
+      for (const auto &signal : toViewer)
+        if (signal.kind == "reject" && signal.sessionId == session && signal.payload["reason"] == reason) return true;
+      return false;
+    });
+  }
+
+  bool Offered(const std::string &session) {
+    return waiter.WaitFor([&] {
+      for (const auto &signal : toViewer)
+        if (signal.kind == "offer" && signal.sessionId == session) return true;
+      return false;
+    });
   }
 
   void SendClipboard(const std::string &data, bool binary) {
@@ -294,6 +341,24 @@ AvccAccessUnit Keyframe() {
   return unit;
 }
 
+gateway::StreamGuest Mia(bool control, double seconds = 300, const std::string &grant = "g1") {
+  double now = static_cast<double>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+  return {control, now + seconds * 1000, grant, std::string("Mia")};
+}
+
+// A file of its own for each test, gone after it.
+struct TemporaryFile {
+  std::filesystem::path path;
+  explicit TemporaryFile(const std::string &name)
+      : path(std::filesystem::temp_directory_path() /
+             (name + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json")) {}
+  ~TemporaryFile() {
+    std::error_code error;
+    std::filesystem::remove(path, error);
+  }
+};
+
 }  // namespace
 
 TEST(SessionManager, ShowsTheDesktopOnceThePersonAtThePcAllowsIt) {
@@ -350,8 +415,9 @@ TEST(SessionManager, ShowsTheDesktopOnceThePersonAtThePcAllowsIt) {
   loop.SendStats({{"t", "rx"}, {"delayGradientMs", 0}, {"intervalMs", 100}, {"lost", 50}, {"receivedBytes", 1000}, {"receivedPackets", 50}});
   ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.capture->bitrate.load() == 10'200'000u; }));
 
+  auto closed = loop.platform.capture->closed;
   loop.Deliver("close", json());
-  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.capture->closed.load(); }));
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return closed->load(); }));
   EXPECT_TRUE(loop.sessions->Publishing().empty());
 }
 
@@ -390,14 +456,16 @@ TEST(SessionManager, SyncsTheClipboardAndSendsTheSoundWhileTheDesktopIsShown) {
   EXPECT_EQ(loop.platform.pasteboard.written[0].bytes, (std::vector<uint8_t>{'f', 'r', 'o', 'm'}));
 
   // The viewer's mute switch stops the capture; switching back starts a new one.
+  auto muted = loop.platform.audio->closed;
   loop.SendControl({{"type", "audio"}, {"enabled", false}});
-  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.audio->closed.load(); }));
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return muted->load(); }));
   ASSERT_TRUE(loop.WaitForControl("audio", nullptr, [](const json &m) { return m["enabled"] == false; }));
   loop.SendControl({{"type", "audio"}, {"enabled", true}});
   ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.audioOpened == 2; }));
 
+  auto closed = loop.platform.audio->closed;
   loop.Deliver("close", json());
-  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.audio->closed.load(); }));
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return closed->load(); }));
 }
 
 TEST(SessionManager, OpensNothingWhenThePersonAtThePcSaysNo) {
@@ -491,4 +559,155 @@ TEST(SessionManager, TakesDroppedFilesOnceTheDesktopIsShown) {
   EXPECT_EQ(loop.platform.files.saved["a.txt"], "hi");
   ASSERT_EQ(loop.platform.files.placed.size(), 1u);
   EXPECT_EQ(loop.platform.files.placed[0].first, (std::vector<std::string>{"D:\\Downloads\\a.txt"}));
+}
+
+class GuestAccessTest : public testing::TestWithParam<bool> {};
+INSTANTIATE_TEST_SUITE_P(ViewAndControl, GuestAccessTest, testing::Bool());
+
+TEST_P(GuestAccessTest, GetsTheDesktopWithNobodyAtThePcAndNothingElse) {
+  const bool control = GetParam();
+  Loopback loop;
+  loop.guest = Mia(control);
+  loop.platform.pasteboard.content = ClipboardContent{"text/plain", {'k', 'e', 'y'}};
+  loop.Connect();
+  json sources;
+  ASSERT_TRUE(loop.WaitForControl("sources", &sources));
+  EXPECT_EQ(sources["files"], false);
+  loop.SendControl({{"type", "select"}, {"source", {{"kind", "display"}}}});
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.capture != nullptr; }));
+  ASSERT_TRUE(loop.WaitForControl("audio", nullptr, [](const json &m) { return m["enabled"] == false; }));
+  // Asking for the sound changes nothing.
+  loop.SendControl({{"type", "audio"}, {"enabled", true}});
+  loop.SendControl({{"type", "drop-hover"}, {"x", 0.5}, {"y", 0.5}});
+  loop.SendFiles(json{{"t", "offer"}, {"id", 1}, {"name", "a.txt"}, {"size", 2}}.dump(), false);
+  loop.SendInput({{"t", "mouse"}, {"phase", "down"}, {"button", "left"}, {"x", 0.5}, {"y", 0.5}, {"s", 1}});
+  loop.SendInput({{"t", "key"}, {"phase", "down"}, {"code", "KeyA"}, {"s", 2}});
+  loop.SendClipboard(json{{"t", "get"}, {"id", 1}}.dump(), false);
+  loop.SendClipboard(json{{"t", "sync"}, {"id", 2}, {"active", true}, {"visit", 1}}.dump(), false);
+  loop.SendClipboard(json{{"t", "data"}, {"id", 3}, {"mime", "text/plain"}, {"size", 2}}.dump(), false);
+  loop.SendClipboard("hi", true);
+  if (control) {
+    EXPECT_TRUE(loop.waiter.WaitFor([&] { return loop.inputs >= 2; }));
+    ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.clipboardText.size() >= 3; }));
+    EXPECT_EQ(loop.clipboardText[0]["t"], "error");
+    EXPECT_EQ(loop.clipboardText[1]["t"], "error");
+    EXPECT_EQ(loop.clipboardText[2]["t"], "ok");
+  } else {
+    // Long enough for anything wrongly answered to come back over loopback.
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(loop.inputs, 0);
+    std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+    EXPECT_TRUE(loop.clipboardText.empty());
+  }
+  EXPECT_EQ(loop.inputsOpened, control ? 1 : 0);
+  EXPECT_EQ(loop.platform.pasteboard.written.size(), control ? 1u : 0u);
+  EXPECT_EQ(loop.platform.audioOpened, 0);
+  {
+    std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+    EXPECT_TRUE(loop.consentAsked.empty());
+    EXPECT_TRUE(loop.clipboardBytes.empty());
+    EXPECT_TRUE(loop.filesText.empty());
+    for (const auto &message : loop.control) {
+      EXPECT_NE(message["type"], "drop-target");
+      if (message["type"] == "audio") {
+        EXPECT_EQ(message["enabled"], false);
+      }
+    }
+  }
+  // Listed under the account's name, whatever its app calls itself.
+  auto publishing = loop.sessions->Publishing();
+  ASSERT_EQ(publishing.size(), 1u);
+  EXPECT_EQ(publishing[0].viewerName, "Mia");
+  EXPECT_EQ(publishing[0].guest, control ? "control" : "view");
+}
+
+TEST(SessionManager, AGuestEndsWhenItsGrantRunsOutUnlessItIsRenewed) {
+  Loopback loop;
+  loop.guest = Mia(false, 1);
+  loop.sessionId = "ends";
+  loop.Open();
+  EXPECT_TRUE(loop.Offered("ends"));
+  EXPECT_TRUE(loop.WaitForReject("ends", "grant_expired"));
+
+  loop.guest = Mia(false, 1, "g2");
+  loop.sessionId = "renewed";
+  loop.Open();
+  loop.guest = Mia(false, 300, "g2");
+  loop.Deliver("guest_renewed", json());
+  std::this_thread::sleep_for(2200ms);
+  EXPECT_TRUE(loop.Offered("renewed"));
+  std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+  for (const auto &signal : loop.toViewer) EXPECT_FALSE(signal.sessionId == "renewed" && signal.kind == "reject");
+}
+
+TEST(SessionManager, AGrantAlreadyOverOrMissingLetsNobodyIn) {
+  Loopback loop;
+  loop.guest = Mia(false, -1);
+  loop.sessionId = "over";
+  loop.Open();
+  EXPECT_TRUE(loop.WaitForReject("over", "grant_expired"));
+  loop.sessions->Handle(gateway::StreamSignalDelivery{"guest:g1", std::nullopt, "open", json(), std::nullopt, std::nullopt, "bare"});
+  EXPECT_TRUE(loop.WaitForReject("bare", "not_granted"));
+  std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+  for (const auto &signal : loop.toViewer) EXPECT_NE(signal.kind, "offer");
+}
+
+TEST(SessionManager, AGuestDisconnectedAtThePcStaysOutAfterARestartToo) {
+  TemporaryFile file("lh-refused-");
+  // Running already when the first one refuses it, as a publisher about to take over is.
+  Loopback next({}, file.path);
+  {
+    Loopback loop({}, file.path);
+    loop.guest = Mia(false);
+    loop.sessionId = "s1";
+    loop.Open();
+    ASSERT_TRUE(loop.Offered("s1"));
+    // The pill's Disconnect ends everyone.
+    loop.sessions->EndAll("disconnected_on_host");
+    EXPECT_TRUE(loop.WaitForReject("s1", "disconnected_on_host"));
+    loop.sessionId = "s2";
+    loop.Open();
+    EXPECT_TRUE(loop.WaitForReject("s2", "disconnected_on_host"));
+  }
+  next.guest = Mia(false);
+  next.sessionId = "s3";
+  next.Open();
+  EXPECT_TRUE(next.WaitForReject("s3", "disconnected_on_host"));
+  // The owner agreed again: another grant.
+  next.guest = Mia(false, 300, "g2");
+  next.sessionId = "s4";
+  next.Open();
+  EXPECT_TRUE(next.Offered("s4"));
+}
+
+TEST(SessionManager, ANewGatewayConnectionEndsGuestsButNotTheOwnersDevices) {
+  Loopback loop;
+  loop.answerOffers = false;
+  loop.sessionId = "own";
+  loop.Open();
+  loop.guest = Mia(false);
+  loop.sessionId = "guest";
+  loop.Open();
+  ASSERT_TRUE(loop.Offered("own") && loop.Offered("guest"));
+  loop.sessions->GatewayConnected();
+  EXPECT_TRUE(loop.WaitForReject("guest", "host_reconnected"));
+  std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+  for (const auto &signal : loop.toViewer) EXPECT_FALSE(signal.sessionId == "own" && (signal.kind == "close" || signal.kind == "reject"));
+}
+
+TEST(RefusedGrants, AreForgottenOnceNoGrantCanBeThatOldAndSurviveABrokenFile) {
+  constexpr double kKept = 48.0 * 60 * 60 * 1000;
+  TemporaryFile file("lh-refused-");
+  std::ofstream(file.path) << "not json";
+  RefusedGrants first(file.path);
+  EXPECT_TRUE(first.Add("old", 0));
+  EXPECT_TRUE(first.Add("new", kKept));
+  RefusedGrants second(file.path);
+  EXPECT_TRUE(second.Contains("old", kKept));
+  EXPECT_FALSE(second.Contains("old", kKept + 1));
+  EXPECT_TRUE(second.Contains("new", kKept + 1));
+  // Not saved, and refused all the same.
+  RefusedGrants unsaved(std::filesystem::temp_directory_path() / "lh-nowhere" / "refused.json");
+  EXPECT_FALSE(unsaved.Add("g", 0));
+  EXPECT_TRUE(unsaved.Contains("g", 0));
 }
