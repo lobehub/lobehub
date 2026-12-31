@@ -16,9 +16,6 @@ final class RdpSignInPanel: NSView {
   var onConnect: ((RdpSignInChoice) -> Void)?
   var onCancel: (() -> Void)?
 
-  private static let width: CGFloat = 340
-  private static let inset: CGFloat = 24
-
   private let account = NSTextField()
   private let password = NSSecureTextField()
   private let error = NSTextField(labelWithString: "")
@@ -34,17 +31,9 @@ final class RdpSignInPanel: NSView {
 
   init(name: String, account filledAccount: String, password filledPassword: String, udp udpOn: Bool, fps60: Bool) {
     super.init(frame: .zero)
-    let icon = NSImageView(image: NSImage(systemSymbolName: "lock.desktopcomputer", accessibilityDescription: nil)
-      ?? NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil) ?? NSImage())
-    icon.symbolConfiguration = .init(pointSize: 26, weight: .regular)
-    icon.contentTintColor = .secondaryLabelColor
-    let title = NSTextField(labelWithString: T("streaming.rdp.signInTitle", ["name": name]))
-    title.font = .systemFont(ofSize: 15, weight: .semibold)
-    title.lineBreakMode = .byTruncatingMiddle
-    let note = NSTextField(wrappingLabelWithString: T("streaming.rdp.signInNote"))
-    note.font = .systemFont(ofSize: 12)
-    note.textColor = .secondaryLabelColor
-    note.preferredMaxLayoutWidth = Self.width - Self.inset * 2
+    let header = RdpSheet.header(symbol: "lock.desktopcomputer", title: T("streaming.rdp.signInTitle", ["name": name]),
+                                 note: T("streaming.rdp.signInNote"))
+    let (icon, title, note) = (header[0], header[1], header[2])
 
     for (field, placeholder) in [(account as NSTextField, T("streaming.rdp.username")), (password, T("streaming.rdp.password"))] {
       field.placeholderString = placeholder
@@ -117,19 +106,18 @@ final class RdpSignInPanel: NSView {
     stack.setCustomSpacing(14, after: error)
     stack.setCustomSpacing(0, after: disclosure)
     stack.setCustomSpacing(20, after: optionsBox)
-    stack.edgeInsets = NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: 20, right: Self.inset)
+    stack.edgeInsets = NSEdgeInsets(top: RdpSheet.inset, left: RdpSheet.inset, bottom: 20, right: RdpSheet.inset)
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
-    let content = Self.width - Self.inset * 2
     for view in [title, note, account, password, error, optionsBox, buttons] as [NSView] {
-      view.widthAnchor.constraint(equalToConstant: content).isActive = true
+      view.widthAnchor.constraint(equalToConstant: RdpSheet.content).isActive = true
     }
     NSLayoutConstraint.activate([
       stack.leadingAnchor.constraint(equalTo: leadingAnchor),
       stack.trailingAnchor.constraint(equalTo: trailingAnchor),
       stack.topAnchor.constraint(equalTo: topAnchor),
       stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-      widthAnchor.constraint(equalToConstant: Self.width),
+      widthAnchor.constraint(equalToConstant: RdpSheet.width),
     ])
   }
 

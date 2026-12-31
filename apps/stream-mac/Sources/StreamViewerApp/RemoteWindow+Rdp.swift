@@ -29,10 +29,7 @@ extension RemoteWindow {
     let filled = RdpCredentials.filled(saved: RdpCredentials.standard.saved(device: deviceId), offered: rdpAccount)
     let panel = RdpSignInPanel(name: window.title, account: filled.account, password: filled.password,
                                udp: udpPreference.read(), fps60: fpsPreference.read())
-    let sheet = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
-    sheet.contentView = panel
-    panel.layoutSubtreeIfNeeded()
-    sheet.setContentSize(panel.fittingSize)
+    let sheet = RdpSheet.window(for: panel)
     sheet.initialFirstResponder = panel.firstField
     let close = { [weak self, weak sheet] in
       guard let self, let sheet else { return }
@@ -81,13 +78,14 @@ extension RemoteWindow {
     return true
   }
 
-  private func confirmCertificate(_ fingerprint: String) -> Bool {
-    let alert = NSAlert()
-    alert.messageText = T("streaming.rdp.certificate", ["name": window.title])
-    alert.informativeText = T("streaming.rdp.verify") + "\n\n" + fingerprint
-    alert.addButton(withTitle: T("streaming.files.cancel"))
-    alert.addButton(withTitle: T("streaming.rdp.trust"))
-    return alert.runModal() == .alertSecondButtonReturn
+  private func confirmCertificate(_ fingerprint: String, then: @escaping (Bool) -> Void) {
+    let panel = RdpCertificatePanel(name: window.title, fingerprint: fingerprint)
+    let sheet = RdpSheet.window(for: panel)
+    panel.onAnswer = { [weak self, weak sheet] trusted in
+      guard let self, let sheet else { return }
+      self.window.endSheet(sheet, returnCode: trusted ? .OK : .cancel)
+    }
+    window.beginSheet(sheet) { then($0 == .OK) }
   }
 
   func startRdp(_ login: RdpLogin) {
@@ -120,10 +118,12 @@ extension RemoteWindow {
       link.onRdpUdp = { [weak client] in client?.datagrams?.receive($0) }
     }
     var cancelled = false
-    client.verify = { [weak self, weak client] fingerprint in
-      guard let self, let client, self.rdp === client else { return false }
-      cancelled = !self.confirmCertificate(fingerprint)
-      return !cancelled && self.rdp === client
+    client.verify = { [weak self, weak client] fingerprint, answer in
+      guard let self, let client, self.rdp === client else { answer(false); return }
+      self.confirmCertificate(fingerprint) { [weak self, weak client] trusted in
+        cancelled = !trusted
+        answer(trusted && self != nil && self?.rdp === client)
+      }
     }
     let clipboard = login.clipboard
     let signIn = RdpCredentials.Saved(account: login.account, password: login.password)
@@ -217,6 +217,8 @@ extension RemoteWindow {
 
   func endRdp() {
     guard let client = rdp else { return }
+    // A certificate question still up is answered no: FreeRDP is waiting on it.
+    if let sheet = window.attachedSheet, sheet.contentView is RdpCertificatePanel { window.endSheet(sheet, returnCode: .cancel) }
     view.releaseKeys()
     dropTargets.end()
     rdp = nil

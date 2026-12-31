@@ -35,7 +35,8 @@ final class RdpClient: @unchecked Sendable {
   private(set) var size = CGSize.zero
   private let frames = NSLock()
   private var latest: CGImage?
-  var verify: ((String) -> Bool)?
+  /// Asks (on the main thread) whether to trust the PC's certificate; FreeRDP waits for the answer.
+  var verify: ((String, @escaping (Bool) -> Void) -> Void)?
   var onFrame: ((CGImage) -> Void)?
   var onText: ((String) -> Void)?
   /// Windows copied files: their packed list (RdpFileList), on the main thread.
@@ -130,7 +131,13 @@ final class RdpClient: @unchecked Sendable {
     callbacks.verify = { user, pem, length in
       guard let pem, let fingerprint = RdpClient.fingerprint(Data(bytes: pem, count: length)) else { return false }
       let client = RdpClient.owner(user)
-      return DispatchQueue.main.sync { client.verify?(fingerprint) == true }
+      // The question is a sheet: the main thread goes on while FreeRDP's waits for its answer.
+      let answer = RdpAnswer()
+      DispatchQueue.main.async {
+        guard let verify = client.verify else { answer.give(false); return }
+        verify(fingerprint) { answer.give($0) }
+      }
+      return answer.wait()
     }
     callbacks.signed_in = { user in
       let client = RdpClient.owner(user)
