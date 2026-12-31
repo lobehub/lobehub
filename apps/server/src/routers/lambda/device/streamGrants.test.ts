@@ -158,6 +158,27 @@ describe('asking for a colleague’s screen', () => {
     await expect(on('nowhere')).rejects.toThrow();
   });
 
+  it('names the Agent it was asked through, which must be one the caller sees', async () => {
+    await serverDB.insert(agents).values([
+      { id: 'stream-shared', userId: LIN, visibility: 'public', workspaceId: WS },
+      { id: 'stream-hidden', userId: LIN, visibility: 'private', workspaceId: WS },
+    ]);
+    await expect(
+      mia().requestDeviceStream({ agentId: 'stream-hidden', deviceId: MAC }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(requested).not.toHaveBeenCalled();
+
+    await mia().requestDeviceStream({ agentId: 'stream-shared', deviceId: MAC });
+    expect(requested).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: 'stream-shared', operationId: undefined }),
+    );
+    // For a run, it is the run's Agent.
+    await mia().requestDeviceStream({ agentId: 'stream-shared', deviceId: MAC, operationId: RUN });
+    expect(requested).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: 'stream-agt', operationId: RUN }),
+    );
+  });
+
   it('refuses viewers, the owner themselves, and an Agent’s run', async () => {
     const asked = { deviceId: MAC };
     await expect(as(MIA, 'viewer').requestDeviceStream(asked)).rejects.toMatchObject({

@@ -8,7 +8,7 @@
 /** A request that was just made, with what an approval card is written from. */
 export interface DeviceStreamRequestNotice {
   access: 'control' | 'view';
-  /** The Agent whose run the request is for. */
+  /** The Agent whose run the request is for, or else the one it was made through. */
   agentId?: string;
   deviceId: string;
   /** The device's friendly name or hostname. */

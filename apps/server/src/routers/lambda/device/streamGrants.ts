@@ -7,6 +7,7 @@ import {
   notifyDeviceStreamRequest,
 } from '@/business/server/deviceStreamRequest';
 import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AgentModel } from '@/database/models/agent';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceStreamGrantModel } from '@/database/models/deviceStreamGrant';
 import { UserModel } from '@/database/models/user';
@@ -251,6 +252,11 @@ export const streamGrantsRouter = router({
     .input(
       z.object({
         access: accessInput.default('view'),
+        /**
+         * The Agent the caller asks through, when it is not for a run: the owner is told in their
+         * own conversation with it.
+         */
+        agentId: z.string().min(1).optional(),
         deviceId: deviceIdInput,
         /** The caller's own run the request is for; the grant can then end with it. */
         operationId: z.string().min(1).optional(),
@@ -262,7 +268,16 @@ export const streamGrantsRouter = router({
       const active = await ctx.streamGrants.findActive(input.deviceId, ctx.userId, input.access);
       if (active) return { requestId: active.id, status: 'approved' as const };
 
-      let agentId: string | undefined;
+      let { agentId } = input;
+      if (
+        agentId &&
+        !(await new AgentModel(ctx.serverDB, ctx.userId, ctx.workspaceId).existsById(agentId))
+      ) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'That Agent is not in this workspace.',
+        });
+      }
       if (input.operationId) {
         const operation = await new AgentOperationModel(
           ctx.serverDB,
@@ -277,7 +292,7 @@ export const streamGrantsRouter = router({
         ) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'That run is not going on.' });
         }
-        agentId = operation.agentId ?? undefined;
+        agentId = operation.agentId ?? agentId;
       }
 
       const { created, request } = await ctx.streamGrants.request({
