@@ -682,7 +682,7 @@
               "provider": "lobehub"
             }
           },
-          "waits": []
+          "waits": [1000, 2000]
         }
       }
     },
@@ -741,7 +741,7 @@
               "errorType": "ProviderStreamInterrupted"
             }
           },
-          "waits": []
+          "waits": [1000, 2000]
         }
       }
     },
@@ -1503,6 +1503,587 @@
             "type": 500,
             "body": {
               "name": "ZodError"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a refusal that a deployment explains",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "status": 400,
+        "body": {
+          "error": {
+            "code": "content_policy_violation",
+            "message": "Requests are paused until 05:16",
+            "param": null,
+            "type": "invalid_request_error"
+          }
+        },
+        "shown": {
+          "code": "content_paused",
+          "error": {
+            "message": "Requests are paused."
+          },
+          "message": "Requests are paused.",
+          "provider": "lobehub",
+          "retryAfterSeconds": 600,
+          "retryAt": "2026-03-04T05:16:07.000Z",
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "400 Requests are paused until 05:16",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "code": "content_policy_violation",
+              "message": "Requests are paused until 05:16",
+              "param": null,
+              "type": "invalid_request_error",
+              "provider": "openai"
+            }
+          },
+          "waits": []
+        },
+        "platform": {
+          "stored": {
+            "message": "400 Requests are paused until 05:16",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "code": "content_paused",
+              "error": {
+                "code": "content_policy_violation",
+                "message": "Requests are paused.",
+                "param": null,
+                "type": "invalid_request_error"
+              },
+              "message": "Requests are paused.",
+              "provider": "lobehub",
+              "retryAfterSeconds": 600,
+              "retryAt": "2026-03-04T05:16:07.000Z",
+              "traceId": "log-1"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a refusal that a deployment logged",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "The request is not valid"
+          }
+        },
+        "shown": {
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The request is not valid\"}}",
+            "type": "UpstreamHttpError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8013,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "type": "invalid_request_error",
+              "message": "The request is not valid",
+              "provider": "anthropic"
+            }
+          },
+          "waits": []
+        },
+        "platform": {
+          "stored": {
+            "message": "400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The request is not valid\"}}",
+            "type": "UpstreamHttpError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8013,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "traceId": "log-1",
+              "error": {
+                "type": "invalid_request_error",
+                "message": "The request is not valid"
+              },
+              "provider": "lobehub",
+              "message": "400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The request is not valid\"}}"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a vendor out of service that a deployment logged",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "status": 503,
+        "body": {
+          "error": {
+            "message": "Out of service"
+          }
+        },
+        "shown": {
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "503 Out of service",
+            "type": "ProviderServiceUnavailable",
+            "attribution": "provider",
+            "category": "capacity",
+            "countAsFailure": false,
+            "httpStatus": 503,
+            "isFallback": false,
+            "numericId": 3002,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "Out of service",
+              "provider": "openai"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "503 Out of service",
+            "type": "ProviderServiceUnavailable",
+            "attribution": "provider",
+            "category": "capacity",
+            "countAsFailure": false,
+            "httpStatus": 503,
+            "isFallback": false,
+            "numericId": 3002,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "traceId": "log-1",
+              "error": {
+                "message": "Out of service"
+              },
+              "provider": "lobehub",
+              "message": "503 Out of service"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error after text that a deployment logged",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ],
+        "shown": {
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "StreamChunkError",
+            "attribution": "harness",
+            "category": "stream",
+            "countAsFailure": true,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 7001,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "traceId": "log-1",
+              "error": {
+                "cause": {
+                  "body": {
+                    "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                    "provider": "lobehub",
+                    "model": "claude-sonnet-4-5",
+                    "errorType": "ProviderBizError"
+                  },
+                  "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                  "type": "ProviderBizError"
+                },
+                "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+                "name": "StreamChunkError"
+              },
+              "provider": "lobehub",
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "an error before anything can be seen that a deployment logged",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}"
+        ],
+        "shown": {
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+            "type": "ProviderBizError",
+            "attribution": "provider",
+            "category": "provider",
+            "countAsFailure": true,
+            "httpStatus": 471,
+            "isFallback": true,
+            "numericId": 8002,
+            "retryable": false,
+            "severity": "error",
+            "body": {
+              "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
+              "provider": "lobehub",
+              "model": "claude-sonnet-4-5",
+              "errorType": "ProviderBizError",
+              "traceId": "log-1"
+            }
+          },
+          "waits": []
+        }
+      }
+    },
+    {
+      "name": "a lost connection after text that a deployment logged",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}",
+          "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+          "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}"
+        ],
+        "broken": true,
+        "shown": {
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "causeName": "SocketError",
+              "causeMessage": "other side closed",
+              "errorType": "ProviderStreamInterrupted"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "traceId": "log-1",
+              "error": {
+                "cause": {
+                  "body": {
+                    "message": "terminated",
+                    "provider": "lobehub",
+                    "model": "claude-sonnet-4-5",
+                    "causeName": "SocketError",
+                    "causeMessage": "other side closed",
+                    "errorType": "ProviderStreamInterrupted"
+                  },
+                  "message": "terminated",
+                  "type": "ProviderStreamInterrupted"
+                },
+                "message": "terminated",
+                "name": "StreamChunkError"
+              },
+              "provider": "lobehub",
+              "message": "terminated"
+            }
+          },
+          "waits": [1000, 2000]
+        }
+      }
+    },
+    {
+      "name": "a lost connection before anything can be seen that a deployment logged",
+      "input": {
+        "apiType": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "events": [
+          "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}"
+        ],
+        "broken": true,
+        "shown": {
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "causeName": "SocketError",
+              "causeMessage": "other side closed",
+              "errorType": "ProviderStreamInterrupted"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "lobehub",
+              "model": "claude-sonnet-4-5",
+              "causeName": "SocketError",
+              "causeMessage": "other side closed",
+              "errorType": "ProviderStreamInterrupted",
+              "traceId": "log-1"
+            }
+          },
+          "waits": [1000, 2000]
+        }
+      }
+    },
+    {
+      "name": "a filter after text that a deployment explains",
+      "input": {
+        "apiType": "openai",
+        "model": "gpt-4o",
+        "events": [
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}",
+          "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"content_filter\"}]}"
+        ],
+        "shown": {
+          "code": "content_paused",
+          "error": {
+            "message": "Requests are paused."
+          },
+          "message": "Requests are paused.",
+          "provider": "lobehub",
+          "retryAfterSeconds": 600,
+          "retryAt": "2026-03-04T05:16:07.000Z",
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: Provider blocked the response due to content policy.",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "chunk": {
+                "id": "c",
+                "object": "chat.completion.chunk",
+                "model": "gpt-4o",
+                "choices": [
+                  {
+                    "index": 0,
+                    "delta": {},
+                    "finish_reason": "content_filter"
+                  }
+                ]
+              },
+              "finishReason": "content_filter",
+              "model": "gpt-4o",
+              "provider": "openai",
+              "message": "LLM stream error: Provider blocked the response due to content policy."
+            }
+          },
+          "waits": []
+        },
+        "platform": {
+          "stored": {
+            "message": "Provider blocked the response due to content policy.",
+            "type": "ProviderContentPolicyViolation",
+            "attribution": "user",
+            "category": "provider",
+            "countAsFailure": false,
+            "httpStatus": 471,
+            "isFallback": false,
+            "numericId": 8010,
+            "retryable": false,
+            "severity": "warning",
+            "body": {
+              "code": "content_paused",
+              "error": {
+                "cause": {
+                  "body": {
+                    "chunk": {
+                      "id": "c",
+                      "object": "chat.completion.chunk",
+                      "model": "gpt-4o",
+                      "choices": [
+                        {
+                          "index": 0,
+                          "delta": {},
+                          "finish_reason": "content_filter"
+                        }
+                      ]
+                    },
+                    "finishReason": "content_filter",
+                    "model": "gpt-4o",
+                    "provider": "lobehub"
+                  },
+                  "message": "Provider blocked the response due to content policy.",
+                  "type": "ProviderContentPolicyViolation"
+                },
+                "message": "Requests are paused.",
+                "name": "StreamChunkError"
+              },
+              "message": "Requests are paused.",
+              "provider": "lobehub",
+              "retryAfterSeconds": 600,
+              "retryAt": "2026-03-04T05:16:07.000Z",
+              "traceId": "log-1"
             }
           },
           "waits": []

@@ -142,7 +142,7 @@ func TestAGatewayThatComesAndGoes(t *testing.T) {
 }
 
 func TestTheGatewaysOwnWordIsFinal(t *testing.T) {
-	for _, kind := range []string{"ProviderStreamInterrupted", "ProviderNetworkError", "InsufficientBudgetForModel"} {
+	for _, kind := range []string{"ProviderNetworkError", "InsufficientBudgetForModel"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newWorld(t)
 			w.quick = true

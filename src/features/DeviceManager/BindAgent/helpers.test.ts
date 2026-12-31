@@ -63,7 +63,7 @@ describe('resolveAgentManagedDeviceVisibility', () => {
     ).toBeUndefined();
   });
 
-  it('always uses public for any workspace agent surface (workspace cloud devices are shared)', () => {
+  it('uses public for published workspace agents managed by the caller and private for personal/private surfaces', () => {
     expect(
       resolveAgentManagedDeviceVisibility({
         agentVisibility: 'public',
@@ -78,20 +78,20 @@ describe('resolveAgentManagedDeviceVisibility', () => {
         isWorkspaceAgent: true,
         scope: 'self',
       }),
-    ).toBe('public');
+    ).toBe('private');
     expect(
       resolveAgentManagedDeviceVisibility({
         agentVisibility: 'private',
         canManageAgent: true,
         isWorkspaceAgent: true,
       }),
-    ).toBe('public');
+    ).toBe('private');
     expect(
       resolveAgentManagedDeviceVisibility({
         agentVisibility: 'public',
         canManageAgent: false,
         isWorkspaceAgent: true,
       }),
-    ).toBe('public');
+    ).toBe('private');
   });
 });

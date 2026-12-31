@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -164,10 +166,10 @@ func TestAMarkChangesNoWords(t *testing.T) {
 func TestTheGatewayIsAskedForMarks(t *testing.T) {
 	asked := ""
 	u := behind(t, func(out http.ResponseWriter, r *http.Request) {
-		asked = r.Header.Get("Agent-Runtime-Interruption")
+		asked = r.Header.Get("Agent-Runtime-Interruption") + " " + r.Header.Get("Agent-Runtime-Error-Body")
 		greet(out)
 	})
-	if _, err := u.Call(t.Context(), ask(paid("openai", "m", "v1")), none); err != nil || asked != "marked" {
+	if _, err := u.Call(t.Context(), ask(paid("openai", "m", "v1")), none); err != nil || asked != "marked marked" {
 		t.Errorf("%q: %v", asked, err)
 	}
 }
@@ -211,28 +213,38 @@ func (*slow) Close() error { return nil }
 
 func TestMarksInPieces(t *testing.T) {
 	mark, broken := string(interrupted), errors.New("broken")
+	told := string(errorBody) + `{"traceId":"log"}`
 	for _, one := range []struct {
-		text string
-		last error
-		want string
-		err  error
-		lost bool
+		text  string
+		last  error
+		want  string
+		err   error
+		lost  bool
+		shown string
 	}{
-		{"hello" + mark, io.EOF, "hello", io.ErrUnexpectedEOF, false},
-		{mark, io.EOF, "", io.ErrUnexpectedEOF, false},
-		{"hello", io.EOF, "hello", nil, false},
-		{"hello" + mark[:9], io.EOF, "hello" + mark[:9], nil, false},
-		{"he" + mark + "llo", io.EOF, "he" + mark + "llo", nil, false},
-		{mark[:5] + mark, io.EOF, mark[:5], io.ErrUnexpectedEOF, false},
-		{"hello" + mark[:9], broken, "hello" + mark[:9], broken, true},
-		{"hello", io.ErrUnexpectedEOF, "hello", io.ErrUnexpectedEOF, true},
-		{"hello", errIdle, "hello", errIdle, false},
+		{"hello" + mark, io.EOF, "hello", io.ErrUnexpectedEOF, false, ""},
+		{mark, io.EOF, "", io.ErrUnexpectedEOF, false, ""},
+		{"hello", io.EOF, "hello", nil, false, ""},
+		{"hello" + mark[:9], io.EOF, "hello" + mark[:9], nil, false, ""},
+		{"he" + mark + "llo", io.EOF, "he" + mark + "llo", nil, false, ""},
+		{mark[:5] + mark, io.EOF, mark[:5], io.ErrUnexpectedEOF, false, ""},
+		{"hello" + mark[:9], broken, "hello" + mark[:9], broken, true, ""},
+		{"hello", io.ErrUnexpectedEOF, "hello", io.ErrUnexpectedEOF, true, ""},
+		{"hello", errIdle, "hello", errIdle, false, ""},
+		{"hello" + told, io.EOF, "hello", nil, false, `{"traceId":"log"}`},
+		{told, io.EOF, "", nil, false, `{"traceId":"log"}`},
+		{"hello" + told + mark, io.EOF, "hello", io.ErrUnexpectedEOF, false, `{"traceId":"log"}`},
+		{"hello" + told[:len(told)-1], io.EOF, "hello" + told[:len(told)-1], nil, false, ""},
+		{"hello" + told, broken, "hello" + told, broken, true, ""},
 	} {
 		for n := 1; n <= len(one.text); n++ {
 			body := &gatewayBody{ReadCloser: &slow{one.text, n, one.last}}
 			got, err := io.ReadAll(bufio.NewReaderSize(body, 16))
 			if string(got) != one.want || !errors.Is(err, one.err) || (body.lost != nil) != one.lost {
 				t.Fatalf("%q in pieces of %d: %q, %v, lost %v", one.text, n, got, err, body.lost)
+			}
+			if shown := string(js.Stringify(body.shown)); body.shown != nil && shown != one.shown || body.shown == nil && one.shown != "" {
+				t.Fatalf("%q in pieces of %d shows %s", one.text, n, shown)
 			}
 		}
 	}
@@ -246,4 +258,72 @@ func TestAMarkHoldsNothingBack(t *testing.T) {
 	if n, err := (&gatewayBody{ReadCloser: in}).Read(p); err != nil || string(p[:n]) != half {
 		t.Errorf("%q, %v", p[:n], err)
 	}
+}
+
+// What the reader of an error gets to know comes after what the vendor said, which
+// decides alone what kind of error it is.
+func TestAnErrorIsExplained(t *testing.T) {
+	const failed = `data: {"error":{"message":"m-2 is busy","code":"busy"}}` + "\n\n"
+	told := string(errorBody) + `{"code":"paused","message":"m-2 is paused","retryAt":"later","traceId":"log"}`
+	for name, one := range map[string]struct {
+		header, text, late string
+		status             int
+		shown              bool
+	}{
+		"a refusal":                   {"marked", `{"error":{"message":"m-2 is busy"}}`, told, 400, true},
+		"an error in an answer":       {"marked", half + failed, told, 200, true},
+		"an error before the end":     {"marked", failed, "data: [DONE]\n\n" + told, 200, true},
+		"a vendor that broke off":     {"marked", half, told + string(interrupted), 200, true},
+		"a gateway from before this":  {"", `{"error":{"message":"m-2 is busy"}}`, "", 400, false},
+		"nothing more to say":         {"marked", half + failed, "", 200, false},
+		"something that is no object": {"marked", half + failed, string(errorBody) + "oops", 200, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := behind(t, func(out http.ResponseWriter, _ *http.Request) {
+				for name, value := range map[string]string{
+					"Agent-Runtime-Channel-Id": "c", "Agent-Runtime-Interruption": "marked", "Agent-Runtime-Error-Body": one.header, "Agent-Runtime-Model-Names": `["m-2"]`,
+					"Content-Type": map[bool]string{true: "text/event-stream", false: "application/json"}[one.status == 200],
+				} {
+					out.Header().Set(name, value)
+				}
+				out.WriteHeader(one.status)
+				_, _ = io.WriteString(out, one.text)
+				_ = http.NewResponseController(out).Flush()
+				// The gateway books the call in between.
+				time.Sleep(30 * time.Millisecond)
+				_, _ = io.WriteString(out, one.late)
+			})
+			request := ask(paid("openai", "m", "v1"))
+			request.Model = "chosen"
+			_, err := u.Call(t.Context(), request, none)
+			failure := failureOf(t, err)
+			want := "undefined"
+			if one.shown {
+				want = `{"code":"paused","message":"chosen is paused","retryAt":"later","traceId":"log"}`
+			}
+			if got := failure.Detail.Get("_responseBody"); one.shown && string(js.Stringify(got)) != want || !one.shown && !js.IsUndefined(got) {
+				t.Errorf("shows %v, not %s", got, want)
+			}
+			if failure.Type == "" && failure.Detail.Get("errorType") == js.Undefined || strings.Contains(string(js.Stringify(failure.Detail)), "m-2") {
+				t.Errorf("%+v", failure)
+			}
+		})
+	}
+}
+
+// A failed answer that does not end holds nobody up for long.
+func TestTheEndOfAFailedAnswerIsLimited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in, _ := io.Pipe()
+		began, body := time.Now(), &gatewayBody{ReadCloser: in}
+		body.finish(t.Context(), &modelruntime.Failure{})
+		if took := time.Since(began); took != tailTime || body.shown != nil {
+			t.Errorf("waited %s", took)
+		}
+		began = time.Now()
+		(&gatewayBody{ReadCloser: in}).finish(t.Context(), context.Canceled)
+		if took := time.Since(began); took != 0 {
+			t.Errorf("waited %s for an answer that did not fail", took)
+		}
+	})
 }

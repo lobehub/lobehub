@@ -19,7 +19,7 @@ let persistedFinishTypeMock: string | undefined;
 let compactMock = false;
 
 vi.mock('@/styles/density', () => ({
-  useDensity: () => ({ compact: compactMock }),
+  useDensity: () => ({ compact: compactMock, density: compactMock ? 'compact' : 'loose' }),
 }));
 
 vi.mock('react-i18next', () => ({

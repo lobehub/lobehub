@@ -80,7 +80,7 @@ describe('creating a generic webhook', () => {
     await createGenericWebhook(db, { userId }, { agentId });
     await createGenericWebhook(db, { userId }, { agentId });
 
-    mocks.limits.mockResolvedValue({ perMember: 2, topic: 2, user: 2 });
+    mocks.limits.mockResolvedValue({ topic: 2, user: 2, workspace: 2 });
     await expect(createGenericWebhook(db, { userId }, { agentId })).rejects.toBeInstanceOf(
       InboundWebhookLimitError,
     );

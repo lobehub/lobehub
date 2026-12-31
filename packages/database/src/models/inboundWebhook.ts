@@ -80,12 +80,12 @@ export interface InboundWebhookQuery {
 
 /** How many webhooks of all kinds may exist, checked when one is created. */
 export interface InboundWebhookLimits {
-  /** Rows in a workspace, for each of its active members. */
-  perMember: number;
   /** Subscriptions bound to one topic. */
   topic: number;
   /** One creator's rows in each scope: their personal space, or one workspace. */
   user: number;
+  /** Rows in a workspace, of all its members together, however many they are. */
+  workspace: number;
 }
 
 export class InboundWebhookConfigConflictError extends Error {
@@ -199,12 +199,7 @@ export class InboundWebhookModel {
         .select({ count: count() })
         .from(inboundWebhooks)
         .where(eq(inboundWebhooks.workspaceId, this.workspaceId));
-      const members = await InboundWebhookModel.activeMemberCount(
-        tx as unknown as LobeChatDatabase,
-        this.workspaceId,
-      );
-      if (workspaceCount.count >= limits.perMember * Math.max(1, members))
-        throw new InboundWebhookLimitError('workspace');
+      if (workspaceCount.count >= limits.workspace) throw new InboundWebhookLimitError('workspace');
     }
     const [userCount] = await tx
       .select({ count: count() })

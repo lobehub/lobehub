@@ -120,18 +120,26 @@ viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: 
 // After an update, the viewer apps not open now get the new viewer (an open one on its next open).
 DispatchQueue.global(qos: .utility).async { proxies.refreshStale() }
 runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.show(locale: locale) } }
-runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
+/// Makes (or refreshes) another computer's viewer app and opens it. `rdp`: straight into High
+/// Performance (a running viewer hears it as a notification; a launch would not reach it).
+@Sendable func openViewer(_ deviceId: String, name: String, relayOnly: Bool, udid: String?, rdp: Bool = false) {
   DispatchQueue.main.async {
     do {
       let app = try proxies.ensure(.init(deviceId: deviceId, macName: name))
-      // Open already: it shows the Simulator asked for (a launch would not reach it).
-      if let udid, let identifier = Bundle(url: app)?.bundleIdentifier,
+      if let identifier = Bundle(url: app)?.bundleIdentifier,
          !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty {
-        DistributedNotificationCenter.default().postNotificationName(
-          Notification.Name("com.lobehub.remote.select"), object: identifier, userInfo: ["udid": udid], deliverImmediately: true)
+        // Open already: it shows the Simulator asked for, or goes to High Performance.
+        if let udid {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.select"), object: identifier, userInfo: ["udid": udid], deliverImmediately: true)
+        }
+        if rdp {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.rdp"), object: identifier, userInfo: nil, deliverImmediately: true)
+        }
       }
       let configuration = NSWorkspace.OpenConfiguration()
-      configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? [])
+      configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? []) + (rdp ? ["--rdp"] : [])
       configuration.activates = true
       NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
         if let error { log("could not open the viewer of \(name): \(error.localizedDescription)") }
@@ -141,6 +149,12 @@ runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
     }
   }
 }
+runtime.onOpenViewer = { deviceId, name, relayOnly, udid in openViewer(deviceId, name: name, relayOnly: relayOnly, udid: udid) }
+// LobeHub Remote's home page: the person's computers, read with the sign-in LobeHub hands over.
+let homeFeed = HomeFeed()
+viewers.home = homeFeed
+runtime.onGatewayConfig = { homeFeed.setConfig($0) }
+viewers.onOpenViewer = { deviceId, name, rdp in openViewer(deviceId, name: name, relayOnly: false, udid: nil, rdp: rdp) }
 viewers.onPopOut = { request in
   DispatchQueue.main.async {
     do {
@@ -172,6 +186,8 @@ do {
   try runtime.start()
   let peers = PeerCheck.forThisProcess()
   viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0, cdhashes: proxies.cdhashes) }) { viewers.attach($0) }
+  // LobeHub Remote (the template in LobeHub.app) finds this helper's viewer socket here.
+  if let host = HelperEndpoint.host(of: Bundle.main.bundleURL) { HelperEndpoint.write(viewerSocket: viewerSocket, host: host) }
 } catch HelperError.alreadyRunning {
   exit(0)
 } catch {

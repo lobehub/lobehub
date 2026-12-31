@@ -118,6 +118,10 @@ public final class ProxyAppController: NSObject {
 
   private func connected() {
     started = true
+    let info = Bundle.main.infoDictionary ?? [:]
+    let name = info["LHRemoteName"] as? String ?? deviceId
+    RemoteHistory.shared.record(RecentEntry(deviceId: deviceId, name: name, bundleId: bundleId,
+                                            appName: ProxyAppScan.read(Bundle.main.bundleURL)?.appName))
     askForMenus()
     // Coming to the front: the menus may have changed meanwhile (another document, another state).
     activation = activation ?? NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
