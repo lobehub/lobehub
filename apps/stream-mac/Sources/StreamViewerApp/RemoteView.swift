@@ -200,6 +200,12 @@ public final class RemoteView: NSView {
     onPointerInside?(inside)
   }
 
+  /// The frame on screen now (macOS 14.4 and later), for the home page's picture of this computer.
+  public var displayedPicture: CVPixelBuffer? {
+    guard #available(macOS 14.4, *) else { return nil }
+    return display.sampleBufferRenderer.displayedPixelBuffer()
+  }
+
   /// Covers the stream with its last picture, blurred. False when there is none to take.
   @discardableResult
   public func coverWithLastPicture() -> Bool {
