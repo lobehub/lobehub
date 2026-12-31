@@ -25,6 +25,10 @@ const COMPACT = ':is(html[data-density="compact"] *)';
 const STACK_OVERLAP = '-6px';
 
 const styles = stylex.create({
+  // The stack's own box; its children carry the overlap (stackedAvatar, overflowCount).
+  avatars: {
+    flex: 'none',
+  },
   bareRoot: {
     marginBlock: '-6px',
     marginInline: '-8px',
@@ -123,7 +127,7 @@ const RunningAgentAvatars = memo<{ running: InboxTopic[] }>(({ running }) => {
   if (shown.length === 0) return null;
 
   return (
-    <Flexbox horizontal align={'center'} flex={'none'}>
+    <Flexbox horizontal align={'center'} className={stylex.props(styles.avatars).className}>
       {shown.map((agentId) => (
         <StackedAgentAvatar agentId={agentId} key={agentId} />
       ))}
