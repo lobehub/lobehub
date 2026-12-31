@@ -105,7 +105,10 @@ per-scope overrides. A read with a safe answer without Redis (`[]`, `0`, unknown
 A read whose caller must not take "no Redis" for "empty" uses `getPatientRedisServiceClient(scope)`,
 which reads through an open circuit. Add a separate connection only for a
 transport requirement such as pub/sub or blocking commands, or for another Redis instance:
-`getInternalRedisClient()` is the `CONFIG_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
+`getInternalRedisClient()` is the `CONFIG_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. `getEngineRedisClient()` (`modules/Redis/engine.ts`) is the
+`AGENT_RUNTIME_REDIS_URL` connection, to the Redis of the Go agent engine: no scope prefix either, one key
+per command (it may run in cluster mode), and tuned for small commands on request paths. It is not
+`getAgentRuntimeRedisClient()`, which connects to `REDIS_URL` for the previous engine. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.
 `cache.ts` holds the generic cache/claim policy (read-through caching, the atomic claim with its
 process-local fallback) internal to this directory: it is not re-exported, so callers cannot reach
