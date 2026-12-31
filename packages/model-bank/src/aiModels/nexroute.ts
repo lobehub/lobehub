@@ -6,7 +6,7 @@ import type {
   AITTSModelCard,
 } from '../types/aiModel';
 
-// https://nexroute.run/v1/models — prices in USD as published there on 2026-12-24
+// https://nexroute.run/v1/models — prices in USD as published there on 2026-12-31
 
 const nexrouteChatModels: AIChatModelCard[] = [
   {
@@ -20,8 +20,8 @@ const nexrouteChatModels: AIChatModelCard[] = [
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 0.016439, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.060276, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.013151, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.048221, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -68,8 +68,8 @@ const nexrouteChatModels: AIChatModelCard[] = [
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 0.015, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.012, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.06, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -85,8 +85,8 @@ const nexrouteChatModels: AIChatModelCard[] = [
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 0.0085, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.0425, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.0068, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.034, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -113,8 +113,8 @@ const nexrouteChatModels: AIChatModelCard[] = [
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 0.05, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.16, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.04, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.128, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -130,26 +130,8 @@ const nexrouteChatModels: AIChatModelCard[] = [
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 0.04, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-    type: 'chat',
-  },
-  {
-    abilities: {
-      reasoning: true,
-      vision: true,
-    },
-    description: 'Fast 9B vision model for detection, pointing, OCR and structured output.',
-    displayName: 'moondream3.1-9b-a2b',
-    enabled: true,
-    id: 'moondream3.1-9b-a2b',
-    pricing: {
-      currency: 'USD',
-      units: [
-        { name: 'textInput', rate: 0.0818181, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.2727273, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.032, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.096, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -194,8 +176,8 @@ const nexrouteChatModels: AIChatModelCard[] = [
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput', rate: 0.0175, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.525, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.014, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.42, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     type: 'chat',
@@ -211,7 +193,7 @@ const nexrouteEmbeddingModels: AIEmbeddingModelCard[] = [
     maxDimension: 768,
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.0025, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'textInput', rate: 0.002, strategy: 'fixed', unit: 'millionTokens' }],
     },
     type: 'embedding',
   },
@@ -223,7 +205,7 @@ const nexrouteEmbeddingModels: AIEmbeddingModelCard[] = [
     maxDimension: 1024,
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.005, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'textInput', rate: 0.004, strategy: 'fixed', unit: 'millionTokens' }],
     },
     type: 'embedding',
   },
@@ -235,7 +217,7 @@ const nexrouteEmbeddingModels: AIEmbeddingModelCard[] = [
     maxDimension: 1024,
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.0032181, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'textInput', rate: 0.004, strategy: 'fixed', unit: 'millionTokens' }],
     },
     type: 'embedding',
   },
@@ -259,7 +241,7 @@ const nexrouteEmbeddingModels: AIEmbeddingModelCard[] = [
     maxDimension: 768,
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.0004608, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'textInput', rate: 0.008, strategy: 'fixed', unit: 'millionTokens' }],
     },
     type: 'embedding',
   },
@@ -283,7 +265,7 @@ const nexrouteEmbeddingModels: AIEmbeddingModelCard[] = [
     maxDimension: 1024,
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.0032181, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'textInput', rate: 0.004, strategy: 'fixed', unit: 'millionTokens' }],
     },
     type: 'embedding',
   },
@@ -297,7 +279,7 @@ const nexrouteImageModels: AIImageModelCard[] = [
     id: 'flux-1-schnell',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'imageGeneration', rate: 0.001, strategy: 'fixed', unit: 'image' }],
+      units: [{ name: 'imageGeneration', rate: 0.0008, strategy: 'fixed', unit: 'image' }],
     },
     type: 'image',
   },
@@ -308,7 +290,7 @@ const nexrouteImageModels: AIImageModelCard[] = [
     id: 'flux-2-dev',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'imageGeneration', rate: 0.0224727, strategy: 'fixed', unit: 'image' }],
+      units: [{ name: 'imageGeneration', rate: 0.112, strategy: 'fixed', unit: 'image' }],
     },
     type: 'image',
   },
@@ -319,7 +301,7 @@ const nexrouteImageModels: AIImageModelCard[] = [
     id: 'flux-2-klein-4b',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'imageGeneration', rate: 0.001, strategy: 'fixed', unit: 'image' }],
+      units: [{ name: 'imageGeneration', rate: 0.002, strategy: 'fixed', unit: 'image' }],
     },
     type: 'image',
   },
@@ -330,7 +312,7 @@ const nexrouteImageModels: AIImageModelCard[] = [
     id: 'flux-2-klein-9b',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'imageGeneration', rate: 0.003, strategy: 'fixed', unit: 'image' }],
+      units: [{ name: 'imageGeneration', rate: 0.0024, strategy: 'fixed', unit: 'image' }],
     },
     type: 'image',
   },
@@ -344,7 +326,7 @@ const nexrouteTTSModels: AITTSModelCard[] = [
     id: 'aura-2-en',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 15, strategy: 'fixed', unit: 'millionCharacters' }],
+      units: [{ name: 'textInput', rate: 12, strategy: 'fixed', unit: 'millionCharacters' }],
     },
     type: 'tts',
   },
@@ -355,7 +337,7 @@ const nexrouteTTSModels: AITTSModelCard[] = [
     id: 'aura-2-es',
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 15, strategy: 'fixed', unit: 'millionCharacters' }],
+      units: [{ name: 'textInput', rate: 12, strategy: 'fixed', unit: 'millionCharacters' }],
     },
     type: 'tts',
   },
@@ -367,10 +349,10 @@ const nexrouteASRModels: AIASRModelCard[] = [
     displayName: 'nova-3',
     enabled: true,
     id: 'nova-3',
-    // $0.00215 per minute => $0.0000358333 per second
+    // $0.00172 per minute => $0.0000286667 per second
     pricing: {
       currency: 'USD',
-      units: [{ name: 'audioInput', rate: 0.0000358333, strategy: 'fixed', unit: 'second' }],
+      units: [{ name: 'audioInput', rate: 0.0000286667, strategy: 'fixed', unit: 'second' }],
     },
     type: 'asr',
   },
@@ -379,10 +361,10 @@ const nexrouteASRModels: AIASRModelCard[] = [
     displayName: 'whisper',
     enabled: true,
     id: 'whisper',
-    // $0.000225 per minute => $0.00000375 per second
+    // $0.00018 per minute => $0.000003 per second
     pricing: {
       currency: 'USD',
-      units: [{ name: 'audioInput', rate: 0.00000375, strategy: 'fixed', unit: 'second' }],
+      units: [{ name: 'audioInput', rate: 0.000003, strategy: 'fixed', unit: 'second' }],
     },
     type: 'asr',
   },
@@ -391,10 +373,10 @@ const nexrouteASRModels: AIASRModelCard[] = [
     displayName: 'whisper-large-v3-turbo',
     enabled: true,
     id: 'whisper-large-v3-turbo',
-    // $0.000099 per minute => $0.00000165 per second
+    // $0.000079 per minute => $0.0000013167 per second
     pricing: {
       currency: 'USD',
-      units: [{ name: 'audioInput', rate: 0.00000165, strategy: 'fixed', unit: 'second' }],
+      units: [{ name: 'audioInput', rate: 0.0000013167, strategy: 'fixed', unit: 'second' }],
     },
     type: 'asr',
   },
