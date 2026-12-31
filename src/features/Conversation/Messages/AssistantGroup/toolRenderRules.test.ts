@@ -196,6 +196,18 @@ describe('views the turn delivers', () => {
     expect(isViewTool(board('listBoards', { content: 'x', id: 'r', state: {} }))).toBe(false);
   });
 
+  it('stays a view for a call saved under the id the tool had before its rename', () => {
+    registerViewTool('builtin-app', ['createApp']);
+    expect(
+      isViewTool({
+        apiName: 'createApp',
+        id: 'a',
+        identifier: 'lobe-app',
+        result: { content: 'x', id: 'r', state: {} },
+      } as any),
+    ).toBe(true);
+  });
+
   it('breaks out of a collapsed run, and leaves the fold to lifting', () => {
     expect(getBreakoutPredicate({})(card(drawn))).toBe(true);
     expect(getBreakoutPredicate({ showImageReads: false })(card(drawn))).toBe(true);
