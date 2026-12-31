@@ -2,7 +2,8 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 
 import type { AgentRunLocalProxyEgress, AgentRunLocalProxyEgressProtocol } from '@lobechat/types';
-import { type Dispatcher, fetch as undiciFetch, ProxyAgent, Socks5ProxyAgent } from 'undici';
+import type { Dispatcher } from 'undici';
+import * as undici from 'undici';
 
 const ALLOWED_PROTOCOLS = new Set<AgentRunLocalProxyEgressProtocol>([
   'http',
@@ -165,7 +166,7 @@ export async function createEgressProxyFetch(
 
   let dispatcher: Dispatcher;
   if (proxy.protocol === 'socks5' || proxy.protocol === 'socks5h') {
-    dispatcher = new Socks5ProxyAgent(`socks5://${formattedHost}:${proxy.port}`, {
+    dispatcher = new undici.Socks5ProxyAgent(`socks5://${formattedHost}:${proxy.port}`, {
       connectTimeout: timeoutMs,
       ...(proxy.username !== undefined ? { username: proxy.username } : {}),
       ...(proxy.password !== undefined ? { password: proxy.password } : {}),
@@ -175,7 +176,7 @@ export async function createEgressProxyFetch(
       proxy.username !== undefined
         ? `Basic ${Buffer.from(`${proxy.username}:${proxy.password ?? ''}`).toString('base64')}`
         : undefined;
-    dispatcher = new ProxyAgent({
+    dispatcher = new undici.ProxyAgent({
       connectTimeout: timeoutMs,
       ...(token ? { token } : {}),
       uri: `${proxy.protocol}://${formattedHost}:${proxy.port}`,
@@ -183,8 +184,8 @@ export async function createEgressProxyFetch(
   }
 
   const proxiedFetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-    undiciFetch(input as Parameters<typeof undiciFetch>[0], {
-      ...(init as Parameters<typeof undiciFetch>[1]),
+    undici.fetch(input as Parameters<typeof undici.fetch>[0], {
+      ...(init as Parameters<typeof undici.fetch>[1]),
       dispatcher,
     })) as unknown as typeof fetch;
 
