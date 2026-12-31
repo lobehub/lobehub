@@ -113,7 +113,7 @@ const ResizeHandle = ({ layout, onResize }: ResizeHandleProps) => {
     <button
       data-resize-handle
       aria-label={t('layout.resize')}
-      {...stylex.props(gridStyles.resizeHandle, active && gridStyles.resizeHandleActive)}
+      {...stylex.props(gridStyles.resizeHandle)}
       data-active={active}
       title={t('layout.resize')}
       type={'button'}

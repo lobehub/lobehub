@@ -243,10 +243,12 @@ export const inspectorStyles = stylex.create({
   workspace: {
     overflow: 'hidden',
     display: 'grid',
+    // Disjoint ranges written out: StyleX would rewrite overlapping max-widths to
+    // `width >= 560.01px`, which Chromium matches at exactly 560px.
     gridTemplateColumns: {
       'default': '220px minmax(360px, 1fr) 300px',
-      '@media (max-width: 1200px)': '190px minmax(360px, 1fr) 260px',
-      '@media (max-width: 900px)': '170px minmax(0, 1fr)',
+      '@media (min-width: 900.02px) and (max-width: 1200px)': '190px minmax(360px, 1fr) 260px',
+      '@media (min-width: 560.02px) and (max-width: 900px)': '170px minmax(0, 1fr)',
       '@media (max-width: 560px)': '140px minmax(0, 1fr)',
     },
     flex: '1',
