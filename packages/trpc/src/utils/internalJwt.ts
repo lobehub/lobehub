@@ -346,6 +346,42 @@ export const signDeviceExecToken = async (params: {
     }),
   );
 
+/** Lifetime of a device stream token. The viewer asks for another to go on watching. */
+export const DEVICE_STREAM_TOKEN_TTL_SECONDS = 5 * 60;
+
+/**
+ * Sign the ticket that lets `userId` into the device gateway connections of
+ * `ownerId`, to watch or control the one device `deviceId` (the owner's
+ * personal id for it). Mint it ONLY for a grant the owner gave that holds now:
+ * the gateway knows no grants, it only stops the stream when the ticket runs
+ * out or the server revokes `grantId`. It never outlives the grant.
+ */
+export const signDeviceStreamToken = async (params: {
+  access: 'control' | 'view';
+  deviceId: string;
+  grantExpiresAt: Date;
+  grantId: string;
+  ownerId: string;
+  userId: string;
+  /** Shown to the owner while the viewer is connected. */
+  viewerName?: string;
+}): Promise<{ expiresAt: string; token: string }> => {
+  const left = Math.floor((params.grantExpiresAt.getTime() - Date.now()) / 1000);
+  return withExpiry(
+    await issueToken('device-stream', {
+      claims: {
+        access: params.access,
+        device_id: params.deviceId,
+        grant_id: params.grantId,
+        owner_id: params.ownerId,
+        viewer_name: params.viewerName,
+      },
+      expires: `${Math.max(1, Math.min(left, DEVICE_STREAM_TOKEN_TTL_SECONDS))}s`,
+      subject: params.userId,
+    }),
+  );
+};
+
 /** Device-only identity. This verifier is not an alternative to OIDC user authentication. */
 export interface ManagedDevicePrincipal {
   deviceId: string;

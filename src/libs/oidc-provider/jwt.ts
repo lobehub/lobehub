@@ -6,6 +6,7 @@ import {
 } from '@lobechat/const';
 import {
   DEVICE_EXEC_JWT_PURPOSE,
+  DEVICE_STREAM_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
@@ -36,6 +37,7 @@ const log = debug('oidc-jwt');
 /** See `@lobechat/types` `deviceGatewayToken`: these tokens are not logins. */
 const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
   DEVICE_EXEC_JWT_PURPOSE,
+  DEVICE_STREAM_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
