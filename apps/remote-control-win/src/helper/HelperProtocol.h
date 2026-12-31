@@ -51,6 +51,8 @@ struct PublishingSession {
   double startedAt = 0;
   std::string viewerName;
   std::optional<std::vector<std::string>> windows;
+  // What someone else watching on a grant may do, view or control; absent for the owner's own devices.
+  std::optional<std::string> guest = std::nullopt;
 };
 
 // App → helper.

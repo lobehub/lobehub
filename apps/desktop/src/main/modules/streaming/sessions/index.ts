@@ -271,6 +271,10 @@ export class StreamingRuntime {
         get display() {
           return menuT('streaming.desktop');
         },
+        guest: (viewer, access) =>
+          menuT(access === 'control' ? 'streaming.guestControl' : 'streaming.guestView', {
+            viewer,
+          }),
         get title() {
           return menuT('streaming.title');
         },

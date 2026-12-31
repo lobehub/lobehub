@@ -1,6 +1,7 @@
 #include "stream/SessionManager.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace lobe::stream {
 
@@ -13,6 +14,18 @@ double EpochMs() {
   return static_cast<double>(duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
 }
 
+// The gateway takes no token good for longer, so neither does a PC whose clock runs behind.
+constexpr double kMaxGuestMs = 15 * 60 * 1000;
+// How often a guest's end is checked against the wall clock: a wait alone stops while the PC sleeps.
+constexpr double kGuestCheckMs = 1000;
+
+// Reasons the viewer acts on, which go with a reject; a guest also has to know whether asking again
+// makes sense.
+bool ToldTo(const std::string &reason, bool guest) {
+  return reason == "host_restarting" ||
+         (guest && (reason == "disconnected_on_host" || reason == "grant_expired" || reason == "host_reconnected"));
+}
+
 std::optional<std::string> PayloadString(const json &payload, const char *key) {
   if (!payload.is_object()) return std::nullopt;
   auto it = payload.find(key);
@@ -22,8 +35,10 @@ std::optional<std::string> PayloadString(const json &payload, const char *key) {
 
 }  // namespace
 
-SessionManager::SessionManager(DesktopPlatform &platform, Handlers handlers, SessionTiming timing, std::string bindAddress)
-    : platform_(platform), handlers_(std::move(handlers)), timing_(timing), bindAddress_(std::move(bindAddress)) {}
+SessionManager::SessionManager(DesktopPlatform &platform, Handlers handlers, SessionTiming timing, std::string bindAddress,
+                               std::filesystem::path refusedGrantsFile)
+    : platform_(platform), handlers_(std::move(handlers)), timing_(timing), bindAddress_(std::move(bindAddress)),
+      refusedGrants_(std::move(refusedGrantsFile)) {}
 
 SessionManager::~SessionManager() {
   EndAll("host_stopped");
@@ -36,6 +51,16 @@ void SessionManager::Handle(gateway::StreamSignalDelivery delivery) {
 
 void SessionManager::End(const std::string &sessionId) {
   queue_.Post([this, sessionId] { Finish(sessionId, "disconnected_on_host", true); });
+}
+
+void SessionManager::GatewayConnected() {
+  queue_.Post([this] {
+    std::vector<std::string> guests;
+    for (const auto &[id, session] : sessions_) {
+      if (session->guest) guests.push_back(id);
+    }
+    for (const auto &id : guests) Finish(id, "host_reconnected", true);
+  });
 }
 
 void SessionManager::EndAll(const std::string &reason) {
@@ -56,6 +81,7 @@ std::vector<helper::PublishingSession> SessionManager::Publishing() {
       entry.startedAt = session->startedAt;
       entry.viewerName = *session->viewerName;
       if (session->streaming) entry.source = helper::SessionSource{"display", std::nullopt};
+      if (session->guest) entry.guest = session->guest->control ? "control" : "view";
       out.push_back(std::move(entry));
     }
   });
@@ -65,6 +91,11 @@ std::vector<helper::PublishingSession> SessionManager::Publishing() {
 
 void SessionManager::OnSignal(const gateway::StreamSignalDelivery &message) {
   if (message.kind == "open") {
+    if (auto reason = Refusal(message)) {
+      Log("stream session " + message.sessionId + ": guest turned down: " + *reason);
+      Send("reject", {{"reason", *reason}}, message.sessionId, message.fromDeviceId);
+      return;
+    }
     std::vector<std::string> replaced;
     for (const auto &[id, session] : sessions_) {
       if (session->peer == message.fromDeviceId) replaced.push_back(id);
@@ -82,11 +113,41 @@ void SessionManager::OnSignal(const gateway::StreamSignalDelivery &message) {
     auto candidate = PayloadString(message.payload, "candidate");
     auto mid = PayloadString(message.payload, "mid");
     if (candidate && mid) session.rtc->AddRemoteCandidate(*candidate, *mid);
+  } else if (message.kind == "guest_renewed") {
+    if (message.guest && session.guest && message.guest->grantId == session.guest->grantId) {
+      session.guest->expiresAt = message.guest->expiresAt;
+      WatchGuest(session);
+    }
   } else if (message.kind == "close") {
-    Finish(session.id, "peer_closed", false);
+    Finish(session.id, PayloadString(message.payload, "reason").value_or("peer_closed"), false);
   } else if (message.kind == "reject") {
     Finish(session.id, message.RejectReason().value_or("rejected"), false);
   }
+}
+
+std::optional<std::string> SessionManager::Refusal(const gateway::StreamSignalDelivery &open) {
+  if (!open.guest) {
+    // Named a guest by the gateway without the grant that says what it may do.
+    return open.fromDeviceId.rfind("guest:", 0) == 0 ? std::optional<std::string>("not_granted") : std::nullopt;
+  }
+  if (refusedGrants_.Contains(open.guest->grantId, EpochMs())) return "disconnected_on_host";
+  if (open.guest->expiresAt <= EpochMs()) return "grant_expired";
+  return std::nullopt;
+}
+
+void SessionManager::WatchGuest(Session &session) {
+  if (session.guestTimer) queue_.Cancel(session.guestTimer);
+  double now = EpochMs();
+  session.guest->expiresAt = std::min(session.guest->expiresAt, now + kMaxGuestMs);
+  double left = std::max(0.0, session.guest->expiresAt - now);
+  auto wait = std::chrono::milliseconds(static_cast<int64_t>(std::ceil(std::min(left, kGuestCheckMs))));
+  session.guestTimer = queue_.PostAfter(wait, [this, sessionId = session.id] {
+    auto it = sessions_.find(sessionId);
+    if (it == sessions_.end()) return;
+    it->second->guestTimer = 0;
+    if (it->second->guest->expiresAt <= EpochMs()) Finish(sessionId, "grant_expired", true);
+    else WatchGuest(*it->second);
+  });
 }
 
 void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
@@ -147,6 +208,7 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
   session->peer = peer;
   session->startedAt = EpochMs();
   session->rtc = std::move(rtc);
+  session->guest = open.guest;
 
   DesktopController::Deps deps;
   deps.platform = &platform_;
@@ -158,8 +220,15 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
       if (it != sessions_.end() && it->second->controller) work(*it->second->controller);
     });
   };
-  deps.requestConsent = [this, peer](const std::string &viewerName, const std::optional<std::string> &credential,
-                                     std::function<void(ConsentAnswer)> answer) {
+  if (open.guest) deps.guest = open.guest->control ? GuestAccess::Control : GuestAccess::View;
+  deps.requestConsent = [this, peer, isGuest = open.guest.has_value()](const std::string &viewerName,
+                                                                       const std::optional<std::string> &credential,
+                                                                       std::function<void(ConsentAnswer)> answer) {
+    // The owner agreed to this grant where it was asked for; nobody need be at this PC.
+    if (isGuest) {
+      answer(ConsentAnswer{true, std::nullopt});
+      return;
+    }
     if (!handlers_.requestConsent) {
       answer(ConsentAnswer{});
       return;
@@ -169,7 +238,9 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
   deps.publishing = [this, sessionId](const std::string &viewerName, bool streaming) {
     auto it = sessions_.find(sessionId);
     if (it == sessions_.end()) return;
-    it->second->viewerName = viewerName;
+    // A guest goes by the name of its account, not by what its app calls itself.
+    const auto &guest = it->second->guest;
+    it->second->viewerName = guest && guest->name ? *guest->name : viewerName;
     it->second->streaming = streaming;
     if (handlers_.changed) handlers_.changed();
   };
@@ -189,6 +260,7 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
   Log("stream session " + sessionId + ": opened by " + peer + ", " + std::to_string(servers.size()) + " ICE server(s)");
   PeerSession *rtcPointer = session->rtc.get();
   sessions_[sessionId] = std::move(session);
+  if (open.guest) WatchGuest(*sessions_[sessionId]);
   rtcPointer->Start();
 }
 
@@ -202,7 +274,8 @@ void SessionManager::StateChanged(const std::string &sessionId, const std::strin
   if (state == "connected") {
     if (session.connectTimer) queue_.Cancel(session.connectTimer);
     session.connectTimer = 0;
-  } else if (state == "disconnected") {
+  } else if (state == "disconnected" || state == "closed") {
+    // Closed from the other end: its own word on why may still be on its way, or never come.
     session.disconnectTimer = queue_.PostAfter(timing_.disconnectGrace, [this, sessionId] {
       auto it = sessions_.find(sessionId);
       if (it == sessions_.end()) return;
@@ -221,9 +294,13 @@ void SessionManager::Finish(const std::string &sessionId, const std::string &rea
   sessions_.erase(it);
   if (session->connectTimer) queue_.Cancel(session->connectTimer);
   if (session->disconnectTimer) queue_.Cancel(session->disconnectTimer);
+  if (session->guestTimer) queue_.Cancel(session->guestTimer);
+  // A token still good for minutes must not let a guest the person here disconnected straight back in.
+  if (session->guest && reason == "disconnected_on_host" && !refusedGrants_.Add(session->guest->grantId, EpochMs()))
+    Log("could not save the grant refused here; it is refused until this program restarts");
   if (notifyPeer) {
-    // A reason the viewer acts on goes with a reject; a plain close reads as the PC ending it.
-    if (reason == "host_restarting") Send("reject", {{"reason", reason}}, session->id, session->peer);
+    // A plain close reads as the PC ending it.
+    if (ToldTo(reason, session->guest.has_value())) Send("reject", {{"reason", reason}}, session->id, session->peer);
     else Send("close", json(), session->id, session->peer);
   }
   Log("stream session " + session->id + " ended: " + reason);

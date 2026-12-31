@@ -75,8 +75,11 @@ std::string Encode(const AuthMessage &message) {
   json value = {{"type", "auth"}, {"token", message.token}};
   if (message.tokenType) value["tokenType"] = *message.tokenType;
   if (message.clientVersion) value["clientVersion"] = *message.clientVersion;
-  if (message.capabilities)
-    value["capabilities"] = {{"streaming", {{"desktop", message.capabilities->desktop}, {"simulator", message.capabilities->simulator}}}};
+  if (message.capabilities) {
+    json streaming = {{"desktop", message.capabilities->desktop}, {"simulator", message.capabilities->simulator}};
+    if (message.capabilities->guests) streaming["guests"] = true;
+    value["capabilities"] = {{"streaming", streaming}};
+  }
   return value.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
@@ -113,6 +116,15 @@ std::optional<Incoming> ParseIncoming(std::string_view text) {
   delivery.kind = *kind;
   delivery.sessionId = *session;
   if (auto it = value.find("payload"); it != value.end()) delivery.payload = *it;
+  if (auto it = value.find("guest"); it != value.end() && !it->is_null()) {
+    // A guest whose grant cannot be read is dropped whole, never taken for one of the owner's devices.
+    if (!it->is_object()) return std::nullopt;
+    auto access = OptionalString(*it, "access");
+    auto grant = OptionalString(*it, "grantId");
+    auto expires = it->find("expiresAt");
+    if (!access || !grant || expires == it->end() || !expires->is_number()) return std::nullopt;
+    delivery.guest = StreamGuest{*access == "control", expires->get<double>(), *grant, OptionalString(*it, "name")};
+  }
   if (auto it = value.find("relayUnavailable"); it != value.end() && it->is_boolean()) delivery.relayUnavailable = it->get<bool>();
   if (auto it = value.find("relayQuota"); it != value.end() && it->is_object()) {
     RelayQuota quota;

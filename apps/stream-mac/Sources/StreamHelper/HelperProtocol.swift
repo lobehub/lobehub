@@ -1,4 +1,5 @@
 import Foundation
+import StreamPublisher
 
 /// The local link to LobeHub's main process; the TypeScript side is
 /// apps/desktop/src/main/modules/streaming/native/protocol.ts and both test the shared fixtures.
@@ -39,8 +40,11 @@ public struct PublishingSession: Codable, Equatable, Sendable {
   public var viewerName: String
   /// The windows it streams on their own (fusion windows), by title.
   public var windows: [String]?
-  public init(id: String, source: Source?, startedAt: Double, viewerName: String, windows: [String]? = nil) {
+  /// What someone else watching on a grant may do; absent for the owner's own devices.
+  public var guest: GuestAccess?
+  public init(id: String, source: Source?, startedAt: Double, viewerName: String, windows: [String]? = nil, guest: GuestAccess? = nil) {
     self.id = id; self.source = source; self.startedAt = startedAt; self.viewerName = viewerName; self.windows = windows
+    self.guest = guest
   }
 }
 

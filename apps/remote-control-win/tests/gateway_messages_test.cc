@@ -34,6 +34,27 @@ TEST(GatewayMessages, AuthMessageMatchesTheTypeScriptClient) {
   EXPECT_EQ(json::parse(EncodeHeartbeat()), json::parse(R"({"type":"heartbeat"})"));
 }
 
+TEST(GatewayMessages, SaysItHostsGuestsAndReadsWhatTheirGrantAllows) {
+  AuthMessage auth{Capabilities{true, false, true}, std::nullopt, "t", std::nullopt};
+  EXPECT_EQ(json::parse(Encode(auth))["capabilities"]["streaming"], (json{{"desktop", true}, {"guests", true}, {"simulator", false}}));
+  auto open = [](const std::string &guest) {
+    return ParseIncoming(R"({"type":"stream_signal","fromDeviceId":"guest:g1","kind":"open","sessionId":"s1","guest":)" + guest + "}");
+  };
+  auto read = open(R"({"userId":"u2","name":"Mia","grantId":"g1","access":"control","expiresAt":1766880000000})");
+  ASSERT_TRUE(read);
+  const auto &guest = std::get<StreamSignalDelivery>(*read).guest;
+  ASSERT_TRUE(guest);
+  EXPECT_TRUE(guest->control);
+  EXPECT_EQ(guest->grantId, "g1");
+  EXPECT_EQ(guest->name, "Mia");
+  EXPECT_EQ(guest->expiresAt, 1766880000000.0);
+  // Only the word itself gives control.
+  EXPECT_FALSE(std::get<StreamSignalDelivery>(*open(R"({"grantId":"g1","access":"admin","expiresAt":1})")).guest->control);
+  // A grant that cannot be read lets nobody in as one of the owner's devices.
+  EXPECT_FALSE(open(R"({"grantId":"g1","access":"view"})"));
+  EXPECT_FALSE(open(R"("g1")"));
+}
+
 TEST(GatewayMessages, StreamSignalCarriesAnyPayload) {
   StreamSignal signal{"candidate", json{{"candidate", "a=x"}, {"mid", "0"}}, "s-123456789", "mac"};
   EXPECT_EQ(json::parse(Encode(signal)), json::parse(R"({"type":"stream_signal","kind":"candidate","sessionId":"s-123456789",

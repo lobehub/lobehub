@@ -51,6 +51,18 @@ TEST(PresencePill, CountsTheOthersWhenSeveralWatch) {
             L" and 2 other devices are controlling this PC");
 }
 
+TEST(PresencePill, SaysAGuestWhoMayOnlyWatchIsWatching) {
+  auto mia = Session("Mia", 0), lin = Session("Lin", 0);
+  mia.guest = lin.guest = "view";
+  EXPECT_EQ(ui::TextFor("zh-CN", {mia}).message, L" 正在看这台电脑的屏幕");
+  EXPECT_EQ(ui::TextFor("en-US", {mia}).message, L" is watching this PC");
+  EXPECT_EQ(ui::TextFor("en-US", {mia, lin}).message, L" and 1 other are watching this PC");
+  // One who may control counts as controlling, whoever else only watches.
+  lin.guest = "control";
+  EXPECT_EQ(ui::TextFor("en-US", {lin}).message, L" is controlling this PC");
+  EXPECT_EQ(ui::TextFor("zh-CN", {mia, lin}).message, L" 等 2 台设备正在远程控制这台电脑");
+}
+
 TEST(PresencePill, FormatsHowLongItHasRun) {
   EXPECT_EQ(ui::FormatElapsed(0), L"00:00");
   EXPECT_EQ(ui::FormatElapsed(754), L"12:34");

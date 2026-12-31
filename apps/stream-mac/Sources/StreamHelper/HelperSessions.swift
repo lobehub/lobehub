@@ -7,7 +7,8 @@ import StreamPublisher
 /// sessions/sessionManager.ts runs the publisher role: an `open` starts a session (a viewer reopening
 /// replaces its previous one), offer/answer/candidate signals reach its PeerConnection, and it ends
 /// when the peer closes or rejects, when it never connects, when its connection stays down, or when
-/// the app says so.
+/// the app says so. A guest (someone the owner gave a grant) is let in by the grant instead of the
+/// dialog, kept to what it allows, and ends with it.
 public final class HelperSessions: SessionHost, @unchecked Sendable {
   public struct Timing: Sendable {
     public var connectTimeout: TimeInterval
@@ -35,9 +36,11 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     var hasRelay = false
     var localNetworkBlocked = false
     var relays: TurnRelays?
+    let guest: StreamGuest?
+    var guestTimer: DispatchWorkItem?
 
-    init(id: String, peer: String, rtc: PublisherSession) {
-      self.id = id; self.peer = peer; self.rtc = rtc
+    init(id: String, peer: String, rtc: PublisherSession, guest: StreamGuest?) {
+      self.id = id; self.peer = peer; self.rtc = rtc; self.guest = guest
       startedAt = (Date().timeIntervalSince1970 * 1000).rounded()
     }
   }
@@ -58,14 +61,20 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   private let timing: Timing
   private let makeOptions: @Sendable () -> DesktopPublisherOptions
   private var sessions: [String: Session] = [:]
+  /// A token still good for minutes must not let a guest the person here disconnected straight back in.
+  private let refusedGrants: RefusedGrants
+  /// The gateway takes no token good for longer, so neither does a Mac whose clock runs behind.
+  static let maxGuestSeconds: TimeInterval = 15 * 60
 
   /// `send` goes out over the helper's gateway connection; `makeOptions` configures each session's
-  /// publisher (its consent is filled in here).
-  public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard,
+  /// publisher (its consent is filled in here). `refusedGrantsFile` keeps the grants ended here across
+  /// restarts.
+  public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard, refusedGrantsFile: URL? = nil,
               makeOptions: @escaping @Sendable () -> DesktopPublisherOptions = {
                 DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) })
               }) {
     self.send = send; self.timing = timing; self.makeOptions = makeOptions
+    refusedGrants = RefusedGrants(file: refusedGrantsFile)
   }
 
   public var publishing: [PublishingSession] {
@@ -73,7 +82,7 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       sessions.values.compactMap { session in
         session.viewerName.map {
           PublishingSession(id: session.id, source: session.source, startedAt: session.startedAt, viewerName: $0,
-                            windows: session.windows.isEmpty ? nil : session.windows)
+                            windows: session.windows.isEmpty ? nil : session.windows, guest: session.guest?.allowed)
         }
       }.sorted { $0.startedAt < $1.startedAt }
     }
@@ -89,7 +98,24 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   }
 
   public func end(sessionId: String) {
-    queue.async { if let session = self.sessions[sessionId] { self.finish(session, reason: "disconnected_on_host", notifyPeer: true) } }
+    queue.async {
+      guard let session = self.sessions[sessionId] else { return }
+      if let guest = session.guest, !self.refusedGrants.add(guest.grantId) {
+        self.log?("could not save the grant refused here; it is refused until this helper restarts")
+      }
+      self.finish(session, reason: "disconnected_on_host", notifyPeer: true)
+    }
+  }
+
+  /// The gateway connection is new, and with it the gateway's record of who is watching is gone: a
+  /// grant taken back now would not reach a guest that streams on, so guests open again. The gateway
+  /// has no session left to pass the reason on in: the guest sees its connection lost.
+  public func gatewayConnected() {
+    queue.async {
+      for session in self.sessions.values where session.guest != nil {
+        self.finish(session, reason: "host_reconnected", notifyPeer: true)
+      }
+    }
   }
 
   public func takeBackWindows() {
@@ -100,6 +126,8 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   /// letting go of held keys): the helper may exit right after.
   /// `host_restarting`: this helper makes way for a new one, and the viewer opens again.
   static let reasonsTold: Set<String> = ["host_restarting"]
+  /// Told to a guest, who has to know whether asking again makes sense.
+  static let reasonsToldGuests: Set<String> = ["disconnected_on_host", "grant_expired", "host_reconnected"]
 
   public func endAll(reason: String) {
     let ended = queue.sync { Array(sessions.values).compactMap { finish($0, reason: reason, notifyPeer: true, closeLater: false) } }
@@ -110,6 +138,12 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
 
   private func onSignal(_ message: StreamSignalDelivery) {
     if message.kind == "open" {
+      if let reason = refusal(of: message) {
+        log?("stream session \(message.sessionId): guest turned down: \(reason)")
+        send(StreamSignal(kind: "reject", payload: .object(["reason": .string(reason)]),
+                          sessionId: message.sessionId, targetDeviceId: message.fromDeviceId))
+        return
+      }
       for session in sessions.values where session.peer == message.fromDeviceId {
         finish(session, reason: "replaced", notifyPeer: false)
       }
@@ -124,10 +158,36 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       if let candidate = message.payload?["candidate"]?.string, let mid = message.payload?["mid"]?.string {
         session.rtc.addRemoteCandidate(candidate, mid: mid)
       }
-    case "close": finish(session, reason: "peer_closed", notifyPeer: false)
+    case "guest_renewed":
+      if let guest = message.guest, guest.grantId == session.guest?.grantId { endGuest(session, at: guest.expiresAt) }
+    case "close": finish(session, reason: message.payload?["reason"]?.string ?? "peer_closed", notifyPeer: false)
     case "reject": finish(session, reason: message.rejectReason ?? "rejected", notifyPeer: false)
     default: break
     }
+  }
+
+  /// Why this open is not let in, before anything starts.
+  private func refusal(of open: StreamSignalDelivery) -> String? {
+    guard let guest = open.guest else {
+      // Named a guest by the gateway without the grant that says what it may do.
+      return open.fromDeviceId.hasPrefix("guest:") ? "not_granted" : nil
+    }
+    if refusedGrants.contains(guest.grantId) { return "disconnected_on_host" }
+    return guest.expiresAt <= Date().timeIntervalSince1970 * 1000 ? "grant_expired" : nil
+  }
+
+  /// Ends the guest here when its grant runs out, whether or not the gateway can still be heard.
+  private func endGuest(_ session: Session, at expiresAt: Double) {
+    session.guestTimer?.cancel()
+    let sessionId = session.id
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, let current = sessions[sessionId] else { return }
+      finish(current, reason: "grant_expired", notifyPeer: true)
+    }
+    session.guestTimer = work
+    let left = min(max(0, expiresAt / 1000 - Date().timeIntervalSince1970), Self.maxGuestSeconds)
+    // The wall clock's: time the Mac sleeps counts too.
+    queue.asyncAfter(wallDeadline: .now() + left, execute: work)
   }
 
   private func start(_ open: StreamSignalDelivery) {
@@ -141,10 +201,12 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
                         sessionId: open.sessionId, targetDeviceId: open.fromDeviceId))
       return
     }
-    let session = Session(id: open.sessionId, peer: open.fromDeviceId, rtc: rtc)
+    let guest = open.guest
+    let session = Session(id: open.sessionId, peer: open.fromDeviceId, rtc: rtc, guest: guest)
     session.relays = relays
     session.hasRelay = open.relayUnavailable != true && servers.contains { $0.kind != .stun }
     sessions[session.id] = session
+    if let guest { endGuest(session, at: guest.expiresAt) }
     log?("stream session \(session.id): opened by \(session.peer), \(servers.count) ICE server(s)")
 
     let sessionId = session.id, peer = session.peer
@@ -163,16 +225,21 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       options.relayBitrateMbps = quota.bitrateMbps
       options.relayFileBytes = quota.fileBytes
     }
+    options.guest = guest?.allowed
     let ask = requestConsent
     options.requestConsent = { viewerName, credential in
+      // The owner agreed to this grant where it was asked for; nobody need be at this Mac.
+      if guest != nil { return ConsentAnswer(granted: true) }
       guard let ask else { return ConsentAnswer(granted: false) }
       let result = await ask(peer, viewerName, credential)
       return ConsentAnswer(granted: result.granted, credential: result.credential)
     }
     let previous = options.onPublishing
     options.onPublishing = { [weak self] viewerName, source in
-      previous?(viewerName, source)
-      self?.queue.async { self?.publishingChanged(sessionId, viewerName: viewerName, source: source) }
+      // A guest goes by the name of its account, not by what its app calls itself.
+      let shown = guest?.name ?? viewerName
+      previous?(shown, source)
+      self?.queue.async { self?.publishingChanged(sessionId, viewerName: shown, source: source) }
     }
     options.onWindows = { [weak self] titles in
       self?.queue.async {
@@ -204,7 +271,8 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       session.localNetworkTimer?.cancel()
       session.localNetworkTimer = nil
       session.localNetworkBlocked = false
-    case "disconnected":
+    // Closed from the other end: its own word on why may still be on its way, or never come.
+    case "disconnected", "closed":
       let grace = DispatchWorkItem { [weak self] in
         guard let self, let current = sessions[sessionId] else { return }
         finish(current, reason: "connection_lost", notifyPeer: true)
@@ -251,10 +319,11 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     session.connectTimer?.cancel()
     session.disconnectTimer?.cancel()
     session.localNetworkTimer?.cancel()
+    session.guestTimer?.cancel()
     session.relays?.close()
     if notifyPeer {
       // A reason the viewer acts on goes with a reject; a plain close reads as the Mac ending it.
-      send(Self.reasonsTold.contains(reason)
+      send(Self.reasonsTold.contains(reason) || (session.guest != nil && Self.reasonsToldGuests.contains(reason))
         ? StreamSignal(kind: "reject", payload: .object(["reason": .string(reason)]), sessionId: session.id, targetDeviceId: session.peer)
         : StreamSignal(kind: "close", sessionId: session.id, targetDeviceId: session.peer))
     }
@@ -270,6 +339,11 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     session.rtc.close()
     onClosed?(session.id)
   }
+}
+
+extension StreamGuest {
+  /// Control only when the grant says exactly that.
+  var allowed: GuestAccess { access == GuestAccess.control.rawValue ? .control : .view }
 }
 
 /// transport/iceServers.ts toRtcIceServers: WebRTC ICE server entries in libdatachannel's structured

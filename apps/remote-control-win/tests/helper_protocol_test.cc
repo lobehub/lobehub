@@ -46,6 +46,11 @@ TEST(HelperProtocol, HelperMessagesEncodeExactlyAsTheAppExpects) {
   }
 }
 
+TEST(HelperProtocol, RefusesAGuestWithAnAccessItDoesNotKnow) {
+  EXPECT_FALSE(lobe::helper::DecodeHelperToApp(
+      R"({"type":"publishing","sessions":[{"guest":"admin","id":"s1","startedAt":1,"viewerName":"Mia"}]})"));
+}
+
 // The Windows publisher's own messages, which a Mac helper never sees.
 TEST(HelperProtocol, WindowsMessagesRoundTrip) {
   for (const auto &[name, text] : Fixtures("../helper-protocol-win/app-to-helper")) {

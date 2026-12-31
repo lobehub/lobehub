@@ -89,6 +89,10 @@ func socketPath() -> String { NSTemporaryDirectory() + "lh-\(UUID().uuidString.p
 final class FakeRelay: @unchecked Sendable {
   var viewers: HelperViewers!
   var sessions: HelperSessions!
+  /// Makes the viewer a guest with this access, as the gateway stamps one.
+  var guestAccess: String?
+  /// Loses what either end says when it ends, as the gateway does once the session's record is gone.
+  var losesEndings = false
   private let lock = NSLock()
   private var _kinds: [String] = []
   var kinds: [String] { lock.withLock { _kinds } }
@@ -97,12 +101,17 @@ final class FakeRelay: @unchecked Sendable {
     var object: [String: Any] = ["kind": signal.kind, "sessionId": signal.sessionId, "fromDeviceId": from]
     if let payload = signal.payload, let data = try? JSONEncoder().encode(payload) { object["payload"] = try? JSONSerialization.jsonObject(with: data) }
     if ice { object["iceServers"] = [[String: Any]]() }
+    if signal.kind == "open", let guestAccess {
+      object["guest"] = ["userId": "u2", "name": "Mia", "grantId": "g1", "access": guestAccess,
+                         "expiresAt": (Date().timeIntervalSince1970 + 300) * 1000] as [String: Any]
+    }
     let data = try! JSONSerialization.data(withJSONObject: object)
     return try! JSONDecoder().decode(StreamSignalDelivery.self, from: data)
   }
 
   func fromViewer(_ signal: StreamSignal) {
     lock.withLock { _kinds.append("v:\(signal.kind)") }
+    if losesEndings && ["close", "reject"].contains(signal.kind) { return }
     if signal.kind == "open" {
       sessions.handle(delivery(signal, from: "studio", ice: true))
       var ice = signal; ice.kind = "ice_servers"
@@ -114,11 +123,19 @@ final class FakeRelay: @unchecked Sendable {
 
   func fromPublisher(_ signal: StreamSignal) {
     lock.withLock { _kinds.append("p:\(signal.kind)") }
+    if losesEndings && ["close", "reject"].contains(signal.kind) { return }
     viewers.handle(delivery(signal, from: "air"))
   }
 }
 
 final class Received: @unchecked Sendable {
+  final class Lines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ line: String) { lock.withLock { lines.append(line) } }
+    var all: [String] { lock.withLock { lines } }
+  }
+
   private let lock = NSLock()
   private var frames: [ViewerLinkFrame] = []
   func add(_ frame: ViewerLinkFrame) { lock.withLock { frames.append(frame) } }

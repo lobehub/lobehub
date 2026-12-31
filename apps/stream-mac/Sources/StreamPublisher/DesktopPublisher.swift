@@ -15,7 +15,26 @@ public struct PublishingSource: Equatable, Sendable {
   public var name: String?
 }
 
+/// What someone other than this Mac's owner may do, on a grant the owner gave. Either way they get
+/// the picture of the desktop and nothing beside it: no sound, windows, Simulators, phones or files,
+/// nothing of this Mac's clipboard, and no unlocking it.
+public enum GuestAccess: String, Codable, Sendable {
+  case view
+  /// The pointer and the keyboard too, and text put on the clipboard to be pasted.
+  case control
+
+  /// The messages a guest's viewer needs for that; everything else is dropped.
+  static func admits(_ message: ControlMessage) -> Bool {
+    switch message {
+    case .hello, .select, .quality, .audio, .listWindows, .unlock: true
+    default: false
+    }
+  }
+}
+
 public struct DesktopPublisherOptions: Sendable {
+  /// Set for a guest; nil is one of the owner's own devices.
+  public var guest: GuestAccess?
   /// Whether this viewer may see the desktop, presenting its unattended credential.
   public var requestConsent: @Sendable (_ viewerName: String, _ credential: String?) async -> ConsentAnswer
   /// The input a source drives; nil leaves it view-only. `globalPoints` for a window's input.
@@ -136,7 +155,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     let send: (ClipboardWire) -> Void = { [session] wire in session.sendClipboard(wire.data, binary: wire.binary) }
     clipboard = ClipboardServer(
       backend: { [pasteboard = options.pasteboard] in access.clipboard(mac: pasteboard) },
-      send: send,
+      send: send, writeOnly: options.guest != nil,
       sync: PublisherClipboardSync(queue: clipboardQueue, allowed: { access.syncsMacClipboard },
                                    pasteboard: options.pasteboard, send: send))
     var placer: (@Sendable ([URL], (x: Double, y: Double), Int?) async -> DropOutcome)?
@@ -156,13 +175,15 @@ public final class DesktopPublisher: @unchecked Sendable {
       place: placer,
       reveal: options.reveal,
       send: { [session] data in session.sendFiles(data) })
-    session.onClipboard = { [weak self] data, binary in
+    session.onClipboard = { [weak self, guest = options.guest] data, binary in
+      guard guest != .view else { return }
       self?.clipboardQueue.async { self?.clipboard.onMessage(data, binary: binary) }
     }
     dragOut = DragOutSender(queue: DispatchQueue(label: "lobehub.stream.drag-out"),
                             allowed: { access.desktopAllowed && (access.streamingDesktop || !access.streamedWindows.isEmpty) },
                             send: { [session] data, binary in session.sendFiles(data, binary: binary) })
-    session.onFiles = { [weak self] data, binary in
+    session.onFiles = { [weak self, guest = options.guest] data, binary in
+      guard guest == nil else { return }
       if !binary, DragOutMessage.isDragOut(data) { self?.dragOut.onMessage(data) } else { self?.files.onMessage(data, binary: binary) }
     }
   }
@@ -194,7 +215,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   // MARK: - Control
 
   private func onControl(_ message: ControlMessage) {
-    guard !closed else { return }
+    guard !closed, options.guest == nil || GuestAccess.admits(message) else { return }
     switch message {
     case let .hello(next):
       hello = next
@@ -279,6 +300,10 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   private func select(_ source: StreamSource) {
+    guard options.guest == nil || source.kind == .display else {
+      sendError("source_unavailable", "Only the desktop of this Mac was shared with you.")
+      return
+    }
     generation += 1
     let current = generation
     if case let .simulator(udid) = source {
@@ -436,8 +461,8 @@ public final class DesktopPublisher: @unchecked Sendable {
       _ = LHWindows.focusWindow(UInt32(windowId))
       watcher = watch(windowId: UInt32(windowId), frame: windowFrame)
     }
-    input = options.openInput(source.kind == .window)
-    if input == nil {
+    if options.guest != .view { input = options.openInput(source.kind == .window) }
+    if input == nil, options.guest != .view {
       _ = SystemInput.requestAccessibilityAccess()
       options.onPermissionNeeded?("accessibility")
       sendError("input_unavailable", "View only: LobeHub is not allowed to control the streamed Mac. Allow it in System Settings there; a guide is open on it.")
@@ -556,7 +581,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   /// Window titles are the desktop's content: listed only once the desktop is allowed.
   private func sendWindows() {
     do {
-      let list = desktopAllowed ? try windowList() : .init(windows: [])
+      let list = desktopAllowed && options.guest == nil ? try windowList() : .init(windows: [])
       session.sendControl(.windows(list))
     } catch {
       session.sendControl(.windows(.init(windows: [])))
@@ -615,6 +640,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   private func applyInput(_ message: InputMessage) {
+    guard options.guest != .view else { return }
     // A drag that starts during this press may be taken out of the picture (DragOutSender).
     if case let .mouse(mouse) = message, mouse.button == .left { dragOut.pressed(mouse.phase == .down) }
     if let windowId = message.windowId.map(UInt32.init) {
@@ -714,14 +740,15 @@ public final class DesktopPublisher: @unchecked Sendable {
       session.sendControl(.audio(.init(enabled: enabled)))
       return
     }
-    let enabled = audioChoice ?? true
+    // A guest was shown the screen, not what is said in a call on it.
+    let enabled = options.guest == nil && (audioChoice ?? true)
     audioGate.enabled = enabled
     session.sendControl(.audio(.init(enabled: enabled)))
   }
 
   /// The password is the desktop's key: typed only for a viewer already shown the desktop.
   private func unlockScreen(_ password: String) {
-    guard desktopAllowed, active != nil, SystemInput.hasAccessibilityAccess else {
+    guard options.guest == nil, desktopAllowed, active != nil, SystemInput.hasAccessibilityAccess else {
       session.sendControl(.unlockResult(.init(outcome: .notAllowed)))
       return
     }

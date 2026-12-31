@@ -24,6 +24,14 @@ Perl, NASM and jom archives OpenSSL's port names into `<vcpkg>\downloads\`, the 
 checkout with its submodules into `vendor\src\libdatachannel-v0.24.6\`, and
 `googletest-1.15.2.zip` into `vendor\`.
 
+## Guests
+
+A colleague the PC's owner gave a grant joins as a guest, as on a Mac (`apps/stream-mac`): let in by
+the grant instead of the question at the PC, shown the desktop's picture and nothing beside it (no
+sound, files, Remote Desktop, or anything copied on the PC), able to use the pointer and keyboard only
+when the grant says control, and ended when the grant is. Disconnect on the pill also refuses the rest
+of that grant, kept in `refused-grants.json` beside the configuration so a restart does not forget it.
+
 ## Remote Desktop over the stream
 
 Once the person at the PC allowed the desktop, a viewer may show it through Windows Remote Desktop

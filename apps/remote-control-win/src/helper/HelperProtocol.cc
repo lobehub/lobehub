@@ -99,6 +99,8 @@ PublishingSession SessionFrom(const json &value) {
     }
     session.windows = windows;
   }
+  session.guest = OptionalString(value, "guest");
+  if (session.guest && *session.guest != "view" && *session.guest != "control") throw BadShape();
   return session;
 }
 
@@ -110,6 +112,7 @@ json SessionJson(const PublishingSession &session) {
     value["source"] = source;
   }
   if (session.windows) value["windows"] = *session.windows;
+  if (session.guest) value["guest"] = *session.guest;
   return value;
 }
 

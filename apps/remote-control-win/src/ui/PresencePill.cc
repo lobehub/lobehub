@@ -61,6 +61,16 @@ PillText TextFor(const std::string &locale, const std::vector<helper::Publishing
   if (sessions.empty()) return text;
   text.name = Wide(sessions.front().viewerName);
   size_t others = sessions.size() - 1;
+  // Guests who may only watch: nobody controls this PC.
+  if (std::all_of(sessions.begin(), sessions.end(), [](const auto &session) { return session.guest == "view"; })) {
+    if (zh) {
+      text.message = others ? L" 等 " + std::to_wstring(sessions.size()) + L" 人正在看这台电脑的屏幕" : L" 正在看这台电脑的屏幕";
+    } else {
+      text.message = others ? L" and " + std::to_wstring(others) + (others == 1 ? L" other are" : L" others are") + L" watching this PC"
+                            : L" is watching this PC";
+    }
+    return text;
+  }
   if (zh) {
     text.message = others ? L" 等 " + std::to_wstring(sessions.size()) + L" 台设备正在远程控制这台电脑" : L" 正在远程控制这台电脑";
   } else {

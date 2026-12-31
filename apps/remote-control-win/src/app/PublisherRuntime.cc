@@ -52,7 +52,8 @@ bool PublisherRuntime::Start(std::string &error) {
   handlers.openInput = options_.openInput;
   handlers.changed = [this] { queue_.Post([this] { SessionsChanged(); }); };
   handlers.log = options_.log;
-  sessions_ = std::make_unique<stream::SessionManager>(*options_.platform, handlers, stream::SessionTiming{}, options_.bindAddress);
+  sessions_ = std::make_unique<stream::SessionManager>(*options_.platform, handlers, stream::SessionTiming{}, options_.bindAddress,
+                                                      options_.refusedGrantsFile);
 
   helper::PipeServer::Callbacks callbacks;
   callbacks.connected = [this] {
@@ -204,10 +205,12 @@ void PublisherRuntime::Follow(const std::optional<helper::GatewayConfig> &next) 
   config.userId = next->userId;
   config.hostname = options_.hostname;
   config.clientVersion = options_.version;
-  config.capabilities = gateway::Capabilities{true, false};
+  config.capabilities = gateway::Capabilities{true, false, true};
   gateway::GatewayClient::Handlers handlers;
   handlers.status = [this](gateway::GatewayStatus status) {
     bool ready = status == gateway::GatewayStatus::Connected;
+    // From here, ahead of any signal that comes over the new connection.
+    if (ready) sessions_->GatewayConnected();
     queue_.Post([this, ready] { SetReady(ready); });
   };
   handlers.streamSignal = [this](gateway::StreamSignalDelivery delivery) { sessions_->Handle(std::move(delivery)); };

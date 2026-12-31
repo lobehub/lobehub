@@ -38,14 +38,15 @@ guard let socket = argument("--socket"), let version = argument("--version") els
 }
 
 let gateway = GatewayAdapter(connectionId: HelperFiles.connectionId(besideSocket: socket),
-                             capabilities: Capabilities(streaming: .init(desktop: true, simulator: false)),
+                             capabilities: Capabilities(streaming: .init(desktop: true, simulator: false, guests: true)),
                              clientVersion: version)
 // The runtime exists only after the sessions; their callbacks reach it through this box.
 final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
 let box = RuntimeBox()
 // A Screen Recording grant reaches only a new process: once a fresh one has it, this helper makes way.
 let screenGrant = ScreenGrantWatcher(check: { ScreenGrantWatcher.freshCheck(executable: Bundle.main.executableURL!) })
-let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, makeOptions: {
+let refusedGrants = URL(fileURLWithPath: socket).deletingLastPathComponent().appendingPathComponent("refused-grants.json")
+let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, refusedGrantsFile: refusedGrants, makeOptions: {
   var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
                                         onPermissionNeeded: { permission in
                                           if permission == "screen" { screenGrant.refused() }
@@ -65,6 +66,7 @@ viewers.bindAddress = sessions.bindAddress
 gateway.onStreamSignal = { delivery in
   if viewers.owns(delivery.sessionId) { viewers.handle(delivery) } else { sessions.handle(delivery) }
 }
+gateway.onConnected = { sessions.gatewayConnected() }
 gateway.onDisconnected = {
   sessions.endAll(reason: "signed_out")
   viewers.endAll(reason: "signed_out")
