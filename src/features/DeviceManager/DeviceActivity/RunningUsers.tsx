@@ -29,6 +29,9 @@ const styles = stylex.create({
     fontSize: '12px',
     color: cssVar.colorTextTertiary,
   },
+  // Declares nothing itself: the overlap sits on its children (`:not(:first-child)`),
+  // since StyleX cannot style an element's children from the parent.
+  stack: {},
   // Ring in the card's own background so overlapping avatars stay separable.
   stacked: {
     flex: 'none',
@@ -128,7 +131,7 @@ export const DeviceRunningSummaryValue = memo<{ deviceId: string; online?: boole
         <Text fontSize={13} style={{ flex: 'none' }}>
           {summary.count}
         </Text>
-        <Flexbox horizontal align={'center'}>
+        <Flexbox horizontal align={'center'} className={stylex.props(styles.stack).className}>
           {shown.map((user) => (
             <RunUserAvatar key={user.userId} size={18} user={user} xstyle={styles.stacked} />
           ))}

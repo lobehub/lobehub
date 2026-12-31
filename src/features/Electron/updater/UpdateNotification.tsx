@@ -48,6 +48,7 @@ const styles = stylex.create({
     textRendering: 'inherit',
     textShadow: 'inherit',
     textTransform: 'inherit',
+    scrollbarWidth: 'auto',
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
     backgroundImage: 'none',
 

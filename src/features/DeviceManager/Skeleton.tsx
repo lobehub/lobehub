@@ -135,7 +135,7 @@ const Line = ({
   </Flexbox>
 );
 
-const CardSkeleton = ({ index }: { index: number }) => (
+const CardSkeleton = ({ index = 0 }: { index?: number }) => (
   <div {...stylex.props(styles.card, cardVisibility(index))}>
     <Flexbox className={stylex.props(styles.body).className}>
       <Flexbox horizontal align={'center'} gap={16}>
