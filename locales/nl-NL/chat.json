@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Chat samenvouwen",
   "floatingChatPanel.expand": "Chat uitvouwen",
   "followUpPlaceholder": "Vervolgen. @ om taken toe te wijzen aan andere agenten.",
-  "followUpPlaceholderAlternate.queue": "Vervolg. <key/> om het in de wachtrij te zetten",
-  "followUpPlaceholderAlternate.steer": "Vervolg. <key/> om de huidige run bij te sturen",
   "followUpPlaceholderHeterogeneous": "Vervolgbericht.",
   "globalApproval.collapse": "Inklappen",
   "globalApproval.dismiss": "Sluiten",

@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Réduire le chat",
   "floatingChatPanel.expand": "Agrandir le chat",
   "followUpPlaceholder": "Donner suite. @ pour attribuer des tâches à d’autres agents.",
-  "followUpPlaceholderAlternate.queue": "Relance. <key/> pour la mettre en file d'attente",
-  "followUpPlaceholderAlternate.steer": "Relance. <key/> pour orienter l'exécution en cours",
   "followUpPlaceholderHeterogeneous": "Poursuivre.",
   "globalApproval.collapse": "Réduire",
   "globalApproval.dismiss": "Ignorer",

@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "チャットを折りたたむ",
   "floatingChatPanel.expand": "チャットを展開",
   "followUpPlaceholder": "フォローアップ。@で他のエージェントにタスクを割り当てできます。",
-  "followUpPlaceholderAlternate.queue": "フォローアップ。<key/> で代わりにキューに追加",
-  "followUpPlaceholderAlternate.steer": "フォローアップ。<key/> で代わりに現在の実行に介入します",
   "followUpPlaceholderHeterogeneous": "フォローアップ。",
   "globalApproval.collapse": "折りたたむ",
   "globalApproval.dismiss": "閉じる",

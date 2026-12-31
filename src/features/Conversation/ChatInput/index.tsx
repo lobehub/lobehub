@@ -31,9 +31,12 @@ import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
+import { queueWaitsForRunEnd } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUpMode';
 import { selectCurrentTurnTodosFromMessages } from '@/store/chat/slices/message/selectors/dbMessage';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import WideScreenContainer from '../../WideScreenContainer';
 import { usePendingInterventions } from '../hooks/usePendingInterventions';
@@ -318,6 +321,18 @@ const ChatInput = memo<ChatInputProps>(
     // of showing a seam, and the send area can drop its duplicate running spinner.
     const hasOpStatus = useChatStore(isOpStatusVisible(context));
 
+    // A run that takes no message mid-run keeps every follow-up in the tray until
+    // it ends, unless "restart agents that can't steer" stops it for the message.
+    const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
+    // So does a message ahead of it that waits: the tray keeps its order.
+    const followUpBehavior = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
+    const followUpWaitsForRunEnd = useChatStore(
+      (s) =>
+        queueWaitsForRunEnd(operationSelectors.getQueuedMessages(context)(s), followUpBehavior) ||
+        (operationSelectors.isQueueDrainedAtRunEnd(context)(s) &&
+          !(restartUnsteerableRun && operationSelectors.isRunSteerUnsupported(context)(s))),
+    );
+
     // Computed state
     const isInputEmpty = !inputMessage.trim() && fileList.length === 0 && contextList.length === 0;
     const { placeholderVariant, showSendWhileGenerating, showStopButton } =
@@ -425,6 +440,7 @@ const ChatInput = memo<ChatInputProps>(
     const sendButtonProps: SendButtonProps = getConversationSendButtonProps(
       {
         disabled,
+        followUpWaitsForRunEnd,
         // While the message is still being created there is no run to stop yet:
         // Send shows as loading, and Stop takes over once the run starts.
         generating: showStopButton && !isSendDispatchPending,

@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Sohbeti Daralt",
   "floatingChatPanel.expand": "Sohbeti Genişlet",
   "followUpPlaceholder": "Takip edin. Diğer ajanlara görev atamak için @ kullanın.",
-  "followUpPlaceholderAlternate.queue": "Takip et. Sıraya almak için <key/>",
-  "followUpPlaceholderAlternate.steer": "Takip et. Mevcut çalıştırmayı yönlendirmek için <key/>",
   "followUpPlaceholderHeterogeneous": "Devam edin.",
   "globalApproval.collapse": "Daralt",
   "globalApproval.dismiss": "Kapat",

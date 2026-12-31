@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Colapsar chat",
   "floatingChatPanel.expand": "Expandir chat",
   "followUpPlaceholder": "Seguimiento. Usa @ para asignar tareas a otros agentes.",
-  "followUpPlaceholderAlternate.queue": "Mensaje de seguimiento. <key/> para ponerlo en cola",
-  "followUpPlaceholderAlternate.steer": "Mensaje de seguimiento. <key/> para dirigir la ejecución actual",
   "followUpPlaceholderHeterogeneous": "Continuar.",
   "globalApproval.collapse": "Colapsar",
   "globalApproval.dismiss": "Descartar",

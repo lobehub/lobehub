@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Riduci chat",
   "floatingChatPanel.expand": "Espandi chat",
   "followUpPlaceholder": "Follow-up. Usa @ per assegnare attività ad altri agenti.",
-  "followUpPlaceholderAlternate.queue": "Invia un seguito. <key/> per accodarlo invece",
-  "followUpPlaceholderAlternate.steer": "Invia un seguito. <key/> per guidare invece l'esecuzione corrente",
   "followUpPlaceholderHeterogeneous": "Continua.",
   "globalApproval.collapse": "Comprimi",
   "globalApproval.dismiss": "Ignora",
