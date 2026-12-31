@@ -55,9 +55,19 @@ describe('channel capabilities', () => {
     // Builtin only: the CLI has no askUser, stopThread, steerThread or watchThreads.
     for (const api of ['askUser', 'stopThread', 'steerThread', 'watchThreads', 'surfaceIds'])
       expect(cliGuide).not.toContain(api);
-    // CLI only: a native run draws cards and shares files with its own tools.
+    // CLI only: a native run draws cards with its own tool.
     expect(nativeGuide).not.toContain('Answer with a card');
-    expect(nativeGuide).not.toContain('Show a file');
+  });
+
+  it('tells a native run that a picture goes in the text of a message, not in a parameter', () => {
+    expect(nativeGuide).toContain('**Pictures and files in your messages**');
+    expect(nativeGuide).toContain('Neither your answer nor postMessage takes attachments');
+    expect(nativeGuide).toContain('`![short description](url)`');
+    expect(nativeGuide).toContain('exportFile for a sandbox file');
+    // A run that cannot post elsewhere is not told about the tool.
+    const readOnly = buildChannelToolGuide('native', { allowedNativeApis: ['readMessages'] });
+    expect(readOnly).toContain('**Pictures and files in your messages**');
+    expect(readOnly).not.toContain('postMessage');
   });
 
   it('tells both runtimes how to ask for a decision', () => {

@@ -217,7 +217,12 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
   fileUpload: {
     cli: '`lh file upload <path>`',
     group: 'conversation',
-    guide: () => 'Prints the `url` to put in your reply, so people in the cloud can open the file.',
+    guide: ({ has, pick }) =>
+      pick({
+        cli: 'Prints the `url` to put in your reply, so people in the cloud can open the file. Not needed for a picture whose `url` a tool result already gives.',
+        native: `Neither your answer${has('postMessage') ? ' nor postMessage' : ''} takes attachments: write \`![short description](url)\` for a picture, or \`[file name](url)\` for another file, in the text itself. A picture a tool returned with its \`url\` is ready to use. A file that only has a path gets a \`url\` from the tool that reaches it, when you have one: exportFile for a sandbox file, readFile for an image.`,
+      }),
+    nativeLabel: 'Pictures and files in your messages',
     title: 'Show a file',
   },
   listThreads: {
