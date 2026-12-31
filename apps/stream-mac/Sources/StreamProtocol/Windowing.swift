@@ -20,7 +20,9 @@ extension ControlMessage {
   /// viewer → publisher: open-window, close-window, focus-window; publisher → viewer: window-closed.
   public struct WindowRef: Codable, Equatable, Sendable {
     public var windowId: Int
-    public init(windowId: Int) { self.windowId = windowId }
+    /// open-window only. The viewer can composite a popup over its local desktop.
+    public var alpha: Bool?
+    public init(windowId: Int, alpha: Bool? = nil) { self.windowId = windowId; self.alpha = alpha }
   }
   /// viewer → publisher: the remote window takes this size in points.
   public struct ResizeWindow: Codable, Equatable, Sendable {
@@ -54,7 +56,10 @@ extension ControlMessage {
     public var ssrc: Int
     public var width: Int
     public var windowId: Int
-    public init(windowId: Int, ssrc: UInt32, codec: Selected.Codec, width: Int, height: Int) {
+    /// LZFSE compressed, row-major 8-bit alpha at video resolution. Absent means opaque.
+    public var alpha: Data?
+    public init(windowId: Int, ssrc: UInt32, codec: Selected.Codec, width: Int, height: Int, alpha: Data? = nil) {
+      self.alpha = alpha
       self.windowId = windowId; self.ssrc = Int(ssrc); self.codec = codec; self.width = width; self.height = height
     }
   }
@@ -138,6 +143,7 @@ extension ControlMessage {
     case let .appIconData(p): return bundleId(p.bundleId) && p.png.within(524_288)
     case let .windowStream(p):
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
+        && (p.alpha.map { $0.count <= WindowAlpha.maxBytes && WindowAlpha.fits(p.width, p.height) } ?? true)
     case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true) && (p.content?.isValid ?? true)
     case let .windowFrame(p):
       return windowId(p.windowId) && p.frame.isValid && (p.buttons?.isValid ?? true) && (p.badge?.isValid ?? true)

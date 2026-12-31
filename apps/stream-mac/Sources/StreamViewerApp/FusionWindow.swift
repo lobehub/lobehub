@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreMedia
 import os
 import StreamLink
@@ -41,8 +42,13 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   /// Where it starts (top left, screen points): where the window was in the viewer it was popped
   /// out of. Without one it goes where the window is on the other Mac's screen.
   public var startAt: CGPoint?
+  var restoredFrame: CGRect?
+  private var resizeTimeout: DispatchWorkItem?
+  private var placingLights = false
   /// Placed, waiting for its first picture before showing (an empty window would flash first).
   private var awaitingPicture = false
+  private var pictureReady = false
+  private var readyObserver: NSObjectProtocol?
   /// Remote moves that were already under way when this window took over a drag.
   private var ignoreMovesUntil = Date.distantPast
   /// The title bar in use, and where each button goes (local points from the top left).
@@ -86,10 +92,10 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private(set) var remoteFrame: WindowFrame?
   /// The window this one belongs to (a menu or popover of it), placed relative to it.
   private weak var parent: FusionWindow?
+  private let waitingChildren = NSHashTable<FusionWindow>.weakObjects()
 
-  /// Shows this one as part of `parent`: placed and moved with it, no title bar to drag.
   /// The window it is attached to, if it is a child (a panel, a menu, a badge).
-  public var parentId: Int? { parent?.windowId }
+  public private(set) var parentId: Int?
 
   /// `root` and every window attached under it, children first: what goes when it is put back.
   public static func family(of root: Int, parents: [Int: Int]) -> [Int] {
@@ -108,10 +114,57 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   public func attach(to parent: FusionWindow) {
     self.parent = parent
+    parentId = parent.windowId
     view.localDragBand = 0
     window.styleMask = [.borderless, .resizable]
+    window.minSize = NSSize(width: 1, height: 1)
+    view.layer?.backgroundColor = NSColor.clear.cgColor
+    view.display.isOpaque = false
+    if #available(macOS 14.4, *) {
+      readyObserver = NotificationCenter.default.addObserver(
+        forName: .AVSampleBufferDisplayLayerReadyForDisplayDidChange, object: view.display, queue: .main
+      ) { [weak self] _ in
+        guard let self, self.view.display.isReadyForDisplay else { return }
+        self.pictureReady = true
+        self.present()
+      }
+    } else {
+      // Older systems only signal that a complete keyframe was accepted for decoding.
+      view.onKeyframe = { [weak self] sample in
+        self?.pictureReady = true
+        self?.present()
+        self?.probe(sample)
+      }
+    }
     view.layer?.cornerRadius = 10
     view.layer?.masksToBounds = true
+  }
+
+  /// The video and mask use the full picture (including the padding clipped by pictureInsets).
+  func applyAlpha(_ stream: ControlMessage.WindowStream) {
+    guard parentId != nil else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit(); window.invalidateShadow() }
+    guard let alpha = stream.alpha else {
+      view.display.mask = nil
+      view.layer?.cornerRadius = 10
+      applyCornerRadius()
+      return
+    }
+    let w = stream.width, h = stream.height
+    guard let pixels = WindowAlpha.unpack(alpha, width: w, height: h) else { return }
+    let bytes = pixels.map { UInt32($0) << 24 }.withUnsafeBytes { Data($0) }
+    guard let provider = CGDataProvider(data: bytes as CFData),
+          let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                              space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)],
+                              provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return }
+    let mask = CALayer()
+    mask.frame = view.display.bounds
+    mask.contents = image
+    view.display.mask = mask
+    view.layer?.cornerRadius = 0
   }
 
   public init(windowId: Int, title: String) {
@@ -164,11 +217,22 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   public func show(_ unit: ViewerLinkVideo) {
     view.show(unit)
-    if awaitingPicture, unit.key { present() }
+    if parentId == nil, unit.key { present() }
   }
 
   private func present() {
     guard awaitingPicture else { return }
+    if parentId != nil {
+      guard pictureReady, let parent, let remoteFrame else { return }
+      guard let parentRemote = parent.remoteFrame, parent.window.isVisible else {
+        parent.waitingChildren.add(self)
+        return
+      }
+      // addChildWindow immediately orders the window in. Wait for a picture and
+      // compute the position now, since the parent may have moved in the meantime.
+      window.setFrame(Self.childFrame(remoteFrame, parentRemote: parentRemote, parentLocal: parent.window.frame), display: true)
+      parent.window.addChildWindow(window, ordered: .above)
+    }
     awaitingPicture = false
     // A child (a panel, a badge) shows without taking the keyboard from its window.
     if parent == nil {
@@ -177,6 +241,8 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     } else {
       window.orderFront(nil)
     }
+    for child in waitingChildren.allObjects { child.present() }
+    waitingChildren.removeAllObjects()
   }
 
   private lazy var notice: NoticePill = {
@@ -205,8 +271,9 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private static let setRadius = NSSelectorFromString("_setCornerRadius:")
 
   private func applyCornerRadius() {
-    guard let remoteRadius else { return }
-    let radius = CGFloat(remoteRadius) * view.bounds.width / max(1, remoteFrame?.width ?? view.bounds.width)
+    guard view.display.mask == nil, let remoteRadius else { return }
+    let radius = CGFloat(remoteRadius) * min(view.bounds.width / max(1, remoteFrame?.width ?? view.bounds.width),
+                                             view.bounds.height / max(1, remoteFrame?.height ?? view.bounds.height))
     if parent == nil, window.responds(to: Self.setRadius) {
       // AppKit's own corners (private, macOS 11+): the content, the border and the shadow all follow.
       typealias Setter = @convention(c) (AnyObject, Selector, Double) -> Void
@@ -218,22 +285,30 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     window.invalidateShadow()
   }
 
-  /// The remote window's frame: the first places and sizes this window, later ones move it by as
-  /// much as the remote one moved (an app moving its own window), and size it when not resizing here.
   /// The remote window's buttons (from its top left): this window's own go where they are (macOS
   /// hides them from the capture). The title bar colour is no longer needed: nothing is covered.
   /// `badge`: where macOS shows them while the window is captured (an app's own placement is undone
   /// meanwhile), what the cover goes over.
-  public func showButtons(_ buttons: WindowFrame?, badge: WindowFrame? = nil) {
+  private func updateButtons(_ buttons: WindowFrame?, badge: WindowFrame?) {
     remoteButtons = buttons.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
     remoteBadge = badge.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+  }
+
+  public func showButtons(_ buttons: WindowFrame?, badge: WindowFrame? = nil) {
+    updateButtons(buttons, badge: badge)
     placeLights()
   }
 
+  /// Apply a frame and its title bar together so a resize never lays out the old buttons at the new size.
+  func follow(_ change: ControlMessage.WindowFrameChanged) {
+    updateButtons(change.buttons, badge: change.badge)
+    if let radius = change.cornerRadius { remoteRadius = radius }
+    follow(change.frame)
+  }
 
   /// Reads a keyframe off the main thread: the title bar's colour beside the buttons, and the corners.
   private func probe(_ sample: CMSampleBuffer) {
-    guard !probing, let remoteFrame else { return }
+    guard view.display.mask == nil, !probing, let remoteFrame else { return }
     probing = true
     let width = CGFloat(remoteFrame.width + pictureInsets.left + pictureInsets.right), buttons = parent == nil ? remoteBadge ?? remoteButtons : nil
     let inset = CGPoint(x: pictureInsets.left, y: pictureInsets.top)
@@ -242,14 +317,14 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
       PictureProbe.decode(sample) { buffer in
         nonisolated(unsafe) let buffer = buffer
         let reading = buffer.map { PictureProbe.read($0, windowWidth: width, buttons: buttons, inset: inset) }
-        DispatchQueue.main.async { [weak self] in self?.apply(reading, buttons: buttons) }
+        DispatchQueue.main.async { [weak self] in self?.apply(reading, buttons: buttons, frame: remoteFrame) }
       }
     }
   }
 
-  private func apply(_ reading: PictureProbe.Reading?, buttons: CGRect?) {
+  private func apply(_ reading: PictureProbe.Reading?, buttons: CGRect?, frame: WindowFrame) {
     probing = false
-    guard let reading else { return }
+    guard let reading, frame.width == remoteFrame?.width, frame.height == remoteFrame?.height else { return }
     if let background = reading.backgroundColor, buttons == remoteBadge ?? remoteButtons { cover.color = NSColor(cgColor: background) }
     // The title bar's own appearance, so the buttons are drawn as the remote window's are.
     if let background = reading.background, parent == nil {
@@ -264,19 +339,25 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   }
 
   private func placeLights() {
+    // Changing AppKit's toolbar can synchronously deliver another resize.
+    guard !placingLights else { return }
+    placingLights = true
+    defer { placingLights = false }
     applyCornerRadius()
     cover.isHidden = true
     // A child (a menu, a panel) is borderless: no buttons.
     guard parent == nil, let remoteFrame, window.styleMask.contains(.titled) else { return }
     // A remote window without buttons (a borderless one) shows none here either.
     for kind in Self.buttonKinds { window.standardWindowButton(kind)?.isHidden = remoteButtons == nil }
-    guard let remoteButtons else { return }
+    guard let remoteButtons else { buttonCenters = nil; return }
+    // Fusion video fills the view, even before the remote app accepts a new aspect ratio.
     let scale = view.bounds.width / max(1, remoteFrame.width)
+    let scaleY = view.bounds.height / max(1, remoteFrame.height)
     let badge = PictureProbe.cover(buttons: remoteBadge ?? remoteButtons)
-    cover.frame = CGRect(x: badge.minX * scale, y: view.bounds.height - badge.maxY * scale, width: badge.width * scale, height: badge.height * scale)
+    cover.frame = CGRect(x: badge.minX * scale, y: view.bounds.height - badge.maxY * scaleY, width: badge.width * scale, height: badge.height * scaleY)
     cover.isHidden = cover.color == nil
-    let style = FusionTitleBar.style(buttons: remoteButtons, scale: scale)
-    if titleBarStyle != style {
+    let style = FusionTitleBar.style(buttons: remoteButtons, scale: scale, scaleY: scaleY)
+    if titleBarStyle != style, !window.inLiveResize {
       titleBarStyle = style
       if let toolbarStyle = style.toolbarStyle {
         if window.toolbar == nil { window.toolbar = NSToolbar(identifier: "fusion") }
@@ -287,8 +368,8 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
       watchButtons()
       Self.log.notice("fusion: title bar \(String(describing: style), privacy: .public) for buttons \(String(describing: remoteButtons), privacy: .public)")
     }
-    buttonCenters = FusionTitleBar.centers(buttons: remoteButtons, scale: scale)
-    window.contentView?.superview?.layoutSubtreeIfNeeded()
+    buttonCenters = FusionTitleBar.centers(buttons: remoteButtons, scale: scale, scaleY: scaleY)
+    if !window.inLiveResize { window.contentView?.superview?.layoutSubtreeIfNeeded() }
     pinButtons()
   }
 
@@ -338,30 +419,81 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   public func follow(_ frame: WindowFrame) {
     let frame = Self.inner(frame, pictureInsets)
-    defer { remoteFrame = frame; placeLights() }
-    guard let previous = remoteFrame else {
+    guard frame.width > 0, frame.height > 0 else { return }
+    let previous = remoteFrame
+    remoteFrame = frame
+    defer { placeLights() }
+    guard let previous else {
       place(frame)
       awaitingPicture = true
-      // Shown with its first picture, or after a moment without one.
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.present() }
+      if parentId != nil {
+        present()
+      } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.present() }
+      }
+      return
+    }
+    // Button, badge and corner updates carry the whole frame too. They must never
+    // undo a local resize or expand a screen-fitted window back off screen.
+    guard previous != frame, !window.inLiveResize else { return }
+    if resizeTimeout != nil {
+      // Another resize can already be on its way. Keep the user's top left, even if
+      // the window server moved the remote window to fit its virtual display.
+      if window.frame.size == CGSize(width: frame.width, height: frame.height) { cancelResize() }
       return
     }
     var local = window.frame
     let moved = frame.x != previous.x || frame.y != previous.y
-    // The other Mac moves the window under a press sent there: this one takes the drag over.
     if moved, parent == nil, view.remoteLeftHeld { view.takeOverRemoteDrag() }
     if Date() >= ignoreMovesUntil {
       local.origin.x += frame.x - previous.x
       local.origin.y -= frame.y - previous.y
     }
-    if !window.inLiveResize {
-      local.origin.y += local.height - frame.height
-      local.size = CGSize(width: frame.width, height: frame.height)
+    if frame.width != previous.width || frame.height != previous.height {
+      local = fitting(frame, at: local)
     }
-    window.setFrame(local, display: true)
+    if local != window.frame { window.setFrame(local, display: true) }
+  }
+
+  private func fitting(_ frame: WindowFrame, at local: CGRect) -> CGRect {
+    if parentId == nil, let screen = window.screen ?? NSScreen.main {
+      return Self.anchoredFrame(frame, at: CGPoint(x: local.minX, y: local.maxY), screen: screen.visibleFrame)
+    }
+    return CGRect(x: local.minX, y: local.maxY - frame.height, width: frame.width, height: frame.height)
+  }
+
+  private func cancelResize() {
+    resizeTimeout?.cancel()
+    resizeTimeout = nil
+  }
+
+  private func requestResize() {
+    guard let onResized, let remoteFrame else { return }
+    let size = window.frame.size
+    // Returning to the original size still has to supersede an in-flight resize.
+    guard resizeTimeout != nil || size != CGSize(width: remoteFrame.width, height: remoteFrame.height) else { return }
+    cancelResize()
+    // A fixed-size app may never send a new frame. Reconcile with its actual
+    // constraints, including a minimum size or snapped terminal row count.
+    let timeout = DispatchWorkItem { [weak self] in
+      guard let self, let actual = self.remoteFrame else { return }
+      self.resizeTimeout = nil
+      guard !self.window.inLiveResize else { return }
+      self.window.setFrame(self.fitting(actual, at: self.window.frame), display: true)
+      self.placeLights()
+    }
+    resizeTimeout = timeout
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75, execute: timeout)
+    onResized(size)
   }
 
   public func close() {
+    awaitingPicture = false
+    if let readyObserver { NotificationCenter.default.removeObserver(readyObserver) }
+    readyObserver = nil
+    parent?.waitingChildren.remove(self)
+    window.parent?.removeChildWindow(window)
+    cancelResize()
     buttonWatchers.forEach(NotificationCenter.default.removeObserver)
     buttonWatchers = []
     window.delegate = nil
@@ -395,7 +527,6 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private func place(_ frame: WindowFrame) {
     if let parent, let parentRemote = parent.remoteFrame {
       window.setFrame(Self.childFrame(frame, parentRemote: parentRemote, parentLocal: parent.window.frame), display: true)
-      parent.window.addChildWindow(window, ordered: .above)
       return
     }
     if let at = startAt {
@@ -404,13 +535,26 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
       window.setFrame(Self.anchoredFrame(frame, at: at, screen: screen), display: true)
       return
     }
+    if let restoredFrame {
+      window.setFrame(restoredFrame, display: true)
+      requestResize()
+      return
+    }
     let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-    window.setFrame(Self.localFrame(frame, screen: screen), display: true)
+    var local = Self.localFrame(frame, screen: screen)
+    // A remote app may have saved a position on its former virtual display.
+    if frame.x >= screen.width || frame.y >= screen.height || frame.x + frame.width <= 0 || frame.y + frame.height <= 0 {
+      local.origin = CGPoint(x: screen.midX - local.width / 2, y: screen.midY - local.height / 2)
+    }
+    window.setFrame(local, display: true)
   }
 
   // MARK: - NSWindowDelegate
 
-  public func windowDidEndLiveResize(_ notification: Notification) { onResized?(window.frame.size) }
+  public func windowDidEndLiveResize(_ notification: Notification) {
+    placeLights()
+    requestResize()
+  }
   public func windowDidResize(_ notification: Notification) { placeLights() }
   public func windowDidBecomeKey(_ notification: Notification) { onFocus?() }
   public func windowDidResignKey(_ notification: Notification) { view.releaseKeys() }

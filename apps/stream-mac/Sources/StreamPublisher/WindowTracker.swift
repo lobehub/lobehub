@@ -166,7 +166,7 @@ final class WindowTracker: @unchecked Sendable {
     }
   }
 
-  private func check() {
+  func check() {
     let current = look()
     let events = Self.diff(previous: known, current: current, streamed: streamed(), buttons: buttons())
     known = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

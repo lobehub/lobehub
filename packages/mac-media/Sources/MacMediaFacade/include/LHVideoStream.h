@@ -1,5 +1,6 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
+#import <CoreVideo/CoreVideo.h>
 
 // An Objective-C face on the C++ capture and encode code, for Swift (apps/stream-mac): the same
 // pipeline packages/electron-mac-stream's VideoStream runs (DisplaySource → VideoEncoder).
@@ -39,6 +40,7 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
                                onFrame:(void (^)(LHEncodedFrame *frame))onFrame
                                onEvent:(void (^)(NSDictionary<NSString *, id> *event))onEvent
                                onAudio:(void (^_Nullable)(NSData *opusPacket, double captureUs))onAudio
+                        onWindowPixels:(BOOL (^_Nullable)(CVPixelBufferRef source, CVPixelBufferRef opaque, double captureUs))onWindowPixels
                                  error:(NSError **)error NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
@@ -54,6 +56,8 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 
 /** The next frame is a keyframe; a still screen hands its last frame over again to become it. */
 - (void)requestKeyframe;
+- (void)resizeWindowToWidth:(NSInteger)width height:(NSInteger)height completion:(void (^)(BOOL))completion
+    NS_SWIFT_NAME(resizeWindow(width:height:completion:));
 - (void)setBitrate:(NSInteger)bitsPerSecond;
 /** Stops capture and drains the encoder; no callback runs after it returns. */
 - (void)close;

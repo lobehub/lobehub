@@ -495,6 +495,18 @@ private final class SomeoneHere: @unchecked Sendable {
   try await eventually(10) { opened().contains { $0.window.id == panel } }
   #expect(opened().first { $0.window.id == panel }?.parentId == Int(w1))
 
+  // A short-lived popup can close before a proxy even asks for its video.
+  func closed(_ id: Int) -> Bool {
+    received.messages.contains { message in
+      guard message.type == "control", let data = message.message?.data,
+            case let .windowClosed(ref)? = StreamProtocol.parseControl(data) else { return false }
+      return ref.windowId == id
+    }
+  }
+  windows.close(panel)
+  try await eventually(5) { closed(panel) }
+  #expect(!closed(Int(w1)))
+
   // Where the windows are: on a virtual display, or in place where it cannot move them (a locked screen).
   #expect(received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains("window-placement") })
 
@@ -503,9 +515,7 @@ private final class SomeoneHere: @unchecked Sendable {
 
   // The person there takes the windows back: they stop streaming here.
   sessions.takeBackWindows()
-  try await eventually(10) {
-    received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"window-closed""#) }
-  }
+  try await eventually(10) { closed(Int(w1)) }
 }
 
 /// The test windows as an app of its own bundle id, started from a temporary folder.
@@ -644,4 +654,20 @@ private func withProxyPair(installed: Bool = false, _ body: (BundledTestWindows,
     try await eventually(10) { replies(ra).count == 3 }
     #expect(replies(ra).last?.launchFailure == .missing)
   }
+}
+
+@Test func lateMenuMetadataCannotReviveAClosedVideoRoute() {
+  let session = HelperViewerSession(id: "test", peer: "mac", relayOnly: false)
+  let proxy = NSObject()
+  session.windowLinks[42] = [ObjectIdentifier(proxy)]
+  var menu = ControlMessage.WindowStream(windowId: 42, ssrc: 8, codec: .hevc, width: 2, height: 2)
+  #expect(session.receive(menu))
+  menu.alpha = WindowAlpha.pack([0, 128, 255, 0])
+  #expect(!session.receive(menu)) // no keyframe request for a mask update
+  #expect(session.stream(for: 42)?.alpha == menu.alpha)
+  session.forgetWindow(42)
+  #expect(!session.receive(menu))
+  #expect(session.stream(for: 42) == nil)
+  session.windowLinks[42] = [ObjectIdentifier(proxy)]
+  #expect(session.receive(menu))
 }
