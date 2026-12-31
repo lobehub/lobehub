@@ -23,6 +23,7 @@ export async function findCredentialRun(
   const [row] = await db
     .select({
       operation: {
+        agentId: operations.agentId,
         metadata: operations.metadata,
         parentOperationId: operations.parentOperationId,
         status: operations.status,

@@ -180,6 +180,7 @@ export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
     "Minimize round-trips: read related files in one call (`lh device read a b c`) and combine multi-step build/test checks into a single `lh device exec -- sh -c '...'` invocation.",
     "Note: `lh device read|edit|write|cp` operates within the remote device’s served roots (`$HOME` and system temp dir on up-to-date clients; `$HOME` only on older clients); for paths outside served roots, use `lh device exec -- sh -c '...'`.",
     'When the user references `<localFile path="..." />` (or `<localFile path="..." isDirectory />`), inspect or edit it directly on their device with `lh device read` / `lh device edit` instead of asking them to upload it.',
+    'Agent environment variables and any Vault credentials the user allowed for this run (including `GITHUB_TOKEN`, which automatically configures `git` and `gh`) are injected on the execution device when you run `lh device exec`, NOT into your local Brain scratch environment — run `git`, `gh`, and tools that need them via `lh device exec` rather than checking or exporting them locally.',
     'To share a generated file or screenshot in chat, upload it via `lh file upload <path> --json` (or `lh device exec -- lh file upload <path> --json` for a file on their device) and embed the returned `url`.',
   ]
     .filter(Boolean)

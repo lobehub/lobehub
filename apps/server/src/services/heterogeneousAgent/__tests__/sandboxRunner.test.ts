@@ -256,4 +256,35 @@ describe('spawnHeteroSandbox', () => {
       chatgptPlanType: 'plus',
     });
   });
+
+  it('injects sanitized agentEnv before system variables without overriding LOBEHUB_JWT or GITHUB_TOKEN', async () => {
+    await spawnHeteroSandbox({
+      agentEnv: {
+        CUSTOM_API_URL: 'https://api.example.com',
+        GITHUB_TOKEN: 'user-override',
+        LOBEHUB_JWT: 'spoofed',
+        PATH: '/evil',
+      },
+      agentType: 'claude-code',
+      assistantMessageId: 'msg-1',
+      githubToken: 'oauth-github-token',
+      jwt: 'real-jwt',
+      marketService: {} as any,
+      operationId: 'op-1',
+      prompt: 'hi',
+      topicId: 'topic-1',
+      userId: 'user-1',
+    });
+
+    const command: string = mockCallTool.mock.calls[0][1].command;
+    expect(command).toContain("CUSTOM_API_URL='https://api.example.com'");
+    expect(command).not.toContain("PATH='/evil'");
+    expect(command).not.toContain("LOBEHUB_JWT='spoofed'");
+    expect(command.indexOf("CUSTOM_API_URL='https://api.example.com'")).toBeLessThan(
+      command.indexOf("LOBEHUB_JWT='real-jwt'"),
+    );
+    expect(command.lastIndexOf("GITHUB_TOKEN='oauth-github-token'")).toBeGreaterThan(
+      command.indexOf("CUSTOM_API_URL='https://api.example.com'"),
+    );
+  });
 });

@@ -101,10 +101,18 @@ describe('session device store', () => {
     });
     expect(readSessionDevice('k')?.cwd).toBeUndefined();
 
-    // Switching to another device drops the previous device's cwd/workspaceId.
+    // Switching to another device drops the previous device's cwd/workspaceId/envTicket.
+    writeSessionDevice('dev-1', { envTicket: 'ticket-abc' }, 'k');
+    expect(readSessionDevice('k')?.envTicket).toBe('ticket-abc');
+
+    writeSessionDevice('dev-1', { envTicket: '' }, 'k');
+    expect(readSessionDevice('k')?.envTicket).toBeUndefined();
+
+    writeSessionDevice('dev-1', { envTicket: 'ticket-def' }, 'k');
     writeSessionDevice('dev-2', 'k');
     expect(readSessionDevice('k')).toMatchObject({ deviceId: 'dev-2' });
     expect(readSessionDevice('k')?.cwd).toBeUndefined();
+    expect(readSessionDevice('k')?.envTicket).toBeUndefined();
     expect(readSessionDevice('k')?.workspaceId).toBeUndefined();
   });
 });

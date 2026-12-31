@@ -2,7 +2,9 @@ import { type DeviceControlDeps, executeDeviceRpc } from '@lobechat/device-contr
 import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
 import {
+  redeemManagedHandExecEnv,
   redeemManagedRunCredentials,
+  redeemOwnHandExecEnv,
   redeemOwnRunCredentials,
 } from '@lobechat/device-control/run-credentials';
 import type {
@@ -548,7 +550,20 @@ export function bindGatewayClientHandlers(
     const endActivity = activity?.begin();
     try {
       await work.run('exec session', () =>
-        handleExecSessionOpen(client.getGatewayUrl(), request, { error, info }),
+        handleExecSessionOpen(
+          client.getGatewayUrl(),
+          request,
+          { error, info },
+          {
+            redeemRunEnv: async (ticket) => {
+              const { serverUrl, token } = getAuth();
+              const ownLogin = getToolAuth();
+              if (ownLogin?.tokenType === 'apiKey') return undefined;
+              const redeem = ownLogin ? redeemOwnHandExecEnv : redeemManagedHandExecEnv;
+              return redeem({ fetch: cliFetch, serverUrl, ticket, token });
+            },
+          },
+        ),
       );
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

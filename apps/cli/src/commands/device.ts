@@ -1,11 +1,13 @@
 import net from 'node:net';
 
+import { redeemOwnHandExecEnv } from '@lobechat/device-control/run-credentials';
 import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 import { z } from 'zod';
 
 import { getTrpcClient } from '../api/client';
+import { cliFetch } from '../api/fetch';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
@@ -347,6 +349,7 @@ export function registerDeviceCommand(program: Command) {
 
       const sameAsSession = session?.deviceId === deviceId;
       const effectiveCwd = options.cwd ?? (sameAsSession ? session?.cwd : undefined);
+      const envTicket = sameAsSession ? session?.envTicket : undefined;
       const explicitWorkspace =
         options.workspace ?? (sameAsSession ? session?.workspaceId : undefined);
       const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(explicitWorkspace));
@@ -357,6 +360,7 @@ export function registerDeviceCommand(program: Command) {
         cwd: effectiveCwd,
         deviceId,
         env,
+        ...(envTicket ? { envTicket } : {}),
         gateway: options.gateway,
         // Remember only a device that answered, so a mistyped id never sticks.
         // Switching devices remembers an explicit --cwd / --workspace; staying on the
@@ -458,9 +462,11 @@ export function registerDeviceCommand(program: Command) {
       delete process.env.ELECTRON_RUN_AS_NODE;
 
       let input: {
+        accessToken?: unknown;
         gatewayUrl?: unknown;
         ptyModulePath?: unknown;
         request?: ExecSessionOpenMessage;
+        serverUrl?: unknown;
       };
       try {
         input = JSON.parse(await readStdin());
@@ -470,7 +476,7 @@ export function registerDeviceCommand(program: Command) {
         return;
       }
 
-      const { gatewayUrl, request } = input;
+      const { accessToken, gatewayUrl, request, serverUrl } = input;
       if (typeof gatewayUrl !== 'string' || request?.type !== 'exec_session_open') {
         log.error(
           'exec-serve: expected `{ gatewayUrl, request: { type: "exec_session_open", … } }`',
@@ -481,10 +487,21 @@ export function registerDeviceCommand(program: Command) {
 
       if (typeof input.ptyModulePath === 'string') setPtyModulePath(input.ptyModulePath);
 
-      await handleExecSessionOpen(gatewayUrl, request, {
-        error: (msg) => log.error(msg),
-        info: (msg) => log.info(msg),
-      });
+      const redeemRunEnv =
+        typeof serverUrl === 'string' && serverUrl && typeof accessToken === 'string' && accessToken
+          ? (ticket: string) =>
+              redeemOwnHandExecEnv({ fetch: cliFetch, serverUrl, ticket, token: accessToken })
+          : undefined;
+
+      await handleExecSessionOpen(
+        gatewayUrl,
+        request,
+        {
+          error: (msg) => log.error(msg),
+          info: (msg) => log.info(msg),
+        },
+        ...(redeemRunEnv ? [{ redeemRunEnv }] : []),
+      );
       process.exit(0);
     });
 
