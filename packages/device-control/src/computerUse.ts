@@ -14,6 +14,18 @@ export {
   getAuvForegroundUse,
   getAuvTarget,
 } from './computerUseForeground';
+export {
+  CAPTURE_MAX_EDGE,
+  CAPTURE_MAX_PIXELS,
+  CAPTURE_WEBP_QUALITY,
+  type CaptureImageEncoder,
+  createSharpCaptureEncoder,
+  fitCaptureSize,
+  type ImageSize,
+  prepareCaptureForUpload,
+  readImageSize,
+  type SharpLike,
+} from './computerUseImage';
 
 /**
  * The name of Computer Use between the server and a device: a device lists it in
@@ -28,11 +40,26 @@ export interface AuvRunCommandParams {
   argv: string[];
 }
 
+/**
+ * How a pixel of an uploaded capture maps to a screen point:
+ * `screen_x = x + image_x * scaleX`, `screen_y = y + image_y * scaleY`.
+ */
+export interface AuvImageToScreen {
+  scaleX: number;
+  scaleY: number;
+  x: number;
+  y: number;
+}
+
 /** A picture as a tool result carries it to a vision model (`pluginState.images` entry). */
 export interface AuvCapturedImage {
   fileId?: string;
+  /** Pixel size of the uploaded picture, which can be smaller than the capture. */
+  height?: number;
   mediaType?: string;
+  toScreen?: AuvImageToScreen;
   url: string;
+  width?: number;
 }
 
 export interface AuvRunCommandResult {
@@ -200,6 +227,15 @@ export const runAuvCommand = async (
   };
 };
 
+const describeImageScale = ({ height, toScreen, width }: AuvCapturedImage): string[] => {
+  if (!width || !height || !toScreen) return [];
+  const { scaleX, scaleY, x, y } = toScreen;
+  return [
+    `The attached image is ${width}×${height} px; its pixel_dimensions and scale_factor above describe the original capture, not this image. ` +
+      `To act on a point you see at image (ix, iy), use the screen point (${x} + ix × ${scaleX}, ${y} + iy × ${scaleY}) with \`--relative-to screen\`.`,
+  ];
+};
+
 /**
  * What the model reads: the command's JSON, whose coordinates it needs to act,
  * and whether the captured picture comes with it.
@@ -210,8 +246,14 @@ export const formatAuvContent = ({
   ...command
 }: AuvRunCommandResult): string => {
   const content = JSON.stringify(command);
-  if (images?.length)
-    return `${content}\n\nThe captured image is attached to this result. Look at it directly; do not open its file_path with readFile.`;
+  if (images?.length) {
+    const scales = images.flatMap(describeImageScale);
+    return [
+      content,
+      'The captured image is attached to this result. Look at it directly; do not open its file_path with readFile.',
+      ...scales,
+    ].join('\n\n');
+  }
   return imageError ? `${content}\n\nThe captured image is not attached: ${imageError}` : content;
 };
 

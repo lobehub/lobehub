@@ -120,6 +120,9 @@ export const nativeModules = [
   // Device streaming transport (libdatachannel); prebuilds come as @node-datachannel/<platform>.
   'node-datachannel',
   'node-screenshots',
+  // Computer Use captures are re-encoded as lossy WebP before upload; prebuilds come as
+  // @img/sharp-<platform> with libvips in @img/sharp-libvips-<platform>.
+  'sharp',
 ];
 
 /**
@@ -155,6 +158,7 @@ export function getAsarUnpackPatterns() {
     'node_modules/node-mac-permissions/build/Release/permissions.node',
     'node_modules/@node-datachannel/*/*.node',
     'node_modules/node-screenshots-*/*.node',
+    'node_modules/@img/sharp-*/lib/**',
   ];
 }
 
