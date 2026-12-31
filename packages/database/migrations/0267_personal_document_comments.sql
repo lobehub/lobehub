@@ -1,0 +1,1 @@
+ALTER TABLE "document_comments" ALTER COLUMN "workspace_id" DROP NOT NULL;

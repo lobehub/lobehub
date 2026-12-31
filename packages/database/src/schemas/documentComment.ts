@@ -9,7 +9,8 @@ import { users } from './user';
 import { workspaces } from './workspace';
 
 /**
- * Human collaboration comments attached to Workspace documents. These rows are
+ * Comments people leave on a document: shared discussion on a Workspace
+ * document, the owner's own notes on a personal one. These rows are
  * deliberately separate from document content and never enter retrieval or an
  * agent's context.
  */
@@ -29,9 +30,8 @@ export const documentComments = pgTable(
     ),
     /** Kept nullable so comments survive account deletion as Workspace assets. */
     authorUserId: text('author_user_id').references(() => users.id, { onDelete: 'set null' }),
-    workspaceId: text('workspace_id')
-      .references(() => workspaces.id, { onDelete: 'cascade' })
-      .notNull(),
+    /** Null on a personal document, whose comments only its owner can see. */
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
     content: text('content').notNull(),
     editorData: jsonb('editor_data').$type<DocumentCommentJson>(),
     /**

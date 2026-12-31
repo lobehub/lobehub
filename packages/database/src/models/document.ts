@@ -953,7 +953,7 @@ export class DocumentModel {
           .set({ workspaceId: targetWorkspaceId })
           .where(inArray(documentLikes.documentId, ids));
       } else {
-        // Comments are Workspace assets and cannot follow a document into personal scope.
+        // A Workspace discussion stays out of personal scope, where only the owner comments.
         // Mention rows are removed by the comment FK cascade.
         await (trx as LobeChatDatabase)
           .delete(documentComments)

@@ -55,16 +55,15 @@ export const useDocumentCommentsState = ({
 }: DocumentCommentsStateOptions) => {
   const { t } = useTranslation('file');
   const workspaceId = useActiveWorkspaceId();
-  const enabledDocumentId = workspaceId ? documentId : undefined;
-  const summary = useDocumentCommentSummary(enabledDocumentId);
+  const summary = useDocumentCommentSummary(documentId);
   // Anchored threads are fetched ahead of demand only while the gutter shows
   // them, and only up to a budget; a closed panel paints its highlights from
   // the anchor list alone and fetches a picked thread on demand.
-  const anchoredThreads = useDocumentCommentThreads(enabledDocumentId, 'anchored', {
+  const anchoredThreads = useDocumentCommentThreads(documentId, 'anchored', {
     eagerPageLimit: gutterEnabled ? ANCHORED_EAGER_PAGE_LIMIT : 0,
   });
-  const documentThreads = useDocumentCommentThreads(enabledDocumentId, 'document');
-  const anchorList = useDocumentCommentAnchorList(enabledDocumentId);
+  const documentThreads = useDocumentCommentThreads(documentId, 'document');
+  const anchorList = useDocumentCommentAnchorList(documentId);
   const createOptimistic = useOptimisticDocumentComment();
   const { clearFocus, focus, focusRoot, focusThread } = useDocumentCommentDeepLink(
     documentId,

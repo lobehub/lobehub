@@ -69,8 +69,7 @@ const Header = memo(() => {
   // via `hideWhenExpanded` while the panel refuses to open — a no-op control.
   // Mobile mounts no right panel, so there is nothing for the toggle to open.
   const canExpandRightPanel = !mobile && (hasEditPermission || rightPanelMode === 'history');
-  // Comments exist only for workspace documents with a comments panel to show
-  // them in; the provider is absent otherwise.
+  // The button opens the comments panel, so it needs a layout that has one.
   const comments = useDocumentComments();
   const [isCommentsPanelOpen, setCommentsPanelOpen] = usePageEditorStore((s) => [
     s.commentsPanelOpen,
@@ -149,8 +148,8 @@ const Header = memo(() => {
           </DropdownMenu>
           {(comments?.panelAvailable || canExpandRightPanel) && (
             // The framed segment control only earns its frame with two
-            // segments; a lone toggle (a personal page has no comments, a
-            // viewer has no copilot) stays a plain icon.
+            // segments; a lone toggle (a viewer has no
+            // copilot) stays a plain icon.
             <Flexbox
               horizontal
               gap={2}

@@ -58,7 +58,8 @@ export interface DocumentCommentItem {
   /** Body anchor for a root comment created from a selection; null = whole-document comment. */
   selectionAnchor: DocumentCommentSelectionAnchor | null;
   updatedAt: Date;
-  workspaceId: string;
+  /** Null on a personal document. */
+  workspaceId: string | null;
 }
 
 /** One comment fetched by id; roots also carry their live reply count. */

@@ -1869,6 +1869,13 @@
       "when": 1798616673844,
       "tag": "0266_device_auth_decoupling",
       "breakpoints": true
+    },
+    {
+      "idx": 267,
+      "version": "7",
+      "when": 1798639095281,
+      "tag": "0267_personal_document_comments",
+      "breakpoints": true
     }
   ],
   "version": "6"

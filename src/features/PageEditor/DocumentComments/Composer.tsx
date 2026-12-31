@@ -579,7 +579,6 @@ const Composer = memo<ComposerProps>(
       const content = editorValue.content.trim();
       const attachmentState = getEditorAttachmentStateFromJson(editorValue.editorData);
       if (
-        !workspaceId ||
         !canCreate ||
         attachmentState.hasIncompleteAttachments ||
         (!content && !attachmentState.hasCompletedAttachments) ||
@@ -676,7 +675,7 @@ const Composer = memo<ComposerProps>(
       [editor],
     );
 
-    if (!workspaceId || !canCreate) return null;
+    if (!canCreate) return null;
     // A reply box stands in for the reply it is sending: the optimistic card
     // takes its place until the request settles. (The gutter box needs no
     // such rule: releasing its selection on submit unmounts it outright.)

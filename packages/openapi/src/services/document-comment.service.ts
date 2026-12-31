@@ -41,7 +41,7 @@ const toComment = (item: DocumentCommentItem) => ({
  * A thin shell over the `documentComment` tRPC procedures (called server-side),
  * so REST comments get the same per-action RBAC, page visibility check,
  * mention validation, activity notifications and live-update events as the
- * editor's comment panel. Comments are a workspace feature: personal-mode
+ * editor's comment panel. REST covers workspace documents only: personal-mode
  * calls answer 412.
  */
 export class DocumentCommentRestService extends BaseService {
@@ -57,7 +57,7 @@ export class DocumentCommentRestService extends BaseService {
       throw new ApiException(
         412,
         'precondition_failed',
-        'Document comments are only available inside a workspace; send the X-Workspace-Id header',
+        'The document comments API is only available inside a workspace; send the X-Workspace-Id header',
       );
     }
     return documentCommentRouter.createCaller(this.ctx);

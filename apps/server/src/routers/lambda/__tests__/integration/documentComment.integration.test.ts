@@ -275,6 +275,55 @@ describe('documentCommentRouter integration', () => {
     });
   });
 
+  it('lets the owner of a personal document comment on it, and nobody else', async () => {
+    const [personal] = await db
+      .insert(documents)
+      .values({
+        fileType: 'custom',
+        source: `personal-${ownerId}`,
+        sourceType: 'api',
+        totalCharCount: 0,
+        totalLineCount: 0,
+        userId: ownerId,
+      })
+      .returning();
+    const owner = documentCommentRouter.createCaller(context(ownerId));
+    const stranger = documentCommentRouter.createCaller(context(memberId));
+    const input = { clientId: 'personal', content: 'Shorten this', documentId: personal.id };
+
+    const { comment } = await owner.create({ ...input, editorData: mentionEditorData(memberId) });
+
+    expect(comment).toMatchObject({
+      author: { id: ownerId, status: 'active' },
+      canDelete: true,
+      canEdit: true,
+      workspaceId: null,
+    });
+    expect(await owner.listThreads({ documentId: personal.id })).toMatchObject({
+      items: [{ replyCount: 0, root: { content: 'Shorten this' } }],
+    });
+    expect(await owner.update({ content: 'Cut this', id: comment.id })).toMatchObject({
+      content: 'Cut this',
+    });
+
+    await expect(stranger.create(input)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(stranger.listThreads({ documentId: personal.id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(stranger.get({ id: comment.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    // The same person inside a workspace works on that workspace's documents only.
+    await expect(
+      documentCommentRouter
+        .createCaller(context(ownerId, workspaceId))
+        .summary({ documentId: personal.id }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(owner.summary({ documentId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    expect(await owner.delete({ id: comment.id })).toEqual({ mode: 'hard' });
+    await flushAfterResponse();
+    expect(notifyDocumentCommentActivity).not.toHaveBeenCalled();
+  });
+
   it('does not expose a private document to another workspace member', async () => {
     await db.update(documents).set({ visibility: 'private' }).where(eq(documents.id, documentId));
     const owner = documentCommentRouter.createCaller(context(ownerId, workspaceId));
