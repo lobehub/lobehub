@@ -51,7 +51,7 @@ beforeEach(async () => {
   await db.insert(users).values({ id: other }).onConflictDoNothing();
   turn = fakeTurn(db);
   registerTurnDeletion(async (tx, scope) => {
-    await noteDeleted(tx, scope, { deploymentId, store: turn.store });
+    await noteDeleted(tx, scope, { deploymentId, store: turn.stores.main });
   });
 });
 afterEach(async () => {
@@ -132,19 +132,19 @@ it('purges nothing after a deletion that was rolled back', async () => {
   await add();
   await expect(
     db.transaction(async (tx) => {
-      await noteDeleted(tx, { topicIds: [ids.topic] }, { deploymentId, store: turn.store });
+      await noteDeleted(tx, { topicIds: [ids.topic] }, { deploymentId, store: turn.stores.main });
       await tx.delete(topics).where(eq(topics.id, ids.topic));
       throw new Error('rollback');
     }),
   ).rejects.toThrow('rollback');
   await drainDeleted(turn);
   expect(purged()).toEqual([]);
-  await expect(turn.store.claim('turn:deleted', 1, 1)).resolves.toEqual([]);
+  await expect(turn.stores.main.claim('turn:deleted', 1, 1)).resolves.toEqual([]);
 });
 
 it('deletes nothing that it cannot note', async () => {
   await add();
-  vi.spyOn(turn.store, 'enqueue').mockRejectedValueOnce(new Error('Redis unavailable'));
+  vi.spyOn(turn.stores.main, 'enqueue').mockRejectedValueOnce(new Error('Redis unavailable'));
   await expect(model().delete(ids.topic)).rejects.toThrow('Redis unavailable');
   expect((await operation()).topicId).toBe(ids.topic);
 });
@@ -240,7 +240,7 @@ it('reaches the turns of a deleted agent, also in threads of topics that stay', 
   });
   await add();
   await db.transaction(async (tx) => {
-    await noteDeleted(tx, { agentIds: [ids.agent] }, { deploymentId, store: turn.store });
+    await noteDeleted(tx, { agentIds: [ids.agent] }, { deploymentId, store: turn.stores.main });
     await tx.delete(agents).where(eq(agents.id, ids.agent));
   });
   await drainDeleted(turn);

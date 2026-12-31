@@ -9,7 +9,7 @@ import type { QueuedFollowUp } from '../../aiAgent/steerQueue';
 import { confirmJoined, unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
 import type { HostOperation } from './operation';
 
-const keepMs = 7 * 24 * 60 * 60_000;
+export const steerKeptMs = 7 * 24 * 60 * 60_000;
 
 /** Clients name their messages, so a name is only one message in one conversation of one user. */
 type Conversation = Pick<HostOperation, 'topicId' | 'userId'> & { threadId?: string | null };
@@ -26,7 +26,7 @@ export interface GivenSteer {
  * without it, it is queued again with everything the composer sent.
  */
 export const keepSteer = (store: HostStore, conversation: Conversation, given: GivenSteer) =>
-  store.set(key(conversation, given.entry.id), JSON.stringify(given), keepMs);
+  store.set(key(conversation, given.entry.id), JSON.stringify(given), steerKeptMs);
 
 export async function givenSteer(
   store: HostStore,
@@ -105,5 +105,5 @@ export async function returnSteers(
     await unwrittenFollowUps(db, scope, entries),
     operation.id,
   );
-  if (steers.length) await store.set(returnedKey(operation.id), '1', keepMs);
+  if (steers.length) await store.set(returnedKey(operation.id), '1', steerKeptMs);
 }

@@ -1,6 +1,6 @@
 import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { channelRunMetadata, type FollowUpBehavior, RequestTrigger } from '@lobechat/types';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, type SQL, sql } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { UserModel } from '@/database/models/user';
@@ -27,7 +27,15 @@ import {
 import { readEndedRuns } from '../../aiAgent/steerQueue/leftBehind';
 import { unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
 import { type HostOperation, isEnded } from '../host/operation';
-import { followUpOf, forgetSteer, givenSteer, keepSteer, steersReturned } from '../host/steers';
+import {
+  followUpOf,
+  forgetSteer,
+  type GivenSteer,
+  givenSteer,
+  keepSteer,
+  steerKeptMs,
+  steersReturned,
+} from '../host/steers';
 import { findTurn } from './access';
 import { conflictOf } from './client';
 import { type TurnServices, turnServices } from './services';
@@ -37,7 +45,7 @@ type Given = 'accepted' | 'ended' | 'full' | 'withdrawn';
 
 export type Queued = 'ended' | 'full' | 'queued' | 'unavailable' | 'unknown';
 
-type Services = Pick<TurnServices, 'db' | 'signal' | 'store' | 'view'>;
+type Services = Pick<TurnServices, 'db' | 'signal' | 'stores' | 'view'>;
 
 /** Which of the settings of its start decide whether a message may join a turn. */
 const settingsOf = ({ agentId, metadata }: HostOperation): RunningTurn => ({
@@ -50,12 +58,18 @@ const pause = (ms: number) =>
     setTimeout(resolve, ms);
   });
 
+/** `op_<ms>_…` of `goOperationId`. */
+const acceptedAt = ({ turnId }: GivenSteer) => Number(turnId.split('_')[1]);
+const isLater = (given: GivenSteer | undefined, than: GivenSteer | undefined) =>
+  !!given && (!than || acceptedAt(given) > acceptedAt(than));
+
 export class TurnFollowUps {
   constructor(private readonly services: Services) {}
 
   /** Hands a message to the running turn. The same entry can be handed over again. */
   private async give(operation: HostOperation, entry: QueuedFollowUp, queued = 0): Promise<Given> {
-    const { db, signal, store } = this.services;
+    const { db, signal, stores } = this.services;
+    const store = stores.storeOf(operation);
     const { agentSender, request } = entry;
     if (agentSender) {
       // From here on the turn does not only answer what its user typed.
@@ -107,17 +121,37 @@ export class TurnFollowUps {
       return 'withdrawn';
     }
     await forgetSteer(store, operation, entry.id);
+    // One of an earlier turn, which would count again now.
+    if (store !== stores.main) await forgetSteer(stores.main, operation, entry.id);
     return status === SignalStatus.FULL ? 'full' : 'ended';
   }
 
-  /** A topic without a Go turn never depends on the Go store. */
+  /**
+   * What an earlier turn of the conversation was given, whichever it was. A topic without a Go turn
+   * never depends on the Go store, nor one without a marked turn on the store of those.
+   */
   private async givenIn(scope: SteerQueueScope, id: string) {
-    const [turn] = await this.services.db
-      .select({ id: agentOperations.id })
-      .from(agentOperations)
-      .where(and(eq(agentOperations.topicId, scope.topicId), goOperation()))
-      .limit(1);
-    return turn && givenSteer(this.services.store, scope, id);
+    const { db, stores } = this.services;
+    const newestTurn = async (...conditions: SQL[]) => {
+      const [turn] = await db
+        .select({ metadata: agentOperations.metadata })
+        .from(agentOperations)
+        .where(and(eq(agentOperations.topicId, scope.topicId), goOperation(), ...conditions))
+        .orderBy(desc(agentOperations.createdAt))
+        .limit(1);
+      return turn;
+    };
+    const turn = await newestTurn();
+    if (!turn) return;
+    const marked = await newestTurn(
+      // What a turn was given is not kept any longer. It saves reading all of a long topic.
+      gte(agentOperations.createdAt, new Date(Date.now() - 2 * steerKeptMs)),
+      sql`${agentOperations.metadata} #> '{turn,hostStore}' is not null`,
+    );
+    const places = new Set([stores.main, ...(marked ? [stores.storeOf(marked)] : [])]);
+    const given = await Promise.all([...places].map((store) => givenSteer(store, scope, id)));
+    // One that a turn gave back can have gone to the next, which has its keys elsewhere.
+    return given.reduce((last, next) => (isLater(next, last) ? next : last), undefined);
   }
 
   /**
@@ -149,7 +183,7 @@ export class TurnFollowUps {
       const operation = await findTurn(this.services.db, turnId);
       const { delivering, waiting } = await redisService.steerQueue.snapshot(scope);
       const queued = waiting.length + delivering.length;
-      const before = await givenSteer(this.services.store, scope, entry.id);
+      const before = await givenSteer(this.services.stores.storeOf(operation), scope, entry.id);
       const ahead = (
         await this.waiting(scope, turnId, await this.endedRuns(operation, scope))
       ).some(({ id }) => id !== entry.id);
@@ -279,8 +313,10 @@ export class TurnFollowUps {
     const operation = await this.newest(scope);
     if (!operation) return [];
     const { steers } = await this.services.view({ turnId: operation.id, visibility: 'owner' });
-    if (steers.length && (await steersReturned(this.services.store, operation.id))) return [];
-    return Promise.all(steers.map((steer) => followUpOf(this.services.store, operation, steer)));
+    if (!steers.length) return [];
+    const store = this.services.stores.storeOf(operation);
+    if (await steersReturned(store, operation.id)) return [];
+    return Promise.all(steers.map((steer) => followUpOf(store, operation, steer)));
   }
 
   /** Follows the withdrawal of a message from the queue. */

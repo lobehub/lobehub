@@ -297,13 +297,13 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId));
     await end();
-    await returnSteers(db, services.store, operation, waiting());
+    await returnSteers(db, services.stores.main, operation, waiting());
     services.signal.mockResolvedValue(undefined);
     expect(await send('left-1')).toMatchObject({ queued: true, state: 'queued' });
     expect(await inQueue()).toEqual(['left-1']);
 
     // Written by the turn, and forgotten by Go.
-    await keepSteer(services.store, scope, { entry: entry('left-2'), turnId });
+    await keepSteer(services.stores.main, scope, { entry: entry('left-2'), turnId });
     await db
       .update(messages)
       .set({ metadata: { turnLink: { queuedEntryIds: ['left-2'] } } as never, role: 'user' })
@@ -316,7 +316,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(await send('idle-1')).toEqual({ queued: false, reason: 'idle' });
     expect(await inQueue()).toEqual([]);
     // Nothing remembers it, so the same ID can be sent to the next turn.
-    expect(await givenSteer(services.store, scope, 'idle-1')).toBeFalsy();
+    expect(await givenSteer(services.stores.main, scope, 'idle-1')).toBeFalsy();
     ended = false;
     expect(await send('idle-1')).toMatchObject({ queued: true });
   });
@@ -356,7 +356,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId));
     await end('interrupted');
-    await returnSteers(db, services.store, operation, waiting());
+    await returnSteers(db, services.stores.main, operation, waiting());
     // Go has them until the end is handled as a whole.
     expect(inTurn()).toEqual(['back-1', 'back-2']);
     expect(await listed()).toEqual(['back-1', 'back-2']);
@@ -409,7 +409,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId));
     await end();
-    await returnSteers(db, services.store, operation as never, waiting());
+    await returnSteers(db, services.stores.main, operation as never, waiting());
     expect(await inQueue()).toEqual(['job-1', 'job-2']);
     // No turn starts with them.
     expect(
@@ -443,7 +443,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .update(messages)
       .set({ metadata: { turnLink: { queuedEntryIds: ['read-1'] } } as never, role: 'user' })
       .where(eq(messages.id, ids.assistant));
-    await returnSteers(db, services.store, operation as never, []);
+    await returnSteers(db, services.stores.main, operation as never, []);
     expect(await queue.entryState(scope, 'read-1')).toBe('taken');
   });
 

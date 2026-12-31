@@ -36,7 +36,7 @@ import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import { createHostStore } from '@/server/services/redis/agentRuntimeHost';
+import { createHostStores } from '@/server/services/redis/agentRuntimeHost';
 import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.testHelper';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -412,7 +412,7 @@ describe('an accepted turn', () => {
 });
 
 describe('the ID of a turn', () => {
-  const store = createHostStore('test');
+  const store = createHostStores('test').main;
   const key = commandKey({ userId }, base.commandId);
   const name = `turn:name:${key}` as const;
   const at = Date.now() - 60_000;
