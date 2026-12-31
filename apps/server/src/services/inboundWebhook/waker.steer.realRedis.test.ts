@@ -320,6 +320,17 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('webhook calls during a
     await model.update(id, { config: { ...config, delivery: { channelId: 'other' } } } as never);
     await call(3, {});
     expect(await wake()).toEqual({ outcome: 'deferred' });
+
+    // Nor may a webhook without a Channel speak in it, whatever its approval settings.
+    state.value.userInterventionConfig = policy;
+    await model.update(id, { config: { ...config, delivery: undefined } } as never);
+    expect(await wake()).toEqual({ outcome: 'deferred' });
+    const run = eq(agentOperations.id, `op-steer-${runs}`);
+    await db.update(agentOperations).set({ metadata: {}, trigger: 'webhook' }).where(run);
+    expect(await wake()).toEqual({ outcome: 'deferred' });
+    // A person's run posts nowhere.
+    await db.update(agentOperations).set({ trigger: 'chat' }).where(run);
+    expect(await wake()).toMatchObject({ outcome: 'steered' });
   });
 
   it('count as delivered once a Go turn wrote them, while it still runs', async () => {

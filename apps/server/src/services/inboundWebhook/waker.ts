@@ -36,6 +36,7 @@ import {
 import {
   channelTargetsOf,
   MAX_WAITING_STEERS_PER_GROUP,
+  NO_TARGETS,
   recordChannelTargets,
   settleSteeredClaims,
   steerCheckDelay,
@@ -374,7 +375,7 @@ async function runClaim(
     const hasRoutes = routes.length > 0;
     const effectiveDelivery = hasRoutes ? undefined : claim.row.config.delivery;
     const channelTargets = channelTargetsOf(claim.row, effectiveDelivery, routes);
-    const hasChannelTarget = !!channelTargets;
+    const hasChannelTarget = channelTargets !== NO_TARGETS;
     const reportHook = effectiveDelivery ? createWebhookChannelReportHook(db, id) : undefined;
     if ((effectiveDelivery && !reportHook) || (hasRoutes && !isChannelDeliveryAvailable())) {
       await model.update(id, { lastError: 'channel_unavailable' });
@@ -513,7 +514,7 @@ async function runClaim(
           topicId: result.topicId ?? run.topicId,
         });
       handled = true;
-      if (channelTargets) await recordChannelTargets(db, claim, result.operationId, channelTargets);
+      await recordChannelTargets(db, claim, result.operationId, channelTargets);
       await model.recordRunStarted(id);
       return { outcome: 'processed' };
     } catch (error) {

@@ -4,13 +4,14 @@ import type {
   ExternalOriginMetadata,
   InboundWebhookChannelDelivery,
   InboundWebhookChannelRoute,
-  RequestTrigger,
   UserInterventionConfig,
 } from '@lobechat/types';
+import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
+import type { AgentOperationItem } from '@/database/schemas';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
@@ -58,15 +59,17 @@ const scopeOf = (claim: WebhookSignalClaim, topicId: string) => ({
   userId: claim.row.userId,
 });
 
+export const NO_TARGETS = 'none';
+
 /**
- * The Channel targets of a webhook, as one value; undefined when it has none. A run takes its report
+ * The Channel targets of a webhook, as one value ({@link NO_TARGETS} without any). A run takes its report
  * hook, its delivery instructions and its route grant from them at its start.
  */
 export const channelTargetsOf = (
   row: InboundWebhookView,
   delivery: InboundWebhookChannelDelivery | undefined,
   routes: InboundWebhookChannelRoute[],
-): string | undefined =>
+): string =>
   delivery || routes.length
     ? createHash('sha256')
         .update(
@@ -78,7 +81,7 @@ export const channelTargetsOf = (
           ]),
         )
         .digest('hex')
-    : undefined;
+    : NO_TARGETS;
 
 const operationsOf = (db: LobeChatDatabase, { row }: WebhookSignalClaim) =>
   new AgentOperationModel(db, row.userId, row.workspaceId ?? undefined);
@@ -109,12 +112,21 @@ const canJoin = async (db: LobeChatDatabase, operationId: string, entry: QueuedF
   return !state || canJoinRunningTurn(entry, state);
 };
 
+/** Undefined for a run of a webhook or an event that did not write its targets down (yet). */
+const targetsOfRun = (run?: AgentOperationItem | null): string | undefined => {
+  const written = run?.metadata?.webhookChannelTargets;
+  if (typeof written === 'string') return written;
+  const mayReport =
+    run?.trigger === RequestTrigger.Webhook || run?.trigger === RequestTrigger.McpEvent;
+  return run && !mayReport ? NO_TARGETS : undefined;
+};
+
 export interface WebhookSteerRequest {
   /**
    * Where its results go ({@link channelTargetsOf}). Only a run this webhook started with the same
    * targets reports there: not one a person started, nor one from before the targets were edited.
    */
-  channelTargets?: string;
+  channelTargets: string;
   externalOrigin: ExternalOriginMetadata;
   prompt: string;
   topicId: string;
@@ -143,10 +155,9 @@ export const steerIntoLiveRun = async (
   const scope = scopeOf(claim, topicId);
   const [operationId] = await findOwnLiveRuns(ctx, scope);
   if (!operationId) return 'idle';
-  if (request.channelTargets) {
-    const run = await operationsOf(db, claim).findById(operationId);
-    if (run?.metadata?.webhookChannelTargets !== request.channelTargets) return 'busy';
-  }
+  // Both ways: a webhook without targets must not speak in a run that posts to another's Channel.
+  const run = await operationsOf(db, claim).findById(operationId);
+  if (targetsOfRun(run) !== request.channelTargets) return 'busy';
 
   const entry: QueuedFollowUp = {
     createdAt: Date.now(),
