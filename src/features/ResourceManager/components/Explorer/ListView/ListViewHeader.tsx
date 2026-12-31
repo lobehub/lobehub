@@ -1,4 +1,5 @@
-import { Center, Checkbox, cssVar, cx, Flexbox, Icon } from '@lobehub/ui';
+import { Center, Checkbox, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -123,7 +124,7 @@ const ListViewHeader = ({
       <Flexbox
         horizontal
         align={'center'}
-        className={styles.header}
+        className={stylex.props(styles.header).className}
         paddingInline={8}
         style={{
           borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
@@ -140,10 +141,13 @@ const ListViewHeader = ({
           />
         </Center>
         <Flexbox
-          className={cx(styles.headerItem, !showsSelectionText && styles.headerItemSortable)}
           justify={'center'}
           role={showsSelectionText ? undefined : 'button'}
           tabIndex={showsSelectionText ? undefined : 0}
+          className={
+            stylex.props(styles.headerItem, !showsSelectionText && styles.headerItemSortable)
+              .className
+          }
           style={{
             flexShrink: 0,
             maxWidth: columnWidths.name,
@@ -176,7 +180,7 @@ const ListViewHeader = ({
           />
         </Flexbox>
         <Flexbox
-          className={cx(styles.headerItem, styles.headerItemSortable)}
+          className={stylex.props(styles.headerItem, styles.headerItemSortable).className}
           justify={'center'}
           role={'button'}
           style={{ flexShrink: 0, paddingInlineEnd: 16, position: 'relative' }}
@@ -201,7 +205,7 @@ const ListViewHeader = ({
           const widthKey = CREATOR_WIDTH_KEYS[column];
           return (
             <Flexbox
-              className={styles.headerItem}
+              className={stylex.props(styles.headerItem).className}
               justify={'center'}
               key={column}
               style={{ flexShrink: 0, paddingInlineEnd: 16, position: 'relative' }}
@@ -225,7 +229,7 @@ const ListViewHeader = ({
           );
         })}
         <Flexbox
-          className={cx(styles.headerItem, styles.headerItemSortable)}
+          className={stylex.props(styles.headerItem, styles.headerItemSortable).className}
           justify={'center'}
           role={'button'}
           style={{ flexShrink: 0, paddingInlineEnd: 16, position: 'relative' }}

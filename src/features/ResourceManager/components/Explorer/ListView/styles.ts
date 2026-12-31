@@ -1,59 +1,61 @@
-import { createStaticStyles, cssVar } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css }) => ({
-  dropZone: css`
-    position: relative;
-    height: 100%;
-  `,
-  dropZoneActive: css`
-    background: ${cssVar.colorPrimaryBg};
-    outline: 1px dashed ${cssVar.colorPrimaryBorder};
-    outline-offset: -4px;
-  `,
-  header: css`
-    min-width: 1040px;
-    height: ${densityVars.toolbarHeight};
-    min-height: ${densityVars.toolbarHeight};
-    color: ${cssVar.colorTextDescription};
-  `,
-  headerItem: css`
-    height: 100%;
-    padding-block: 6px;
-    padding-inline: 0 24px;
-  `,
-  headerItemSortable: css`
-    cursor: pointer;
-    user-select: none;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-
-    &:focus-visible {
-      border-radius: ${cssVar.borderRadiusSM};
-      outline: 2px solid ${cssVar.colorPrimaryBorder};
-      outline-offset: -2px;
-    }
-  `,
-  scrollContainer: css`
-    overflow: auto hidden;
-    flex: 1;
-  `,
-  selectAllHint: css`
-    position: sticky;
-    z-index: 1;
-    inset-block-start: ${densityVars.toolbarHeight};
-
-    min-width: 1040px;
-    padding-block: 8px;
-    padding-inline: ${densityVars.cardPadding};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: 12px;
-    color: ${cssVar.colorTextDescription};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-}));
+export const styles = stylex.create({
+  dropZone: {
+    position: 'relative',
+    height: '100%',
+  },
+  dropZoneActive: {
+    backgroundColor: cssVar.colorPrimaryBg,
+    backgroundImage: 'none',
+    outlineWidth: '1px',
+    outlineStyle: 'dashed',
+    outlineColor: cssVar.colorPrimaryBorder,
+    outlineOffset: '-4px',
+  },
+  header: {
+    minWidth: '1040px',
+    height: densityTokens['--lobe-density-toolbar-height'],
+    minHeight: densityTokens['--lobe-density-toolbar-height'],
+    color: cssVar.colorTextDescription,
+  },
+  headerItem: {
+    height: '100%',
+    paddingBlock: '6px',
+    paddingInlineStart: 0,
+    paddingInlineEnd: '24px',
+  },
+  headerItemSortable: {
+    cursor: 'pointer',
+    userSelect: 'none',
+    color: { 'default': null, ':hover': cssVar.colorText },
+    borderRadius: { 'default': null, ':focus-visible': cssVar.borderRadiusSM },
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimaryBorder },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
+  },
+  scrollContainer: {
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    flex: '1',
+  },
+  selectAllHint: {
+    position: 'sticky',
+    zIndex: 1,
+    insetBlockStart: densityTokens['--lobe-density-toolbar-height'],
+    minWidth: '1040px',
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    fontSize: '12px',
+    color: cssVar.colorTextDescription,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+});
