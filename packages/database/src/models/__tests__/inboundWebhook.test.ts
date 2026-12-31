@@ -446,16 +446,16 @@ describe('InboundWebhookModel maintenance and quotas', () => {
 
   it('applies topic and user limits, including subscriptions being created or deleted', async () => {
     await model.createWithLimits(input({ status: 'deleting' }), {
-      perMember: 50,
       topic: 1,
       user: 2,
+      workspace: 50,
     });
     await expect(
-      model.createWithLimits(input(), { perMember: 50, topic: 1, user: 2 }),
+      model.createWithLimits(input(), { topic: 1, user: 2, workspace: 50 }),
     ).rejects.toBeInstanceOf(InboundWebhookLimitError);
-    await model.createWithLimits(input({ topicId: null }), { perMember: 50, topic: 1, user: 2 });
+    await model.createWithLimits(input({ topicId: null }), { topic: 1, user: 2, workspace: 50 });
     await expect(
-      model.createWithLimits(input({ topicId: null }), { perMember: 50, topic: 1, user: 2 }),
+      model.createWithLimits(input({ topicId: null }), { topic: 1, user: 2, workspace: 50 }),
     ).rejects.toMatchObject({ code: 'limit_reached', message: expect.stringContaining('user') });
   });
 
@@ -464,19 +464,19 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     expect(await model.query({ includeHidden: true })).toHaveLength(12);
     // The same rows do count once limits apply.
     await expect(
-      model.createWithLimits(input(), { perMember: 50, topic: 12, user: 50 }),
+      model.createWithLimits(input(), { topic: 12, user: 50, workspace: 50 }),
     ).rejects.toMatchObject({ message: expect.stringContaining('topic') });
   });
 
-  it("counts a member's webhooks per scope, and a workspace's per active member", async () => {
+  it("counts a member's webhooks per scope, and a workspace's in total, whatever its members", async () => {
     const ws = 'inbound-limit-ws';
     await db.insert(workspaces).values({ id: ws, name: 'Team', primaryOwnerId: userId, slug: ws });
     await db.insert(workspaceMembers).values([
       { role: 'owner', userId, workspaceId: ws },
-      { deletedAt: new Date(), role: 'member', userId: otherUserId, workspaceId: ws },
+      { role: 'member', userId: otherUserId, workspaceId: ws },
     ]);
     try {
-      const limits = { perMember: 2, topic: 10, user: 5 };
+      const limits = { topic: 10, user: 5, workspace: 2 };
       // A personal webhook does not count against the same member's workspace quota.
       await model.createWithLimits(input({ topicId: null }), { ...limits, user: 1 });
       const inTeam = new InboundWebhookModel(db, userId, ws, gateKeeper);
@@ -484,11 +484,20 @@ describe('InboundWebhookModel maintenance and quotas', () => {
       await expect(
         inTeam.createWithLimits(input({ topicId: null }), { ...limits, user: 1 }),
       ).rejects.toMatchObject({ message: expect.stringContaining('user') });
-      // One active member (the other left): two webhooks in the whole workspace.
-      await inTeam.createWithLimits(input({ kind: 'mcp_events', topicId: null }), limits);
-      await expect(inTeam.createWithLimits(input({ topicId: null }), limits)).rejects.toMatchObject(
-        { message: expect.stringContaining('workspace') },
-      );
+      // Two members share the two webhooks of the workspace.
+      const teammate = new InboundWebhookModel(db, otherUserId, ws, gateKeeper);
+      await teammate.createWithLimits(input({ kind: 'mcp_events', topicId: null }), limits);
+      for (const member of [inTeam, teammate])
+        await expect(
+          member.createWithLimits(input({ topicId: null }), limits),
+        ).rejects.toMatchObject({ message: expect.stringContaining('workspace') });
+
+      // Calls a minute still follow the members who have not left.
+      expect(await InboundWebhookModel.activeMemberCount(db, ws)).toBe(2);
+      await db
+        .update(workspaceMembers)
+        .set({ deletedAt: new Date() })
+        .where(eq(workspaceMembers.userId, otherUserId));
       expect(await InboundWebhookModel.activeMemberCount(db, ws)).toBe(1);
     } finally {
       await db.delete(workspaces).where(eq(workspaces.id, ws));
@@ -509,7 +518,7 @@ describe('InboundWebhookModel maintenance and quotas', () => {
   it('serializes quota checks from simultaneous subscription requests', async () => {
     const results = await Promise.allSettled(
       Array.from({ length: 4 }, () =>
-        model.createWithLimits(input(), { perMember: 50, topic: 2, user: 2 }),
+        model.createWithLimits(input(), { topic: 2, user: 2, workspace: 50 }),
       ),
     );
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
