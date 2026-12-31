@@ -1,3 +1,5 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the row's last cell is whichever child renders last, picked with > :last-child; kept as written
+import { createStaticStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
@@ -20,10 +22,9 @@ export const portraitStyles = stylex.create({
     backgroundColor: cssVar.colorFillSecondary,
     backgroundImage: 'none',
   },
-  // The last cell of a profile row: below 1100px it wraps under the bar and the word.
+  // The last cell of a profile row. Below 1100px portraitFallback.profileRow wraps it under
+  // the bar and the word; the start alignment is repeated here because this class outranks it.
   profileCounts: {
-    gridColumnStart: { 'default': null, '@media (max-width: 1100px)': '2' },
-    gridColumnEnd: { 'default': null, '@media (max-width: 1100px)': '-1' },
     minWidth: 0,
     textAlign: { 'default': 'end', '@media (max-width: 1100px)': 'start' },
     whiteSpace: 'nowrap',
@@ -160,3 +161,15 @@ export const portraitStyles = stylex.create({
     transition: 'opacity 0.15s',
   },
 });
+
+/** Below 1100px the row's last cell wraps under the bar and the word. */
+export const portraitFallback = createStaticStyles(({ css }) => ({
+  profileRow: css`
+    @media (width <= 1100px) {
+      & > :last-child {
+        grid-column: 2 / -1;
+        text-align: start;
+      }
+    }
+  `,
+}));

@@ -57,14 +57,10 @@ const emptyAdjustments: Record<AdjustmentTarget, string> = {
 };
 
 const generationRoll = stylex.keyframes({
-  '0%': { transform: 'translateY(0)' },
-  '20%': { transform: 'translateY(0)' },
-  '25%': { transform: 'translateY(-22px)' },
-  '45%': { transform: 'translateY(-22px)' },
-  '50%': { transform: 'translateY(-44px)' },
-  '70%': { transform: 'translateY(-44px)' },
-  '75%': { transform: 'translateY(-66px)' },
-  '95%': { transform: 'translateY(-66px)' },
+  '0%, 20%': { transform: 'translateY(0)' },
+  '25%, 45%': { transform: 'translateY(-22px)' },
+  '50%, 70%': { transform: 'translateY(-44px)' },
+  '75%, 95%': { transform: 'translateY(-66px)' },
   '100%': { transform: 'translateY(-88px)' },
 });
 
