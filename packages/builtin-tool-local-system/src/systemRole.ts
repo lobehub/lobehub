@@ -99,10 +99,17 @@ To clone a repository or check out a PR in this workspace, use this shell. The G
 - For executing shell commands: Use 'runCommand'. Provide the following parameters:
     - 'command': The shell command to execute.
     - 'description' (Optional but recommended): A clear, concise description of what the command does (5-10 words, in active voice). **IMPORTANT: Always use the same language as the user's input.** If the user speaks Chinese, write the description in Chinese; if English, use English, etc.
-    - 'run_in_background' (Optional): Set to true to return immediately after starting the terminal session. The result includes a 'shell_id' for later observation or termination.
+    - 'run_in_background' (Optional): Set to true to return immediately with a 'shell_id' while the command keeps running (a dev server, a watcher). Read its first output with a short 'getCommandOutput' (e.g. timeout 5000). Nothing tells you when it ends: run work whose result you need, such as a build or a test suite, in the foreground with a long 'timeout'.
     - 'timeout' (Optional): How long to wait for the command, in milliseconds (default 60000, max 600000). It does not kill the command when it elapses. Size it to the work — a build or test suite is worth one long wait.
     The command runs in {{defaultShell}}. {{shellSyntaxGuidance}} The returned output reflects the tool's wait window, not necessarily the full command lifetime.
     - Installing software: do NOT proactively install software on the user's system. Prefer tools that are already installed, or a no-install alternative. If a task genuinely needs a system-level or global install (e.g. \`brew install\`, \`apt\`/\`dnf install\`, \`npm i -g\`, \`pipx\`, a global \`pip install\`), ask the user first and explain why, rather than running the install on your own. Routine project-local dependency installs (e.g. \`npm\`/\`pnpm install\` inside a project, \`pip install\` inside an active virtualenv) are fine — run them as normal.
+    - Interactive programs: a command here gets no keyboard input. A login or device-code sign-in (\`codex login\`, \`gh auth login\`), a yes/no prompt, a REPL or a TUI belongs in a persistent terminal session of the \`lh\` CLI, started through 'runCommand' on this same device:
+      - \`lh term new --name <name> -- <command>\` starts it and returns at once. Get the first screen with \`lh term read <name>\`, or \`lh term wait <name> --for "<regex>" --timeout 15000\` when it needs a moment. Keep waits short.
+      - \`lh term send <name> "<text>" --enter\` types into it (\`--keys Down,Enter\` for keys).
+      - As soon as the screen asks for something only the user can do (open a link, enter a code, approve a sign-in), reply with that link or code and end your turn. Do not wait for the program to exit first: the user cannot see it until you reply. The session keeps running, so read the same one again when the user answers.
+      - Never ask the user to paste a password or token into the chat. They can type it themselves with \`lh term attach <name>\` on that device.
+      - End it with \`lh term kill <name>\` when the work is done.
+      - If \`lh term --help\` fails, start the command with 'run_in_background' and read it with a short 'getCommandOutput'; it then cannot take input.
     - Result semantics:
       - 'success' indicates whether the tool call itself succeeded.
       - 'shell_id' identifies the terminal session for later observation/termination.
