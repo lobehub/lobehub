@@ -99,9 +99,21 @@ interface PendingSteer {
  * and is never sent again on its own.
  */
 const withdrawers = new Map<string, () => Promise<boolean>>();
+/** Each steer its agent has not read yet, to take back once its run is stopped. */
+const reclaimers = new Map<string, () => boolean>();
 
+/** Take a steer back from the running session, before the agent reads it. */
 export const withdrawLocalSteer = (messageId: string): Promise<boolean> =>
   withdrawers.get(messageId)?.() ?? Promise.resolve(false);
+
+/**
+ * Take a steer back once its run was stopped, to send it as the next turn. Any
+ * agent's can be: a stopped session reads nothing any more.
+ *
+ * @returns `false` when the agent read it before the stop
+ */
+export const reclaimLocalSteer = (messageId: string): boolean =>
+  reclaimers.get(messageId)?.() ?? false;
 
 export const createLocalSteer = (options: LocalSteerOptions) => {
   const { context, contextKey, get, ipcSessionId, operationId } = options;
@@ -111,6 +123,14 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
 
   /** Swap the taken messages back in for the merged one, at the head of the queue. */
   const giveBack = (steer: PendingSteer) => {
+    // A "Send now" is stopping this run for it: it stays the one row that is sent.
+    if (get().sendingNow?.[contextKey]?.some((message) => message.id === steer.messageId)) {
+      get().updateQueuedMessage(contextKey, steer.messageId, {
+        localSteer: undefined,
+        localSteerWithdrawable: undefined,
+      });
+      return;
+    }
     get().removeQueuedMessage(contextKey, steer.messageId);
     get().requeueQueuedMessages(contextKey, steer.taken);
   };
@@ -171,6 +191,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
       taken,
     };
     pending = steer;
+    reclaimers.set(steer.messageId, () => reclaim(steer));
     // One row stands for what was merged, so the tray shows exactly what goes in.
     get().requeueQueuedMessages(contextKey, [
       {
@@ -181,6 +202,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
         interruptMode: 'soft',
         followUpMode: 'steer',
         localSteer: 'delivering',
+        queuedAfterMessageId: taken[0].queuedAfterMessageId,
       },
     ]);
 
@@ -225,6 +247,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     // Refused: the session takes no input now, so it and the rest wait for the
     // run end. Stop first: restoring the queue notifies this pump again.
     pending = undefined;
+    reclaimers.delete(steer.messageId);
     stopped = true;
     if (status === 'unsupported') markUnsupported();
     giveBack(steer);
@@ -241,11 +264,29 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
       messageId: steer.messageId,
       sessionId: ipcSessionId,
     });
-    if (status !== 'cancelled' || pending !== steer) return false;
-    pending = undefined;
-    withdrawers.delete(steer.messageId);
+    if (pending !== steer) return false;
+    if (status !== 'cancelled') {
+      // The agent has it; its confirmation is on the way.
+      if (status === 'read') get().landQueuedMessage(contextKey, steer.messageId);
+      return false;
+    }
+    forget(steer);
     get().removeQueuedMessage(contextKey, steer.messageId);
     schedule();
+    return true;
+  };
+
+  const forget = (steer: PendingSteer) => {
+    pending = undefined;
+    withdrawers.delete(steer.messageId);
+    reclaimers.delete(steer.messageId);
+  };
+
+  const reclaim = (steer: PendingSteer): boolean => {
+    if (pending !== steer) return false;
+    stopped = true;
+    forget(steer);
+    get().removeQueuedMessage(contextKey, steer.messageId);
     return true;
   };
 
@@ -266,8 +307,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
         data.text.trim() === (steer.deliveredText ?? steer.content).trim();
     if (!matches) return false;
 
-    pending = undefined;
-    withdrawers.delete(steer.messageId);
+    forget(steer);
     const message = {
       agentId: context.agentId,
       content: steer.content,
@@ -284,7 +324,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
       { operationId },
       { creationOrigin: 'client' },
     );
-    get().removeQueuedMessage(contextKey, steer.messageId);
+    get().landQueuedMessage(contextKey, steer.messageId);
     // The agent answers it under this message whatever the write does next.
     options.spine.set(message.id);
     try {
@@ -309,8 +349,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     if (startupTimer) clearTimeout(startupTimer);
     unsubscribe();
     const steer = pending;
-    pending = undefined;
-    if (steer) withdrawers.delete(steer.messageId);
+    if (steer) forget(steer);
     if (steer?.state === 'written') giveBack(steer);
     // Still being written: it may have reached the agent, so it is never sent
     // again on its own unless the write comes back refused.

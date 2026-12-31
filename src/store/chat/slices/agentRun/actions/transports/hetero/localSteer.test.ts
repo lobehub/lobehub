@@ -8,6 +8,7 @@ import type { ChatStore } from '@/store/chat/store';
 import { watchSteerRestart } from '../../lifecycle/steerRestart';
 import {
   createLocalSteer,
+  reclaimLocalSteer,
   startLocalSteer,
   supportsLocalSteer,
   withdrawLocalSteer,
@@ -57,9 +58,13 @@ const createHarness = (
     get queuedMessages() {
       return { key: queue };
     },
+    landQueuedMessage: vi.fn((_key: string, id: string) =>
+      setQueue(queue.filter((m) => m.id !== id)),
+    ),
     removeQueuedMessage: vi.fn((_key: string, id: string) =>
       setQueue(queue.filter((m) => m.id !== id)),
     ),
+    sendingNow: {} as Record<string, QueuedMessage[]>,
     requeueQueuedMessages: vi.fn((_key: string, back: QueuedMessage[]) =>
       setQueue([...back, ...queue]),
     ),
@@ -169,9 +174,42 @@ describe('createLocalSteer', () => {
     vi.mocked(heterogeneousAgentService.cancelSteer).mockResolvedValue({ status: 'read' });
 
     await expect(withdrawLocalSteer(messageId)).resolves.toBe(false);
-    expect(h.getQueue().map((m) => m.id)).toEqual([messageId]);
+    // Out of the queue, so "Send now" stops nothing: the agent is answering it.
+    expect(h.store.landQueuedMessage).toHaveBeenCalledWith('key', messageId);
     await expect(h.steer.confirm({ uuid: messageId })).resolves.toBe(true);
     await expect(withdrawLocalSteer(messageId)).resolves.toBe(false);
+  });
+
+  // An agent other than Claude Code cannot drop a written steer. Send now stops
+  // its run, and the run's end used to put the original messages back under
+  // their own ids: the one being sent was gone, so nothing was sent.
+  it('takes a written steer back from any agent once its run is stopped', async () => {
+    const h = createHarness([queued('q1', 'first'), queued('q2', 'second')]);
+    await vi.waitFor(() => expect(h.getQueue()[0].localSteer).toBe('delivering'));
+    const { messageId } = steerCall()!;
+
+    expect(reclaimLocalSteer(messageId)).toBe(true);
+    expect(h.getQueue()).toEqual([]);
+
+    // The run's end has nothing left to give back.
+    h.steer.settle();
+    expect(h.getQueue()).toEqual([]);
+    expect(reclaimLocalSteer(messageId)).toBe(false);
+  });
+
+  it('keeps the merged row for Send now when the run ends before it is taken back', async () => {
+    const h = createHarness([queued('q1', 'first'), queued('q2', 'second')]);
+    await vi.waitFor(() => expect(h.getQueue()[0].localSteer).toBe('delivering'));
+    const [row] = h.getQueue();
+    h.store.sendingNow.key = [row];
+    await vi.waitFor(() => expect(heterogeneousAgentService.steerSession).toHaveBeenCalled());
+    await Promise.resolve();
+
+    h.steer.settle();
+
+    expect(h.getQueue()).toEqual([
+      expect.objectContaining({ content: 'first\n\nsecond', id: row.id, localSteer: undefined }),
+    ]);
   });
 
   it('offers no take-back for an agent that cannot drop a written steer', async () => {

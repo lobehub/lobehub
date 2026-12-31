@@ -80,7 +80,7 @@ import { createGatewayEventHandler } from '../gateway/gatewayEventHandler';
 import { isCompletedRuntimeEnd } from '../gateway/runtimeEndReason';
 import { withHeteroContext } from '../viewedTaskPrompt';
 import { writeBackgroundTaskSnapshot } from './backgroundTasks';
-import { markUnfinishedToolsCancelled } from './cancelledTools';
+import { markUnfinishedToolsCancelled, unfinishedCallIds } from './cancelledTools';
 import {
   shouldSuppressTerminalErrorEcho,
   toHeterogeneousAgentMessageError,
@@ -1854,6 +1854,9 @@ export const executeHeterogeneousAgent = async (
     // so the CLI exits instead of running to completion off-screen.
     const sidForCancel = ipcRunSessionId;
     get().onOperationCancel?.(operationId, async () => {
+      get().updateOperationMetadata?.(operationId, {
+        cutOffToolCallIds: unfinishedCallIds(mainToolCallIds, completedToolStateCallIds),
+      });
       try {
         await heterogeneousAgentService.cancelSession(sidForCancel);
       } catch (error) {

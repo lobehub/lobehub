@@ -1900,7 +1900,6 @@
   "inputQueue.alreadyDelivered": "Zaten ajana gönderildi",
   "inputQueue.alreadyDelivering": "Ajan bu mesajı zaten aldı. Ajan okuduğunda sohbette görünür.",
   "inputQueue.delete": "Sil",
-  "inputQueue.deliveringHint": "Ajanda; ajan okuduğunda sohbette görünür",
   "inputQueue.edit": "Düzenle",
   "inputQueue.enqueueRejected": "Kuyruk dolu. Mevcut çalışma tamamlandıktan sonra tekrar deneyin.",
   "inputQueue.queuedHint": "Kuyrukta — bir sonraki turu yönlendirecek",

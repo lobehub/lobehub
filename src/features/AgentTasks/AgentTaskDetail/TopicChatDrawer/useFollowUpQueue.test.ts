@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
   return {
     context,
     conversationState: { context, editor: undefined as unknown },
+    pendingCount: 0,
     queuedCount: 0,
     restoreServerQueue: vi.fn(),
   };
@@ -29,11 +30,11 @@ vi.mock('@/features/Conversation/store', () => ({
       Object.assign(mocks.conversationState, patch),
   }),
 }));
-vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (state: object) => unknown) => selector({}),
-}));
-vi.mock('@/store/chat/selectors', () => ({
-  operationSelectors: { queuedMessageCount: () => () => mocks.queuedCount },
+vi.mock('@/features/Conversation/hooks/useQueueView', () => ({
+  useQueueView: () => ({
+    pending: Array.from({ length: mocks.pendingCount }),
+    tray: Array.from({ length: mocks.queuedCount }),
+  }),
 }));
 
 const editor = { focus: vi.fn() } as unknown as IEditor;
@@ -41,6 +42,7 @@ const reveal = vi.fn();
 
 describe('useFollowUpQueue', () => {
   beforeEach(() => {
+    mocks.pendingCount = 0;
     mocks.queuedCount = 0;
     mocks.conversationState.editor = undefined;
     mocks.restoreServerQueue.mockClear();
@@ -54,6 +56,16 @@ describe('useFollowUpQueue', () => {
     );
 
     expect(result.current).toEqual({ composerExpanded: true, hasQueuedMessages: true });
+  });
+
+  it('keeps the composer open, without a tray, for a follow-up shown in the conversation', () => {
+    mocks.pendingCount = 1;
+
+    const { result } = renderHook(() =>
+      useFollowUpQueue({ editor, enabled: true, expanded: false, reveal }),
+    );
+
+    expect(result.current).toEqual({ composerExpanded: true, hasQueuedMessages: false });
   });
 
   it('hands the drawer editor to the conversation so Edit can refill it', () => {

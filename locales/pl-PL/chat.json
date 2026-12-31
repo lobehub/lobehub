@@ -1900,7 +1900,6 @@
   "inputQueue.alreadyDelivered": "Już wysłano do agenta",
   "inputQueue.alreadyDelivering": "Agent już ma tę wiadomość. Pojawi się w czacie, gdy agent ją odczyta.",
   "inputQueue.delete": "Usuń",
-  "inputQueue.deliveringHint": "U agenta, pojawi się w czacie, gdy ją odczyta",
   "inputQueue.edit": "Edytuj",
   "inputQueue.enqueueRejected": "Kolejka jest pełna. Spróbuj ponownie po zakończeniu bieżącego przebiegu.",
   "inputQueue.queuedHint": "W kolejce — przejdzie do następnej tury",

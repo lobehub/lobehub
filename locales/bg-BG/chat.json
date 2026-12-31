@@ -1900,7 +1900,6 @@
   "inputQueue.alreadyDelivered": "Вече изпратено на агента",
   "inputQueue.alreadyDelivering": "Агентът вече има това съобщение. То ще се покаже в чата, след като агентът го прочете.",
   "inputQueue.delete": "Изтрий",
-  "inputQueue.deliveringHint": "При агента; показва се в чата, след като го прочете",
   "inputQueue.edit": "Редактирай",
   "inputQueue.enqueueRejected": "Опашката е пълна. Опитайте отново, след като текущото изпълнение приключи.",
   "inputQueue.queuedHint": "В опашка — ще се обработи при следващия ход",

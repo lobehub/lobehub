@@ -49,6 +49,11 @@ vi.mock('../../../store', () => ({
     selector({ dbMessages: mockDbMessages }),
 }));
 
+vi.mock('./useTurnFollowUp', () => ({
+  useHasFollowUpBelow: () => false,
+  useIsTurnHandingOff: () => false,
+}));
+
 vi.mock('./SteerMessage', () => ({
   default: ({ id }: { id: string }) => <div data-id={id} data-testid="steer-message" />,
 }));

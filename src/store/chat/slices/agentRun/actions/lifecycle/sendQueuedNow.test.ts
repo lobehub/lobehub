@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { sendQueuedMessageNow, sendQueuedMessagesNow } from './sendQueuedNow';
+import { sendQueuedMessagesNow } from './sendQueuedNow';
 
-describe('sendQueuedMessageNow', () => {
+describe('sendQueuedMessagesNow for one message', () => {
   const context = { agentId: 'agt-1', topicId: 'tpc-1' };
   const contextKey = messageMapKey(context);
   const msg = {
@@ -69,11 +69,11 @@ describe('sendQueuedMessageNow', () => {
     const cancellation = Promise.withResolvers<boolean>();
     chat.cancelOperation.mockReturnValueOnce(cancellation.promise);
 
-    const sending = sendQueuedMessageNow({
+    const sending = sendQueuedMessagesNow({
       context,
       contextKey,
       getChat: () => chat,
-      msg,
+      msgs: [msg],
       withdraw: async () => true,
     });
 
@@ -114,11 +114,11 @@ describe('sendQueuedMessageNow', () => {
       return true;
     });
 
-    await sendQueuedMessageNow({
+    await sendQueuedMessagesNow({
       getChat: () => chat,
       context,
       contextKey: messageMapKey(context),
-      msg,
+      msgs: [msg],
       withdraw,
     });
 
@@ -133,11 +133,11 @@ describe('sendQueuedMessageNow', () => {
     // now must not fall back to the user's global runtime preference.
     const { chat } = chatWith(true);
 
-    await sendQueuedMessageNow({
+    await sendQueuedMessagesNow({
       getChat: () => chat,
       context,
       contextKey: messageMapKey(context),
-      msg: { ...msg, forceRuntime: 'gateway' },
+      msgs: [{ ...msg, forceRuntime: 'gateway' }],
       withdraw: async () => true,
     });
 
@@ -150,11 +150,11 @@ describe('sendQueuedMessageNow', () => {
     const { chat } = chatWith(true);
     chat.queuedMessages[messageMapKey(context)] = [];
 
-    const outcome = await sendQueuedMessageNow({
+    const outcome = await sendQueuedMessagesNow({
       getChat: () => chat,
       context,
       contextKey: messageMapKey(context),
-      msg,
+      msgs: [msg],
       withdraw: async () => false,
     });
 
@@ -176,7 +176,7 @@ describe('sendQueuedMessageNow', () => {
   it('interrupts a run that took it but has not written it yet, then sends it', async () => {
     const { chat, order } = chatWith(true);
     let delivering = true;
-    const withdraw = vi.fn(async () => {
+    const withdraw = vi.fn(async (_msg: unknown, _stopped?: boolean) => {
       order.push('withdraw');
       return !delivering;
     });
@@ -186,26 +186,30 @@ describe('sendQueuedMessageNow', () => {
       return true;
     });
 
-    const outcome = await sendQueuedMessageNow({
+    const outcome = await sendQueuedMessagesNow({
       getChat: () => chat,
       context,
       contextKey: messageMapKey(context),
-      msg,
+      msgs: [msg],
       withdraw,
     });
 
     expect(outcome).toBe('sent');
     expect(order).toEqual(['withdraw', 'cancel', 'withdraw', 'send']);
+    expect(withdraw.mock.calls).toEqual([
+      [msg, false],
+      [msg, true],
+    ]);
   });
 
   it('sends nothing when the run wrote it before the interrupt landed', async () => {
     const { chat } = chatWith(true);
 
-    const outcome = await sendQueuedMessageNow({
+    const outcome = await sendQueuedMessagesNow({
       getChat: () => chat,
       context,
       contextKey: messageMapKey(context),
-      msg,
+      msgs: [msg],
       withdraw: async () => false,
     });
 
@@ -219,11 +223,11 @@ describe('sendQueuedMessageNow', () => {
     const { chat } = chatWith(false);
 
     await expect(
-      sendQueuedMessageNow({
+      sendQueuedMessagesNow({
         getChat: () => chat,
         context,
         contextKey: messageMapKey(context),
-        msg,
+        msgs: [msg],
         withdraw: async () => false,
       }),
     ).rejects.toThrow();
@@ -238,11 +242,11 @@ describe('sendQueuedMessageNow', () => {
     chat.sendMessage.mockResolvedValueOnce(undefined);
 
     await expect(
-      sendQueuedMessageNow({
+      sendQueuedMessagesNow({
         context,
         contextKey,
         getChat: () => chat,
-        msg,
+        msgs: [msg],
         withdraw: async () => true,
       }),
     ).rejects.toThrow('The queued message was not accepted');
@@ -267,11 +271,11 @@ describe('sendQueuedMessageNow', () => {
     );
 
     await expect(
-      sendQueuedMessageNow({
+      sendQueuedMessagesNow({
         context,
         contextKey,
         getChat: () => chat,
-        msg,
+        msgs: [msg],
         withdraw: async () => true,
       }),
     ).resolves.toBe('sent');
@@ -285,11 +289,11 @@ describe('sendQueuedMessageNow', () => {
     const { chat } = chatWith(cancelled);
 
     await expect(
-      sendQueuedMessageNow({
+      sendQueuedMessagesNow({
         getChat: () => chat,
         context,
         contextKey: messageMapKey(context),
-        msg,
+        msgs: [msg],
         withdraw: async () => true,
       }),
     ).rejects.toThrow();

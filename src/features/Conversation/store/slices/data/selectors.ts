@@ -397,6 +397,13 @@ const getVerifyOrdinal = (id: string) => (s: State) => {
   return ordinal || 1;
 };
 
+/** Whether a steered follow-up is the row right below: it was sent into, or right after, this turn. */
+const hasSteerRowBelow = (rowId: string) => (s: State) => {
+  const index = s.displayMessages.findIndex((message) => message.id === rowId);
+  const next = index === -1 ? undefined : s.displayMessages[index + 1];
+  return next?.role === 'user' && !!next.metadata?.steer;
+};
+
 export const dataSelectors = {
   hasLaterMessages,
   isRefreshingAt,
@@ -420,6 +427,7 @@ export const dataSelectors = {
   getToolMessageCreatedAt,
   getToolsInBlock,
   hasNoRenderedReply,
+  hasSteerRowBelow,
   hostRowOf,
   isSecondLastMessageFromUser,
   messagesInit,
