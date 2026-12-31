@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard let deviceId = setting("--device", "LHRemoteDeviceId"), let socket = setting("--socket", "LHViewerSocket") else {
-      fail("This viewer does not know which Mac to open.")
+      fail("This viewer does not know which computer to open.")
       return
     }
     let socketPath = (socket as NSString).expandingTildeInPath

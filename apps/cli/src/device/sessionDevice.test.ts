@@ -20,8 +20,10 @@ describe('isDeviceIdOmitted', () => {
   });
 
   it('skips options and their values before `--`', () => {
-    expect(isDeviceIdOmitted(argv('--cwd', '/tmp', '-e', 'A=1', '-t', '--', 'ls'))).toBe(true);
-    expect(isDeviceIdOmitted(argv('--cwd=/tmp', '--', 'ls'))).toBe(true);
+    expect(
+      isDeviceIdOmitted(argv('--cwd', '/tmp', '-e', 'A=1', '--timeout', '60', '-t', '--', 'ls')),
+    ).toBe(true);
+    expect(isDeviceIdOmitted(argv('--cwd=/tmp', '--timeout=0', '--', 'ls'))).toBe(true);
   });
 
   it('reads a leading positional as the device id', () => {

@@ -12,6 +12,7 @@ import {
 } from '../../schemas/task';
 import type { LobeChatDatabase } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
+import { announceTaskChange } from '../../utils/taskChanges';
 import {
   activitiesOwnership,
   commentsOwnership,
@@ -330,7 +331,7 @@ export const lockWholeSubtree = async (
  */
 export const takeOverSubtree = async (ctx: TaskModelContext, taskIds: string[]): Promise<void> => {
   if (taskIds.length === 0) return;
-  await ctx.db
+  const updated = await ctx.db
     .update(tasks)
     .set({
       automationMode: null,
@@ -338,7 +339,9 @@ export const takeOverSubtree = async (ctx: TaskModelContext, taskIds: string[]):
       status: sql`CASE WHEN ${tasks.status} = 'scheduled' THEN 'backlog' ELSE ${tasks.status} END`,
       updatedAt: new Date(),
     })
-    .where(and(inArray(tasks.id, taskIds), taskOwnership(ctx)));
+    .where(and(inArray(tasks.id, taskIds), taskOwnership(ctx)))
+    .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
+  for (const { id, updatedAt } of updated) announceTaskChange(id, updatedAt);
 };
 
 /**

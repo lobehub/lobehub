@@ -120,7 +120,6 @@ vi.mock('@/server/services/toolExecution', () => ({
 }));
 vi.mock('@/server/services/toolExecution/builtin', () => ({ BuiltinToolsExecutor: class {} }));
 vi.mock('@/server/services/mcp', () => ({ mcpService: {} }));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
 vi.mock('@/server/services/connector/exec', () => ({
   callConnectorToolById: mocks.callConnectorToolById,
 }));

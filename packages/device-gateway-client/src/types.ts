@@ -209,7 +209,7 @@ export interface GatewayMcpCallOptions {
   fromApp?: boolean;
   /** A thread entrypoint's call: only a tool that declares one runs, with `{}`. */
   fromEntrypoint?: boolean;
-  /** The user's `mcp_apps` flag: the session announces MCP Apps, a result names its view. */
+  /** The session announces MCP Apps, a result names its view. Left out by servers that predate them. */
   mcpApps?: boolean;
 }
 

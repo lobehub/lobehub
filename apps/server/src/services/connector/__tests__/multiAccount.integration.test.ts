@@ -28,7 +28,6 @@ import {
   tokensToCredentials,
 } from '../tokens';
 
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
 vi.mock('../refresh', () => ({
   scheduleStaleConnectorToolsRefresh: () => {},
   buildLastSyncedAtMap: () => new Map(),

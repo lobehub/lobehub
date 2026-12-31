@@ -37,6 +37,7 @@ import type { McpInteraction, ToolExecutionContext } from '@/server/services/too
 
 import { childKey } from '../identity';
 import type { ChildLauncher } from './children';
+import { isOverdue } from './execution';
 import type { HostOperation } from './operation';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
 import { captureToolRow, type ToolRowChanges } from './toolRow';
@@ -255,7 +256,8 @@ export async function runTool(call: ToolCall): Promise<ToolRunReply> {
   const workspaceId = operation.workspaceId ?? undefined;
   const topicId = operation.topicId ?? undefined;
   const agentShareVisitor = run.principal?.actor?.shareVisitor;
-  const attempt = step.attempt ?? 1;
+  // An attempt that got lost with its process leaves the tool its tries.
+  const attempt = (step.attempt ?? 1) - (step.lost ?? 0);
   const { changes: row, messages } = captureToolRow(
     new MessageModel(db, userId, workspaceId, undefined, {
       includeShareVisitor: !!agentShareVisitor,
@@ -282,7 +284,7 @@ export async function runTool(call: ToolCall): Promise<ToolRunReply> {
       }),
       mcpInteraction: call.interaction,
     });
-    if (isRetry(result) && attempt <= TOOL_MAX_RETRIES && !signal.aborted)
+    if (isRetry(result) && attempt <= TOOL_MAX_RETRIES && (!signal.aborted || isOverdue(signal)))
       throw new RetryableFailure(result);
     finished = result;
     return result;

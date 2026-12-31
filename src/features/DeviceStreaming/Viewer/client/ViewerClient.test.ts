@@ -43,6 +43,15 @@ describe('ViewerClient source selection', () => {
   };
   const selects = () => sent.filter((message) => message.type === 'select');
 
+  it('shows what it waits for while the PC asks, until the connection is up', async () => {
+    host.postMessage({ reason: 'remote_control_asking', type: 'waiting' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.getSnapshot().waiting).toBe('remote_control_asking');
+    host.postMessage({ state: 'connected', type: 'connection' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.getSnapshot().waiting).toBeUndefined();
+  });
+
   it('keeps which Simulator a device body belongs to', async () => {
     const body = {
       buttons: [],

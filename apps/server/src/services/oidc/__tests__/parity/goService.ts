@@ -78,7 +78,8 @@ export const startGoService = async (env: Record<string, string>) => {
     /** Where the domain of the service itself is answered. Empty when it has none. */
     publicOrigin,
     stop: async () => {
-      child.kill('SIGTERM');
+      // Told to stop, it would take requests for another 15 seconds. Package shutdown tests that.
+      child.kill('SIGKILL');
       await exited;
       removeFolder();
     },

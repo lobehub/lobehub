@@ -1029,9 +1029,6 @@ export default {
     'To choose a model from another provider, turn off sharing first.',
   /** @deprecated Unused since the on-demand filter was removed; delete after the Cloud picker stops reading it. */
   /** @deprecated See `share.settings.tools.onDemandDesc`. */
-  'share.visitor.upload.creatorStorageBlocked':
-    "This agent's upload space is full. Ask its creator to free up room or raise the cap.",
-  'share.visitor.upload.fileTooLarge': 'Files must be under {{max}}.',
 
   'transfer.title': 'Move',
   'transfer.copyTo': 'Copy to…',

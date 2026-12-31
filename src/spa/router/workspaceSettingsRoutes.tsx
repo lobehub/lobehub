@@ -17,6 +17,7 @@ const workspaceSettingsSkeletons = {
   billing: createSettingsSectionsSkeleton(WORKSPACE_SETTINGS_SECTION_SHAPES.billing),
   budget: createSettingsSectionsSkeleton(WORKSPACE_SETTINGS_SECTION_SHAPES.budget),
   credits: createSettingsSectionsSkeleton(WORKSPACE_SETTINGS_SECTION_SHAPES.credits),
+  invoices: createSettingsSectionsSkeleton(WORKSPACE_SETTINGS_SECTION_SHAPES.invoices),
   plans: createSettingsSectionsSkeleton(WORKSPACE_SETTINGS_SECTION_SHAPES.plans),
   usage: createSettingsSectionsSkeleton(WORKSPACE_SETTINGS_SECTION_SHAPES.usage),
 };
@@ -153,6 +154,19 @@ export const workspaceSettingsContentRoute: RouteObject = {
         ),
       },
       path: 'billing',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/[workspaceSlug]/settings/invoices'),
+        'Desktop > Workspace > Settings > Invoices',
+      ),
+      handle: {
+        meta: createWorkspaceSettingsRouteMeta(
+          WorkspaceSettingsTabs.Invoices,
+          workspaceSettingsSkeletons.invoices,
+        ),
+      },
+      path: 'invoices',
     },
     {
       element: dynamicElement(

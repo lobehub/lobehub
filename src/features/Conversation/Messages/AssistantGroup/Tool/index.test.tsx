@@ -12,10 +12,6 @@ vi.mock('../../../store', () => ({
 vi.mock('@/store/chat', () => ({ useChatStore: () => false }));
 vi.mock('@/store/tool', () => ({ useToolStore: () => 'collapsed' }));
 vi.mock('@/store/user', () => ({ useUserStore: () => true }));
-vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: { enableMcpApps: () => false },
-  useServerConfigStore: () => false,
-}));
 vi.mock('@lobechat/builtin-tools/renders', () => ({ getBuiltinRender: () => () => null }));
 vi.mock('@lobechat/builtin-tools/streamings', () => ({ getBuiltinStreaming: () => undefined }));
 vi.mock('./Actions', () => ({ default: () => <div>actions</div> }));

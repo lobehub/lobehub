@@ -14,6 +14,7 @@ import { issueGatewayTicket } from '@/server/modules/GoAgentRuntime/tickets';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
 import { openTurn } from '@/server/services/goAgentRuntime/turn/access';
 import { threadTurn } from '@/server/services/goAgentRuntime/turn/view';
+import { redisService } from '@/server/services/redis';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
@@ -118,12 +119,10 @@ export const gatewayRelayRouter = router({
     .query(async ({ input, ctx }) => {
       // Verify the topic belongs to this user and has a running operation.
       // Use the creator-facing finder: a creator must not mint a token
-      // against a visitor's running operation; visitors use
-      // `shareChat.refreshGatewayToken` instead.
+      // against a visitor's running operation.
       const topic = await ctx.topicModel.findOwnTopicById(input.topicId);
 
-      // Same liveness check as `shareChat.refreshGatewayToken`: the marker is
-      // cleared best-effort, so refuse to reconnect a client to a run that has
+      // The marker is cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
       const running =
         input.thread && topic && readGoAgentRuntimeDeployment()
@@ -186,6 +185,10 @@ export const gatewayRelayRouter = router({
         throw ownedByAnother();
       }
 
-      return { token: await signUserJWT(ctx.userId) };
+      const [modelWait, token] = await Promise.all([
+        redisService.modelWait.get(runningOperation.operationId),
+        signUserJWT(ctx.userId),
+      ]);
+      return { ...(modelWait !== undefined && { modelWait }), token };
     }),
 });

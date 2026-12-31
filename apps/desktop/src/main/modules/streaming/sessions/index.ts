@@ -37,7 +37,10 @@ import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
 import { mergePublishing, type NativeStreaming } from '../native/nativeStreaming';
-import { publishesDesktop } from '../publishing';
+import { remoteControlFacts } from '../native/remoteControlCondition';
+import { PROMPT_STARTING_MS, RemoteControlPrompt } from '../native/remoteControlPrompt';
+import { remoteControlServiceState } from '../native/remoteControlService';
+import { electronPublishesDesktop, publishRefusal } from '../publishing';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
@@ -48,18 +51,21 @@ import { openViewerWindow } from './viewerWindow';
 
 const logger = createLogger('streaming:sessions');
 
+/** What the runtime needs of a native publisher: the Mac helper and the Windows service share it. */
+type NativePublisher = Pick<NativeStreaming, 'follow' | 'supervisor' | 'viewersChanged'>;
+
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
- * What this machine can publish. Every Desktop can view; a Mac publishes its desktop, as does
- * Windows when switched on (see publishesDesktop), and Simulators need CoreSimulator (installed
- * with Xcode).
+ * What this app's own gateway connection can publish. Every Desktop can view; a Mac publishes its
+ * desktop, and Simulators need CoreSimulator (installed with Xcode). Windows publishes through its
+ * remote control service, whose publisher declares the desktop on a connection of its own.
  */
 export const streamingCapabilities = (): DeviceCapabilities => {
   const mac = process.platform === 'darwin';
   return {
     streaming: {
-      desktop: publishesDesktop(),
+      desktop: electronPublishesDesktop(),
       simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
     },
   };
@@ -70,6 +76,45 @@ export const streamingCapabilities = (): DeviceCapabilities => {
  * whatever is in front. Not app-modal: an app-modal message box ignores its abort signal on macOS
  * (measured), so the 30-second timeout could never close it.
  */
+/**
+ * Windows, remote control not on yet: may a viewer that just tried to connect turn it on? On top of
+ * everything like the consent dialog; Not Now is the default, and closing it or no answer refuses.
+ */
+const showRemoteControlPrompt = async (
+  t: Translate,
+  viewerName: string | undefined,
+  signal: AbortSignal,
+) => {
+  const host = new BrowserWindow({
+    alwaysOnTop: true,
+    fullscreenable: false,
+    height: 200,
+    maximizable: false,
+    minimizable: false,
+    resizable: false,
+    title: t('remoteControlPrompt.title'),
+    width: 480,
+  });
+  try {
+    const { response } = await dialog.showMessageBox(host, {
+      buttons: [t('remoteControlPrompt.deny'), t('remoteControlPrompt.allow')],
+      cancelId: 0,
+      defaultId: 0,
+      detail: t('remoteControlPrompt.detail'),
+      message: t('remoteControlPrompt.message', {
+        viewer: viewerName ?? t('remoteControlPrompt.someone'),
+      }),
+      noLink: true,
+      signal,
+      title: t('remoteControlPrompt.title'),
+      type: 'question',
+    });
+    return response === 1 && !signal.aborted;
+  } finally {
+    host.destroy();
+  }
+};
+
 const showConsentDialog = async (t: Translate, viewerName: string, signal: AbortSignal) => {
   const host = new BrowserWindow({
     alwaysOnTop: true,
@@ -84,13 +129,17 @@ const showConsentDialog = async (t: Translate, viewerName: string, signal: Abort
   host.setVisibleOnAllWorkspaces(true);
   if (process.platform === 'darwin') app.focus({ steal: true });
   const deny = CONSENT_BUTTONS.indexOf('deny');
+  const pc = process.platform === 'win32';
   try {
     const { response } = await dialog.showMessageBox(host, {
       buttons: CONSENT_BUTTONS.map((choice) => t(`streamingConsent.${choice}`)),
       cancelId: deny,
       defaultId: deny,
-      detail: t('streamingConsent.detail'),
-      message: t('streamingConsent.message', { viewer: viewerName }),
+      // A Windows PC is asked by its service-side app: no hidden display for single windows there.
+      detail: t(pc ? 'streamingConsent.detailPc' : 'streamingConsent.detail'),
+      message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', {
+        viewer: viewerName,
+      }),
       noLink: true,
       signal,
       title: t('streamingConsent.title'),
@@ -184,7 +233,10 @@ export class StreamingRuntime {
   private readonly presence: PublishingPresence;
   private electronPublishing: PublishingSessionInfo[] = [];
   private nativePublishing: PublishingSessionInfo[] = [];
-  private native?: NativeStreaming;
+  private remoteControlPrompt?: RemoteControlPrompt;
+  /** Viewers the person at this PC turned remote control on for, until when their next session passes. */
+  private readonly promptApproved = new Map<string, number>();
+  private native?: NativePublisher;
   /** Tells the person at this Mac that macOS keeps streaming off the local network, and how to fix it. */
   readonly notifyLocalNetworkDenied: () => void;
   readonly viewerKeyboard: ViewerKeyboard;
@@ -244,17 +296,37 @@ export class StreamingRuntime {
       t: dialogT,
     }));
 
-    this.authorizeDesktop = createDesktopAuthorizer({
+    const authorize = createDesktopAuthorizer({
       ask: (viewerName) =>
         askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
       viewers: this.unattendedViewers,
     });
+    // A viewer the person at this PC just turned remote control on for is not asked a second time.
+    this.authorizeDesktop = async (viewerDeviceId, viewerName, credential) => {
+      const until = this.promptApproved.get(viewerDeviceId);
+      if (until !== undefined) {
+        this.promptApproved.delete(viewerDeviceId);
+        if (Date.now() < until) return { granted: true };
+      }
+      return authorize(viewerDeviceId, viewerName, credential);
+    };
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
-      canPublish: () => publishesDesktop(),
+      canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
+      refusal: (viewerDeviceId) => {
+        const base = publishRefusal();
+        const reason = this.remoteControlPrompt?.refuse(viewerDeviceId, base) ?? base;
+        if (process.platform === 'win32') {
+          // What the code was read from, for whoever reads this log after a viewer was turned down.
+          logger.info(
+            `remote control: service ${remoteControlServiceState()}, ${JSON.stringify(remoteControlFacts())}`,
+          );
+        }
+        return reason;
+      },
       onLocalNetworkDenied: (role) => {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
@@ -328,7 +400,6 @@ export class StreamingRuntime {
     return 'guided';
   }
 
-  /** Publishes through the native helper too (LOBEHUB_NATIVE_STREAM): its viewers join the indicator. */
   /** What other Macs issued this device, for the native viewer apps' sessions. */
   allViewerCredentials() {
     return this.viewerCredentials.all();
@@ -340,7 +411,25 @@ export class StreamingRuntime {
     }
   }
 
-  attachNative(native: NativeStreaming) {
+  /**
+   * Windows: when a viewer finds remote control off, ask the person at this PC whether to turn it
+   * on (`enable`, one UAC prompt), instead of only turning the viewer down.
+   */
+  useRemoteControlPrompt(enable: () => Promise<{ ok: true } | { ok: false; reason: string }>) {
+    const dialogT: Translate = this.app.i18n.ns('dialog');
+    this.remoteControlPrompt = new RemoteControlPrompt({
+      approve: (viewerDeviceId) =>
+        this.promptApproved.set(viewerDeviceId, Date.now() + 2 * PROMPT_STARTING_MS),
+      ask: (viewerName, signal) => showRemoteControlPrompt(dialogT, viewerName, signal),
+      enable,
+      log: (message) => logger.info(message),
+      viewerName: (viewerDeviceId) =>
+        this.unattendedViewers.list().find((viewer) => viewer.deviceId === viewerDeviceId)?.name,
+    });
+  }
+
+  /** The Mac helper, or the Windows remote control service's publisher. */
+  attachNative(native: NativePublisher) {
     this.native = native;
   }
 

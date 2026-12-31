@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "لا يحتوي هذا المعرض على أي صور",
   "workingPanel.works.collectionUntitled": "معرض بلا عنوان",
   "workingPanel.works.documentDeleted": "تم حذف هذا المستند",
-  "workingPanel.works.documentLoadError": "فشل تحميل المستند",
   "workingPanel.works.empty": "لا توجد أعمال في هذه المحادثة حتى الآن",
   "workingPanel.works.emptyVersions": "لا توجد إصدارات حتى الآن",
   "workingPanel.works.error": "فشل في تحميل الأعمال",

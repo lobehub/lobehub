@@ -36,6 +36,16 @@ const (
 	hostTime = 30 * time.Second
 
 	leastWait, mostWait = 250 * time.Millisecond, 2 * time.Second
+	// holdTime is how long the gateway may wait for a device before it answers a
+	// question. It has to fit into the time for a reply there, also after a new
+	// connection to the Worker of the device.
+	holdTime = 25 * time.Second
+	// watchTime is the same for a call that may run again: whether its device
+	// left is only seen between two questions.
+	watchTime = 5 * time.Second
+	// mostAgain is how often a device that came back gets such a call again. The
+	// previous gateway did it as often.
+	mostAgain = 3
 	// mostCheck is the longest time between two looks at a parked command.
 	mostCheck = 30 * time.Second
 
@@ -112,6 +122,10 @@ type call struct {
 	inherited bool
 	// checked is set once this attempt found that the run may make the call.
 	checked bool
+	// again counts how often a device that came back got the call once more, and
+	// epoch is the connection that had it last, if known.
+	again int
+	epoch uint64
 	// me names this attempt.
 	me string
 	// accept tells the engine that the call is on its way.
@@ -225,9 +239,8 @@ func (c *call) absent(ctx context.Context) bool { return c.Absent != nil && c.Ab
 func (c *call) toHost(ctx context.Context, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	request := c.request
 	if !c.mcp() {
-		// The device gets all its time after it came back.
 		request = proto.CloneOf(request)
-		request.DeadlineMs += engine.ReconnectTime.Milliseconds()
+		request.DeadlineMs += engine.HostTime(time.Duration(c.allowed) * time.Millisecond).Milliseconds()
 	}
 	return c.Host.ExecuteTool(ctx, request, receive)
 }
@@ -248,7 +261,7 @@ func (c *call) execute(ctx context.Context, receive func(*agentruntimev1.Execute
 		return nil, connect.NewError(connect.CodeUnknown, errors.New("the gateway does not reach the device that got the call"))
 	case c.way != "":
 		// What the device did counts, whoever may use it now.
-		c.inherited = true
+		c.inherited, c.again, c.epoch = true, way.Again, way.Epoch
 		if err := c.accept(); err != nil {
 			return nil, err
 		}
@@ -330,9 +343,13 @@ func (c *call) permitted(ctx context.Context) (owner Enrollment, instead *js.Obj
 // name identifies the call at the gateway. The tool call ID of the model is no
 // part of it, since a provider may use one twice.
 func (c *call) name(owner Enrollment) devicegateway.Request {
+	id := c.dispatch
+	if c.again > 0 {
+		id += fmt.Sprintf("/%d", c.again)
+	}
 	return devicegateway.Request{
 		Target:      devicegateway.Target{UserID: owner.UserID, WorkspaceID: owner.WorkspaceID, DeviceID: c.id},
-		OperationID: c.turn, ToolCallID: c.dispatch, ActionID: c.dispatch, DispatchID: c.dispatch,
+		OperationID: c.turn, ToolCallID: id, ActionID: id, DispatchID: id,
 	}
 }
 
@@ -342,12 +359,13 @@ func refusedAs(err error, reasons ...string) bool {
 }
 
 // ask has the device run the call and returns its answer, or a result that says
-// why there is none. The device never gets a call twice: once it may have it,
-// the gateway is only asked what became of it.
+// why there is none. Once the device may have it, the gateway is only asked what
+// became of it. Only a call that just reads goes out again, when the device comes
+// back without the answer.
 func (c *call) ask(ctx context.Context, owner Enrollment, sent bool) (*js.Object, error) {
-	name := c.name(owner)
 	patience := time.Now().Add(connectTime)
-	for wait := leastWait; ; wait = min(wait*3/2, mostWait) {
+	for wait := leastWait; ; {
+		name := c.name(owner)
 		switch late := !time.Now().Before(c.until); {
 		case ctx.Err() != nil:
 			return nil, c.stopped(ctx, name, sent || c.inherited)
@@ -363,16 +381,25 @@ func (c *call) ask(ctx context.Context, owner Enrollment, sent bool) (*js.Object
 			return nil, errAway
 		}
 		limited, cancel := context.WithDeadline(ctx, c.until)
-		result, err := c.once(limited, name, &sent)
+		asked := time.Now()
+		result, err := c.once(limited, owner, &sent)
 		cancel()
 		var failed *connect.Error
 		if result != nil || errors.Is(err, errAway) || errors.Is(err, errUnsent) || errors.As(err, &failed) {
 			return result, err
 		}
+		if held := time.Since(asked); held >= holdTime || sent && c.repeats() && held >= watchTime {
+			// The gateway waited for the device. The next question can follow at
+			// once, so that no result comes in between.
+			wait = leastWait
+			continue
+		}
+		// It cannot wait, or something broke.
 		select {
 		case <-ctx.Done():
 		case <-time.After(min(wait, time.Until(c.until))):
 		}
+		wait = min(wait*3/2, mostWait)
 	}
 }
 
@@ -397,11 +424,31 @@ func (c *call) lastLook(ctx context.Context, name devicegateway.Request) *js.Obj
 
 // once takes the next step towards an answer. Without one it returns nil. An
 // error is one of the gateway, unless it ends the call here.
-func (c *call) once(ctx context.Context, name devicegateway.Request, sent *bool) (*js.Object, error) {
+func (c *call) once(ctx context.Context, owner Enrollment, sent *bool) (*js.Object, error) {
+	name := c.name(owner)
 	if *sent {
-		result, err := c.Gateway.Probe(ctx, name)
+		left, back, err := c.left(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		question := name
+		switch {
+		case left:
+			// It may have answered before, or on its new connection. If not, it has
+			// some more time to come back.
+			c.until = time.UnixMilli(c.request.GetDeadlineMs()).Add(engine.ReconnectTime)
+		case c.repeats():
+			question.WaitMS = min(watchTime, time.Until(c.until)).Milliseconds()
+		default:
+			question.WaitMS = min(holdTime, time.Until(c.until)).Milliseconds()
+		}
+		result, err := c.Gateway.Probe(ctx, question)
 		if !refusedAs(err, devicegateway.NeverSent) {
-			return c.answered(result), err
+			if answer := c.answered(result); answer != nil || err != nil || !back || c.again >= mostAgain {
+				return answer, err
+			}
+			c.again++
+			name = c.name(owner)
 		}
 		*sent = false
 		// From now on nobody else sends it.
@@ -430,6 +477,7 @@ func (c *call) once(ctx context.Context, name devicegateway.Request, sent *bool)
 	if err := c.accept(); err != nil {
 		return nil, connect.NewError(connect.CodeCanceled, err)
 	}
+	c.epoch = info.SessionEpoch
 	// Whoever took over since may have sent it.
 	if err := c.take(ctx, c.mine(name)); err != nil {
 		return nil, err
@@ -453,7 +501,21 @@ func (c *call) once(ctx context.Context, name devicegateway.Request, sent *bool)
 
 // mine is the route that lets this attempt send the call.
 func (c *call) mine(name devicegateway.Request) route {
-	return route{Owner: Enrollment{UserID: name.UserID, WorkspaceID: name.WorkspaceID}, By: c.me}
+	return route{Owner: Enrollment{UserID: name.UserID, WorkspaceID: name.WorkspaceID}, By: c.me, Again: c.again, Epoch: c.epoch}
+}
+
+// repeats reports whether the device may get the call a second time.
+func (c *call) repeats() bool { return c.device.Get("repeatable") == true && !c.mcp() }
+
+// left reports whether the connection that has a call is gone, for one that may
+// run again, and whether the device is back on another one.
+func (c *call) left(ctx context.Context, name devicegateway.Request) (left, back bool, err error) {
+	if !c.repeats() || c.epoch == 0 {
+		return false, false, nil
+	}
+	info, err := c.Gateway.Lookup(ctx, name.Target, c.programs()...)
+	left = !info.Online || info.SessionEpoch != c.epoch
+	return left, left && info.Online, err
 }
 
 // away gives up a call whose device is not connected here. An attempt before

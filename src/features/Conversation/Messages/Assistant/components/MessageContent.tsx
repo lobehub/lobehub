@@ -8,6 +8,7 @@ import { CollapsedMessage } from '../../AssistantGroup/components/CollapsedMessa
 import DisplayContent from '../../components/DisplayContent';
 import FileChunks from '../../components/FileChunks';
 import ImageFileListViewer from '../../components/ImageFileListViewer';
+import ModelWaitNotice from '../../components/ModelWaitNotice';
 import { NoReplyNotice, resolveNoReplyReason } from '../../components/NoReplyNotice';
 import Reasoning, { hasRenderableReasoning } from '../../components/Reasoning';
 import SearchGrounding from '../../components/SearchGrounding';
@@ -71,6 +72,7 @@ const MessageContent = memo<UIChatMessage>(
           />
         )}
         {showImageItems && <ImageFileListViewer items={imageList} />}
+        <ModelWaitNotice ids={[id]} />
       </Flexbox>
     );
   },

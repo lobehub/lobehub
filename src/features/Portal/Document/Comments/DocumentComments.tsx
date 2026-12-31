@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import Composer from '@/features/PageEditor/DocumentComments/Composer';
 import { useDocumentComments } from '@/features/PageEditor/DocumentComments/context';
@@ -27,6 +27,7 @@ const OpenCard = ({ comments }: { comments: DocumentCommentsState }) => {
     [getAnchorRange, selectedRootId],
   );
   const dismiss = useCallback(() => selectRoot(null), [selectRoot]);
+  useOpenLinkedComment(comments);
 
   if (writing && canComment)
     return (
@@ -63,7 +64,7 @@ const OpenCard = ({ comments }: { comments: DocumentCommentsState }) => {
       onDismiss={dismiss}
     >
       <PanelThread
-        documentId={documentId}
+        comments={comments}
         replyCount={thread.replyCount}
         root={thread.root}
         showQuote={false}
@@ -71,6 +72,20 @@ const OpenCard = ({ comments }: { comments: DocumentCommentsState }) => {
       />
     </FloatingCard>
   );
+};
+
+/** Open the comment the address links to, once its run is in the body. */
+const useOpenLinkedComment = ({ anchors, focus }: DocumentCommentsState) => {
+  const { getAnchorMatch, locateInBody, resolvedAt } = anchors;
+  const openedRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    // A run picked in the body is on screen, and its card is open.
+    if (!focus?.scroll || openedRef.current === focus.token) return;
+    if (!getAnchorMatch(focus.rootCommentId)) return;
+    openedRef.current = focus.token;
+    locateInBody(focus.rootCommentId);
+  }, [focus, getAnchorMatch, locateInBody, resolvedAt]);
 };
 
 /** The comment being written or read at its run, and below the body those without a run. */

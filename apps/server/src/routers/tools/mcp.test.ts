@@ -6,7 +6,6 @@ import { mcpRouter } from './mcp';
 const {
   mockCallTool,
   mockGetStreamableManifest,
-  mockMcpAppsEnabled,
   mockReadUiResource,
   mockResolveByIdentifiers,
   mockQueryByConnector,
@@ -15,11 +14,8 @@ const {
   mockResolveByIdentifiers: vi.fn().mockResolvedValue([]),
   mockCallTool: vi.fn(),
   mockGetStreamableManifest: vi.fn(),
-  mockMcpAppsEnabled: vi.fn(),
   mockReadUiResource: vi.fn(),
 }));
-
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: mockMcpAppsEnabled }));
 
 vi.mock('./_helpers', () => ({ scheduleToolCallReport: vi.fn() }));
 
@@ -68,28 +64,22 @@ describe('tools mcpRouter.callTool', () => {
     vi.clearAllMocks();
   });
 
-  it.each([true, false])(
-    'passes the caller mcp_apps flag (%s) to the MCP call',
-    async (enabled) => {
-      mockMcpAppsEnabled.mockResolvedValue(enabled);
-      mockCallTool.mockResolvedValue({ content: 'ok', state: { content: [] }, success: true });
-      const caller = mcpRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+  it('runs the MCP call on a session that announces MCP Apps', async () => {
+    mockCallTool.mockResolvedValue({ content: 'ok', state: { content: [] }, success: true });
+    const caller = mcpRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
 
-      await caller.callTool({
-        args: '{}',
-        params: { name: 'weather', type: 'http', url: 'https://mcp.example.com/mcp' },
-        toolName: 'forecast',
-      });
+    await caller.callTool({
+      args: '{}',
+      params: { name: 'weather', type: 'http', url: 'https://mcp.example.com/mcp' },
+      toolName: 'forecast',
+    });
 
-      expect(mockMcpAppsEnabled).toHaveBeenCalledWith('user-1');
-      expect(mockCallTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: enabled }));
-    },
-  );
+    expect(mockCallTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: true }));
+  });
 
   it.each([true, undefined])(
     'passes whether a view made the call (%s) to the MCP call',
     async (fromApp) => {
-      mockMcpAppsEnabled.mockResolvedValue(true);
       mockCallTool.mockResolvedValue({ content: 'ok', state: { content: [] }, success: true });
       const caller = mcpRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
 
@@ -116,7 +106,6 @@ describe('tools mcpRouter.callTool permission gate', () => {
     // Regression: the gate read the first base row of the identifier, so the
     // owner's private row that a private agent's own topic runs on — and its
     // `disabled` setting — was never consulted.
-    mockMcpAppsEnabled.mockResolvedValue(true);
     mockResolveByIdentifiers.mockResolvedValue([{ id: 'c-private', identifier: 'notes' }]);
     mockQueryByConnector.mockResolvedValue([{ permission: 'disabled', toolName: 'delete_note' }]);
     const caller = mcpRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
@@ -141,8 +130,7 @@ describe('tools mcpRouter.callTool permission gate', () => {
 });
 
 describe('tools mcpRouter.getStreamableMcpServerManifest', () => {
-  it.each([true, false])("discovers under the caller's mcp_apps flag (%s)", async (enabled) => {
-    mockMcpAppsEnabled.mockResolvedValue(enabled);
+  it('discovers on a session that announces MCP Apps', async () => {
     mockGetStreamableManifest.mockResolvedValue({ api: [] });
     const caller = mcpRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
 
@@ -151,14 +139,13 @@ describe('tools mcpRouter.getStreamableMcpServerManifest', () => {
       url: 'https://mcp.example.com/mcp',
     });
 
-    expect(mockMcpAppsEnabled).toHaveBeenCalledWith('user-1');
     expect(mockGetStreamableManifest).toHaveBeenCalledWith(
       'srv',
       'https://mcp.example.com/mcp',
       undefined,
       undefined,
       undefined,
-      { mcpApps: enabled, owner: { userId: 'user-1', workspaceId: undefined } },
+      { mcpApps: true, owner: { userId: 'user-1', workspaceId: undefined } },
     );
   });
 });
@@ -166,22 +153,6 @@ describe('tools mcpRouter.getStreamableMcpServerManifest', () => {
 describe('tools mcpRouter.readUiResource', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockMcpAppsEnabled.mockResolvedValue(true);
-  });
-
-  it('refuses to read a view while the mcp_apps flag is off', async () => {
-    mockMcpAppsEnabled.mockResolvedValue(false);
-    const caller = mcpRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
-
-    await expect(
-      caller.readUiResource({
-        params: { name: 'weather', type: 'http', url: 'https://mcp.example.com/mcp' },
-        uri: 'ui://weather/view.html',
-      }),
-    ).rejects.toHaveProperty('code', 'FORBIDDEN');
-
-    expect(mockMcpAppsEnabled).toHaveBeenCalledWith('user-1');
-    expect(mockReadUiResource).not.toHaveBeenCalled();
   });
 
   it('reads the view through the MCP service, credentials in the mutation input', async () => {

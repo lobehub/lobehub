@@ -66,4 +66,16 @@ describe('FileUsageModel coverage', () => {
     expect(total).toBe(1);
     expect(items.map(({ id, openable }) => [id, openable])).toEqual([['personal', true]]);
   });
+
+  it('previews a cleanup of the personal space as the caller’s own files', async () => {
+    await serverDB
+      .insert(files)
+      .values([file('personal-zip', 30, { workspaceId: null })]);
+
+    const personal = new FileUsageModel(serverDB, userId);
+    const { items } = await personal.listLargest({ limit: 10, offset: 0 });
+    const preview = await personal.previewCleanup({ keys: items.map(({ key }) => key) });
+
+    expect(preview).toEqual({ bytes: 30, files: 1, hiddenFiles: 0, privateFiles: 0 });
+  });
 });

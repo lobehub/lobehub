@@ -133,6 +133,28 @@ describe('what a window reads of a turn', () => {
     expect(go.view).toHaveBeenCalledWith({ turnId: ids.turn, visibility: 'owner' });
   });
 
+  it('has that its model keeps it waiting, but only while it runs', async () => {
+    const modelWait = {
+      at: 121,
+      elapsedMs: 120,
+      llmCallId: 'call',
+      since: 1,
+      state: 'stream_idle' as const,
+    };
+    shows({ ...live, modelWait });
+    const view = await turnSnapshot(go, caller, ids.turn);
+    expect(turnViewSnapshotSchema.parse(view)).toEqual(view);
+    expect(view.modelWait).toEqual(modelWait);
+    await operation({ status: 'done' });
+    expect(await turnSnapshot(go, caller, ids.turn)).not.toHaveProperty('modelWait');
+
+    // Other members of the workspace see that it waits, and not for which request.
+    await operation({ status: 'running' });
+    await share();
+    const shared = await turnSnapshot(go, { ...stranger, workspaceId }, ids.turn);
+    expect(shared.modelWait).toEqual({ ...modelWait, llmCallId: undefined });
+  });
+
   it('tells for what a turn waits, although the engine then holds less', async () => {
     shows({ messageId: ids.assistant, status: 'waiting', stepIndex: 1 });
     await operation({ status: 'waiting_for_human' });

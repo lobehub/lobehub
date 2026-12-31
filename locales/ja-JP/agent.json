@@ -767,8 +767,6 @@
   "share.entry": "このエージェントを共有",
   "share.settings.modelRestriction.description": "別のプロバイダーのモデルを選択するには、まず共有をオフにしてください。",
   "share.settings.modelRestriction.title": "共有がオン: モデルはLobeHubプロバイダーに限定されています",
-  "share.visitor.upload.creatorStorageBlocked": "このエージェントのアップロードスペースがいっぱいです。作成者に空き容量を確保するか、制限を引き上げるよう依頼してください。",
-  "share.visitor.upload.fileTooLarge": "ファイルは{{max}}以下である必要があります。",
   "transfer.button": "転送",
   "transfer.confirm.botChannels": "転送後、ボットチャンネル接続を更新する必要がある場合があります",
   "transfer.confirm.chatGroups": "マルチエージェントグループの関連付けは削除されます",

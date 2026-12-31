@@ -318,13 +318,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // the creator's whole CLI surface. Nothing routes here today — the gate
     // strips `runCommand` / `execScript` before dispatch — so this is the
     // backstop for the day Agent Share grows an approval step and they open.
-    const result = await preprocessLhCommand(
-      lark.command,
-      this.userId,
+    const result = await preprocessLhCommand(lark.command, this.userId, {
+      agentId: this.agentId,
+      operationId: this.operationId,
+      shareVisitorBlocked: this.shareVisitorBlocked,
+      topicId: this.topicId,
       workspaceId,
-      this.shareVisitorBlocked,
-      this.operationId,
-    );
+    });
 
     return { command: result.command, error: result.error };
   };

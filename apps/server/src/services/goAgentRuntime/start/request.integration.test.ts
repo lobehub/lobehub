@@ -33,6 +33,7 @@ import {
   threads,
   topics,
   users,
+  userSettings,
   widgets,
   widgetVersions,
 } from '@/database/schemas';
@@ -199,7 +200,7 @@ afterEach(async () => {
 
 describe('what the engine gets', () => {
   it('has no part of what is switched off', async () => {
-    const { materials, request } = await begin({}, { enableAgentMode: true });
+    const { materials, request } = await begin({}, { skillActivateMode: 'manual' });
     expect(request.features ?? []).toEqual([]);
     expect(request.cause).toBeUndefined();
     // Every name is one the engine reads. Tool deltas, a search tool, code mode
@@ -263,6 +264,15 @@ describe('what the engine gets', () => {
 
   it('names no other model when the user selected the one that serves', async () => {
     expect((await begin()).materials.model).not.toHaveProperty('requested');
+  });
+
+  it('says what the user selected for summaries, besides what serves them', async () => {
+    const contextCompression = { model: 'gpt-5', provider: BRANDING_PROVIDER };
+    await db.insert(userSettings).values({ id: userId, systemAgent: { contextCompression } });
+    expect((await begin()).request.compression).toMatchObject({
+      summaryModel: 'gpt-5',
+      summaryRoute: { provider: BRANDING_PROVIDER },
+    });
   });
 
   it('works on the device of the agent, and so do the messages that join it', async () => {

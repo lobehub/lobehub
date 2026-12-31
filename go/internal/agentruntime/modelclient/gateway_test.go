@@ -91,6 +91,7 @@ func TestGatewayMovesTheRoute(t *testing.T) {
 	next, _ := protojson.Marshal(paid("anthropic", "claude-sonnet-4-5", "v2"))
 	u, w := gated(t, func(out http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Agent-Runtime-Route-Revision") == "v2" {
+			out.Header().Set("Agent-Runtime-Channel-Id", "c-v2")
 			refuse(out, 503, "busy")
 			return
 		}

@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "Diese Galerie enthält keine Bilder",
   "workingPanel.works.collectionUntitled": "Unbenannte Galerie",
   "workingPanel.works.documentDeleted": "Dieses Dokument wurde gelöscht",
-  "workingPanel.works.documentLoadError": "Dokument konnte nicht geladen werden",
   "workingPanel.works.empty": "Noch keine Arbeiten in diesem Gespräch",
   "workingPanel.works.emptyVersions": "Noch keine Versionen",
   "workingPanel.works.error": "Arbeiten konnten nicht geladen werden",

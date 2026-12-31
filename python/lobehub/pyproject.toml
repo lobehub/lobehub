@@ -1,12 +1,14 @@
 [project]
 name = "lobehub"
-version = "0.1.0"
+version = "0.2.0"
 description = "Run LobeHub in agent evaluations"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "LicenseRef-LobeHub-Community-License"
 dependencies = ["harbor>=0.23"]
 
 [project.urls]
+License = "https://github.com/lobehub/lobehub/blob/canary/LICENSE"
 Repository = "https://github.com/lobehub/lobehub"
 
 [build-system]

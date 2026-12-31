@@ -751,8 +751,8 @@ export const registerWorksForOperation = async (
           (await findReusableExportedFile(entry.path)) ??
           (await sandboxService.exportAndUploadFile(entry.path, basename, {
             // A visitor's exported file gets the same share provenance the
-            // upload path stamps (see `shareChat.createFile`), so it never
-            // surfaces in the creator's library while `/f/:id` stays openable.
+            // upload path stamps, so it never surfaces in the creator's library
+            // while `/f/:id` stays openable.
             ...(params.agentShareVisitor && !visitor
               ? {
                   metadata: {

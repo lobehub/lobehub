@@ -339,6 +339,10 @@ func (t *turn) endRound(ctx context.Context) error {
 	if t.overBudget() {
 		return nil
 	}
+	// Before the next reply gets a row, which would stay empty.
+	if err := t.mayGoOn(ctx); err != nil {
+		return err
+	}
 	t.Parent = r.Next
 	if !r.Resumed {
 		if joined, err := t.join(ctx, t.nextRound); joined || err != nil || t.Next != acting {

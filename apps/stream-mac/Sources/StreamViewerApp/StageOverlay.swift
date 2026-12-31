@@ -12,7 +12,8 @@ final class StageOverlay: NSView {
 
   enum Stage {
     case progress(String)
-    case card(title: String, detail: String?, steps: [String], actions: [Action])
+    /// `code`: the code it ended with and its session, small and selectable, for whoever looks into it.
+    case card(title: String, detail: String?, steps: [String], actions: [Action], code: String? = nil)
   }
 
   private let stack = NSStackView()
@@ -53,11 +54,17 @@ final class StageOverlay: NSView {
       spinner.startAnimation(nil)
       stack.addArrangedSubview(spinner)
       stack.addArrangedSubview(label(text, size: 13, weight: .medium, color: .white))
-    case let .card(title, detail, steps, actions):
+    case let .card(title, detail, steps, actions, code):
       stack.addArrangedSubview(label(title, size: 15, weight: .semibold, color: .white))
       if let detail { stack.addArrangedSubview(label(detail, size: 13, weight: .regular, color: NSColor.white.withAlphaComponent(0.75))) }
       for (index, step) in steps.enumerated() {
         stack.addArrangedSubview(label("\(index + 1). \(step)", size: 13, weight: .regular, color: NSColor.white.withAlphaComponent(0.85)))
+      }
+      if let code {
+        let field = label(code, size: 11, weight: .regular, color: NSColor.white.withAlphaComponent(0.55))
+        field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        field.isSelectable = true
+        stack.addArrangedSubview(field)
       }
       guard !actions.isEmpty else { return }
       let row = NSStackView()

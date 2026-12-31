@@ -19,10 +19,14 @@ type broadcast struct {
 	began     time.Time
 	init      Init
 	events    int
-	ended     bool
-	code      string
-	// err is what the edge or the way to it said.
-	err error
+	// calls is how many batches they went to the edge in.
+	calls int
+	ended bool
+	code  string
+	// err is what the edge or the way to it said, together how many events it
+	// refused at once.
+	err      error
+	together int
 }
 
 func (b *broadcast) open(init Init) {
@@ -53,8 +57,14 @@ func (b *broadcast) over() {
 		observe.OperationID, b.init.OperationID, "epoch", b.init.Epoch, "authority", b.authority,
 		"events", b.events, "ended", b.ended, "ms", time.Since(b.began).Milliseconds(),
 	}
+	if b.authority == "edge" {
+		line = append(line, "calls", b.calls)
+	}
 	if b.code != "" {
 		line = append(line, "code", b.code)
+		if b.together > 0 {
+			line = append(line, "together", b.together)
+		}
 		if b.err != nil {
 			line = append(line, "error", b.err)
 		}

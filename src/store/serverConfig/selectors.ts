@@ -27,8 +27,6 @@ export const serverConfigSelectors = {
   enableTopicPreview: (s: ServerConfigStore) => s.featureFlags.enableTopicPreview === true,
   enableLobehubSkill: (s: ServerConfigStore) => s.serverConfig.enableLobehubSkill || false,
   enableMagicLink: (s: ServerConfigStore) => s.serverConfig.enableMagicLink || false,
-  /** Runtime flag `mcp_apps`: MCP Apps views in the conversation. */
-  enableMcpApps: (s: ServerConfigStore) => s.featureFlags.enableMcpApps === true,
   enableWebhook: (s: ServerConfigStore) => s.featureFlags.enableWebhook === true,
   enableAgentKnowledgeSpace: (s: ServerConfigStore) =>
     s.featureFlags.enableAgentKnowledgeSpace === true,

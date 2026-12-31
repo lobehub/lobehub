@@ -67,10 +67,6 @@ export const shouldUseConfiguredGatewayResume = async (
   context: ConversationContext,
   get: () => ChatStore,
 ): Promise<boolean> => {
-  // A share run only ever executes on the server through the share gateway;
-  // the visitor has no local runtime nor access to the owner's agent config.
-  if (context.agentShareId) return true;
-
   const agentId = context.agentId;
   if (!agentId) return false;
 

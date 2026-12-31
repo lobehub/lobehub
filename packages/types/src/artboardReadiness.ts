@@ -67,3 +67,100 @@ export const checkFinalizeReadiness = (content: ArtboardContent): ArtboardFinali
 
   return [...journeyIssues, ...issues];
 };
+
+export type ArtboardCheckStatus = 'clean' | 'issues' | 'waiting';
+
+/**
+ * What the agent learns before it hands an artboard over, the way `adeck check` sorts it: errors
+ * it must fix, warnings that are advice, and what waits for the user. Writes are never refused for
+ * these: a journey is built over several writes and is incomplete in between.
+ */
+export interface ArtboardCheckReport {
+  errors: ArtboardFinalizeIssue[];
+  pending: ArtboardFinalizeIssue[];
+  status: ArtboardCheckStatus;
+  warnings: ArtboardFinalizeIssue[];
+}
+
+type IssueCode = ArtboardFinalizeIssue['code'];
+
+const WAITING_ON_USER = new Set<IssueCode>(['open_question', 'open_round']);
+// A report, comparison or gallery has no journey, and is never finalized.
+const ADVISORY = new Set<IssueCode>(['no_journey']);
+
+const checkStatus = (
+  errors: ArtboardFinalizeIssue[],
+  pending: ArtboardFinalizeIssue[],
+): ArtboardCheckStatus => {
+  if (errors.length) return 'issues';
+  if (pending.length) return 'waiting';
+  return 'clean';
+};
+
+export const checkArtboard = (content: ArtboardContent): ArtboardCheckReport => {
+  const issues = checkFinalizeReadiness(content);
+  // A question the user has answered waits for the agent's reply, which closes it.
+  const answered = new Set(content.questions.filter((q) => q.answered).map((q) => q.id));
+  const waitsOnUser = (i: ArtboardFinalizeIssue) =>
+    WAITING_ON_USER.has(i.code) && !(i.code === 'open_question' && answered.has(i.commentId));
+  const errors = issues.filter((i) => !waitsOnUser(i) && !ADVISORY.has(i.code));
+  const pending = issues.filter(waitsOnUser);
+  const warnings = issues.filter((i) => ADVISORY.has(i.code));
+  return { errors, pending, status: checkStatus(errors, pending), warnings };
+};
+
+const QUOTE_MAX = 60;
+
+const quoted = (text: string) =>
+  JSON.stringify(text.length > QUOTE_MAX ? `${text.slice(0, QUOTE_MAX - 1)}…` : text);
+
+const describeIssue = (content: ArtboardContent, issue: ArtboardFinalizeIssue) => {
+  const boardName = (id: string) => {
+    const board = content.boards.find((b) => b.id === id);
+    return board ? `${id} ${quoted(board.title)}` : id;
+  };
+  switch (issue.code) {
+    case 'empty_journey': {
+      return 'the journey group has no boards';
+    }
+    case 'entry_count': {
+      const [first] = issue.entryBoardIds;
+      if (!first)
+        return 'the journey has no starting screen: every journey board has an edge pointing to it, and exactly one must have none';
+      if (issue.entryBoardIds.length === 1)
+        return `the journey starts at decision board ${boardName(first)}: it must start at a screen`;
+      return `the journey has ${issue.entryBoardIds.length} starting screens (${issue.entryBoardIds.map(boardName).join(', ')}): exactly one journey board may have no edge pointing to it, and every other one must be reached from it`;
+    }
+    case 'missing_check': {
+      return `journey board ${boardName(issue.boardId)} has no acceptance check: set its expected result`;
+    }
+    case 'multiple_journeys': {
+      return 'the artboard has more than one journey group: keep exactly one';
+    }
+    case 'no_journey': {
+      return 'the artboard has no journey group, so it cannot be finalized (a report, comparison or gallery needs none)';
+    }
+    case 'open_question': {
+      const question = content.questions.find((q) => q.id === issue.commentId);
+      const name = `${issue.commentId}${question ? ` ${quoted(question.content)}` : ''}`;
+      return question?.answered
+        ? `the user answered your question ${name}: reply in it to use the answer, which closes it`
+        : `your question ${name} waits for the user's answer`;
+    }
+    case 'open_round': {
+      const round = content.rounds.find((r) => r.id === issue.roundId);
+      return `round ${issue.roundId}${round ? ` ${quoted(round.title)}` : ''} is open until the user submits it`;
+    }
+    case 'unreachable': {
+      return `journey board ${boardName(issue.boardId)} cannot be reached from the starting screen`;
+    }
+  }
+};
+
+/** The check as text lines for a tool result or the CLI: a summary, then one line per finding. */
+export const formatArtboardCheck = (content: ArtboardContent, report: ArtboardCheckReport) => [
+  `check: ${report.status} · ${report.errors.length} errors · ${report.warnings.length} warnings · ${report.pending.length} waiting on the user`,
+  ...report.errors.map((issue) => `- error: ${describeIssue(content, issue)}`),
+  ...report.warnings.map((issue) => `- warning: ${describeIssue(content, issue)}`),
+  ...report.pending.map((issue) => `- waiting: ${describeIssue(content, issue)}`),
+];

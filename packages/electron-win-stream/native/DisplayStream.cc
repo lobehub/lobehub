@@ -15,8 +15,10 @@
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <future>
 #include <mutex>
@@ -24,6 +26,8 @@
 #include <thread>
 
 #include "Clock.h"
+#include "Duplication.h"
+#include "HdrToSdr.h"
 #include "Encoder.h"
 #include "Trace.h"
 
@@ -103,12 +107,17 @@ class DisplayStreamImpl {
     std::promise<std::string> started;
     auto result = started.get_future();
     worker_ = std::thread([this, &started] {
-      winrt::init_apartment(winrt::apartment_type::multi_threaded);
+      // Nothing may escape this thread: an exception would end the whole process.
       std::string error;
       try {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
         error = Setup();
       } catch (const winrt::hresult_error &e) {
         error = HrText("Windows.Graphics.Capture", e.code());
+      } catch (const std::exception &e) {
+        error = std::string("capture setup: ") + e.what();
+      } catch (...) {
+        error = "capture setup failed";
       }
       started.set_value(error);
       if (!error.empty()) return;
@@ -158,6 +167,7 @@ class DisplayStreamImpl {
 
  private:
   std::string Setup() {
+    if (options_.duplication) return SetupDuplication();
     if (!wgc::GraphicsCaptureSession::IsSupported()) return "screen capture needs Windows 10 version 1903 or later";
     hardware_ = ListHardwareEncoders();
     Trace("setup: %zu hardware encoders", hardware_.size());
@@ -185,11 +195,167 @@ class DisplayStreamImpl {
     session_ = pool_.CreateCaptureSession(item_);
     if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
             L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsCursorCaptureEnabled")) {
-      session_.IsCursorCaptureEnabled(true);
+      session_.IsCursorCaptureEnabled(options_.cursor);
     }
     // The yellow capture border stays: it tells the person at this PC that the screen is streamed.
     session_.StartCapture();
     return {};
+  }
+
+  // One pixel from the middle of `texture`, as text: for the trace only.
+  std::string SamplePixel(ID3D11Texture2D *texture) {
+    D3D11_TEXTURE2D_DESC desc{};
+    texture->GetDesc(&desc);
+    D3D11_TEXTURE2D_DESC staging = desc;
+    staging.Width = staging.Height = 1;
+    staging.BindFlags = 0;
+    staging.MiscFlags = 0;
+    staging.Usage = D3D11_USAGE_STAGING;
+    staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> copy;
+    if (FAILED(device_->CreateTexture2D(&staging, nullptr, &copy))) return "?";
+    D3D11_BOX box{desc.Width / 2, desc.Height / 2, 0, desc.Width / 2 + 1, desc.Height / 2 + 1, 1};
+    context_->CopySubresourceRegion(copy.Get(), 0, 0, 0, 0, texture, 0, &box);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(context_->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return "?";
+    char text[96];
+    if (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+      auto *half = static_cast<const uint16_t *>(mapped.pData);
+      auto toFloat = [](uint16_t h) {
+        int exponent = (h >> 10) & 31, mantissa = h & 1023;
+        float value = exponent == 0 ? mantissa / 1024.0f / 16384.0f : (1 + mantissa / 1024.0f) * powf(2.0f, exponent - 15.0f);
+        return (h & 0x8000) ? -value : value;
+      };
+      snprintf(text, sizeof(text), "%.3f %.3f %.3f", toFloat(half[0]), toFloat(half[1]), toFloat(half[2]));
+    } else {
+      auto *bytes = static_cast<const uint8_t *>(mapped.pData);
+      snprintf(text, sizeof(text), "bgra %u %u %u %u", bytes[0], bytes[1], bytes[2], bytes[3]);
+    }
+    context_->Unmap(copy.Get(), 0);
+    return text;
+  }
+
+  // Duplication runs on the adapter the display is on, with that adapter's encoder when it has one.
+  std::string SetupDuplication() {
+    auto adapter = DesktopDuplication::PrimaryAdapter();
+    if (!adapter) return "no display to capture";
+    if (!AdoptDevice(CreateDevice(&*adapter))) return "no Direct3D 11 device on the display's adapter";
+    hardware_ = ListHardwareEncoders();
+    Trace("setup: %zu hardware encoders (duplication)", hardware_.size());
+    std::string error = OpenEncoder();
+    if (!error.empty()) return error;
+    Trace("setup: encoder %s", encoder_->name().c_str());
+    if (!duplication_.Open(device_.Get(), error)) return error;
+    duplicating_ = std::thread([this] { Duplicate(); });
+    return {};
+  }
+
+  // Reopening every 200 ms: about 15 s of the desktop not coming back.
+  static constexpr int kMaxFailedReopens = 75;
+
+  void Duplicate() {
+    uint64_t acquired = 0, timeouts = 0;
+    int failedReopens = 0;
+    // Duplication sees only what Windows draws: a still desktop sends nothing, not even a first
+    // picture. Have every window repaint so the viewer gets one, now and after every reopen.
+    uint64_t repaintAt = 2;
+    // Duplication delivers a frame on every refresh that changed something: 144 Hz and more on a
+    // gaming display. Taking each one costs a full-desktop copy (and, on HDR, a tone-mapping pass)
+    // that the encoder, set up for the stream's frame rate, mostly drops. So the next frame is
+    // asked for only when one is due: Windows keeps the changes in between, and the frame it hands
+    // over then is the whole desktop as it is at that moment. It is copied and scaled while held,
+    // and encoded once released so Windows is not kept waiting on the encoder.
+    const double intervalUs = 1e6 / std::max(1, options_.frameRate);
+    // When the next frame is due: counted from when the last one was asked for, so the time it
+    // takes to arrive and be converted does not stretch the interval.
+    double dueUs = 0;
+    double rateSinceUs = NowUs(), heldUs = 0;
+    uint64_t submitted = 0, rateAcquired = 0, rateOutputs = 0, rateEncoderDropped = 0, rateQueueDropped = 0;
+    while (!closing_) {
+      double now = NowUs();
+      if (now < dueUs) {
+        std::this_thread::sleep_for(std::chrono::microseconds(static_cast<int64_t>(dueUs - now)));
+        continue;
+      }
+      // Late by more than a frame (a still desktop, a slow one): start counting again from now.
+      dueUs = std::max(dueUs + intervalUs, now);
+      ID3D11Texture2D *ready = nullptr;
+      double readyUs = 0;
+      auto result = duplication_.Next(100, [&](ID3D11Texture2D *texture, double captureUs) {
+        if (acquired++ == 0) {
+          D3D11_TEXTURE2D_DESC desc{};
+          texture->GetDesc(&desc);
+          Trace("duplication: first frame %ux%u format %d centre %s", desc.Width, desc.Height, static_cast<int>(desc.Format),
+                SamplePixel(texture).c_str());
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        texture->GetDesc(&desc);
+        if (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+          // An HDR desktop: tone it down to SDR first, as Windows.Graphics.Capture would.
+          std::lock_guard<std::mutex> lock(gpuMutex_);
+          texture = hdr_.Convert(device_.Get(), context_.Get(), texture);
+          if (acquired == 1) Trace("duplication: converted centre %s", texture ? SamplePixel(texture).c_str() : "none");
+        }
+        double convertFrom = NowUs();
+        ready = texture ? Convert(texture) : nullptr;
+        if (ready) WaitForGpu();
+        heldUs += NowUs() - convertFrom;
+        readyUs = captureUs;
+        if (!ready) Trace("duplication: could not convert the frame");
+      });
+      if (ready) {
+        Encode(ready, readyUs);
+        submitted++;
+      }
+      if (NowUs() - rateSinceUs >= 2e6) {
+        Trace("rate: %llu acquired (%.1f ms converting each) %llu submitted, encoder took %llu, dropped %llu at the encoder %llu at the sink",
+              static_cast<unsigned long long>(acquired - rateAcquired),
+              acquired > rateAcquired ? heldUs / 1000.0 / static_cast<double>(acquired - rateAcquired) : 0.0,
+              static_cast<unsigned long long>(submitted),
+              static_cast<unsigned long long>(encoder_ ? encoder_->outputs() - rateOutputs : 0),
+              static_cast<unsigned long long>(encoderDropped_.load() - rateEncoderDropped),
+              static_cast<unsigned long long>(queueDropped_.load() - rateQueueDropped));
+        rateSinceUs = NowUs();
+        rateAcquired = acquired;
+        rateOutputs = encoder_ ? encoder_->outputs() : 0;
+        rateEncoderDropped = encoderDropped_.load();
+        rateQueueDropped = queueDropped_.load();
+        submitted = 0;
+        heldUs = 0;
+      }
+      if (result == DesktopDuplication::Result::Timeout && ++timeouts % 20 == 0)
+        Trace("duplication: %llu frames, %llu timeouts", static_cast<unsigned long long>(acquired), static_cast<unsigned long long>(timeouts));
+      if (result == DesktopDuplication::Result::Frame) repaintAt = 0;
+      if (result == DesktopDuplication::Result::Timeout && repaintAt && timeouts >= repaintAt) {
+        Trace("duplication: no picture yet; asking windows to repaint");
+        RedrawWindow(nullptr, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        repaintAt = timeouts + 30;
+      }
+      if (result == DesktopDuplication::Result::Lost || result == DesktopDuplication::Result::Failed)
+        Trace("duplication: %s", result == DesktopDuplication::Result::Lost ? "lost" : "failed");
+      if (result == DesktopDuplication::Result::Lost || result == DesktopDuplication::Result::Failed) {
+        // A mode change or another desktop in front: reopen until it works again. A device the
+        // driver took away (a driver update, a GPU reset) never comes back, and neither does
+        // anything still failing after a while: the viewer is told instead of left on a frozen picture.
+        std::string error;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        if (closing_) break;
+        if (FAILED(device_->GetDeviceRemovedReason())) {
+          Stopped("The graphics driver of the streamed PC restarted");
+          break;
+        }
+        if (duplication_.Open(device_.Get(), error)) {
+          Trace("duplication: reopened");
+          failedReopens = 0;
+          hdr_.Refresh();
+          repaintAt = timeouts + 2;
+          RequestKeyframe();
+        } else if (++failedReopens >= kMaxFailedReopens) {
+          Stopped("The screen of the streamed PC can no longer be captured: " + error);
+          break;
+        }
+      }
+    }
   }
 
   // The next hardware encoder that can be configured (on a device on its adapter), else software.
@@ -269,6 +435,7 @@ class DisplayStreamImpl {
     ComPtr<ID3D11Texture2D> texture;
     if (FAILED(access->GetInterface(IID_PPV_ARGS(&texture)))) return;
     ID3D11Texture2D *nv12 = Convert(texture.Get());
+    if (nv12) WaitForGpu();
     frame.Close();
     if (!nv12) return;
     Encode(nv12, captureUs);
@@ -281,6 +448,29 @@ class DisplayStreamImpl {
     if (!encoder_) return;
     if (!encoder_->Encode(nv12, captureUs)) encoderDropped_++;
     if (firstInputUs_ == 0) firstInputUs_ = NowUs();
+  }
+
+  // Waits until the GPU has done the work queued so far: the frame's copy, tone mapping and
+  // scaling. Handed to the encoder still pending, a frame waited behind that work inside the
+  // encoder, with the GPU at the low clock a quiet desktop leaves it at: about 40 ms a frame at 4K,
+  // so it took 11 frames a second of 33. Done here it takes 3.5 ms and the encoder takes them all.
+  // It also keeps a ring texture from being rewritten while an earlier frame is still read from it.
+  void WaitForGpu() {
+    std::unique_lock<std::mutex> lock(gpuMutex_);
+    if (!gpuDone_) {
+      D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+      if (FAILED(device_->CreateQuery(&desc, &gpuDone_))) return;
+    }
+    context_->End(gpuDone_.Get());
+    context_->Flush();
+    const double giveUpUs = NowUs() + 100000;
+    BOOL done = FALSE;
+    while (context_->GetData(gpuDone_.Get(), &done, sizeof(done), 0) == S_FALSE) {
+      if (NowUs() > giveUpUs) return;
+      lock.unlock();
+      std::this_thread::sleep_for(std::chrono::microseconds(250));
+      lock.lock();
+    }
   }
 
   // Copies the captured BGRA frame and scales it into the next NV12 texture of the ring.
@@ -459,6 +649,8 @@ class DisplayStreamImpl {
 
   void Teardown() {
     Trace("teardown: closing capture");
+    if (duplicating_.joinable()) duplicating_.join();
+    duplication_.Close();
     try {
       if (session_) session_.Close();
       if (pool_) pool_.Close();
@@ -493,6 +685,9 @@ class DisplayStreamImpl {
   wgc::Direct3D11CaptureFramePool pool_{nullptr};
   wgc::GraphicsCaptureSession session_{nullptr};
   winrt::Windows::Graphics::SizeInt32 captureSize_{};
+  DesktopDuplication duplication_;
+  HdrToSdr hdr_;
+  std::thread duplicating_;
 
   std::mutex gpuMutex_;
   ComPtr<ID3D11VideoProcessorEnumerator> enumerator_;
@@ -500,6 +695,7 @@ class DisplayStreamImpl {
   ComPtr<ID3D11Texture2D> bgra_;
   ComPtr<ID3D11VideoProcessorInputView> inputView_;
   ComPtr<ID3D11Texture2D> nv12_[kRingSize];
+  ComPtr<ID3D11Query> gpuDone_;
   ComPtr<ID3D11VideoProcessorOutputView> outputViews_[kRingSize];
   UINT inputWidth_ = 0;
   UINT inputHeight_ = 0;

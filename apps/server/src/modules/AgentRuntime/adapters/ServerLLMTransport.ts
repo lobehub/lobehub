@@ -78,6 +78,7 @@ import {
   isProviderResponseTimeoutError,
   watchModelResponse,
 } from './modelResponseWatch';
+import { reportModelWait } from './modelWaitReporter';
 import { createServerCallLlmAttempt, isLlmStepTimeoutError } from './serverCallLlmAttempt';
 import { resolveStepMaxTokens } from './stepOutputCap';
 
@@ -348,6 +349,8 @@ export class ServerLLMTransport implements LLMTransport {
 
   private relayStreamCount = 0;
 
+  private summaryCount = 0;
+
   /** Keeps a redriven step's call ids apart from the execution it replaces. */
   private readonly relayGeneration = randomBytes(6).toString('base64url');
 
@@ -371,13 +374,8 @@ export class ServerLLMTransport implements LLMTransport {
       throw createClientLlmExecutorUnavailableError(input.provider, site.reason);
     }
 
+    const callId = this.llmCallId(input.attempt);
     if (site.site === 'client') {
-      const callId = buildLlmRelayCallId(
-        this.ctx.operationId,
-        this.ctx.stepIndex,
-        this.relayGeneration,
-        input.attempt,
-      );
       const relayRuntime = this.createRelayRuntime(input.provider, site, {
         assistantMessageId: input.assistantMessageId,
         attempt: input.attempt,
@@ -397,6 +395,7 @@ export class ServerLLMTransport implements LLMTransport {
     const modelRuntime = await this.getModelRuntime(input.provider);
     const execution = await this.runAttemptWithRuntime(input, modelRuntime, this.ctx, {
       enforceInvocationDeadline: true,
+      llmCallId: callId,
       watchResponse: isWatchedProvider(input.provider),
     });
     if (
@@ -408,6 +407,15 @@ export class ServerLLMTransport implements LLMTransport {
       await this.keepPartialOnCutOff(input, execution);
     }
     return execution;
+  }
+
+  private llmCallId(attempt: number) {
+    return buildLlmRelayCallId(
+      this.ctx.operationId,
+      this.ctx.stepIndex,
+      this.relayGeneration,
+      attempt,
+    );
   }
 
   /**
@@ -442,7 +450,7 @@ export class ServerLLMTransport implements LLMTransport {
     payload: LLMStreamPayload,
     handlers?: Parameters<LLMTransport['stream']>[1],
   ): Promise<LLMStreamResult> {
-    const { runtime, state, watched } = await this.createStreamRuntime(payload.provider);
+    const { onDevice, runtime, state, watched } = await this.createStreamRuntime(payload.provider);
     // `stream()` only serves context compression. Deployment-catalog providers
     // (Azure, Volcengine Ark, Spark) address the request model by the card's
     // `config.deploymentName` — the same mapping `runAttemptWithRuntime`
@@ -475,7 +483,7 @@ export class ServerLLMTransport implements LLMTransport {
         ...(apiMode && { apiMode }),
       },
       handlers,
-      watched ? payload.provider : undefined,
+      { model: payload.model, onDevice, provider: payload.provider, watched },
     );
   }
 
@@ -489,7 +497,7 @@ export class ServerLLMTransport implements LLMTransport {
     input: LLMContextStreamInput,
     handlers?: LLMStreamHandlers,
   ): Promise<LLMStreamResult> {
-    const { runtime, watched } = await this.createStreamRuntime(input.provider);
+    const { onDevice, runtime, watched } = await this.createStreamRuntime(input.provider);
     const chatPayload = await this.buildContextChatPayload({
       context: input.context,
       model: input.model,
@@ -508,7 +516,7 @@ export class ServerLLMTransport implements LLMTransport {
         stream: true,
       },
       handlers,
-      watched ? input.provider : undefined,
+      { model: input.model, onDevice, provider: input.provider, watched },
     );
   }
 
@@ -516,9 +524,20 @@ export class ServerLLMTransport implements LLMTransport {
   private async streamCompletion(
     runtime: Pick<ModelRuntime, 'chat'>,
     payload: Record<string, unknown>,
-    handlers?: LLMStreamHandlers,
-    /** The provider to stop when it goes silent (see `watchModelResponse`). */
-    watchedProvider?: string,
+    handlers: LLMStreamHandlers | undefined,
+    {
+      model,
+      onDevice,
+      provider,
+      watched,
+    }: {
+      model: string;
+      /** A device of the user runs the model. It has limits of its own, and nobody is told of them. */
+      onDevice: boolean;
+      provider: string;
+      /** Whether to stop the provider when it goes silent (see `watchModelResponse`). */
+      watched: boolean;
+    },
   ): Promise<LLMStreamResult> {
     let content = '';
     let thinkingSize = 0;
@@ -527,14 +546,23 @@ export class ServerLLMTransport implements LLMTransport {
     // A runtime can turn streaming off by itself; only the request it sent says so.
     const diagnostics: ModelRuntimeDiagnostics = {};
 
-    const watch =
-      watchedProvider === undefined
-        ? undefined
-        : watchModelResponse({
-            isDocument: () => isDocumentRequest(payload, diagnostics),
-            outputSize: () => content.length + thinkingSize,
-            provider: watchedProvider,
-          });
+    const request = {
+      isDocument: () => isDocumentRequest(payload, diagnostics),
+      outputSize: () => content.length + thinkingSize,
+    };
+    const watch = watched ? watchModelResponse({ ...request, provider }) : undefined;
+    // The run stands still for its summary as for any other answer.
+    this.summaryCount += 1;
+    const wait = onDevice
+      ? undefined
+      : reportModelWait({
+          ...request,
+          ctx: this.ctx,
+          llmCallId: `${this.llmCallId(1)}:summary${this.summaryCount}`,
+          model,
+          provider,
+        });
+    const heard = () => watch?.heard();
     const options: ChatMethodOptions = {
       callback: {
         onCompletion: async (data: any) => {
@@ -546,10 +574,12 @@ export class ServerLLMTransport implements LLMTransport {
         },
         onText: async (text: string) => {
           content += text;
+          if (text) wait?.wrote();
           handlers?.onText?.(text);
         },
         onThinking: async (thinking: string) => {
           thinkingSize += thinking.length;
+          if (thinking) wait?.wrote();
         },
       },
       diagnostics,
@@ -568,7 +598,7 @@ export class ServerLLMTransport implements LLMTransport {
             }
           : { billingAgentId: this.ctx.billingAgentId }),
       },
-      onProviderEvent: watch?.heard,
+      onProviderEvent: heard,
       signal: watch?.signal,
       user: this.modelUserId,
     };
@@ -576,12 +606,13 @@ export class ServerLLMTransport implements LLMTransport {
     try {
       await consumeStreamUntilDone(
         await chatUnderWatch(runtime, payload as any, options, watch),
-        watch?.heard,
+        heard,
       );
     } catch (error) {
       throw watch?.error ?? error;
     } finally {
       watch?.dispose();
+      await wait?.close();
     }
     // Some streams end cleanly on abort instead of throwing.
     if (watch?.error) throw watch.error;
@@ -612,14 +643,16 @@ export class ServerLLMTransport implements LLMTransport {
       return {
         runtime: this.createRelayRuntime(provider, site, {
           attempt: 1,
-          callId: `${buildLlmRelayCallId(this.ctx.operationId, this.ctx.stepIndex, this.relayGeneration, 1)}:stream${this.relayStreamCount}`,
+          callId: `${this.llmCallId(1)}:stream${this.relayStreamCount}`,
         }),
+        onDevice: true,
         state,
         watched: false,
       };
     }
 
     return {
+      onDevice: false,
       runtime: await this.createModelRuntime(provider),
       state,
       watched: isWatchedProvider(provider),
@@ -918,7 +951,11 @@ export class ServerLLMTransport implements LLMTransport {
     input: LLMAttemptInput,
     modelRuntime: Pick<ModelRuntime, 'chat' | 'handleChatStreamError'>,
     ctx: RuntimeExecutorContext = this.ctx,
-    options: { enforceInvocationDeadline?: boolean; watchResponse?: boolean } = {},
+    options: {
+      enforceInvocationDeadline?: boolean;
+      llmCallId?: string;
+      watchResponse?: boolean;
+    } = {},
   ): Promise<LLMAttemptExecution> {
     const resolved = input.context.resolvedTools;
     if (!resolved) throw new Error('Resolved tools are required for a server LLM attempt');
@@ -941,6 +978,7 @@ export class ServerLLMTransport implements LLMTransport {
       enforceInvocationDeadline: options.enforceInvocationDeadline,
       events: input.events,
       executionModel: input.context.executionModel,
+      llmCallId: options.llmCallId,
       maxAttempts: input.maxAttempts,
       messageCount: chatPayload.messages.length,
       model: input.model,

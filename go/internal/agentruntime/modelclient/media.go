@@ -132,13 +132,15 @@ func contentKey(m modelruntime.Media) string {
 func (m *media) picture(ctx context.Context, address string, need modelruntime.Need) modelruntime.Asset {
 	if content, ok := m.made.get(address); ok {
 		if kept, ok := m.files.get(content); ok {
+			timed(ctx, keeping)()
 			return modelruntime.Asset{Sent: kept}
 		}
 	}
 	if kept, ok := m.files.get("file " + address); ok {
+		timed(ctx, keeping)()
 		return m.asSent(ctx, address, kept)
 	}
-	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (modelruntime.Asset, error) {
+	asset, err := join(ctx, &m.loads, keyOf(address, need), func(ctx context.Context) (modelruntime.Asset, error) {
 		source, err := m.load(ctx, address, need)
 		if err != nil {
 			return modelruntime.Asset{}, err
@@ -171,15 +173,20 @@ func (m *media) fitted(ctx context.Context, source modelruntime.Media) *modelrun
 	}
 	key := contentKey(source)
 	if kept, ok := m.files.get(key); ok {
+		timed(ctx, keeping)()
 		return kept
 	}
-	out, err := m.fits.do(ctx, key, func(ctx context.Context) (*modelruntime.Media, error) {
+	out, err := join(ctx, &m.fits, key, func(ctx context.Context) (*modelruntime.Media, error) {
+		entered := timed(ctx, queueing)
 		leave, err := m.room.Enter(ctx, source.Data)
+		entered()
 		if err != nil {
 			return nil, err
 		}
 		defer leave()
+		fitted := timed(ctx, resizing)
 		out, _, err := m.fit(source, modelruntime.MaxImageEdge, modelruntime.MaxImageBase64)
+		fitted()
 		if err != nil {
 			width, height, _ := modelruntime.ImageSize(source.Data)
 			m.warn("a picture was not resized", "why", sharp.Why(err), "type", source.MIME, "bytes", len(source.Data), "width", width, "height", height, "error", err)
@@ -200,12 +207,13 @@ func (m *media) file(ctx context.Context, address string, need modelruntime.Need
 		key = "video " + address
 	}
 	if kept, ok := m.files.get(key); ok {
+		timed(ctx, keeping)()
 		if len(kept.Data) > need.Limit {
 			return modelruntime.Asset{Err: modelruntime.ErrTooLarge}
 		}
 		return modelruntime.Asset{Source: kept}
 	}
-	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (modelruntime.Asset, error) {
+	asset, err := join(ctx, &m.loads, keyOf(address, need), func(ctx context.Context) (modelruntime.Asset, error) {
 		source, err := m.load(ctx, address, need)
 		if err != nil {
 			return modelruntime.Asset{}, err
@@ -220,7 +228,9 @@ func (m *media) file(ctx context.Context, address string, need modelruntime.Need
 // load downloads a file. The request can go out without it, with a note to the
 // model in its place, so that only the log says why.
 func (m *media) load(ctx context.Context, address string, need modelruntime.Need) (*modelruntime.Media, error) {
+	loaded := timed(ctx, downloading)
 	source, err := m.download(ctx, address, need)
+	loaded()
 	if err != nil && ctx.Err() == nil {
 		m.warn("a file was not loaded", "from", originOf(address), "error", err)
 	}
@@ -276,6 +286,7 @@ func (m *media) download(ctx context.Context, address string, need modelruntime.
 // head asks whether a file is there for everyone. A failure is remembered for
 // this conversion only.
 func (m *media) head(ctx context.Context, address string) *modelruntime.Head {
+	defer timed(ctx, checking)()
 	answer, err := m.ask(ctx, http.MethodHead, address, m.web.mediaHead, "LobeChat/1.0 (https://lobehub.com)")
 	if err != nil {
 		return &modelruntime.Head{Length: -1}

@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "Ta galeria nie ma obrazów",
   "workingPanel.works.collectionUntitled": "Galeria bez tytułu",
   "workingPanel.works.documentDeleted": "Ten dokument został usunięty",
-  "workingPanel.works.documentLoadError": "Nie udało się załadować dokumentu",
   "workingPanel.works.empty": "Brak prac w tej rozmowie",
   "workingPanel.works.emptyVersions": "Brak wersji",
   "workingPanel.works.error": "Nie udało się załadować prac",

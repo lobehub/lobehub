@@ -16,6 +16,9 @@ class ArtboardExecutor extends BaseExecutor<typeof ArtboardApiName> {
   askArtboardQuestion = (params: unknown, ctx?: BuiltinToolContext) =>
     this.run(ArtboardApiName.askArtboardQuestion, params, ctx);
 
+  checkArtboard = (params: unknown, ctx?: BuiltinToolContext) =>
+    this.run(ArtboardApiName.checkArtboard, params, ctx);
+
   createArtboard = (params: unknown, ctx?: BuiltinToolContext) =>
     this.run(ArtboardApiName.createArtboard, params, ctx);
 

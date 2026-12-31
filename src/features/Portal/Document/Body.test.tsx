@@ -96,9 +96,9 @@ vi.mock('./Comments/PanelComments', () => ({
 }));
 
 vi.mock('./EditorCanvas', () => ({
-  default: ({ editor }: { editor: unknown }) => {
+  default: ({ editor, markdown }: { editor: unknown; markdown?: string }) => {
     mockEditors.body = editor;
-    return <div data-testid="editor-canvas" />;
+    return <div data-testid="editor-canvas">{markdown}</div>;
   },
 }));
 
@@ -313,6 +313,20 @@ describe('DocumentBody', () => {
     expect(screen.queryByTestId('editor-canvas')).toBeNull();
     expect(screen.queryByTestId('size-limit-banner')).toBeNull();
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
+  });
+
+  it('reads a Markdown file kept in one code block as its text, with its metadata above', () => {
+    mockDocumentMeta.current = {
+      content: '```mdx\n---\ntitle: Remote view\n---\n\n# Heading\n```\n',
+      filename: 'remote-view.mdx',
+    };
+
+    render(<DocumentBody />);
+
+    expect(screen.getByTestId('editor-canvas')).toHaveTextContent('# Heading');
+    expect(screen.getByTestId('editor-canvas')).not.toHaveTextContent('Remote view');
+    expect(screen.getByText('Remote view')).toBeInTheDocument();
+    expect(screen.getByTestId('comment-dock')).toBeInTheDocument();
   });
 
   it('renders EditorCanvas for notebook documents that have no filename', () => {

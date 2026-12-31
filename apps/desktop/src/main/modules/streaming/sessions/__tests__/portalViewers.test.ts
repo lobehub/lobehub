@@ -22,7 +22,7 @@ class FakeContents {
 }
 
 const setup = () => {
-  const opened: string[] = [];
+  const opened: (string | undefined)[] = [];
   const closed: string[] = [];
   const attached: unknown[][] = [];
   let next = 0;

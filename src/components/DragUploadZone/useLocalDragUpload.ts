@@ -26,6 +26,8 @@ export interface PartitionDroppedItemsOptions {
 
 export type DragContentKind = 'files' | 'folders' | 'mixed' | 'none';
 
+export type FolderUnsupportedReason = 'default' | 'remote-target';
+
 export interface DroppedLocalPath {
   isDirectory: boolean;
   name: string;
@@ -37,6 +39,26 @@ export interface PartitionedDroppedLocalPaths {
   localPaths: DroppedLocalPath[];
 }
 
+export interface ExtractDroppedFilesOptions {
+  /**
+   * Recursively flatten dropped directories into individual files for upload.
+   * Keep `false` (default) on chat surfaces so dragging a local folder onto a
+   * remote-device or cloud conversation never silently uploads an entire
+   * directory tree or passes a directory inode `File` into file upload.
+   */
+  allowFolderUpload?: boolean;
+}
+
+export interface ExtractedDroppedFiles {
+  files: File[];
+  skippedDirectories: string[];
+}
+
+export interface SkippedDirectoriesEvent {
+  directories: string[];
+  hasFiles: boolean;
+}
+
 const safeGetEntry = (item: DataTransferItem): FileSystemEntry | null => {
   try {
     return item.webkitGetAsEntry();
@@ -45,55 +67,127 @@ const safeGetEntry = (item: DataTransferItem): FileSystemEntry | null => {
   }
 };
 
+const readAllDirectoryEntries = (
+  dirReader: FileSystemDirectoryReader,
+): Promise<FileSystemEntry[]> =>
+  new Promise((resolve) => {
+    const allEntries: FileSystemEntry[] = [];
+    const readBatch = () => {
+      dirReader.readEntries(
+        (batch) => {
+          if (batch.length === 0) {
+            resolve(allEntries);
+            return;
+          }
+          allEntries.push(...batch);
+          readBatch();
+        },
+        () => resolve(allEntries),
+      );
+    };
+    readBatch();
+  });
+
 /**
  * Process a FileSystemEntry recursively to extract all files
  */
 const processEntry = async (entry: FileSystemEntry): Promise<File[]> => {
-  return new Promise((resolve) => {
-    if (entry.isFile) {
-      (entry as FileSystemFileEntry).file((file) => {
-        resolve([file]);
-      });
-    } else if (entry.isDirectory) {
-      const dirReader = (entry as FileSystemDirectoryEntry).createReader();
-      dirReader.readEntries(async (entries) => {
-        const filesPromises = entries.map((element) => processEntry(element));
-        const fileArrays = await Promise.all(filesPromises);
-        resolve(fileArrays.flat());
-      });
-    } else {
-      resolve([]);
-    }
-  });
+  if (entry.isFile) {
+    return new Promise((resolve) => {
+      (entry as FileSystemFileEntry).file(
+        (file) => resolve([file]),
+        () => resolve([]),
+      );
+    });
+  }
+
+  if (entry.isDirectory) {
+    const entries = await readAllDirectoryEntries(
+      (entry as FileSystemDirectoryEntry).createReader(),
+    );
+    const fileArrays = await Promise.all(entries.map((element) => processEntry(element)));
+    return fileArrays.flat();
+  }
+
+  return [];
+};
+
+interface CapturedDroppedItem {
+  entry: FileSystemEntry | null;
+  file: File | null;
+}
+
+/**
+ * Capture every `DataTransferItem`'s `webkitGetAsEntry()` and `getAsFile()`
+ * synchronously during the drop turn before any `await`. Browsers lock the
+ * drag data store once the synchronous event handler yields, causing later
+ * reads to return `null`.
+ */
+const captureDroppedFileItems = (items: DataTransferItem[]): CapturedDroppedItem[] => {
+  const captured: CapturedDroppedItem[] = [];
+  for (const item of items) {
+    if (item.kind !== 'file') continue;
+    captured.push({
+      entry: safeGetEntry(item),
+      file: item.getAsFile(),
+    });
+  }
+  return captured;
 };
 
 /**
- * Extract files from DataTransferItems, supporting both files and directories
+ * Extract files from DataTransferItems, distinguishing directories before
+ * calling `item.getAsFile()`.
+ *
+ * On Chromium/Electron (macOS), dragging a directory produces a non-null `File`
+ * from `getAsFile()` whose size is the directory inode size (e.g. 2.1 KB) and
+ * whose content cannot be read (`NotReadableError` / `EISDIR`). Checking
+ * `webkitGetAsEntry()` first ensures directories are either recursively
+ * flattened (when `allowFolderUpload` is enabled, e.g. Drive / Library) or
+ * skipped cleanly (on chat composers when local path reference is off).
  */
-export const getFileListFromDataTransferItems = async (
+export const extractFilesFromDataTransferItems = async (
   items: DataTransferItem[],
-): Promise<File[]> => {
+  options?: ExtractDroppedFilesOptions,
+): Promise<ExtractedDroppedFiles> => {
+  const allowFolderUpload = !!options?.allowFolderUpload;
+  const captured = captureDroppedFileItems(items);
+  const skippedDirectories: string[] = [];
   const filePromises: Promise<File[]>[] = [];
 
-  for (const item of items) {
-    if (item.kind === 'file') {
-      // Safari browser may throw error when using FileSystemFileEntry.file()
-      // So we prioritize using getAsFile() method first for better browser compatibility
-      const file = item.getAsFile();
-
-      if (file) {
-        filePromises.push(Promise.resolve([file]));
+  for (const { entry, file } of captured) {
+    if (entry?.isDirectory) {
+      if (allowFolderUpload) {
+        filePromises.push(processEntry(entry));
       } else {
-        const entry = item.webkitGetAsEntry();
-        if (entry) {
-          filePromises.push(processEntry(entry));
-        }
+        skippedDirectories.push(entry.name || file?.name || '');
       }
+      continue;
+    }
+
+    // Safari browser may throw error when using FileSystemFileEntry.file()
+    // So we prioritize using getAsFile() for regular files for better browser compatibility
+    if (file) {
+      filePromises.push(Promise.resolve([file]));
+    } else if (entry) {
+      filePromises.push(processEntry(entry));
     }
   }
 
   const fileArrays = await Promise.all(filePromises);
-  return fileArrays.flat();
+  return { files: fileArrays.flat(), skippedDirectories };
+};
+
+/**
+ * Extract files from DataTransferItems, skipping directories unless
+ * `allowFolderUpload` is explicitly enabled.
+ */
+export const getFileListFromDataTransferItems = async (
+  items: DataTransferItem[],
+  options?: ExtractDroppedFilesOptions,
+): Promise<File[]> => {
+  const { files } = await extractFilesFromDataTransferItems(items, options);
+  return files;
 };
 
 /**
@@ -139,16 +233,13 @@ export const partitionDroppedItemsAsLocalPaths = async (
   items: DataTransferItem[],
   options?: PartitionDroppedItemsOptions,
 ): Promise<PartitionedDroppedLocalPaths> => {
-  const files: File[] = [];
+  const captured = captureDroppedFileItems(items);
+  const filePromises: Promise<File[]>[] = [];
   const localPaths: DroppedLocalPath[] = [];
   const uploadImagesDirectly = !!options?.uploadImagesDirectly;
   const maxDirectImageBytes = options?.maxDirectImageBytes ?? MAX_DIRECT_VISION_IMAGE_BYTES;
 
-  for (const item of items) {
-    if (item.kind !== 'file') continue;
-
-    const entry = safeGetEntry(item);
-    const topLevelFile = item.getAsFile();
+  for (const { entry, file: topLevelFile } of captured) {
     const isDirectory = !!entry?.isDirectory;
 
     if (
@@ -158,7 +249,7 @@ export const partitionDroppedItemsAsLocalPaths = async (
       isSupportedChatImageFile(topLevelFile) &&
       topLevelFile.size <= maxDirectImageBytes
     ) {
-      files.push(topLevelFile);
+      filePromises.push(Promise.resolve([topLevelFile]));
       continue;
     }
 
@@ -174,23 +265,29 @@ export const partitionDroppedItemsAsLocalPaths = async (
     }
 
     if (entry?.isDirectory) {
-      const flattened = await processEntry(entry);
-      files.push(...flattened);
+      filePromises.push(processEntry(entry));
       continue;
     }
 
     if (topLevelFile) {
-      files.push(topLevelFile);
+      filePromises.push(Promise.resolve([topLevelFile]));
     } else if (entry) {
-      const flattened = await processEntry(entry);
-      files.push(...flattened);
+      filePromises.push(processEntry(entry));
     }
   }
 
-  return { files, localPaths };
+  const fileArrays = await Promise.all(filePromises);
+  return { files: fileArrays.flat(), localPaths };
 };
 
 export interface UseLocalDragUploadOptions {
+  /**
+   * When true (and local path reference is off), dropped directories are
+   * recursively flattened into individual files for upload (e.g. Resource
+   * Manager). Defaults to `false` so chat composers skip directories cleanly
+   * instead of uploading an entire folder tree or failing on a directory inode.
+   */
+  allowFolderUpload?: boolean;
   /**
    * Whether the drag upload is disabled
    */
@@ -201,6 +298,11 @@ export interface UseLocalDragUploadOptions {
    * absolute filesystem paths.
    */
   enableLocalPathReference?: boolean;
+  /**
+   * Called when dropped directories were skipped because neither local path
+   * reference nor folder upload is enabled.
+   */
+  onDirectoriesSkipped?: (event: SkippedDirectoriesEvent) => void;
   /**
    * Callback for top-level dropped files and folders when local path reference
    * mode is on.
@@ -242,9 +344,11 @@ export const useLocalDragUpload = (
   options: UseLocalDragUploadOptions,
 ): UseLocalDragUploadResult => {
   const {
+    allowFolderUpload = false,
     onUploadFiles,
     disabled = false,
     enableLocalPathReference,
+    onDirectoriesSkipped,
     onLocalPaths,
     uploadImagesDirectly,
   } = options;
@@ -292,12 +396,28 @@ export const useLocalDragUpload = (
         return;
       }
 
-      log('drop without local-path reference, uploading files only');
-      const files = await getFileListFromDataTransferItems(items);
+      log('drop without local-path reference, extracting upload files');
+      const { files, skippedDirectories } = await extractFilesFromDataTransferItems(items, {
+        allowFolderUpload,
+      });
+      if (skippedDirectories.length > 0) {
+        onDirectoriesSkipped?.({
+          directories: skippedDirectories,
+          hasFiles: files.length > 0,
+        });
+      }
       if (files.length === 0) return;
       await onUploadFiles(files);
     },
-    [disabled, enableLocalPathReference, onLocalPaths, onUploadFiles, uploadImagesDirectly],
+    [
+      allowFolderUpload,
+      disabled,
+      enableLocalPathReference,
+      onDirectoriesSkipped,
+      onLocalPaths,
+      onUploadFiles,
+      uploadImagesDirectly,
+    ],
   );
 
   const getContainerProps = useCallback(

@@ -69,7 +69,8 @@ export class TurnText {
   seed(view: TurnViewSnapshot, emit: (event: AgentStreamEvent) => void) {
     const { llmCallId, messageId, operationId, text } = view;
     if (!messageId || !text) return;
-    const meta = { operationId, stepIndex: 0, timestamp: Date.now() };
+    // It is not from any moment of the stream.
+    const meta = { operationId, stepIndex: 0, timestamp: 0 };
     // Workspace and visitor views never carry the model request. Their
     // authorized snapshots replace a message as a whole, including shorter
     // corrections. The subscription filters stale revisions before this call.

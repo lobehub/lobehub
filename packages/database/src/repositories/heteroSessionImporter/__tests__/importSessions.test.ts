@@ -585,6 +585,79 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
     });
   });
 
+  describe('repeated clientIds in one payload', () => {
+    // Kimi numbers the tool calls of every step from zero, and app versions
+    // before the parser fix derive the clientId from that number alone.
+    const step = (parentClientId: string, output: string) => {
+      const [, call, result] = basePayload().messages;
+      return [
+        { ...call, clientId: 'codex-s1-call-Bash:0', content: `run ${output}`, parentClientId },
+        {
+          ...result,
+          clientId: 'codex-s1-result-Bash:0',
+          content: output,
+          parentClientId: 'codex-s1-call-Bash:0',
+        },
+      ];
+    };
+    const repeatedPayload = (): HeteroSessionImportPayload => {
+      const payload = basePayload();
+      return {
+        ...payload,
+        messages: [
+          payload.messages[0],
+          ...step('cc-s1-u1', 'first'),
+          ...step('codex-s1-result-Bash:0', 'second'),
+        ],
+      };
+    };
+    const storedChain = async () => {
+      const rows = await serverDB
+        .select()
+        .from(messages)
+        .where(eq(messages.userId, userId))
+        .orderBy(messages.createdAt);
+      const contentOf = new Map(rows.map((row) => [row.id, row.content]));
+      return rows.map((row) => [row.content, row.parentId ? contentOf.get(row.parentId) : null]);
+    };
+    const expectedChain = [
+      ['hello', null],
+      ['run first', 'hello'],
+      ['first', 'run first'],
+      ['run second', 'first'],
+      ['second', 'run second'],
+    ];
+
+    it('imports every message as one linear chain', async () => {
+      const repo = new HeteroSessionImporterRepo(serverDB, userId);
+
+      const [result] = await repo.importSessions({ agentId, sessions: [repeatedPayload()] });
+
+      expect(result.insertedMessages).toBe(5);
+      expect(await storedChain()).toEqual(expectedChain);
+      expect(await serverDB.select().from(messagePlugins)).toHaveLength(2);
+    });
+
+    it('stays idempotent and only appends the new part of a grown session', async () => {
+      const repo = new HeteroSessionImporterRepo(serverDB, userId);
+      await repo.importSessions({ agentId, sessions: [repeatedPayload()] });
+
+      const [again] = await repo.importSessions({ agentId, sessions: [repeatedPayload()] });
+      expect(again).toMatchObject({ insertedMessages: 0, skippedMessages: 5 });
+
+      const grown = repeatedPayload();
+      grown.messages.push(...step('codex-s1-result-Bash:0', 'third'));
+      const [result] = await repo.importSessions({ agentId, sessions: [grown] });
+
+      expect(result).toMatchObject({ insertedMessages: 2, skippedMessages: 5 });
+      expect(await storedChain()).toEqual([
+        ...expectedChain,
+        ['run third', 'second'],
+        ['third', 'run third'],
+      ]);
+    });
+  });
+
   it('keeps sessions independent: one failing session does not roll back others', async () => {
     const repo = new HeteroSessionImporterRepo(serverDB, userId);
     const bad = basePayload();

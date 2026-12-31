@@ -9,9 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/worker"
@@ -19,18 +17,22 @@ import (
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/settings"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 var about = observe.Info{
 	Service: "worker", Deployment: settings.DeploymentID(), Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: settings.Version(),
 }
 
-func main() {
+// limit is for a platform that waits an hour for the turns in hand. Another
+// worker goes on with those that take longer.
+const limit = 59 * time.Minute
+
+func main() { start(shutdown.Plan{Notice: shutdown.Notice, Limit: limit}) }
+
+func start(plan shutdown.Plan) {
 	slog.SetDefault(observe.NewLogger(os.Stderr, about))
-	// A second signal ends the process at once.
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	context.AfterFunc(ctx, stop)
-	if err := run(ctx, observe.NewRegistry(about), announce); err != nil {
+	if err := run(plan.OnSignal(), observe.NewRegistry(about), announce); err != nil {
 		slog.Error("worker stopped", "error", err)
 		os.Exit(1)
 	}
@@ -49,9 +51,9 @@ func announce(open ports) {
 	}
 }
 
-// run works until ctx ends and the turns in hand are done. It calls listening
+// run works until the stop, and until the turns in hand are done. It calls listening
 // once its ports are open.
-func run(ctx context.Context, registry *observe.Registry, listening func(ports)) error {
+func run(stop *shutdown.Stop, registry *observe.Registry, listening func(ports)) error {
 	version := settings.Version()
 	if version == settings.UnknownVersion {
 		slog.Warn("this build does not know its version, and providers are told that")
@@ -64,8 +66,8 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 	if err != nil {
 		return err
 	}
-	// The turns in hand go on after ctx, and so does what they need.
-	life, end := context.WithCancel(context.WithoutCancel(ctx))
+	// The turns in hand go on after the signal, and so does what they need.
+	life, end := context.WithCancel(context.Background())
 	defer end()
 	certificate, internal, err := mtls.FromEnv(os.Getenv)
 	if err != nil {
@@ -108,44 +110,29 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 		served[open.main] = n.Handler()
 	}
 	// Ready means that the ports above are open.
-	quiet, err := registry.Listen(os.Getenv(observe.Addr), n.Ready, slog.Default())
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), stop.Ready(n.Ready), slog.Default())
 	if err != nil {
 		return errors.Join(err, n.Close())
 	}
 	defer quiet()
-	// Signals and views of long turns keep coming while this process drains.
-	leaving, leave := context.WithCancelCause(ctx)
-	defer leave(nil)
-	var servers []*http.Server
 	for listener, handler := range served {
-		server := &http.Server{
+		stop.Serve(listener, &http.Server{
 			Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 32 << 10,
-		}
-		servers = append(servers, server)
-		go func() {
-			if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-				slog.Error("a port of the worker closed", "addr", listener.Addr().String(), "error", err)
-				leave(err)
-			}
-		}()
+		})
 	}
-	go func() {
-		<-leaving.Done()
+	// It takes no turn after the signal: another worker can have it at once.
+	context.AfterFunc(stop.Told(), func() {
 		slog.Info("the worker leaves when its turns are done")
 		n.Drain()
-	}()
+	})
 	slog.Info("starting worker", "slots", slots)
 	listening(open)
-	n.Run(life)
-	limit, cancel := context.WithTimeout(life, 10*time.Second)
-	defer cancel()
-	failed := context.Cause(leaving)
-	if ctx.Err() != nil && failed == context.Cause(ctx) {
-		// Somebody asked it to stop.
-		failed = nil
-	}
-	for _, server := range servers {
-		failed = errors.Join(failed, server.Shutdown(limit))
-	}
-	return errors.Join(failed, n.Close())
+	// Signals and views of long turns keep coming until the last one is done, and
+	// calls for any turn until everybody knows that this process leaves.
+	var closed error
+	n.Run(life, func() {
+		<-stop.Closing().Done()
+		closed = stop.Close(10 * time.Second)
+	})
+	return errors.Join(stop.Err(), closed, n.Close())
 }

@@ -5,6 +5,7 @@ import { index, jsonb, pgTable, text, uniqueIndex, uuid, varchar } from 'drizzle
 import { timestamps, timestamptz } from './_helpers';
 import { agents } from './agent';
 import { channelJobs, channels } from './channel';
+import { devices } from './device';
 import { users } from './user';
 import { workspaces } from './workspace';
 
@@ -60,6 +61,8 @@ export const deviceExecGrants = pgTable(
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
     deviceId: varchar('device_id', { length: 64 }).notNull(),
+    /** Canonical `devices.id` anchor; `SET NULL` on delete preserves grant audit history. */
+    deviceUuid: uuid('device_uuid').references(() => devices.id, { onDelete: 'set null' }),
     /** What the grant allows; a reader must match it, or a `run` grant would pass for `exec`. */
     action: text('action').$type<DeviceGrantAction>().default('exec').notNull(),
     /** `run` only: the one directory it covers, as a canonical path. */
@@ -110,6 +113,9 @@ export const deviceExecGrants = pgTable(
     index('device_exec_grants_lookup_idx')
       .on(t.workspaceId, t.deviceId, t.granteeId)
       .where(sql`${t.revokedAt} IS NULL`),
+    index('device_exec_grants_device_uuid_idx')
+      .on(t.workspaceId, t.deviceUuid, t.granteeId)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.deviceUuid} IS NOT NULL`),
     // At most one open request per member, device and run (or job, before the run exists), so
     // concurrent asks from one run share a row while two of the member's Agents are answered apart.
     uniqueIndex('device_exec_grants_pending_run_unique')

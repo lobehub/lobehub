@@ -48,6 +48,8 @@ interface Session {
   relayQuota?: StreamRelayQuota;
   /** The gateway gave this session no relay, so a network that needs one cannot connect. */
   relayUnavailable?: boolean;
+  /** Viewer role: the next open while the PC asks to turn remote control on. */
+  reopenTimer?: NodeJS.Timeout;
   role: 'publisher' | 'viewer';
   /** Publisher role: what the viewer is shown. */
   source?: PublishingSource;
@@ -78,6 +80,11 @@ export interface StreamingSessionDeps {
   onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
+  /**
+   * Publisher role: the code an open is turned down with when `canPublish` says no, for the viewer
+   * to word (see publishRefusal); `publishing_unavailable` when absent.
+   */
+  refusal?: (viewerDeviceId: string) => string;
   /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
   viewerCredentials?: {
     get: (publisherDeviceId: string) => string | undefined;
@@ -93,6 +100,9 @@ const DISCONNECT_GRACE_MS = 10_000;
  * without the streaming relay drops the open, and so does a desktop too old to publish.
  */
 export const CONNECT_TIMEOUT_MS = 30_000;
+
+/** Viewer role: how often to open again while the PC asks to turn remote control on. */
+export const REOPEN_WHILE_ASKING_MS = 2000;
 
 // A session macOS keeps off the local network may still connect through a reflexive or relayed
 // candidate; past this it ends with what to allow instead of waiting out the connect timeout.
@@ -195,10 +205,13 @@ export class StreamingSessionManager {
   private onSignal(message: StreamSignalDeliveryMessage) {
     if (message.kind === 'open') {
       if (this.deps.canPublish && !this.deps.canPublish()) {
-        this.deps.log?.(`stream session ${message.sessionId}: open turned down, not publishing`);
+        const reason = this.deps.refusal?.(message.fromDeviceId) ?? 'publishing_unavailable';
+        this.deps.log?.(
+          `stream session ${message.sessionId}: open from ${message.fromDeviceId} turned down: ${reason}`,
+        );
         this.gateway?.sendStreamSignal({
           kind: 'reject',
-          payload: { reason: 'publishing_unavailable' },
+          payload: { reason },
           sessionId: message.sessionId,
           targetDeviceId: message.fromDeviceId,
         });
@@ -239,6 +252,10 @@ export class StreamingSessionManager {
             ? payload.reason
             : 'rejected';
         this.log(session, `rejected: ${reason}`);
+        if (reason === 'remote_control_asking' && session.role === 'viewer') {
+          this.waitForPc(session);
+          return;
+        }
         this.end(session, reason, false);
         return;
       }
@@ -389,10 +406,34 @@ export class StreamingSessionManager {
     );
   }
 
+  /**
+   * The PC is asking its user to turn remote control on: the viewer is told so and opens the same
+   * session again every few seconds, until the service's publisher answers or the PC says no. Each
+   * `remote_control_asking` starts the connect clock again; a PC that stops saying it times out.
+   */
+  private waitForPc(session: Session) {
+    session.host.send({ reason: 'remote_control_asking', type: 'waiting' });
+    clearTimeout(session.connectTimer);
+    session.connectTimer = setTimeout(
+      () => this.end(session, this.failedToConnect(session, 'connect_timeout'), true),
+      CONNECT_TIMEOUT_MS,
+    );
+    clearTimeout(session.reopenTimer);
+    session.reopenTimer = setTimeout(() => {
+      if (!this.sessions.has(session.id)) return;
+      this.gateway?.sendStreamSignal({
+        kind: 'open',
+        sessionId: session.id,
+        targetDeviceId: session.peer,
+      });
+    }, REOPEN_WHILE_ASKING_MS);
+  }
+
   private end(session: Session, reason: string, notifyPeer: boolean) {
     if (!this.sessions.delete(session.id)) return;
     if (session.viewerName !== undefined) this.publishingChanged();
     clearTimeout(session.connectTimer);
+    clearTimeout(session.reopenTimer);
     clearTimeout(session.disconnectTimer);
     clearTimeout(session.localNetworkTimer);
     if (notifyPeer && !session.pendingOpen)

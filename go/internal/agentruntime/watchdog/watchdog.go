@@ -89,16 +89,17 @@ func New(c Config) (*Watchdog, error) {
 	return w, c.Metrics.Registerer().Register(w)
 }
 
-// Run repeats all checks until ctx ends. A slow or failing check delays only
-// itself.
+// Run repeats all checks until ctx ends, and returns when those that have begun
+// are done: one can be in the middle of a repair. A slow or failing check delays
+// only itself.
 func (w *Watchdog) Run(ctx context.Context) {
 	var all sync.WaitGroup
 	for _, c := range w.checks {
 		all.Go(func() {
 			tick := time.NewTicker(c.Every)
 			defer tick.Stop()
-			for {
-				w.run(ctx, c)
+			for ctx.Err() == nil {
+				w.run(context.WithoutCancel(ctx), c)
 				select {
 				case <-ctx.Done():
 					return
@@ -117,10 +118,8 @@ func (w *Watchdog) run(ctx context.Context, c *runner) {
 	defer cancel()
 	c.raised = map[string]bool{}
 	if err := c.Run(limit, w); err != nil {
-		if ctx.Err() == nil {
-			w.Count("check_errors_total", 1)
-			w.Log.Error("watchdog check failed", "check", c.Name, "error", err)
-		}
+		w.Count("check_errors_total", 1)
+		w.Log.Error("watchdog check failed", "check", c.Name, "error", err)
 		return
 	}
 	w.mu.Lock()

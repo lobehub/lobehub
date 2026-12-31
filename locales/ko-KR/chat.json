@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "이 갤러리에 이미지가 없습니다",
   "workingPanel.works.collectionUntitled": "제목 없는 갤러리",
   "workingPanel.works.documentDeleted": "이 문서는 삭제되었습니다",
-  "workingPanel.works.documentLoadError": "문서를 로드하지 못했습니다",
   "workingPanel.works.empty": "이 대화에는 아직 작업이 없습니다.",
   "workingPanel.works.emptyVersions": "아직 버전이 없습니다.",
   "workingPanel.works.error": "작업을 로드하지 못했습니다.",

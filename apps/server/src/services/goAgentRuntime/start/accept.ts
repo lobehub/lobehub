@@ -54,10 +54,12 @@ import { resolveSentAt } from '@/server/services/aiAgent/sentAt';
 import { assertAgentRelayHop } from '@/server/services/aiAgent/sourceAttribution';
 import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
 import { countNewTopic, type NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+import { timePart } from '@/server/utils/workTimings';
 
 import { GoAgentRuntimeRefusedError } from '../admissionError';
 import { verifyFiles } from '../attachments';
@@ -65,6 +67,7 @@ import type { HostOperation } from '../host/operation';
 import { registerLocalHooks } from '../hostHooks';
 import { namedRows } from '../identity';
 import { requestFields } from '../operationFields';
+import { logWhenSlow, slowAcceptMs } from '../slowWork';
 import { allowedParent, createTurnThread, readThread } from '../threadScope';
 import { archiveRoot } from '../traceDestination';
 import { isTurn } from '../turn/identity';
@@ -252,7 +255,19 @@ const startMeter = (
   });
 
 /** Takes a turn over: its rows are written, and the engine gets it afterwards. */
-export async function acceptTurn(
+export const acceptTurn = (
+  deps: ExecAgentTurnDeps,
+  asked: InternalExecAgentParams,
+  input: AcceptInput,
+): Promise<ExecAgentResult> =>
+  logWhenSlow(
+    'A turn was accepted slowly',
+    slowAcceptMs,
+    () => accept(deps, asked, input),
+    (result) => ({ operationId: result?.operationId }),
+  );
+
+async function accept(
   deps: ExecAgentTurnDeps,
   asked: InternalExecAgentParams,
   input: AcceptInput,
@@ -262,66 +277,73 @@ export async function acceptTurn(
   const { agent, runFacts, runFee, runSlot } = input;
   const { agentConfig, resolvedAgentId } = agent;
   // A child has the models of a device run by the client of its parent.
-  const llmExecutor = await deps.agentRuntimeService.resolveLlmExecutor(
-    asked.llmExecutor,
-    asked.parentOperationId,
+  const llmExecutor = await timePart('llmExecutor', () =>
+    deps.agentRuntimeService.resolveLlmExecutor(asked.llmExecutor, asked.parentOperationId),
   );
   const params = { ...asked, llmExecutor };
   requireSupported(params, agent);
   const deployment = requireGoAgentRuntimeDeployment(input.deployment);
   const command = commandOf(owner, params, resolvedAgentId, input.operationTaskId);
 
-  const earlier = await startedTurn(db, command);
+  const earlier = await timePart('earlierTurn', () => startedTurn(db, command));
   if (earlier && acceptedTurn(earlier))
     return resultOf(replay(earlier, owner, params, agent, command));
   if (input.replayOnly) conflict();
 
   const topicId = params.appContext?.topicId;
   const readStart = () =>
-    resolveRunStartingModel(deps, {
-      agentConfig,
-      modelOverride: params.model,
-      providerOverride: params.provider,
-      resolvedAgentId,
-      runFacts,
-      topicId,
-    });
+    timePart('startingModel', () =>
+      resolveRunStartingModel(deps, {
+        agentConfig,
+        modelOverride: params.model,
+        providerOverride: params.provider,
+        resolvedAgentId,
+        runFacts,
+        topicId,
+      }),
+    );
   const { model, provider } = await readStart();
   if (!model || !provider || runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model }))
     unsupported();
   const agentSender =
     params.agentSender ??
-    (await deps.resolveSourceAgentSnapshot(resolvedAgentId, params.sourceOperationId));
+    (await timePart('sourceAgent', () =>
+      deps.resolveSourceAgentSnapshot(resolvedAgentId, params.sourceOperationId),
+    ));
   assertAgentRelayHop(agentSender);
 
   // First, because the run it takes over from holds a slot as well.
   const { appContext, historyRev } = params;
   let tookOver = false;
   let repeated: HostOperation | undefined;
-  await deps.retireLiveRun(params, runFacts, async (running) => {
-    // The same request got here first, and what runs is its own turn.
-    const own = await startedTurn(db, command);
-    if (own && acceptedTurn(own)) repeated = own;
-    if (repeated) return false;
-    const head =
-      topicId && (appContext?.threadId || !appContext?.newThread)
-        ? await branchHead(db, owner, topicId, appContext?.threadId)
-        : undefined;
-    requireHistory(head ?? initialBranch(), { historyRev, tookOver });
-    tookOver ||= head?.activeTurnId === running;
-    return true;
-  });
+  await timePart('liveRun', () =>
+    deps.retireLiveRun(params, runFacts, async (running) => {
+      // The same request got here first, and what runs is its own turn.
+      const own = await startedTurn(db, command);
+      if (own && acceptedTurn(own)) repeated = own;
+      if (repeated) return false;
+      const head =
+        topicId && (appContext?.threadId || !appContext?.newThread)
+          ? await branchHead(db, owner, topicId, appContext?.threadId)
+          : undefined;
+      requireHistory(head ?? initialBranch(), { historyRev, tookOver });
+      tookOver ||= head?.activeTurnId === running;
+      return true;
+    }),
+  );
   if (repeated) return resultOf(replay(repeated, owner, params, agent, command));
   // Which may have changed the topic.
   const { topic } = await readStart();
   assertTopicNotQueuedForRunSlot(topic, params);
   // Before the turn writes any row: a refused send leaves nothing behind.
-  const slotOutcome = await claimRunSlot(runSlot, {
-    allowQueue: isQueueableRunStart(params),
-    heldBy: params.runSlotHolderId,
-    owner: { userId, workspaceId },
-    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId }),
-  });
+  const slotOutcome = await timePart('runSlot', () =>
+    claimRunSlot(runSlot, {
+      allowQueue: isQueueableRunStart(params),
+      heldBy: params.runSlotHolderId,
+      owner: { userId, workspaceId },
+      policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId }),
+    }),
+  );
   if (slotOutcome === 'queue') {
     let queuedParams = params;
     if (!params.appContext?.threadId && params.appContext?.newThread) {
@@ -346,49 +368,59 @@ export async function acceptTurn(
       throwIfExecutionAborted: input.throwIfExecutionAborted,
     });
   }
-  await claimRunFee(runFee, {
-    ...(agent.shareGate && shareSpendOrigin(agent.shareGate)),
-    hold: shouldHoldRunFee(params, { workspaceId }),
-    model,
-    provider,
-    userId,
-  });
+  await timePart('runFee', () =>
+    claimRunFee(runFee, {
+      ...(agent.shareGate && shareSpendOrigin(agent.shareGate)),
+      hold: shouldHoldRunFee(params, { workspaceId }),
+      model,
+      provider,
+      userId,
+    }),
+  );
   const threadId = params.appContext?.threadId;
   // The previous engine starts a run on a thread only while it holds this.
   const fence = `turn-start-${nanoid()}`;
   const fenced =
     threadId && params.turnSource?.kind !== 'child' && !params.threadStartFenceHeld
-      ? await redisService.threadStartFence.acquire(threadId, fence, threadFenceWaitMs)
+      ? await timePart('threadFence', () =>
+          redisService.threadStartFence.acquire(threadId, fence, threadFenceWaitMs),
+        )
       : undefined;
   if (fenced === 'busy') conflict('Another run is starting in this thread.');
 
   // The transaction asks for them again, when a pool of one has no connection left.
-  await runFacts.userSettings(agent.shareGate?.visitorUserId).catch(() => {});
+  await timePart('userSettings', () => runFacts.userSettings(agent.shareGate?.visitorUserId)).catch(
+    () => {},
+  );
 
   let afterCommit: (() => unknown)[] = [];
   let accepted: Accepted | undefined;
   let named: Awaited<ReturnType<typeof nameTurn>> | undefined;
   const { store } = turnServices(db, deployment);
   try {
-    const turn = await nameTurn(store, command, {
-      agentId: resolvedAgentId,
-      topicId: topicId ?? params.clientIds?.topicId,
-    });
+    const turn = await timePart('name', () =>
+      nameTurn(store, command, {
+        agentId: resolvedAgentId,
+        topicId: topicId ?? params.clientIds?.topicId,
+      }),
+    );
     named = turn;
-    accepted = await whileTopicBusy(() => {
-      afterCommit = [];
-      return write(deps, params, {
-        ...input,
-        afterCommit,
-        agentSender,
-        command,
-        deployment,
-        named: turn,
-        starting: { model, provider },
-        tookOver,
-        topic,
-      });
-    });
+    accepted = await timePart('write', () =>
+      whileTopicBusy(() => {
+        afterCommit = [];
+        return write(deps, params, {
+          ...input,
+          afterCommit,
+          agentSender,
+          command,
+          deployment,
+          named: turn,
+          starting: { model, provider },
+          tookOver,
+          topic,
+        });
+      }),
+    );
   } finally {
     // It expires by itself, and what became of the turn does not depend on it. A
     // request that failed leaves the name to the one it has it from.
@@ -401,6 +433,7 @@ export async function acceptTurn(
   const { openedTopic, operation, source } = accepted;
   // Another request of the same command came first, and has its own fee and slot.
   if (!source) return resultOf(accepted);
+  announceRunChange({ db, operationId: operation.id, userId, workspaceId });
   if (openedTopic) countNewTopic(input.newTopic);
   const turnId = operation.id;
   runSlot.handedOff = true;

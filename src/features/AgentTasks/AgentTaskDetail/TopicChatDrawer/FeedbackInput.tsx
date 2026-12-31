@@ -8,7 +8,9 @@ import { useTranslation } from 'react-i18next';
 import { AttachmentUploadButton } from '@/features/AttachmentInput';
 import OpStatusTray from '@/features/Conversation/ChatInput/OpStatusTray';
 import QueueTray from '@/features/Conversation/ChatInput/QueueTray';
-import RunSlotQueueActivity from '@/features/Conversation/ChatInput/RunSlotQueueActivity';
+import RunSlotQueueActivity, {
+  selectWaitingRunSlot,
+} from '@/features/Conversation/ChatInput/RunSlotQueueActivity';
 import { useConversationChatInputUiState } from '@/features/Conversation/ChatInput/useConversationChatInputUiState';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
 import type { RestoredInput } from '@/features/Conversation/Messages/components/MessageActionBar/actions/buildRestoredInput';
@@ -21,7 +23,6 @@ import {
 } from '@/features/EditorCanvas/editorAttachments';
 import { useEnterToSend } from '@/hooks/useEnterToSend';
 import { useChatStore } from '@/store/chat';
-import { topicSelectors } from '@/store/chat/selectors';
 
 import { useComposerFocus } from './useComposerFocus';
 import { useFollowUpQueue } from './useFollowUpQueue';
@@ -45,14 +46,8 @@ const FeedbackInput = memo<FeedbackInputProps>(
     const editor = useEditor();
     const sendMessage = useConversationStore((s) => s.sendMessage);
     const stopGenerating = useConversationStore((s) => s.stopGenerating);
-    const topicId = useConversationStore((s) => s.context?.topicId);
-    const isWaitingRunSlot = useChatStore((s) => {
-      if (!topicId) return false;
-      const topic = topicSelectors.getTopicById(topicId)(s);
-      return (
-        topic?.status === 'scheduled' && topic.metadata?.scheduledRun?.kind === 'waiting_run_slot'
-      );
-    });
+    const context = useConversationStore((s) => s.context);
+    const isWaitingRunSlot = useChatStore((s) => Boolean(selectWaitingRunSlot(context)(s)));
     const pendingRestoreRef = useRef<RestoredInput | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [hasContent, setHasContent] = useState(false);
@@ -172,7 +167,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
     if (!canUseResource)
       return (
         <>
-          <RunSlotQueueActivity readOnly />
+          <RunSlotQueueActivity readOnly seamless />
           <OpStatusTray seamless />
         </>
       );
@@ -183,7 +178,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
     if (!composerExpanded) {
       return (
         <Flexbox gap={8}>
-          <RunSlotQueueActivity editor={null} onRestored={handleQueueCancelRestored} />
+          <RunSlotQueueActivity seamless editor={null} onRestored={handleQueueCancelRestored} />
           <OpStatusTray seamless />
           <Button block icon={MessageCirclePlus} variant={'secondary'} onClick={expand}>
             {t('taskDetail.sendFollowUp')}
@@ -192,18 +187,27 @@ const FeedbackInput = memo<FeedbackInputProps>(
       );
     }
 
+    const hasAttachedTray = hasQueuedMessages || isWaitingRunSlot;
+
     return (
-      <Flexbox gap={hasQueuedMessages ? 0 : 8}>
-        <RunSlotQueueActivity editor={editor} onRestored={handleQueueCancelRestored} />
-        {hasQueuedMessages ? (
-          // Same stack as the main composer: the queue and the run status ride
+      <Flexbox gap={hasAttachedTray ? 0 : 8}>
+        {hasAttachedTray ? (
+          // Same stack as the main composer: the queue and status trays ride
           // flush on the input as attached cards, inset from its edges.
           <Flexbox paddingInline={12}>
-            <QueueTray />
-            <OpStatusTray topAttached />
+            {hasQueuedMessages && <QueueTray />}
+            <OpStatusTray topAttached={hasQueuedMessages} />
+            <RunSlotQueueActivity
+              editor={editor}
+              topAttached={hasQueuedMessages}
+              onRestored={handleQueueCancelRestored}
+            />
           </Flexbox>
         ) : (
-          <OpStatusTray seamless />
+          <>
+            <RunSlotQueueActivity seamless editor={editor} onRestored={handleQueueCancelRestored} />
+            <OpStatusTray seamless />
+          </>
         )}
         <ChatInput
           maxHeight={240}

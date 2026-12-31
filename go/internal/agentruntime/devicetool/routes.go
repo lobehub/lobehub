@@ -61,6 +61,9 @@ type route struct {
 	// By names the attempt that may send the call. Any other one must first
 	// find out that no device got it, and then put itself here.
 	By string `json:"by,omitempty"`
+	// Again and Epoch are those of the call.
+	Again int    `json:"again,omitempty"`
+	Epoch uint64 `json:"epoch,omitempty"`
 }
 
 // look reads how far others got with the call.

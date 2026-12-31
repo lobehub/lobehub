@@ -96,6 +96,7 @@ describe('buildWorkspaceAwarePath', () => {
     expect(buildWorkspaceAwarePath('/settings/general', 'acme')).toBe('/acme/settings/general');
     expect(buildWorkspaceAwarePath('/settings/members', 'acme')).toBe('/acme/settings/members');
     expect(buildWorkspaceAwarePath('/settings/plans', 'acme')).toBe('/acme/settings/plans');
+    expect(buildWorkspaceAwarePath('/settings/invoices', 'acme')).toBe('/acme/settings/invoices');
     expect(buildWorkspaceAwarePath('/settings/billing', 'acme')).toBe('/acme/settings/billing');
     expect(buildWorkspaceAwarePath('/settings/credits', 'acme')).toBe('/acme/settings/credits');
     expect(buildWorkspaceAwarePath('/settings/usage', 'acme')).toBe('/acme/settings/usage');

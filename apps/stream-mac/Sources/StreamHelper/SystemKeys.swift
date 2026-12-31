@@ -1,3 +1,4 @@
+import StreamProtocol
 import AppKit
 import CoreGraphics
 import Foundation
@@ -179,7 +180,6 @@ extension FileHandle {
 /// The real tap: on its own thread, so a busy loop never times it out and stalls typing.
 public final class SessionKeyTap: @unchecked Sendable {
   /// Stamped on the copies handed to the viewer, so the tap lets them through.
-  static let mark: Int64 = 0x4c4f4245 // 'LOBE'
 
   private let lock = NSLock()
   private var target: pid_t = 0
@@ -236,15 +236,25 @@ public final class SessionKeyTap: @unchecked Sendable {
       if let port = lock.withLock({ tap }) { CGEvent.tapEnable(tap: port, enable: true) }
       return Unmanaged.passUnretained(event)
     }
-    guard type == .keyDown || type == .keyUp, event.getIntegerValueField(.eventSourceUserData) != Self.mark else {
+    let source = event.getIntegerValueField(.eventSourceUserData)
+    guard type == .keyDown || type == .keyUp, source != RepostedKey.mark, source != RepostedKey.repeatMark else {
       return Unmanaged.passUnretained(event)
     }
     let target = lock.withLock { self.target }
     guard target != 0, NSWorkspace.shared.frontmostApplication?.processIdentifier == target,
-          let copy = event.copy() else { return Unmanaged.passUnretained(event) }
-    copy.setIntegerValueField(.eventSourceUserData, value: Self.mark)
+          let copy = Self.reposted(event) else { return Unmanaged.passUnretained(event) }
     copy.postToPid(target)
     return nil
+  }
+
+  /// The copy handed to the window: marked as ours, and a held key's repeat without the auto-repeat
+  /// flag (AppKit drops a flagged key posted to an app) but under RepostedKey.repeatMark instead.
+  static func reposted(_ event: CGEvent) -> CGEvent? {
+    guard let copy = event.copy() else { return nil }
+    let repeating = event.type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+    if repeating { copy.setIntegerValueField(.keyboardEventAutorepeat, value: 0) }
+    copy.setIntegerValueField(.eventSourceUserData, value: repeating ? RepostedKey.repeatMark : RepostedKey.mark)
+    return copy
   }
 }
 

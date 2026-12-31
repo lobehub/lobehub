@@ -18,6 +18,7 @@ import type { LobeChatDatabase } from '@/database/type';
 // its workspace-package transitive deps in the unit-test environment.
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 
 import { abortOperationCards } from './abortOperationCards';
 import { CompletionLifecycle } from './CompletionLifecycle';
@@ -640,6 +641,12 @@ export class AbandonOperationService {
     }
 
     result.abandoned = true;
+    announceRunChange({
+      db: this.db,
+      operationId,
+      userId: op.userId,
+      workspaceId: op.workspaceId ?? undefined,
+    });
 
     const { error, rowError } = buildAbandonmentError(reason);
 

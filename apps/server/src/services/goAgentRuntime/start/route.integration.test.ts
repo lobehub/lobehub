@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
+import type * as modelConfig from '@lobechat/business-model-bank/model-config';
 import { getModelPricing } from '@lobechat/model-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +21,19 @@ vi.mock('@/business/server/resolveExecutionModel', () => ({ resolveExecutionMode
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
   resolveProviderRelay: vi.fn(),
 }));
+
+vi.mock('@lobechat/business-model-bank/model-config', async (load) => {
+  const actual = await load<typeof modelConfig>();
+  const card = { abilities: { imageOutput: true }, type: 'chat' };
+  return {
+    ...actual,
+    loadModels: async () => [
+      ...(await actual.loadModels()),
+      { ...card, id: 'painter', providerId: 'lobehub' },
+      { ...card, id: 'served', providerId: 'google' },
+    ],
+  };
+});
 
 const db = await getTestDB();
 const [userId, workspaceId] = ['user_start_route', 'ws_start_route'];
@@ -95,6 +109,18 @@ describe('a model the deployment pays for', () => {
     );
     expect(serving.contextWindowTokens).not.toBe(selected.contextWindowTokens);
     expect(JSON.parse(cardJson)).toEqual(selected);
+  });
+
+  it('says when the model that serves answers with images', async () => {
+    resolveBilledRoute.mockResolvedValue(billed);
+    const cardOf = async (executionModel: string, model = executionModel) => {
+      const target = { executionModel, model, provider: BRANDING_PROVIDER };
+      return JSON.parse((await buildModelRoute({ db, userId }, target, metadata)).cardJson);
+    };
+    expect((await cardOf('painter', 'auto')).imageOutput).toBe(true);
+    // Only another provider has a model of this name that does.
+    expect(await cardOf('served')).not.toHaveProperty('imageOutput');
+    expect(await cardOf('served', 'painter')).not.toHaveProperty('imageOutput');
   });
 
   it('costs what the model that serves costs', async () => {

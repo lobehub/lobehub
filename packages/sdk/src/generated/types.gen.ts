@@ -4865,6 +4865,7 @@ export type UserPreference = {
         enableTaskVerify?: boolean;
         enableEvalCapture?: boolean;
         enableTopicBugReport?: boolean;
+        showContextUsage?: boolean;
         showHarnessSettings?: boolean;
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
@@ -30210,6 +30211,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableTaskVerify?: boolean;
                 enableEvalCapture?: boolean;
                 enableTopicBugReport?: boolean;
+                showContextUsage?: boolean;
                 showHarnessSettings?: boolean;
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;

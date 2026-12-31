@@ -112,14 +112,15 @@ const DocumentCommentEditor = memo<DocumentCommentEditorProps>(
           placeholder={placeholder}
           variant={'chat'}
           contentStyle={{
-            minHeight: compact ? 24 : 44,
+            minHeight: compact ? 40 : 44,
             // On top of ChatInput's own 8px/12px body padding: keep content —
             // images especially — clear of the box edges. Only the vertical
             // padding lives here: the editor forwards this style to its
             // absolutely positioned placeholder as well, so a horizontal
             // padding would push the placeholder 8px past the caret. The
             // inline padding sits on `styles.commentEditor` instead.
-            paddingBlock: '6px 10px',
+            // A single line sits in the middle of a compact box, level with its buttons.
+            paddingBlock: compact ? 10 : '6px 10px',
           }}
           onContentChange={() => onChange?.(readTopicCommentEditorValue(editor))}
           onInit={handleInit}

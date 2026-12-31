@@ -49,6 +49,13 @@ const dialog = {
   'permissionGuide.select.title': 'Select {{appName}} if prompted',
   'permissionGuide.waiting.subtitle': '{{permission}} · Or turn on its switch',
   'permissionGuide.waiting.title': 'Drag into the list above',
+  'remoteControlPrompt.allow': 'Turn On Remote Control',
+  'remoteControlPrompt.deny': 'Not Now',
+  'remoteControlPrompt.detail':
+    "Remote control isn't on for this PC yet. Turn it on to let your devices view and control it, including the lock screen and Windows permission prompts. Windows will ask once to allow LobeHub's remote control service. You can turn it off any time in Settings › Devices › This computer. Without an answer within a minute, the request is declined.",
+  'remoteControlPrompt.message': '{{viewer}} wants to view and control this PC',
+  'remoteControlPrompt.someone': 'Another of your devices',
+  'remoteControlPrompt.title': 'Remote Control Request',
   'screenCaptureAccess.cancel': 'Later',
   'screenCaptureAccess.detail':
     'Open System Settings, enable Screen Recording for LobeHub, then try Quick Composer again.',
@@ -61,7 +68,10 @@ const dialog = {
   'streamingConsent.deny': 'Deny',
   'streamingConsent.detail':
     'They will see everything on your main display and can use your mouse and keyboard. Windows they open on their own may be moved to a hidden display while they view, and are put back when they finish. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
+  'streamingConsent.detailPc':
+    'They will see everything on your main display and can use your mouse and keyboard. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
   'streamingConsent.message': '{{viewer}} wants to view and control this Mac’s screen',
+  'streamingConsent.messagePc': '{{viewer}} wants to view and control this PC’s screen',
   'streamingConsent.title': 'Screen Streaming Request',
   'streamingLocalNetwork.body':
     'LobeHub on this Mac can’t reach the local network. Click to fix it.',

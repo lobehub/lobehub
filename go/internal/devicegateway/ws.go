@@ -160,6 +160,9 @@ func RegisterRemote(ctx context.Context, internal Routes, pool *bridge.Pool) {
 				return response{Error: "bridge_unavailable"}
 			}
 			defer stream.Close()
+			if stream.Crowded() {
+				req.WaitMS = 0
+			}
 			var out response
 			if err = stream.Call(ctx, p.Type, req, &out); err != nil {
 				return response{Error: remoteReason(err)}
@@ -251,7 +254,13 @@ func (h *Hub) local(ctx context.Context, p packet) response {
 		}
 		return h.dispatch(ctx, current, r)
 	case "probe", "cancel":
-		rec, err := h.find(r.Target, r.DispatchID, r.OperationID, r.ToolCallID)
+		var rec record
+		var err error
+		if p.Type == "probe" && r.WaitMS > 0 {
+			rec, err = h.await(ctx, r)
+		} else {
+			rec, err = h.find(r.Target, r.DispatchID, r.OperationID, r.ToolCallID)
+		}
 		// A read-only probe can inspect the original journal after cutover.
 		// Changing the route on the request never retargets an earlier action.
 		if err != nil && !errors.Is(err, errMissing) {

@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "Thư viện này không có hình ảnh nào",
   "workingPanel.works.collectionUntitled": "Thư viện chưa có tên",
   "workingPanel.works.documentDeleted": "Tài liệu này đã bị xóa",
-  "workingPanel.works.documentLoadError": "Không thể tải tài liệu",
   "workingPanel.works.empty": "Chưa có công việc nào trong cuộc trò chuyện này",
   "workingPanel.works.emptyVersions": "Chưa có phiên bản nào",
   "workingPanel.works.error": "Không thể tải công việc",

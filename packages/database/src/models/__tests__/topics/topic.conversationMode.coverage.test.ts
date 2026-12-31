@@ -83,3 +83,23 @@ describe('the first agent message of a topic', () => {
     expect(row.metadata).toEqual({ ...kept, conversationMode: 'agent' });
   });
 });
+
+describe('TopicModel.resolveConversationMode · caller validator', () => {
+  it('hands the stored metadata to the validator before resolving the mode', async () => {
+    await serverDB.insert(topics).values({
+      id: 'topic-mode-validate',
+      metadata: { conversationMode: 'chat' },
+      userId,
+    });
+    const seen: unknown[] = [];
+
+    const mode = await new TopicModel(serverDB, userId).resolveConversationMode(
+      'topic-mode-validate',
+      'chat',
+      (metadata) => seen.push(metadata),
+    );
+
+    expect(mode).toBe('agent');
+    expect(seen).toEqual([{ conversationMode: 'chat' }]);
+  });
+});

@@ -32,6 +32,7 @@
   "codemirror.theme": "主题",
   "codemirror.useTabs": "使用制表符",
   "confirm": "确认",
+  "documentFrontmatter.title": "文档元信息",
   "file.error": "错误：{{message}}",
   "file.preparing": "正在准备上传…",
   "file.processing": "正在处理文件…",

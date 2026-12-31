@@ -13,6 +13,7 @@ import type { ChatTopic, ChatTopicBotContext } from '../topic';
 export * from './credentialFacts';
 export * from './initRequest';
 export * from './modelFacts';
+export * from './modelWait';
 export * from './turn';
 export * from './turnBrowserTiming';
 export * from './turnOperationTiming';

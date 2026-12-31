@@ -12,9 +12,8 @@ import { NativeHelperSupervisor } from './supervisor';
 
 /**
  * Streaming on a Mac goes through the native helper and viewer (apps/stream-mac) when the app has
- * them and the Mac runs macOS 14.2 or later (Darwin 23.2, what the helper is built for);
- * `LOBEHUB_NATIVE_STREAM=0` turns them off, and a build without them (a development one that did
- * not build apps/stream-mac) keeps the Electron streaming.
+ * them and the Mac runs macOS 14.2 or later (Darwin 23.2, what the helper is built for); a build
+ * without them (a development one that did not build apps/stream-mac) keeps the Electron streaming.
  */
 export const nativeStreamEnabled = (
   env: NodeJS.ProcessEnv = process.env,
@@ -22,7 +21,7 @@ export const nativeStreamEnabled = (
   helperExists: () => boolean = () => existsSync(nativeHelperPath(process.resourcesPath, env)),
   darwinRelease: string = osRelease(),
 ) => {
-  if (platform !== 'darwin' || env.LOBEHUB_NATIVE_STREAM === '0') return false;
+  if (platform !== 'darwin') return false;
   const [major = 0, minor = 0] = darwinRelease.split('.').map(Number);
   return (major > 23 || (major === 23 && minor >= 2)) && helperExists();
 };

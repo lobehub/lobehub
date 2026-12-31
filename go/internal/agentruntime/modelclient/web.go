@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/http/httpproxy"
 
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 // Limits of the TypeScript runtime's fetch and SDKs. The one on a whole
@@ -81,7 +82,9 @@ func newWeb(env func(string) (string, bool)) *web {
 	}
 	w.media = transport(&policy{allow: allow, allowPrivate: private == "1"}, nil)
 	w.mediaHead = transport(&policy{}, nil)
-	w.host = &http.Client{Transport: transport(nil, nil), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	own := transport(nil, nil)
+	own.IdleConnTimeout = shutdown.KeepIdle
+	w.host = &http.Client{Transport: own, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if ms, err := strconv.Atoi(get("ANTHROPIC_CLIENT_TIMEOUT")); err == nil && ms > 0 {
 		w.anthropicTime = time.Duration(ms) * time.Millisecond
 	}

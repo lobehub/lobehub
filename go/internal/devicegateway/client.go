@@ -80,7 +80,10 @@ type Request struct {
 	DeadlineMS   int64           `json:"deadlineMs"`
 	// TimeoutMS is what the device is told. The Go Device Hub tells it the time
 	// that is left instead.
-	TimeoutMS        int64  `json:"timeoutMs,omitempty"`
+	TimeoutMS int64 `json:"timeoutMs,omitempty"`
+	// WaitMS is how long a probe may wait for the result of the device. A gateway
+	// that cannot wait, or has no room for it, answers at once.
+	WaitMS           int64  `json:"waitMs,omitempty"`
 	CapabilitiesHash string `json:"capabilitiesHash,omitempty"`
 }
 
@@ -142,7 +145,7 @@ func (r *Refusal) Error() string {
 // Control requests carry the frozen identity only, never another copy of
 // executable input, provider settings or a delegated prompt.
 func (r Request) binding() Request {
-	return Request{Target: r.Target, Authority: r.Authority, RouteVersion: r.RouteVersion, SessionEpoch: r.SessionEpoch, OperationID: r.OperationID, ToolCallID: r.ToolCallID, ActionID: r.ActionID, DispatchID: r.DispatchID}
+	return Request{Target: r.Target, Authority: r.Authority, RouteVersion: r.RouteVersion, SessionEpoch: r.SessionEpoch, OperationID: r.OperationID, ToolCallID: r.ToolCallID, ActionID: r.ActionID, DispatchID: r.DispatchID, WaitMS: r.WaitMS}
 }
 
 func (r Request) ProbePayload() any { return r.binding() }

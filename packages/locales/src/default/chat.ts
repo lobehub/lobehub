@@ -526,7 +526,6 @@ export default {
   'codexLogin.row.expired': '{{account}} · login expired',
   'codexLogin.row.signedOut':
     'Sign in once to use Codex in the cloud sandbox and on all your cloud machines.',
-  'codexLogin.row.title': 'Codex in the cloud',
   'codexLogin.setting.title': 'Cloud login',
   'codexLogin.signIn': 'Sign in to Codex',
   'codexLogin.signInAgain': 'Sign in again',
@@ -534,7 +533,12 @@ export default {
   'codexLogin.signOut.desc':
     'Codex in the cloud sandbox and on your cloud machines stops using this account. Runs already in progress may finish.',
   'codexLogin.signOut.failed': "Couldn't sign out. Try again.",
+  'codexLogin.signOut.menu': 'Sign out of the cloud login',
   'codexLogin.signOut.title': 'Sign out of Codex?',
+  'codexLogin.status.desc':
+    'LobeHub keeps this login. You run Codex with it in the cloud sandbox and on all your cloud machines; other members cannot use it.',
+  'codexLogin.status.expired': 'Expired',
+  'codexLogin.status.signedIn': 'Signed in',
   'compressedHistory': 'Compressed history',
   'compression.cancel': 'Uncompress',
   'compression.cancelConfirm':
@@ -795,6 +799,9 @@ export default {
   'extendParams.urlContext.desc':
     'When enabled, web links will be automatically parsed to retrieve the actual webpage context content',
   'extendParams.urlContext.title': 'Extract webpage link content',
+  'group.council.more': '{{count}} more',
+  'group.council.next': 'Next member',
+  'group.council.previous': 'Previous member',
   'group.desc': 'Move a task forward with multiple agents in one shared space.',
   'group.memberTooltip': 'There are {{count}} members in the group',
   'group.orchestratorThinking': 'Orchestrator is thinking...',
@@ -1277,8 +1284,10 @@ export default {
     'Send again when one finishes, or upgrade to Pro for higher concurrency and automatic queueing.',
   'input.concurrencyLimit.queuedPersonal':
     'At concurrent run limit — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedPersonalShort': 'Queued for a slot',
   'input.concurrencyLimit.queuedWorkspace':
     'Workspace is at capacity — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedWorkspaceShort': 'Workspace full — queued',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
   'input.concurrencyLimit.workspace.titleWithCount_one':
@@ -1381,7 +1390,8 @@ export default {
   'turn.context.composition': 'Where it goes',
   'turn.context.estimated': 'Estimate',
   'turn.context.measuredTag': 'Measured',
-  'turn.context.emptyHint': 'After you send, the usage the model reports shows here.',
+  'turn.context.firstEstimate':
+    'The numbers above are an estimate, and the first one can be off because each model counts tokens in its own way. After the first reply, the usage the model reports shows here.',
   'turn.context.inputTokens': 'Input',
   'turn.context.outputTokens': 'Output',
   'turn.context.cachedTokens': 'Cache hits',
@@ -2109,6 +2119,18 @@ export default {
   'operation.execClientSubAgent': 'Running sub-agent',
   'operation.execHeterogeneousAgent': '{{name}} is running',
   'operation.heterogeneousAgentFallback': 'External agent',
+  'operation.modelWait.first_chunk_one':
+    'No reply from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.first_chunk_other':
+    'No reply from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.stream_idle_one':
+    'Nothing new from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.stream_idle_other':
+    'Nothing new from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.too_slow_one':
+    'The model is replying very slowly, {{count}} minute so far. Still going',
+  'operation.modelWait.too_slow_other':
+    'The model is replying very slowly, {{count}} minutes so far. Still going',
   'operation.streamRetry': '{{name}} upstream is busy ({{status}}), retrying',
   'operation.streamRetry.unknownStatus': 'unknown status',
   'operation.streamRetry.withAttempt':
@@ -4800,7 +4822,6 @@ export default {
   'workingPanel.works.file.download': 'Download',
   'workingPanel.works.file.downloadFailed': "Couldn't download {{name}}",
   'workingPanel.works.file.preview': 'Preview',
-  'workingPanel.works.documentLoadError': 'Failed to load document',
   'workingPanel.works.canvasShared': 'Shared',
   'workingPanel.works.canvasUntitled': 'Untitled canvas',
   'workingPanel.works.collectionCount_one': '{{count}} image',

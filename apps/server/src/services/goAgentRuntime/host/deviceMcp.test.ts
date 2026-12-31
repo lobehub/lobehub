@@ -8,7 +8,7 @@ import { clean, executeResult, request, seed, services, storedByGo } from './hos
 import { toolRunFacts } from './runtime';
 import { ToolHost } from './toolHost';
 
-const views = vi.hoisted(() => ({ enabled: true }));
+const device = vi.hoisted(() => ({ features: ['apps'] as string[] }));
 vi.mock('@/database/models/connector', () => ({
   ConnectorModel: class {
     resolveToolSets = async () => [
@@ -25,15 +25,12 @@ vi.mock('@/database/models/connector', () => ({
   },
 }));
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
-vi.mock('@/server/services/mcp/featureGate', () => ({
-  isMcpAppsEnabled: async () => views.enabled,
-}));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { executeMcpCall: vi.fn(), isConfigured: true },
 }));
 vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
   resolveMcpClientKinds: async () => ['cli'],
-  resolveMcpDeviceFeatures: async () => ['apps'],
+  resolveMcpDeviceFeatures: async () => device.features,
 }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: async () => undefined,
@@ -88,7 +85,7 @@ const answer = (content: string, blocks: Block[], structuredContent: unknown, st
 
 beforeEach(async () => {
   await seed(db);
-  views.enabled = true;
+  device.features = ['apps'];
   vi.mocked(deviceGateway.executeMcpCall).mockReset();
 });
 afterAll(() => clean(db));
@@ -163,7 +160,8 @@ it('leaves structured output to a view, unless the view is dropped', async () =>
     structuredContent: { temperature: 20 },
   });
 
-  views.enabled = false;
+  // A device client that serves no views
+  device.features = [];
   await seed(db);
   const plain = await run();
   expect(plain.content).toBe('shown\n\n{"temperature":20}');

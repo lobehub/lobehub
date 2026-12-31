@@ -18,9 +18,12 @@ import SourceEditor from '@/features/Portal/Document/SourceEditor';
 import RightPanel from '@/features/RightPanel';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useDocumentStore } from '@/store/document';
 import { getDocumentRenderMode } from '@/utils/documentRenderMode';
+import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
 
 import Header from './Header';
+import MarkdownFileReader from './MarkdownFileReader';
 import { buildAgentDocumentsPath } from './navigation';
 import { useAgentChatPath } from './useAgentChatPath';
 import { useAgentDocumentItem } from './useAgentDocumentItem';
@@ -122,6 +125,16 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   // An original upload and an HTML page are only ever previewed.
   const canStartEditing = reading && (renderMode === 'editor' || isSource);
 
+  // A Markdown file kept in one code block is read as its text; only editing shows the block.
+  const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
+  const { data: detail, isLoading: isDetailLoading } = useFetchDocumentDetail(
+    canStartEditing && !isSource ? documentId : undefined,
+  );
+  const isWrappedMarkdown = useMemo(
+    () => !isSkillIndex && !!detail && !!readWrappedMarkdownFile(detail),
+    [detail, isSkillIndex],
+  );
+
   const header = useMemo(
     () => (
       <Header
@@ -166,7 +179,8 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   // a 404 for a doc that simply moved to the empty-state landing.
   if (isNotFound) return null;
 
-  if (isLoading) return <RouteLoading />;
+  // Mounted meanwhile, the page editor would take the linked comment out of the address.
+  if (isLoading || isDetailLoading) return <RouteLoading />;
   if (itemError && !item)
     return <AsyncError error={itemError} variant={'page'} onRetry={() => void mutate()} />;
 
@@ -194,6 +208,13 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
               <SourceEditor documentId={documentId} key={documentId} readOnly={reading} />
             </Flexbox>
           </EditorProvider>
+        ) : isWrappedMarkdown ? (
+          <MarkdownFileReader
+            agentDocumentId={item?.id}
+            documentId={documentId}
+            header={header}
+            key={documentId}
+          />
         ) : (
           <PageEditor
             fullWidthHeader

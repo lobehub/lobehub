@@ -122,8 +122,8 @@ type inquiry struct {
 
 func (t *turn) inquire() *inquiry { return &inquiry{turn: t, began: t.Now()} }
 
-// tried follows an attempt. A relayed call is none when the host left it, or when
-// no client took it: it goes out again as it was.
+// tried follows an attempt. A call is none when the host left it, or when no
+// client took it: it goes out again as it was.
 func (a *inquiry) tried(c *modelruntime.Completion) {
 	a.tries++
 	if at := a.clock.first.Load(); at > 0 && a.first == 0 {

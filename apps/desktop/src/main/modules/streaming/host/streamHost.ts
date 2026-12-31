@@ -253,6 +253,13 @@ async function handleCommand(event: Electron.MessageEvent) {
         for (const listener of signalListeners) listener(command.message);
         break;
       }
+      case 'waiting': {
+        viewerPort?.postMessage({
+          reason: command.reason,
+          type: 'waiting',
+        } satisfies HostToViewerMessage);
+        break;
+      }
       case 'stop': {
         stop();
         if (command.reason) {

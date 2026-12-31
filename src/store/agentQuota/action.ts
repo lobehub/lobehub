@@ -54,6 +54,9 @@ type Setter = StoreSetter<Store>;
  */
 export const QUOTA_READ_DEDUPE_MS = 10_000;
 
+/** How often an open view re-reads readings while push is not live. */
+export const QUOTA_READINGS_REFRESH_MS = 60_000;
+
 type QuotaResourceName = 'accounts' | 'bindings' | 'deviceAccount' | 'history' | 'readings';
 
 interface ReadOptions {
@@ -169,6 +172,10 @@ export class ActionImpl {
       },
       fetcher: (accountId) => agentQuotaService.getLatestReadings(accountId),
       get,
+      live: {
+        fallbackMs: QUOTA_READINGS_REFRESH_MS,
+        topics: (accountId) => [{ id: accountId, kind: 'resource', type: 'quotaAccount' }],
+      },
       merge: sameValue,
       set,
       stateKey: 'quotaReadingsReplica',
@@ -251,17 +258,17 @@ export class ActionImpl {
   };
 
   /**
-   * Sync one account's newest readings. A view that stays open while others
-   * spend the account (the team capacity calendar) passes a `refreshInterval`
-   * so it keeps up; SWR pauses the polling while the tab is hidden.
+   * Sync one account's newest readings. A live read follows the `quota` topic while the tab is
+   * visible and falls back to a minute poll when push is not live. Pass `live: false` for a
+   * reader that only shows the value once (a detail row among many).
    */
   useFetchQuotaReadings = (
     accountId?: string | null,
-    schedule?: { refreshInterval?: number },
+    options?: { live?: boolean },
   ): ReplicaSyncResult =>
     this.#readings.useSync(accountId || null, {
       ...this.#syncOptions('readings', accountId),
-      ...schedule,
+      ...options,
     });
 
   useFetchQuotaHistory = (accountId?: string | null): ReplicaSyncResult =>

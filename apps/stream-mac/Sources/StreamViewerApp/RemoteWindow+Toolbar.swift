@@ -8,10 +8,22 @@ extension RemoteWindow {
   /// Whether what is copied crosses over while this window is in front: off until switched on, per Mac.
   var clipboardSyncOn: Bool { UserDefaults.standard.bool(forKey: syncKey) }
 
+  /// How keys cross to the publisher: ⌘ as Ctrl (or the Windows key) for a PC, as it is for a Mac.
+  func applyKeyMapping(platform: String?) {
+    bar.keyRoute = KeyRoute(local: .mac, remote: KeyboardKind(publisher: platform))
+    bar.modifierMode = ModifierModePreference().read()
+    view.setKeyMapping(route: bar.keyRoute, mode: bar.modifierMode)
+    session.setRemotePlatform(platform)
+  }
+
   func wireToolbar() {
     bar.clipboardSync = clipboardSyncOn
     toolbar.onSelect = { [weak self] source in
       guard let self else { return }
+      if self.rdp != nil {
+        self.endRdp()
+        return
+      }
       if source != self.showing { self.coverWhileSwitching() }
       self.send(["type": "select", "source": Self.json(source)])
     }
@@ -47,7 +59,15 @@ extension RemoteWindow {
       self.refreshToolbar()
       if self.window.isKeyWindow { self.session.setInStream(on) }
     }
+    toolbar.onModifierMode = { [weak self] mode in
+      guard let self else { return }
+      ModifierModePreference().write(mode)
+      self.bar.modifierMode = mode
+      self.view.setKeyMapping(route: self.bar.keyRoute, mode: mode)
+      self.refreshToolbar()
+    }
     toolbar.onPin = { [weak self] pinned in self?.window.level = pinned ? .floating : .normal }
+    toolbar.onRdpScale = { [weak self] scale in self?.chooseRdpScale(scale) }
     toolbar.onAction = { [weak self] action in self?.perform(action) }
     // The Electron viewer's panel: bottom left, monospaced figures on the window's own material.
     statsLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
@@ -84,7 +104,7 @@ extension RemoteWindow {
       state: { [weak self] in
         guard let self else { return .init(statsShown: false, sound: false, clipboardSync: nil, pinned: false, live: false) }
         return .init(statsShown: self.bar.statsShown, sound: self.bar.sound, clipboardSync: self.bar.syncOffered ? self.bar.clipboardSync : nil,
-                     pinned: self.toolbar.pinned, live: self.bar.live)
+                     pinned: self.toolbar.pinned, live: self.bar.live && !self.bar.windowsHost && self.rdp == nil)
       },
       fit: { [weak self] in self?.perform(.fit) },
       toggleStats: { [weak self] in self?.perform(.stats) },
@@ -106,6 +126,7 @@ extension RemoteWindow {
     switch action {
     case .fit: fitToScreen()
     case .layers: toggleAllWindows()
+    case .rdp: toggleRdp()
     case .sound: send(["type": "audio", "enabled": !bar.sound])
     case .deviceFrame:
       bar.bodyShown.toggle()
@@ -130,10 +151,13 @@ extension RemoteWindow {
   /// The window at the picture's own size and shape, at most 95% of the screen (Fit to screen, and
   /// each new source).
   func fitToScreen() {
+    if rdp != nil, rdpView.dynamic { fitRdpToScreen(); return }
     guard let sourcePixels, view.deviceBody == nil, !window.styleMask.contains(.fullScreen), !window.isZoomed,
           let screen = window.screen ?? NSScreen.main else { return }
     let titleBar = window.frame.height - window.contentRect(forFrameRect: window.frame).height
-    let frame = ViewerWindowFit.fit(source: sourcePixels, scale: screen.backingScaleFactor, titleBar: titleBar,
+    // Remote Desktop's picture has the pixels per point its scale gave it (Fast: one).
+    let scale = rdp != nil ? rdpView.pixelsPerPoint : screen.backingScaleFactor
+    let frame = ViewerWindowFit.fit(source: sourcePixels, scale: scale, titleBar: titleBar,
                                     current: window.frame, screen: screen.visibleFrame)
     // A tall source can fit only below the title bar's usual minimum width.
     window.minSize = NSSize(width: min(toolbar.minimumWidth, frame.width), height: 200)
@@ -178,7 +202,8 @@ extension RemoteWindow {
     stats.width = Int(sourcePixels?.width ?? 0)
     stats.height = Int(sourcePixels?.height ?? 0)
     stats.fps = framesThisSecond
-    stats.receivedBps = framesShown > 0 ? bytesThisSecond * 8 : nil
+    if let rdp { stats.receivedBps = rdp.pipe.takeReceivedBytes() * 8 }
+    else { stats.receivedBps = framesShown > 0 ? bytesThisSecond * 8 : nil }
     stats.encoderBps = encoder?.bitrate
     stats.link = encoder?.link?.rawValue
     stats.rttMs = rttMs

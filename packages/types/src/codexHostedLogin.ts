@@ -3,6 +3,8 @@ export interface CodexHostedLoginAccount {
   email: string | null;
   /** The login stopped working; the person has to sign in again. */
   expired: boolean;
+  /** The ChatGPT account id: a workspace lists the same account as a row of its own. */
+  externalAccountId: string | null;
   /** `agent_provider_accounts.id` */
   id: string;
   /** e.g. `plus` / `pro` */

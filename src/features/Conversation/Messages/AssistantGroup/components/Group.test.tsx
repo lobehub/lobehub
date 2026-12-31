@@ -12,6 +12,7 @@ import Group from './Group';
 
 let mockIsCollapsed = false;
 let mockIsGenerating = false;
+let mockIsModelWaiting = false;
 let mockCreatingIds = new Set<string>();
 let mockDbMessages: {
   createdAt?: Date | number | string | null;
@@ -28,12 +29,6 @@ vi.mock('@/store/chat/slices/operation/selectors', () => ({
   operationSelectors: {
     getOperationsByMessage: () => () => mockOperations,
   },
-}));
-
-// The `mcp_apps` flag's default: these cases cover the layout without MCP App views.
-vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: { enableMcpApps: () => false },
-  useServerConfigStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
 
 // Mock the council list so importing Group doesn't pull in the AgentCouncil
@@ -175,6 +170,11 @@ vi.mock('@/features/Conversation/Messages/components/ContentLoading', () => ({
   ),
 }));
 
+vi.mock('@/features/Conversation/Messages/components/ModelWaitNotice', () => ({
+  default: ({ ids }: { ids: string[] }) =>
+    mockIsModelWaiting && <div data-ids={ids.join()} data-testid="model-wait" />,
+}));
+
 const blk = (p: Partial<AssistantContentBlock> & { id: string }): AssistantContentBlock =>
   ({ content: '', ...p }) as AssistantContentBlock;
 
@@ -209,6 +209,7 @@ describe('Group', () => {
     cleanup();
     mockIsCollapsed = false;
     mockIsGenerating = false;
+    mockIsModelWaiting = false;
     mockCreatingIds = new Set();
     mockDbMessages = [];
     mockOperations = [];
@@ -222,6 +223,21 @@ describe('Group', () => {
     );
 
     expect(parseAnswerSegment()).toMatchObject({ content: '', id: 'block-1' });
+  });
+
+  it('leaves room for a silent model below whatever the turn has so far', () => {
+    mockIsModelWaiting = true;
+    render(
+      <Group
+        blocks={[blk({ content: 'So', id: 'block-1' }), blk({ content: 'far', id: 'block-2' })]}
+        continuations={[{ blocks: [blk({ content: '', id: 'block-3' })], id: 'assistant-2' }]}
+        id="assistant-1"
+        messageIndex={0}
+      />,
+    );
+
+    const last = screen.getByTestId('model-wait').parentElement!.lastElementChild as HTMLElement;
+    expect(last.dataset.ids).toBe('assistant-1,block-1,block-2,assistant-2,block-3');
   });
 
   it('keeps a long mixed single-tool block inline in its natural order', () => {

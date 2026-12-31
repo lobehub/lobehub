@@ -6,14 +6,6 @@ import {
   type LocalRuntimeHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
 import {
-  readHeterogeneousErrorContext,
-  toHeterogeneousRunError,
-} from '@lobechat/heterogeneous-agents/errors';
-import {
-  classifyHeteroProcessFailure,
-  isHeteroStatusGuideErrorData,
-} from '@lobechat/heterogeneous-agents/processFailure';
-import {
   HETERO_TEXT_SPLICE_CAPABILITY,
   type HeteroResyncChannel,
 } from '@lobechat/heterogeneous-agents/textSnapshot';
@@ -65,6 +57,10 @@ import {
 } from './HeteroTraceRecorder';
 import { endsSpokenText, isCleanRuntimeEnd, isInterventionEvent } from './ingestEvents';
 import { readIngestRejection } from './ingestRejection';
+import {
+  type HeterogeneousFinishError,
+  normalizeHeterogeneousFinishError,
+} from './normalizeFinishError';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
 import { resolveRunMeterSignal } from './runMeterSignal';
@@ -149,53 +145,11 @@ export interface HeterogeneousFinishParams {
   topicId: string;
 }
 
-type HeterogeneousFinishError = NonNullable<HeterogeneousFinishParams['error']>;
+export { normalizeHeterogeneousFinishError };
 
 /** The operation's terminal status for a finish result (`cancelled` is a stop). */
 const toCompletionReason = (result: HeterogeneousFinishResult) =>
   result === 'success' ? ('done' as const) : result === 'error' ? 'error' : 'interrupted';
-
-/**
- * Older or partially upgraded `lh hetero exec` producers can flatten an
- * adapter-classified terminal error before calling `heteroFinish`. Reclassify
- * the final payload at the server boundary so a recognizable authentication
- * failure always reaches the message row as the structured status-guide shape
- * (`body.agentType + body.code`) the web client renders.
- */
-export const normalizeHeterogeneousFinishError = (
-  agentType: HeterogeneousAgentType,
-  error: HeterogeneousFinishError | undefined,
-): HeterogeneousFinishError | undefined => {
-  if (!error) return error;
-  const type = AgentRuntimeErrorType.HeteroAgentRuntimeError;
-  const normalized = toHeterogeneousRunError({ ...error, type }, agentType);
-  if (readHeterogeneousErrorContext(normalized))
-    return { ...normalized, message: normalized.message ?? error.message, type };
-
-  // Nothing claimed it. CLIs released before the dedicated type send the generic one.
-  const unclassified = toHeterogeneousRunError(
-    error as ChatMessageError,
-    agentType,
-  ) as HeterogeneousFinishError;
-  if (isHeteroStatusGuideErrorData(error.body)) return unclassified;
-
-  const body = error.body;
-  const bodyDetails = body
-    ? [body.message, body.error, body.stderr]
-        .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-        .join('\n')
-    : '';
-  const detail = [error.message, bodyDetails].filter(Boolean).join('\n');
-  const classified = classifyHeteroProcessFailure({ agentType, detail });
-
-  if (!classified) return unclassified;
-
-  return toHeterogeneousRunError({
-    body: { ...classified },
-    message: classified.message,
-    type,
-  }) as HeterogeneousFinishError;
-};
 
 /**
  * User-facing failure for a run whose events ingest refused. Deliberately not a
@@ -613,7 +567,9 @@ export class HeterogeneousAgentService {
       ? undefined
       : rejection
         ? buildIngestRejectionError(rejection)
-        : normalizeHeterogeneousFinishError(agentType, reported?.events[0]);
+        : normalizeHeterogeneousFinishError(agentType, reported?.events[0], {
+            fallbackOnMissing: result === 'error',
+          });
 
     if (rejection) {
       log(
