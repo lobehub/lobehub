@@ -38,7 +38,7 @@ import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
-import { hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { ENGINE_REDIS, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { registerWorksForOperation } from '@/server/services/workRegistration';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
@@ -196,6 +196,22 @@ describe('every event', () => {
     expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
     expect(values.followUps.startNext).toHaveBeenCalledTimes(1);
   });
+
+  it.each([undefined, ENGINE_REDIS])(
+    'is confirmed once its turn is gone, wherever its keys are (%s)',
+    async (hostStore) => {
+      const [main, engine] = [memoryStore(), memoryStore()];
+      const values = { ...services(), stores: hostStores(main, engine) };
+      await db.update(agentOperations).set({ metadata: { turn: { hostStore } } as never });
+      const [message, other] = [finished(), finished()];
+      await new TurnEvents(values).handle(message);
+      await db.delete(agentOperations).where(eq(agentOperations.id, ids.turn));
+      // Nothing says any more which of the two has it, and one may be away.
+      vi.spyOn(hostStore ? main : engine, 'get').mockRejectedValue(new Error('away'));
+      await new TurnEvents(values).handle(message);
+      expect(await codeOf(new TurnEvents(values).handle(other))).toBe(Code.NotFound);
+    },
+  );
 
   it('does not repeat the steps that were done when a later one failed', async () => {
     const values = services();

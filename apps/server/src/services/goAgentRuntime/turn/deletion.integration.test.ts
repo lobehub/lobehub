@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { SessionModel } from '@/database/models/session';
@@ -18,6 +18,7 @@ import {
 } from '@/database/schemas';
 import { sourceBinding } from '@/database/utils/operationSource';
 import { registerTurnDeletion } from '@/database/utils/turnDeletion';
+import { hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment, ids, seed } from '../host/host.testHelper';
@@ -248,4 +249,34 @@ it('reaches the turns of a deleted agent, also in threads of topics that stay', 
     turnId,
     'op_1798459200000_agt_a_tpc_thread_go_0123456789abcdef',
   ]);
+});
+
+describe('while the keys of turns are in two stores', () => {
+  const [main, engine] = [memoryStore(), memoryStore()];
+  const names = ['a', 'b'].map((end) => `op_1798459200000_agt_a_tpc_${end}_go_0123456789abcdef`);
+  beforeEach(async () => {
+    turn = fakeTurn(db, undefined, hostStores(main, engine));
+    for (const id of names) await add(id);
+    // As the deletion of the topic leaves them.
+    await db.update(agentOperations).set({ topicId: null });
+  });
+  afterEach(async () => {
+    for (const store of [main, engine])
+      for (const id of names) await store.done('turn:deleted', id);
+  });
+
+  it('cleans up what waits in either', async () => {
+    // A later server notes them there.
+    await main.enqueue('turn:deleted', [names[0]]);
+    await engine.enqueue('turn:deleted', [names[1]]);
+    expect(await drainDeleted(turn)).toBe(false);
+    expect(purged().sort()).toEqual(names);
+  });
+
+  it('cleans up what waits in one while the other is away, and says so', async () => {
+    await main.enqueue('turn:deleted', [names[0]]);
+    vi.spyOn(engine, 'claim').mockRejectedValue(new Error('away'));
+    await expect(drainDeleted(turn)).rejects.toThrow('away');
+    expect(purged()).toEqual([names[0]]);
+  });
 });
