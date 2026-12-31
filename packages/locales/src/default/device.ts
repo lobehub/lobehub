@@ -375,14 +375,11 @@ export default {
   'streaming.rdp.certificateRefused': "The PC's certificate was not trusted, so nothing was sent.",
   'streaming.rdp.failedCode':
     'Remote Desktop did not start ({{code}}). Try again; if it keeps happening, send us this code.',
-  'streaming.rdp.account': 'Windows username or DOMAIN\\user',
   'streaming.rdp.certificate': 'Verify the certificate for {{name}}',
   'streaming.rdp.choose':
     'Windows can read, change, and delete files in this folder during the session. Open Transfer in This PC to copy files.',
-  'streaming.rdp.clipboard': 'Sync copied text and files while this window is active',
   'streaming.rdp.clipboardPermission':
     'Allow clipboard access for LobeHub Remote in macOS settings to sync copied text.',
-  'streaming.rdp.connect': 'Connect and lock Windows screen',
   'streaming.rdp.connecting': 'Connecting to Windows Remote Desktop…',
   'streaming.rdp.copied': '{{name}} is in This PC › LobeHub on {{computer}}.',
   'streaming.rdp.copiedMany': '{{count}} items are in This PC › LobeHub on {{computer}}.',
@@ -396,24 +393,27 @@ export default {
   'streaming.rdp.leave': 'Back to the normal stream',
   'streaming.rdp.driverRestart':
     "Windows' display driver restarted. Reconnecting high-performance mode…",
-  'streaming.rdp.fps60': 'Up to 60 frames per second (Windows uses 30 otherwise)',
-  'streaming.rdp.udp': 'Smoother on weak networks (UDP)',
   'streaming.rdp.udpFallback':
     'The UDP connection dropped. Reconnecting high-performance mode over TCP…',
+  'streaming.rdp.username': 'Windows username',
   'streaming.rdp.failed':
     'Could not sign in. Check the certificate, Windows password, and remote access permissions.',
   'streaming.rdp.filesFailed':
     'The files copied on Windows could not be put on this Mac’s clipboard.',
   'streaming.rdp.filesTooLarge':
     'What was copied on Windows is over {{size}}, so it stayed there. Copy it into This PC › LobeHub on {{computer}} instead.',
-  'streaming.rdp.folder': 'Choose a folder to share with Windows',
-  'streaming.rdp.lock':
-    'Signing in locks the screen on the Windows PC and may interrupt someone using it. Disconnecting leaves it locked. Sign in with your account password. A PIN won’t work.',
-  'streaming.rdp.login': 'Connect to {{name}} with RDP?',
   'streaming.rdp.mode': 'High Performance (RDP)',
   'streaming.rdp.noPicture': 'Windows desktop unavailable',
-  'streaming.rdp.password': 'Windows account password',
+  'streaming.rdp.options': 'Options',
+  'streaming.rdp.optClipboard': 'Sync clipboard',
+  'streaming.rdp.optFolder': 'Share a folder with Windows',
+  'streaming.rdp.optFps60': '60 fps',
+  'streaming.rdp.optUdp': 'UDP (smoother on weak networks)',
+  'streaming.rdp.password': 'Password (not your PIN)',
   'streaming.rdp.required': 'Enter your Windows username and password.',
+  'streaming.rdp.signIn': 'Connect',
+  'streaming.rdp.signInNote': "Windows locks this PC's screen while you're connected.",
+  'streaming.rdp.signInTitle': 'Sign in to {{name}}',
   'streaming.rdp.resume': 'If the Windows PC is locked, unlock it there and try again.',
   'streaming.rdp.scale': 'Remote Desktop Scale',
   'streaming.rdp.scaleFast': 'Fast',

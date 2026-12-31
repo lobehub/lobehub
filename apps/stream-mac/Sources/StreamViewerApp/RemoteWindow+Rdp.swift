@@ -23,67 +23,54 @@ extension RemoteWindow {
 
   private func askForRdp() {
     guard bar.rdpAvailable, state == "connected", rdp == nil, window.attachedSheet == nil else { return }
-    let dialog = NSAlert()
-    dialog.messageText = T("streaming.rdp.login", ["name": window.title])
-    dialog.informativeText = T("streaming.rdp.lock")
-    let account = NSTextField()
-    account.placeholderString = T("streaming.rdp.account")
-    let password = NSSecureTextField()
-    password.placeholderString = T("streaming.rdp.password")
-    let clipboard = NSButton(checkboxWithTitle: T("streaming.rdp.clipboard"), target: nil, action: nil)
-    let files = NSButton(checkboxWithTitle: T("streaming.rdp.folder"), target: nil, action: nil)
     let udpPreference = RdpUdpPreference(deviceId: deviceId)
-    let udp = NSButton(checkboxWithTitle: T("streaming.rdp.udp"), target: nil, action: nil)
-    udp.state = udpPreference.read() ? .on : .off
     let fpsPreference = RdpFrameRatePreference(deviceId: deviceId)
-    let fps = NSButton(checkboxWithTitle: T("streaming.rdp.fps60"), target: nil, action: nil)
-    fps.state = fpsPreference.read() ? .on : .off
-    let fields = NSStackView(views: [account, password, clipboard, files, udp, fps])
-    fields.orientation = .vertical
-    fields.alignment = .leading
-    fields.spacing = 8
-    fields.frame = NSRect(x: 0, y: 0, width: 340, height: 178)
-    account.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
-    password.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
-    dialog.accessoryView = fields
-    dialog.addButton(withTitle: T("streaming.rdp.connect"))
-    dialog.addButton(withTitle: T("streaming.files.cancel"))
     // The sign-in that worked before on this PC, else the account the PC named: Connect is all it takes.
     let filled = RdpCredentials.filled(saved: RdpCredentials.standard.saved(device: deviceId), offered: rdpAccount)
-    account.stringValue = filled.account
-    password.stringValue = filled.password
-    dialog.window.initialFirstResponder = filled.account.isEmpty ? account : filled.password.isEmpty ? password : dialog.buttons[0]
-    dialog.beginSheetModal(for: window) { [weak self] result in
-      defer { password.stringValue = "" }
-      guard let self, result == .alertFirstButtonReturn else { return }
-      let user = account.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !user.isEmpty, !password.stringValue.isEmpty else {
-        self.showToast(T("streaming.rdp.required"))
-        return
-      }
-      udpPreference.write(udp.state == .on)
-      fpsPreference.write(fps.state == .on)
-      var folder: URL?
-      if files.state == .on {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.message = T("streaming.rdp.choose")
-        guard panel.runModal() == .OK, let chosen = panel.url else { return }
-        folder = chosen
-      }
-      // The screen's size to start with; once Display Control is up the window's size drives it.
-      let screen = (self.window.screen ?? NSScreen.main)?.visibleFrame.size ?? self.view.bounds.size
-      let layout = RdpDisplay.initial(screen: screen, backing: self.window.backingScaleFactor,
-                                      scale: RdpScalePreference(deviceId: self.deviceId).read())
-      let login = RdpLogin(account: user, password: password.stringValue, drive: self.rdpTransferFolder(), folder: folder,
-                           clipboard: clipboard.state == .on, udp: udp.state == .on, layout: layout)
-      // Unticked asks for 30 too: a 60 this PC set for an earlier connection is taken back.
-      self.rdpFrameRate.ask(fps: fps.state == .on ? 60 : 30, send: { [link = self.link] in link.send(.rdpFrameRate(.init(fps: $0))) },
-                            after: { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }) { [weak self] in
-        self?.startRdp(login)
-      }
+    let panel = RdpSignInPanel(name: window.title, account: filled.account, password: filled.password,
+                               udp: udpPreference.read(), fps60: fpsPreference.read())
+    let sheet = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+    sheet.contentView = panel
+    panel.layoutSubtreeIfNeeded()
+    sheet.setContentSize(panel.fittingSize)
+    sheet.initialFirstResponder = panel.firstField
+    let close = { [weak self, weak sheet] in
+      guard let self, let sheet else { return }
+      self.window.endSheet(sheet)
+      self.window.makeFirstResponder(self.view)
+    }
+    panel.onCancel = close
+    panel.onConnect = { [weak self] choice in
+      close()
+      guard let self else { return }
+      udpPreference.write(choice.udp)
+      fpsPreference.write(choice.fps60)
+      self.connectRdp(choice)
+    }
+    window.beginSheet(sheet)
+  }
+
+  private func connectRdp(_ choice: RdpSignInChoice) {
+    var folder: URL?
+    if choice.folder {
+      let panel = NSOpenPanel()
+      panel.canChooseDirectories = true
+      panel.canChooseFiles = false
+      panel.canCreateDirectories = true
+      panel.message = T("streaming.rdp.choose")
+      guard panel.runModal() == .OK, let chosen = panel.url else { return }
+      folder = chosen
+    }
+    // The screen's size to start with; once Display Control is up the window's size drives it.
+    let screen = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? view.bounds.size
+    let layout = RdpDisplay.initial(screen: screen, backing: window.backingScaleFactor,
+                                    scale: RdpScalePreference(deviceId: deviceId).read())
+    let login = RdpLogin(account: choice.account, password: choice.password, drive: rdpTransferFolder(), folder: folder,
+                         clipboard: choice.clipboard, udp: choice.udp, layout: layout)
+    // Unticked asks for 30 too: a 60 this PC set for an earlier connection is taken back.
+    rdpFrameRate.ask(fps: choice.fps60 ? 60 : 30, send: { [link] in link.send(.rdpFrameRate(.init(fps: $0))) },
+                     after: { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }) { [weak self] in
+      self?.startRdp(login)
     }
   }
 
