@@ -89,6 +89,10 @@ final class ComputerTile: NSView {
     let dot = HomeStyle.dot(online: computer.device.online)
     let name = HomeStyle.label(computer.device.name, weight: .semibold)
     let status = HomeStyle.label(HomeStyle.status(computer.device, connection: computer.lastConnection), size: 11, color: .secondaryLabelColor)
+    // A long "Last time" line truncates; it never widens the sidebar.
+    status.lineBreakMode = .byTruncatingTail
+    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    status.toolTip = status.stringValue
     for view in [picture, dot, name, status] { addSubview(view) }
     NSLayoutConstraint.activate([
       picture.topAnchor.constraint(equalTo: topAnchor, constant: 6),
