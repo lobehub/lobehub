@@ -19,10 +19,13 @@ const styles = stylex.create({
     paddingInlineEnd: '16px',
     borderRadius: cssVar.borderRadius,
   },
+  // BaseListItem's root gives the row its own radius on the same element, and
+  // StyleX orders two atomic rules for one property by build, not by argument:
+  // !important keeps the flat mobile row square.
   mobile: {
     marginBlock: 0,
     paddingInlineStart: densityTokens['--lobe-density-content-gap'],
-    borderRadius: 0,
+    borderRadius: '0 !important',
   },
   title: {
     lineHeight: 1.2,
@@ -68,10 +71,10 @@ const ListItem = memo<
       actions={actions}
       active={mobile ? false : active}
       avatar={avatarRender}
+      className={stylex.props(styles.container, mobile && styles.mobile).className}
       ref={ref}
       showAction={actions && (isHovering || showAction || mobile)}
       title={<span {...stylex.props(styles.title)}>{title}</span>}
-      xstyle={[styles.container, mobile && styles.mobile]}
       {...(props as any)}
     />
   );

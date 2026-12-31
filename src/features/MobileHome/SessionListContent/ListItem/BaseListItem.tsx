@@ -41,7 +41,6 @@ const BaseListItem = memo<ListItemProps>(
     addon,
     pin,
     styles: customStyles,
-    xstyle,
     ...rest
   }) => {
     const loadingNode = <Icon spin icon={Loader2} />;
@@ -85,10 +84,7 @@ const BaseListItem = memo<ListItemProps>(
         padding={12}
         ref={ref}
         style={style}
-        className={cx(
-          stylex.props(styles.root, active && styles.active, xstyle).className,
-          className,
-        )}
+        className={cx(stylex.props(styles.root, active && styles.active).className, className)}
         onMouseEnter={() => {
           onHoverChange?.(true);
         }}
