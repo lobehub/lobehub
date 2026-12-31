@@ -1,13 +1,16 @@
 // @vitest-environment node
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FileLoaderInterface } from '../../types';
 import { PdfLoader, resolveCMapUrl } from './index';
+
+vi.mock('node:module', { spy: true });
 
 // Ensure you have placed a test.pdf file in the fixtures directory
 const fixturePath = (filename: string) => path.join(__dirname, `./fixtures/${filename}`);
@@ -65,6 +68,20 @@ describe('PdfLoader', () => {
         await rm(dir, { force: true, recursive: true });
       }
     });
+  });
+
+  it('reads a PDF with embedded mappings when pdfjs-dist cannot be resolved', async () => {
+    const bundledRequire = createRequire(import.meta.url);
+    const resolve = vi.spyOn(bundledRequire, 'resolve').mockImplementation(() => {
+      throw new Error("Cannot find module 'pdfjs-dist/package.json'");
+    });
+    vi.mocked(createRequire).mockReturnValueOnce(bundledRequire);
+
+    const pages = await loader.loadPages(testFile);
+
+    expect(resolve).toHaveBeenCalledWith('pdfjs-dist/package.json');
+    expect(pages[0].metadata.error).toBeUndefined();
+    expect(pages[0].pageContent).toContain('Pages');
   });
 
   it('keeps CJK text from predefined PDF character maps', async () => {
