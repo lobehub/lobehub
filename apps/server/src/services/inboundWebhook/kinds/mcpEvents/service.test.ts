@@ -478,7 +478,7 @@ describe('creating an event subscription', () => {
   );
 
   it('creates the subscription under the limits of its scope', async () => {
-    const limits = { perMember: 3, topic: 1, user: 2 };
+    const limits = { topic: 1, user: 2, workspace: 3 };
     mocks.limits.mockResolvedValueOnce(limits);
     await service().subscribeEvent(args);
     expect(mocks.limits).toHaveBeenCalledWith({ userId: 'user', workspaceId: undefined });
