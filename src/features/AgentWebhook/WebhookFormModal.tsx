@@ -5,6 +5,7 @@ import type {
   InboundWebhookDeliverySelection,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
+  InboundWebhookPlanLimit,
   InboundWebhookRouteItem,
 } from '@lobechat/types';
 import {
@@ -30,6 +31,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import WebhookPlanUpgrade from '@/business/client/features/WebhookPlanUpgrade';
 import AsyncError from '@/components/AsyncError';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
@@ -39,6 +41,7 @@ import CloseOnNavigate from './CloseOnNavigate';
 import { useWebhookDeliveryTargets, webhookDeliveryTargets } from './deliveryTargets';
 import FormField from './FormField';
 import { KeyReveal } from './KeyReveal';
+import { planLimitTitle, readPlanLimit } from './planLimit';
 import RouteList from './RouteList';
 import TopicPicker from './TopicPicker';
 import type { WebhookTopicOption } from './useWebhookTopics';
@@ -53,10 +56,12 @@ interface WebhookFormProps {
   agentId: string;
   /** Edit this webhook; absent: create one. */
   item?: InboundWebhookItem;
+  /** The plan refused the creation; the page behind can say so too. */
+  onRefused?: () => void;
   onSaved: (item: InboundWebhookItem) => void;
 }
 
-const WebhookForm = ({ agentId, item: initialItem, onSaved }: WebhookFormProps) => {
+const WebhookForm = ({ agentId, item: initialItem, onRefused, onSaved }: WebhookFormProps) => {
   const { t } = useTranslation('agent');
   const { close } = useModalContext();
   // Kept in sync when Channel routes are added, edited, paused or removed inside this modal.
@@ -107,6 +112,7 @@ const WebhookForm = ({ agentId, item: initialItem, onSaved }: WebhookFormProps) 
   const [saving, setSaving] = useState(false);
   /** Save/create failure, shown above the submit button: the modal stays open with the user's input. */
   const [error, setError] = useState<InlineErrorState | null>(null);
+  const [planLimit, setPlanLimit] = useState<InboundWebhookPlanLimit>();
   // Set once a new webhook exists; the modal then shows its URL and its key, this one time.
   const [created, setCreated] = useState<InboundWebhookItemWithSecret>();
 
@@ -118,6 +124,7 @@ const WebhookForm = ({ agentId, item: initialItem, onSaved }: WebhookFormProps) 
   const submit = async () => {
     setSaving(true);
     setError(null);
+    setPlanLimit(undefined);
     try {
       const settings = {
         autoApprove,
@@ -155,9 +162,14 @@ const WebhookForm = ({ agentId, item: initialItem, onSaved }: WebhookFormProps) 
       }
     } catch (err) {
       console.error(err);
-      setError(
-        toInlineError(t(item ? 'webhook.form.saveFailed' : 'webhook.form.createFailed'), err),
-      );
+      const refusedBy = readPlanLimit(err);
+      if (refusedBy) {
+        setPlanLimit(refusedBy);
+        onRefused?.();
+      } else
+        setError(
+          toInlineError(t(item ? 'webhook.form.saveFailed' : 'webhook.form.createFailed'), err),
+        );
     } finally {
       setSaving(false);
     }
@@ -333,6 +345,12 @@ const WebhookForm = ({ agentId, item: initialItem, onSaved }: WebhookFormProps) 
         </span>
       </Flexbox>
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
+      {planLimit && (
+        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
+          <InlineErrorText>{planLimitTitle(t, planLimit)}</InlineErrorText>
+          <WebhookPlanUpgrade code={planLimit.code} />
+        </Flexbox>
+      )}
       <Button
         block
         disabled={channelsEnabled && !item && !targets.data && delivery !== null}

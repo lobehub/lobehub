@@ -44,6 +44,9 @@ class InboundWebhookService {
 
   delete = async (id: string) => lambdaClient.inboundWebhook.delete.mutate({ id });
 
+  /** What the plan holds against creating another webhook here; null when nothing. */
+  getPlanLimit = async () => lambdaClient.inboundWebhook.planLimit.query();
+
   getDeliveryTargets = async (agentId: string) =>
     lambdaClient.inboundWebhook.deliveryTargets.query({ agentId });
 

@@ -23,6 +23,7 @@ interface RouterTestContext {
 const boundary = vi.hoisted(() => ({
   canEdit: vi.fn(),
   enabled: vi.fn(),
+  limits: vi.fn(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
@@ -32,6 +33,9 @@ vi.mock('@/envs/app', async (importOriginal) => {
   const actual = await importOriginal<typeof AppEnvModule>();
   return { appEnv: { ...actual.appEnv, APP_URL: 'https://app.test' } };
 });
+vi.mock('@/business/server/inboundWebhookLimits', () => ({
+  getInboundWebhookLimits: boundary.limits,
+}));
 vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
   isWebhookEnabled: boundary.enabled,
 }));
@@ -107,6 +111,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   boundary.enabled.mockResolvedValue(true);
   boundary.canEdit.mockResolvedValue(undefined);
+  boundary.limits.mockResolvedValue(null);
   await db.delete(users);
   await db.insert(users).values([{ id: creator }, { id: colleague }]);
   await db
@@ -150,6 +155,29 @@ describe('generic webhook management', () => {
     expect(JSON.stringify(await caller().update({ id: item.id, name: 'CI 2' }))).not.toContain(
       secret,
     );
+  });
+
+  it('tells the client which plan limit refuses a webhook, before and after it tries', async () => {
+    expect(await caller().planLimit()).toBeNull();
+
+    boundary.limits.mockResolvedValue({ topic: 10, user: 1, workspace: 1 });
+    expect(await caller().planLimit()).toBeNull();
+    await caller().create({ agentId });
+    const full = { code: 'plan_limit_reached', limit: 1, scope: 'user' };
+    expect(await caller().planLimit()).toEqual(full);
+    await expect(caller().create({ agentId })).rejects.toMatchObject({
+      cause: { data: full },
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('upgrade the plan'),
+    });
+
+    boundary.limits.mockResolvedValue({ topic: 10, user: 0, workspace: 0 });
+    const unavailable = { code: 'plan_unavailable', limit: 0, scope: 'workspace' };
+    expect(await inWorkspace(creator).planLimit()).toEqual(unavailable);
+    await expect(inWorkspace(creator).create({ agentId: `${agentId}-ws` })).rejects.toMatchObject({
+      cause: { data: unavailable },
+      code: 'FORBIDDEN',
+    });
   });
 
   it('keeps the identifier the Agent knows it by when people rename it', async () => {

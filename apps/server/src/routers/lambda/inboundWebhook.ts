@@ -2,6 +2,7 @@ import type {
   InboundWebhookDeliveryPage,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
+  InboundWebhookPlanLimit,
 } from '@lobechat/types';
 import {
   GENERIC_WEBHOOK_TOPIC_MODES,
@@ -31,6 +32,8 @@ const TRPC_CODES = {
   disabled: 'NOT_FOUND',
   forbidden: 'FORBIDDEN',
   not_found: 'NOT_FOUND',
+  plan_limit_reached: 'FORBIDDEN',
+  plan_unavailable: 'FORBIDDEN',
   rate_limited: 'TOO_MANY_REQUESTS',
 } as const;
 
@@ -40,7 +43,12 @@ const run = async <T>(fn: () => Promise<T>): Promise<T> => {
     return await fn();
   } catch (error) {
     if (error instanceof InboundWebhookManageError)
-      throw new TRPCError({ code: TRPC_CODES[error.code], message: error.message });
+      throw new TRPCError({
+        // Reaches the client as `data.errorData`.
+        ...(error.planLimit && { cause: { data: error.planLimit } }),
+        code: TRPC_CODES[error.code],
+        message: error.message,
+      });
     throw error;
   }
 };
@@ -124,6 +132,10 @@ export const inboundWebhookRouter = router({
     .query(({ ctx, input }): Promise<InboundWebhookItem[]> =>
       run(() => ctx.webhooks.list({ agentId: input?.agentId, kind: input?.kind })),
     ),
+  /** Whether the plan lets the caller create another webhook here: null, or what stops it. */
+  planLimit: procedure.query(({ ctx }): Promise<InboundWebhookPlanLimit | null> =>
+    run(() => ctx.webhooks.planLimit()),
+  ),
   /**
    * Issue a new key, shown this once; the old key stops working at once. The URL stays, but a
    * caller that sends the key as `?key=` needs the new key in its URL.

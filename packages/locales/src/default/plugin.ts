@@ -140,6 +140,10 @@ export default {
   'builtins.builtin-mcp-events.error.limit_reached':
     'Subscription limit reached. Delete one in Settings › Automations first',
   'builtins.builtin-mcp-events.error.not_found': 'This agent has no such subscription of yours',
+  'builtins.builtin-mcp-events.error.plan_limit_reached':
+    "Your plan's limit of webhooks and event subscriptions is reached. Delete one you no longer use, or upgrade",
+  'builtins.builtin-mcp-events.error.plan_unavailable':
+    "Your plan doesn't include event subscriptions",
   'builtins.builtin-mcp-events.error.rate_limited':
     'Checked moments ago. Wait 30 seconds, then check again',
   'builtins.builtin-mcp-events.error.unknown': "The subscription request didn't finish",
@@ -227,6 +231,9 @@ export default {
   'builtins.builtin-webhook.error.not_found': "This agent doesn't have that webhook",
   'builtins.builtin-webhook.error.not_in_channel':
     'This action needs the channel or thread for the selected destination',
+  'builtins.builtin-webhook.error.plan_limit_reached':
+    "Your plan's limit of webhooks and event subscriptions is reached. Delete one you no longer use, or upgrade",
+  'builtins.builtin-webhook.error.plan_unavailable': "Your plan doesn't include webhooks",
   'builtins.builtin-webhook.error.rate_limited':
     'Too many requests. Wait a moment, or delete a webhook you no longer use',
   'builtins.builtin-webhook.error.unknown': "The webhook request didn't finish",

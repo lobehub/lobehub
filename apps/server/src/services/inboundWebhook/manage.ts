@@ -7,11 +7,13 @@ import type {
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
   InboundWebhookKind,
+  InboundWebhookPlanLimit,
   InboundWebhookRouteItem,
 } from '@lobechat/types';
 
 import { assertChannelDelivery, ChannelDeliveryError } from '@/business/server/channel/runDelivery';
 import { listAgentDeliveryTargets } from '@/business/server/channel/webhookDeliveryTargets';
+import { getInboundWebhookLimits } from '@/business/server/inboundWebhookLimits';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import {
   InboundWebhookConfigConflictError,
@@ -42,12 +44,20 @@ import {
 import { removeInboundWebhook } from './lifecycle';
 
 export type InboundWebhookManageErrorCode =
-  'bad_request' | 'conflict' | 'disabled' | 'forbidden' | 'not_found' | 'rate_limited';
+  | 'bad_request'
+  | 'conflict'
+  | 'disabled'
+  | 'forbidden'
+  | 'not_found'
+  | 'rate_limited'
+  | InboundWebhookPlanLimit['code'];
 
 export class InboundWebhookManageError extends Error {
   constructor(
     readonly code: InboundWebhookManageErrorCode,
     message: string,
+    /** Set when the plan refused the creation, so a client can offer an upgrade. */
+    readonly planLimit?: InboundWebhookPlanLimit,
   ) {
     super(message);
     this.name = 'InboundWebhookManageError';
@@ -90,7 +100,11 @@ const toManageError = (error: unknown) => {
   if (error instanceof ChannelDeliveryError)
     return new InboundWebhookManageError('bad_request', error.message);
   if (error instanceof InboundWebhookLimitError)
-    return new InboundWebhookManageError('rate_limited', error.message);
+    return new InboundWebhookManageError(
+      error.planLimit?.code ?? 'rate_limited',
+      error.message,
+      error.planLimit,
+    );
   return error;
 };
 
@@ -211,6 +225,14 @@ export class InboundWebhookManager {
       const row = await this.model.findById(id);
       if (!row) throw notFound();
       return this.item(row);
+    });
+  }
+
+  /** What keeps the caller from creating another webhook here; null when nothing does. */
+  planLimit(): Promise<InboundWebhookPlanLimit | null> {
+    return guard(async () => {
+      const limits = await getInboundWebhookLimits(this.ownScope);
+      return limits && this.model.findMetPlanLimit(limits);
     });
   }
 

@@ -3,6 +3,18 @@ import { z } from 'zod';
 export const INBOUND_WEBHOOK_KINDS = ['mcp_events', 'generic'] as const;
 export type InboundWebhookKind = (typeof INBOUND_WEBHOOK_KINDS)[number];
 
+/**
+ * Why the plan lets no more webhooks be created: it has none at all (`plan_unavailable`), or as many
+ * as it allows exist (`plan_limit_reached`). All kinds count together. Only a deployment that sets
+ * limits reports one.
+ */
+export interface InboundWebhookPlanLimit {
+  code: 'plan_limit_reached' | 'plan_unavailable';
+  limit: number;
+  /** Whose limit it is: one person's in the scope, or the whole workspace's. */
+  scope: 'user' | 'workspace';
+}
+
 export const INBOUND_WEBHOOK_STATUSES = [
   'pending',
   'active',

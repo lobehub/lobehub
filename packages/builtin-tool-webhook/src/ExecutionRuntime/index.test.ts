@@ -327,19 +327,24 @@ describe('webhook tool: results and errors', () => {
     expect(calls.state).toEqual({ calls: [], nextCursor: cursor, webhookId: ID });
   });
 
-  it.each(['bad_request', 'disabled', 'forbidden', 'not_found', 'rate_limited'])(
-    'passes the manager code %s through to state and the error envelope',
-    async (code) => {
-      const { runtime, service } = setup();
-      service.list.mockRejectedValue(Object.assign(new Error('A readable error'), { code }));
-      expect(await runtime.listWebhooks()).toEqual({
-        content: 'A readable error',
-        error: { message: 'A readable error', type: code },
-        state: { error: { code, message: 'A readable error' } },
-        success: false,
-      });
-    },
-  );
+  it.each([
+    'bad_request',
+    'disabled',
+    'forbidden',
+    'not_found',
+    'plan_limit_reached',
+    'plan_unavailable',
+    'rate_limited',
+  ])('passes the manager code %s through to state and the error envelope', async (code) => {
+    const { runtime, service } = setup();
+    service.list.mockRejectedValue(Object.assign(new Error('A readable error'), { code }));
+    expect(await runtime.listWebhooks()).toEqual({
+      content: 'A readable error',
+      error: { message: 'A readable error', type: code },
+      state: { error: { code, message: 'A readable error' } },
+      success: false,
+    });
+  });
 
   it('normalizes foreign error codes to unknown', async () => {
     const { runtime, service } = setup();
