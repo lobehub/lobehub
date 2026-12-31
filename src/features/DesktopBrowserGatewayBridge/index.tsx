@@ -9,7 +9,7 @@ import { invokeExecutor } from '@/store/tool/slices/builtin/executors';
 import { openTabFromPage } from './openTabFromPage';
 import { toGatewayToolState } from './toGatewayToolState';
 
-const BROWSER_IDENTIFIER = 'lobe-browser';
+const BROWSER_IDENTIFIER = 'builtin-browser';
 
 /**
  * Desktop-only bridge for cloud-agent (gateway) browser tool calls, and for

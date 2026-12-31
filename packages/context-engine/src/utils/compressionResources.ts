@@ -23,17 +23,21 @@ interface ResourceRef {
   value: unknown;
 }
 
+const BROWSER_EXTRACTORS: Record<string, (args: any) => ResourceRef[]> = {
+  navigate: (args) => [{ kind: 'urls', value: args.url }],
+};
+
 /**
  * Tool arguments that name a resource, per `identifier` → `apiName`. Literal
  * copies of the builtin tool manifests (`lobe-local-system`, `lobe-cloud-sandbox`,
- * `lobe-web-browsing`, `lobe-browser`): context-engine does not depend on the
+ * `lobe-web-browsing`, `builtin-browser`): context-engine does not depend on the
  * tool packages. Searches, listings, commands and deletions are left out — they
  * name no single resource worth re-reading.
  */
 const ARGUMENT_EXTRACTORS: Record<string, Record<string, (args: any) => ResourceRef[]>> = {
-  'lobe-browser': {
-    navigate: (args) => [{ kind: 'urls', value: args.url }],
-  },
+  'builtin-browser': BROWSER_EXTRACTORS,
+  // Calls saved before the rename.
+  'lobe-browser': BROWSER_EXTRACTORS,
   'lobe-cloud-sandbox': {
     editFile: (args) => [{ kind: 'modifiedFiles', value: args.path }],
     moveFiles: (args) =>

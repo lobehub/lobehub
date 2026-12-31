@@ -257,7 +257,8 @@ const parseToolCallName = (name: unknown): { apiName?: string; identifier?: stri
   }
   return {};
 };
-const BROWSER = 'lobe-browser';
+/** The browser tool, and its name in results saved before the rename. */
+const BROWSERS = new Set<unknown>(['builtin-browser', 'lobe-browser']);
 const WEB_BROWSING = 'lobe-web-browsing';
 const MESSAGE = 'lobe-message';
 
@@ -1131,7 +1132,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       return undefined;
     }
 
-    if (identifier === BROWSER && apiName === 'snapshot') {
+    if (BROWSERS.has(identifier) && apiName === 'snapshot') {
       // Snapshots are interaction state (element refs for clicking) — they die
       // with the next navigation and are pure dead weight afterwards.
       return {
@@ -1140,7 +1141,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       };
     }
 
-    if (identifier === BROWSER && apiName === 'readPage') {
+    if (BROWSERS.has(identifier) && apiName === 'readPage') {
       // readPage is different: the extracted text is source material the model
       // may quote or summarize in its final answer, not interaction state.
       // Dropping it wholesale can lose the only copy of a source in a long

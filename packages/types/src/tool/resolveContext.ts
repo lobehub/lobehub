@@ -59,7 +59,7 @@ export interface BuiltinToolResolveContext {
    */
   libraryToolsMerged?: boolean;
   /**
-   * The run has no device and its browser (`lobe-browser`) is the one of the conversation's
+   * The run has no device and its browser (`builtin-browser`) is the one of the conversation's
    * sandbox. Lets a tool that only makes sense next to that browser leave every other run.
    */
   sandboxBrowser?: boolean;

@@ -1,6 +1,7 @@
 import { BrowserIdentifier, BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { BRANDING_NAME } from '@lobechat/business-const';
+import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { type DeviceClient } from '@lobechat/types';
 import debug from 'debug';
 
@@ -125,7 +126,7 @@ const buildCliOnlyDeviceBrowserResult = (
     : '';
   const message =
     `The active device (${deviceId}) is connected only through the \`lh connect\` CLI, ` +
-    `which has no browser installed, so lobe-browser cannot run there. ` +
+    `which has no browser installed, so builtin-browser cannot run there. ` +
     publicPageHint +
     `To enable it, ask the user to install agent-browser on that machine ` +
     `(\`npm i -g agent-browser && agent-browser install\`) and restart \`lh connect\`; ` +
@@ -148,7 +149,7 @@ export const BROWSER_DEVICE_UNVERIFIED_ERROR_CODE = 'BROWSER_DEVICE_UNVERIFIED';
 const buildUnverifiedCliBrowserResult = (deviceId: string, reason: string) => {
   const message =
     `Could not confirm whether the \`lh connect\` CLI on the active device (${deviceId}) ` +
-    `can run lobe-browser: its capability check did not answer (${reason}). ` +
+    `can run builtin-browser: its capability check did not answer (${reason}). ` +
     `Nothing was sent to the device. Retry shortly; if it keeps failing, ask the user to check ` +
     `that \`lh connect\` is still running on that machine.`;
   return {
@@ -219,7 +220,7 @@ export const browserRuntime: ServerRuntimeRegistration = {
         { clientKinds: ['cli'] },
       );
       if (!cli.ok) return { unverified: cli.reason };
-      if (cli.systemInfo.supportedTools?.includes(BrowserIdentifier)) return ['cli'];
+      if (cli.systemInfo.supportedTools?.includes(BROWSER_IDENTIFIER)) return ['cli'];
       log('cli-only device %s does not offer the browser tool', context.activeDeviceId);
       return 'unsupported';
     };
@@ -260,7 +261,8 @@ export const browserRuntime: ServerRuntimeRegistration = {
           {
             apiName: api.name,
             arguments: JSON.stringify(finalArgs),
-            identifier: BrowserIdentifier,
+            // Devices match this name exactly.
+            identifier: BROWSER_IDENTIFIER,
           },
           context.executionTimeoutMs,
         );

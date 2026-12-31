@@ -104,7 +104,7 @@ describe('browserRuntime', () => {
       ]);
       mockReadDeviceSystemInfo.mockResolvedValue({
         ok: true,
-        systemInfo: { supportedTools: [BrowserIdentifier] },
+        systemInfo: { supportedTools: ['lobe-browser'] },
       });
       mockExecuteToolCall.mockResolvedValue({ content: 'ok', success: true });
 
@@ -114,6 +114,8 @@ describe('browserRuntime', () => {
 
       expect(mockExecuteToolCall).toHaveBeenCalledTimes(2);
       expect(mockExecuteToolCall.mock.calls[0][0]).toMatchObject({ clientKinds: ['cli'] });
+      // Installed apps and CLIs only know the tool by its former name.
+      expect(mockExecuteToolCall.mock.calls[0][1]).toMatchObject({ identifier: 'lobe-browser' });
       // The target is resolved once per runtime, not per call.
       expect(mockReadDeviceSystemInfo).toHaveBeenCalledTimes(1);
     });
@@ -126,7 +128,7 @@ describe('browserRuntime', () => {
       ]);
       mockReadDeviceSystemInfo
         .mockResolvedValueOnce({ ok: false, reason: 'TIMEOUT' })
-        .mockResolvedValueOnce({ ok: true, systemInfo: { supportedTools: [BrowserIdentifier] } });
+        .mockResolvedValueOnce({ ok: true, systemInfo: { supportedTools: ['lobe-browser'] } });
       mockExecuteToolCall.mockResolvedValue({ content: 'ok', success: true });
 
       const runtime = browserRuntime.factory(context);
@@ -162,7 +164,7 @@ describe('browserRuntime', () => {
       const result = await runtime.navigate({ url: 'https://example.com' });
 
       expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
-      // Both clients can serve lobe-browser now; the desktop's panel wins.
+      // Both clients can serve builtin-browser now; the desktop's panel wins.
       expect(mockExecuteToolCall.mock.calls[0][0]).toMatchObject({ clientKinds: ['desktop'] });
       expect(mockReadDeviceSystemInfo).not.toHaveBeenCalled();
       expect(result.success).toBe(true);
@@ -332,7 +334,7 @@ describe('browserRuntime', () => {
       const context: ToolExecutionContext = {
         agentId: 'agt-1',
         toolManifestMap: {
-          'lobe-browser': {} as any,
+          'builtin-browser': {} as any,
         },
         userId: 'user-1',
       };

@@ -142,13 +142,13 @@ describe('resolveToolRules', () => {
 
     const localNotReady = resolveToolRules(request({ executionTarget: 'local' }));
     expect(localNotReady.rules['lobe-local-system']).toBe(false);
-    expect(localNotReady.rules['lobe-browser']).toBe(false);
+    expect(localNotReady.rules['builtin-browser']).toBe(false);
 
     const localReady = resolveToolRules(
       request({ executionTarget: 'local', localExecutionReady: true }),
     );
     expect(localReady.rules['lobe-local-system']).toBe(true);
-    expect(localReady.rules['lobe-browser']).toBe(true);
+    expect(localReady.rules['builtin-browser']).toBe(true);
     expect(localReady.rules['lobe-cloud-sandbox']).toBe(false);
 
     const disabledLocal = resolveToolRules(
@@ -184,21 +184,21 @@ describe('resolveToolRules', () => {
           localExecutionReady: true,
         }),
       );
-    expect(onDevice(['lobe-browser']).rules['lobe-browser']).toBe(true);
-    expect(onDevice([]).rules['lobe-browser']).toBe(false);
+    expect(onDevice(['builtin-browser']).rules['builtin-browser']).toBe(true);
+    expect(onDevice([]).rules['builtin-browser']).toBe(false);
 
     const sandbox = request({ executionTarget: 'sandbox' });
-    expect(resolveToolRules(sandbox).rules['lobe-browser']).toBe(false);
-    expect(resolveToolRules({ ...sandbox, sandboxBrowserReady: true }).rules['lobe-browser']).toBe(
-      true,
-    );
+    expect(resolveToolRules(sandbox).rules['builtin-browser']).toBe(false);
+    expect(
+      resolveToolRules({ ...sandbox, sandboxBrowserReady: true }).rules['builtin-browser'],
+    ).toBe(true);
     // An outside sender's run stays walled off.
     expect(
       resolveToolRules({
         ...sandbox,
         deviceAccess: { canUseDevice: false, deviceLocked: false },
         sandboxBrowserReady: true,
-      }).excludedIdentifiers.has('lobe-browser'),
+      }).excludedIdentifiers.has('builtin-browser'),
     ).toBe(true);
   });
 
@@ -249,7 +249,7 @@ describe('resolveToolRules', () => {
         'builtin-mcp-events',
         'lobe-local-system',
         'lobe-remote-device',
-        'lobe-browser',
+        'builtin-browser',
         AuvManifest.identifier,
       ]),
     );

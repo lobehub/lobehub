@@ -86,7 +86,7 @@ export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>
   'lobe-a2ui': ['readCardDocs'],
   'lobe-activator': ['activateTools'],
   'lobe-agent-documents': ['readDocument', 'listDocuments'],
-  'lobe-browser': ['snapshot', 'screenshot', 'readPage', 'listTabs'],
+  'builtin-browser': ['snapshot', 'screenshot', 'readPage', 'listTabs'],
   'lobe-canvas': ['readCanvasGuide', 'readCanvas', 'listCanvases'],
   'lobe-cloud-sandbox': [
     'listFiles',

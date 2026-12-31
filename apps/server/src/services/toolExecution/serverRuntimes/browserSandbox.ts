@@ -160,7 +160,7 @@ export const usesBrowserOfSandbox = (
 type OpenedSandbox = Awaited<ReturnType<typeof openConversationSandbox>>;
 
 /**
- * `lobe-browser` for a run without a device: every call runs agent-browser in the conversation's
+ * `builtin-browser` for a run without a device: every call runs agent-browser in the conversation's
  * sandbox, with the same mapping and results as `lh connect` on a device.
  */
 export const createSandboxBrowserRuntime = (

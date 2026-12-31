@@ -19,6 +19,7 @@ var resourceLists = []struct {
 type resource struct{ list, argument, item string }
 
 var toolResources = map[string]resource{
+	"builtin-browser.navigate":          {list: "urls", argument: "url"},
 	"lobe-browser.navigate":             {list: "urls", argument: "url"},
 	"lobe-cloud-sandbox.editFile":       {list: "modifiedFiles", argument: "path"},
 	"lobe-cloud-sandbox.moveFiles":      {list: "modifiedFiles", argument: "operations", item: "destination"},

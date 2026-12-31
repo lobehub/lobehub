@@ -76,7 +76,7 @@ func TestNothingOfAVisitorGoesAroundTheFence(t *testing.T) {
 	}{
 		"another device":           {fenced(localSystem, "readFile", `{"path":"a"}`, "other"), closed},
 		"a fence without a device": {late, closed},
-		"the browser":              {fenced(browser, "navigate", `{"url":"https://a.test"}`, "laptop"), "The tool API lobe-browser:navigate is not available in this shared conversation."},
+		"the browser":              {fenced(browser, "navigate", `{"url":"https://a.test"}`, "laptop"), "The tool API builtin-browser:navigate is not available in this shared conversation."},
 		"Computer Use":             {fenced(computerUse, "runCommand", `{"command":"ls"}`, "laptop"), "The tool API builtin-computer-use:runCommand is not available in this shared conversation."},
 		"an MCP server":            {server, "MCP server 'tools' runs on the agent owner's own machine and is not available in shared conversations."},
 		// The owner opened a computer of their own, and then the agent moved.

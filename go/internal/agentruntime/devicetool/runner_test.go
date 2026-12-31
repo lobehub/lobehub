@@ -786,7 +786,7 @@ func TestPermission(t *testing.T) {
 	w.access.gone = false
 	visit := request(browser, "navigate", `{"url":"https://a.test"}`)
 	visit.Scope.Visitor = &agentruntimev1.Visitor{UserId: "bob"}
-	expect(t, w.run(visit), "The tool API lobe-browser:navigate is not available in this shared conversation.", false, "SHARE_GATE_BLOCKED")
+	expect(t, w.run(visit), "The tool API builtin-browser:navigate is not available in this shared conversation.", false, "SHARE_GATE_BLOCKED")
 	w.sent(0)
 }
 
@@ -1030,6 +1030,7 @@ func TestProgramsOfADevice(t *testing.T) {
 		request(browser, "listTabs", `{}`),
 		request(computerUse, "runCommand", `{"argv":["invoke","display.list"]}`),
 		request("tools", "run", `{}`),
+		request("lobe-browser", "listTabs", `{}`),
 	}
 	calls[2].Source = "mcp"
 	for i, call := range calls {
@@ -1042,7 +1043,12 @@ func TestProgramsOfADevice(t *testing.T) {
 	for i, call := range calls {
 		call.DispatchId = fmt.Sprint("both-", i)
 		done := w.start(t.Context(), call)
-		desktop.answer(desktop.next("tool_call_request").RequestID, `{"content":"from the app","success":true}`)
+		got := desktop.next("tool_call_request")
+		// Installed apps know the browser by its former name only.
+		if name := got.ToolCall.Identifier; call.ApiName == "listTabs" && name != "lobe-browser" {
+			t.Errorf("the app was asked for %s", name)
+		}
+		desktop.answer(got.RequestID, `{"content":"from the app","success":true}`)
 		expect(t, <-done, "from the app", true, "")
 	}
 	done := w.start(t.Context(), request(localSystem, "readFile", `{"path":"a"}`))

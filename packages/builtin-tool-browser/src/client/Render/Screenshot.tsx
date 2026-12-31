@@ -17,7 +17,7 @@ const Screenshot = memo<BuiltinRenderProps<unknown, BrowserScreenshotState, stri
 
     return (
       <ToolResultImages
-        alt={t('builtins.lobe-browser.apiName.screenshot')}
+        alt={t('builtins.builtin-browser.apiName.screenshot')}
         images={[{ url: src }]}
       />
     );

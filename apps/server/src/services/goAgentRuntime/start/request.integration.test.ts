@@ -208,7 +208,7 @@ describe('what the engine gets', () => {
     for (const { executor, identifier } of tools!)
       expect([identifier, executor]).toEqual([
         identifier,
-        ['lobe-browser', 'lobe-computer-use', 'lobe-local-system'].includes(identifier!)
+        ['builtin-browser', 'builtin-computer-use', 'lobe-local-system'].includes(identifier!)
           ? 'device'
           : '',
       ]);

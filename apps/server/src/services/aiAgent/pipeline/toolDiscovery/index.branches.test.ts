@@ -628,7 +628,7 @@ describe('discoverTools — device routing', () => {
     });
 
     deploymentDisabledToolIds.mockImplementation(async ({ executionEnv }) =>
-      executionEnv === 'sandbox' ? ['lobe-browser'] : [],
+      executionEnv === 'sandbox' ? ['builtin-browser'] : [],
     );
     await run(sandboxRun).promise;
     deploymentDisabledToolIds.mockImplementation(async () => []);
@@ -637,7 +637,7 @@ describe('discoverTools — device routing', () => {
       sandboxBrowserReady: false,
     });
     // Out of the pool in every tool mode, also for an agent that names its tools itself.
-    expect(lastEngineOptions().disabledPluginIds).toContain('lobe-browser');
+    expect(lastEngineOptions().disabledPluginIds).toContain('builtin-browser');
   });
 
   it('lists every online device in the RemoteDevice systemRole when none is routed', async () => {

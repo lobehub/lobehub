@@ -601,7 +601,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
 
   describe('the browser of a run without a device', { timeout: 180_000 }, () => {
     const browse = (id: string, api: string, args: object) => ({
-      calls: [{ args, id, name: `lobe-browser____${api}` }],
+      calls: [{ args, id, name: `builtin-browser____${api}` }],
     });
     const browsing =
       (market: object, replies: Scenario['replies']) =>
@@ -609,7 +609,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
         agent: {
           agencyConfig: { executionTarget: 'sandbox' },
           chatConfig: { enableAgentMode: true },
-          plugins: ['lobe-browser'],
+          plugins: ['builtin-browser'],
         },
         prepare: async () => {
           inSandbox.plays.push([]);
@@ -623,13 +623,13 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       const requests = await compare(
         vendors[0],
         browsing({ accessToken: 'market' }, [
-          activate('call_0', 'lobe-browser'),
+          activate('call_0', 'builtin-browser'),
           browse('call_1', 'navigate', { url }),
           browse('call_2', 'snapshot', {}),
           answer,
         ]),
       );
-      expect(requests[1].body).toContain('lobe-browser____navigate');
+      expect(requests[1].body).toContain('builtin-browser____navigate');
       expect(requests[3].body).toContain('Opened https://numbers.test/');
       expect(requests[3].body).toContain('heading \\"Six');
       const [previous, go] = inSandbox.plays.splice(0);

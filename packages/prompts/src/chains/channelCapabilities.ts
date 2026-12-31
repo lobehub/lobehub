@@ -158,7 +158,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
   requestBrowserSignIn: {
     group: 'conversation',
     guide: () =>
-      'When a page in the browser of your cloud computer (`lobe-browser`) asks for an account, a login or a human check, post a card where the person signs in themselves in a live window of that browser. Try the page first: they may be signed in from before. One card per site; never ask for, type or repeat a password or a verification code, and never try to pass a human check yourself. Then end your answer by saying the card is there: once they are signed in you are asked to continue, and open the page again. When they say they will not sign in, go on without that site or say what is missing, and do not ask again for it unless they bring it up.',
+      'When a page in the browser of your cloud computer (`builtin-browser`) asks for an account, a login or a human check, post a card where the person signs in themselves in a live window of that browser. Try the page first: they may be signed in from before. One card per site; never ask for, type or repeat a password or a verification code, and never try to pass a human check yourself. Then end your answer by saying the card is there: once they are signed in you are asked to continue, and open the page again. When they say they will not sign in, go on without that site or say what is missing, and do not ask again for it unless they bring it up.',
     native: ['requestBrowserSignIn'],
     title: 'Need a sign-in to a site',
   },

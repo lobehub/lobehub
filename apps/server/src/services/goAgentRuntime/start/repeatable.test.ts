@@ -74,11 +74,11 @@ describe('repeatableTools', () => {
   });
 
   it('has a browser look again, but not act', async () => {
-    const browser = manifest('lobe-browser', ['click', 'readPage', 'navigate', 'snapshot']);
+    const browser = manifest('builtin-browser', ['click', 'readPage', 'navigate', 'snapshot']);
 
     expect(
-      await repeatableTools(db, stateOf({ manifestMap: { 'lobe-browser': browser } })),
-    ).toEqual([{ apis: ['readPage', 'snapshot'], identifier: 'lobe-browser' }]);
+      await repeatableTools(db, stateOf({ manifestMap: { 'builtin-browser': browser } })),
+    ).toEqual([{ apis: ['readPage', 'snapshot'], identifier: 'builtin-browser' }]);
   });
 
   it('covers a tool that the run only activates later', async () => {

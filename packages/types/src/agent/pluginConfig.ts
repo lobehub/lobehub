@@ -58,8 +58,13 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['builtin-user-interaction', 'lobe-user-interaction'],
   ['lobe-acceptance-evidence', 'builtin-acceptance-evidence'],
   ['lobe-agent-builder', 'builtin-agent-builder'],
+  ['lobe-agent-database', 'builtin-agent-database'],
+  ['lobe-app', 'builtin-app'],
   ['lobe-attachments', 'builtin-attachments'],
   ['lobe-brief', 'builtin-brief'],
+  ['lobe-browser', 'builtin-browser'],
+  // Was a tool of its own before the browser took its calls.
+  ['lobe-browser-sign-in', 'builtin-browser'],
   ['lobe-calculator', 'builtin-calculator'],
   ['lobe-computer-use', 'builtin-computer-use'],
   ['lobe-goal-report', 'builtin-goal-report'],

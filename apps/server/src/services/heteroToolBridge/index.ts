@@ -57,9 +57,11 @@ const log = debug('lobe-server:hetero-tool-bridge');
 const EXCLUDED_BUILTIN_IDS = new Set([
   // A CLI agent drives artboards with `lh artboard`.
   'builtin-artboard',
+  'builtin-browser',
   'claude-code',
   'lobe-activator',
   'lobe-agent',
+  // Its former name, like `lobe-skills` below.
   'lobe-browser',
   'lobe-canvas',
   'lobe-cloud-sandbox',

@@ -79,7 +79,7 @@ export const BrowserInspector = memo<BuiltinInspectorProps<BrowserArgs>>(
     const browserApiName = apiName as BrowserApiNameType;
     const isRunning = isArgumentsStreaming || isLoading;
     const label = t(
-      `builtins.lobe-browser.${isRunning ? 'apiNameRunning' : 'apiName'}.${browserApiName}` as any,
+      `builtins.builtin-browser.${isRunning ? 'apiNameRunning' : 'apiName'}.${browserApiName}` as any,
     );
     const value = getChipValue(browserApiName, args || partialArgs || {});
 

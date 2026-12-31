@@ -182,8 +182,9 @@ describe('StaleToolResultTrimProcessor', () => {
 
   it('trims stale browser snapshots outside the recency window', async () => {
     const messages = [
+      // Saved before the rename.
       toolMessage('lobe-browser', 'snapshot', '- button "写作" [ref=e1]\n'.repeat(100)),
-      toolMessage('lobe-browser', 'snapshot', '- button "大纲" [ref=e2]\n'.repeat(100)),
+      toolMessage('builtin-browser', 'snapshot', '- button "大纲" [ref=e2]\n'.repeat(100)),
       ...recencyPadding(3),
     ];
 
@@ -199,7 +200,7 @@ describe('StaleToolResultTrimProcessor', () => {
   // dropping it wholesale.
   it('keeps a head excerpt of old readPage text instead of dropping it', async () => {
     const pageText = `Page: Example (https://example.com)\n${'article body '.repeat(500)}`;
-    const messages = [toolMessage('lobe-browser', 'readPage', pageText), ...recencyPadding(3)];
+    const messages = [toolMessage('builtin-browser', 'readPage', pageText), ...recencyPadding(3)];
 
     const result = await createProcessor().process(createContext(messages));
 
@@ -214,7 +215,7 @@ describe('StaleToolResultTrimProcessor', () => {
 
   it('leaves short readPage results intact', async () => {
     const messages = [
-      toolMessage('lobe-browser', 'readPage', 'short page text'),
+      toolMessage('builtin-browser', 'readPage', 'short page text'),
       ...recencyPadding(3),
     ];
 
@@ -264,7 +265,7 @@ describe('StaleToolResultTrimProcessor', () => {
 
   it('never trims error results', async () => {
     const messages = [
-      toolMessage('lobe-browser', 'snapshot', 'e'.repeat(5000), {
+      toolMessage('builtin-browser', 'snapshot', 'e'.repeat(5000), {
         pluginError: { message: 'Script failed to execute' },
       }),
       ...recencyPadding(3),
@@ -278,7 +279,7 @@ describe('StaleToolResultTrimProcessor', () => {
   it('never touches the recency window', async () => {
     const messages = [
       ...recencyPadding(3),
-      toolMessage('lobe-browser', 'snapshot', 'recent snapshot '.repeat(100)),
+      toolMessage('builtin-browser', 'snapshot', 'recent snapshot '.repeat(100)),
     ];
 
     const result = await createProcessor().process(createContext(messages));
@@ -305,7 +306,7 @@ describe('StaleToolResultTrimProcessor', () => {
     const messages = [
       readFileResult('/a.ts', 'x'.repeat(5000), [0, 200]),
       writeFileResult('/a.ts'),
-      toolMessage('lobe-browser', 'snapshot', 'snap '.repeat(500)),
+      toolMessage('builtin-browser', 'snapshot', 'snap '.repeat(500)),
       ...recencyPadding(3),
     ];
 
@@ -358,7 +359,7 @@ describe('StaleToolResultTrimProcessor', () => {
       keepRecentMessages: 3,
       minTotalToolChars: 0,
     });
-    const staleSnapshot = toolMessage('lobe-browser', 'snapshot', 'snap '.repeat(500));
+    const staleSnapshot = toolMessage('builtin-browser', 'snapshot', 'snap '.repeat(500));
     const messages = [
       { content: 'older turn', id: 'm0', role: 'assistant' },
       staleSnapshot, // index 1: inside the 3-message protected tail at turn start
