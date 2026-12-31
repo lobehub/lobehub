@@ -104,14 +104,14 @@ export const useNavLayout = (): NavLayout => {
           title: t('tab.marketplace'),
           url: getMarketplaceEntryPath(showMarket),
         },
-        // Every agent's own skills (`/skills/:id`); `/skills` opens the first.
+        // Every agent's own skills (`/skills/:id`); `/skills` opens the first. Starts in "More".
         {
           icon: SkillsIcon,
           key: SKILLS_SECTION_KEY,
           title: t('tab.skills'),
           url: '/skills',
         },
-        // The member's own memory, in every space. Both start in "More".
+        // The member's own memory, in every space. Starts in "More".
         {
           activeTab: 'memory',
           icon: getRouteById('memory')!.icon,
