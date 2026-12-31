@@ -2,7 +2,14 @@
 
 import type { WorkSummaryItem } from '@lobechat/types';
 import { Github } from '@lobehub/icons';
-import { Center, Flexbox, Tag, Text } from '@lobehub/ui';
+import {
+  Center,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- lightningcss folds the constant color-mix stops and 0% offsets of the cover spotlight in StyleX output
+  createStaticStyles,
+  Flexbox,
+  Tag,
+  Text,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CheckCircle2Icon, GitPullRequestIcon } from 'lucide-react';
@@ -12,8 +19,39 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import { getCollectionCoverUrl, getWorkTypeDescriptor } from '@/features/Work/descriptors';
 import LinearIcon from '@/features/Work/icons/LinearIcon';
+import { sx } from '@/styles/sx';
 
-const DARK = ':is([data-theme="dark"] *)';
+// The original cover spotlight, kept verbatim: in StyleX, lightningcss would rewrite its
+// color-mix stops to rgba() and 0% to 0, which changes the computed background-image
+// and the dark box-shadow.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
+  cover: css`
+    /* A white top spotlight keeps the flat fill from reading dull. Light and
+       dark need different intensities: on the light grey fill the highlight
+       must be near-opaque white to register at all, while in dark mode a few
+       percent of white already lifts the surface. */
+    background:
+      radial-gradient(
+        140% 110% at 50% 0%,
+        color-mix(in srgb, #fff 85%, transparent) 0%,
+        color-mix(in srgb, #fff 30%, transparent) 45%,
+        transparent 75%
+      ),
+      ${cssVar.colorFillTertiary};
+    box-shadow: inset 0 1px 0 #fff;
+
+    [data-theme='dark'] & {
+      background:
+        radial-gradient(
+          140% 110% at 50% 0%,
+          color-mix(in srgb, #fff 10%, transparent) 0%,
+          transparent 65%
+        ),
+        ${cssVar.colorFillQuaternary};
+      box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent);
+    }
+  `,
+}));
 
 const styles = stylex.create({
   cover: {
@@ -22,21 +60,6 @@ const styles = stylex.create({
     height: 'clamp(160px, 15vw, 220px)',
     margin: 7,
     borderRadius: 11,
-    /* A white top spotlight keeps the flat fill from reading dull. Light and
-       dark need different intensities: on the light grey fill the highlight
-       must be near-opaque white to register at all, while in dark mode a few
-       percent of white already lifts the surface. */
-    backgroundImage: {
-      default:
-        'radial-gradient(140% 110% at 50% 0%, color-mix(in srgb, #fff 85%, transparent) 0%, color-mix(in srgb, #fff 30%, transparent) 45%, transparent 75%)',
-      [DARK]:
-        'radial-gradient(140% 110% at 50% 0%, color-mix(in srgb, #fff 10%, transparent) 0%, transparent 65%)',
-    },
-    backgroundColor: { default: cssVar.colorFillTertiary, [DARK]: cssVar.colorFillQuaternary },
-    boxShadow: {
-      default: 'inset 0 1px 0 #fff',
-      [DARK]: 'inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent)',
-    },
   },
   coverBadge: {
     position: 'absolute',
@@ -198,7 +221,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
 
   if (collectionCover)
     return (
-      <div {...stylex.props(styles.cover)}>
+      <div {...sx(styles.cover, fallback.cover)}>
         <img alt={title} src={collectionCover} {...stylex.props(styles.collectionImage)} />
         <div {...stylex.props(styles.coverBadge)}>
           <DescriptorIcon size={ICON_SIZE.lg} />
@@ -207,7 +230,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
     );
 
   return (
-    <div {...stylex.props(styles.cover)}>
+    <div {...sx(styles.cover, fallback.cover)}>
       <div {...stylex.props(styles.grid)} />
       <div {...stylex.props(styles.mockWindow)}>
         {isLinear ? (

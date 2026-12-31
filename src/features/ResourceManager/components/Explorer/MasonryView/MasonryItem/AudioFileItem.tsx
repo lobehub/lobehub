@@ -1,5 +1,5 @@
 import {
-  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the audio controls panel is a UA shadow part StyleX has no pseudo-element key for
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the audio controls panel is a UA shadow part StyleX has no pseudo-element key for; the cover gradient must stay unfolded by lightningcss
   createStaticStyles,
   Flexbox,
   Icon,
@@ -23,10 +23,6 @@ const styles = stylex.create({
     width: '100%',
     paddingBlock: '28px',
     color: cssVar.colorTextSecondary,
-    /* subtle top highlight keeps the fill from reading flat */
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage:
-      'radial-gradient(140% 100% at 50% 0%, color-mix(in srgb, #fff 8%, transparent) 0%, transparent 60%)',
   },
   info: {
     padding: densityTokens['--lobe-density-content-gap'],
@@ -50,6 +46,18 @@ const styles = stylex.create({
 });
 
 const fallback = createStaticStyles(({ css, cssVar }) => ({
+  // lightningcss folds the constant color-mix stops and 0% offsets in StyleX output,
+  // which changes the computed background-image; keep the original layered shorthand.
+  cover: css`
+    /* subtle top highlight keeps the fill from reading flat */
+    background:
+      radial-gradient(
+        140% 100% at 50% 0%,
+        color-mix(in srgb, #fff 8%, transparent) 0%,
+        transparent 60%
+      ),
+      ${cssVar.colorFillQuaternary};
+  `,
   player: css`
     &::-webkit-media-controls-panel {
       background: ${cssVar.colorFillQuaternary};
@@ -67,7 +75,7 @@ interface AudioFileItemProps {
 /** Masonry card for audio files: type cover plus an inline playable control. */
 const AudioFileItem = memo<AudioFileItemProps>(({ isInView, name, size, url }) => (
   <>
-    <div {...stylex.props(styles.cover)}>
+    <div {...sx(styles.cover, fallback.cover)}>
       <Icon icon={AudioLinesIcon} size={ICON_DISPLAY_SIZE.md} />
     </div>
     <Flexbox className={stylex.props(styles.info).className} gap={8}>

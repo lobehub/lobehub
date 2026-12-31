@@ -44,8 +44,7 @@ const styles = stylex.create({
     borderRadius: 16,
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
-    transitionProperty: 'transform, border-color, box-shadow',
-    transitionDuration: `${cssVar.motionDurationFast}, ${cssVar.motionDurationFast}, ${cssVar.motionDurationFast}`,
+    transition: `transform ${cssVar.motionDurationFast}, border-color ${cssVar.motionDurationFast}, box-shadow ${cssVar.motionDurationFast}`,
   },
   cardInfo: {
     paddingBlockStart: 8,

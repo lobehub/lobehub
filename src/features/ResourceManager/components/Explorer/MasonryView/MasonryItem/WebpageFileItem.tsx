@@ -1,4 +1,10 @@
-import { Flexbox, Icon, stopPropagation } from '@lobehub/ui';
+import {
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- lightningcss folds the constant color-mix stops and 0% offset of the sheet gradient in StyleX output
+  createStaticStyles,
+  Flexbox,
+  Icon,
+  stopPropagation,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ExternalLinkIcon, GlobeIcon } from 'lucide-react';
@@ -6,6 +12,22 @@ import { memo } from 'react';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
+
+// The original layered shorthand: in StyleX, lightningcss would rewrite its color-mix
+// stops to rgba() and 0% to 0, which changes the computed background-image.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
+  excerptWrapper: css`
+    /* the reading-card paper feel: a quiet tinted sheet above the fold */
+    background:
+      radial-gradient(
+        140% 100% at 50% 0%,
+        color-mix(in srgb, #fff 10%, transparent) 0%,
+        transparent 60%
+      ),
+      ${cssVar.colorFillQuaternary};
+  `,
+}));
 
 const styles = stylex.create({
   domain: {
@@ -37,10 +59,6 @@ const styles = stylex.create({
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
-    /* the reading-card paper feel: a quiet tinted sheet above the fold */
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage:
-      'radial-gradient(140% 100% at 50% 0%, color-mix(in srgb, #fff 10%, transparent) 0%, transparent 60%)',
   },
   info: {
     padding: densityTokens['--lobe-density-content-gap'],
@@ -114,7 +132,7 @@ const WebpageFileItem = memo<WebpageFileItemProps>(({ contentPreview, name, url 
   return (
     <>
       {contentPreview && (
-        <div {...stylex.props(styles.excerptWrapper)}>
+        <div {...sx(styles.excerptWrapper, fallback.excerptWrapper)}>
           <div {...stylex.props(styles.excerpt)}>{contentPreview}</div>
         </div>
       )}

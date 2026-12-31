@@ -6,9 +6,8 @@ import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 const pulse = stylex.keyframes({
-  '0%': { opacity: 1 },
+  '0%, 100%': { opacity: 1 },
   '50%': { opacity: 0.6 },
-  '100%': { opacity: 1 },
 });
 
 const styles = stylex.create({
