@@ -1114,10 +1114,6 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
             <Canvas
               {...props}
               fullscreen
-              className={cx(
-                stylex.props(styles.canvas, styles.full).className,
-                canvasFallback.canvas,
-              )}
               collapsed={collapsed}
               graph={scopedGraph}
               hiddenKinds={hiddenKinds}
@@ -1127,6 +1123,10 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
               scopeBatch={scopeBatch}
               showMainline={showMainline}
               view={scopeId ? 'all' : view}
+              className={cx(
+                stylex.props(styles.canvas, styles.full).className,
+                canvasFallback.canvas,
+              )}
               navigation={
                 <Flexbox gap={8}>
                   {/* Title and view switch share one row, as in the inline header. */}
