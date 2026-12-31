@@ -121,7 +121,7 @@ const listen = async (...replies: VendorAnswer[]) => {
     } = replies[Math.min(sent.length, replies.length - 1)];
     sent.push(text);
     if (status) {
-      response.writeHead(status, { 'content-type': 'application/json' });
+      response.writeHead(status, { 'content-type': 'application/json', 'x-should-retry': 'false' });
       response.end(JSON.stringify(body));
       return;
     }
@@ -268,9 +268,15 @@ const answers: Record<string, (input: any) => unknown> = {
     }
   },
 
-  /** The platform's own provider sends a call through a router. A channel of the user has none. */
-  failure: async ({ apiType, broken, events, model, outputsImages }) => {
-    const vendor = await listen({ broken, events });
+  /**
+   * The platform's own provider sends a call through a router. A channel of the user has none.
+   * `shown` is what the hooks of a deployment add to an error of the platform for its reader.
+   */
+  failure: async ({ apiType, body, broken, events, model, outputsImages, shown, status }) => {
+    const vendor = await listen({ body, broken, events, status });
+    const show = (error: unknown) => {
+      if (shown) (error as { _responseBody?: unknown })._responseBody = structuredClone(shown);
+    };
     const account = { apiKey: 'offline', baseURL: vendor.baseURL };
     const Router = createRouterRuntime({
       id: 'lobehub',
@@ -288,7 +294,11 @@ const answers: Record<string, (input: any) => unknown> = {
           apiType,
           model,
         ),
-        platform: await failedCall(new ModelRuntime(new Router()), 'lobehub', model),
+        platform: await failedCall(
+          new ModelRuntime(new Router(), { onChatError: show, onChatStreamError: show }),
+          'lobehub',
+          model,
+        ),
       };
     } finally {
       vendor.close();

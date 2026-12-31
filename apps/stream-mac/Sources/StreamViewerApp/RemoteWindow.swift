@@ -62,6 +62,10 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   let deviceId: String
   let relayOnly: Bool
   var framesShown = 0
+  /// High Performance asked for before the stream was up (the home page's button, --rdp).
+  var wantsRdp = false
+  /// How the stream reached the other computer: lan, direct or relay.
+  var route: String?
   /// The new source's size in pixels: its first picture of that size lifts the cover.
   var uncoverAt: CGSize?
   private var isClosed = false
@@ -214,6 +218,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     link.onVideo = { unit in deliver { $0.showVideo(unit) } }
     link.onClose = { deliver { $0.stateChanged("ended", "helper_gone") } }
     link.onRtt = { rtt in deliver { $0.rttMs = rtt } }
+    link.onLink = { route in deliver { $0.route = route } }
     link.onSystemKeys = { taken, missing in deliver { $0.systemKeysAnswered(taken, missing) } }
     view.onPointerInside = { [weak self] _ in self?.updateSystemKeys() }
     wireToolbar()
@@ -247,6 +252,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     if framesShown == 1 {
       setStatus(nil)
       reopen.connected()
+      recordVisit(highPerformance: false)
+      rdpIfWanted()
       // The first Mac this one ever shows: what is worth knowing, once. Most of it is about popping
       // windows out, which only a Windows 11 PC does too: the first PC gets a welcome of its own.
       if case .display = showing {
@@ -631,6 +638,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   public func windowWillClose(_ notification: Notification) {
     guard !isClosed else { return }
     isClosed = true
+    keepLastPicture()
     endRdp()
     updateSystemKeys()
     if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }

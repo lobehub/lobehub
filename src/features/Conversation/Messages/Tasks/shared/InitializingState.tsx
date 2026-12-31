@@ -6,6 +6,7 @@ import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { shinyTextStyles } from '@/styles';
+import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { formatElapsedTime } from './utils';
@@ -16,6 +17,7 @@ const styles = stylex.create({
 
 const InitializingState = memo(() => {
   const { t } = useTranslation('chat');
+  const { fontSize } = useDensityTokens();
   const [elapsedTime, setElapsedTime] = useState(0);
 
   // Timer for updating elapsed time every second
@@ -33,10 +35,12 @@ const InitializingState = memo(() => {
     <Flexbox className={stylex.props(styles.container).className} gap={12}>
       <Flexbox horizontal align="center" gap={8}>
         <Spin size="small" variant="network" />
-        <Text className={shinyTextStyles.shinyText} weight={500}>
+        <Text className={shinyTextStyles.shinyText} fontSize={fontSize} weight={500}>
           {t('task.status.initializing')}
         </Text>
-        <Text type="secondary">({formatElapsedTime(elapsedTime)})</Text>
+        <Text fontSize={fontSize} type="secondary">
+          ({formatElapsedTime(elapsedTime)})
+        </Text>
       </Flexbox>
     </Flexbox>
   );

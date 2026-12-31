@@ -29,3 +29,24 @@ describe('CONFIG_REDIS_URL', () => {
     expect(getRedisEnv().CONFIG_REDIS_URL).toBe(expected);
   });
 });
+
+describe('AGENT_RUNTIME_REDIS_URL', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    {
+      expected: 'redis://engine',
+      name: 'is read without the space around it',
+      value: ' redis://engine\n',
+    },
+    { expected: undefined, name: 'is unset when it is blank', value: ' ' },
+    { expected: undefined, name: 'does not fall back to REDIS_URL', value: undefined },
+  ])('$name', ({ expected, value }) => {
+    vi.stubEnv('REDIS_URL', 'redis://main');
+    vi.stubEnv('AGENT_RUNTIME_REDIS_URL', value);
+
+    expect(getRedisEnv().AGENT_RUNTIME_REDIS_URL).toBe(expected);
+  });
+});
