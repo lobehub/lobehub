@@ -87,7 +87,12 @@ export const issueCodexSandboxLogin = async (
 export const prepareCodexHostedLogin = async (
   deps: Pick<HeteroDispatchDeps, 'db' | 'includeShareVisitor' | 'userId'>,
   params: {
-    device?: { id: string; identitySource?: string | null } | null;
+    device?: {
+      id: string;
+      identitySource?: string | null;
+      userId?: string;
+      workspaceId?: string | null;
+    } | null;
     /** The workspace the device belongs to; absent for a personal one. */
     deviceWorkspaceId?: string;
     heteroType: HeteroDispatchInput['heteroType'];
@@ -98,7 +103,10 @@ export const prepareCodexHostedLogin = async (
 ): Promise<CodexHostedLoginDispatch | undefined> => {
   const { device, heteroType, heterogeneousProvider } = params;
   if (heteroType !== 'codex' || heterogeneousProvider?.authMode === 'api') return;
-  if (deps.includeShareVisitor || !device || !isManagedCloudDevice(device)) return;
+  if (deps.includeShareVisitor || !device) return;
+  if ((device.workspaceId ?? undefined) !== params.deviceWorkspaceId) return;
+  // Workspace visibility grants access to a computer, not the right to send it a login.
+  if (!isManagedCloudDevice(device) && device.userId !== deps.userId) return;
 
   const service = new CodexHostedLoginService(deps.db, deps.userId);
   const account = await service.getAccount();
