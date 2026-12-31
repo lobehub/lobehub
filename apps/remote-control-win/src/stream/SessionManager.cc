@@ -274,7 +274,8 @@ void SessionManager::StateChanged(const std::string &sessionId, const std::strin
   if (state == "connected") {
     if (session.connectTimer) queue_.Cancel(session.connectTimer);
     session.connectTimer = 0;
-  } else if (state == "disconnected") {
+  } else if (state == "disconnected" || state == "closed") {
+    // Closed from the other end: its own word on why may still be on its way, or never come.
     session.disconnectTimer = queue_.PostAfter(timing_.disconnectGrace, [this, sessionId] {
       auto it = sessions_.find(sessionId);
       if (it == sessions_.end()) return;

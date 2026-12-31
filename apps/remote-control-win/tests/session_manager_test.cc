@@ -507,6 +507,23 @@ TEST(SessionManager, EndsASessionThatNeverConnects) {
   EXPECT_EQ(loop.toViewer.front().kind, "offer");
 }
 
+TEST(SessionManager, AViewerClosingUnannouncedEndsTheSession) {
+  SessionTiming timing;
+  timing.disconnectGrace = 300ms;
+  Loopback loop(timing);
+  loop.Connect();
+  ASSERT_TRUE(loop.WaitForControl("sources"));
+  ASSERT_FALSE(loop.sessions->Publishing().empty());
+  // Its connection goes and the gateway passes nothing on.
+  lsv_close(loop.viewer);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] {
+    for (const auto &signal : loop.toViewer)
+      if (signal.kind == "close") return true;
+    return false;
+  }));
+  EXPECT_TRUE(loop.sessions->Publishing().empty());
+}
+
 TEST(SessionManager, TellsTheViewerWhenThePcEndsIt) {
   Loopback loop;
   loop.Connect();

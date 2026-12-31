@@ -91,6 +91,8 @@ final class FakeRelay: @unchecked Sendable {
   var sessions: HelperSessions!
   /// Makes the viewer a guest with this access, as the gateway stamps one.
   var guestAccess: String?
+  /// Loses what either end says when it ends, as the gateway does once the session's record is gone.
+  var losesEndings = false
   private let lock = NSLock()
   private var _kinds: [String] = []
   var kinds: [String] { lock.withLock { _kinds } }
@@ -109,6 +111,7 @@ final class FakeRelay: @unchecked Sendable {
 
   func fromViewer(_ signal: StreamSignal) {
     lock.withLock { _kinds.append("v:\(signal.kind)") }
+    if losesEndings && ["close", "reject"].contains(signal.kind) { return }
     if signal.kind == "open" {
       sessions.handle(delivery(signal, from: "studio", ice: true))
       var ice = signal; ice.kind = "ice_servers"
@@ -120,11 +123,19 @@ final class FakeRelay: @unchecked Sendable {
 
   func fromPublisher(_ signal: StreamSignal) {
     lock.withLock { _kinds.append("p:\(signal.kind)") }
+    if losesEndings && ["close", "reject"].contains(signal.kind) { return }
     viewers.handle(delivery(signal, from: "air"))
   }
 }
 
 final class Received: @unchecked Sendable {
+  final class Lines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ line: String) { lock.withLock { lines.append(line) } }
+    var all: [String] { lock.withLock { lines } }
+  }
+
   private let lock = NSLock()
   private var frames: [ViewerLinkFrame] = []
   func add(_ frame: ViewerLinkFrame) { lock.withLock { frames.append(frame) } }
