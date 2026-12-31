@@ -96,10 +96,10 @@ const InlineImageReference = memo<InlineImageReferenceProps>(
         {canAddMore &&
           (shouldCollapse ? (
             <UploadCard
+              className={stylex.props(styles.addCirclePos).className}
               maxFileSize={maxFileSize}
               multiple={!!onUploadFiles}
               variant="circle"
-              xstyle={styles.addCirclePos}
               onRemove={() => {}}
               onUpload={onAdd}
               onUploadFiles={onUploadFiles}
