@@ -35,12 +35,10 @@ const styles = stylex.create({
   row: {
     paddingBlock: '8px',
     paddingInline: densityTokens['--lobe-density-content-gap'],
-  },
-  /** Every row after the first in the list: the rule between rows. */
-  rowDivided: {
-    borderBlockStartWidth: '1px',
-    borderBlockStartStyle: 'solid',
-    borderBlockStartColor: cssVar.colorBorderSecondary,
+    // The rule between rows: the list holds nothing but rows (the add row, then the entries).
+    borderBlockStartWidth: { 'default': null, ':not(:first-child)': '1px' },
+    borderBlockStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
+    borderBlockStartColor: { 'default': null, ':not(:first-child)': cssVar.colorBorderSecondary },
   },
   mono: {
     fontFamily: cssVar.fontFamilyCode,
@@ -129,12 +127,10 @@ export const parseRawVariables = (text: string) =>
  * anyone wants stored.
  */
 const EnvRow = memo<{
-  /** Not the list's first row: a rule separates it from the row above. */
-  divided: boolean;
   entry: Entry;
   onRemove: () => Promise<void>;
   onSave: (entry: Entry) => Promise<void>;
-}>(({ divided, entry, onRemove, onSave }) => {
+}>(({ entry, onRemove, onSave }) => {
   const { t } = useTranslation('setting');
   const { t: tCommon } = useTranslation('common');
   const [draft, setDraft] = useState<Entry | null>(null);
@@ -162,7 +158,7 @@ const EnvRow = memo<{
       <Flexbox
         horizontal
         align={'center'}
-        className={stylex.props(styles.row, divided && styles.rowDivided).className}
+        className={stylex.props(styles.row).className}
         gap={8}
         wrap={'wrap'}
       >
@@ -229,7 +225,7 @@ const EnvRow = memo<{
     <Flexbox
       horizontal
       align={'center'}
-      className={stylex.props(styles.row, divided && styles.rowDivided).className}
+      className={stylex.props(styles.row).className}
       gap={8}
       wrap={'wrap'}
     >
@@ -494,9 +490,8 @@ const EnvironmentVariables = memo<EnvironmentVariablesProps>(({ entries, onSave 
               )}
             </Flexbox>
           )}
-          {entries.map(([key, value], index) => (
+          {entries.map(([key, value]) => (
             <EnvRow
-              divided={!!adding || index > 0}
               entry={[key, value]}
               key={key}
               onRemove={() => onSave(entries.filter(([k]) => k !== key))}

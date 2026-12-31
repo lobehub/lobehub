@@ -4,7 +4,6 @@ import type { DeviceEnroller } from '@lobechat/types';
 import { Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { type StyleXStyles } from '@stylexjs/stylex';
 import { TriangleAlertIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +13,6 @@ import { ICON_SIZE } from '@/const/iconSize';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { useClientDataSWR } from '@/libs/swr';
 import { deviceService } from '@/services/device';
-import { sx } from '@/styles/sx';
 
 /** Same cadence as the detail page, so a card and its detail agree on what is running. */
 const REFRESH_INTERVAL_MS = 15_000;
@@ -44,15 +42,16 @@ const styles = stylex.create({
 const userName = (user: DeviceEnroller) => user.fullName || user.username || '';
 
 /** The member who started a run, named on hover. */
-export const RunUserAvatar = memo<{ size?: number; user: DeviceEnroller; xstyle?: StyleXStyles }>(
-  ({ size = 20, user, xstyle }) => (
+export const RunUserAvatar = memo<{ className?: string; size?: number; user: DeviceEnroller }>(
+  ({ className, size = 20, user }) => (
     <Tooltip title={userName(user)}>
       <UserAvatar
-        {...sx(xstyle, { flex: 'none' })}
         avatar={user.avatar}
+        className={className}
         name={userName(user)}
         shape={'circle'}
         size={size}
+        style={{ flex: 'none' }}
       />
     </Tooltip>
   ),
@@ -133,7 +132,12 @@ export const DeviceRunningSummaryValue = memo<{ deviceId: string; online?: boole
         </Text>
         <Flexbox horizontal align={'center'} className={stylex.props(styles.stack).className}>
           {shown.map((user) => (
-            <RunUserAvatar key={user.userId} size={18} user={user} xstyle={styles.stacked} />
+            <RunUserAvatar
+              className={stylex.props(styles.stacked).className}
+              key={user.userId}
+              size={18}
+              user={user}
+            />
           ))}
           {overflow > 0 && <span {...stylex.props(styles.overflowCount)}>+{overflow}</span>}
         </Flexbox>
