@@ -1,14 +1,8 @@
 'use client';
 
-import {
-  Button,
-  confirmModal,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Progress,
-  Text,
-} from '@lobehub/ui';
+import { Button, confirmModal, Flexbox, Progress, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Play, RotateCcw } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +12,7 @@ import AsyncBoundary from '@/components/AsyncBoundary';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { runSelectors, useEvalStore } from '@/store/eval';
 import { useDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { createBatchResumeModal } from './features/BatchResumeModal';
 import CaseResultsTable from './features/CaseResultsTable';
@@ -32,43 +26,46 @@ import StatsCards from './features/StatsCards';
 
 const POLLING_INTERVAL = 3000;
 
-const styles = createStaticStyles(({ css }) => ({
-  panel: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgContainer};
-  `,
-  panelBody: css`
-    display: flex;
-    flex-direction: column;
-    gap: ${densityVars.space2xl};
-    padding: ${densityVars.space2xl};
-  `,
-  panelHeader: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-    justify-content: space-between;
-
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.space2xl};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  panelLabel: css`
-    font-size: ${cssVar.fontSizeSM};
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  stateBody: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    min-height: 430px;
-    padding: ${densityVars.space2xl};
-  `,
-}));
+const styles = stylex.create({
+  panel: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  panelBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: densityTokens['--lobe-density-space2xl'],
+    padding: densityTokens['--lobe-density-space2xl'],
+  },
+  panelHeader: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-space2xl'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  panelLabel: {
+    fontSize: cssVar.fontSizeSM,
+    fontWeight: 500,
+    color: cssVar.colorTextSecondary,
+  },
+  stateBody: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: '430px',
+    padding: densityTokens['--lobe-density-space2xl'],
+  },
+});
 
 const RunDetail = memo(() => {
   const { t } = useTranslation('eval');
@@ -136,11 +133,11 @@ const RunDetail = memo(() => {
 
           {/* Report panel (when finished) or state panel (when not finished) */}
           {isFinished ? (
-            <section className={styles.panel}>
-              <header className={styles.panelHeader}>
-                <span className={styles.panelLabel}>{t('run.detail.report')}</span>
+            <section {...stylex.props(styles.panel)}>
+              <header {...stylex.props(styles.panelHeader)}>
+                <span {...stylex.props(styles.panelLabel)}>{t('run.detail.report')}</span>
               </header>
-              <div className={styles.panelBody}>
+              <div {...stylex.props(styles.panelBody)}>
                 <StatsCards k={k} metrics={runDetail.metrics ?? undefined} />
                 {hasResults && (
                   <BenchmarkCharts
@@ -152,11 +149,11 @@ const RunDetail = memo(() => {
               </div>
             </section>
           ) : (
-            <section className={styles.panel}>
-              <header className={styles.panelHeader}>
-                <span className={styles.panelLabel}>{t('run.detail.report')}</span>
+            <section {...stylex.props(styles.panel)}>
+              <header {...stylex.props(styles.panelHeader)}>
+                <span {...stylex.props(styles.panelLabel)}>{t('run.detail.report')}</span>
               </header>
-              <div className={styles.stateBody}>
+              <div {...stylex.props(styles.stateBody)}>
                 {runDetail.status === 'running' ? (
                   <RunningState />
                 ) : runDetail.status === 'pending' ? (
@@ -172,9 +169,9 @@ const RunDetail = memo(() => {
 
           {/* Case Results (always shown when results exist) */}
           {hasResults && (
-            <section className={styles.panel}>
-              <header className={styles.panelHeader}>
-                <span className={styles.panelLabel}>{t('run.detail.caseResults')}</span>
+            <section {...stylex.props(styles.panel)}>
+              <header {...stylex.props(styles.panelHeader)}>
+                <span {...stylex.props(styles.panelLabel)}>{t('run.detail.caseResults')}</span>
                 {(showProgress || canRetry || canBatchResume) && (
                   <Flexbox horizontal align="center" gap={8}>
                     {showProgress && (
