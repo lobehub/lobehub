@@ -383,3 +383,9 @@ export const getRedisServiceReadClient = async (
  * instead of returning `null`. `null` when the variable is not set.
  */
 export { getInternalRedisClient } from '@/server/modules/Redis/internal';
+
+/**
+ * The Redis of the Go agent engine at `AGENT_RUNTIME_REDIS_URL`, with the same contract. Not
+ * `getAgentRuntimeRedisClient`, which connects to `REDIS_URL`.
+ */
+export { getEngineRedisClient } from '@/server/modules/Redis/engine';
