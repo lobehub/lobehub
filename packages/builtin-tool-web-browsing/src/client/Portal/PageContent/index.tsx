@@ -60,8 +60,6 @@ const styles = stylex.create({
   },
 });
 
-const footerTextClassName = stylex.props(styles.footerText).className;
-
 enum DisplayType {
   Raw = 'raw',
   Render = 'render',
@@ -98,7 +96,7 @@ const PageContent = memo<PageContentProps>(({ messageId, result }) => {
           <Descriptions
             column={1}
             classNames={{
-              content: footerTextClassName,
+              content: stylex.props(styles.footerText).className,
             }}
             items={[
               {
@@ -171,7 +169,7 @@ const PageContent = memo<PageContentProps>(({ messageId, result }) => {
           <Descriptions
             column={2}
             classNames={{
-              content: footerTextClassName,
+              content: stylex.props(styles.footerText).className,
             }}
             items={[
               {

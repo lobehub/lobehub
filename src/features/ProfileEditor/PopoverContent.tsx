@@ -69,8 +69,6 @@ const styles = stylex.create({
   },
 });
 
-const trailingIconClassName = stylex.props(styles.trailingIcon).className;
-
 interface PopoverContentProps {
   items: ItemType[];
   onClose?: () => void;
@@ -123,7 +121,11 @@ const PopoverContent = memo<PopoverContentProps>((props) => {
             <div className={toolsListStyles.itemContent}>
               {t('settingAgent.tools.connection.connectForAgent')}
             </div>
-            <Icon className={trailingIconClassName} icon={ChevronRight} size={ICON_SIZE.md} />
+            <Icon
+              className={stylex.props(styles.trailingIcon).className}
+              icon={ChevronRight}
+              size={ICON_SIZE.md}
+            />
           </div>
         ) : null}
         <div
@@ -141,7 +143,11 @@ const PopoverContent = memo<PopoverContentProps>((props) => {
           <div className={toolsListStyles.itemContent}>
             {t(toolsOnly ? 'tools.picker.management' : 'tools.plugins.management')}
           </div>
-          <Icon className={trailingIconClassName} icon={ExternalLink} size={ICON_SIZE.md} />
+          <Icon
+            className={stylex.props(styles.trailingIcon).className}
+            icon={ExternalLink}
+            size={ICON_SIZE.md}
+          />
         </div>
       </div>
     </Flexbox>

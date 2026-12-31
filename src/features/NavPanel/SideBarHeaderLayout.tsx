@@ -37,8 +37,6 @@ const styles = stylex.create({
   },
 });
 
-const breadcrumbClassNames = { item: stylex.props(styles.breadcrumbItem).className };
-
 const fallback = createStaticStyles(({ css, cssVar }) => ({
   breadcrumb: css`
     a:hover {
@@ -104,7 +102,7 @@ const SideBarHeaderLayout = memo<SideBarHeaderLayoutProps>(
       <Flexbox flex={1} paddingInline={6}>
         <Breadcrumb
           className={fallback.breadcrumb}
-          classNames={breadcrumbClassNames}
+          classNames={{ item: stylex.props(styles.breadcrumbItem).className }}
           separator={<Icon icon={ChevronRightIcon} />}
           items={[
             homeItem ?? {

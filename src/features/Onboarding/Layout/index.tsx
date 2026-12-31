@@ -15,11 +15,6 @@ import { stashOnboardingCallbackUrl } from '@/utils/onboardingRedirect';
 
 import { styles } from './style';
 
-const getInnerContainerStyle = (isMobile: boolean, isDarkMode: boolean) => {
-  if (isMobile) return styles.innerContainerMobile;
-  return isDarkMode ? styles.innerContainerDark : styles.innerContainerLight;
-};
-
 const OnBoardingContainer: FC<PropsWithChildren> = ({ children }) => {
   const isDarkMode = useIsDark();
   const isMobile = useIsMobile();
@@ -32,8 +27,6 @@ const OnBoardingContainer: FC<PropsWithChildren> = ({ children }) => {
     stashOnboardingCallbackUrl(search);
   }, [search]);
 
-  const innerContainerStyle = getInnerContainerStyle(isMobile, isDarkMode);
-
   return (
     <Flexbox
       className={stylex.props(styles.outerContainer).className}
@@ -42,9 +35,15 @@ const OnBoardingContainer: FC<PropsWithChildren> = ({ children }) => {
       width={'100%'}
     >
       <Flexbox
-        className={stylex.props(innerContainerStyle).className}
         height={'100%'}
         width={'100%'}
+        className={
+          stylex.props(
+            isMobile && styles.innerContainerMobile,
+            !isMobile && isDarkMode && styles.innerContainerDark,
+            !isMobile && !isDarkMode && styles.innerContainerLight,
+          ).className
+        }
       >
         <Flexbox
           horizontal

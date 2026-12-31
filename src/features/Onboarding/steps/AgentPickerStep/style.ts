@@ -4,9 +4,8 @@ import * as stylex from '@stylexjs/stylex';
 import { densityTokens } from '@/styles/density.stylex';
 
 const pulse = stylex.keyframes({
-  '0%': { opacity: 1 },
+  '0%, 100%': { opacity: 1 },
   '50%': { opacity: 0.5 },
-  '100%': { opacity: 1 },
 });
 
 const reducedMotion = '@media (prefers-reduced-motion: reduce)';

@@ -212,12 +212,14 @@ export default function ProcessExplorer() {
             showLine
             expandedKeys={expandedKeys}
             selectedKeys={selected ? [selected] : []}
-            styles={{ node: { height: 28 } }}
             titleRender={(node) => <Cells row={rows.get(node.key)!} />}
             treeData={treeData}
             classNames={{
               node: stylex.props(processNodeMarker, styles.node).className,
               title: stylex.props(styles.title).className,
+            }}
+            styles={{
+              node: { height: 28 },
             }}
             onSelect={(keys) => setSelected(keys[0])}
             onExpand={(_, { node }) =>

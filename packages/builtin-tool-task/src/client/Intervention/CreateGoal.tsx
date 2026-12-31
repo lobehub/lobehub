@@ -35,6 +35,7 @@ import {
 import { sx } from '@/styles/sx';
 
 import type { CreateGoalParams, GoalCriterionDraft } from '../../types';
+import { goalSectionMarker } from './markers.stylex';
 
 const styles = stylex.create({
   header: {
@@ -77,11 +78,20 @@ const styles = stylex.create({
   },
   section: {
     paddingBlock: '8px',
-  },
-  sectionDivided: {
-    borderBlockStartWidth: '1px',
-    borderBlockStartStyle: 'solid',
-    borderBlockStartColor: cssVar.colorBorderSecondary,
+    // Sections are contiguous siblings, so "a section before me" is the
+    // original `& + &`.
+    borderBlockStartWidth: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalSectionMarker)]: '1px',
+    },
+    borderBlockStartStyle: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalSectionMarker)]: 'solid',
+    },
+    borderBlockStartColor: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalSectionMarker)]: cssVar.colorBorderSecondary,
+    },
   },
   sectionHeader: {
     cursor: 'pointer',
@@ -117,8 +127,6 @@ const fallback = createStaticStyles(({ css }) => ({
 
 interface SectionProps {
   children: React.ReactNode;
-  /** Draws the hairline that separates it from the section before it. */
-  divided?: boolean;
   extra?: React.ReactNode;
   label: string;
   onToggle: () => void;
@@ -130,11 +138,8 @@ interface SectionProps {
  * do, how to judge it, how much to spend) — each gets a header the user can
  * fold away, instead of three flat blocks bleeding into each other.
  */
-const Section = memo<SectionProps>(({ children, divided, extra, label, onToggle, open }) => (
-  <Flexbox
-    className={stylex.props(styles.section, divided && styles.sectionDivided).className}
-    gap={7}
-  >
+const Section = memo<SectionProps>(({ children, extra, label, onToggle, open }) => (
+  <Flexbox className={stylex.props(goalSectionMarker, styles.section).className} gap={7}>
     <Flexbox
       horizontal
       align={'center'}
@@ -242,7 +247,6 @@ const CreateGoalIntervention = memo<BuiltinInterventionProps<CreateGoalParams>>(
         </Section>
 
         <Section
-          divided
           label={t('builtins.lobe-task.goal.criteria')}
           open={openSections.criteria}
           extra={
@@ -322,7 +326,6 @@ const CreateGoalIntervention = memo<BuiltinInterventionProps<CreateGoalParams>>(
         </Section>
 
         <Section
-          divided
           label={t('builtins.lobe-task.goal.sectionBudget')}
           open={openSections.budget}
           onToggle={() => toggleSection('budget')}

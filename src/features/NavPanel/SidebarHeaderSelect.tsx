@@ -19,8 +19,6 @@ const styles = stylex.create({
   },
 });
 
-const popoverClassNames = { trigger: stylex.props(styles.trigger).className };
-
 interface SidebarHeaderSelectPopoverProps {
   children: ReactNode;
   content: ReactNode;
@@ -30,7 +28,7 @@ interface SidebarHeaderSelectPopoverProps {
 export const SidebarHeaderSelectPopover = memo<SidebarHeaderSelectPopoverProps>(
   ({ children, content, width = 280 }) => (
     <Popover
-      classNames={popoverClassNames}
+      classNames={{ trigger: stylex.props(styles.trigger).className }}
       content={content}
       nativeButton={false}
       placement={'bottomLeft'}

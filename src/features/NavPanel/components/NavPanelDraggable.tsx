@@ -116,11 +116,7 @@ const fallback = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-const panelClassName = sx(
-  styles.panel,
-  isDesktop && isMacOS() ? styles.panelBackgroundVibrancy : styles.panelBackground,
-  fallback.panel,
-).className;
+const isVibrancyPanel = isDesktop && isMacOS();
 
 interface NavPanelDraggableProps {
   activeContent: {
@@ -170,7 +166,6 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
 
   return (
     <DraggablePanel
-      className={panelClassName}
       classNames={classNames}
       collapseThreshold={NAV_PANEL_COLLAPSE_THRESHOLD}
       defaultSize={defaultSize}
@@ -181,6 +176,13 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
       placement="left"
       showBorder={false}
       style={panelStyle}
+      className={
+        sx(
+          styles.panel,
+          isVibrancyPanel ? styles.panelBackgroundVibrancy : styles.panelBackground,
+          fallback.panel,
+        ).className
+      }
       onExpandChange={togglePanel}
       onSizeDragging={handleSizeChange}
     >

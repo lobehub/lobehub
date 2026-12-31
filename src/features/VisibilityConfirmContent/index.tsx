@@ -168,10 +168,18 @@ const styles = stylex.create({
   },
 });
 
-const rowIconStyles: Record<Tone, typeof styles.rowIconInfo> = {
-  danger: styles.rowIconDanger,
-  info: styles.rowIconInfo,
-  ok: styles.rowIconOk,
+const rowIconStyle = (tone: Tone) => {
+  switch (tone) {
+    case 'danger': {
+      return styles.rowIconDanger;
+    }
+    case 'ok': {
+      return styles.rowIconOk;
+    }
+    default: {
+      return styles.rowIconInfo;
+    }
+  }
 };
 
 /**
@@ -215,7 +223,7 @@ const VisibilityConfirmContent = memo<VisibilityConfirmContentProps>(
           const ItemIcon = item.icon;
           return (
             <li key={item.key} {...stylex.props(styles.row)}>
-              <span {...stylex.props(styles.rowIcon, rowIconStyles[item.tone])}>
+              <span {...stylex.props(styles.rowIcon, rowIconStyle(item.tone))}>
                 <Icon icon={ItemIcon} />
               </span>
               <span {...stylex.props(item.emphasis && styles.emphasis)}>
