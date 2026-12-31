@@ -3,7 +3,7 @@ import IORedis, { type Redis } from 'ioredis';
 import { redisEnv } from '@/envs/redis';
 
 /**
- * The process-wide connection to the private-network Redis at `INTERNAL_REDIS_URL`.
+ * The process-wide connection to the private-network Redis at `CONFIG_REDIS_URL`.
  *
  * It is separate from the main Redis at `REDIS_URL` and is meant for small reads on
  * request paths, so it is tuned to fail fast: 1 s to connect, 1 s per command, no
@@ -39,8 +39,8 @@ let lastErrorLoggedAt = 0;
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The `INTERNAL_REDIS_URL` value, or `undefined` when it is not set. */
-export const getInternalRedisUrl = () => redisEnv.INTERNAL_REDIS_URL || undefined;
+/** The `CONFIG_REDIS_URL` value, or `undefined` when it is not set. */
+export const getInternalRedisUrl = () => redisEnv.CONFIG_REDIS_URL || undefined;
 
 const createClient = (url: string): Redis => {
   const client = new IORedis(url, {
@@ -74,7 +74,7 @@ const getClient = (url: string): Redis => {
 };
 
 /**
- * The shared client, created on first use, or `null` when `INTERNAL_REDIS_URL` is
+ * The shared client, created on first use, or `null` when `CONFIG_REDIS_URL` is
  * not set. Throws when the connection is down, so callers fail at once instead of
  * queueing behind a reconnect.
  */
