@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "إخفاء الدردشة",
   "floatingChatPanel.expand": "توسيع الدردشة",
   "followUpPlaceholder": "متابعة. @ لإسناد مهام لوكلاء آخرين.",
-  "followUpPlaceholderAlternate.queue": "متابعة. <key/> لوضعه في قائمة الانتظار بدلاً من ذلك",
-  "followUpPlaceholderAlternate.steer": "متابعة. <key/> لتوجيه التشغيل الحالي بدلاً من ذلك",
   "followUpPlaceholderHeterogeneous": "تابع.",
   "globalApproval.collapse": "طي",
   "globalApproval.dismiss": "رفض",

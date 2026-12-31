@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Свернуть чат",
   "floatingChatPanel.expand": "Развернуть чат",
   "followUpPlaceholder": "Продолжение. Используйте @, чтобы назначать задачи другим агентам.",
-  "followUpPlaceholderAlternate.queue": "Продолжите. <key/> — чтобы поставить в очередь",
-  "followUpPlaceholderAlternate.steer": "Продолжите. <key/> — чтобы скорректировать текущее выполнение",
   "followUpPlaceholderHeterogeneous": "Продолжить.",
   "globalApproval.collapse": "Свернуть",
   "globalApproval.dismiss": "Отклонить",

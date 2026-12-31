@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Recolher chat",
   "floatingChatPanel.expand": "Expandir chat",
   "followUpPlaceholder": "Acompanhar. Use @ para atribuir tarefas a outros agentes.",
-  "followUpPlaceholderAlternate.queue": "Acompanhamento. <key/> para enfileirar em vez disso",
-  "followUpPlaceholderAlternate.steer": "Acompanhamento. <key/> para direcionar a execução atual em vez disso",
   "followUpPlaceholderHeterogeneous": "Continuar.",
   "globalApproval.collapse": "Recolher",
   "globalApproval.dismiss": "Dispensar",

@@ -553,8 +553,6 @@
   "floatingChatPanel.collapse": "Chat minimieren",
   "floatingChatPanel.expand": "Chat maximieren",
   "followUpPlaceholder": "Folgen Sie nach. @, um Aufgaben anderen Agenten zuzuweisen.",
-  "followUpPlaceholderAlternate.queue": "Nachfassen. <key/> stellt es stattdessen in die Warteschlange",
-  "followUpPlaceholderAlternate.steer": "Nachfassen. <key/> lenkt stattdessen den aktuellen Lauf",
   "followUpPlaceholderHeterogeneous": "Weiter ausführen.",
   "globalApproval.collapse": "Einklappen",
   "globalApproval.dismiss": "Schließen",

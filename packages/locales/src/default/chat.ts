@@ -1350,6 +1350,7 @@ export default {
   'input.schedule.pending': 'Will be sent at {{time}}',
   'input.schedule.scheduled': 'Scheduled for {{time}}',
   'input.schedule.title': 'Send later',
+  'input.queue': 'Queue',
   'input.send': 'Send',
   'input.sendWithCmdEnter': 'Press <key/> to send',
   'input.sendWithEnter': 'Press <key/> to send',
@@ -2320,8 +2321,6 @@ export default {
   'globalApproval.userRequestLabel': 'Request',
   'followUpPlaceholder': 'Follow up.',
   'followUpPlaceholderHeterogeneous': 'Follow up.',
-  'followUpPlaceholderAlternate.queue': 'Follow up. <key/> to queue it instead',
-  'followUpPlaceholderAlternate.steer': 'Follow up. <key/> to steer the current run instead',
   'sendPlaceholder': 'Ask, create, or start a task, <hotkey><hotkey/>',
   'sendPlaceholderChat': 'Ask, search, or brainstorm, <hotkey><hotkey/>',
   'sendPlaceholderChatWithAgentAssignment':

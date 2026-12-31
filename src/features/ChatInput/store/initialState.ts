@@ -25,6 +25,11 @@ export type VoiceMessageSendHandler = (recording: VoiceMessageRecording) => bool
 
 export interface SendButtonProps {
   disabled?: boolean;
+  /**
+   * The run going takes no message mid-run, so a follow-up waits for its end
+   * even when it is sent to join the run. Send shows the queue icon for it.
+   */
+  followUpWaitsForRunEnd?: boolean;
   generating: boolean;
   /**
    * The host already shows the run elsewhere (e.g. the conversation status tray),
