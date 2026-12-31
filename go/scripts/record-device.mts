@@ -117,6 +117,10 @@ const runFiles = (input: any) => resolveRunAgentFiles({
   world: { disabledPluginIds: input.device.disabledSkillIds, projectInstructions: (input.device.instructionPaths ?? []).map((path: string) => ({ path })) },
 }, input.device.id);
 
+/** The directories the run knows when a call needs a scan, or null. */
+const toScan = (input: any) =>
+  buildAgentFileScanRequest({ agentFiles: runFiles(input), apiName: input.api, args: input.args, workingDirectory: input.device.workingDirectory })?.knownDirs ?? null;
+
 const scan = () => pick([
   null, 'x', {}, { dirs: [] }, { dirs: 'x' },
   {
@@ -256,8 +260,7 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
     });
     await record('targets', { command: command() }, (one: any) => extractCommandFileTargets(one.command));
     const target = pick(['editFile', 'readFile', 'writeFile', 'runCommand']);
-    await record('scan', { api: target, args: ARGUMENTS[target](), device: { ...known(), id: 'd1', workingDirectory: directory }, step: { discoveredAgentFiles: discovered() } }, (one: any) =>
-      buildAgentFileScanRequest({ agentFiles: runFiles(one), apiName: one.api, args: one.args, workingDirectory: one.device.workingDirectory })?.knownDirs ?? null);
+    await record('scan', { api: target, args: ARGUMENTS[target](), device: { ...known(), id: 'd1', workingDirectory: directory }, step: { discoveredAgentFiles: discovered() } }, toScan);
     await record('arguments', { text: argumentsOf(target) }, (one: any) => {
       const wrong = checkToolArguments(one.text);
       return wrong ? { content: wrong.content, error: { code: wrong.code, message: wrong.message }, success: false } : null;
@@ -297,6 +300,12 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
       return { card, ended };
     });
   }
+  // A backslash separates names on Windows only: elsewhere it is one of the file's own letters.
+  for (const workingDirectory of ['/work/app', 'C:\\work\\app'])
+    for (const path of ['\\', 'pkg\\', '\\\\', '..\\', 'pkg/\\', '/work/app/\\/', '/\\'])
+      for (const [api, args] of [['readFile', { path }], ['runCommand', { command: `tail '${path}'` }], ['runCommand', { command: `cd '${path}'` }]] as const)
+        await record('scan', { api, args, device: { id: 'd1', workingDirectory }, step: {} }, toScan);
+  await record('scan', { api: 'runCommand', args: { command: 'tail \\\\\nls' }, device: { id: 'd1', workingDirectory: '/work/app' }, step: {} }, toScan);
   for (const status of [400, 404, 413, 503, 504])
     for (const body of ['', ' DEVICE_NOT_FOUND ', JSON.stringify({ content: '工具调用超时（60s）', error: 'TIMEOUT', success: false })])
       await record('refusal', { body, status }, (one: any) => {
