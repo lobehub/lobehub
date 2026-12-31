@@ -1,14 +1,14 @@
 import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { ConversationContext, GroupRunLimits } from '@lobechat/types';
-import { ActionIcon, Button, Flexbox, Icon, Select, Text, toast } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Icon, Markdown, Select, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import {
   ArrowRightLeftIcon,
   ChevronRightIcon,
+  PencilIcon,
   PlusIcon,
-  SlidersHorizontalIcon,
   UserMinusIcon,
 } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
@@ -20,8 +20,9 @@ import { useQueryRoute } from '@/hooks/useQueryRoute';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 
+import Clamp from '../Clamp';
 import FlowAvatar, { useFlowPersonName } from '../FlowAvatar';
-import { useGroupPanelStore } from '../store';
+import { memberTab, useGroupPanelStore } from '../store';
 import { DEFAULT_COMPRESSION_THRESHOLD, useFlowText } from '../useFlowText';
 import LeaderPicker from './LeaderPicker';
 
@@ -32,6 +33,10 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: '10px',
+  },
+  clickable: {
+    cursor: 'pointer',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
   },
   divided: {
     borderBlockStartWidth: '1px',
@@ -72,10 +77,10 @@ const Block = memo<{ action?: ReactNode; children: ReactNode; title: ReactNode }
     </Flexbox>
   ),
 );
-Block.displayName = 'GroupSettingsBlock';
+Block.displayName = 'GroupProfileBlock';
 
 /** Who is in the group, who leads it, what a run may use, and the way to its flow. */
-const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
+const ProfileTab = memo<{ canEdit: boolean; context: ConversationContext }>(
   ({ canEdit, context }) => {
     const { t } = useTranslation('agentGroup');
     const groupId = context.groupId ?? '';
@@ -104,6 +109,8 @@ const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
     const sendsBack = steps.filter((step) => step.onFail);
     const maxRetries = Math.max(0, ...sendsBack.map((step) => step.onFail!.maxRetries));
 
+    const edit = () => router.push(`/group/${groupId}/profile`);
+
     const setLimit = async (field: keyof GroupRunLimits, value?: number) => {
       const next: GroupRunLimits = { ...limits, [field]: value };
       if (value === undefined) delete next[field];
@@ -123,7 +130,7 @@ const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
     };
 
     return (
-      <Flexbox data-testid={'group-settings'} gap={20} padding={16}>
+      <Flexbox data-testid={'group-profile'} gap={20} padding={16}>
         <Flexbox horizontal align={'center'} gap={12}>
           <AgentGroupAvatar
             avatar={meta.avatar}
@@ -140,17 +147,35 @@ const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
             </Text>
           </Flexbox>
           {canEdit && (
-            <ActionIcon
-              icon={SlidersHorizontalIcon}
-              size={'small'}
-              title={t('settings.profile')}
-              onClick={() => router.push(`/group/${groupId}/profile`)}
-            />
+            <Button icon={PencilIcon} size={'small'} variant={'secondary'} onClick={edit}>
+              {t('profile.edit')}
+            </Button>
           )}
         </Flexbox>
 
+        {(group.content?.trim() || canEdit) && (
+          <Block title={t('profile.prompt')}>
+            {group.content?.trim() ? (
+              <Clamp maxHeight={132}>
+                <Markdown fontSize={13} variant={'chat'}>
+                  {group.content}
+                </Markdown>
+              </Clamp>
+            ) : (
+              <Text type={'secondary'}>{t('profile.promptEmpty')}</Text>
+            )}
+          </Block>
+        )}
+
         <Block title={t('leader.title')}>
-          <Flexbox horizontal align={'center'} gap={10} padding={12} {...stylex.props(styles.box)}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            gap={10}
+            padding={12}
+            onClick={() => openTab(memberTab(group.supervisorAgentId ?? ''))}
+            {...stylex.props(styles.box, styles.clickable)}
+          >
             <FlowAvatar agentId={group.supervisorAgentId ?? ''} groupId={groupId} size={32} />
             <Flexbox flex={1} style={{ minWidth: 0 }}>
               <Text ellipsis weight={500}>
@@ -166,7 +191,12 @@ const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
                 groupId={groupId}
                 leaderId={group.supervisorAgentId}
               >
-                <Button icon={ArrowRightLeftIcon} size={'small'} variant={'secondary'}>
+                <Button
+                  icon={ArrowRightLeftIcon}
+                  size={'small'}
+                  variant={'secondary'}
+                  onClick={(event) => event.stopPropagation()}
+                >
                   {t('leader.change')}
                 </Button>
               </LeaderPicker>
@@ -197,7 +227,8 @@ const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
                   align={'center'}
                   gap={10}
                   key={member.id}
-                  {...stylex.props(styles.row, index > 0 && styles.divided)}
+                  onClick={() => openTab(memberTab(member.id))}
+                  {...stylex.props(styles.row, styles.clickable, index > 0 && styles.divided)}
                 >
                   <FlowAvatar agentId={member.id} groupId={groupId} size={24} />
                   <Text ellipsis style={{ flex: 'none', maxWidth: '45%' }}>
@@ -212,7 +243,10 @@ const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
                       icon={UserMinusIcon}
                       size={'small'}
                       title={t('settings.removeMember')}
-                      onClick={() => void remove(member.id)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void remove(member.id);
+                      }}
                     />
                   )}
                 </Flexbox>
@@ -305,6 +339,6 @@ const SettingsView = memo<{ canEdit: boolean; context: ConversationContext }>(
   },
 );
 
-SettingsView.displayName = 'GroupSettingsView';
+ProfileTab.displayName = 'GroupPanelProfile';
 
-export default SettingsView;
+export default ProfileTab;

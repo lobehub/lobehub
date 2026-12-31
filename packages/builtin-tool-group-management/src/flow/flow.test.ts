@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { diffFlowConfig, normalizeFlowSteps } from './config';
 import { planFlowStep } from './plan';
 import { buildMemberInstruction } from './prompt';
-import { deriveFlowRuns } from './run';
-import type { FlowSourceMessage, PlanFlowStepRequest } from './types';
+import { deriveFlowRuns, findReplaced } from './run';
+import type { FlowExecution, FlowSourceMessage, PlanFlowStepRequest } from './types';
 import { parseVerdict, stripVerdict } from './verdict';
 
 const LEADER = 'agt_leader';
@@ -266,21 +266,107 @@ describe('flow run', () => {
     expect(text).toContain('<verdict>pass</verdict>');
   });
 
-  it('asks when a member fails, then runs only that member again', () => {
+  describe('when a member fails', () => {
+    const failed = () => {
+      const chat = new Conversation();
+      chat.user('write it');
+      chat.call({}, [{ content: 'facts A' }, { content: 'boom', status: 'error' }]);
+      return chat;
+    };
+
+    it('has the leader name who takes over, without asking the user', () => {
+      const chat = failed();
+      expect(chat.run(true)).toMatchObject({ hold: undefined, status: 'running' });
+      expect(chat.run(true)!.steps[0].status).toBe('running');
+      expect(chat.call()).toBe('recover');
+      expect(chat.messages.at(-1)!.content).toContain('Free: agt_writer, agt_checker');
+
+      const result = chat.plan({ agentIds: ['agt_checker'] });
+      const plan = result.ok ? result.plan : undefined;
+      expect(plan).toMatchObject({ agentIds: ['agt_checker'], attempt: 1, retry: true });
+      expect(
+        buildMemberInstruction({
+          agentId: 'agt_checker',
+          getName: (id) => id.replace('agt_', ''),
+          plan: plan!,
+          run: chat.run(),
+          userRequests: ['write it'],
+        }),
+      ).toContain('You take over from b, who did not finish');
+
+      chat.call({ agentIds: ['agt_checker'] }, [{ content: 'facts B' }]);
+      expect(chat.run()!.steps[0].members.map((member) => member.content)).toEqual([
+        'facts A',
+        'facts B',
+      ]);
+      expect(chat.call({}, [{}])).toBe('draft#1');
+    });
+
+    it('does not take anyone who already delivered another part, or leave a part open', () => {
+      expect(failed().call({ agentIds: ['agt_a'] })).toBe('recover');
+      const both = new Conversation();
+      both.user('write it');
+      both.call({}, [{ status: 'error' }, { status: 'error' }]);
+      expect(both.call({ agentIds: ['agt_writer'] })).toBe('recover');
+      expect(both.call({ agentIds: ['agt_writer', 'agt_b'] })).toBe('collect#1');
+    });
+
+    it('asks once two attempts to get it going did not help, then starts counting again', () => {
+      const chat = failed();
+      expect(chat.call({ agentIds: ['agt_writer'] }, [{ status: 'error' }])).toBe('collect#1');
+      expect(chat.call({ agentIds: ['agt_checker'] }, [{ status: 'error' }])).toBe('collect#1');
+      expect(chat.call({ agentIds: ['agt_b'] })).toBe('hold:error');
+      expect(chat.run(false)).toMatchObject({ hold: 'error', status: 'waiting' });
+      chat.user('try again');
+      expect(chat.call({}, [{ status: 'error' }])).toBe('collect#1');
+      expect(chat.call()).toBe('recover');
+    });
+
+    it('asks right away when the user stopped the member', () => {
+      const chat = new Conversation();
+      chat.user('write it');
+      chat.call({}, [{}, { status: 'error', stopped: true }]);
+      expect(chat.call({ agentIds: ['agt_writer'] })).toBe('hold:error');
+    });
+
+    it('runs only the one who failed again when the user says so', () => {
+      const chat = failed();
+      chat.user('try again');
+      const plan = chat.plan();
+      expect(plan.ok && plan.plan).toMatchObject({ agentIds: ['agt_b'], attempt: 1, retry: true });
+      expect(chat.call({}, [{ content: 'facts B' }])).toBe('collect#1');
+      expect(chat.call({}, [{}])).toBe('draft#1');
+    });
+  });
+
+  it('does not take the placeholder of a result for one', () => {
     const chat = new Conversation();
     chat.user('write it');
-    chat.call({}, [{ content: 'facts A' }, { content: 'boom', status: 'error' }]);
-    expect(chat.run(false)).toMatchObject({ hold: 'error', status: 'waiting' });
-    expect(chat.call()).toBe('hold:error');
-    chat.user('try again');
-    const plan = chat.plan();
-    expect(plan.ok && plan.plan).toMatchObject({ agentIds: ['agt_b'], attempt: 1, retry: true });
-    expect(chat.call({}, [{ content: 'facts B' }])).toBe('collect#1');
-    expect(chat.run()!.steps[0].members.map((member) => member.content)).toEqual([
-      'facts A',
-      'facts B',
+    chat.call();
+    const row = chat.messages.at(-1)!;
+    for (const [index, agentId] of ['agt_a', 'agt_b'].entries())
+      chat.messages.push({
+        content: '...',
+        createdAt: row.createdAt,
+        id: `anchor-${index}`,
+        memberAnchor: { agentId, index },
+        parentId: row.id,
+        role: 'tool',
+      });
+    expect(chat.run(true)!.steps[0].status).toBe('running');
+    expect(chat.run(true)!.steps[0].members.map((member) => member.status)).toEqual([
+      'pending',
+      'pending',
     ]);
-    expect(chat.call({}, [{}])).toBe('draft#1');
+  });
+
+  it('gives every open part to someone', () => {
+    const before = {
+      members: ['x', 'y', 'z'].map((agentId) => ({ agentId, status: 'error' })),
+    } as FlowExecution;
+    expect(findReplaced(before, ['y', 'n1'], 'n1')).toEqual(['x', 'z']);
+    expect(findReplaced(before, ['n1', 'n2', 'n3'], 'n2')).toEqual(['y']);
+    expect(findReplaced(before, ['y', 'n1'], 'y')).toEqual([]);
   });
 
   it('lets the user replace a member who failed, or go on without them', () => {

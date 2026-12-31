@@ -2,7 +2,7 @@
 
 import { LOADING_FLAT } from '@lobechat/const';
 import type { EmojiReaction } from '@lobechat/types';
-import { Tag } from '@lobehub/ui';
+import { Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { memo, useCallback, useMemo } from 'react';
@@ -243,7 +243,11 @@ const AssistantMessage = memo<AssistantMessageProps>(
             />
           ) : (
             <>
-              {leader.isLeader && <Tag>{t('supervisor.label')}</Tag>}
+              {leader.isLeader && (
+                <Text fontSize={12} type={'secondary'}>
+                  {t('supervisor.label')}
+                </Text>
+              )}
               <RefreshingIndicator messageId={id} />
             </>
           )

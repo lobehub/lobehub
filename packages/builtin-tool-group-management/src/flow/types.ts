@@ -141,7 +141,16 @@ export type FlowRefusal =
   /** The user has to say something first. */
   | { code: 'hold'; hold: GroupFlowHoldReason; message: string; stepId?: string }
   | {
-      code: 'busy' | 'finished' | 'invalid' | 'justSet' | 'noFlow' | 'unknownMember' | 'unknownStep';
+      code:
+        | 'busy'
+        | 'finished'
+        | 'invalid'
+        | 'justSet'
+        | 'noFlow'
+        /** Someone did not finish and the leader has to say who takes over. */
+        | 'recover'
+        | 'unknownMember'
+        | 'unknownStep';
       message: string;
     };
 

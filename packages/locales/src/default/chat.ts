@@ -813,7 +813,7 @@ export default {
   'group.profile.external': 'External',
   'group.profile.externalAgentWarning':
     'This is an external agent. Changes made here will directly modify the original agent configuration.',
-  'group.profile.groupSettings': 'Group settings',
+  'group.profile.groupSettings': 'Group',
   'group.profile.supervisor': 'Leader',
   'group.profile.supervisorPlaceholder':
     'The leader hands out the work and sums it up. Say how it should lead here, and the group works together better.',
@@ -826,7 +826,6 @@ export default {
   'groupSidebar.leader.system': 'Built-in leader',
   'groupSidebar.members.stuck': 'Stuck',
   'groupSidebar.members.waitsForYou': 'Waiting for you',
-  'groupSidebar.settings': 'Group settings',
   'groupSidebar.members.addMember': 'Add member',
   'groupSidebar.members.enableOrchestrator': 'Enable orchestrator',
   'groupSidebar.members.memberSettings': 'Member settings',

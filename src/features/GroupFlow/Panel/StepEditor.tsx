@@ -114,7 +114,7 @@ const StepEditor = memo<StepEditorProps>(({ groupId, index, onDone, onSave, step
       <Section title={draft.type === 'confirm' ? t('flow.edit.confirmWhat') : t('flow.step.what')}>
         <TextArea
           aria-label={t('flow.step.what')}
-          autoSize={{ maxRows: 10, minRows: 3 }}
+          autoSize={{ maxRows: 14, minRows: 3 }}
           value={draft.instruction ?? ''}
           onChange={(event) => patch({ instruction: event.target.value })}
         />
@@ -124,7 +124,7 @@ const StepEditor = memo<StepEditorProps>(({ groupId, index, onDone, onSave, step
           <Section title={t('flow.step.passes')}>
             <TextArea
               aria-label={t('flow.step.passes')}
-              autoSize={{ maxRows: 6, minRows: 2 }}
+              autoSize={{ maxRows: 14, minRows: 2 }}
               placeholder={t('flow.edit.passesPlaceholder')}
               value={draft.passCriteria ?? ''}
               onChange={(event) => patch({ passCriteria: event.target.value })}

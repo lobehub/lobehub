@@ -5,13 +5,13 @@ import type {
   FlowStepRun,
 } from '@lobechat/builtin-tool-group-management';
 import type { ConversationContext } from '@lobechat/types';
-import { Flexbox, Tag, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { crewOf } from '../crew';
+import { crewOf, replacedBy } from '../crew';
 import FlowAvatar, { FLOW_USER_ID, FlowAvatars, useFlowPersonName } from '../FlowAvatar';
 import { formatClock, formatSpend } from '../format';
 import StepStatusIcon from '../StepStatusIcon';
@@ -56,9 +56,11 @@ interface MemberRowProps {
   execution: FlowExecution;
   member: FlowMemberResult;
   now: number;
+  run: FlowRun;
 }
 
-const MemberRow = memo<MemberRowProps>(({ active, attempt, context, execution, member, now }) => {
+const MemberRow = memo<MemberRowProps>((props) => {
+  const { active, attempt, context, execution, member, now, run } = props;
   const { t } = useTranslation('agentGroup');
   const getName = useFlowPersonName(context.groupId);
   const live = useFlowMember(context, member, { active, now });
@@ -68,7 +70,18 @@ const MemberRow = memo<MemberRowProps>(({ active, attempt, context, execution, m
   );
 
   const outcome = execution.verdict === 'fail' ? t('flow.member.sentBack') : undefined;
-  const text = [attempt && t('flow.step.attempt', { count: attempt }), outcome ?? live.activity]
+  const replaced = replacedBy(run, execution, member.agentId);
+  const origin =
+    replaced.length > 0
+      ? t('flow.member.takesOver', {
+          names: replaced.map(getName).join(t('flow.people.separator')),
+        })
+      : execution.retry && t('flow.member.again');
+  const text = [
+    attempt && t('flow.step.attempt', { count: attempt }),
+    origin,
+    outcome ?? live.activity,
+  ]
     .filter(Boolean)
     .join(' · ');
 
@@ -192,7 +205,7 @@ const StepRow = memo<StepRowProps>(({ context, expanded, isCurrent, item, now, n
           {step.title}
         </Text>
         {showMembers && item.status === 'running' && (step.agentIds?.length ?? 0) > 1 && (
-          <Tag size={'small'}>{t('flow.step.parallel')}</Tag>
+          <Meta parts={[t('flow.step.parallel')]} />
         )}
         {note && <Meta parts={[note]} />}
         <Flexbox flex={1} />
@@ -211,6 +224,7 @@ const StepRow = memo<StepRowProps>(({ context, expanded, isCurrent, item, now, n
                 key={`${execution.id}-${member.agentId}`}
                 member={member}
                 now={now}
+                run={run}
               />
             )),
           )}

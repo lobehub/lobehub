@@ -9,6 +9,9 @@ import type {
   PlanFlowStepResult,
 } from './types';
 
+/** How often the leader may get a step going again on its own before the user is asked. */
+const MAX_RECOVERIES = 2;
+
 const refuse = (refusal: FlowRefusal): PlanFlowStepResult => ({ ok: false, refusal });
 
 const hold = (reason: GroupFlowHoldReason, message: string, stepId?: string): PlanFlowStepResult =>
@@ -218,23 +221,51 @@ export const planFlowStep = (
     );
   };
 
-  // Someone did not finish: the user picks between again, someone else, or going on without.
+  // Someone did not finish. Getting the work done is the leader's job: it hands the part to
+  // someone else, and only asks the user when that did not help or the user stopped it.
   if (last.status !== 'completed') {
     const failed = last.members.filter((member) => member.status !== 'completed');
-    if (!spoke)
+    const failedIds = failed.map((member) => member.agentId);
+    const again = {
+      agentIds: request.agentIds?.length ? request.agentIds : failedIds,
+      retry: true,
+    };
+    if (spoke) {
+      if (!requested || requested.id === current.id) return go(current, again);
+      return go(requested, { agentIds: request.agentIds });
+    }
+
+    const tries = run.executions.filter(
+      (item) => item.stepId === current.id && item.retry && item.startedAt > userSpokeAt,
+    ).length;
+    const isStopped = failed.some((member) => member.status === 'stopped');
+    if (isStopped || failed.length === 0 || tries >= MAX_RECOVERIES)
       return hold(
         'error',
-        `${failed.length} member(s) of ${label(steps, current.id)} did not finish: ${failed.map((member) => member.agentId).join(', ')}. Say who got stuck and why, and ask whether to try again, give it to someone else, or go on without it.`,
+        `${failed.length} member(s) of ${label(steps, current.id)} did not finish: ${failedIds.join(', ')}. ${isStopped ? 'The user stopped them.' : 'Handing it on did not help.'} Say who got stuck, why, and what was tried, and ask whether to try again, give it to someone else, or go on without it.`,
         current.id,
       );
-    if (!requested || requested.id === current.id)
-      return go(current, {
-        agentIds: request.agentIds?.length
-          ? request.agentIds
-          : failed.map((member) => member.agentId),
-        retry: true,
-      });
-    return go(requested, { agentIds: request.agentIds });
+
+    // Whoever handed in another part of this step would have it replaced by the new one.
+    const delivered = new Set(
+      run.steps
+        .find((item) => item.step.id === current.id)
+        ?.members.filter((member) => member.status === 'completed')
+        .map((member) => member.agentId),
+    );
+    const isFree = (id: string) => !delivered.has(id);
+    const named = new Set(request.agentIds);
+    if (named.size >= failed.length && [...named].every(isFree)) return go(current, again);
+
+    const free = memberIds.filter((id) => isFree(id) && !failedIds.includes(id));
+    return refuse({
+      code: 'recover',
+      message: `${label(steps, current.id)} is not done: ${failedIds.join(', ')} did not finish. Do not ask the user. Call runFlowStep again with agentIds: one member for each who did not finish${
+        free.length > 0
+          ? `, whoever fits the part best. Free: ${free.join(', ')}. Name the same member again only when nobody else can do it.`
+          : '. Nobody else is free, so let the same member try once more.'
+      }`,
+    });
   }
 
   if (last.verdict === 'unknown' && !spoke)

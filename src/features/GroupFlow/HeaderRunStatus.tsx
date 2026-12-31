@@ -1,5 +1,5 @@
 import type { ConversationContext } from '@lobechat/types';
-import { Flexbox, Tag, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,7 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 
 import { FlowAvatars } from './FlowAvatar';
-import { RunStatusTag } from './runStatus';
+import { RunStatus } from './runStatus';
 import { useGroupPanelStore } from './store';
 import { useFlowRuns } from './useFlowRuns';
 
@@ -18,7 +18,7 @@ const styles = stylex.create({ clickable: { cursor: 'pointer' } });
 
 /** Where the run stands; opens its timeline. */
 export const RunStatusChip = memo<{ context: ConversationContext }>(({ context }) => {
-  const { ready, t } = useTranslation('agentGroup');
+  const { ready } = useTranslation('agentGroup');
   const { latest } = useFlowRuns(context);
   const openTab = useGroupPanelStore((s) => s.openTab);
 
@@ -35,16 +35,7 @@ export const RunStatusChip = memo<{ context: ConversationContext }>(({ context }
       }}
       {...stylex.props(styles.clickable)}
     >
-      {latest.status === 'running' && !latest.onlyStepId ? (
-        <Tag color={'blue'}>
-          {t('flow.run.position', {
-            number: latest.currentIndex + 1,
-            total: latest.steps.length,
-          })}
-        </Tag>
-      ) : (
-        <RunStatusTag run={latest} />
-      )}
+      <RunStatus position run={latest} />
     </span>
   );
 });
@@ -77,18 +68,18 @@ const MAX_AVATARS = 6;
 export const HeaderMembers = memo<{ groupId: string }>(({ groupId }) => {
   const { t } = useTranslation('agentGroup');
   const agents = useAgentGroupStore(agentGroupByIdSelectors.groupAgents(groupId));
-  const openSettings = useGroupPanelStore((s) => s.openSettings);
+  const openTab = useGroupPanelStore((s) => s.openTab);
 
   return (
     <Flexbox
       horizontal
       align={'center'}
-      aria-label={t('settings.title')}
+      aria-label={t('panel.profile')}
       gap={4}
       role={'button'}
       tabIndex={0}
-      onClick={openSettings}
-      onKeyDown={(event) => event.key === 'Enter' && openSettings()}
+      onClick={() => openTab('profile')}
+      onKeyDown={(event) => event.key === 'Enter' && openTab('profile')}
       {...stylex.props(styles.clickable)}
     >
       <FlowAvatars

@@ -12,8 +12,8 @@ import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 
 import FlowAvatar, { FlowAvatars, useFlowPersonName } from './FlowAvatar';
-import { flowPeople } from './Panel/FlowTab';
 import { useGroupPanelStore } from './store';
+import { flowPeople } from './useFlowText';
 
 const styles = stylex.create({
   chip: {
@@ -49,7 +49,7 @@ const FlowWelcome = memo<{ context: ConversationContext }>(({ context }) => {
   );
   const getName = useFlowPersonName(groupId);
   const openStep = useGroupPanelStore((s) => s.openStep);
-  const openSettings = useGroupPanelStore((s) => s.openSettings);
+  const openTab = useGroupPanelStore((s) => s.openTab);
 
   if (!ready) return null;
 
@@ -112,7 +112,7 @@ const FlowWelcome = memo<{ context: ConversationContext }>(({ context }) => {
         </Flexbox>
       ) : (
         <Flexbox horizontal>
-          <Button variant={'secondary'} onClick={openSettings}>
+          <Button variant={'secondary'} onClick={() => openTab('profile')}>
             {t('welcome.addMembers')}
           </Button>
         </Flexbox>

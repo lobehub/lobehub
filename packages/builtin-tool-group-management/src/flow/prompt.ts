@@ -1,5 +1,6 @@
 import type { GroupFlow, GroupFlowStep, GroupRunLimits } from '@lobechat/types';
 
+import { findReplaced } from './run';
 import type { FlowRun, PlannedFlowStep } from './types';
 import { stripVerdict } from './verdict';
 
@@ -47,6 +48,17 @@ export const buildMemberInstruction = ({
       `${others.join(', ')} work on this step at the same time. Do the part that fits your role and leave theirs to them.`,
     );
   }
+  const replaced = plan.retry
+    ? findReplaced(
+        run?.executions.findLast((execution) => execution.stepId === step.id),
+        plan.agentIds,
+        agentId,
+      ).map((id) => getName(id) ?? id)
+    : [];
+  if (replaced.length > 0)
+    parts.push(
+      `You take over from ${replaced.join(', ')}, who did not finish. Do exactly the part of this step meant for ${replaced.join(', ')}; the other parts are taken care of.`,
+    );
   if (userRequests.length > 0)
     parts.push(
       `<user_request>\n${userRequests.map((text) => encode(text.trim())).join('\n\n')}\n</user_request>`,
@@ -137,7 +149,8 @@ export const describeFlow = (
     steps.length > 0
       ? steps.map((step, index) => describeStep(step, index, steps, getName))
       : ['No flow is set up yet.'];
-  if (flow?.stepByStep) lines.push('Runs step by step: the user is asked after every step.');
+  if (flow?.stepByStep)
+    lines.push('The user wants to confirm every step: the run stops after each of them.');
   const limitText = [
     limits?.maxCost && `at most $${limits.maxCost} a run`,
     limits?.maxDuration && `at most ${limits.maxDuration} minutes a run`,
@@ -155,7 +168,7 @@ export const buildFlowContext = (
   getName: AgentNameResolver,
 ): string => {
   const rules = flow?.steps.length
-    ? 'When the user asks for something this flow produces, say in one sentence how you will go about it and call runFlowStep. That holds for short, simple and one-line requests too: the user built the flow so that every piece goes through it and was told it runs next, so never write the result yourself in its place, unless the user asks you to skip the flow. For a question or small talk, just answer. When the user wants the flow to change, call updateFlow with the complete new list of steps.'
+    ? 'When the user asks for something this flow produces, say in one sentence how you will go about it and call runFlowStep. That holds for short, simple and one-line requests too: the user built the flow so that every piece goes through it and was told it runs next, so never write the result yourself in its place, unless the user asks you to skip the flow. For a question or small talk, just answer. When the user wants ideas, opinions or a discussion instead of what the flow produces, let the members talk with broadcast or speak. When the user wants the flow to change, call updateFlow with the complete new list of steps.'
     : 'When the user describes who does what in which order, or what counts as good enough, turn it into steps with updateFlow. Until then, dispatch members as you see fit.';
   return `<group_flow>\n${describeFlow(flow, limits, getName)}\n\n${rules}\n</group_flow>`;
 };

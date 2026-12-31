@@ -1,6 +1,6 @@
 'use client';
 
-import { Flexbox, Tag } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,14 +46,14 @@ const GroupMemberItem = memo<GroupMemberItemProps>(
               {title}
             </span>
             {isLeader && (
-              <Tag color={'blue'} size="small" style={{ flexShrink: 0 }}>
+              <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
                 {t('supervisor.label')}
-              </Tag>
+              </Text>
             )}
             {isExternal && (
-              <Tag size="small" style={{ flexShrink: 0 }}>
+              <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
                 {t('group.profile.external')}
-              </Tag>
+              </Text>
             )}
           </Flexbox>
         }

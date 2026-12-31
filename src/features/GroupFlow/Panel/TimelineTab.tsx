@@ -9,11 +9,12 @@ import { Empty, Flexbox, Select, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChartNoAxesGanttIcon } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FlowAvatar, { FLOW_USER_ID, useFlowPersonName } from '../FlowAvatar';
 import { formatClock, formatSpend } from '../format';
+import { FlowStateIcon, runStateOf } from '../StepStatusIcon';
 import { useGroupPanelStore } from '../store';
 import { type FlowRuns, useNow } from '../useFlowRuns';
 import MemberDetail from './MemberDetail';
@@ -34,7 +35,7 @@ const styles = stylex.create({
   done: { backgroundColor: cssVar.colorTextQuaternary },
   error: { backgroundColor: cssVar.colorError },
   label: { flex: 'none', width: `${LABEL_WIDTH}px`, minWidth: 0 },
-  mark: { backgroundColor: cssVar.colorWarning },
+  mark: { backgroundColor: cssVar.colorErrorBorder },
   row: {
     cursor: 'pointer',
     height: '24px',
@@ -42,10 +43,16 @@ const styles = stylex.create({
     borderRadius: '6px',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
   },
-  running: { backgroundColor: cssVar.colorInfo },
+  running: { backgroundColor: cssVar.colorWarning },
   selected: { backgroundColor: cssVar.colorFillTertiary },
-  stat: { fontSize: '16px', fontVariantNumeric: 'tabular-nums', fontWeight: 500 },
-  tone: (color: string) => ({ color }),
+  stat: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    fontSize: '16px',
+    fontVariantNumeric: 'tabular-nums',
+    fontWeight: 500,
+  },
   time: {
     flex: 'none',
     width: `${TIME_WIDTH}px`,
@@ -65,12 +72,15 @@ const styles = stylex.create({
   },
 });
 
-const Stat = memo<{ label: string; tone?: string; value: string }>(({ label, tone, value }) => (
+const Stat = memo<{ icon?: ReactNode; label: string; value: string }>(({ icon, label, value }) => (
   <Flexbox flex={1} gap={2}>
     <Text fontSize={12} type={'secondary'}>
       {label}
     </Text>
-    <span {...stylex.props(styles.stat, tone ? styles.tone(tone) : null)}>{value}</span>
+    <span {...stylex.props(styles.stat)}>
+      {icon}
+      {value}
+    </span>
   </Flexbox>
 ));
 Stat.displayName = 'TimelineStat';
@@ -219,8 +229,8 @@ const TimelineTab = memo<{ context: ConversationContext; flowRuns: FlowRuns }>(
             <Stat label={t('timeline.spent')} value={formatSpend(run.cost) ?? '$0'} />
             {isPlaced ? (
               <Stat
+                icon={<FlowStateIcon state={runStateOf(run)} />}
                 label={t('timeline.status')}
-                tone={run.hold === 'error' ? cssVar.colorError : cssVar.colorWarning}
                 value={t(`flow.run.hold.${run.hold!}`)}
               />
             ) : (

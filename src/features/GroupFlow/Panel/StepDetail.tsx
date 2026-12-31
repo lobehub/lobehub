@@ -1,5 +1,5 @@
 import type { ConversationContext, GroupFlowStep } from '@lobechat/types';
-import { Button, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import { Button, Flexbox, Markdown, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { PencilIcon, PlayIcon, RotateCwIcon, Trash2Icon } from 'lucide-react';
@@ -9,12 +9,13 @@ import { useTranslation } from 'react-i18next';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 
+import Clamp from '../Clamp';
 import FlowAvatar, { useFlowPersonName } from '../FlowAvatar';
 import { useGroupPanelStore } from '../store';
 import type { FlowRuns } from '../useFlowRuns';
 import { useFlowTalk } from '../useFlowTalk';
-import { useFlowText } from '../useFlowText';
-import { flowPeople, useFlowMarks } from './FlowTab';
+import { flowPeople, useFlowText } from '../useFlowText';
+import { useFlowMarks } from './FlowTab';
 import Section from './Section';
 import StepEditor from './StepEditor';
 
@@ -26,8 +27,19 @@ const styles = stylex.create({
     borderColor: cssVar.colorInfoBorder,
     borderRadius: '8px',
   },
-  text: { lineHeight: 1.6, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' },
 });
+
+/** About eight lines; a long list of criteria would push everything else off the panel. */
+const PROSE_HEIGHT = 184;
+
+const Prose = memo<{ children: string }>(({ children }) => (
+  <Clamp maxHeight={PROSE_HEIGHT}>
+    <Markdown fontSize={14} variant={'chat'}>
+      {children}
+    </Markdown>
+  </Clamp>
+));
+Prose.displayName = 'FlowStepProse';
 
 interface StepDetailProps {
   canEdit: boolean;
@@ -104,9 +116,9 @@ const StepDetail = memo<StepDetailProps>(({ canEdit, context, flowRuns, index, s
   return (
     <Flexbox data-testid={'flow-step-detail'} gap={16} padding={16}>
       {mark && (
-        <Flexbox horizontal>
-          <Tag color={'blue'}>{t(`flow.mark.${mark}`)}</Tag>
-        </Flexbox>
+        <Text fontSize={12} type={'info'}>
+          {t(`flow.mark.${mark}`)}
+        </Text>
       )}
       <Section title={t('flow.step.who')}>
         {flowPeople(step, context.agentId).map((agentId) => (
@@ -125,34 +137,36 @@ const StepDetail = memo<StepDetailProps>(({ canEdit, context, flowRuns, index, s
         )}
       </Section>
       <Section title={t('flow.step.what')}>
-        <Text {...stylex.props(styles.text)} type={step.instruction ? undefined : 'secondary'}>
-          {step.instruction ||
-            (step.type === 'confirm' ? t('flow.step.confirmHint') : t('flow.step.whatDefault'))}
-        </Text>
+        {step.instruction ? (
+          <Prose>{step.instruction}</Prose>
+        ) : (
+          <Text type={'secondary'}>
+            {step.type === 'confirm' ? t('flow.step.confirmHint') : t('flow.step.whatDefault')}
+          </Text>
+        )}
       </Section>
       {step.type === 'agents' && index > 0 && (
         <Section title={t('flow.step.reads')}>
-          <Flexbox horizontal gap={6} wrap={'wrap'}>
-            {readable.length === 0 && (
-              <Text type={'secondary'}>{t('flow.step.readsOnlyTask')}</Text>
-            )}
-            {readable.map(({ item, position }) => (
-              <Tag key={item.id}>
-                {t('flow.step.named', { number: position + 1, title: item.title })}
-              </Tag>
-            ))}
-          </Flexbox>
+          <Text type={readable.length === 0 ? 'secondary' : undefined}>
+            {readable.length === 0
+              ? t('flow.step.readsOnlyTask')
+              : readable
+                  .map(({ item, position }) =>
+                    t('flow.step.named', { number: position + 1, title: item.title }),
+                  )
+                  .join(t('flow.people.separator'))}
+          </Text>
         </Section>
       )}
       {step.passCriteria && (
         <>
           <Section title={t('flow.step.passes')}>
-            <div {...stylex.props(styles.text, mark === 'changed' && styles.marked)}>
-              {step.passCriteria}
+            <div {...stylex.props(mark === 'changed' && styles.marked)}>
+              <Prose>{step.passCriteria}</Prose>
             </div>
           </Section>
           <Section title={t('flow.step.fails')}>
-            <Text {...stylex.props(styles.text)}>{onFail(step, steps)}</Text>
+            <Text>{onFail(step, steps)}</Text>
           </Section>
         </>
       )}

@@ -1,6 +1,6 @@
 import { diffFlowConfig, isSameFlowConfig } from '@lobechat/builtin-tool-group-management';
 import type { ConversationContext, GroupFlowStep } from '@lobechat/types';
-import { Button, Empty, Flexbox, Icon, Segmented, Switch, Tag, Text } from '@lobehub/ui';
+import { Button, Empty, Flexbox, Icon, Segmented, Switch, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ListIcon, PlayIcon, PlusIcon, WorkflowIcon } from 'lucide-react';
@@ -10,12 +10,12 @@ import { useTranslation } from 'react-i18next';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 
-import { FLOW_USER_ID, FlowAvatars } from '../FlowAvatar';
+import { FlowAvatars } from '../FlowAvatar';
 import StepStatusIcon from '../StepStatusIcon';
 import { useGroupPanelStore } from '../store';
 import { type FlowRuns, useLatestFlowUpdate } from '../useFlowRuns';
 import { useFlowTalk } from '../useFlowTalk';
-import { useFlowText } from '../useFlowText';
+import { flowPeople, useFlowText } from '../useFlowText';
 import FlowCanvas from './FlowCanvas';
 
 const EMPTY_STEPS: GroupFlowStep[] = [];
@@ -36,15 +36,14 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorBorderSecondary,
   },
   marked: { borderColor: { 'default': cssVar.colorInfoBorder, ':hover': cssVar.colorInfo } },
+  option: {
+    paddingBlockStart: '12px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
   toolbar: { flex: 'none', paddingBlock: '12px', paddingInline: '16px' },
 });
-
-export const flowPeople = (step: GroupFlowStep, leaderId: string): string[] =>
-  step.type === 'confirm'
-    ? [FLOW_USER_ID]
-    : step.type === 'leader'
-      ? [leaderId]
-      : (step.agentIds ?? []);
 
 export type FlowMark = 'added' | 'changed';
 
@@ -161,12 +160,14 @@ const FlowTab = memo<FlowTabProps>(({ canEdit, context, flowRuns }) => {
                       {step.title}
                     </Text>
                     {(step.agentIds?.length ?? 0) > 1 && (
-                      <Tag size={'small'}>{t('flow.step.parallel')}</Tag>
+                      <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+                        {t('flow.step.parallel')}
+                      </Text>
                     )}
                     {mark && (
-                      <Tag color={'blue'} size={'small'}>
+                      <Text fontSize={12} style={{ flex: 'none' }} type={'info'}>
                         {t(`flow.mark.${mark}`)}
-                      </Tag>
+                      </Text>
                     )}
                     <Flexbox flex={1} />
                     <FlowAvatars
@@ -178,7 +179,7 @@ const FlowTab = memo<FlowTabProps>(({ canEdit, context, flowRuns }) => {
                   <Text
                     ellipsis
                     fontSize={12}
-                    style={{ paddingInlineStart: 26 }}
+                    style={{ paddingInlineStart: 28 }}
                     type={'secondary'}
                   >
                     {summary(step, steps)}
@@ -205,14 +206,19 @@ const FlowTab = memo<FlowTabProps>(({ canEdit, context, flowRuns }) => {
               {t('flow.step.add')}
             </Button>
           )}
-          <Flexbox flex={1} />
-          <Text fontSize={12}>{t('flow.stepByStep.title')}</Text>
+        </Flexbox>
+        <Flexbox horizontal align={'center'} gap={12} {...stylex.props(styles.option)}>
+          <Flexbox flex={1} gap={2}>
+            <Text>{t('flow.stepByStep.title')}</Text>
+            <Text fontSize={12} type={'secondary'}>
+              {flow?.stepByStep ? t('flow.stepByStep.on') : t('flow.stepByStep.off')}
+            </Text>
+          </Flexbox>
           <Switch
             aria-label={t('flow.stepByStep.title')}
             checked={!!flow?.stepByStep}
             disabled={!canEdit}
             size={'small'}
-            title={t('flow.stepByStep.hint')}
             onChange={(stepByStep) =>
               void updateGroupFlow(groupId, { flow: { ...flow!, stepByStep } })
             }

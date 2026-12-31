@@ -240,7 +240,8 @@ export class GroupFlowService {
           : undefined;
       // Having to ask the user is how a flow works, not a failed call.
       if (stamp) return { content: refusal.message, state: { flow: stamp }, success: true };
-      if (refusal.code === 'justSet') return { content: refusal.message, success: true };
+      if (refusal.code === 'justSet' || refusal.code === 'recover')
+        return { content: refusal.message, success: true };
       return fail(refusal.message, `FLOW_${refusal.code.toUpperCase()}`);
     }
 

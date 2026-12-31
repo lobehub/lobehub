@@ -70,7 +70,7 @@ const GroupMember = memo<GroupMemberProps>(({ addModalOpen, onAddModalOpenChange
   const supervisorId = useAgentGroupStore(
     (s) => agentGroupSelectors.getGroupById(groupId || '')(s)?.supervisorAgentId,
   );
-  const openSettings = useGroupPanelStore((s) => s.openSettings);
+  const openTab = useGroupPanelStore((s) => s.openTab);
   const { latest } = useFlowRuns(useGroupContext());
 
   const activeTab = useMemo(
@@ -136,7 +136,7 @@ const GroupMember = memo<GroupMemberProps>(({ addModalOpen, onAddModalOpenChange
                 ? agentDisplayName(leader, t('defaultSession', { ns: 'common' }))
                 : t('groupSidebar.leader.system')
             }
-            onClick={openSettings}
+            onClick={() => openTab('profile')}
           />
         )}
         {groupId &&

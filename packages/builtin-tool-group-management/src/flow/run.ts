@@ -15,13 +15,17 @@ import type {
 } from './types';
 import { mergeVerdicts } from './verdict';
 
+/** Holds the place of a result until there is one. */
+const PLACEHOLDER = '...';
+
 const toMemberStatus = (
   status: unknown,
   content: string,
   stopped?: boolean,
 ): FlowMemberResult['status'] => {
   if (status === 'error') return stopped ? 'stopped' : 'error';
-  if (status === 'completed' || content.length > 0) return 'completed';
+  if (status === 'completed') return 'completed';
+  if (content.length > 0 && content !== PLACEHOLDER) return 'completed';
   return 'pending';
 };
 
@@ -122,6 +126,25 @@ const mergeAttemptMembers = (executions: FlowExecution[]): FlowMemberResult[] =>
       else byAgent.delete(member.agentId);
     }
   return [...byAgent.values()];
+};
+
+/**
+ * Whose part a member took over in this call. Substitutes are named in the order
+ * of those who did not finish; the last one takes whatever is left.
+ */
+export const findReplaced = (
+  before: FlowExecution | undefined,
+  agentIds: string[],
+  agentId: string,
+): string[] => {
+  const failed = (before?.members ?? [])
+    .filter((member) => member.status !== 'completed')
+    .map((member) => member.agentId);
+  const open = failed.filter((id) => !agentIds.includes(id));
+  const substitutes = agentIds.filter((id) => !failed.includes(id));
+  const index = substitutes.indexOf(agentId);
+  if (index < 0) return [];
+  return index === substitutes.length - 1 ? open.slice(index) : open.slice(index, index + 1);
 };
 
 const isRunning = (execution: FlowExecution, activeOperation?: boolean) =>
@@ -335,10 +358,11 @@ export const deriveFlowRuns = (
     const running = isRunning(last, active);
     // Everything was stopped at once: unlike one member, nobody is left to report it.
     const stoppedAt = last.endedAt ?? last.startedAt;
+    const stoppedByUser = last.members.some((member) => member.status === 'stopped');
     const isCutOff =
       active === false &&
       (last.status === 'pending' ||
-        (last.members.some((member) => member.status === 'stopped') &&
+        (stoppedByUser &&
           !replies.some((reply) => reply.createdAt >= stoppedAt && !!reply.content?.trim())));
     const answered = userTimes.some((time) => time > last.startedAt);
 
@@ -372,15 +396,18 @@ export const deriveFlowRuns = (
       if (index === currentIndex) {
         item.status = running
           ? 'running'
-          : (isConfirm(item) && !answered) || stepHold === 'unclear'
-            ? 'waiting'
-            : last.verdict === 'fail'
-              ? 'rejected'
-              : isCutOff
-                ? 'stopped'
-                : last.status === 'error' || last.status === 'pending'
-                  ? 'error'
-                  : 'completed';
+          : // The leader is still at it: it hands the part to someone else.
+            active && last.status === 'error' && !stoppedByUser
+            ? 'running'
+            : (isConfirm(item) && !answered) || stepHold === 'unclear'
+              ? 'waiting'
+              : last.verdict === 'fail'
+                ? 'rejected'
+                : isCutOff
+                  ? 'stopped'
+                  : last.status === 'error' || last.status === 'pending'
+                    ? 'error'
+                    : 'completed';
       } else if (index < currentIndex) {
         item.status = item.executions.length === 0 ? 'skipped' : 'completed';
       } else {

@@ -2,17 +2,31 @@ import type { FlowChange, FlowStepField } from '@lobechat/builtin-tool-group-man
 import type { GroupFlowStep, GroupRunLimits } from '@lobechat/types';
 import { useTranslation } from 'react-i18next';
 
-import { useFlowPersonName } from './FlowAvatar';
+import { FLOW_USER_ID, useFlowPersonName } from './FlowAvatar';
 import { formatSpend } from './format';
+import { toOneLine } from './textDiff';
 
 /** Where a conversation is compressed when the group does not say. */
 export const DEFAULT_COMPRESSION_THRESHOLD = 0.5;
 
+export const flowPeople = (step: GroupFlowStep, leaderId: string): string[] =>
+  step.type === 'confirm'
+    ? [FLOW_USER_ID]
+    : step.type === 'leader'
+      ? [leaderId]
+      : (step.agentIds ?? []);
+
 export interface FlowChangeLine {
   after?: string;
+  /** Who does the step, or does it now. */
+  agentIds?: string[];
   before?: string;
+  /** Who did it before. */
+  beforeAgentIds?: string[];
   /** Which part of the step changed. */
   field?: string;
+  /** Written by people, of any length. */
+  isProse?: boolean;
   key: string;
   label: string;
   /** Step to open when the line is clicked. */
@@ -21,7 +35,7 @@ export interface FlowChangeLine {
 }
 
 /** A step and its changes in the words of the product, shared by the card and the panel. */
-export const useFlowText = (groupId?: string) => {
+export const useFlowText = (groupId?: string, leaderId = '') => {
   const { t } = useTranslation('agentGroup');
   const getName = useFlowPersonName(groupId);
 
@@ -103,9 +117,10 @@ export const useFlowText = (groupId?: string) => {
 
   /** One line under a step's title: what matters most about it. */
   const summary = (step: GroupFlowStep, steps: GroupFlowStep[]): string => {
-    if (step.type === 'confirm') return step.instruction || t('flow.step.confirmHint');
+    if (step.type === 'confirm')
+      return toOneLine(step.instruction || '') || t('flow.step.confirmHint');
     const back = step.onFail ? onFail(step, steps) : '';
-    return back || step.instruction || step.passCriteria || '';
+    return back || toOneLine(step.instruction || step.passCriteria || '');
   };
 
   const describeChange = (
@@ -116,6 +131,7 @@ export const useFlowText = (groupId?: string) => {
       case 'added': {
         return [
           {
+            agentIds: flowPeople(change.step, leaderId),
             key: `added-${change.step.id}`,
             label: t('flow.step.named', { number: change.index + 1, title: change.step.title }),
             stepId: change.step.id,
@@ -135,6 +151,11 @@ export const useFlowText = (groupId?: string) => {
           after: field(change.step, name, steps.after) || t('flow.change.cleared'),
           before: field(change.before, name, steps.before) || undefined,
           field: fieldName(name),
+          ...((name === 'agentIds' || name === 'type') && {
+            agentIds: flowPeople(change.step, leaderId),
+            beforeAgentIds: flowPeople(change.before, leaderId),
+          }),
+          isProse: name === 'instruction' || name === 'passCriteria',
           key: `changed-${change.step.id}-${name}`,
           label,
           stepId: change.step.id,

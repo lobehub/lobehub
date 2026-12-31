@@ -2,10 +2,11 @@
 
 import type { FlowRun } from '@lobechat/builtin-tool-group-management';
 import type { ConversationContext, GroupFlowHoldReason } from '@lobechat/types';
-import { Button, DropdownMenu, Flexbox } from '@lobehub/ui';
+import { Button, DropdownMenu, Flexbox, Text, toast } from '@lobehub/ui';
 import {
   ArrowRightLeftIcon,
   CheckIcon,
+  FastForwardIcon,
   PlayIcon,
   RotateCwIcon,
   SkipForwardIcon,
@@ -53,6 +54,21 @@ const HoldActions = memo<HoldActionsProps>(({ context, hold, run }) => {
   const number = run.currentIndex + 1;
   const title = current?.step.title;
   const next = run.steps[run.currentIndex + 1];
+  const updateGroupFlow = useAgentGroupStore((s) => s.updateGroupFlow);
+  const flow = useAgentGroupStore(
+    (s) => agentGroupByIdSelectors.groupById(context.groupId ?? '')(s)?.config?.flow,
+  );
+
+  /** Not only this once: the run goes through from here, and so do the ones after it. */
+  const stopConfirmingEach = async () => {
+    try {
+      await updateGroupFlow(context.groupId!, { flow: { ...flow!, stepByStep: false } });
+    } catch {
+      toast.error(t('flow.edit.failed'));
+      return;
+    }
+    await say(t('flow.say.runThrough'));
+  };
 
   /** Say what is wrong in your own words; the chip keeps the step. */
   const askForChange = () => {
@@ -173,6 +189,15 @@ const HoldActions = memo<HoldActionsProps>(({ context, hold, run }) => {
           <Button icon={Undo2Icon} variant={'secondary'} onClick={askForChange}>
             {t('flow.action.change')}
           </Button>
+          {next && flow?.stepByStep && (
+            <Button
+              icon={FastForwardIcon}
+              variant={'secondary'}
+              onClick={() => void stopConfirmingEach()}
+            >
+              {t('flow.action.runThrough')}
+            </Button>
+          )}
         </>
       );
     }
@@ -206,7 +231,7 @@ ResumeAction.displayName = 'FlowResumeAction';
 
 /** Buttons under the leader's last message while the run waits for the user. */
 const RunActions = memo(() => {
-  const { ready } = useTranslation('agentGroup');
+  const { ready, t } = useTranslation('agentGroup');
   const context = useConversationStore((s) => s.context);
   const { latest } = useFlowRuns(context);
 
@@ -229,12 +254,19 @@ const RunActions = memo(() => {
   if (!isVisible) return null;
 
   return (
-    <Flexbox horizontal data-testid={'flow-actions'} gap={8} paddingBlock={4} wrap={'wrap'}>
-      {latest.hold ? (
-        <HoldActions context={context} hold={latest.hold} run={latest} />
-      ) : (
-        <ResumeAction context={context} run={latest} />
+    <Flexbox data-testid={'flow-actions'} gap={6} paddingBlock={4}>
+      {latest.hold === 'stepByStep' && (
+        <Text fontSize={12} type={'secondary'}>
+          {t('flow.stepByStep.why')}
+        </Text>
       )}
+      <Flexbox horizontal gap={8} wrap={'wrap'}>
+        {latest.hold ? (
+          <HoldActions context={context} hold={latest.hold} run={latest} />
+        ) : (
+          <ResumeAction context={context} run={latest} />
+        )}
+      </Flexbox>
     </Flexbox>
   );
 });

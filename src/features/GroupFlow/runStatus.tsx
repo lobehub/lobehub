@@ -1,27 +1,33 @@
 import type { FlowRun } from '@lobechat/builtin-tool-group-management';
-import { Tag } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-/** Colour and words for how a run stands. */
-const TONE = {
-  confirm: 'gold',
-  cost: 'gold',
-  duration: 'gold',
-  error: 'red',
-  rejected: 'gold',
-  stepByStep: 'gold',
-  unclear: 'gold',
-} as const;
+import { FlowStateIcon, runStateOf } from './StepStatusIcon';
 
-export const RunStatusTag = memo<{ run: FlowRun }>(({ run }) => {
+/** How a run stands: the glyph everybody knows from the topic list, and a few words. */
+export const RunStatus = memo<{ position?: boolean; run: FlowRun }>(({ position, run }) => {
   const { t } = useTranslation('agentGroup');
 
-  if (run.status === 'running') return <Tag color={'blue'}>{t('flow.run.running')}</Tag>;
-  if (run.status === 'completed') return <Tag color={'green'}>{t('flow.run.completed')}</Tag>;
-  if (run.status === 'waiting' && run.hold)
-    return <Tag color={TONE[run.hold]}>{t(`flow.run.hold.${run.hold}`)}</Tag>;
-  return <Tag>{t('flow.run.stopped')}</Tag>;
+  const text =
+    run.status === 'running'
+      ? position && !run.onlyStepId
+        ? t('flow.run.position', { number: run.currentIndex + 1, total: run.steps.length })
+        : t('flow.run.running')
+      : run.status === 'waiting' && run.hold
+        ? t(`flow.run.hold.${run.hold}`)
+        : run.status === 'completed'
+          ? t('flow.run.completed')
+          : t('flow.run.stopped');
+
+  return (
+    <Flexbox horizontal align={'center'} data-testid={'flow-run-status'} flex={'none'} gap={6}>
+      <FlowStateIcon state={runStateOf(run)} />
+      <Text fontSize={12} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
+        {text}
+      </Text>
+    </Flexbox>
+  );
 });
 
-RunStatusTag.displayName = 'RunStatusTag';
+RunStatus.displayName = 'FlowRunStatus';

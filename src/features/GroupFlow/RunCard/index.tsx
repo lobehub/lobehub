@@ -16,10 +16,10 @@ import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 import { useChatStore } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { crewOf } from '../crew';
+import { crewOf, replacedBy } from '../crew';
 import { FlowAvatars } from '../FlowAvatar';
 import { formatClock, formatSpend } from '../format';
-import { RunStatusTag } from '../runStatus';
+import { RunStatus } from '../runStatus';
 import { useGroupPanelStore } from '../store';
 import { turnStartOf, useFlowRuns, useNow } from '../useFlowRuns';
 import { useFlowTalk } from '../useFlowTalk';
@@ -61,7 +61,11 @@ const styles = stylex.create({
 const Summary = memo<{ run: FlowRun }>(({ run }) => {
   const { t } = useTranslation('agentGroup');
   const sentBack = run.steps.reduce((sum, item) => sum + item.rejections, 0);
-  const retried = run.executions.filter((execution) => execution.retry).length;
+  const again = run.executions.filter((execution) => execution.retry);
+  const handedOn = again.filter((execution) =>
+    execution.agentIds.some((id) => replacedBy(run, execution, id).length > 0),
+  ).length;
+  const retried = again.length - handedOn;
 
   return (
     <span {...stylex.props(styles.metric)}>
@@ -69,6 +73,7 @@ const Summary = memo<{ run: FlowRun }>(({ run }) => {
         formatClock(run.duration),
         formatSpend(run.cost),
         sentBack > 0 && t('flow.step.rejections', { count: sentBack }),
+        handedOn > 0 && t('flow.step.handedOn', { count: handedOn }),
         retried > 0 && t('flow.step.retried', { count: retried }),
       ]
         .filter(Boolean)
@@ -133,7 +138,7 @@ const RunCardBody = memo<RunCardBodyProps>(({ context, isPast, run }) => {
             <span {...stylex.props(styles.metric)}>{t('flow.run.continued')}</span>
           ) : (
             <>
-              {!isOver && <RunStatusTag run={run} />}
+              {!isOver && <RunStatus run={run} />}
               <Summary run={run} />
             </>
           )}
@@ -174,7 +179,7 @@ const RunCardBody = memo<RunCardBodyProps>(({ context, isPast, run }) => {
           </Flexbox>
         )}
       </Flexbox>
-      {(isOver || run.hold === 'confirm') && !isPast && (
+      {(isOver || run.hold === 'confirm' || run.hold === 'stepByStep') && !isPast && (
         <Deliveries groupId={context.groupId} run={run} />
       )}
     </Flexbox>

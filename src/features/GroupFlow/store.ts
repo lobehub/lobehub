@@ -1,31 +1,36 @@
 import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
 
-export type GroupPanelTab = 'files' | 'flow' | 'outputs' | 'timeline';
+export type GroupPanelPage = 'files' | 'flow' | 'outputs' | 'profile' | 'timeline';
+/** A page of the group, or one of its people. */
+export type GroupPanelTab = GroupPanelPage | `member:${string}`;
 
-export type GroupPanelView =
-  | { type: 'settings' }
-  /** A step as it is set up. */
-  | { stepId: string; type: 'step' }
-  | { type: 'tabs' };
+export const memberTab = (agentId: string): GroupPanelTab => `member:${agentId}`;
+export const memberOfTab = (tab: GroupPanelTab): string | undefined =>
+  tab.startsWith('member:') ? tab.slice('member:'.length) : undefined;
 
 interface GroupFlowPanelState {
   /** Step list or canvas in the flow tab. */
   flowView: 'canvas' | 'list';
   open: boolean;
+  openTabs: GroupPanelTab[];
   /** Result shown in full in the outputs tab; the latest one when unset. */
   outputId?: string;
   /** Row picked in the timeline, by the message that carries the result. */
   selectedMemberId?: string;
+  /** Step opened inside the flow tab. */
+  stepId?: string;
   tab: GroupPanelTab;
-  view: GroupPanelView;
 }
 
 interface GroupFlowPanelActions {
   back: () => void;
   close: () => void;
+  closeTab: (tab: GroupPanelTab) => void;
+  /** Keep only this tab open. */
+  keepTab: (tab: GroupPanelTab) => void;
   openMember: (messageId: string) => void;
   openOutput: (messageId?: string) => void;
-  openSettings: () => void;
   openStep: (stepId: string) => void;
   openTab: (tab: GroupPanelTab) => void;
   setFlowView: (view: GroupFlowPanelState['flowView']) => void;
@@ -35,26 +40,72 @@ interface GroupFlowPanelActions {
 const initialState: GroupFlowPanelState = {
   flowView: 'list',
   open: false,
+  openTabs: ['flow', 'timeline', 'outputs'],
   tab: 'flow',
-  view: { type: 'tabs' },
 };
 
+const withTab = (tabs: GroupPanelTab[], tab: GroupPanelTab) =>
+  tabs.includes(tab) ? tabs : [...tabs, tab];
+
 /** What the side panel of a group shows. The conversation stays where it is. */
-export const useGroupPanelStore = create<GroupFlowPanelActions & GroupFlowPanelState>()((set) => ({
-  ...initialState,
-  back: () => set({ view: { type: 'tabs' } }),
-  close: () => set({ open: false }),
-  openMember: (messageId) =>
-    set({
-      open: true,
-      selectedMemberId: messageId,
-      tab: 'timeline',
-      view: { type: 'tabs' },
+export const useGroupPanelStore = create<GroupFlowPanelActions & GroupFlowPanelState>()(
+  persist(
+    (set, get) => ({
+      ...initialState,
+      back: () => set({ stepId: undefined }),
+      close: () => set({ open: false }),
+      closeTab: (tab) =>
+        set((s) => {
+          const index = s.openTabs.indexOf(tab);
+          const openTabs = s.openTabs.filter((item) => item !== tab);
+          if (openTabs.length === 0) return { open: false, openTabs };
+          if (s.tab !== tab) return { openTabs };
+          return {
+            openTabs,
+            stepId: undefined,
+            tab: openTabs[Math.min(Math.max(index, 0), openTabs.length - 1)],
+          };
+        }),
+      keepTab: (tab) => set({ openTabs: [tab], tab }),
+      openMember: (selectedMemberId) => {
+        get().openTab('timeline');
+        set({ selectedMemberId });
+      },
+      openOutput: (outputId) => {
+        get().openTab('outputs');
+        set({ outputId });
+      },
+      openStep: (stepId) => {
+        get().openTab('flow');
+        set({ stepId });
+      },
+      openTab: (tab) =>
+        set((s) => ({
+          open: true,
+          openTabs: withTab(s.openTabs, tab),
+          stepId: undefined,
+          tab,
+        })),
+      setFlowView: (flowView) => set({ flowView }),
+      toggle: () =>
+        set((s) =>
+          s.open
+            ? { open: false }
+            : {
+                open: true,
+                ...(s.openTabs.length === 0 && { openTabs: ['flow'], tab: 'flow' }),
+                ...(s.openTabs.length > 0 && !s.openTabs.includes(s.tab) && { tab: s.openTabs[0] }),
+              },
+        ),
     }),
-  openOutput: (outputId) => set({ open: true, outputId, tab: 'outputs', view: { type: 'tabs' } }),
-  openSettings: () => set({ open: true, view: { type: 'settings' } }),
-  openStep: (stepId) => set({ open: true, tab: 'flow', view: { stepId, type: 'step' } }),
-  openTab: (tab) => set({ open: true, tab, view: { type: 'tabs' } }),
-  setFlowView: (flowView) => set({ flowView }),
-  toggle: () => set((s) => ({ open: !s.open })),
-}));
+    {
+      name: 'lobechat-group-panel-v1',
+      // People belong to one group, so their tabs are not kept.
+      partialize: (s) => ({
+        flowView: s.flowView,
+        openTabs: s.openTabs.filter((tab) => !memberOfTab(tab)),
+      }),
+      storage: createJSONStorage(() => localStorage),
+    },
+  ),
+);

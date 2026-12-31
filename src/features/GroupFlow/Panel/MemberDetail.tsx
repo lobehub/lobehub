@@ -8,7 +8,7 @@ import {
 import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
-import { Button, Center, Flexbox, Icon, Markdown, Spin, Tag, Text, toast } from '@lobehub/ui';
+import { Button, Center, Flexbox, Icon, Markdown, Spin, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -29,8 +29,11 @@ import { aiAgentService } from '@/services/aiAgent';
 import { messageService } from '@/services/message';
 import { useChatStore } from '@/store/chat';
 
+import Clamp from '../Clamp';
+import { successorOf } from '../crew';
 import FlowAvatar, { useFlowPersonName } from '../FlowAvatar';
 import { formatClock, formatSpend, readFailure } from '../format';
+import { FlowStateIcon, memberStateOf } from '../StepStatusIcon';
 import { useGroupPanelStore } from '../store';
 import { useFlowMember } from '../useFlowMember';
 import { useFlowTalk } from '../useFlowTalk';
@@ -46,7 +49,6 @@ const styles = stylex.create({
     whiteSpace: 'pre-wrap',
     backgroundColor: cssVar.colorFillQuaternary,
   },
-  result: { overflow: 'hidden', maxHeight: '160px' },
   root: {
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
@@ -85,6 +87,15 @@ const toToolSteps = (messages: UIChatMessage[], isWorking: boolean): ToolStep[] 
     }),
   );
 };
+
+const MEMBER_STATE_TEXT = {
+  completed: 'done',
+  error: 'failed',
+  rejected: 'sentBack',
+  skipped: 'stopped',
+  stopped: 'stopped',
+  waiting: 'stopped',
+} as const;
 
 interface MemberDetailProps {
   context: ConversationContext;
@@ -149,15 +160,9 @@ const MemberDetail = memo<MemberDetailProps>(
       }
     };
 
-    const status = isWorking
-      ? ({ color: 'blue', text: t('flow.run.running') } as const)
-      : member.status === 'error'
-        ? ({ color: 'red', text: t('flow.member.failed') } as const)
-        : execution.verdict === 'fail'
-          ? ({ color: 'gold', text: t('flow.member.sentBack') } as const)
-          : member.status === 'pending' || member.status === 'stopped'
-            ? ({ color: undefined, text: t('flow.member.stopped') } as const)
-            : ({ color: 'green', text: t('flow.member.done') } as const);
+    const state = memberStateOf(member, { isWorking, sentBack: execution.verdict === 'fail' });
+    const successor =
+      member.status === 'error' ? successorOf(run, execution, member.agentId) : undefined;
 
     return (
       <Flexbox
@@ -176,7 +181,20 @@ const MemberDetail = memo<MemberDetailProps>(
           <Text ellipsis weight={500}>
             {getName(isAgents ? member.agentId : context.agentId)}
           </Text>
-          <Tag color={status.color}>{status.text}</Tag>
+          <Flexbox
+            horizontal
+            align={'center'}
+            data-testid={'flow-member-state'}
+            flex={'none'}
+            gap={4}
+          >
+            <FlowStateIcon state={state} />
+            <Text fontSize={12} type={'secondary'}>
+              {state === 'running'
+                ? t('flow.run.running')
+                : t(`flow.member.${MEMBER_STATE_TEXT[state]}`)}
+            </Text>
+          </Flexbox>
           <Flexbox flex={1} />
           <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
             {[
@@ -193,7 +211,9 @@ const MemberDetail = memo<MemberDetailProps>(
         {sentBackBy && (
           <Section title={t('timeline.whyAgain')}>
             <div {...stylex.props(styles.note, styles.warning)}>
-              {sentBackBy.members.map((reviewer) => stripVerdict(reviewer.content)).join('\n\n')}
+              <Clamp maxHeight={176}>
+                {sentBackBy.members.map((reviewer) => stripVerdict(reviewer.content)).join('\n\n')}
+              </Clamp>
             </div>
           </Section>
         )}
@@ -230,7 +250,9 @@ const MemberDetail = memo<MemberDetailProps>(
         {(step.instruction || execution.note) && (
           <Section title={t('timeline.orders')}>
             <div {...stylex.props(styles.note)}>
-              {[step.instruction, execution.note].filter(Boolean).join('\n\n')}
+              <Clamp maxHeight={132}>
+                {[step.instruction, execution.note].filter(Boolean).join('\n\n')}
+              </Clamp>
             </div>
           </Section>
         )}
@@ -238,15 +260,23 @@ const MemberDetail = memo<MemberDetailProps>(
         {member.status === 'error' && readFailure(member.content) && (
           <Section title={t('timeline.problem')}>
             <Text type={'danger'}>{readFailure(member.content)}</Text>
+            {successor && (
+              <Flexbox horizontal align={'center'} gap={6}>
+                <FlowAvatar agentId={successor} groupId={context.groupId} size={18} />
+                <Text fontSize={12} type={'secondary'}>
+                  {t('timeline.takenOver', { name: getName(successor) })}
+                </Text>
+              </Flexbox>
+            )}
           </Section>
         )}
         {member.status === 'completed' && member.content.trim() && (
           <Section title={t('timeline.result')}>
-            <div {...stylex.props(styles.result)}>
+            <Clamp maxHeight={176}>
               <Markdown fontSize={13} variant={'chat'}>
                 {stripVerdict(member.content)}
               </Markdown>
-            </div>
+            </Clamp>
           </Section>
         )}
 

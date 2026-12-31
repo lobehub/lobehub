@@ -13,6 +13,8 @@ import { useConversationStore } from '@/features/Conversation/store';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 
+import ChangeText from './ChangeText';
+import { FlowAvatars } from './FlowAvatar';
 import { useGroupPanelStore } from './store';
 import { useFlowRuns } from './useFlowRuns';
 import { useFlowTalk } from './useFlowTalk';
@@ -20,6 +22,7 @@ import { useFlowText } from './useFlowText';
 
 const styles = stylex.create({
   actions: { paddingBlock: '6px', paddingInline: '6px' },
+  avatars: { display: 'inline-flex', marginInlineEnd: '6px', verticalAlign: 'middle' },
   before: { color: cssVar.colorTextQuaternary, textDecoration: 'line-through' },
   label: { flex: 'none', maxWidth: '40%' },
   line: {
@@ -44,11 +47,26 @@ const styles = stylex.create({
     borderRadius: '10px',
     backgroundColor: cssVar.colorBgContainer,
   },
+  summary: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+  },
   value: { flex: '1', overflowWrap: 'anywhere', minWidth: 0 },
 });
 
 /** The first version of a flow is long; its steps are in the panel. */
 const MAX_LINES = 8;
+
+const People = memo<{ agentIds?: string[]; groupId: string }>(({ agentIds, groupId }) =>
+  agentIds?.length ? (
+    <span {...stylex.props(styles.avatars)}>
+      <FlowAvatars agentIds={agentIds} groupId={groupId} size={18} />
+    </span>
+  ) : null,
+);
+People.displayName = 'FlowUpdatePeople';
 
 /** What the leader changed in the flow, with a way to try it and to take it back. */
 const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
@@ -59,10 +77,9 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
   const updateGroupFlow = useAgentGroupStore((s) => s.updateGroupFlow);
   const openStep = useGroupPanelStore((s) => s.openStep);
   const openTab = useGroupPanelStore((s) => s.openTab);
-  const openSettings = useGroupPanelStore((s) => s.openSettings);
   const { latest } = useFlowRuns(context);
   const { say } = useFlowTalk(context);
-  const { describeChange } = useFlowText(groupId);
+  const { describeChange } = useFlowText(groupId, context.agentId);
   const [busy, setBusy] = useState(false);
 
   if (state?.type !== 'updateFlow') return null;
@@ -116,7 +133,7 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
           key={line.key}
           onClick={() => {
             if (line.stepId) openStep(line.stepId);
-            else if (line.key.startsWith('limit')) openSettings();
+            else if (line.key.startsWith('limit')) openTab('profile');
             else openTab('flow');
           }}
           {...stylex.props(styles.line, styles.link)}
@@ -126,10 +143,27 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
           </Text>
           <div {...stylex.props(styles.value)}>
             {line.field && <span {...stylex.props(styles.quiet)}>{line.field} </span>}
-            {line.before && <span {...stylex.props(styles.before)}>{line.before}</span>}
-            {line.before && line.after && <span {...stylex.props(styles.quiet)}> → </span>}
-            {line.after}
-            {line.text && <span {...stylex.props(styles.quiet)}>{line.text}</span>}
+            {line.isProse ? (
+              <ChangeText after={line.after ?? ''} before={line.before} />
+            ) : (
+              <>
+                {line.before && (
+                  <>
+                    <People agentIds={line.beforeAgentIds} groupId={groupId} />
+                    <span {...stylex.props(styles.before)}>{line.before}</span>
+                  </>
+                )}
+                {line.before && line.after && <span {...stylex.props(styles.quiet)}> → </span>}
+                {!line.text && <People agentIds={line.agentIds} groupId={groupId} />}
+                {line.after}
+              </>
+            )}
+            {line.text && (
+              <div {...stylex.props(styles.quiet, styles.summary)}>
+                <People agentIds={line.agentIds} groupId={groupId} />
+                {line.text}
+              </div>
+            )}
           </div>
         </Flexbox>
       ))}

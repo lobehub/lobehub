@@ -3,7 +3,7 @@
 import { withoutCoveredFiles } from '@lobechat/builtin-tools/operationArtifacts';
 import { findLatestWorkRootOperationId } from '@lobechat/conversation-flow';
 import type { AssistantContentBlock, EmojiReaction, UISignalCallbacksBlock } from '@lobechat/types';
-import { Flexbox, Tag } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import type { MouseEventHandler, ReactNode } from 'react';
@@ -410,7 +410,11 @@ const GroupMessage = memo<GroupMessageProps>(
         }
         titleAddon={
           <>
-            {leader.isLeader && <Tag>{t('supervisor.label')}</Tag>}
+            {leader.isLeader && (
+              <Text fontSize={12} type={'secondary'}>
+                {t('supervisor.label')}
+              </Text>
+            )}
             <RefreshingIndicator messageId={id} />
           </>
         }
