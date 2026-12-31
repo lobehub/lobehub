@@ -191,6 +191,13 @@ ends an answer that its vendor broke off with a mark, and a connection that ends
 one is the gateway's. An answer without the header does not go out again once it
 began, because nobody can tell who broke it off.
 
+The worker sends `Agent-Runtime-Error-Body: marked` as well. The gateway relays the
+error of a vendor as it came, because the worker decides by it whether to try
+again. What the host adds for the reader of that error, such as the id of its
+record, follows at the end of the answer behind a mark. The worker takes it off
+and stores it with the error. A gateway without this header adds nothing, and the
+error is stored without those fields.
+
 `Start` accepts up to 128 MiB. A worker allows four times that size for a large
 turn, and takes several of them together only while they fit into two thirds of
 `GOMEMLIMIT`, or of 2 GiB without it. Set that variable below the memory limit

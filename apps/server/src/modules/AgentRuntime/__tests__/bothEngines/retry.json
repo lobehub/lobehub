@@ -79,6 +79,19 @@
       "output": {
         "waits": []
       }
+    },
+    {
+      "name": "a committed stream that broke mid-flight is tried again even on the platform provider",
+      "input": {
+        "provider": "lobehub",
+        "error": {
+          "errorType": "ProviderStreamInterrupted",
+          "message": "terminated"
+        }
+      },
+      "output": {
+        "waits": [1000, 2000]
+      }
     }
   ],
   "go": "go/pkg/agentruntime/error_model.go",

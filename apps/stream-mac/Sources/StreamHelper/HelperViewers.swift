@@ -31,6 +31,10 @@ public final class HelperViewers: @unchecked Sendable {
     public var at: CGPoint?
   }
 
+  /// What LobeHub Remote's home pages subscribe to ("home"); nil serves none.
+  public var home: HomeFeed?
+  /// A home page asked to open a computer ("open-viewer"); `rdp`: straight into High Performance.
+  public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ rdp: Bool) -> Void)?
   /// Called on the viewers' queue once the icon arrived or the wait ended.
   public var onPopOut: (@Sendable (PopOut) -> Void)?
   /// How long a pop-out waits for the remote app's icon.
@@ -114,6 +118,14 @@ public final class HelperViewers: @unchecked Sendable {
       guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
       if message.type == "system-keys" {
         systemKeysAsked(message, from: link)
+        return
+      }
+      if message.type == "home" {
+        home?.subscribe(key) { [weak link] message in link?.send(message.frame()) }
+        return
+      }
+      if message.type == "open-viewer", let deviceId = message.deviceId {
+        onOpenViewer?(deviceId, message.name ?? deviceId, message.rdp ?? false)
         return
       }
       if message.type == "allow-system-keys" {
@@ -500,6 +512,7 @@ public final class HelperViewers: @unchecked Sendable {
 
   private func detach(_ key: ObjectIdentifier) {
     links[key] = nil
+    home?.unsubscribe(key)
     systemKeys.release(owner: key)
     guard let id = linkSession.removeValue(forKey: key), let session = sessions[id] else { return }
     session.links[key] = nil

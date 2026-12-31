@@ -89,6 +89,8 @@ public final class HelperRuntime: @unchecked Sendable {
   /// The app asked for the permissions window (in its language); called on the runtime's queue.
   public var onShowPermissions: (@Sendable (_ locale: String?) -> Void)?
   public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool, _ udid: String?) -> Void)?
+  /// The sign-in the app handed over changed (a new token included); nil when signed out.
+  public var onGatewayConfig: (@Sendable (HelperGatewayConfig?) -> Void)?
 
   public init(socketPath: String, helperVersion: String, gateway: GatewayConnector, sessions: SessionHost,
               graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone,
@@ -239,7 +241,10 @@ public final class HelperRuntime: @unchecked Sendable {
   }
 
   private func follow(_ next: HelperGatewayConfig?) {
-    defer { config = next }
+    defer {
+      config = next
+      onGatewayConfig?(next)
+    }
     guard let next else {
       if config != nil { gateway.disconnect() }
       return
