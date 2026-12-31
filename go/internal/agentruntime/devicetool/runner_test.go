@@ -949,6 +949,23 @@ func TestLongResult(t *testing.T) {
 	}
 }
 
+// A background start is answered with its handle while the command goes on, also
+// when an older device promises to report its end.
+func TestBackgroundCommand(t *testing.T) {
+	w := newWorld(t)
+	l := w.connect()
+	done := w.start(t.Context(), request(localSystem, "runCommand", `{"command":"codex login --device-auth","run_in_background":true}`))
+	call := l.next("tool_call_request")
+	l.answer(call.RequestID, `{"content":"shell_id: sh_1","success":true,"state":{"commandId":"sh_1","completionWatch":true,"isBackground":true,"success":true}}`)
+	end := <-done
+	if parked := end.deferred(); parked != nil {
+		t.Fatal("the run waits for a background command", parked)
+	}
+	if result := end.result(); result.GetContent() != "shell_id: sh_1" || !result.GetSuccess() {
+		t.Error(result)
+	}
+}
+
 // A command goes on after its call, and the run waits for it.
 func TestLongCommand(t *testing.T) {
 	w := newWorld(t)
