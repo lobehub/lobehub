@@ -112,6 +112,34 @@ describe('AgentManagementContextInjector', () => {
       expect(content).toContain('lh model list <provider> --json');
     });
 
+    it('says available_plugins is the agent-configuration catalog, not the callable tool list', async () => {
+      const injector = new AgentManagementContextInjector({
+        enabled: true,
+        context: {
+          availablePlugins: [
+            {
+              description: 'Create and list tasks',
+              identifier: 'lobe-task',
+              name: 'Task Tools',
+              type: 'builtin',
+            },
+          ],
+        },
+      });
+
+      const result = await injector.process(
+        createContext([{ role: 'user', content: 'schedule a daily report' }]),
+      );
+      const content = result.messages[0].content as string;
+
+      expect(content).toContain('<plugin id="lobe-task">Task Tools - Create and list tasks</plugin>');
+      expect(content).toContain(
+        'The `<available_plugins>` list is the catalog of tools you can attach when creating or updating agents — it is not the set of tools callable in this run.',
+      );
+      expect(content).toContain('use the tools already provided in your function schemas');
+      expect(content).toContain('activate only identifiers listed in `<available_tools>`');
+    });
+
     it('names the current agent and the available ones by name and title', async () => {
       const injector = new AgentManagementContextInjector({
         enabled: true,
