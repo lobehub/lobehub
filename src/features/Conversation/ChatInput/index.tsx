@@ -525,7 +525,7 @@ const ChatInput = memo<ChatInputProps>(
                 so the whole floating column shares one pair of edges. */}
             {notices}
             <InputCompletionErrorAlert />
-            {!disableQueue && hasQueuedMessages && <QueueTray />}
+            {!disableQueue && <QueueTray key={contextKey} />}
             <TodoProgress topAttached={!disableQueue && hasQueuedMessages} />
             <OpStatusTray topAttached={(!disableQueue && hasQueuedMessages) || hasTodos} />
             <RunSlotQueueActivity

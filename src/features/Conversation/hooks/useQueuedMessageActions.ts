@@ -19,11 +19,13 @@ import { useFileStore } from '@/store/file';
 
 import { putQueuedMessageInEditor } from '../ChatInput/utils';
 import { useConversationStore } from '../store';
+import { beginSteerTransition } from '../utils/steerTransition';
 
 /** What the user can do with a queued follow-up, wherever it shows. */
 export const useQueuedMessageActions = () => {
   const { t } = useTranslation('chat');
   const context = useConversationStore((s) => s.context);
+  const getScrollElement = useConversationStore((s) => s.virtuaScrollMethods?.getScrollElement);
   const editor = useConversationStore((s) => s.editor);
   // The FULL context: a reduced agentId/groupId/topicId key would name the
   // wrong queue for thread / page / group_agent conversations.
@@ -102,11 +104,17 @@ export const useQueuedMessageActions = () => {
    * send itself can last as long as the run it starts.
    */
   const sendNow = useCallback(
-    async (msgs: QueuedMessage[]) => {
+    async (msgs: QueuedMessage[], source?: HTMLElement) => {
       const { setSendingNow, withdrawQueuedMessage } = useChatStore.getState();
       if (msgs.length === 0 || useChatStore.getState().sendingNow[contextKey]) return;
+      const transition =
+        source && beginSteerTransition(getScrollElement?.() ?? null, source, msgs[0].id);
       setSendingNow(contextKey, msgs);
+      let settled = false;
       const settle = () => {
+        if (settled) return;
+        settled = true;
+        transition?.finish();
         // A later one may have started since this send was accepted.
         if (useChatStore.getState().sendingNow[contextKey]?.[0]?.id === msgs[0].id)
           setSendingNow(contextKey);
@@ -119,6 +127,7 @@ export const useQueuedMessageActions = () => {
           getChat: useChatStore.getState,
           msgs,
           onAccepted: settle,
+          onPreview: transition?.onPreview,
           withdraw: async (msg, stopped) => {
             const queued = useChatStore
               .getState()
@@ -136,7 +145,7 @@ export const useQueuedMessageActions = () => {
         settle();
       }
     },
-    [context, contextKey, t, toastAlreadyDelivered],
+    [context, contextKey, getScrollElement, t, toastAlreadyDelivered],
   );
 
   return { edit, isSending, remove, sendNow, withdrawing };

@@ -28,6 +28,8 @@ export interface SendQueuedMessagesNowParams {
    * later: a local heterogeneous send resolves when its whole run ends.
    */
   onAccepted?: () => void;
+  /** Identifies the message that takes over from the queue bubble. */
+  onPreview?: (messageId: string) => void;
   /**
    * Also take what was queued while the run was stopping, so it goes in the
    * same message instead of waiting behind (and interrupting) the new turn.
@@ -77,6 +79,7 @@ export const sendQueuedMessagesNow = async ({
   getChat,
   msgs,
   onAccepted,
+  onPreview,
   takeArrivals,
   withdraw,
 }: SendQueuedMessagesNowParams): Promise<'delivered' | 'sent'> => {
@@ -127,6 +130,7 @@ export const sendQueuedMessagesNow = async ({
     bubbleFor = [...taken];
     const message = combine(taken);
     optimisticUserMessageId = generateEntityId('messages');
+    onPreview?.(optimisticUserMessageId);
     chat.internal_createClientMessage(
       optimisticUserMessageId,
       {

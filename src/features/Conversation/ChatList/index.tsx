@@ -336,14 +336,19 @@ const ChatListContent = memo<ChatListProps>(
           ) : undefined;
 
         return (
-          <MessageItem
-            continuations={row?.continuations}
-            defaultWorkflowExpandLevel={defaultWorkflowExpandLevel}
-            footerRender={receiptRender}
-            id={id}
-            index={index}
-            isLatestItem={isLatestItem}
-          />
+          <>
+            <MessageItem
+              continuations={row?.continuations}
+              defaultWorkflowExpandLevel={defaultWorkflowExpandLevel}
+              footerRender={receiptRender}
+              id={id}
+              index={index}
+              isLatestItem={isLatestItem}
+            />
+            {row?.pendingSteerId && (
+              <MessageItem disableEditing isLatestItem id={row.pendingSteerId} index={index} />
+            )}
+          </>
         );
       },
       [rowIds, rowById, defaultWorkflowExpandLevel, receiptsByAnchor],

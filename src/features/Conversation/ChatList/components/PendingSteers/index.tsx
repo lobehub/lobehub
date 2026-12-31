@@ -18,6 +18,7 @@ import { useQueueView } from '../../../hooks/useQueueView';
 import UserMessageContent from '../../../Messages/User/components/MessageContent';
 import PendingSteerActions from '../../../Messages/User/components/PendingSteerActions';
 import SteerMarker from '../../../Messages/User/components/SteerMarker';
+import { animateSteerBubble } from '../../../utils/steerTransition';
 
 type PendingSteerBubbleProps = PendingSteer &
   Omit<ComponentProps<typeof PendingSteerActions>, 'state'>;
@@ -47,9 +48,11 @@ const PendingSteerBubble = memo<PendingSteerBubbleProps>(
     return (
       <ChatItem
         avatar={{ avatar, title }}
+        data-queued-steer={message.id}
         message={message.content}
         messageLeading={<SteerMarker />}
         placement={'right'}
+        ref={animateSteerBubble}
         showAvatar={showSender}
         showTitle={showSender}
         time={message.createdAt}
