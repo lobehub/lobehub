@@ -210,8 +210,6 @@ const auraStyle = (seed: number, startedAt?: number) =>
     '--aura-delay': startedAt ? `${-Math.max(0, Date.now() - startedAt) / 1000}s` : '0s',
   }) as CSSProperties;
 
-const imageClassName = stylex.props(styles.image).className;
-
 const useElapsedSeconds = (startedAt?: number) => {
   const [now, setNow] = useState(() => Date.now());
 
@@ -265,7 +263,6 @@ export const ImageCanvas = memo<ImageCanvasProps>(
     const loaded = !!url && loadedUrl === url;
     const develops = useDevelopsOnMount(url, startedAt);
     const generating = !url && !children;
-    const still = !!children;
     const elapsed = useElapsedSeconds(generating ? startedAt : undefined);
     // Computed once per mount: recomputing on every re-render would restart the loops.
     const [auraLayerStyle] = useState(() => auraStyle(seed, startedAt));
@@ -283,18 +280,22 @@ export const ImageCanvas = memo<ImageCanvasProps>(
         {develops && (
           <div
             aria-hidden
-            {...stylex.props(styles.aura, loaded && styles.auraHidden, still && styles.auraStill)}
+            {...stylex.props(
+              styles.aura,
+              loaded && styles.auraHidden,
+              !!children && styles.auraStill,
+            )}
           >
             <div {...sx(styles.layer, auraLayerStyle)}>
-              <div {...stylex.props(styles.auraFocus, still && styles.auraStillChild)}>
+              <div {...stylex.props(styles.auraFocus, !!children && styles.auraStillChild)}>
                 <span
-                  {...stylex.props(styles.blob, styles.blobA, still && styles.auraStillChild)}
+                  {...stylex.props(styles.blob, styles.blobA, !!children && styles.auraStillChild)}
                 />
                 <span
-                  {...stylex.props(styles.blob, styles.blobB, still && styles.auraStillChild)}
+                  {...stylex.props(styles.blob, styles.blobB, !!children && styles.auraStillChild)}
                 />
                 <span
-                  {...stylex.props(styles.blob, styles.blobC, still && styles.auraStillChild)}
+                  {...stylex.props(styles.blob, styles.blobC, !!children && styles.auraStillChild)}
                 />
               </div>
             </div>
@@ -310,14 +311,17 @@ export const ImageCanvas = memo<ImageCanvasProps>(
           >
             <Image
               alt={alt}
-              className={imageClassName}
-              classNames={{ image: imageClassName, wrapper: imageClassName }}
+              className={stylex.props(styles.image).className}
               height={'100%'}
               objectFit={'cover'}
               preview={onDownload ? { onDownload } : true}
               src={url}
               variant={'borderless'}
               width={'100%'}
+              classNames={{
+                image: stylex.props(styles.image).className,
+                wrapper: stylex.props(styles.image).className,
+              }}
               onError={() => setLoadedUrl(url)}
               onLoad={() => setLoadedUrl(url)}
             />

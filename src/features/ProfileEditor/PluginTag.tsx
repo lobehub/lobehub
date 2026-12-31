@@ -86,8 +86,6 @@ const styles = stylex.create({
   },
 });
 
-const tagClassName = stylex.props(styles.tag).className;
-
 export interface PluginTagProps {
   /**
    * When set, an identifier owned/mounted by this agent resolves as installed
@@ -598,7 +596,7 @@ const PluginTag = memo<PluginTagProps>(
 
     return (
       <Tag
-        className={tagClassName}
+        className={stylex.props(styles.tag).className}
         closable={removable && !disabled && !selectable}
         closeIcon={<X size={ICON_SIZE.xs} />}
         color={showErrorState ? 'error' : undefined}

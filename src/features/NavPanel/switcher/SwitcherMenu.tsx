@@ -65,9 +65,6 @@ const styles = stylex.create({
   },
 });
 
-const searchInputClassName = stylex.props(styles.searchInput).className;
-const sectionClassName = stylex.props(styles.section).className;
-
 interface SwitcherMenuProps {
   activeId?: string;
   error?: unknown;
@@ -111,7 +108,7 @@ const SwitcherMenu = memo<SwitcherMenuProps>(
           <Input
             allowClear
             autoFocus
-            className={searchInputClassName}
+            className={stylex.props(styles.searchInput).className}
             placeholder={searchPlaceholder}
             prefix={<Icon color={cssVar.colorTextTertiary} icon={SearchIcon} />}
             size={'small'}
@@ -144,7 +141,7 @@ const SwitcherMenu = memo<SwitcherMenuProps>(
             <Flexbox>
               {showRecent && (
                 <>
-                  <Text as={'div'} className={sectionClassName}>
+                  <Text as={'div'} className={stylex.props(styles.section).className}>
                     {t('navPanel.switcherRecent', { defaultValue: 'Recent' })}
                   </Text>
                   {recentItems.map((item) => (
@@ -159,7 +156,7 @@ const SwitcherMenu = memo<SwitcherMenuProps>(
                 </>
               )}
               {showRecent && (
-                <Text as={'div'} className={sectionClassName}>
+                <Text as={'div'} className={stylex.props(styles.section).className}>
                   {t('navPanel.switcherAll', { defaultValue: 'All' })}
                 </Text>
               )}

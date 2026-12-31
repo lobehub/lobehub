@@ -161,12 +161,10 @@ const SocialShare = memo<SocialShareProps>(
             const PlatformIcon = PLATFORM_ICONS[platform];
             const hasPanel = platform === 'instagram' || platform === 'wechat';
             const label = t(`shareModal.social.platform.${platform}`);
-            const active = panel === platform;
-            const textStyle = active ? styles.socialTileTextActive : styles.socialTileText;
 
             return (
               <button
-                aria-expanded={hasPanel ? active : undefined}
+                aria-expanded={hasPanel ? panel === platform : undefined}
                 aria-label={t('shareModal.social.shareTo', { platform: label })}
                 data-platform={platform}
                 disabled={disabled}
@@ -176,13 +174,27 @@ const SocialShare = memo<SocialShareProps>(
                 {...stylex.props(
                   socialTileMarker,
                   styles.socialTile,
-                  active && styles.socialTileActive,
+                  panel === platform && styles.socialTileActive,
                 )}
               >
-                <span {...stylex.props(styles.socialIcon, textStyle)}>
+                <span
+                  {...stylex.props(
+                    styles.socialIcon,
+                    styles.socialTileText,
+                    panel === platform && styles.socialTileTextActive,
+                  )}
+                >
                   <PlatformIcon size={ICON_SIZE.lg} />
                 </span>
-                <span {...stylex.props(styles.socialLabel, textStyle)}>{label}</span>
+                <span
+                  {...stylex.props(
+                    styles.socialLabel,
+                    styles.socialTileText,
+                    panel === platform && styles.socialTileTextActive,
+                  )}
+                >
+                  {label}
+                </span>
               </button>
             );
           })}
