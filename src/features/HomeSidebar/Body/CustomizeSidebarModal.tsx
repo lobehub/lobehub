@@ -43,6 +43,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import {
+  type BusinessNavItem,
+  useBusinessNavItems,
+} from '@/business/client/hooks/useBusinessNavItems';
 import { getRouteById } from '@/config/routes';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
@@ -70,7 +74,9 @@ export interface SidebarItemConfig {
   /** Icon for an entry with no navigation route to take it from. */
   icon?: LucideIcon;
   id: string;
-  labelKey: string;
+  /** Pre-localized fallback label when `labelKey` is omitted. */
+  label?: string;
+  labelKey?: string;
   /** i18n namespace of `labelKey`; defaults to `common`. */
   labelNs?: string;
   routeId?: string;
@@ -91,17 +97,28 @@ const ALL_SIDEBAR_ITEMS: SidebarItemConfig[] = [
 ];
 
 interface SidebarItemAvailability {
+  businessItems?: readonly BusinessNavItem[];
   channelsEnabled?: boolean;
 }
 
+const toBusinessSidebarItemConfig = (item: BusinessNavItem): SidebarItemConfig => ({
+  icon: item.icon as LucideIcon | undefined,
+  id: item.key,
+  label: item.title,
+  labelKey: item.labelKey,
+  labelNs: item.labelNs,
+});
+
 export const getAvailableSidebarItems = (
   isWorkspaceMode: boolean,
-  { channelsEnabled = false }: SidebarItemAvailability = {},
-): SidebarItemConfig[] =>
-  ALL_SIDEBAR_ITEMS.filter((item) => {
+  { businessItems = [], channelsEnabled = false }: SidebarItemAvailability = {},
+): SidebarItemConfig[] => [
+  ...businessItems.filter((item) => !item.hidden).map(toBusinessSidebarItemConfig),
+  ...ALL_SIDEBAR_ITEMS.filter((item) => {
     if (item.id === 'channels' && !channelsEnabled) return false;
     return true;
-  });
+  }),
+];
 
 export const getSortableSidebarItemIds = (
   isWorkspaceMode: boolean,
@@ -109,7 +126,7 @@ export const getSortableSidebarItemIds = (
 ): Set<string> =>
   new Set(getAvailableSidebarItems(isWorkspaceMode, options).map((item) => item.id));
 
-const ITEM_MAP = new Map(ALL_SIDEBAR_ITEMS.map((item) => [item.id, item]));
+const BASE_ITEM_MAP = new Map(ALL_SIDEBAR_ITEMS.map((item) => [item.id, item]));
 
 const isAccordionKey = (id: string) => SIDEBAR_ACCORDION_KEYS.has(id);
 
@@ -173,10 +190,11 @@ const styles = stylex.create({
 const SortableItem = memo<{
   hiddenSections: string[];
   id: string;
+  itemMap: ReadonlyMap<string, SidebarItemConfig>;
   onToggle: (key: string) => void;
-}>(({ id, hiddenSections, onToggle }) => {
+}>(({ id, hiddenSections, itemMap, onToggle }) => {
   const { t } = useTranslation(['common', 'channel', 'chat']);
-  const item = ITEM_MAP.get(id);
+  const item = itemMap.get(id);
   const labelKey = item?.labelKey;
   const {
     attributes,
@@ -225,15 +243,25 @@ const SortableItem = memo<{
           />
         </Flexbox>
         {(route?.icon ?? item.icon) && <Icon icon={route?.icon ?? item.icon} />}
-        <Text>{t(labelKey as any, { ns: item.labelNs ?? 'common' })}</Text>
+        <Text>{labelKey ? t(labelKey as any, { ns: item.labelNs ?? 'common' }) : item.label}</Text>
       </Flexbox>
       {item.alwaysVisible ? (
         <Tooltip title={t('navPanel.pinned' as any)}>
-          <ActionIcon icon={PinIcon} size={'small'} style={{ cursor: 'default', opacity: 0.45 }} />
+          <ActionIcon
+            aria-label={t('navPanel.pinned' as any)}
+            icon={PinIcon}
+            size={'small'}
+            style={{ cursor: 'default', opacity: 0.45 }}
+          />
         </Tooltip>
       ) : (
         <Tooltip title={t(isHidden ? ('navPanel.hidden' as any) : ('navPanel.visible' as any))}>
-          <ActionIcon icon={isHidden ? EyeOff : Eye} size={'small'} onClick={() => onToggle(id)} />
+          <ActionIcon
+            aria-label={t(isHidden ? ('navPanel.hidden' as any) : ('navPanel.visible' as any))}
+            icon={isHidden ? EyeOff : Eye}
+            size={'small'}
+            onClick={() => onToggle(id)}
+          />
         </Tooltip>
       )}
     </Flexbox>
@@ -267,12 +295,38 @@ const AccordionGroup = memo<{ children: React.ReactNode }>(({ children }) => {
 // Drag overlay item (static, no sortable hooks)
 // ---------------------------------------------------------------------------
 
-const OverlayItem = memo<{ id: string }>(({ id }) => {
-  const { t } = useTranslation(['common', 'channel', 'chat']);
-  const agentLabelKey = 'navPanel.agent';
+const OverlayItem = memo<{ id: string; itemMap: ReadonlyMap<string, SidebarItemConfig> }>(
+  ({ id, itemMap }) => {
+    const { t } = useTranslation(['common', 'channel', 'chat']);
+    const agentLabelKey = 'navPanel.agent';
 
-  // Accordion group overlay: render a compact representation
-  if (id === ACCORDION_GROUP_ID) {
+    // Accordion group overlay: render a compact representation
+    if (id === ACCORDION_GROUP_ID) {
+      return (
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.overlay).className}
+          gap={8}
+        >
+          <Icon
+            icon={GripVertical}
+            size={ICON_SIZE.sm}
+            style={{ color: cssVar.colorTextQuaternary }}
+          />
+          <Text>{t(agentLabelKey as any)}</Text>
+          <Text type={'secondary'}>+ {t('recents' as any)}</Text>
+        </Flexbox>
+      );
+    }
+
+    const item = itemMap.get(id);
+    if (!item) return null;
+    const route = item.routeId ? getRouteById(item.routeId) : undefined;
+    const labelKey = item.id === 'agent' ? agentLabelKey : item.labelKey;
+    const labelNs = item.id === 'agent' ? 'common' : (item.labelNs ?? 'common');
+    const resolvedIcon = route?.icon ?? item.icon;
+
     return (
       <Flexbox
         horizontal
@@ -285,26 +339,12 @@ const OverlayItem = memo<{ id: string }>(({ id }) => {
           size={ICON_SIZE.sm}
           style={{ color: cssVar.colorTextQuaternary }}
         />
-        <Text>{t(agentLabelKey as any)}</Text>
-        <Text type={'secondary'}>+ {t('recents' as any)}</Text>
+        {resolvedIcon && <Icon icon={resolvedIcon} />}
+        <Text>{labelKey ? t(labelKey as any, { ns: labelNs }) : item.label}</Text>
       </Flexbox>
     );
-  }
-
-  const item = ITEM_MAP.get(id);
-  if (!item) return null;
-  const route = item.routeId ? getRouteById(item.routeId) : undefined;
-  const labelKey = item.id === 'agent' ? agentLabelKey : item.labelKey;
-  const labelNs = item.id === 'agent' ? 'common' : (item.labelNs ?? 'common');
-
-  return (
-    <Flexbox horizontal align={'center'} className={stylex.props(styles.overlay).className} gap={8}>
-      <Icon icon={GripVertical} size={ICON_SIZE.sm} style={{ color: cssVar.colorTextQuaternary }} />
-      {route?.icon && <Icon icon={route.icon} />}
-      <Text>{t(labelKey as any, { ns: labelNs })}</Text>
-    </Flexbox>
-  );
-});
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Main content
@@ -325,9 +365,18 @@ const CustomizeSidebarContent = memo(() => {
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const isWorkspaceMode = !!useActiveWorkspaceSlug();
   const channelsEnabled = useChannelsEnabled();
+  const businessItems = useBusinessNavItems();
+  const itemMap = useMemo(() => {
+    if (businessItems.length === 0) return BASE_ITEM_MAP;
+    const next = new Map(BASE_ITEM_MAP);
+    for (const item of businessItems) {
+      next.set(item.key, toBusinessSidebarItemConfig(item));
+    }
+    return next;
+  }, [businessItems]);
   const sortableItemIds = useMemo(
-    () => getSortableSidebarItemIds(isWorkspaceMode, { channelsEnabled }),
-    [isWorkspaceMode, channelsEnabled],
+    () => getSortableSidebarItemIds(isWorkspaceMode, { businessItems, channelsEnabled }),
+    [isWorkspaceMode, businessItems, channelsEnabled],
   );
   const filteredStoreItems = useMemo(
     () => storeItems.filter((id) => sortableItemIds.has(id)),
@@ -457,7 +506,13 @@ const CustomizeSidebarContent = memo(() => {
   }, []);
 
   const renderItem = (id: string) => (
-    <SortableItem hiddenSections={hiddenSections} id={id} key={id} onToggle={toggleSection} />
+    <SortableItem
+      hiddenSections={hiddenSections}
+      id={id}
+      itemMap={itemMap}
+      key={id}
+      onToggle={toggleSection}
+    />
   );
 
   return (
@@ -487,7 +542,7 @@ const CustomizeSidebarContent = memo(() => {
 
         {createPortal(
           <DragOverlay dropAnimation={{ sideEffects: defaultDropAnimationSideEffects({}) }}>
-            {activeId ? <OverlayItem id={activeId} /> : null}
+            {activeId ? <OverlayItem id={activeId} itemMap={itemMap} /> : null}
           </DragOverlay>,
           document.body,
         )}

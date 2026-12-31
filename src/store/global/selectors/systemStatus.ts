@@ -1,3 +1,4 @@
+import { BUSINESS_SIDEBAR_ITEMS } from '@/business/client/businessSidebarItems';
 import { HOME_CUSTOMIZE_DEFAULTS } from '@/features/Home/CustomizeModal/config';
 import { type TopicGroupMode } from '@/types/topic';
 
@@ -241,6 +242,17 @@ const FORMER_SKILLS_IN_MORE_BY_DEFAULT = 'skills:in-more-by-default';
 /** Marker for Memory starting in "More"; same rule as `GENERATION_IN_MORE_BY_DEFAULT`. */
 export const MEMORY_IN_MORE_BY_DEFAULT = 'memories:in-more-by-default';
 
+const LEADING_BUSINESS_SIDEBAR_IDS = BUSINESS_SIDEBAR_ITEMS.filter(
+  (item) => item.defaultPlacement === 'start',
+).map((item) => item.id);
+const TRAILING_BUSINESS_SIDEBAR_IDS = BUSINESS_SIDEBAR_ITEMS.filter(
+  (item) => item.defaultPlacement !== 'start',
+).map((item) => item.id);
+const LEADING_BUSINESS_SIDEBAR_SET = new Set(LEADING_BUSINESS_SIDEBAR_IDS);
+const BUSINESS_HIDDEN_BY_DEFAULT_ITEMS = BUSINESS_SIDEBAR_ITEMS.filter(
+  (item) => item.hiddenByDefault,
+);
+
 /**
  * Channels start hidden; the user turns them on from the sidebar customizer. Generation
  * and Memory start in the "More" menu.
@@ -253,6 +265,7 @@ export const DEFAULT_HIDDEN_SECTIONS: string[] = [
   SKILLS_IN_SIDEBAR_BY_DEFAULT,
   MEMORY_SECTION_KEY,
   MEMORY_IN_MORE_BY_DEFAULT,
+  ...BUSINESS_HIDDEN_BY_DEFAULT_ITEMS.flatMap((item) => [item.id, `${item.id}:in-more-by-default`]),
 ];
 
 const applyHiddenByDefault = (hidden: string[], key: string, marker: string): string[] =>
@@ -281,11 +294,19 @@ export const applySkillsInSidebarByDefault = (hidden: string[]): string[] =>
 export const applyMemoryInMoreByDefault = (hidden: string[]): string[] =>
   applyHiddenByDefault(hidden, MEMORY_SECTION_KEY, MEMORY_IN_MORE_BY_DEFAULT);
 
+const applyBusinessHiddenDefaults = (hidden: string[]): string[] =>
+  BUSINESS_HIDDEN_BY_DEFAULT_ITEMS.reduce(
+    (acc, item) => applyHiddenByDefault(acc, item.id, `${item.id}:in-more-by-default`),
+    hidden,
+  );
+
 const applySectionDefaults = (hidden: string[]): string[] =>
-  applyMemoryInMoreByDefault(
-    applySkillsInSidebarByDefault(
-      applyGenerationInMoreByDefault(
-        applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+  applyBusinessHiddenDefaults(
+    applyMemoryInMoreByDefault(
+      applySkillsInSidebarByDefault(
+        applyGenerationInMoreByDefault(
+          applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+        ),
       ),
     ),
   );
@@ -360,6 +381,7 @@ export const SIDEBAR_SPACER_ID = '__spacer__';
 export const SIDEBAR_RECENTS_LAST_MARKER = '__recents_last__';
 
 export const DEFAULT_SIDEBAR_ITEMS: string[] = [
+  ...LEADING_BUSINESS_SIDEBAR_IDS,
   'tasks',
   'goals',
   'resource',
@@ -367,6 +389,7 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   SKILLS_SECTION_KEY,
   MEMORY_SECTION_KEY,
   'community',
+  ...TRAILING_BUSINESS_SIDEBAR_IDS,
   'favorites',
   'project',
   'agent',
@@ -571,9 +594,13 @@ const backfillKnownKeys = (order: string[]): string[] => {
     }
   }
 
+  const missingLeading = missing.filter((k) => LEADING_BUSINESS_SIDEBAR_SET.has(k));
+  const missingTrailing = missing.filter((k) => !LEADING_BUSINESS_SIDEBAR_SET.has(k));
+
   return [
+    ...missingLeading,
     ...withSpacer.slice(0, accordionStartIdx),
-    ...missing,
+    ...missingTrailing,
     ...withSpacer.slice(accordionStartIdx),
   ];
 };
