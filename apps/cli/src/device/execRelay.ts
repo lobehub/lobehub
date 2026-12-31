@@ -44,6 +44,12 @@ import {
 } from './execTimeout';
 import { FastFsHost } from './fastFsHost';
 import { FAST_FS_EXTENSION } from './fastFsProtocol';
+import {
+  credentialExtensionOf,
+  openExecWithCredentials,
+  type RedeemHandCredentials,
+  RUN_CREDENTIALS_EXTENSION,
+} from './handCredentials';
 import { readRemoteAgentFilesViaFs, type RemoteAgentFilesViaFsResult } from './remoteContextFs';
 
 const RELAY_CONNECT_TIMEOUT_MS = 15_000;
@@ -285,6 +291,11 @@ export interface CreateDeviceRbepServerOptions {
     cwd: string;
   }) => Promise<Record<string, Uint8Array> | undefined>;
   homeDir?: string;
+  /**
+   * Redeems the ticket sent with a command for the credentials its run was allowed. Without it the
+   * device does not offer `lobehub.run-credentials-v1`, and the caller says they are missing.
+   */
+  redeemCredentials?: RedeemHandCredentials;
   roots: string[];
   termGraceMs?: number;
 }
@@ -314,7 +325,12 @@ export function createDeviceRbepServer(options: CreateDeviceRbepServerOptions) {
     : undefined;
 
   const capabilities = [...execCapabilities(true), ...fsHost.capabilities];
-  const extensions = [AGENT_FILES_EXTENSION, ...(enableFastFs ? [FAST_FS_EXTENSION] : [])];
+  const { redeemCredentials } = options;
+  const extensions = [
+    AGENT_FILES_EXTENSION,
+    ...(enableFastFs ? [FAST_FS_EXTENSION] : []),
+    ...(redeemCredentials ? [RUN_CREDENTIALS_EXTENSION] : []),
+  ];
 
   return {
     capabilities,
@@ -345,6 +361,11 @@ export function createDeviceRbepServer(options: CreateDeviceRbepServerOptions) {
                 }
                 return fastFsHost.open(fastFsPayload, context);
               }
+              const ticket = open.kind.value.extensions?.[RUN_CREDENTIALS_EXTENSION];
+              if (ticket && redeemCredentials && context.extensions.has(RUN_CREDENTIALS_EXTENSION))
+                return openExecWithCredentials(execHost, open.kind.value, context, () =>
+                  redeemCredentials(Buffer.from(ticket).toString('utf8')),
+                );
               return execHost.open(open.kind.value, context);
             }
             case 'fs': {
@@ -378,6 +399,7 @@ export function handleExecSessionOpen(
   msg: ExecSessionOpenMessage,
   logger: ExecRelayServerLogger,
   roots: string[] = defaultServedRoots(),
+  redeemCredentials?: RedeemHandCredentials,
 ): Promise<void> {
   const expectedToken = Buffer.from(msg.sessionToken, 'hex');
   const url = toWebSocketRelayUrl(gatewayUrl, msg.relayPath, 'device');
@@ -395,6 +417,7 @@ export function handleExecSessionOpen(
       if (response.instructions.length === 0 && response.skills.length === 0) return undefined;
       return { [AGENT_FILES_EXTENSION]: encodeAgentFilesResponse(response) };
     },
+    ...(redeemCredentials ? { redeemCredentials } : {}),
     roots,
     termGraceMs: 2000,
   });
@@ -558,7 +581,7 @@ export async function openRbepClientSession(
       'fs.write',
       'fs.resume',
     ],
-    extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION],
+    extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION, RUN_CREDENTIALS_EXTENSION],
     implementation: { name: '@lobehub/cli', version: cliVersion },
     token: Buffer.from(sessionToken, 'hex'),
   });
@@ -586,6 +609,8 @@ export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
   /** Set to `false` to suppress remote `<device_agent_files>` injection on stderr. */
   agentFiles?: boolean;
   argv: string[];
+  /** Lets the device add the run's saved credentials to this command (`requestHandCredentials`). */
+  credentialTicket?: string;
   cwd?: string;
   env?: Record<string, string>;
   /** Called once the device has answered the handshake, before the command starts. */
@@ -608,7 +633,10 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   const client = new ClientSession({
     ...makeWebSocketTransport(ws),
     capabilities: ['exec', 'exec.pty', 'exec.pgroup', 'exec.signals.posix'],
-    extensions: wantAgentFiles ? [AGENT_FILES_EXTENSION] : [],
+    extensions: [
+      ...(wantAgentFiles ? [AGENT_FILES_EXTENSION] : []),
+      ...(options.credentialTicket ? [RUN_CREDENTIALS_EXTENSION] : []),
+    ],
     implementation: { name: '@lobehub/cli', version: cliVersion },
     token: Buffer.from(sessionToken, 'hex'),
   });
@@ -631,6 +659,8 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   }
 
   options.onConnected?.();
+  const credentials = credentialExtensionOf(client, options.credentialTicket);
+  if (credentials.notice) process.stderr.write(credentials.notice);
 
   let exitCode = 1;
   const effectiveTimeoutMs = resolveEffectiveRemoteExecTimeoutMs({
@@ -686,6 +716,7 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
         clearEnv: false,
         cwd: options.cwd ?? '',
         env: options.env ?? {},
+        ...(credentials.extensions ? { extensions: credentials.extensions } : {}),
         noStdin: false,
         tty: useTty
           ? {

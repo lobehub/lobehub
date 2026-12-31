@@ -697,6 +697,34 @@ describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
     });
   });
 
+  it('tells the CLI on the Brain which device gets the saved credentials, never a value', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    // Left over from an agent run this connector was started in.
+    vi.stubEnv('LOBEHUB_HAND_CREDENTIAL_DEVICE', 'ancestor-hand');
+    const spawnedEnv = async (handCredentialKeys?: string[]) => {
+      spawnMock.mockClear();
+      const child = makeFakeChild();
+      spawnMock.mockReturnValue(child);
+      const pending = spawnHeteroAgentRun({
+        ...baseParams,
+        brainExec: { handCredentialKeys, handDeviceId: 'dev_hand_1', mode: 'local-system' },
+      });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+      child.emit('spawn');
+      await pending;
+      return spawnMock.mock.calls[0][2].env;
+    };
+
+    try {
+      const env = await spawnedEnv(['HAND_ONLY_KEY']);
+      expect(env.LOBEHUB_HAND_CREDENTIAL_DEVICE).toBe('dev_hand_1');
+      expect(env).not.toHaveProperty('HAND_ONLY_KEY');
+      expect(await spawnedEnv()).not.toHaveProperty('LOBEHUB_HAND_CREDENTIAL_DEVICE');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('pre-seeds sessionDevice cwd from handSystemInfo.homePath when handWorkingDirectory is unset', async () => {
     vi.mocked(statSync).mockReturnValue(asDirectory);
     const cliHomeDir = await import('node:fs/promises').then((m) =>

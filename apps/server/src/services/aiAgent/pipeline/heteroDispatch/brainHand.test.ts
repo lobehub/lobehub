@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   findWorkspaceDeviceById: vi.fn(),
   gitBranch: vi.fn(),
   gitWorkingTreeStatus: vi.fn(),
+  handCredentialKeys: vi.fn(),
   initWorkspace: vi.fn(),
   isRunningOnTopic: vi.fn(),
   mergeMetadata: vi.fn(),
@@ -73,6 +74,9 @@ vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
 }));
 vi.mock('@/server/services/deviceGateway/managedDeviceUnavailable', () => ({
   describeUnavailableManagedDevice: vi.fn(),
+}));
+vi.mock('@/server/services/managedDeviceCredential/run', () => ({
+  handCredentialKeys: mocks.handCredentialKeys,
 }));
 vi.mock('@/server/services/worktreeCleanup', () => ({
   restoreOwnedWorktreeBeforeServerRun: vi.fn(),
@@ -153,6 +157,7 @@ describe('dispatchBrainHandRun', () => {
     mocks.queryDeviceSystemInfo.mockResolvedValue(undefined);
     mocks.gitBranch.mockResolvedValue(undefined);
     mocks.gitWorkingTreeStatus.mockResolvedValue(undefined);
+    mocks.handCredentialKeys.mockResolvedValue([]);
     mocks.dispatchAgentRun.mockResolvedValue({ success: true });
     mocks.executeToolCall.mockResolvedValue({ success: true });
     mocks.failHeteroDispatch.mockResolvedValue({ error: 'failed', success: false });
@@ -569,6 +574,40 @@ describe('dispatchBrainHandRun', () => {
         deviceId: 'dev_brain_1',
         runCredential: localProxyCredential,
       });
+      expect(mocks.dispatchAgentRun.mock.calls[0][0].brainExec).not.toHaveProperty(
+        'handCredentialKeys',
+      );
+    });
+
+    it('names the saved credentials the Hand gets, and sends the Brain nothing to read them with', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.handCredentialKeys.mockResolvedValue(['GITHUB_TOKEN']);
+      const { deps, prepared, run } = createBaseInput();
+
+      await dispatchBrainHandRun({ ...deps, workspaceId: 'ws_1' } as never, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: { brainDeviceId: 'dev_brain_1' },
+        cliDeviceWorkspaceId: 'ws_1',
+        handPlan: { deviceId: 'dev_hand_cloud', kind: 'device', target: 'device' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(mocks.handCredentialKeys).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        deviceId: 'dev_hand_cloud',
+        operationId: 'op_1',
+        runWorkspaceId: 'ws_1',
+        userId: 'u_1',
+        workspaceId: 'ws_1',
+      });
+      const sent = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(sent.brainExec.handCredentialKeys).toEqual(['GITHUB_TOKEN']);
+      expect(sent.systemPrompt).toContain('`GITHUB_TOKEN`');
+      expect(sent).not.toHaveProperty('credentialTicket');
     });
 
     it('fails closed on a raw Codex ChatGPT token in device-exec mode', async () => {

@@ -10,6 +10,7 @@ import {
   signHeteroOperationJWT,
   validateHeteroOperationClaims,
 } from '@/libs/trpc/utils/internalJwt';
+import { issueHandCredentialTicket } from '@/server/services/managedDeviceCredential/run';
 
 import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
@@ -26,6 +27,40 @@ const runContextProcedure = deviceProcedure.use(({ ctx, next }) =>
  * only supplies that command's LobeHub API identity and canonical context.
  */
 export const deviceRunContextRouter = router({
+  /**
+   * The ticket that lets the Hand of a Brain-Hand run put the credentials its requester allowed
+   * into one `lh device exec` command. Only the run's own token may ask, for its own run; the
+   * ticket is useless to everyone but that Hand (`issueHandCredentialTicket`).
+   */
+  mintHandCredentialTicket: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }).strict())
+    .mutation(async ({ ctx, input }) => {
+      const auth = ctx.oidcAuth;
+      const claims =
+        auth?.purpose === 'hetero-operation'
+          ? validateHeteroOperationClaims(auth as Record<string, unknown>)
+          : null;
+      if (
+        !claims ||
+        claims.sub !== ctx.userId ||
+        (claims.workspace_id ?? undefined) !== ctx.workspaceId ||
+        !claims.capabilities.includes('caller:act')
+      )
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'A current agent-run sign-in is required.',
+        });
+
+      await assertOIDCUserActive(ctx.serverDB, ctx.userId);
+      const ticket = await issueHandCredentialTicket(ctx.serverDB, {
+        deviceId: input.deviceId,
+        operationId: claims.operation_id,
+        userId: ctx.userId,
+        ...(ctx.workspaceId && { runWorkspaceId: ctx.workspaceId }),
+      });
+      return { ticket: ticket ?? null };
+    }),
+
   mintDeviceRunContext: runContextProcedure
     .input(
       z

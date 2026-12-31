@@ -11,6 +11,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import { AGENT_FILES_EXTENSION } from '../execAgentFiles';
 import { createDeviceRbepServer } from '../execRelay';
 import { FAST_FS_EXTENSION } from '../fastFsProtocol';
+import { RUN_CREDENTIALS_EXTENSION } from '../handCredentials';
 import {
   buildPoolKey,
   getPoolStatus,
@@ -49,7 +50,13 @@ afterEach(async () => {
  * `remoteRoot`, returning an `openSession` factory + open call counter + active
  * server-side sockets (so tests can simulate abrupt upstream disconnects).
  */
-async function createTestRbepBackend(remoteRoot: string, options: { enableFastFs?: boolean } = {}) {
+async function createTestRbepBackend(
+  remoteRoot: string,
+  options: {
+    enableFastFs?: boolean;
+    redeemCredentials?: (ticket: string) => Promise<Record<string, string> | undefined>;
+  } = {},
+) {
   const enableFastFs = options.enableFastFs ?? false;
   const sessionToken = 'ab'.repeat(16);
   const expectedToken = Buffer.from(sessionToken, 'hex');
@@ -61,6 +68,7 @@ async function createTestRbepBackend(remoteRoot: string, options: { enableFastFs
         checkToken: (token) => Buffer.from(token).equals(expectedToken),
         enableFastFs: true,
         homeDir: remoteRoot,
+        redeemCredentials: options.redeemCredentials,
         roots: [remoteRoot],
         termGraceMs: 500,
       })
@@ -124,7 +132,7 @@ async function createTestRbepBackend(remoteRoot: string, options: { enableFastFs
           ws.close(1000);
         }
       },
-      extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION],
+      extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION, RUN_CREDENTIALS_EXTENSION],
       implementation: { name: 'test-client', version: '0.0.1' },
       token: expectedToken,
       write: (bytes) => {
@@ -326,6 +334,64 @@ describe('RbepPoolHost end-to-end', () => {
     expect(status?.sessions).toHaveLength(1);
     expect(status?.sessions[0]?.deviceId).toBe('dev-mac');
     expect(status?.sessions[0]?.activeOps).toBe(0);
+  });
+
+  it('gives the saved credentials to the one command that carries a ticket, on the warm session', async () => {
+    const home = mkTmpDir('lh-pool-home-');
+    const remoteRoot = mkTmpDir('lh-pool-remote-');
+    const tickets: string[] = [];
+    const backend = await createTestRbepBackend(remoteRoot, {
+      enableFastFs: true,
+      redeemCredentials: async (ticket) => {
+        tickets.push(ticket);
+        return { HAND_ONLY_KEY: 'synthetic-value' };
+      },
+    });
+    const host = new RbepPoolHost({
+      home,
+      idleExitMs: 60_000,
+      keepaliveMs: 0,
+      openSession: backend.openSession,
+      sessionIdleMs: 60_000,
+      version: '0.0.1-test',
+    });
+    expect(await host.start()).toBe(true);
+    cleanups.push(() => host.stop());
+
+    const run = async (credentialTicket?: string) => {
+      const chunks: Buffer[] = [];
+      const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((
+        chunk: string | Uint8Array,
+      ) => {
+        chunks.push(Buffer.from(chunk));
+        return true;
+      }) as never);
+      try {
+        const code = await pooledRunRemoteDeviceExec({
+          argv: [
+            process.execPath,
+            '-e',
+            'process.stdout.write(String((process.env.HAND_ONLY_KEY ?? "").length))',
+          ],
+          credentialTicket,
+          cwd: remoteRoot,
+          deviceId: 'dev-cloud',
+          gatewayUrl: 'https://gw.test',
+          poolOptions: { home },
+          token: 'opaque-personal-token',
+          tty: false,
+        });
+        expect(code).toBe(0);
+        return Buffer.concat(chunks).toString('utf8');
+      } finally {
+        writeSpy.mockRestore();
+      }
+    };
+
+    expect(await run('ticket-1')).toBe(String('synthetic-value'.length));
+    expect(await run()).toBe('0');
+    expect(tickets).toEqual(['ticket-1']);
+    expect(backend.getOpenCount()).toBe(1);
   });
 
   it('coalesces concurrent cold requests into one handshake', async () => {

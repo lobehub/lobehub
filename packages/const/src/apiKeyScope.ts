@@ -825,6 +825,9 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // stay blocked
   'device.mintDeviceExecToken': 'device:exec',
   'device.mintDeviceRunContext': 'device:exec',
+  // the saved credentials of a Brain-Hand run, for one command on its Hand; only the run's own
+  // token passes the procedure's check
+  'device.mintHandCredentialTicket': 'device:exec',
   // when the ticket is refused for want of a grant, `lh device exec` asks the
   // device's managers for one and waits on it; both procedures act only on the
   // caller's own request

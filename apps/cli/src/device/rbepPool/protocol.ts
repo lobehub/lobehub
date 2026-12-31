@@ -84,6 +84,8 @@ export type PoolRequest =
   | {
       agentFilesSessionKey?: string;
       argv: string[];
+      /** See `RemoteDeviceExecOptions.credentialTicket`. */
+      credentialTicket?: string;
       cwd?: string;
       env?: Record<string, string>;
       op: 'exec';

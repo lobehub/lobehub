@@ -665,6 +665,7 @@ export const pooledRunRemoteDeviceExec = async (
     const req: PoolRequest = {
       ...(wantAgentFiles ? { agentFilesSessionKey: resolveAgentFilesSessionKey() } : {}),
       argv: options.argv,
+      ...(options.credentialTicket ? { credentialTicket: options.credentialTicket } : {}),
       ...(options.cwd ? { cwd: options.cwd } : {}),
       ...(options.env ? { env: options.env } : {}),
       op: 'exec',

@@ -48,6 +48,7 @@ import {
   notifyUnsettledAgentRunExit,
   registerAgentRun,
 } from './agentRunRegistry';
+import { HAND_CREDENTIAL_DEVICE_ENV } from './handCredentials';
 import {
   type LocalCredentialProxyHandle,
   RENEWABLE_PLACEHOLDER_LIFETIME_MS,
@@ -488,6 +489,11 @@ function startHeteroAgentRun(
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),
         [HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV]: '1',
+        ...(params.brainExec?.mode === 'local-system' &&
+        params.brainExec.handDeviceId &&
+        params.brainExec.handCredentialKeys?.length
+          ? { [HAND_CREDENTIAL_DEVICE_ENV]: params.brainExec.handDeviceId }
+          : {}),
         LOBEHUB_JWT: jwt,
         LOBEHUB_OPERATION_ID: operationId,
         LOBEHUB_SERVER: serverUrl,

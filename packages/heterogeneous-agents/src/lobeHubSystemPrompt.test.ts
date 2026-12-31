@@ -118,6 +118,17 @@ describe('shareVisitorContextPrompt', () => {
 });
 
 describe('buildBrainExecPrompt', () => {
+  it('says where the saved credentials are, only when the Hand gets some', () => {
+    const target = { handDeviceId: 'dev_hand', mode: 'local-system' as const };
+    const prompt = buildBrainExecPrompt({
+      ...target,
+      handCredentialKeys: ['GITHUB_TOKEN', 'A_KEY'],
+    });
+    expect(prompt).toContain('(`GITHUB_TOKEN`, `A_KEY`)');
+    expect(prompt).toContain('never set in your local shell');
+    expect(buildBrainExecPrompt(target)).not.toContain('saved credentials');
+  });
+
   it('includes Hand OS, shell, and known user directories and defaults to homePath when no project dir is selected', () => {
     const prompt = buildBrainExecPrompt({
       deviceName: 'MacBook Pro',

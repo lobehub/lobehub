@@ -100,6 +100,7 @@ function expected(): Array<
     ['mintDeviceExecToken', 'mutation', 12],
     ['mintDeviceRunContext', 'mutation', 13],
     ['mintDeviceStreamToken', 'mutation', 14],
+    ['mintHandCredentialTicket', 'mutation', 12],
     ['mintWorkspaceConnectToken', 'mutation', 10],
     ['moveProjectFiles', 'mutation', 15],
     ['openTunnel', 'mutation', 12],

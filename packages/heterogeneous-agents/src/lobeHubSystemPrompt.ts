@@ -175,6 +175,9 @@ export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
     '`lh device write <path>` (writes stdin or `--content`, creates parent dirs),',
     '`lh device cp remote:<path> <local>` / `lh device cp <local> remote:<path>` (binary/file transfer),',
     "and `lh device exec -- <command>` (shell commands, git, builds, tests; for pipelines, redirects, or `&&` compound commands prefer `lh device exec -- sh -c '<command>'`, and add `--no-agent-files` when capturing clean output for parsing).",
+    target.handCredentialKeys?.length
+      ? `The saved credentials the person allowed for this run (${target.handCredentialKeys.map((key) => `\`${key}\``).join(', ')}) are environment variables of every \`lh device exec\` command on the Hand device, where git and gh use GITHUB_TOKEN on their own. They are never set in your local shell, so check and use them only through \`lh device exec\`, inside single quotes so your local shell does not expand them.`
+      : undefined,
     'For text or file searches on the Hand device, prefer `rg` or `git grep` scoped to the target repository or directory — never run unfiltered `grep -r` or `find` across parent directories or multi-repo roots containing `node_modules` or `.git` (if `rg` is unavailable, pass `--exclude-dir=node_modules --exclude-dir=.git`).',
     'Non-TTY `lh device exec` runs default to a 105s timeout (exiting 124 and terminating the remote process); pass `--timeout <seconds>` (or `--timeout 0`) for intentionally longer builds/tests, or use persistent terminals via `lh device exec -- lh term new --name <name> -- <command>` for interactive or long-running commands (password/login prompts, REPLs, dev servers; use `lh device secret ask` for password prompts instead of asking for secrets in chat).',
     "Minimize round-trips: read related files in one call (`lh device read a b c`) and combine multi-step build/test checks into a single `lh device exec -- sh -c '...'` invocation.",

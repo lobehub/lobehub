@@ -15,6 +15,8 @@ export const INHERITED_RUN_IDENTITY_ENV_KEYS = [
   // The isolated Antigravity relay `--gemini-dir`: only a relay run may use it.
   'LOBEHUB_ANTIGRAVITY_GEMINI_DIR',
   'LOBEHUB_ASSISTANT_MESSAGE_ID',
+  // Which device receives the run's saved credentials: true of the ancestor's run alone.
+  'LOBEHUB_HAND_CREDENTIAL_DEVICE',
   'LOBEHUB_JWT_FILE',
   'LOBEHUB_TASK_ID',
   'LOBEHUB_WORKSPACE_ID',

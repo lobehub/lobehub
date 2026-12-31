@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   membership: vi.fn(),
   operable: vi.fn(),
   sign: vi.fn(),
+  ticket: vi.fn(),
 }));
 vi.mock('./procedures', async () => ({
   deviceProcedure: (await import('@/libs/trpc/lambda/init')).trpc.procedure,
@@ -28,6 +29,9 @@ vi.mock('@/database/models/agentOperation', () => ({
   },
 }));
 vi.mock('@/database/models/workspace', () => ({ hasActiveWorkspaceMembership: mocks.membership }));
+vi.mock('@/server/services/managedDeviceCredential/run', () => ({
+  issueHandCredentialTicket: mocks.ticket,
+}));
 vi.mock('@/libs/oidc-provider/access-control', () => ({ assertOIDCUserActive: mocks.active }));
 vi.mock('@/libs/trpc/utils/internalJwt', async (importOriginal) => ({
   ...(await importOriginal<typeof InternalJwt>()),
@@ -188,5 +192,42 @@ describe('device.mintDeviceRunContext', () => {
       code: 'NOT_FOUND',
     });
     expect(mocks.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('device.mintHandCredentialTicket', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.active.mockResolvedValue(undefined);
+    mocks.ticket.mockResolvedValue('ticket-1');
+  });
+  const mint = (ctx: Record<string, unknown>) =>
+    sandbox(ctx).mintHandCredentialTicket({ deviceId: 'hand-1' });
+
+  it('issues for the run its token names, in that workspace', async () => {
+    expect(
+      await mint({ oidcAuth: runAuth({ workspace_id: 'ws-1' }), workspaceId: 'ws-1' }),
+    ).toEqual({ ticket: 'ticket-1' });
+    expect(mocks.ticket).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      deviceId: 'hand-1',
+      operationId: 'op-1',
+      runWorkspaceId: 'ws-1',
+      userId: 'user-1',
+    });
+
+    mocks.ticket.mockResolvedValue(undefined);
+    expect(await mint({ oidcAuth: runAuth() })).toEqual({ ticket: null });
+  });
+
+  it.each([
+    ["a person's login", { oidcAuth: { sub: 'user-1' } }],
+    ['an API key', { apiKeyScopes: ['device:exec'], oidcAuth: undefined }],
+    ['a sandbox sign-in', {}],
+    ['a run that may not act as its caller', { oidcAuth: runAuth({ capabilities: [] }) }],
+    ["another person's run", { oidcAuth: runAuth({ sub: 'user-2' }) }],
+    ['a run of another workspace', { oidcAuth: runAuth(), workspaceId: 'ws-1' }],
+  ])('refuses %s', async (_, ctx) => {
+    await expect(mint(ctx)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mocks.ticket).not.toHaveBeenCalled();
   });
 });

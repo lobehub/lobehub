@@ -548,7 +548,20 @@ export function bindGatewayClientHandlers(
     const endActivity = activity?.begin();
     try {
       await work.run('exec session', () =>
-        handleExecSessionOpen(client.getGatewayUrl(), request, { error, info }),
+        handleExecSessionOpen(
+          client.getGatewayUrl(),
+          request,
+          { error, info },
+          // Only a managed computer proves itself to the server; on anyone's own computer the
+          // caller is told that the credentials stay behind.
+          undefined,
+          getToolAuth()
+            ? undefined
+            : (ticket) => {
+                const { serverUrl, token } = getAuth();
+                return redeemManagedRunCredentials({ fetch: cliFetch, serverUrl, ticket, token });
+              },
+        ),
       );
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

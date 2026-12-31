@@ -120,6 +120,7 @@ describe('HETERO_CALLER_SCOPES', () => {
     // `lh device exec` on a workspace device (the per-device exec ticket)
     ['device.mintDeviceExecToken', 'mutation'],
     ['device.mintDeviceRunContext', 'mutation'],
+    ['device.mintHandCredentialTicket', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
     // `lh artboard create|list|read|update|files`
@@ -158,6 +159,7 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.wakeManagedDevice', 'mutation'],
     ['device.mintDeviceExecToken', 'mutation'],
     ['device.mintDeviceRunContext', 'mutation'],
+    ['device.mintHandCredentialTicket', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['goAgentRuntime.threadRun', 'query'],
     ['goAgentRuntime.previewContext', 'query'],

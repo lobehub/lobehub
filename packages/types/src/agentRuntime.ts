@@ -661,6 +661,11 @@ export interface HeteroBrainExecHandSystemInfo {
 export interface HeteroBrainExecTarget {
   /** Human-readable name/hostname of the Hand device, when known. */
   deviceName?: string;
+  /**
+   * Names of the saved credentials the run's requester allowed, which the Hand adds to the
+   * environment of each `lh device exec` command. Names only: the Brain never holds a value.
+   */
+  handCredentialKeys?: string[];
   /** Gateway device ID of the Hand machine (present when `mode === 'local-system'`). */
   handDeviceId?: string;
   /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
@@ -727,6 +732,14 @@ export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExe
   const obj = value as Record<string, unknown>;
   if (!isHeteroHandToolsMode(obj.mode)) return false;
   if (obj.deviceName !== undefined && typeof obj.deviceName !== 'string') return false;
+  if (
+    obj.handCredentialKeys !== undefined &&
+    !(
+      Array.isArray(obj.handCredentialKeys) &&
+      obj.handCredentialKeys.every((key) => typeof key === 'string')
+    )
+  )
+    return false;
   if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
   if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
     return false;

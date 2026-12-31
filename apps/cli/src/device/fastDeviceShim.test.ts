@@ -399,6 +399,25 @@ describe('fastDeviceShim', () => {
     );
     expect(invalidTimeout.code).not.toBe(0);
     expect(invalidTimeout.stderr).toContain('UNEXPECTED_FALLBACK');
+
+    // A command that gets the run's saved credentials needs a ticket, which the full CLI asks for.
+    const withCredentials = (device: string) =>
+      runShimResult(info!.shimPath, ['device', 'exec', '--', 'echo', 'hi'], {
+        ...env,
+        LOBEHUB_HAND_CREDENTIAL_DEVICE: device,
+      });
+    expect((await withCredentials('another-device')).stdout).toBe('hi\n');
+    const handDevice = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          cliHome,
+          'device-sessions',
+          fs.readdirSync(path.join(cliHome, 'device-sessions'))[0],
+        ),
+        'utf8',
+      ),
+    ).deviceId;
+    expect((await withCredentials(handDevice)).stderr).toContain('UNEXPECTED_FALLBACK');
   });
 
   it('replays consumed stdin to fallback CLI when pool fails after reading stdin, and falls back for legacy pool hosts lacking rendered-agent-files', async () => {

@@ -6,6 +6,7 @@ import {
   DEFAULT_AGENT_REMOTE_EXEC_TIMEOUT_SEC,
   parseRemoteExecTimeoutMs,
 } from '../device/execTimeout';
+import { requestHandCredentials } from '../device/handCredentials';
 import { pooledRunRemoteDeviceExec } from '../device/rbepPool';
 import { log } from '../utils/logger';
 
@@ -142,9 +143,11 @@ export async function executeRemoteDeviceCommand(params: {
   }
 
   try {
+    const credentialTicket = await requestHandCredentials(auth, params.deviceId);
     const code = await pooledRunRemoteDeviceExec({
       agentFiles: params.agentFiles,
       argv: effectiveArgv,
+      ...(credentialTicket ? { credentialTicket } : {}),
       cwd: params.cwd,
       deviceId: params.deviceId,
       env: params.env,

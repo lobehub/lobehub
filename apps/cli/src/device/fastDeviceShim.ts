@@ -529,6 +529,8 @@ async function main() {
     const explicitDevice = parsed.deviceId?.trim();
     const deviceId = explicitDevice || session?.deviceId;
     if (!deviceId) return fallback();
+    // The full CLI asks the server for the ticket of the run's saved credentials.
+    if (process.env.LOBEHUB_HAND_CREDENTIAL_DEVICE === deviceId) return fallback();
 
     const sameAsSession = session?.deviceId === deviceId;
     const cwd = parsed.opts.cwd ?? (sameAsSession ? session?.cwd : undefined);

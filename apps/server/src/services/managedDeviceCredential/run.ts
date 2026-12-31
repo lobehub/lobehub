@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { type HeteroHandTarget, isManagedCloudDevice } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
@@ -89,6 +89,50 @@ export const issueRunCredentialTicket = async (
     return (await tickets.issue(input)) ?? undefined;
   } catch {
     // The run goes on without the credentials and says they are missing.
+  }
+};
+
+/**
+ * The saved credentials the commands of a Brain-Hand run get on its Hand, by name. Only a managed
+ * cloud computer receives them there; a failure only leaves the run without them.
+ */
+export const handCredentialKeys = async (
+  db: LobeChatDatabase,
+  input: ManagedCredentialRunInput,
+): Promise<string[]> => {
+  try {
+    const { computer, keys } = await runCredentials(db, input);
+    return computer === 'managed' ? keys : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * A ticket for one command a Brain-Hand run sends to its Hand. The CLI on the Brain asks for it and
+ * passes it on with the command, but only the Hand itself can redeem it, so the values never reach
+ * the Brain. The device must be the Hand the server recorded for the run, not one the CLI names.
+ */
+export const issueHandCredentialTicket = async (
+  db: LobeChatDatabase,
+  {
+    deviceId,
+    ...run
+  }: Pick<ManagedCredentialRunInput, 'deviceId' | 'operationId' | 'runWorkspaceId' | 'userId'>,
+): Promise<string | undefined> => {
+  try {
+    const operation = await findCredentialRun(db, run.userId, run.runWorkspaceId, run.operationId);
+    const hand = operation?.metadata?.heteroHand as HeteroHandTarget | undefined;
+    if (hand?.mode !== 'local-system' || hand.deviceId !== deviceId) return;
+    const input = {
+      ...run,
+      deviceId,
+      ...(hand.deviceWorkspaceId && { workspaceId: hand.deviceWorkspaceId }),
+    };
+    if ((await handCredentialKeys(db, input)).length === 0) return;
+    return (await redisService.managedCredentialRun.issue(input)) ?? undefined;
+  } catch {
+    // The command goes on without the credentials and says they are missing.
   }
 };
 

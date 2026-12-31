@@ -19,6 +19,7 @@ import {
   renderAgentFiles,
 } from '../execAgentFiles';
 import { type OpenedRbepClientSession, openRbepClientSession } from '../execRelay';
+import { credentialExtensionOf } from '../handCredentials';
 import { readRemoteAgentFilesViaFs } from '../remoteContextFs';
 import { copyRemoteFile, editRemoteFile, readRemoteFiles, writeRemoteFile } from '../remoteFsOps';
 import { MAX_COPY_BYTES } from '../textOps';
@@ -977,6 +978,7 @@ export class RbepPoolHost {
       return new Promise<void>((resolve, reject) => {
         let settled = false;
         let clientBuffer = initialRest;
+        let sendWhenAccepted: PoolExecServerFrame | undefined;
 
         const finish = (err?: unknown) => {
           if (settled) return;
@@ -999,6 +1001,7 @@ export class RbepPoolHost {
           if (accepted) return;
           accepted = true;
           writeJsonLine(socket, { ok: true, result: { connected: true } } satisfies PoolResponse);
+          if (sendWhenAccepted) sendFrame(sendWhenAccepted);
         };
 
         const processClientFrame = (rawLine: string) => {
@@ -1050,6 +1053,13 @@ export class RbepPoolHost {
           finish();
         };
 
+        const credentials = credentialExtensionOf(targetEntry.client, req.credentialTicket);
+        if (credentials.notice)
+          sendWhenAccepted = {
+            data: Buffer.from(credentials.notice).toString('base64'),
+            kind: 'stderr',
+          };
+
         try {
           handle = targetEntry.client.openExec(
             {
@@ -1057,6 +1067,7 @@ export class RbepPoolHost {
               clearEnv: false,
               cwd: req.cwd ?? '',
               env: req.env ?? {},
+              ...(credentials.extensions ? { extensions: credentials.extensions } : {}),
               noStdin: false,
               tty: req.tty ? { cols: req.tty.cols, rows: req.tty.rows } : undefined,
             },

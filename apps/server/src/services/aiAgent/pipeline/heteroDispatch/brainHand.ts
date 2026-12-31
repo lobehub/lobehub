@@ -40,6 +40,7 @@ import {
   wakeManagedDeviceOrReason,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildRemoteDeviceHeteroContext } from '@/server/services/heterogeneousAgent/remoteDeviceHeteroContext';
+import { handCredentialKeys } from '@/server/services/managedDeviceCredential/run';
 import { restoreOwnedWorktreeBeforeServerRun } from '@/server/services/worktreeCleanup';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -518,9 +519,24 @@ export const dispatchBrainHandRun = async (
       }
     }
 
+    // What the requester allowed goes to the commands on the Hand, never to the Brain: here only the
+    // names, so the agent knows where to find them (`issueHandCredentialTicket` delivers).
+    const credentialKeys =
+      isDeviceExecMode && heteroHand.deviceId
+        ? await traceHeteroStage('hand credential_keys', () =>
+            handCredentialKeys(deps.db, {
+              deviceId: heteroHand.deviceId!,
+              operationId,
+              userId: deps.userId,
+              ...(deps.workspaceId && { runWorkspaceId: deps.workspaceId }),
+              ...(heteroHand.deviceWorkspaceId && { workspaceId: heteroHand.deviceWorkspaceId }),
+            }),
+          )
+        : [];
     const brainExec: HeteroBrainExecTarget | undefined = isDeviceExecMode
       ? {
           ...(handDeviceName ? { deviceName: handDeviceName } : {}),
+          ...(credentialKeys.length > 0 ? { handCredentialKeys: credentialKeys } : {}),
           ...(heteroHand.deviceId ? { handDeviceId: heteroHand.deviceId } : {}),
           ...(heteroHand.deviceWorkspaceId
             ? { handDeviceWorkspaceId: heteroHand.deviceWorkspaceId }
