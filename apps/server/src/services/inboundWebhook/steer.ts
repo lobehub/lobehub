@@ -101,6 +101,8 @@ export const recordChannelTargets = async (
  * (TypeScript engine), or keep it until the end. The run asks again when it reads the queue.
  */
 const canJoin = async (db: LobeChatDatabase, operationId: string, entry: QueuedFollowUp) => {
+  // Without a queue nobody could tell later whether the run took the batch in.
+  if (!(await redisService.steerQueue.isAvailable())) return false;
   if (isTurn(operationId)) return !!(await turnFollowUps(db)?.couldJoin(operationId, entry));
   // A CLI agent (Claude Code, Codex) has no state here; its session takes any text.
   const state = await new AgentRuntimeCoordinator().loadAgentState(operationId);

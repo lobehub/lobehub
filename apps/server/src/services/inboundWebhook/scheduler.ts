@@ -24,7 +24,9 @@ export async function scheduleInboundWebhookGroupWake(id: string, group: string)
   const delayMs = await redisService.inboundWebhook.enterWakeWindow(id, group);
   if (delayMs === undefined) return;
   try {
-    await InboundWebhookWorkflow.triggerWake({ group, id }, Math.ceil(delayMs / 1000));
+    await InboundWebhookWorkflow.triggerWake({ group, id }, Math.ceil(delayMs / 1000), {
+      keep: true,
+    });
   } catch (error) {
     console.error('[inboundWebhook:schedule] Could not enqueue wake', id, error);
     await redisService.inboundWebhook.leaveWakeWindow(id, group);

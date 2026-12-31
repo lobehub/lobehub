@@ -15,7 +15,15 @@ const localTimers = new Map<string, { dueAt: number; timer: ReturnType<typeof se
 
 /** One delayed run per webhook, or per group of it. Signals in the DB remain the recovery source of truth. */
 export class InboundWebhookWorkflow {
-  static async triggerWake(payload: InboundWebhookWakePayload, delaySeconds = 10) {
+  /**
+   * @param options.keep never fold this wake into an earlier one: the merge window counts on it to
+   * take the deliveries that come in until then
+   */
+  static async triggerWake(
+    payload: InboundWebhookWakePayload,
+    delaySeconds = 10,
+    { keep = false }: { keep?: boolean } = {},
+  ) {
     const slot = [payload.id, payload.group].filter(Boolean).join('.');
     if (appEnv.enableQueueAgentRuntime) {
       return qstashClient.publishJSON({
@@ -31,14 +39,14 @@ export class InboundWebhookWorkflow {
     }
     const key = [slot, payload.check].filter(Boolean).join('.');
     const dueAt = Date.now() + delaySeconds * 1000;
-    const planned = localTimers.get(key);
+    const planned = keep ? undefined : localTimers.get(key);
     if (planned) {
       // The earlier wake takes everything along; a later one would only find nothing.
       if (planned.dueAt <= dueAt) return;
       clearTimeout(planned.timer);
     }
     const timer = setTimeout(async () => {
-      localTimers.delete(key);
+      if (!keep) localTimers.delete(key);
       try {
         const result = await wakeInboundWebhook(
           await getServerDB(),
@@ -53,7 +61,7 @@ export class InboundWebhookWorkflow {
       }
     }, delaySeconds * 1000);
     timer.unref?.();
-    localTimers.set(key, { dueAt, timer });
+    if (!keep) localTimers.set(key, { dueAt, timer });
   }
 
   /** The wakes that follow one: for what still waits, and for a batch a live run was given. */

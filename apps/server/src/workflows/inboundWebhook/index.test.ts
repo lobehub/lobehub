@@ -107,6 +107,16 @@ describe('inbound webhook wake scheduler', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('keeps the wake at the end of a window beside the immediate one', async () => {
+    const wake = { group: 'g', id: 'webhook' };
+    await workflow.triggerWake(wake, 0, { keep: true });
+    await workflow.triggerWake(wake, 10, { keep: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.wake).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.wake).toHaveBeenCalledTimes(2);
+  });
+
   it('queues the wakes of two groups beside each other', async () => {
     mocks.appEnv.enableQueueAgentRuntime = true;
     await workflow.triggerWake({ group: 'a', id: 'webhook' }, 0);

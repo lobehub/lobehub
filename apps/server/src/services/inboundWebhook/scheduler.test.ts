@@ -53,8 +53,8 @@ describe('waking one group for a delivery', () => {
       .mockResolvedValueOnce(undefined);
     for (let i = 0; i < 3; i++) await scheduleInboundWebhookGroupWake('webhook', 'group');
     expect(boundary.trigger.mock.calls).toEqual([
-      [{ group: 'group', id: 'webhook' }, 0],
-      [{ group: 'group', id: 'webhook' }, 7],
+      [{ group: 'group', id: 'webhook' }, 0, { keep: true }],
+      [{ group: 'group', id: 'webhook' }, 7, { keep: true }],
     ]);
   });
 

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import type { NewSignal } from '@/database/schemas';
 import {
+  agentOperations,
   agents,
   inboundWebhooks,
   signalDecisions,
@@ -235,6 +236,27 @@ describe('durable inbound webhook wakes', () => {
       expect((await model.findById(id))?.wakeCount).toBe(0);
     },
   );
+
+  it('waits for a live run when there is no Redis to hand it anything', async () => {
+    vi.stubEnv('REDIS_URL', '');
+    await db.insert(agentOperations).values({
+      agentId,
+      id: 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef',
+      status: 'running',
+      topicId,
+      userId,
+    });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'deferred' });
+    expect((await signalRows())[0].metadata.extra?.inboundWebhookWake).toBeUndefined();
+
+    await db
+      .update(agentOperations)
+      .set({ completedAt: new Date(), status: 'done' })
+      .where(eq(agentOperations.topicId, topicId));
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    vi.unstubAllEnvs();
+  });
 
   it('keeps busy deferrals out of the failed-start retry budget', async () => {
     await seedSignal();
