@@ -4,7 +4,8 @@ import SiInstagram from '@icons-pack/react-simple-icons/icons/SiInstagram';
 import SiSinaweibo from '@icons-pack/react-simple-icons/icons/SiSinaweibo';
 import SiWechat from '@icons-pack/react-simple-icons/icons/SiWechat';
 import SiX from '@icons-pack/react-simple-icons/icons/SiX';
-import { Button, copyToClipboard, cx, Flexbox, QRCode, Text, toast, useTheme } from '@lobehub/ui';
+import { Button, copyToClipboard, Flexbox, QRCode, Text, toast, useTheme } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { CopyIcon, ExternalLinkIcon, LinkIcon } from 'lucide-react';
 import {
   type ComponentType,
@@ -19,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
+import { socialTileMarker } from './markers.stylex';
 import {
   buildSocialShareActions,
   openShareWindow,
@@ -154,38 +156,48 @@ const SocialShare = memo<SocialShareProps>(
           )}
         </Flexbox>
 
-        <div className={styles.socialGrid} role={'group'}>
+        <div role={'group'} {...stylex.props(styles.socialGrid)}>
           {SOCIAL_PLATFORMS.map((platform) => {
             const PlatformIcon = PLATFORM_ICONS[platform];
             const hasPanel = platform === 'instagram' || platform === 'wechat';
             const label = t(`shareModal.social.platform.${platform}`);
+            const active = panel === platform;
+            const textStyle = active ? styles.socialTileTextActive : styles.socialTileText;
 
             return (
               <button
-                aria-expanded={hasPanel ? panel === platform : undefined}
+                aria-expanded={hasPanel ? active : undefined}
                 aria-label={t('shareModal.social.shareTo', { platform: label })}
-                className={cx(styles.socialTile, panel === platform && styles.socialTileActive)}
                 data-platform={platform}
                 disabled={disabled}
                 key={platform}
                 type={'button'}
                 onClick={() => handleClick(platform)}
+                {...stylex.props(
+                  socialTileMarker,
+                  styles.socialTile,
+                  active && styles.socialTileActive,
+                )}
               >
-                <span className={styles.socialIcon}>
+                <span {...stylex.props(styles.socialIcon, textStyle)}>
                   <PlatformIcon size={ICON_SIZE.lg} />
                 </span>
-                <span className={styles.socialLabel}>{label}</span>
+                <span {...stylex.props(styles.socialLabel, textStyle)}>{label}</span>
               </button>
             );
           })}
         </div>
 
         {actions && panel === 'instagram' && (
-          <Flexbox className={styles.socialPanel} data-testid={'social-instagram-panel'} gap={10}>
+          <Flexbox
+            className={stylex.props(styles.socialPanel).className}
+            data-testid={'social-instagram-panel'}
+            gap={10}
+          >
             <Text fontSize={12} type={'secondary'}>
               {t('shareModal.social.instagram.hint')}
             </Text>
-            <div className={styles.socialPreview}>{actions.instagram.copy.textWithUrl}</div>
+            <div {...stylex.props(styles.socialPreview)}>{actions.instagram.copy.textWithUrl}</div>
             <Flexbox horizontal gap={6}>
               <Button block icon={CopyIcon} size={'small'} variant={'primary'} onClick={copyText}>
                 {t('shareModal.social.copyText')}
@@ -209,11 +221,11 @@ const SocialShare = memo<SocialShareProps>(
           <Flexbox
             horizontal
             align={'center'}
-            className={styles.socialPanel}
+            className={stylex.props(styles.socialPanel).className}
             data-testid={'social-wechat-panel'}
             gap={12}
           >
-            <div className={styles.qrcode}>
+            <div {...stylex.props(styles.qrcode)}>
               <QRCode
                 aria-label={t('shareModal.social.wechat.qrLabel')}
                 // Dark modules on a light ground in every theme, or WeChat can't scan it.

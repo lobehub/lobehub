@@ -7,41 +7,47 @@ import {
   lobeTheme,
 } from '@lobehub/editor/codemirror';
 // oxlint-disable-next-line stylex-migration/no-emotion-styles -- CodeMirror renders its own DOM without slots
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { type StyleXStyles } from '@stylexjs/stylex';
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useIsDark } from '@/hooks/useIsDark';
+import { sx } from '@/styles/sx';
 
 import { detectIndentStyle } from './indent';
 import { getEditorLanguage } from './language';
 import StatusBar, { type CursorPosition } from './StatusBar';
 
+const styles = stylex.create({
+  container: {
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    width: '100%',
+    height: '100%',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  editorArea: {
+    overflow: 'hidden',
+    flex: '1',
+    minHeight: 0,
+  },
+  textarea: {
+    height: 0,
+    opacity: 0,
+  },
+});
+
 const fallback = createStaticStyles(({ css, cssVar }) => ({
-  container: css`
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    width: 100%;
-    height: 100%;
-
-    background: ${cssVar.colorBgContainer};
-
-    .cm-textarea {
-      height: 0;
-      opacity: 0;
-    }
-  `,
   /*
    * Selectors are one level deeper than the CodeMirror theme emits
    * (.cm-editor.cm-editor) so these rules win regardless of which style sheet
    * the browser inserted last.
    */
   editorArea: css`
-    overflow: hidden;
-    flex: 1;
-    min-height: 0;
-
     .cm-editor {
       height: 100%;
       padding-block: 0;
@@ -246,6 +252,8 @@ export interface CodeEditorPaneProps {
   showStatusBar?: boolean;
   style?: CSSProperties;
   value: string;
+  /** Restyles the pane root; merged after its own styles. */
+  xstyle?: StyleXStyles;
 }
 
 const CodeEditorPane = memo<CodeEditorPaneProps>(
@@ -259,6 +267,7 @@ const CodeEditorPane = memo<CodeEditorPaneProps>(
     showStatusBar = false,
     onChange,
     onSave,
+    xstyle,
   }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const instanceRef = useRef<ICodeMirrorInstance | null>(null);
@@ -390,9 +399,9 @@ const CodeEditorPane = memo<CodeEditorPaneProps>(
     }, [isDark]);
 
     return (
-      <div className={cx(fallback.container, className)} style={style}>
-        <div className={fallback.editorArea}>
-          <textarea className={'cm-textarea'} ref={textareaRef} />
+      <div {...sx(styles.container, xstyle, className, style)}>
+        <div {...sx(styles.editorArea, fallback.editorArea)}>
+          <textarea ref={textareaRef} {...stylex.props(styles.textarea)} />
         </div>
         {showStatusBar && (
           <StatusBar

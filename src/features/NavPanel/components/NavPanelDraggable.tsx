@@ -1,6 +1,8 @@
 'use client';
 
 import { createStaticStyles, cssVar, DraggablePanel } from '@lobehub/ui';
+import { cssVar as stylexCssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { type ReactNode } from 'react';
 import { Activity, memo, Suspense, useMemo, useRef } from 'react';
 
@@ -19,6 +21,7 @@ import {
 } from '@/store/global/selectors';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
+import { sx } from '@/styles/sx';
 import { isMacOS } from '@/utils/platform';
 
 import { NavPanelDensityContext } from '../density';
@@ -26,47 +29,56 @@ import { useNavPanelSizeChangeHandler } from '../hooks/useNavPanel';
 import { useShowLeftPanel } from '../useShowLeftPanel';
 import { BACK_BUTTON_ID } from './BackButton';
 
-const draggableStyles = createStaticStyles(({ css, cssVar }) => ({
-  content: css`
-    position: relative;
+const styles = stylex.create({
+  content: {
+    position: 'relative',
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    minHeight: '100%',
+    maxHeight: '100%',
+  },
+  inner: {
+    position: 'relative',
+    overflow: 'hidden',
+    flex: '1',
+    minWidth: '240px',
+    maxWidth: '100%',
+    minHeight: 0,
+  },
+  layer: {
+    position: 'absolute',
+    inset: 0,
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '240px',
+    maxWidth: '100%',
+    minHeight: '100%',
+    maxHeight: '100%',
+  },
+  panel: {
+    userSelect: 'none',
+    height: '100%',
+    color: stylexCssVar.colorTextSecondary,
+  },
+  panelBackground: {
+    backgroundColor: stylexCssVar.colorBgLayout,
+    backgroundImage: 'none',
+  },
+  // MAC_VIBRANCY_BACKGROUND, written out because StyleX cannot read imports.
+  panelBackgroundVibrancy: {
+    backgroundColor: 'var(--mac-panel-bg, transparent)',
+    backgroundImage: 'none',
+  },
+});
 
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    height: 100%;
-    min-height: 100%;
-    max-height: 100%;
-  `,
-  inner: css`
-    position: relative;
-
-    overflow: hidden;
-    flex: 1;
-
-    min-width: 240px;
-    max-width: 100%;
-    min-height: 0;
-  `,
-  layer: css`
-    position: absolute;
-    inset: 0;
-
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    min-width: 240px;
-    max-width: 100%;
-    min-height: 100%;
-    max-height: 100%;
-  `,
+// The header toggle, the user dropdown chevron and the back button are rendered
+// by descendant features and found by id; the panel's hover reaches them only
+// through these selectors.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   panel: css`
-    user-select: none;
-    height: 100%;
-    color: ${cssVar.colorTextSecondary};
-    background: ${isDesktop && isMacOS() ? MAC_VIBRANCY_BACKGROUND : cssVar.colorBgLayout};
-
     * {
       user-select: none;
     }
@@ -104,6 +116,12 @@ const draggableStyles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
+const panelClassName = sx(
+  styles.panel,
+  isDesktop && isMacOS() ? styles.panelBackgroundVibrancy : styles.panelBackground,
+  fallback.panel,
+).className;
+
 interface NavPanelDraggableProps {
   activeContent: {
     key: string;
@@ -113,7 +131,7 @@ interface NavPanelDraggableProps {
 }
 
 const classNames = {
-  content: draggableStyles.content,
+  content: stylex.props(styles.content).className,
 };
 
 const hiddenLayerStyle = { display: 'none' };
@@ -134,7 +152,7 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
     defaultWidthRef.current = systemStatusSelectors.leftPanelWidth(useGlobalStore.getState());
   }
 
-  const styles = useMemo(
+  const panelStyle = useMemo(
     () => ({
       background: isDesktop && isMacOS() ? MAC_VIBRANCY_BACKGROUND : cssVar.colorBgLayout,
       zIndex: 11,
@@ -152,7 +170,7 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
 
   return (
     <DraggablePanel
-      className={draggableStyles.panel}
+      className={panelClassName}
       classNames={classNames}
       collapseThreshold={NAV_PANEL_COLLAPSE_THRESHOLD}
       defaultSize={defaultSize}
@@ -162,27 +180,22 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
       minWidth={NAV_PANEL_MIN_WIDTH}
       placement="left"
       showBorder={false}
-      style={styles}
+      style={panelStyle}
       onExpandChange={togglePanel}
       onSizeDragging={handleSizeChange}
     >
       <NavPanelDensityContext value={interfaceDensity}>
-        <div className={draggableStyles.inner}>
+        <div {...stylex.props(styles.inner)}>
           {/* Home stays mounted while a route-owned panel is active so its list
             state survives the round trip. Activity keeps the fibers but not the
             visibility, so the layer is force-hidden like HomeLayout does. */}
           {homeContent && (
             <Activity mode={isHomeActive ? 'visible' : 'hidden'} name="NavPanelHome">
-              <div
-                className={draggableStyles.layer}
-                style={isHomeActive ? undefined : hiddenLayerStyle}
-              >
-                {homeContent}
-              </div>
+              <div {...sx(styles.layer, !isHomeActive && hiddenLayerStyle)}>{homeContent}</div>
             </Activity>
           )}
           {!isHomeActive && (
-            <div className={draggableStyles.layer} key={activeContent.key}>
+            <div {...stylex.props(styles.layer)} key={activeContent.key}>
               {activeContent.node}
             </div>
           )}

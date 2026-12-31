@@ -1,7 +1,8 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { cx, Divider, Flexbox } from '@lobehub/ui';
+import { Divider, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { type FC, type PropsWithChildren } from 'react';
 import { useLocation } from 'react-router';
 
@@ -23,11 +24,18 @@ const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
   const app = findAppSignInForAuthPage(pathname, search);
 
   return (
-    <Flexbox className={styles.outerContainer} height={'100%'} width={'100%'}>
+    <Flexbox
+      className={stylex.props(styles.outerContainer).className}
+      height={'100%'}
+      width={'100%'}
+    >
       <Flexbox
-        className={cx(isDarkMode ? styles.innerContainerDark : styles.innerContainerLight)}
         height={'100%'}
         width={'100%'}
+        className={
+          stylex.props(isDarkMode ? styles.innerContainerDark : styles.innerContainerLight)
+            .className
+        }
       >
         <Flexbox horizontal align={'center'} padding={16} width={'100%'}>
           {app?.logoUrl ? (
