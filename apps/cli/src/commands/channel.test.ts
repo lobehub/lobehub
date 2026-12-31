@@ -160,6 +160,16 @@ describe('Channel CLI', () => {
     expect(result.nextOffset).toBeNull();
     expect(result.offset).toBe(12000);
   });
+  it('lists the Threads of another Channel through the run’s own route', async () => {
+    const threads = { nextBefore: null, threads: [] };
+    listThreads.mockResolvedValue(threads);
+    await run(['channel', 'thread', 'list', '--channel', 'chn_other', '--json']);
+    expect(listThreads).toHaveBeenCalledWith({ channelId: 'chn_other' });
+    expect(output).toHaveBeenCalledWith(threads);
+    await expect(
+      run(['channel', 'thread', 'list', '--channel', 'chn_other', '--status', 'active']),
+    ).rejects.toThrow('--status');
+  });
   it('lists the Channel Threads and reads one by its id', async () => {
     const threads = { nextBefore: null, threads: [] };
     listThreads.mockResolvedValue(threads);

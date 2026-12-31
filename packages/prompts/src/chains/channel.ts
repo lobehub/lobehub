@@ -77,6 +77,7 @@ export {
   CHANNEL_CAPABILITIES,
   CHANNEL_CLI_TOOL_APIS,
 } from './channelCapabilities';
+export { buildTaskChannelReadGuide } from './channelTaskRead';
 
 const projectHistoryMessage = ({
   author,

@@ -525,12 +525,17 @@ export interface ChannelSentMessage {
   url: string;
 }
 
-/** Threads of the current Channel, to see what runs in them and act on one. */
+/** Threads of the current Channel, or of `channelId`, to see what runs in them and act on one. */
 export interface ChannelListThreadsParams {
   /** Only Threads where you (the calling Agent) have a queued or running reply. */
   activeOnly?: boolean;
   /** Exclusive cursor: the threadId a previous page ended on (`nextBefore`). */
   before?: string;
+  /**
+   * Another group Channel both the run's Agent and requester are in, instead of the run's own. A
+   * Task run has none of its own, so it always names one.
+   */
+  channelId?: string;
   limit?: number;
 }
 
