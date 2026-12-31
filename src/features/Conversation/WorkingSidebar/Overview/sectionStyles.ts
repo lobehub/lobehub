@@ -21,6 +21,7 @@ export const sectionStyles = stylex.create({
     },
     transition: 'opacity 0.12s ease',
   },
+  actionsVisible: { opacity: 1 },
   chevron: {
     display: 'flex',
     flexShrink: 0,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { computeQuotaPace, pickPaceNote } from './quotaPace';
+import { computeQuotaPace, pickPaceNote, splitRunsOutSentence } from './quotaPace';
 
 const NOW = Date.UTC(2026, 11, 31, 8, 30);
 const HOUR = 3_600_000;
@@ -103,5 +103,29 @@ describe('pickPaceNote', () => {
   it('has nothing to say without a forecast or a used-up window', () => {
     expect(pickPaceNote([{ key: 'weekly', window: weekly(3) }], NOW)).toBeNull();
     expect(pickPaceNote([{ key: 'weekly', window: weekly(100, null) }], NOW)).toBeNull();
+  });
+});
+
+describe('splitRunsOutSentence', () => {
+  const render = (duration: string) =>
+    `At this pace it runs out in ~${duration} (3:36 AM), 1d 18h before it resets.`;
+
+  it('lays the sentence out with the final forecast, keeping the start value for the exit only', () => {
+    const parts = splitRunsOutSentence(render, { from: '1d 20h', to: '2h 30m' });
+
+    expect(parts.before + parts.to + parts.after).toBe(
+      'At this pace it runs out in ~2h 30m (3:36 AM), 1d 18h before it resets.',
+    );
+    expect(parts.before + parts.after).not.toContain('1d 20h');
+    expect(parts.from).toBe('1d 20h');
+  });
+
+  it('keeps the whole sentence when a translation puts the duration last', () => {
+    const parts = splitRunsOutSentence((duration) => `Runs out in ${duration}`, {
+      from: '1d',
+      to: '2h',
+    });
+
+    expect(parts).toEqual({ after: '', before: 'Runs out in ', from: '1d', to: '2h' });
   });
 });

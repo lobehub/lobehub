@@ -4,12 +4,16 @@ import { Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CircleCheckIcon, ClockIcon, GaugeIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { motionTokens } from '@/styles/motion.stylex';
+
 import type { QuotaPaceNote as PaceNote } from './quotaPace';
+import { splitRunsOutSentence } from './quotaPace';
 
 const fadeUp = stylex.keyframes({ from: { opacity: 0, transform: 'translateY(4px)' } });
+const rollIn = stylex.keyframes({ from: { opacity: 0, transform: 'translateY(60%)' } });
+const rollOut = stylex.keyframes({ to: { opacity: 0, transform: 'translateY(-60%)' } });
 
 const styles = stylex.create({
   icon: { flex: 'none', marginBlockStart: '2px' },
@@ -35,38 +39,37 @@ const styles = stylex.create({
   noteExhausted: { backgroundColor: cssVar.colorFillTertiary, backgroundImage: 'none' },
   noteLasts: { paddingBlock: 0, paddingInline: 0, color: cssVar.colorTextSecondary },
   noteWarning: { backgroundColor: cssVar.colorWarningBg, backgroundImage: 'none' },
+  // The forecast swaps once, after the note has faded in: the "lasts until the reset" span rolls
+  // out and the real one rolls in. The slot is laid out for the final value from the first frame,
+  // so the sentence never re-wraps while it moves.
+  roll: {
+    position: 'relative',
+    display: 'inline-block',
+    overflow: 'hidden',
+    verticalAlign: 'bottom',
+    whiteSpace: 'nowrap',
+  },
+  rollFrom: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetInlineStart: 0,
+    display: { 'default': 'inline-block', '@media (prefers-reduced-motion: reduce)': 'none' },
+    userSelect: 'none',
+    animationName: rollOut,
+    animationDuration: '220ms',
+    animationDelay: '1080ms',
+    animationTimingFunction: 'cubic-bezier(.4,0,1,1)',
+    animationFillMode: 'both',
+  },
+  rollTo: {
+    display: 'inline-block',
+    animationName: { 'default': rollIn, '@media (prefers-reduced-motion: reduce)': 'none' },
+    animationDuration: motionTokens.springNoBounceDuration,
+    animationDelay: '1140ms',
+    animationTimingFunction: motionTokens.springNoBounce,
+    animationFillMode: 'both',
+  },
 });
-
-const COUNTDOWN_DELAY_MS = 1080;
-const COUNTDOWN_MS = 700;
-
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/**
- * 0 → 1 once per mount (the panel remounts its rows each time it opens), shortly after it: the forecast counts down from "lasts until
- * the reset" to when it actually runs out, so the number reads as a result.
- */
-const useSettleProgress = () => {
-  const [progress, setProgress] = useState(() => (prefersReducedMotion() ? 1 : 0));
-
-  useEffect(() => {
-    if (prefersReducedMotion()) return;
-    let frame = 0;
-    const startAt = performance.now() + COUNTDOWN_DELAY_MS;
-    const step = (time: number) => {
-      const linear = Math.min(1, Math.max(0, (time - startAt) / COUNTDOWN_MS));
-      setProgress(1 - (1 - linear) ** 3);
-      if (linear < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  return progress;
-};
 
 interface QuotaPaceNoteProps {
   formatClock: (ms: number) => string;
@@ -82,17 +85,29 @@ const RunsOutText = ({
   now,
 }: QuotaPaceNoteProps & { note: Extract<PaceNote, { kind: 'runsOut' }> }) => {
   const { t } = useTranslation('chat');
-  const progress = useSettleProgress();
-  const target = note.runsOutAt - now;
-  const shown = note.resetsAt - now + (target - (note.resetsAt - now)) * progress;
+  const { after, before, from, to } = splitRunsOutSentence(
+    (duration) =>
+      t('heteroAgent.quota.pace.runsOut', {
+        duration,
+        gap: formatDuration(note.resetsAt - note.runsOutAt) ?? '',
+        time: formatClock(note.runsOutAt),
+      }),
+    {
+      from: formatDuration(note.resetsAt - now) ?? '',
+      to: formatDuration(note.runsOutAt - now) ?? '',
+    },
+  );
 
   return (
     <span>
-      {t('heteroAgent.quota.pace.runsOut', {
-        duration: formatDuration(shown) ?? '',
-        gap: formatDuration(note.resetsAt - note.runsOutAt) ?? '',
-        time: formatClock(note.runsOutAt),
-      })}
+      {before}
+      <span {...stylex.props(styles.roll)}>
+        <span aria-hidden {...stylex.props(styles.rollFrom)}>
+          {from}
+        </span>
+        <span {...stylex.props(styles.rollTo)}>{to}</span>
+      </span>
+      {after}
     </span>
   );
 };
