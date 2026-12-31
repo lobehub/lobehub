@@ -103,11 +103,13 @@ export const resolveMatchedRouter = async (
   model: string,
   pricingContext?: ModelPricingContext,
   metadata?: Record<string, unknown>,
+  method?: RouterRuntimeMethod,
 ): Promise<RouterInstance> => {
   const startedAt = Date.now();
   const resolvedRouters = await resolveRouters(deps, {
     model,
     ...(metadata ? { metadata } : {}),
+    ...(method ? { method } : {}),
     ...(pricingContext ? { pricingContext } : {}),
   });
   const baseURL = deps.options.baseURL;
@@ -284,7 +286,7 @@ export const selectRouteOptions = async (
   const { allowedApiTypes, metadata, method, pinnedRoute, pricingContext } = routeContext;
   const pinned = await resolvePinnedRoute(deps, model, pinnedRoute);
   const matchedRouter =
-    pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext, metadata));
+    pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext, metadata, method));
   const eligibleByApiType = normalizeRouterOptions(deps, matchedRouter).filter(
     (option) => !allowedApiTypes || allowedApiTypes.has(option.apiType ?? matchedRouter.apiType),
   );
