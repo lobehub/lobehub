@@ -1,5 +1,6 @@
 import type { TaskStatus } from '@lobechat/types';
 import { Block, cssVar, Text, Tooltip } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -44,7 +45,7 @@ const TaskDetailAssignee = memo(() => {
           clickable
           horizontal
           align="center"
-          className={styles.propertyItem}
+          className={stylex.props(styles.propertyItem).className}
           gap={8}
           variant={'borderless'}
         >

@@ -10,7 +10,8 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import { matchesTaskListFilter, type TaskListFilter } from '@lobechat/types';
-import { Center, createStaticStyles, cssVar, Empty, Flexbox } from '@lobehub/ui';
+import { Center, cssVar, Empty, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ClipboardCheckIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +27,7 @@ import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors, taskListSelectors } from '@/store/task/selectors';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 import { saveToast } from '@/store/utils/saveToast';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
 import AgentTaskItem from '../features/AgentTaskItem';
@@ -54,17 +55,18 @@ import {
   isTaskLabelGroupBy,
 } from './listViewOptions';
 
-const styles = createStaticStyles(({ css }) => ({
-  board: css`
-    overflow-x: auto;
-    display: flex;
-    flex: 1;
-    gap: ${densityVars.sectionGap};
+const styles = stylex.create({
+  board: {
+    overflowX: 'auto',
+    display: 'flex',
+    flex: '1',
+    gap: densityTokens['--lobe-density-section-gap'],
 
-    padding-block: 0 ${densityVars.pagePaddingBlockEnd};
-    padding-inline: ${densityVars.pagePaddingInline};
-  `,
-}));
+    paddingBlockStart: 0,
+    paddingBlockEnd: densityTokens['--lobe-density-page-padding-block-end'],
+    paddingInline: densityTokens['--lobe-density-page-padding-inline'],
+  },
+});
 
 interface KanbanBoardProps {
   /** When set, scopes the board (and task creation) to a single agent. */
@@ -374,7 +376,7 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
         }));
 
   const skeletonBoard = (
-    <Flexbox horizontal className={styles.board}>
+    <Flexbox horizontal className={stylex.props(styles.board).className}>
       {skeletonColumns.map((col) => (
         <KanbanColumn
           loading
@@ -404,7 +406,7 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
       onDragEnd={handleDragEnd}
       onDragStart={handleDragStart}
     >
-      <Flexbox horizontal className={styles.board}>
+      <Flexbox horizontal className={stylex.props(styles.board).className}>
         {visibleColumns.map((col) => {
           const group = currentTaskGroups.find((item) => item.key === col.key);
           // "My tasks" offers no create entry (its list view has none either):

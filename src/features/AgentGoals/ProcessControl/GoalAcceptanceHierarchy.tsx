@@ -1,7 +1,9 @@
 'use client';
 
 import type { VerifyCheckTally } from '@lobechat/types';
-import { Button, createStaticStyles, cssVar, cx, Flexbox, Icon } from '@lobehub/ui';
+import { Button, Flexbox, Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   BadgeCheck,
   CheckCheck,
@@ -17,124 +19,121 @@ import { useTranslation } from 'react-i18next';
 import { rowKeyDownHandler } from '@/features/Acceptance';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import type { AcceptanceLevelState, AcceptanceTree } from './goalAcceptanceTree';
 import { GroupLabel } from './GoalResultFollowUps';
+import { acceptanceLevelRowMarker } from './markers.stylex';
 import { useAcceptanceSignOff } from './useAcceptanceSignOff';
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   /* One row per level. The row itself opens the level's acceptance report in
      the side Portal (the acceptance page's own criterion-row grammar), so the
      level's title, its sign-off, its count and the chevron are all inside one
      clickable band. */
-  row: css`
-    display: flex;
-    gap: 10px;
-    align-items: center;
-
-    width: 100%;
-    min-height: 38px;
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap} 6px;
-
-    /* The sign-off appears under the pointer, the way the acceptance page's own
-       per-group accept does: a permanently visible button on every waiting row
-       turns the list into a column of buttons and begs a misclick. */
-    &:hover .acc-hierarchy-action {
-      opacity: 1;
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: -2px;
-    }
-  `,
-  rowInteractive: css`
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
+  row: {
+    display: 'flex',
+    gap: '10px',
+    alignItems: 'center',
+    width: '100%',
+    minHeight: '38px',
+    paddingBlock: '8px',
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
+    paddingInlineEnd: '6px',
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
+  },
+  rowInteractive: {
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
   /* The row whose report the side Portal is showing, so the list still says
      which level the reader is looking at. */
-  rowActive: css`
-    background: ${cssVar.colorFillTertiary};
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  rowTarget: css`
-    display: flex;
-    flex: 1;
-    gap: 10px;
-    align-items: center;
-
-    min-width: 0;
-    padding: 0;
-    border: none;
-
-    font-size: ${densityVars.fontSize};
-    color: inherit;
-    text-align: start;
-
-    background: none;
-  `,
-  rowTargetInteractive: css`
-    cursor: pointer;
-  `,
+  rowActive: {
+    backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+  },
+  rowTarget: {
+    display: 'flex',
+    flex: '1',
+    gap: '10px',
+    alignItems: 'center',
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: 'inherit',
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  rowTargetInteractive: {
+    cursor: 'pointer',
+  },
   /* Hover-revealed, and held visible while its own request is in flight: a
      spinner that disappears the moment the pointer leaves reads as "nothing
      happened". */
-  levelAction: css`
-    flex: none;
-    opacity: 0;
-    transition: opacity 0.15s;
-
-    &:focus-within,
-    &[data-pending='true'] {
-      opacity: 1;
-    }
-  `,
+  levelAction: {
+    flex: 'none',
+    opacity: {
+      'default': 0,
+      /* The sign-off appears under the pointer, the way the acceptance page's own
+         per-group accept does: a permanently visible button on every waiting row
+         turns the list into a column of buttons and begs a misclick. */
+      [stylex.when.ancestor(':hover', acceptanceLevelRowMarker)]: 1,
+      ':focus-within': 1,
+    },
+    transition: 'opacity 0.15s',
+  },
+  levelActionPending: {
+    opacity: 1,
+  },
   /* The task's position in the Goal graph, the same handle the process view
      refers to it by — quiet, but a step above the faintest tone so a row can
      still be read back and pointed at. */
-  seq: css`
-    flex: none;
-    min-width: 22px;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
+  seq: {
+    flex: 'none',
+    minWidth: '22px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
   /* Sized to its own text, so what follows it — the sign-off — sits directly
      after the title rather than out at the row's trailing edge. It still gives
      way (truncating) when the title is the long thing on the row. */
-  title: css`
-    overflow: hidden;
-    flex: 0 1 auto;
-
-    min-width: 0;
-
-    font-size: ${densityVars.fontSize};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
+  title: {
+    overflow: 'hidden',
+    flexGrow: '0',
+    flexShrink: '1',
+    flexBasis: 'auto',
+    minWidth: 0,
+    fontSize: densityTokens['--lobe-density-font-size'],
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   /* Everything after the sign-off is right-aligned: the count is the row's own
      trailing meta, not a neighbour of the title. */
-  spacer: css`
-    flex: 1 1 0;
-    min-width: 0;
-  `,
+  spacer: {
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: '0',
+    minWidth: 0,
+  },
   /* A level with nothing produced yet drops one step of text colour. A failed
      level keeps full weight: a failure is a result, an absence is not. */
-  titleQuiet: css`
-    color: ${cssVar.colorTextSecondary};
-  `,
-  meta: css`
-    flex: none;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-}));
+  titleQuiet: {
+    color: cssVar.colorTextSecondary,
+  },
+  meta: {
+    flex: 'none',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+});
 
 /** A level's own state, as a glyph. Never derived from the levels beneath it. */
 const LEVEL_GLYPH: Record<AcceptanceLevelState, typeof CircleDot> = {
@@ -208,15 +207,16 @@ const LevelRow = memo<LevelRowProps>(
     const { t } = useTranslation('chat');
     return (
       <div
-        className={cx(
+        {...sx(
           styles.row,
           onOpen && styles.rowInteractive,
           active && styles.rowActive,
+          acceptanceLevelRowMarker,
           'acc-hierarchy-row',
         )}
       >
         <div
-          className={cx(styles.rowTarget, onOpen && styles.rowTargetInteractive)}
+          {...stylex.props(styles.rowTarget, onOpen && styles.rowTargetInteractive)}
           role={onOpen ? 'button' : undefined}
           tabIndex={onOpen ? 0 : undefined}
           title={onOpen ? undefined : hint}
@@ -229,11 +229,11 @@ const LevelRow = memo<LevelRowProps>(
             icon={LEVEL_GLYPH[state]}
             style={{ flex: 'none' }}
           />
-          {seq && <span className={styles.seq}>{seq}</span>}
-          <span className={cx(styles.title, dim && styles.titleQuiet)}>{title}</span>
+          {seq && <span {...stylex.props(styles.seq)}>{seq}</span>}
+          <span {...stylex.props(styles.title, dim && styles.titleQuiet)}>{title}</span>
           {action}
-          <span className={styles.spacer} />
-          {meta && <span className={styles.meta}>{meta}</span>}
+          <span {...stylex.props(styles.spacer)} />
+          {meta && <span {...stylex.props(styles.meta)}>{meta}</span>}
           {onOpen && (
             <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} style={{ flex: 'none' }} />
           )}
@@ -330,8 +330,12 @@ const GoalAcceptanceHierarchy = memo<GoalAcceptanceHierarchyProps>(
                 action={
                   canReview && level.state === 'awaitingSignOff' && acceptanceId ? (
                     <span
-                      className={cx(styles.levelAction, 'acc-hierarchy-action')}
                       data-pending={pendingKey === level.key || undefined}
+                      {...sx(
+                        styles.levelAction,
+                        pendingKey === level.key && styles.levelActionPending,
+                        'acc-hierarchy-action',
+                      )}
                     >
                       <Button
                         disabled={pendingKey !== null && pendingKey !== level.key}
