@@ -39,18 +39,30 @@ const (
 	// interruptionHeader asks the gateway to end an answer that its vendor broke off
 	// with a mark, and says in the answer that it would.
 	interruptionHeader = "Agent-Runtime-Interruption"
-	marked             = "marked"
+	// errorBodyHeader asks the gateway to say after an answer that failed what its
+	// hooks have for the reader of the error, and says in the answer that it would.
+	errorBodyHeader = "Agent-Runtime-Error-Body"
+	marked          = "marked"
 	// autoModel is what the user selects to have the deployment choose a model. The
 	// gateway names it instead of the one it chose.
 	autoModel = "auto"
 	// moves is how many other routes one call accepts. More means the two sides
 	// do not agree on what a revision is.
 	moves = 5
+	// tailTime is how long the end of a failed answer may take. The gateway books
+	// the call before it ends one.
+	tailTime = 5 * time.Second
 )
 
-// interrupted ends an answer that a vendor broke off. No format of an answer has
+// What the gateway itself says at the end of an answer. No format of an answer has
 // a NUL followed by this.
-var interrupted = []byte("\x00agent-runtime-gateway:interrupted\x00")
+var (
+	tail = []byte("\x00agent-runtime-gateway:")
+	// errorBody comes before a JSON object, with which the answer or the next mark ends.
+	errorBody = append(bytes.Clone(tail), "error-body\x00"...)
+	// interrupted ends an answer that a vendor broke off.
+	interrupted = append(bytes.Clone(tail), "interrupted\x00"...)
+)
 
 // billed sends a request the deployment pays for through its model gateway.
 func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
@@ -108,7 +120,10 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 			if err != nil && body.lost != nil && answer.Header.Get(interruptionHeader) == marked {
 				return completion, gone(ctx, true, body.lost)
 			}
-			err = routed(completion, err, asked)
+			if answer.Header.Get(errorBodyHeader) == marked {
+				body.finish(ctx, err)
+			}
+			err = explained(routed(completion, err, asked), body.shown)
 			return completion, renamed(err, request.Model, otherNames(request, route, answer.Header))
 		}
 		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
@@ -154,6 +169,18 @@ func routed(completion *modelruntime.Completion, err error, route *agentruntimev
 	return agentruntime.RoutedFailure(failure, completion.Seen(!paints))
 }
 
+// explained is an error with what the hooks of the deployment have for its reader,
+// such as when to try again. In the TypeScript engine they write it into the error.
+func explained(err error, shown *js.Object) error {
+	var failure *modelruntime.Failure
+	if shown == nil || !errors.As(err, &failure) {
+		return err
+	}
+	out := *failure
+	out.Detail = failure.Detail.Clone().Set("_responseBody", shown)
+	return &out
+}
+
 // gone is the error of a request whose connection to the gateway failed. The
 // next one reaches another instance of it.
 func gone(ctx context.Context, sent bool, err error) error {
@@ -183,13 +210,15 @@ func nobodyThere(answer *http.Response) (sent, away bool) {
 	return false, false
 }
 
-// gatewayBody takes the mark off the end of an answer. A vendor that broke off
-// reads the same as a connection that did.
+// gatewayBody takes what the gateway says off the end of an answer. A vendor that
+// broke off reads the same as a connection that did.
 type gatewayBody struct {
 	io.ReadCloser
 	// lost is set when the connection to the gateway failed.
 	lost error
-	// ready is to be passed on, and kept may be the beginning of the mark.
+	// shown is what the reader of an error gets to know, nil without any.
+	shown *js.Object
+	// ready is to be passed on, and kept may be the beginning of the end.
 	buffer, ready, kept []byte
 	last                error
 }
@@ -203,11 +232,11 @@ func (b *gatewayBody) Read(p []byte) (int, error) {
 		b.ready, b.kept, b.last = all, nil, err
 		switch {
 		case err == nil:
-			at := len(all) - marksEnd(all)
+			at := tailOf(all)
 			b.ready, b.kept = all[:at], bytes.Clone(all[at:])
-		case errors.Is(err, io.EOF) && bytes.HasSuffix(all, interrupted):
-			b.ready, b.last = all[:len(all)-len(interrupted)], io.ErrUnexpectedEOF
-		case !errors.Is(err, io.EOF) && !errors.Is(err, errIdle):
+		case errors.Is(err, io.EOF):
+			b.end(all)
+		case !errors.Is(err, errIdle):
 			b.lost = err
 		}
 	}
@@ -218,14 +247,45 @@ func (b *gatewayBody) Read(p []byte) (int, error) {
 	return n, b.last
 }
 
-// marksEnd is how many bytes at the end of a text can begin the mark.
-func marksEnd(text []byte) int {
-	for n := min(len(interrupted), len(text)); n > 0; n-- {
-		if bytes.HasPrefix(interrupted, text[len(text)-n:]) {
-			return n
+// end reads the marks after the last bytes of a whole answer.
+func (b *gatewayBody) end(all []byte) {
+	rest, broken := bytes.CutSuffix(all, interrupted)
+	if broken {
+		b.last = io.ErrUnexpectedEOF
+	}
+	if text, said, found := bytes.Cut(rest, errorBody); found {
+		value, err := js.Parse(string(said))
+		if shown := js.AsObject(value); err == nil && shown != nil {
+			b.shown, rest = shown, text
 		}
 	}
-	return 0
+	b.ready = rest
+}
+
+// finish reads what is left of an answer that failed: a reader may stop at an error
+// in it, and the gateway goes on after that.
+func (b *gatewayBody) finish(ctx context.Context, err error) {
+	var failure *modelruntime.Failure
+	if b.last != nil || !errors.As(err, &failure) {
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, tailTime)
+	defer cancel()
+	defer context.AfterFunc(limited, func() { _ = b.Close() })()
+	_, _ = io.Copy(io.Discard, b)
+}
+
+// tailOf is where the end of a text begins that the gateway may have said.
+func tailOf(text []byte) int {
+	if at := bytes.Index(text, tail); at >= 0 {
+		return at
+	}
+	for n := min(len(tail)-1, len(text)); n > 0; n-- {
+		if bytes.HasPrefix(tail, text[len(text)-n:]) {
+			return len(text) - n
+		}
+	}
+	return len(text)
 }
 
 // charged is the price the gateway charges a call by, nil to go by the route.
@@ -317,7 +377,7 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 		"Authorization": authorization, "Agent-Runtime-Turn-Id": request.Turn, "Agent-Runtime-Llm-Call-Id": request.LLMCall,
 		"Agent-Runtime-Step": strconv.Itoa(request.Step), "Agent-Runtime-Trigger": trigger, "Agent-Runtime-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
 		"Agent-Runtime-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
-		"Agent-Runtime-Model": route.GetModel(), "Agent-Runtime-Upstream-Url": r.URL, interruptionHeader: marked,
+		"Agent-Runtime-Model": route.GetModel(), "Agent-Runtime-Upstream-Url": r.URL, interruptionHeader: marked, errorBodyHeader: marked,
 	} {
 		if value != "" {
 			out.Header.Set(name, value)

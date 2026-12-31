@@ -202,16 +202,28 @@ func failure(t *testing.T, in *js.Object) any {
 	broken := in.Get("broken") == true
 	name, model := js.AsString(in.Get("apiType")), js.AsString(in.Get("model"))
 	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
-		out.Header().Set("Content-Type", "text/event-stream")
 		out.Header().Set("Agent-Runtime-Channel-Id", "channel")
-		out.Header().Set("Agent-Runtime-Interruption", r.Header.Get("Agent-Runtime-Interruption"))
+		marks := r.Header.Get("Agent-Runtime-Interruption")
+		out.Header().Set("Agent-Runtime-Interruption", marks)
+		told := r.Header.Get("Agent-Runtime-Error-Body")
+		out.Header().Set("Agent-Runtime-Error-Body", told)
+		if status, refused := in.Get("status").(float64); refused {
+			out.Header().Set("Content-Type", "application/json")
+			out.WriteHeader(int(status))
+			_, _ = out.Write(js.Stringify(in.Get("body")))
+		} else {
+			out.Header().Set("Content-Type", "text/event-stream")
+		}
 		for _, event := range list(in.Get("events")) {
 			_, _ = io.WriteString(out, js.AsString(event)+"\n\n")
+		}
+		if told != "" && in.Has("shown") {
+			_, _ = io.WriteString(out, "\x00agent-runtime-gateway:error-body\x00"+string(js.Stringify(in.Get("shown"))))
 		}
 		if !broken {
 			return
 		}
-		if r.Header.Get("Agent-Runtime-Interruption") != "" {
+		if marks != "" {
 			// The connection to the gateway stays, only the vendor is gone.
 			_, _ = io.WriteString(out, "\x00agent-runtime-gateway:interrupted\x00")
 			return
