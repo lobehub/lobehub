@@ -1,0 +1,43 @@
+---
+title: Using the SuperToken API Key in LobeHub
+description: >-
+  Learn how to configure and use SuperToken models in LobeHub, obtain your API
+  key, and start chatting.
+tags:
+  - LobeHub
+  - SuperToken
+  - API Key
+  - Web UI
+---
+
+# Using SuperToken in LobeHub
+
+[SuperToken](https://supertoken.id) is a prepaid multi-model AI API marketplace that provides OpenAI-compatible and Anthropic-compatible endpoints for DeepSeek, Anthropic, OpenAI, Qwen, GLM, and other models using a single API key.
+
+This guide walks through how to configure SuperToken in LobeHub:
+
+To configure this provider in LobeHub, open **App Settings → AI Providers**, select **SuperToken**, and turn on its switch.
+
+<Steps>
+  ### Step 1: Obtain a SuperToken API Key
+
+  - Sign in or create an account at [SuperToken](https://supertoken.id)
+  - Choose a prepaid plan or token pack on the [Pricing](https://supertoken.id/pricing/) page
+  - Create an API key (prefix `st_`) from the dashboard
+
+  <Callout type={'warning'}>
+    Keep your API key safe and do not commit it to public repositories. You can rotate keys at any time from your SuperToken dashboard.
+  </Callout>
+
+  ### Step 2: Configure SuperToken in LobeHub
+
+  - Go to **App Settings → AI Providers**
+  - Select **SuperToken**, enable it, and paste your API key
+  - Pick a model such as `supertoken/deepseek-v4.1-flash-1214`, `supertoken/claude-fable-5-2`, or `supertoken/gpt-6-luna`, or click **Fetch models** to sync the full catalog
+
+  <Callout type={'info'}>
+    The provider uses the OpenAI-compatible endpoint `https://api.supertoken.id/v1`. Active models and documentation are available at [supertoken.id/models](https://supertoken.id/models/) and [supertoken.id/docs](https://supertoken.id/docs/).
+  </Callout>
+</Steps>
+
+You are now ready to chat with models served by SuperToken in LobeHub.

@@ -1,0 +1,41 @@
+---
+title: 在 LobeHub 中使用 SuperToken API Key
+description: 学习如何在 LobeHub 中配置和使用 SuperToken 模型，获取 API 密钥并开始对话。
+tags:
+  - LobeHub
+  - SuperToken
+  - API密钥
+  - Web UI
+---
+
+# 在 LobeHub 中使用 SuperToken
+
+[SuperToken](https://supertoken.id) 是一个预付费多模型 AI API 平台，通过单一 API 密钥提供兼容 OpenAI 与 Anthropic 的接口，支持 DeepSeek、Anthropic、OpenAI、Qwen、GLM 等模型。
+
+本文档将指导你如何在 LobeHub 中配置并使用 SuperToken：
+
+要在 LobeHub 中配置此提供商，请打开 **App Settings → AI Providers**，选择 **SuperToken** 并打开开关。
+
+<Steps>
+  ### 步骤一：获取 SuperToken API 密钥
+
+  - 登录或注册 [SuperToken](https://supertoken.id)
+  - 在 [价格页面](https://supertoken.id/pricing/) 选择预付费套餐或 Token 包
+  - 在控制台中创建 API 密钥（前缀 `st_`）
+
+  <Callout type={'warning'}>
+    请妥善保存你的 API 密钥，切勿提交到公开仓库。你可以随时在 SuperToken 控制台重新生成密钥。
+  </Callout>
+
+  ### 步骤二：在 LobeHub 中配置 SuperToken
+
+  - 打开 **App Settings → AI Providers**
+  - 选择 **SuperToken**，启用并粘贴你的 API 密钥
+  - 选择模型（例如 `supertoken/deepseek-v4.1-flash-1214`、`supertoken/claude-fable-5-2` 或 `supertoken/gpt-6-luna`），或点击获取模型列表同步最新目录
+
+  <Callout type={'info'}>
+    该提供商使用兼容 OpenAI 的端点 `https://api.supertoken.id/v1`。最新模型目录与文档见 [supertoken.id/models](https://supertoken.id/models/) 和 [supertoken.id/docs](https://supertoken.id/docs/)。
+  </Callout>
+</Steps>
+
+现在你可以在 LobeHub 中使用 SuperToken 提供的模型开始对话了。

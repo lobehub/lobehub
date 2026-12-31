@@ -72,6 +72,7 @@ export enum ModelProvider {
   Straico = 'straico',
   StreamLake = 'streamlake',
   SuperGrok = 'supergrok',
+  SuperToken = 'supertoken',
   Taichu = 'taichu',
   TencentCloud = 'tencentcloud',
   TogetherAI = 'togetherai',

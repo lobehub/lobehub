@@ -71,6 +71,7 @@ import { LobeStepfunAI } from './providers/stepfun';
 import { LobeStraicoAI } from './providers/straico';
 import { LobeStreamLakeAI } from './providers/streamlake';
 import { LobeSuperGrokAI } from './providers/superGrok';
+import { LobeSuperTokenAI } from './providers/supertoken';
 import { LobeTaichuAI } from './providers/taichu';
 import { LobeTencentCloudAI } from './providers/tencentcloud';
 import { LobeTogetherAI } from './providers/togetherai';
@@ -165,6 +166,7 @@ export const providerRuntimeMap = {
   straico: LobeStraicoAI,
   streamlake: LobeStreamLakeAI,
   supergrok: LobeSuperGrokAI,
+  supertoken: LobeSuperTokenAI,
   taichu: LobeTaichuAI,
   tencentcloud: LobeTencentCloudAI,
   togetherai: LobeTogetherAI,
