@@ -24,6 +24,7 @@ import {
 import { uniquifyAppExecutableUuids } from './scripts/machoUuid.mjs';
 import { notarizeMacApp } from './scripts/notarizeMacApp.mjs';
 import { packBuiltinCore } from './scripts/packBuiltinCore.mjs';
+import { buildRemoteControlWin, remoteControlBuildEnabled } from './scripts/remoteControlWin.mjs';
 import { toSparkleBuildVersion } from './scripts/sparkleBuildVersion.mjs';
 import { resolveSparklePackaging } from './scripts/sparklePackaging.mjs';
 import {
@@ -219,6 +220,13 @@ const getIconFileName = () => {
  */
 /** Where the native streaming apps are built before they are copied into the app. */
 const streamMacBuiltDir = path.join(__dirname, 'node_modules', '.cache', 'lobehub-stream-mac');
+/** Where the Windows remote control program is built before it ships in resources/remote-control. */
+const remoteControlBuiltDir = path.join(
+  __dirname,
+  'node_modules',
+  '.cache',
+  'lobehub-remote-control',
+);
 
 const config = {
   /**
@@ -238,6 +246,15 @@ const config = {
 
     await copyNativeModulesToSource();
     await copyExternalRuntimeModulesToSource();
+
+    if (remoteControlBuildEnabled() && context.electronPlatformName === 'win32') {
+      console.info('🖥️ Building Windows remote control...');
+      await buildRemoteControlWin({
+        outDir: remoteControlBuiltDir,
+        repoRoot: path.resolve(__dirname, '../..'),
+        version: packageJSON.version,
+      });
+    }
 
     if (streamMacBundleEnabled() && ['darwin', 'mas'].includes(context.electronPlatformName)) {
       console.info('📺 Building the native streaming apps...');
@@ -541,6 +558,8 @@ const config = {
     allowToChangeInstallationDirectory: true,
     artifactName: '${productName}-${version}-setup.${ext}',
     createDesktopShortcut: 'always',
+    // Removes the Windows remote control service when LobeHub is uninstalled.
+    include: './build/remote-control.nsh',
     installerHeader: './build/nsis-header.bmp',
     installerSidebar: './build/nsis-sidebar.bmp',
     oneClick: false,
@@ -614,6 +633,10 @@ const config = {
 
   win: {
     executableName,
+    // Windows remote control: the service installs from here and updates its publisher from here.
+    ...(remoteControlBuildEnabled()
+      ? { extraResources: [{ from: remoteControlBuiltDir, to: 'remote-control' }] }
+      : {}),
   },
 };
 

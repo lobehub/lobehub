@@ -61,6 +61,45 @@ describe('watchModelResponse', () => {
     });
   });
 
+  it.each([
+    ['shorter', { firstChunkMs: 1000, idleMs: 500 }],
+    ['longer', { firstChunkMs: 500, idleMs: 1000 }],
+  ])('changes to a %s limit as soon as anything arrives', (_, change) => {
+    const watch = start({ limits: { ...limits, ...change } });
+
+    vi.advanceTimersByTime(10);
+    watch.heard();
+    vi.advanceTimersByTime(change.idleMs - 1);
+    expect(watch.error).toBeUndefined();
+    vi.advanceTimersByTime(1);
+
+    expect(watch.error?.error).toMatchObject({
+      elapsedMs: change.idleMs + 10,
+      stage: 'stream_idle',
+      timeoutMs: change.idleMs,
+    });
+  });
+
+  it('does not set a timer for everything that arrives', () => {
+    const watch = start();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+
+    // 2 seconds of it, which is 4 times the limit.
+    for (let ms = 0; ms < 2000; ms++) {
+      for (let line = 0; line < 100; line++) watch.heard();
+      vi.advanceTimersByTime(1);
+    }
+    expect(watch.error).toBeUndefined();
+    expect(timers.mock.calls.length).toBeLessThanOrEqual(6);
+
+    // The last of it came at 1999 ms.
+    vi.advanceTimersByTime(498);
+    expect(watch.error).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    expect(watch.error?.error).toMatchObject({ elapsedMs: 2499, stage: 'stream_idle' });
+    timers.mockRestore();
+  });
+
   it('stops a stream that is alive but brings next to nothing', () => {
     const watch = start({ outputSize: () => 9 });
     const alive = setInterval(watch.heard, 100);

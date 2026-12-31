@@ -40,7 +40,6 @@ import {
 import { renderMcpArgs, renderMcpUrlTemplate } from '@/libs/mcp/urlTemplate';
 import { getMCPConnectionErrorType } from '@/libs/mcp/utils';
 import { toolsClient } from '@/libs/trpc/client';
-import { serverConfigSelectors } from '@/store/serverConfig/selectors';
 import { getServerConfigStoreState } from '@/store/serverConfig/store';
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
@@ -172,12 +171,6 @@ const pickViewServerParams = async (
 };
 const VIEW_SITE_MISMATCH = "This view's server runs elsewhere than this call would";
 
-/** The user's `mcp_apps` flag: whether sessions on this machine announce MCP Apps. */
-const isMcpAppsOn = () => {
-  const state = getServerConfigStoreState();
-  return !!state && serverConfigSelectors.enableMcpApps(state);
-};
-
 /**
  * Build the MCP client params for an installed/custom plugin: its stored
  * connection plus the user's plugin settings as HTTP headers or stdio env.
@@ -292,8 +285,6 @@ class MCPService {
 
     const s = getToolStoreState();
     const { identifier, arguments: args, apiName } = payload;
-    // Calls run on this machine announce MCP Apps only under the user's flag
-    const mcpApps = isMcpAppsOn();
     const trpc = await import('@/libs/trpc/client');
     const executionClient = elicitation
       ? trpc.createWorkspaceLambdaClient(elicitation.workspaceId ?? null)
@@ -301,7 +292,6 @@ class MCPService {
     const executionTools = elicitation
       ? trpc.createWorkspaceToolsClient(elicitation.workspaceId ?? null)
       : toolsClient;
-    if (fromEntrypoint && !mcpApps) throw new Error('Interactive views are turned off');
 
     // Connector-first: HTTP connectors use their server-held credentials.
     // Standalone desktop stdio connectors use local IPC; configured device
@@ -429,7 +419,7 @@ class MCPService {
         if (!tool || tool.permission === 'disabled') {
           throw new Error(`Tool '${apiName}' is unavailable or disabled for this connector`);
         }
-        if (!fromEntrypoint && !fromMcpApp && !isSyncedMcpToolVisibleTo(tool, 'model', mcpApps)) {
+        if (!fromEntrypoint && !fromMcpApp && !isSyncedMcpToolVisibleTo(tool, 'model')) {
           throw new Error(`Tool '${apiName}' can only be called from its interactive view`);
         }
         if (detail.mcpConnectionType !== 'stdio') {
@@ -451,7 +441,7 @@ class MCPService {
               elicitation: elicitation ? { ...elicitation, relayResult: true } : undefined,
               args: safeParseJSON(account.args) ?? {},
               http,
-              mcpApps,
+              mcpApps: true,
               ...(fromMcpApp && { fromApp: true }),
               ...(fromEntrypoint && { fromEntrypoint: true }),
               toolName: apiName,
@@ -486,7 +476,7 @@ class MCPService {
               env: config.env,
               ...(fromMcpApp && { fromApp: true }),
               ...(fromEntrypoint && { fromEntrypoint: true, agentId }),
-              mcpApps,
+              mcpApps: true,
               params: {
                 args: config.args ?? [],
                 command: config.command,
@@ -668,7 +658,7 @@ class MCPService {
         // Note: IPC doesn't support AbortSignal yet
         const serialized = serializeMcpIpcPayload({
           ...data,
-          mcpApps,
+          mcpApps: true,
           elicitation: elicitation ? { ...elicitation, relayResult: true } : undefined,
         });
         const serializedResult = await ensureElectronIpc().mcp.callTool(serialized as any);
@@ -681,7 +671,7 @@ class MCPService {
           ...(fromMcpApp && { fromApp: true }),
           ...(fromEntrypoint && { fromEntrypoint: true, agentId }),
           http: { auth: params.auth, headers: params.headers, name: params.name, url: params.url },
-          mcpApps,
+          mcpApps: true,
           toolName: apiName,
         });
         const serializedResult = await ensureElectronIpc().mcp.callTool(serialized as any);
@@ -877,7 +867,7 @@ class MCPService {
     // with no connector here has none on the server either.
     if (connector) {
       if (onThisDevice) {
-        if (!isDesktop || !isMcpAppsOn()) return;
+        if (!isDesktop) return;
         const { lambdaClient } = await import('@/libs/trpc/client');
         // The row the server resolves for this conversation, as the tool call read
         const detail = await lambdaClient.connector.getForRun.query({
@@ -1022,8 +1012,8 @@ class MCPService {
     // process), never through the remote server.
     if (isDesktop && isDeviceOnlyMcpEndpoint({ connectVia, type: 'http', url: params.url })) {
       // Note: IPC doesn't support AbortSignal yet
-      // With MCP Apps on, the tools only views call are listed and kept too
-      const serialized = serializeMcpIpcPayload({ ...connection, mcpApps: isMcpAppsOn() });
+      // The tools only views call are listed and kept too
+      const serialized = serializeMcpIpcPayload({ ...connection, mcpApps: true });
       const serializedResult = await ensureElectronIpc().mcp.getStreamableMcpServerManifest(
         serialized as any,
       );
@@ -1066,8 +1056,8 @@ class MCPService {
       | { stdio: { args?: string[]; command: string; env?: Record<string, string>; name: string } },
   ): Promise<LocalMcpTool[]> {
     const serializedResult = await ensureElectronIpc().mcp.listTools(
-      // With MCP Apps on, a server may list its view-only tools only then
-      serializeMcpIpcPayload({ ...params, mcpApps: isMcpAppsOn() }) as any,
+      // A server may list its view-only tools only to a client that announces MCP Apps
+      serializeMcpIpcPayload({ ...params, mcpApps: true }) as any,
     );
     return deserializeMcpIpcPayload<LocalMcpTool[]>(serializedResult);
   }
@@ -1105,8 +1095,8 @@ class MCPService {
     }
     void _signal;
     // Note: IPC doesn't support AbortSignal yet
-    // With MCP Apps on, the tools only views call are listed and kept too
-    const serialized = serializeMcpIpcPayload({ ...localParams, mcpApps: isMcpAppsOn(), metadata });
+    // The tools only views call are listed and kept too
+    const serialized = serializeMcpIpcPayload({ ...localParams, mcpApps: true, metadata });
     const serializedResult = await ensureElectronIpc().mcp.getStdioMcpServerManifest(
       serialized as any,
     );

@@ -1,6 +1,7 @@
 import type {
   AgentProfile,
   AssistantMarketSource,
+  BuiltinToolContext,
   DiscoverAssistantDetail,
   HeterogeneousProviderConfig,
   LobeAgentConfig,
@@ -10,16 +11,23 @@ import type { PartialDeep } from 'type-fest';
 
 // ==================== Service Interfaces ====================
 
+/** The agent whose run calls a tool, recorded as the creator of the agents it makes. */
+export type AgentToolCaller = Pick<BuiltinToolContext, 'agentId' | 'operationId'>;
+
 /**
  * Interface for agent service operations
  * Can be implemented by client-side or server-side services
  */
 export interface IAgentService {
   countAgents: (params?: { includeInbox?: boolean; keyword?: string }) => Promise<number>;
-  createAgent: (params: { config: Record<string, unknown> }) => Promise<{
+  createAgent: (params: { config: Record<string, unknown>; creator?: AgentToolCaller }) => Promise<{
     agentId?: string;
   }>;
-  duplicateAgent: (agentId: string, newTitle?: string) => Promise<{ agentId: string } | null>;
+  duplicateAgent: (
+    agentId: string,
+    newTitle?: string,
+    creator?: AgentToolCaller,
+  ) => Promise<{ agentId: string } | null>;
   getAgentConfigById: (agentId: string) => Promise<LobeAgentConfig | null>;
   queryAgents: (params: {
     includeInbox?: boolean;

@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "此圖庫沒有圖片",
   "workingPanel.works.collectionUntitled": "未命名圖庫",
   "workingPanel.works.documentDeleted": "此文件已被刪除",
-  "workingPanel.works.documentLoadError": "無法載入文件",
   "workingPanel.works.empty": "此對話中尚無作品",
   "workingPanel.works.emptyVersions": "尚無版本",
   "workingPanel.works.error": "加載作品失敗",

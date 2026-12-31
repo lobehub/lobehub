@@ -35,7 +35,11 @@ import {
 } from '@/server/services/inboundWebhook/routeGrant';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
-import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
+import {
+  countNewTopic,
+  countRolloutFallback,
+  type RolloutFallback,
+} from '@/server/utils/agentRuntimeHostObservation';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
 import { resolveSentAt } from '../sentAt';
@@ -52,8 +56,14 @@ import { resolveRunEngine, type RunEngine } from './runEngine';
 import { bindRunFee, claimRunFee, type RunFeeClaim, shouldHoldRunFee } from './runFee';
 import { buildRunContext, prepareRunInit } from './runInit';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
+import {
+  assertTopicNotQueuedForRunSlot,
+  enqueueRunForSlot,
+  isQueueableRunStart,
+} from './runSlotQueue';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
+import { signStreamToken } from './streamToken';
 import { resolveRunStartingModel } from './topicModelPin';
 import type { MayStopRun } from './topicStart';
 import { bindTopicWorkingDirectory } from './topicWorkingDirectory';
@@ -163,6 +173,7 @@ export const execAgentTurn = async (
     evalRuntime,
     runtimePrompt,
     toolChoice,
+    maxLlmCalls,
     maxSteps,
     timeLimitMs,
     initialLlmCalls,
@@ -191,10 +202,10 @@ export const execAgentTurn = async (
   const sentAtClock = params.sentAt ?? new Date();
 
   // Agent Share visitor runs execute under the CREATOR's credentials but are
-  // approved by the VISITOR: granting a tool grants its normal approval
-  // flow, so the run honors the visitor's own approval mode (sent by the
-  // share client, see `shareChat.execAgent`) and parks intervention-gated
-  // calls for the visitor to resolve on the share page.
+  // approved by the VISITOR: granting a tool grants its normal approval flow,
+  // so the run honors the visitor's own approval mode (sent by the share
+  // client) and parks intervention-gated calls for the visitor to resolve on
+  // the share page.
   //
   // A share caller that sends no config falls back to `manual`, never to
   // this method's `headless` default: `headless` auto-runs `'required'`
@@ -297,7 +308,7 @@ export const execAgentTurn = async (
 
   // Stages 1–2.5 — resolve the effective agent config for this run
   // (see `pipeline/runInit`) and the engine that executes it.
-  const { agent, engine, leavesGo, newTopic, replayOnly, round, setting } =
+  const { agent, engine, leavesGo, newTopic, note, replayOnly, rollout, round, setting } =
     resolvedEngine ?? (await resolveRunEngine(deps, params, { runFacts, throwIfExecutionAborted }));
   const {
     agentConfig,
@@ -327,15 +338,17 @@ export const execAgentTurn = async (
   }
 
   if (engine === 'go-v1') {
-    return acceptTurn(
+    const result = await acceptTurn(
       deps,
       { ...params, shareGate },
       {
         agent,
         deployment: readGoAgentRuntimeDeployment(),
         newTopic,
+        note: await note,
         operationTaskId,
         replayOnly,
+        rollout,
         runFacts,
         runFee,
         runSlot,
@@ -343,21 +356,15 @@ export const execAgentTurn = async (
         throwIfExecutionAborted,
       },
     ).catch(rethrowGoAgentRuntimeAdmissionError);
+    // A run that waits for its slot has nothing to follow yet.
+    if (!result.operationId) return result;
+    return { ...result, token: await signStreamToken(deps, shareGate?.visitorUserId) };
   }
 
   // The Go engine checks its own reservation when it admits the turn.
   if (reservedForGo) await assertReserved();
 
   // Before the turn writes any row: a refused send leaves nothing behind.
-  const runOwner = visitorRunOwnerOf(shareGate) ?? {
-    userId: deps.userId,
-    workspaceId: deps.workspaceId,
-  };
-  await claimRunSlot(runSlot, {
-    heldBy: params.runSlotHolderId,
-    owner: runOwner,
-    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: runOwner.workspaceId }),
-  });
   // The fee is judged on the model this turn runs on, which a reused topic may pin
   // over the agent's default; turn setup reuses the topic read here.
   const startingModel = await resolveRunStartingModel(deps, {
@@ -368,6 +375,32 @@ export const execAgentTurn = async (
     runFacts,
     topicId: appContext?.topicId,
   });
+  assertTopicNotQueuedForRunSlot(startingModel.topic, params);
+
+  const runOwner = visitorRunOwnerOf(shareGate) ?? {
+    userId: deps.userId,
+    workspaceId: deps.workspaceId,
+  };
+  const slotOutcome = await claimRunSlot(runSlot, {
+    allowQueue: isQueueableRunStart(params),
+    heldBy: params.runSlotHolderId,
+    owner: runOwner,
+    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: runOwner.workspaceId }),
+  });
+  if (slotOutcome === 'queue') {
+    return enqueueRunForSlot(deps, params, {
+      agentConfig,
+      agentSlug,
+      conversationAgentId,
+      engineNote: await note,
+      newTopic,
+      resolvedAgentId,
+      reusedTopic: startingModel.topic,
+      runFacts,
+      runOwner,
+      throwIfExecutionAborted,
+    });
+  }
   await claimRunFee(runFee, {
     ...(shareGate && shareSpendOrigin(shareGate)),
     hold: shouldHoldRunFee(params, runOwner),
@@ -635,6 +668,9 @@ export const execAgentTurn = async (
     ),
   );
   if (turn.createdTopic) countNewTopic(newTopic);
+  const engineNote = await note;
+  if (engineNote?.by === 'rollout_fallback')
+    countRolloutFallback(engineNote.fallback as RolloutFallback);
   assistantMessageRef.current = turn.assistantMessageId;
   const { isHeteroAgent, requestTriggerMetadata, runAttachments, selfMessageIds, topicId } = turn;
 
@@ -856,6 +892,7 @@ export const execAgentTurn = async (
         clientIp,
         disabledPluginIds,
         discordContext,
+        engineNote,
         enableExpertise: prepared.enableExpertise,
         additionalContexts,
         evalContext,
@@ -866,6 +903,7 @@ export const execAgentTurn = async (
         init,
         initialLlmCalls,
         initialStepCount,
+        maxLlmCalls,
         maxSteps,
         operationId,
         operationTaskId,

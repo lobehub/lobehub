@@ -52,10 +52,26 @@ func (p *pipe) End(ctx context.Context, id string, event json.RawMessage) error 
 	p.w.mu.Lock()
 	p.w.ends++
 	p.w.mu.Unlock()
-	return p.Publish(ctx, id, event)
+	return p.publish(ctx, id, event)
 }
 
-func (p *pipe) Publish(_ context.Context, id string, event json.RawMessage) error {
+func (p *pipe) Send(ctx context.Context, _ time.Duration, events []agentgateway.Event, taken func() bool) error {
+	for _, event := range events {
+		put := p.publish
+		if event.End {
+			put = p.End
+		}
+		if err := put(ctx, event.ID, event.Body); err != nil {
+			return err
+		}
+		if !taken() {
+			break
+		}
+	}
+	return nil
+}
+
+func (p *pipe) publish(_ context.Context, id string, event json.RawMessage) error {
 	w := p.w
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -175,6 +191,32 @@ func TestTextFromADeviceNamesItsCall(t *testing.T) {
 	same(t, got, `["op:0:x:1"]`, `["op:0:x:1"]`, `["op:0:x:1"]`, `[null]`)
 }
 
+// Clients order the news by it. Text that had to queue is no newer for that.
+func TestTextIsOfTheMomentItCame(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	w.away = 1
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", piece("text", "a"))
+	time.Sleep(20 * time.Millisecond)
+	joined := time.Now().UnixMilli()
+	h.Show("op", piece("text", "b"))
+	time.Sleep(20 * time.Millisecond)
+	h.Show("op", engine.Update{Kind: "step_complete", Data: js.Obj("phase", "model_wait")})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	same(t, w.lines(false), "text ab@0", "step_complete")
+	at := map[string]float64{}
+	for _, body := range w.bodies {
+		event := js.AsObject(must(js.Parse(string(body))))
+		at[js.AsString(event.Get("type"))] = event.Get("timestamp").(float64)
+	}
+	if text := at["stream_chunk"]; text < float64(joined) || text >= at["step_complete"] {
+		t.Fatal(joined, at)
+	}
+}
+
 func must(value any, err error) any {
 	if err != nil {
 		panic(err)
@@ -225,8 +267,34 @@ func TestChangesAreNumberedForEachAudience(t *testing.T) {
 	same(t, w.lines(true),
 		`workspace 1 turn.updated {"status":"running"}`,
 		`owner 1 turn.updated {"status":"running","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`,
-		`workspace 2 turn.updated {"status":"waiting"}`,
-		`owner 2 turn.updated {"status":"waiting","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`)
+		`workspace 2 turn.updated {"status":"waiting","reason":"waiting_for_human"}`,
+		`owner 2 turn.updated {"status":"waiting","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1","reason":"waiting_for_human"}`)
+}
+
+// The gateway tells clients from before this engine to stop while a person has to answer.
+func TestSaysWhatATurnWaitsForUntilItGoesOn(t *testing.T) {
+	t.Parallel()
+	for _, visitor := range []bool{false, true} {
+		s := scope()
+		if visitor {
+			s.Visitor = &agentruntimev1.Visitor{}
+		}
+		w := newWindow()
+		h := New(Config{Open: w.open, Route: route})
+		h.Show("op", claimed(s))
+		for _, reason := range []string{"waiting_for_human", "waiting_for_async_tool"} {
+			h.Show("op", engine.Update{Kind: "parked", Data: js.Obj("status", reason)})
+			h.Show("op", engine.Update{Kind: "resumed"})
+		}
+		h.Show("op", engine.Update{Kind: "left"})
+		h.Close(t.Context())
+		var reasons []string
+		for _, line := range w.lines(true) {
+			_, reason, _ := strings.Cut(line, `"reason":"`)
+			reasons = append(reasons, strings.TrimSuffix(reason, `"}`))
+		}
+		same(t, reasons, "", "waiting_for_human", "", "waiting_for_async_tool", "")
+	}
 }
 
 // A browser that is connected already learns of the calls it may run, and
@@ -424,6 +492,48 @@ func TestRead(t *testing.T) {
 		t.Fatalf("%v", left)
 	}
 	h.Show("op", engine.Update{Kind: "left"})
+}
+
+// A window that joins while the model is silent has to say so, and one that
+// joins later must not.
+func TestReadWhileAModelIsSlow(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("model", "m", "provider", "p")})
+	since := float64(time.Now().Add(-3 * time.Minute).UnixMilli())
+	says := func(state string) {
+		h.Show("op", engine.Update{Kind: "step_complete", Answer: "a1", Call: "c1", Data: js.Obj("phase", "model_wait", "modelWait",
+			js.Obj("at", since+120_000, "elapsedMs", 120_000.0, "llmCallId", "c1", "since", since, "state", state))})
+	}
+	read := func(who string) *js.Object {
+		value, _ := js.Parse(h.Read("op", who, 0).GetViewJson())
+		return js.AsObject(js.AsObject(value).Get("modelWait"))
+	}
+	for _, over := range []string{"resumed", "ended"} {
+		says("stream_idle")
+		for _, who := range []string{"owner", "visitor"} {
+			got := read(who)
+			if lasted, _ := got.Get("elapsedMs").(float64); got.Get("state") != "stream_idle" || got.Get("since") != since || lasted < 180_000 || lasted > 200_000 {
+				t.Fatalf("%s: %s", who, js.Stringify(got))
+			}
+		}
+		says(over)
+		if got := read("owner"); got != nil {
+			t.Fatalf("%s", js.Stringify(got))
+		}
+	}
+	says("stream_idle")
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c2", Data: js.Obj()})
+	if got := read("owner"); got != nil {
+		t.Fatalf("%s", js.Stringify(got))
+	}
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	if sent := strings.Join(w.lines(false), "\n"); strings.Count(sent, "step_complete") != 5 {
+		t.Fatal(sent)
+	}
 }
 
 // The worker before this one had opened a call. It is there until its result.

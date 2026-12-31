@@ -16,7 +16,7 @@ export const useStartTopicConversation = (): StartTopicConversation | undefined 
   const agentId = useConversationStore((s) => {
     const { context } = s;
     const isMain = (context.scope ?? 'main') === 'main';
-    if (!isMain || context.groupId || context.topicShareId || context.agentShareId) return;
+    if (!isMain || context.groupId || context.topicShareId) return;
     return context.agentId || undefined;
   });
   const topicId = useConversationStore((s) => s.context.topicId ?? null);

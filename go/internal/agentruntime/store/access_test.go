@@ -42,8 +42,8 @@ func TestAccessMatchesLobeHub(t *testing.T) {
 		check(t, protojson.Unmarshal(c.Scope, scope))
 		reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 		check(t, err)
-		if (reason == "") != c.Allowed {
-			t.Errorf("case %d: allowed = %v, got %q\n%s", n, c.Allowed, reason, dump(c))
+		if (reason == nil) != c.Allowed {
+			t.Errorf("case %d: allowed = %v, got %v\n%s", n, c.Allowed, reason, dump(c))
 		}
 		if c.Allowed {
 			passed++
@@ -128,11 +128,12 @@ func TestToolChecksMatchLobeHub(t *testing.T) {
 		changed, err := s.Changed(t.Context(), scope, c.Identifier, "laptop", began)
 		check(t, err)
 		// The other refusals are about the people, whom the engine checks before.
-		// A run without a visitor is never in the topic of one.
+		// The recording read topics without those that name who asked, which a run may use:
+		// see TestARunMayAnswerSomeoneElse.
 		if c.Refusal != "" && !changed && c.Tables["topics"][0]["sender_id"] == nil {
 			reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 			check(t, err)
-			if reason == "" {
+			if reason == nil {
 				t.Errorf("case %d: refused as %s\n%s", n, c.Refusal, dump(c))
 			}
 		}
@@ -170,6 +171,23 @@ func TestACloudMachineIsToldFromAComputer(t *testing.T) {
 	}
 }
 
+// A private agent answers a colleague as its owner, in a topic that names the colleague.
+func TestARunMayAnswerSomeoneElse(t *testing.T) {
+	s := open(t)
+	s.exec(t, `INSERT INTO users (id) VALUES ('me'), ('peer')`)
+	s.exec(t, `INSERT INTO workspaces (id, name, slug, primary_owner_id) VALUES ('w', 'w', 'w', 'me')`)
+	s.exec(t, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ('w', 'me', 'owner')`)
+	s.exec(t, `INSERT INTO agents (id, user_id, workspace_id, visibility) VALUES ('a', 'me', 'w', 'private')`)
+	s.exec(t, `INSERT INTO topics (id, user_id, workspace_id, agent_id, sender_id) VALUES ('t', 'me', 'w', 'a', 'peer')`)
+	scope := &agentruntimev1.TurnScope{UserId: "me", WorkspaceId: given("w"), AgentId: "a", TopicId: "t"}
+	if reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope}); err != nil || reason != nil {
+		t.Errorf("the turn is refused: %v, %v", reason, err)
+	}
+	if changed, err := s.Changed(t.Context(), scope, "lobe-local-system", "laptop", js.Obj()); err != nil || changed {
+		t.Errorf("the tool is refused: %v, %v", changed, err)
+	}
+}
+
 // Mentioning another agent runs it in a thread of the topic it was mentioned in.
 func TestAMentionedAgentWorksInItsOwnThread(t *testing.T) {
 	s := open(t)
@@ -184,8 +202,8 @@ func TestAMentionedAgentWorksInItsOwnThread(t *testing.T) {
 		scope := &agentruntimev1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: "t", UserId: "me"}
 		reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 		check(t, err)
-		if (reason == "") != c.allowed {
-			t.Errorf("%s in thread %q: %q", c.agent, c.thread, reason)
+		if (reason == nil) != c.allowed {
+			t.Errorf("%s in thread %q: %v", c.agent, c.thread, reason)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -106,10 +107,51 @@ func (h *Hub) receive(s *session, m envelope) {
 
 func (h *Hub) resolve(key pendingDispatch, result Result) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if wait := h.pending[key]; wait != nil {
 		wait.finish(result)
 	}
+	key.Epoch = 0
+	for news, waits := range h.probes {
+		if waits == key {
+			select {
+			case news <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+// otherReplicas is how often a waiting probe looks for a result that another
+// replica recorded, because the device is connected there.
+const otherReplicas = time.Second
+
+// await finds a call like find. While the call has no result it waits for one,
+// for as long as the probe may take.
+func (h *Hub) await(ctx context.Context, r Request) (record, error) {
+	news := make(chan struct{}, 1)
+	h.mu.Lock()
+	h.probes[news] = pendingDispatch{Target: r.Target, ID: r.DispatchID}
 	h.mu.Unlock()
+	defer func() { h.mu.Lock(); delete(h.probes, news); h.mu.Unlock() }()
+	over := time.NewTimer(time.Duration(min(r.WaitMS, callTimeout.Milliseconds())) * time.Millisecond)
+	defer over.Stop()
+	look := time.NewTicker(otherReplicas)
+	defer look.Stop()
+	for {
+		rec, err := h.find(r.Target, r.DispatchID, r.OperationID, r.ToolCallID)
+		if err != nil || !r.answers(rec) || rec.Outcome.Status == "completed" || len(rec.Outcome.Result) > 0 {
+			return rec, err
+		}
+		select {
+		case <-news:
+		case <-look.C:
+		case <-over.C:
+			return rec, nil
+		case <-ctx.Done():
+			return rec, nil
+		}
+	}
 }
 
 // A reconnect is allowed to deliver the original device's receipt even when
@@ -218,7 +260,8 @@ func (h *Hub) post(r record, body json.RawMessage) string {
 }
 
 // wake has the turn of a call look at its result, which stays here. It returns
-// false for a turn that this engine does not run.
+// false when no turn waits for it here: this engine does not run it, or it is over
+// and LobeHub shows the result on the card of the call.
 func (h *Hub) wake(r record) (bool, error) {
 	signal := &agentruntimev1.SignalRequest{TurnId: r.OperationID, SignalId: "device:" + r.DispatchID, Kind: &agentruntimev1.SignalRequest_ToolInput{
 		ToolInput: &agentruntimev1.ToolInput{DispatchId: r.DispatchID, AnswerJson: "{}"},
@@ -233,11 +276,11 @@ func (h *Hub) wake(r record) (bool, error) {
 	if receipt.Status == state.Closing {
 		err = errors.New("the turn is about to end")
 	}
-	return receipt.Status != state.Missing, err
+	return receipt.Status != state.Missing && receipt.Status != state.Ended, err
 }
 
-// deliver tells whoever waits for a call that its result is here: the turn, or
-// LobeHub for the calls of the previous Worker.
+// deliver tells whoever takes the result of a call that it is here: the turn, or
+// LobeHub once the turn is over and for the calls of the previous Worker.
 func (h *Hub) deliver(r record, body json.RawMessage) string {
 	state := "delivered"
 	known, err := h.wake(r)

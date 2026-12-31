@@ -111,6 +111,12 @@ export const componentMap = {
   [SettingsTabs.Billing]: dynamic(() => import('@/business/client/BusinessSettingPages/Billing'), {
     loading: loading('Settings > Billing'),
   }),
+  [SettingsTabs.Invoices]: dynamic(
+    () => import('@/business/client/BusinessSettingPages/Invoices'),
+    {
+      loading: loading('Settings > Invoices'),
+    },
+  ),
   [SettingsTabs.Referral]: dynamic(
     () => import('@/business/client/BusinessSettingPages/Referral'),
     {

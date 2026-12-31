@@ -186,6 +186,7 @@ func newRunOf(p place) *run { return &run{place: p, Attempt: 1} }
 // started an operation of its own.
 func (t *turn) newRun() {
 	t.Step, t.Begun, t.Guard, t.Forced, t.Unresolved, t.Summarized, t.Before = 0, false, nil, "", 0, false, t.Progress.Cost
+	t.CallsBefore = t.Progress.LLMCalls
 	t.Track = tracking{Reported: t.Track.Reported}
 	t.Fresh = true
 	t.forget()

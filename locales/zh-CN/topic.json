@@ -350,5 +350,6 @@
   "taskManager.agentSelector.workspaceGroup": "工作区",
   "taskManager.welcome": "有什么任务问题想问我？",
   "temp": "临时",
-  "title": "话题"
+  "title": "话题",
+  "waitingRunSlotStatusTip": "排队等待空位"
 }

@@ -2,7 +2,6 @@ package modelclient
 
 import (
 	"context"
-	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +21,8 @@ const responseTimeout = "ProviderResponseTimeout"
 
 // patience is how long a provider may take. Zero is no limit.
 type patience struct {
-	// first is until anything arrives, idle between two events.
+	// first is until anything arrives, idle between two things that do. A
+	// comment of a stream is one: relays send them while a model thinks.
 	first, idle time.Duration
 	// slow is when the average speed is looked at for the first time, and every
 	// again later. A long answer alone is no reason to stop.
@@ -57,7 +57,9 @@ type watch struct {
 	mu            sync.Mutex
 	over          bool
 	silence, pace *time.Timer
-	written       float64
+	// last is when something arrived, zero before anything has.
+	last    time.Time
+	written float64
 }
 
 // lateAnswer is why a watch ended a call.
@@ -85,26 +87,44 @@ func (p patience) watch(cancel context.CancelCauseFunc) *watch {
 	w := &watch{patience: p, cancel: cancel, started: time.Now()}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.wait("first_chunk", p.first)
+	w.wait(p.first)
 	if p.slow > 0 {
 		w.pace = time.AfterFunc(p.slow, w.checkSpeed)
 	}
 	return w
 }
 
-// wait starts the clock of a silence anew. The caller holds the lock.
-func (w *watch) wait(stage string, limit time.Duration) {
+// wait has the silence looked at once left is over. The caller holds the lock.
+func (w *watch) wait(left time.Duration) {
 	if w.silence != nil {
 		w.silence.Stop()
 	}
-	if limit > 0 {
-		w.silence = time.AfterFunc(limit, func() { w.stop(stage, limit) })
+	if left > 0 {
+		w.silence = time.AfterFunc(left, w.checkSilence)
 	}
 }
 
-func (w *watch) stop(stage string, limit time.Duration) {
+// checkSilence ends the call, or goes on with what is left of the wait. What
+// arrives only leaves its time: a stream can bring very many lines.
+func (w *watch) checkSilence() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	stage, limit, since := "first_chunk", w.first, w.started
+	if !w.last.IsZero() {
+		stage, limit, since = "stream_idle", w.idle, w.last
+	}
+	if w.over || limit == 0 {
+		return
+	}
+	if left := limit - time.Since(since); left > 0 {
+		w.wait(left)
+		return
+	}
+	w.stop(stage, limit)
+}
+
+// stop ends the call. The caller holds the lock.
+func (w *watch) stop(stage string, limit time.Duration) {
 	if !w.over {
 		w.over = true
 		w.cancel(&lateAnswer{stage, limit, time.Since(w.started)})
@@ -113,13 +133,11 @@ func (w *watch) stop(stage string, limit time.Duration) {
 
 func (w *watch) checkSpeed() {
 	w.mu.Lock()
-	slow := w.written < time.Since(w.started).Seconds()*leastSpeed
-	if !slow && !w.over {
-		w.pace = time.AfterFunc(w.again, w.checkSpeed)
-	}
-	w.mu.Unlock()
-	if slow {
+	defer w.mu.Unlock()
+	if w.written < time.Since(w.started).Seconds()*leastSpeed {
 		w.stop("too_slow", w.slow)
+	} else if !w.over {
+		w.pace = time.AfterFunc(w.again, w.checkSpeed)
 	}
 }
 
@@ -138,35 +156,18 @@ func (w *watch) document() {
 
 // heard is told of everything the provider sends.
 func (w *watch) heard() {
-	if w == nil {
-		return
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !w.over {
-		w.wait("stream_idle", w.idle)
+	first := w.last.IsZero()
+	w.last = time.Now()
+	if first && !w.over {
+		w.wait(w.idle)
 	}
 }
 
 // wrote counts the output of an event.
 func (w *watch) wrote(event modelruntime.Event) {
-	size := 0.0
-	switch event.Type {
-	case "text", "reasoning":
-		size = float64(js.Units(js.AsString(event.Data)))
-	case "content_part", "reasoning_part":
-		part := js.AsObject(event.Data)
-		if size = float64(js.Units(js.AsString(part.Get("content")))); part.Get("partType") == "image" {
-			size = math.Inf(1)
-		}
-	case "base64_image":
-		size = math.Inf(1)
-	case "tool_calls":
-		calls, _ := js.AsArray(event.Data)
-		for _, call := range calls {
-			size += float64(js.Units(js.AsString(js.AsObject(js.AsObject(call).Get("function")).Get("arguments"))))
-		}
-	}
+	size := event.Written()
 	w.mu.Lock()
 	w.written += size
 	w.mu.Unlock()

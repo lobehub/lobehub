@@ -13,7 +13,19 @@ let rtcLibrary: [LinkerSetting] = [
   .linkedLibrary("ssl"), .linkedLibrary("crypto"), .linkedLibrary("c++"),
 ]
 
+let rdp = Context.packageDirectory + "/vendor/freerdp"
 let libraries: [Target] = [
+  .target(
+    name: "CRdp",
+    cSettings: [.unsafeFlags(["-I" + rdp + "/include/freerdp3", "-I" + rdp + "/include/winpr3"])],
+    linkerSettings: [
+      .unsafeFlags(["-L" + rdp + "/lib", "-L" + rdp + "/lib/freerdp3"]),
+      .linkedLibrary("freerdp-client3"), .linkedLibrary("freerdp3"), .linkedLibrary("winpr3"),
+      .linkedLibrary("remdesk-common"), .linkedLibrary("rdpsnd-common"), .linkedLibrary("z"), .linkedFramework("Carbon"),
+      // FreeRDP's pasteboard part for copied files (client_cliprdr_file_apple.m).
+      .linkedFramework("AppKit"), .linkedFramework("UniformTypeIdentifiers"),
+    ] + rtcLibrary
+  ),
   .target(name: "StreamProtocol"),
   .systemLibrary(name: "CDataChannel"),
   .target(
@@ -27,7 +39,7 @@ let libraries: [Target] = [
   .target(name: "StreamViewer", dependencies: ["StreamProtocol", "StreamPublisher", "CPublisherPeer"]),
   .target(name: "StreamLink"),
   // AppKit glue driven from the main thread and a link queue; strict concurrency adds annotations only.
-  .target(name: "StreamViewerApp", dependencies: ["StreamLink", "StreamProtocol", "StreamPublisher"],
+  .target(name: "StreamViewerApp", dependencies: ["CRdp", "StreamLink", "StreamProtocol", "StreamPublisher"],
           swiftSettings: [.swiftLanguageMode(.v5)],
           linkerSettings: ["CoreMedia", "VideoToolbox", "AVFoundation", "AppKit"].map { .linkedFramework($0) }),
   // The publisher's PeerConnection on libdatachannel's C++ API: the C API has no pacing handler and

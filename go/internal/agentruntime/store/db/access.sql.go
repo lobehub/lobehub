@@ -31,10 +31,15 @@ SELECT
         THEN h.workspace_id IS NULL AND h.user_id = $7
         ELSE h.workspace_id = $6 END
   ))::boolean AS thread,
-  ($8::text IS NULL OR EXISTS (
-    SELECT 1 FROM agent_shares s
-    WHERE s.id::text = $8 AND s.agent_id = $1 AND s.visibility = 'link'
-  ))::boolean AS share
+  -- Whom the share of this run lets in, or nothing when it is gone. Whoever made the
+  -- agent may also try it as a visitor while the share is paused.
+  coalesce((
+    SELECT CASE WHEN a.user_id = $5 THEN 'creator' ELSE s.visibility END
+    FROM agent_shares s JOIN agents a ON a.id = s.agent_id AND a.is_deleted IS NOT TRUE
+    WHERE s.id::text = $8 AND (s.agent_id = $1
+      -- A sub-agent works for the agent that is shared.
+      OR $3::boolean AND s.agent_id = (SELECT t.agent_id FROM topics t WHERE t.id = $2))
+  ), '')::text AS share
 `
 
 type ReadAccessParams struct {
@@ -51,7 +56,7 @@ type ReadAccessParams struct {
 type ReadAccessRow struct {
 	Conversation bool
 	Thread       bool
-	Share        bool
+	Share        string
 }
 
 // What decides whether the people of a turn may still use it.
@@ -69,6 +74,20 @@ func (q *Queries) ReadAccess(ctx context.Context, arg ReadAccessParams) (ReadAcc
 	var i ReadAccessRow
 	err := row.Scan(&i.Conversation, &i.Thread, &i.Share)
 	return i, err
+}
+
+const readBan = `-- name: ReadBan :one
+SELECT EXISTS (
+  SELECT 1 FROM users WHERE id = $1 AND banned AND (ban_expires IS NULL OR ban_expires > now())
+)
+`
+
+// Whether an account is banned now. It is a query of its own like ReadShareGrant.
+func (q *Queries) ReadBan(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRow(ctx, readBan, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const readConnectors = `-- name: ReadConnectors :many
@@ -179,6 +198,28 @@ func (q *Queries) ReadDevice(ctx context.Context, arg ReadDeviceParams) (ReadDev
 	var i ReadDeviceRow
 	err := row.Scan(&i.UserID, &i.WorkspaceID, &i.IdentitySource)
 	return i, err
+}
+
+const readShareGrant = `-- name: ReadShareGrant :one
+SELECT EXISTS (
+  SELECT 1 FROM agent_share_grants
+  WHERE share_id = $1 AND user_id = $2 AND revoked_at IS NULL
+)
+`
+
+type ReadShareGrantParams struct {
+	ShareID   string
+	VisitorID string
+}
+
+// Whether the owner of a `card` share let this visitor in, and still does. It is a
+// query of its own because a statement needs every right it names: a worker without
+// this one can still run everything else.
+func (q *Queries) ReadShareGrant(ctx context.Context, arg ReadShareGrantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, readShareGrant, arg.ShareID, arg.VisitorID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const readToolPolicy = `-- name: ReadToolPolicy :one

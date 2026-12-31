@@ -277,6 +277,11 @@ const controlSchema = z.discriminatedUnion('type', [
     androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
     /**
+     * False: dropped files are not taken (a Windows PC whose publisher predates them). True from a
+     * Windows PC that takes them; absent from Macs, which all do.
+     */
+    files: z.boolean().optional(),
+    /**
      * The publisher's `process.platform`; absent from publishers that predate it, which are all
      * Macs. A Mac viewer rewrites ⌘ for a `win32` publisher.
      */
@@ -288,7 +293,10 @@ const controlSchema = z.discriminatedUnion('type', [
     simulators: z.array(simulatorEntry),
     simulatorsUnavailableReason: z.string().optional(),
     type: z.literal('sources'),
-    /** The publisher can stream several windows at once; absent from publishers that predate it. */
+    /**
+     * True: the publisher can stream several windows at once. False: it lists and streams no single
+     * windows (a Windows PC). Absent from publishers that predate it, which stream one at a time.
+     */
     windows: z.boolean().optional(),
   }),
   z.object({

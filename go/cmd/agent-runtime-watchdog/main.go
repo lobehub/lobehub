@@ -3,12 +3,10 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"log/slog"
 	"os"
-	"os/signal"
-	"syscall"
+	"time"
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
@@ -19,24 +17,29 @@ import (
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
 	"github.com/lobehub/lobehub/go/internal/settings"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 var about = observe.Info{
 	Service: "watchdog", Deployment: settings.DeploymentID(), Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: settings.Version(),
 }
 
-func main() {
+// limit is for a platform with the usual half a minute. Nobody calls the
+// watchdog, so it gives no notice.
+const limit = 25 * time.Second
+
+func main() { start(shutdown.Plan{Limit: limit}) }
+
+func start(plan shutdown.Plan) {
 	slog.SetDefault(observe.NewLogger(os.Stderr, about))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
-	if err := run(ctx, observe.NewRegistry(about)); err != nil {
+	if err := run(plan.OnSignal(), observe.NewRegistry(about)); err != nil {
 		slog.Error("watchdog stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-// run watches until ctx ends. It has no port but the one for metrics and probes.
-func run(ctx context.Context, registry *observe.Registry) error {
+// run watches until the stop, and finishes the checks that have begun. It has no port but the one for metrics and probes.
+func run(stop *shutdown.Stop, registry *observe.Registry) error {
 	deployment := settings.DeploymentID()
 	counted := metrics.NewWatchdog(registry.Registerer())
 	pool, err := worker.OpenDatabase(os.Getenv("DATABASE_URL"), 0, counted)
@@ -57,12 +60,12 @@ func run(ctx context.Context, registry *observe.Registry) error {
 	if err != nil {
 		return err
 	}
-	quiet, err := registry.Listen(os.Getenv(observe.Addr), w.Ready, slog.Default())
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), stop.Ready(w.Ready), slog.Default())
 	if err != nil {
 		return err
 	}
 	defer quiet()
 	slog.Info("starting watchdog")
-	w.Run(ctx)
+	w.Run(stop.Told())
 	return nil
 }

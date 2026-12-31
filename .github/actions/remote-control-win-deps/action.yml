@@ -1,0 +1,20 @@
+name: Windows remote control dependencies
+description: >-
+  Restores what apps/remote-control-win/scripts/build-deps.ps1 builds (static OpenSSL through the
+  runner's vcpkg, static libdatachannel) so the Windows package's beforePack does not rebuild them
+  on every run, and points the build at the runner's vcpkg.
+
+runs:
+  using: composite
+  steps:
+    - name: Use the runner's vcpkg
+      shell: pwsh
+      run: echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+
+    - name: Cache native dependencies
+      uses: actions/cache@v6
+      with:
+        path: |
+          apps/remote-control-win/vendor
+          ${{ env.VCPKG_ROOT }}/installed/x64-windows-static
+        key: remote-control-win-deps-${{ runner.os }}-${{ hashFiles('apps/remote-control-win/scripts/build-deps.ps1') }}

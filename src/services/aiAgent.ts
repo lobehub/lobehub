@@ -12,6 +12,7 @@ import type {
   ExecAgentResult,
   FollowUpBehavior,
   HeteroPermissionMode,
+  ModelWait,
   PageSelection,
   ResumeClientLlmWaitResult,
   RuntimeMentionedAgent,
@@ -332,12 +333,29 @@ class AiAgentService {
 
   /** Holds the run fee of an external agent this desktop spawns itself. */
   async beginLocalHeteroRunFee(
-    params: { agentId?: string; agentType?: string; topicId?: string },
+    params: {
+      agentId?: string;
+      agentType?: string;
+      allowQueue?: boolean;
+      holderId?: string;
+      topicId?: string;
+      waitingSince?: number;
+    },
     options: { signal?: AbortSignal; workspaceId: string | null },
   ) {
     return await createWorkspaceLambdaClient(
       options.workspaceId,
     ).aiAgent.beginLocalHeteroRunFee.mutate(params, { signal: options.signal });
+  }
+
+  /** Drops a queued local external-agent waiter when the user stops before it starts. */
+  async cancelLocalHeteroRunWaiter(
+    params: { feeId: string },
+    options: { signal?: AbortSignal; workspaceId: string | null },
+  ) {
+    return await createWorkspaceLambdaClient(
+      options.workspaceId,
+    ).aiAgent.cancelLocalHeteroRunWaiter.mutate(params, { signal: options.signal });
   }
 
   /** Has the server measure such a run that continues one which already held a fee. */
@@ -461,6 +479,10 @@ class AiAgentService {
     return lambdaClient.aiAgent.cancelWorktreeTurn.mutate({ topicId });
   }
 
+  async cancelQueuedRun(topicId: string) {
+    return lambdaClient.aiAgent.cancelQueuedRun.mutate({ topicId });
+  }
+
   async retryWorktreeTurn(topicId: string) {
     return lambdaClient.aiAgent.retryWorktreeTurn.mutate({ topicId });
   }
@@ -482,7 +504,14 @@ class AiAgentService {
   async refreshGatewayToken(
     topicId: string,
     thread?: { threadId: string; operationId: string },
-  ): Promise<{ engine?: AgentHarness; operationId?: string; scope?: string; token: string }> {
+  ): Promise<{
+    engine?: AgentHarness;
+    /** `null` when nothing keeps it waiting, absent when that is not known. */
+    modelWait?: ModelWait | null;
+    operationId?: string;
+    scope?: string;
+    token: string;
+  }> {
     return await lambdaClient.aiAgent.refreshGatewayToken.query({
       topicId,
       ...(thread && { thread }),

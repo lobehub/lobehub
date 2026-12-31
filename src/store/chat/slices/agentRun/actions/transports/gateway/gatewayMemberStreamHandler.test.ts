@@ -70,6 +70,25 @@ describe('createGatewayMemberStreamHandler', () => {
     expect(store.completeOperation).not.toHaveBeenCalled();
   });
 
+  it('shows on the column of a member that its model keeps it waiting', () => {
+    const store = createStore();
+    const handler = createGatewayMemberStreamHandler(() => store, {
+      context,
+      ensureGroupHydrated: vi.fn().mockResolvedValue(undefined),
+      liveMessageIds: new Set<string>(),
+      memberOperationId: 'server-member-op',
+      parentOperationId: 'owner-op',
+      refreshGroup: vi.fn().mockResolvedValue(undefined),
+    });
+    const modelWait = { at: 121, elapsedMs: 120, since: 1, state: 'first_chunk' };
+
+    handler(makeEvent('stream_start', { assistantMessage: { id: 'member-msg' } }));
+    handler(makeEvent('step_complete', { modelWait, phase: 'model_wait' }));
+    expect(store.updateOperationMetadata).toHaveBeenCalledWith('local-member-op', {
+      modelWait: expect.objectContaining({ messageId: 'member-msg', stage: 'first_chunk' }),
+    });
+  });
+
   it('skips the visible loading hint while the member row is not yet in the store ', () => {
     // Group hydration is still in flight, so the member row hasn't landed. Clearing
     // loading here would show a "done" column with no text — the guard skips it and

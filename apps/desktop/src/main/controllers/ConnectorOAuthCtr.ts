@@ -99,6 +99,7 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
       ])
         .then(([remoteUrl, token]) =>
           token &&
+          remoteUrl &&
           callbackOriginsOf(new URL(remoteUrl).origin).includes(new URL(details.url).origin)
             ? token
             : null,
@@ -133,9 +134,11 @@ export default class ConnectorOAuthCtr extends ControllerModule implements Conne
     // and reports the result; self-hosted servers trust only their own origin.
     const expectedCallback =
       params.callbackUrl ?? authorizationUrl.searchParams.get('redirect_uri');
-    const callbackUrl = callbackOriginsOf(new URL(remoteUrl).origin)
-      .map((origin) => new URL('/oauth/connector/callback', origin))
-      .find((url) => url.href === expectedCallback);
+    const callbackUrl = remoteUrl
+      ? callbackOriginsOf(new URL(remoteUrl).origin)
+          .map((origin) => new URL('/oauth/connector/callback', origin))
+          .find((url) => url.href === expectedCallback)
+      : undefined;
     const state = authorizationUrl.searchParams.get('state');
     if (!['https:', 'http:'].includes(authorizationUrl.protocol) || !callbackUrl || !state) {
       return 'failed';

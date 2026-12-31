@@ -2043,6 +2043,9 @@ export default {
   'settingAgent.newTopicHarness.mode.newTopics': 'Use the new engine for new topics',
   'settingAgent.newTopicHarness.mode.newTopicsDesc':
     'New topics use the new engine, including those of its tasks, for everyone who uses this agent. Existing topics keep the engine they have.',
+  'settingAgent.newTopicHarness.mode.unset': 'Not chosen yet',
+  'settingAgent.newTopicHarness.mode.unsetDesc':
+    'Topics use the previous engine, and move to the new one by themselves while it is being rolled out. Once you choose an option, only your choice counts.',
   'settingAgent.newTopicHarness.notDeployed':
     'This deployment doesn’t have the new engine yet, so the setting has no effect for now.',
   'settingAgent.model.title': 'Model',
@@ -2476,6 +2479,7 @@ export default {
   'settingsSearch.tabKeywords.creds': 'credentials, secrets, oauth',
   'settingsSearch.tabKeywords.devices': 'devices, sessions, logged in devices',
   'settingsSearch.tabKeywords.hotkey': 'hotkey, shortcut, keyboard',
+  'settingsSearch.tabKeywords.invoices': 'invoices, billing, receipt, payment history, transaction',
   'settingsSearch.tabKeywords.labels': 'labels, tags, grouping',
   'settingsSearch.tabKeywords.labs': 'labs, experiment, beta, preview, developer',
   'settingsSearch.tabKeywords.memory': 'memory, memories, personalization',
@@ -6283,6 +6287,7 @@ When I am ___, I need ___
   'subscriptionAccounts.searchPlaceholder': 'Search accounts…',
   'subscriptionAccounts.usageTitle': 'Usage history',
   'subscriptionAccounts.columns.account': 'Account',
+  'subscriptionAccounts.columns.cloudLogin': 'Cloud login',
   'subscriptionAccounts.columns.plan': 'Plan',
   'subscriptionAccounts.columns.quota': 'Quota',
   'subscriptionAccounts.columns.rotation': 'Balancing',

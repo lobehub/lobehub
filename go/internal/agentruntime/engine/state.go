@@ -43,6 +43,8 @@ type turnState struct {
 	Begun bool `json:"begun,omitempty"`
 	// Before is what earlier runs of this turn cost, for the cost limit.
 	Before float64 `json:"before,omitempty"`
+	// CallsBefore is how often earlier runs of this turn called a model, for the limit of calls.
+	CallsBefore int32 `json:"callsBefore,omitempty"`
 	// Steps counts all of them, for the database.
 	Steps int `json:"steps"`
 
@@ -76,9 +78,11 @@ type turnState struct {
 	Failed int      `json:"failed,omitempty"`
 	// Reply is what the model answered while its images are being stored.
 	Reply *modelReply `json:"reply,omitempty"`
-	// BrokenOff counts the calls that the host left while a device answered,
-	// since the last answer.
-	BrokenOff int `json:"brokenOff,omitempty"`
+	// BrokenOff counts the calls that the host left while a device or its model
+	// gateway answered, since the last answer. AwaySince is when the gateway was
+	// first not there, zero while it is.
+	BrokenOff int   `json:"brokenOff,omitempty"`
+	AwaySince int64 `json:"awaySince,omitempty"`
 
 	Round *round `json:"round,omitempty"`
 	End   *end   `json:"end,omitempty"`
@@ -217,7 +221,7 @@ func (w *write) apply(ctx context.Context, db Store, turn store.Turn) error {
 	case w.Ungroup != "":
 		return db.DropGroup(ctx, turn, w.Ungroup)
 	}
-	return errors.New("empty database change")
+	return store.ErrUnknownChange
 }
 
 // messageID derives the ID of a row from what it is, so that a repeated step
@@ -460,7 +464,7 @@ func (t *turn) save(ctx context.Context, current bool, last ...Part) error {
 func (t *turn) flush(ctx context.Context) error {
 	for len(t.writes) > 0 {
 		if err := t.insist(ctx, func(ctx context.Context) error { return t.writes[0].apply(ctx, t.Store, t.row) }); err != nil {
-			return err
+			return &blockedError{err}
 		}
 		t.writes = t.writes[1:]
 	}
@@ -468,19 +472,26 @@ func (t *turn) flush(ctx context.Context) error {
 	return nil
 }
 
+// insist repeats what fails for a reason that passes. An error inside of the
+// database may also stay, so after some tries it counts like a crash, and the turn
+// is tried again later.
 func (t *turn) insist(ctx context.Context, try func(context.Context) error) error {
+	const internalTries = 4
+	tries := 0
 	for wait := 100 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
 		attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := try(attempt)
 		cancel()
 		var ended *store.EndedError
-		if err == nil || errors.Is(err, state.ErrLost) || errors.As(err, &ended) || !store.Temporary(err) || refusedForGood(err) {
+		tries++
+		again := store.Temporary(err) || store.Internal(err) && tries < internalTries
+		if err == nil || errors.Is(err, state.ErrLost) || errors.As(err, &ended) || !again || refusedForGood(err) {
 			return err
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		t.log.Warn("database change failed, trying again", "error", err)
+		t.log.Warn("database change failed, trying again", "error", store.Loggable(err))
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

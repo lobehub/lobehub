@@ -1,4 +1,9 @@
-import type { TurnOpenCall, TurnThreadOperation, TurnViewSnapshot } from '@lobechat/types';
+import type {
+  ModelWait,
+  TurnOpenCall,
+  TurnThreadOperation,
+  TurnViewSnapshot,
+} from '@lobechat/types';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { messages } from '@/database/schemas';
@@ -20,8 +25,10 @@ export interface TurnView {
   llmCallId?: string;
   messageId: string;
   model?: string | null;
+  modelWait?: ModelWait;
   openCalls?: TurnOpenCall[];
   provider?: string | null;
+  reasoning?: string;
   status: 'running' | 'waiting';
   stepIndex: number;
   text?: string;
@@ -83,6 +90,11 @@ export async function turnSnapshot(
     epoch: live?.epoch ?? accepted?.epoch ?? 0,
     generation: live?.generation ?? accepted?.generation ?? 0,
     historyRev: live?.historyRev ?? accepted?.historyRev ?? 0,
+    ...(running &&
+      live.modelWait && {
+        // Which request it is, only the owner may know.
+        modelWait: owner ? live.modelWait : { ...live.modelWait, llmCallId: undefined },
+      }),
     messageId: (running && live.messageId) || answer?.id || accepted?.assistantMessageId || '',
     openCalls: owner && !ended ? (live?.openCalls ?? []) : [],
     operationId: turnId,

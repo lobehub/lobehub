@@ -243,7 +243,7 @@ func (c *conversion) sendChat(runtime openAIRuntime, payload, plan *js.Object) (
 func (c *conversion) openAIReading(runtime openAIRuntime, base string) *reading {
 	model := js.AsString(c.Payload.Get("model"))
 	r := &reading{
-		provider: c.Route.Provider, model: model, pricing: c.catalog().Pricing(c.Route.Provider, model),
+		provider: c.Route.Provider, model: model, price: c.price(c.Route.Provider, model),
 		endpoint: base, address: base, deployment: c.Payload.Get("deploymentName"), unreachable: unreachable,
 		invalidKeyType: runtime.invalidKeyType, classifyStream: runtime.classifyStream, nested: nestedError,
 	}

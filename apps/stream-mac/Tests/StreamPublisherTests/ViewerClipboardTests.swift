@@ -164,6 +164,24 @@ private func settle(_ ms: Int = 400) async throws { try await Task.sleep(for: .m
   #expect(sent.withLock { inputs } == ["MetaLeft:down:-", "KeyV:down:dictated", "KeyV:up:dictated", "MetaLeft:up:dictated"])
 }
 
+@Test func aPcPasteIsHeldThoughItArrivesAsControlV() async throws {
+  // Towards a PC the viewer sends ⌘ as Ctrl, so the paste to hold is Ctrl+V; towards a Mac it is not one.
+  let queue = DispatchQueue(label: "test.hold.pc")
+  final class Box: @unchecked Sendable { var out: [String] = [] }
+  let box = Box(), mac = Box()
+  let never = Delivery()
+  let pc = PasteHold(queue: queue, delivery: { never }) { input in if case let .key(key) = input { box.out.append(key.code) } }
+  let toMac = PasteHold(queue: queue, delivery: { never }) { input in if case let .key(key) = input { mac.out.append(key.code) } }
+  let keys: [InputMessage] = [.key(.init(code: "ControlRight", phase: .down)), .key(.init(code: "KeyV", phase: .down))]
+  queue.sync {
+    pc.setRemotePlatform("win32")
+    toMac.setRemotePlatform(nil)
+    keys.forEach { pc.push($0); toMac.push($0) }
+  }
+  #expect(queue.sync { box.out } == ["ControlRight"])
+  #expect(queue.sync { mac.out } == ["ControlRight", "KeyV"])
+}
+
 @Test func typingAndClicksPassStraightThrough() async throws {
   let queue = DispatchQueue(label: "test.hold")
   var out: [InputMessage] = []

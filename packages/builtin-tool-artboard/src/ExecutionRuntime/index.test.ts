@@ -486,3 +486,87 @@ describe('ArtboardExecutionRuntime', () => {
     expect(result.error).toMatchObject({ type: 'not_found' });
   });
 });
+
+/** A journey of two screens no edge joins: two starting screens. */
+const brokenJourney = () => {
+  const base = snapshot();
+  const [first] = base.content.boards;
+  return snapshot({
+    content: {
+      ...base.content,
+      boards: [first, { ...first, id: 'brd-2', title: '已有项目' }],
+    },
+  });
+};
+
+describe('ArtboardExecutionRuntime question replies', () => {
+  it('says the question is resolved when the reply follows the user’s answer', async () => {
+    const replyComment = vi
+      .fn()
+      .mockResolvedValue({ commentId: 'cmt-2', ok: true, resolvedThread: true });
+    const result = await new ArtboardExecutionRuntime(
+      service({ replyComment }),
+    ).replyArtboardComment({ commentId: 'cmt-1', content: '已放到标题旁' });
+    expect(result.content).toContain('resolved');
+    expect(result.state).toEqual({ commentId: 'cmt-2', resolvedThread: true });
+  });
+});
+
+describe('ArtboardExecutionRuntime check', () => {
+  it('lists what keeps the board from being finalized as errors', async () => {
+    const read = vi.fn().mockResolvedValue({ artboard: brokenJourney(), files: [], ok: true });
+    const result = await new ArtboardExecutionRuntime(service({ read })).checkArtboard({
+      id: 'art_1',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('check: issues · 1 errors');
+    expect(result.content).toContain('brd-1 "空项目", brd-2 "已有项目"');
+    expect(result.state).toEqual({
+      artboardId: 'art_1',
+      errors: 1,
+      pending: 0,
+      status: 'issues',
+      warnings: 0,
+    });
+  });
+
+  it('reports a clean board as clean', async () => {
+    const read = vi.fn().mockResolvedValue({ artboard: snapshot(), files: [], ok: true });
+    const result = await new ArtboardExecutionRuntime(service({ read })).checkArtboard({
+      id: 'art_1',
+    });
+    expect(result.content).toBe('check: clean · 0 errors · 0 warnings · 0 waiting on the user');
+  });
+
+  it('accepts a write that leaves the journey broken and says what to fix', async () => {
+    const update = vi.fn().mockResolvedValue({
+      artboard: brokenJourney(),
+      changedIds: ['brd-2'],
+      changedPaths: [],
+      ok: true,
+    });
+    const result = await new ArtboardExecutionRuntime(service({ update })).updateArtboard({
+      id: 'art_1',
+      revision: 1,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('check: issues · 1 errors');
+    expect(result.content).toContain('checkArtboard');
+  });
+
+  it('adds nothing to the result of a write that leaves the board clean', async () => {
+    const update = vi.fn().mockResolvedValue({
+      artboard: snapshot(),
+      changedIds: ['brd-1'],
+      changedPaths: [],
+      ok: true,
+    });
+    const result = await new ArtboardExecutionRuntime(service({ update })).updateArtboard({
+      id: 'art_1',
+      revision: 1,
+    });
+    expect(result.content).not.toContain('check:');
+  });
+});

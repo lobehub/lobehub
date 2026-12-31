@@ -40,6 +40,7 @@ import { describeHeterogeneousAgent, renderHeteroRuntimeLines } from '../heteroA
 import type {
   AgentManagerRuntimeServices,
   AgentSearchItem,
+  AgentToolCaller,
   AvailableModel,
   AvailableProvider,
   CreateAgentParams,
@@ -90,7 +91,10 @@ export class AgentManagerRuntime {
   /**
    * Create a new agent
    */
-  async createAgent(params: CreateAgentParams): Promise<BuiltinToolResult> {
+  async createAgent(
+    params: CreateAgentParams,
+    creator?: AgentToolCaller,
+  ): Promise<BuiltinToolResult> {
     try {
       // Guard against LLM double-encoding: if array fields are JSON strings, parse them.
       // Use `as any` to bypass TS narrowing — at runtime LLMs can send strings for typed array params.
@@ -119,7 +123,7 @@ export class AgentManagerRuntime {
         title: params.title,
       };
 
-      const result = await this.agentService.createAgent({ config });
+      const result = await this.agentService.createAgent({ config, creator });
 
       return {
         content: `Successfully created agent "${agentDisplayName(params)}" with ID: ${result.agentId}`,
@@ -414,9 +418,13 @@ export class AgentManagerRuntime {
   /**
    * Duplicate an existing agent
    */
-  async duplicateAgent(agentId: string, newTitle?: string): Promise<BuiltinToolResult> {
+  async duplicateAgent(
+    agentId: string,
+    newTitle?: string,
+    creator?: AgentToolCaller,
+  ): Promise<BuiltinToolResult> {
     try {
-      const result = await this.agentService.duplicateAgent(agentId, newTitle);
+      const result = await this.agentService.duplicateAgent(agentId, newTitle, creator);
 
       if (!result) {
         return {

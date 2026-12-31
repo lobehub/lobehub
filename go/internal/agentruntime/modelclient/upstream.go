@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"sync"
@@ -63,6 +62,8 @@ type Upstream struct {
 	// googleClient gets tokens for the deployment. It may reach the metadata
 	// server of the machine, which connections to users' addresses may not.
 	googleClient *http.Client
+	// slow is slowBuilding.
+	slow time.Duration
 }
 
 var _ engine.Models = (*Upstream)(nil)
@@ -98,7 +99,7 @@ func New(c Config) (*Upstream, error) {
 		connections.host.Transport = c.Certificate.TransportLike(transport(nil, nil))
 	}
 	u := &Upstream{
-		Config: c, vault: vault, web: connections, patience: newPatience(c.Env), sleep: pause, random: rand.Float64,
+		slow: slowBuilding, Config: c, vault: vault, web: connections, patience: newPatience(c.Env), sleep: pause, random: rand.Float64,
 		copilots: newLRU[*modelruntime.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
 		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*agentruntimev1.ModelRoute](accounts),
 		googleClient: &http.Client{Timeout: 30 * time.Second},
@@ -144,12 +145,14 @@ func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channe
 		if err != nil {
 			return nil, err
 		}
+		asked := time.Now()
 		completion, err := u.exchange(ctx, request, ch, converted, emit)
 		var failure *modelruntime.Failure
 		if completion != nil || !errors.As(err, &failure) {
 			return completion, err
 		}
 		if failure.ImagesRefused {
+			u.imagesRefused(request, ch.route, asked)
 			ch.call.InlineImages = true
 			continue
 		}
@@ -169,9 +172,20 @@ func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channe
 	}
 }
 
+// imagesRefused logs that a request goes out once more because the vendor could
+// not load an image by its address. Nobody else sees that: the turn goes on, only
+// later.
+func (u *Upstream) imagesRefused(request *engine.Request, route *agentruntimev1.ModelRoute, asked time.Time) {
+	u.Log.Info("a vendor could not load the images of a request, it goes out again with the images inside",
+		append(about(request, route), "refusedAfterMs", time.Since(asked).Milliseconds())...)
+}
+
 // convert builds the request. One that cannot be built is an error the turn can
 // end with.
 func (u *Upstream) convert(ctx context.Context, request *engine.Request, ch *channel) (*modelruntime.Request, error) {
+	spent, began := &effort{}, time.Now()
+	defer func() { spent.tell(u.Log, u.slow, time.Since(began), request, ch.route) }()
+	ctx = spent.measured(ctx)
 	files := u.media.open(ctx)
 	ch.call.Assets = files
 	converted, err := modelruntime.Convert(&ch.call)
@@ -198,17 +212,43 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 	if !r.Streams() {
 		ch.watch.document()
 	}
+	asks(request, r)
 	answer, err := u.send(ctx, ch, r)
 	if err != nil {
 		return nil, u.unanswered(ctx, ch, r, err)
 	}
 	defer func() { _ = answer.Body.Close() }()
-	return r.Read(ctx, answer, u.reading(request, ch), emit)
+	options := u.reading(request, ch)
+	options.Continue = func(token string) (*http.Response, error) {
+		next, err := r.After(token)
+		if err != nil {
+			return nil, err
+		}
+		_ = answer.Body.Close()
+		answered, err := u.send(ctx, ch, next)
+		if err != nil {
+			return nil, err
+		}
+		answer = answered
+		return answer, nil
+	}
+	return r.Read(ctx, answer, options, emit)
 }
 
 func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.ReadOptions {
-	return modelruntime.ReadOptions{
-		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now, Heard: ch.watch.heard,
+	options := modelruntime.ReadOptions{
+		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Model: request.Model, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now,
+	}
+	if ch.watch != nil {
+		options.Heard = ch.watch.heard
+	}
+	return options
+}
+
+// asks says what kind of answer the request asks for.
+func asks(request *engine.Request, r *modelruntime.Request) {
+	if request.Asked != nil {
+		request.Asked(!r.Streams())
 	}
 }
 
@@ -229,18 +269,10 @@ func (u *Upstream) unanswered(ctx context.Context, ch *channel, r *modelruntime.
 // send repeats a request the way the vendor's library does. The answer it
 // returns is the last one, good or bad.
 func (u *Upstream) send(ctx context.Context, ch *channel, r *modelruntime.Request) (*http.Response, error) {
-	address, err := url.Parse(r.URL)
-	if err != nil {
-		return nil, plain(err)
-	}
-	typed := ""
-	if ch.guarded == hostOf(address) {
-		typed = ch.guarded
-	}
 	if ch.watch != nil {
 		ctx = context.WithValue(ctx, watchedKey{}, true)
 	}
-	client, rule, id := u.web.client(r.Client, typed), retry{r.Client, ch.retries, u.Now, u.random}, randomUUID()
+	client, rule, id := u.web.client(r.Client, ch.guarded), retry{r.Client, ch.retries, u.Now, u.random}, randomUUID()
 	for tried := 1; ; tried++ {
 		if ch.aws != nil {
 			if err := r.SignAWS(*ch.aws, u.Now()); err != nil {
@@ -299,7 +331,7 @@ func (u *Upstream) planModels(ctx context.Context) *js.Object {
 		if err != nil {
 			return
 		}
-		answer, err := u.web.client(modelruntime.PlainClient, "").Do(request)
+		answer, err := u.web.client(modelruntime.PlainClient, false).Do(request)
 		if err != nil {
 			u.Log.Warn("models.dev cannot be reached", "error", plain(err))
 			return

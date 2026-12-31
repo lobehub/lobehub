@@ -55,12 +55,30 @@ func (t *turn) stopped(status, reason string, at int64) {
 	if wall != nil {
 		line = append(line, "wallMs", wall)
 	}
+	line = append(line, engineNote(t.plan.start.GetScope())...)
 	if t.End != nil && t.End.Error != nil {
 		// Its message can quote what somebody wrote.
 		kind, _ := t.End.Error.Get("type").(string)
 		line = append(line, "errorType", kind, "attribution", stop.Attribution)
 	}
 	t.log.Info("agent.run", append(line, observe.Rate()...)...)
+}
+
+// engineNote is why this engine has the turn, in the fields the previous engine
+// logs it with.
+func engineNote(scope *agentruntimev1.TurnScope) []any {
+	note := scope.GetEngineNote()
+	if note.GetBy() == "" {
+		return nil
+	}
+	line := []any{"engineBy", note.GetBy()}
+	if note.Share != nil {
+		line = append(line, "engineShare", note.GetShare())
+	}
+	if note.Percent != nil {
+		line = append(line, "enginePercent", note.GetPercent())
+	}
+	return line
 }
 
 // replyLine is a request for a reply in the line of its step.
@@ -104,8 +122,8 @@ type inquiry struct {
 
 func (t *turn) inquire() *inquiry { return &inquiry{turn: t, began: t.Now()} }
 
-// tried follows an attempt. A relayed call is none when the host left it, or when
-// no client took it: it goes out again as it was.
+// tried follows an attempt. A call is none when the host left it, or when no
+// client took it: it goes out again as it was.
 func (a *inquiry) tried(c *modelruntime.Completion) {
 	a.tries++
 	if at := a.clock.first.Load(); at > 0 && a.first == 0 {

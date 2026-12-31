@@ -46,18 +46,29 @@ describe('startComposerRun', () => {
         {
           agentId: 'agt-1',
           appContext: { topicId: 'tpc-1' },
-          clientCapabilities: ['go-v1'],
           commandId: 'send',
           ...(historyRev !== undefined && { historyRev }),
           prompt: 'hi',
         },
       );
       const params = execAgent.mock.calls[0][0];
-      expect(params).toMatchObject({ clientCapabilities: ['go-v1'], commandId: 'send' });
+      expect(params).toMatchObject({ commandId: 'send' });
       if (historyRev === undefined) expect(params).not.toHaveProperty('historyRev');
       else expect(params).toHaveProperty('historyRev', historyRev);
     },
   );
+  it.each([60, undefined])('passes the limits of the run on (%s)', async (limit) => {
+    const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });
+    await startComposerRun(
+      { aiAgentService: { execAgent } as any, db: {} as any, userId: 'user-1' },
+      { agentId: 'agt-1', maxLlmCalls: limit, maxSteps: limit, prompt: 'hi' },
+    );
+    const params = execAgent.mock.calls[0][0];
+    for (const name of ['maxLlmCalls', 'maxSteps'])
+      if (limit === undefined) expect(params).not.toHaveProperty(name);
+      else expect(params).toHaveProperty(name, limit);
+  });
+
   const runWithModel = async (topicExists: boolean) => {
     findTopicById.mockResolvedValue(topicExists ? { id: 'tpc-new' } : undefined);
     const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });

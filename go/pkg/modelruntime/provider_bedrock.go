@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,10 +19,16 @@ import (
 // Bedrock takes a 20 MB body and 3.75 MB per image.
 var bedrockImageBudget = imageBudget{lowWatermark: 0.6, maxImage: MaxImageBase64, total: 12 * megabyte}
 
+var hostLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
+
 func (c *conversion) bedrock(payload *js.Object) (*Request, error) {
 	region, ok := c.option("region").(string)
 	if !ok {
 		region = "us-east-1"
+	}
+	// It becomes a part of the host. This is the check and the text of AWS's library.
+	if !hostLabel.MatchString(region) || strings.HasSuffix(region, "-") {
+		return nil, &RefusedError{Type: "ProviderBizError", Message: `Region not accepted: region="` + region + `" is not a valid hostname component.`}
 	}
 	model := js.AsString(payload.Get("model"))
 	r := &reading{
@@ -50,7 +57,7 @@ func (c *conversion) bedrock(payload *js.Object) (*Request, error) {
 		dropMismatched(body)
 	}
 	caching := payload.With("enabledContextCaching", js.IsUndefined(payload.Get("enabledContextCaching")) || js.Truthy(payload.Get("enabledContextCaching")))
-	r.pricing = c.catalog().Pricing(c.Route.Provider, model)
+	r.price = c.price(c.Route.Provider, model)
 	r.cacheTTL = requestedCacheTTL(caching, body, true)
 	r.refuse, r.open = r.bedrockClaudeFailure, (*modelStream).openBedrockClaude
 	return c.bedrockRequest(region, c.mappedModel(model), body, r), nil

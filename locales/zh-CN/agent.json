@@ -793,8 +793,6 @@
   "share.entry": "分享此助手",
   "share.settings.modelRestriction.description": "如需选择其他服务商提供的模型，请先关闭分享。",
   "share.settings.modelRestriction.title": "分享已开启，模型服务商限定为 LobeHub",
-  "share.visitor.upload.creatorStorageBlocked": "这个智能体的上传空间已满，请联系创建者清理文件或调高上限。",
-  "share.visitor.upload.fileTooLarge": "单个文件不能超过 {{max}}。",
   "transfer.button": "移动",
   "transfer.confirm.botChannels": "移动后可能需要重新刷新机器人连接",
   "transfer.confirm.chatGroups": "多助理群组关联将被移除",

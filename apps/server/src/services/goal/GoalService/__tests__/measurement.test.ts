@@ -6,6 +6,8 @@ import { GoalModel } from '@/database/models/goal';
 import { GoalGraphModel } from '@/database/models/goalGraph';
 import { MetricModel } from '@/database/models/metric';
 import { TaskModel } from '@/database/models/task';
+import { TaskTopicModel } from '@/database/models/taskTopic';
+import { topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { TaskRunnerService } from '../../../taskRunner';
@@ -73,6 +75,31 @@ describe('GoalService', () => {
         (n) => n.title === 'Complete full Goal acceptance',
       ),
     ).toBe(true);
+  });
+
+  // Both engines store what the deployment charged for a run in its topic, so a goal stops at the
+  // amount on the bill, not at a list price above or below it.
+  it.each([
+    [1.2, 'paused'],
+    [0.8, 'running'],
+  ])('with $1 to spend and a run that cost $%d is %s', async (cost, status) => {
+    vi.spyOn(TaskRunnerService.prototype, 'runTask').mockResolvedValue({} as never);
+    const service = new GoalService(serverDB, userId);
+    const { goal } = await service.create({
+      maxTotalCost: 1,
+      tasks: ['First', 'Second'],
+      title: 'On a budget',
+    });
+    const { taskId } = await service.tick(goal.id);
+    await serverDB.insert(topics).values({ id: 'tpc_charged', totalCost: cost, userId });
+    await new TaskTopicModel(serverDB, userId).add(taskId!, 'tpc_charged', { seq: 1 });
+    await new TaskModel(serverDB, userId).updateStatus(taskId!, 'completed');
+
+    expect((await service.graph(goal.id)).spend).toMatchObject({ runs: 1, totalCost: cost });
+
+    // Takes the finished Task in, creates the next one, and would then start it.
+    for (let tick = 0; tick < 3; tick += 1) await service.tick(goal.id);
+    expect((await service.graph(goal.id)).goal.status).toBe(status);
   });
 
   /** A goal parked by the gate, one clause short of acceptance. */

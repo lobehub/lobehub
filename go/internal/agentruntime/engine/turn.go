@@ -45,6 +45,11 @@ type turn struct {
 	filled bool
 	// withdrawn is set once the turn lost access to something in its context.
 	withdrawn bool
+	// admitted is set while nothing happened since its people were found to have
+	// the right to it.
+	admitted bool
+	// known is set once this worker read the account that the turn runs as.
+	known bool
 	// deleted are the revoked sources that nobody can read any more.
 	deleted map[string]bool
 	// change is what the next save records, writes what it owes the database.
@@ -278,7 +283,6 @@ func (t *turn) run(ctx context.Context) error {
 	for {
 		var failed *failure
 		var ended *store.EndedError
-		var long *store.CallIDError
 		switch {
 		case err == nil, errors.Is(err, ErrStopped), errors.Is(err, errChanged):
 		case t.claim.Phase == state.Sealed:
@@ -292,13 +296,6 @@ func (t *turn) run(ctx context.Context) error {
 			if t.End == nil || t.End.Status == "done" {
 				t.fail(t.gone())
 			}
-		case errors.As(err, &long):
-			// Every worker would be refused these rows, so the change is given up.
-			// Closing the calls can bring it again, when the end is decided.
-			t.writes = t.writes[1:]
-			if t.End == nil || t.End.Status == "done" {
-				t.fail(unstorable(long))
-			}
 		case errors.As(err, &ended):
 			// Somebody else ended the operation. Its row stays as it is.
 			if t.End == nil {
@@ -307,7 +304,13 @@ func (t *turn) run(ctx context.Context) error {
 			}
 			t.writes = nil
 		default:
-			return err
+			refused := store.Refused(err)
+			if refused == nil || !t.givesUp(ctx, err, refused) {
+				return err
+			}
+			if err = t.refused(ctx, err, refused); err != nil {
+				continue
+			}
 		}
 		if err = t.hear(ctx); err == nil {
 			err = t.step(ctx)
@@ -350,10 +353,12 @@ func (t *turn) resume(ctx context.Context) error {
 		return t.commitEnd(ctx)
 	}
 	t.tellAgain()
-	if err := t.flush(ctx); errors.Is(err, store.ErrGone) && t.opensSummary() {
-		// Somebody deleted one of its messages. The step decides again, and
-		// goes on without a summary when it cannot be had.
+	if err := t.flush(ctx); t.opensSummary() && withoutSummary(err) {
+		// The step decides again, and goes on without a summary when it cannot be
+		// had.
 		t.Summary, t.writes = nil, nil
+	} else if t.storesSummary() && withoutSummary(err) {
+		t.writes = nil // The step tries it once more, for the same reason.
 	} else if err != nil {
 		return err
 	}
@@ -366,7 +371,8 @@ func (t *turn) resume(ctx context.Context) error {
 	if (t.incomplete || t.claim.Crashes >= state.MaxCrashes) && t.Next != ending {
 		return t.giveUp(ctx)
 	}
-	if t.claim.Phase == state.Parking {
+	// A wait that the database refused is over, and only its end is left.
+	if t.claim.Phase == state.Parking && t.End == nil {
 		return t.park(ctx)
 	}
 	if t.Waiting != nil {
@@ -642,6 +648,9 @@ func (t *turn) count() bool {
 	case t.Forced != "":
 	case most > 0 && t.Step > most:
 		t.Forced = stepLimit
+	case limits.GetMaxLlmCalls() > 0 && t.Progress.LLMCalls-t.CallsBefore >= int32(limits.GetMaxLlmCalls())-1:
+		// Only one call is left, which has to be the answer.
+		t.Forced = stepLimit
 	case limits.GetDeadlineMs() > 0 && t.Now().UnixMilli() >= limits.GetDeadlineMs():
 		t.Forced = timeLimit
 	}
@@ -675,15 +684,6 @@ func (t *turn) handOver(ctx context.Context) error {
 func (t *turn) gone() object {
 	return js.Obj("errorType", "ConversationParentMissing", "message",
 		fmt.Sprintf("Conversation parent message %s no longer exists. It was likely deleted while the operation was running.", t.Parent))
-}
-
-// unstorable is the error of a turn whose calls have an ID that does not fit.
-func unstorable(long *store.CallIDError) object {
-	kind := "pg_54000"
-	if long.Thought {
-		kind = "ToolCallIdEmbedsThoughtSignature"
-	}
-	return js.Obj("errorType", kind, "message", long.Error())
 }
 
 func (t *turn) show(kind string, data any) { t.showAs(kind, t.Answer, data) }

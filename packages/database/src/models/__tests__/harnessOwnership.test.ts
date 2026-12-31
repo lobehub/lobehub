@@ -73,7 +73,6 @@ describe('the engine chosen for an agent', () => {
   it('does not change for somebody who only knows on and off and asks for what it has', async () => {
     const set = (mode: 'always-old' | 'new-topics', by: HarnessChange) =>
       model.setHarnessMode(agentId, mode, by, { restate: false });
-    expect(await set('always-old', change)).toEqual([]);
     await model.setHarnessMode(agentId, 'always-new', change);
     expect(await set('new-topics', later)).toEqual([]);
     expect((await chatConfig())?.harnessForAllTopics).toBe(true);
@@ -84,6 +83,17 @@ describe('the engine chosen for an agent', () => {
       newTopicHarnessChange: later,
     });
     expect(await set('new-topics', change)).toHaveLength(1);
+  });
+
+  it('is recorded when somebody who only knows on and off turns off an agent nobody chose for', async () => {
+    const off = { restate: false };
+    expect(await model.setHarnessMode(agentId, 'always-old', change, off)).toHaveLength(1);
+    expect(await chatConfig()).toMatchObject({
+      allTopicsHarnessChange: { at: change.at, to: 'legacy' },
+      newTopicHarness: 'legacy',
+      newTopicHarnessChange: change,
+    });
+    expect(await model.setHarnessMode(agentId, 'always-old', later, off)).toEqual([]);
   });
 
   it('keeps when an agent was turned off before there were three options', async () => {

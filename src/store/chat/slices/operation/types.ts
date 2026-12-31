@@ -3,6 +3,7 @@ import type {
   FollowUpBehavior,
   MessageMapScope,
   MessageMetadata,
+  ModelWaitStage,
   UploadFileItem,
 } from '@lobechat/types';
 import { mergeMcpAppSource } from '@lobechat/types';
@@ -126,6 +127,15 @@ export interface RuntimeHooks {
   afterCompletionCallbacks?: AfterCompletionCallback[];
 }
 
+/** A model request of a run that shows no progress, although nothing is wrong with it. */
+export interface ModelWaitNotice {
+  /** The answer it is for. A run can write several messages. */
+  messageId: string;
+  stage: ModelWaitStage;
+  /** Since when, by the clock of this device. */
+  startedAt: number;
+}
+
 /**
  * Operation metadata
  */
@@ -184,6 +194,8 @@ export interface OperationMetadata {
    * scheduling/execution index.
    */
   llmCalls?: number;
+  /** The server says that the model keeps this run waiting now. */
+  modelWait?: ModelWaitNotice;
   // Progress information
   progress?: {
     current: number;

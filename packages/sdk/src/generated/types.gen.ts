@@ -176,6 +176,7 @@ export type Agent = {
         [key: string]: unknown;
     } | null;
     createdAt: string;
+    createdByAgentId: string | null;
     description: string | null;
     id: string;
     model: string | null;
@@ -206,6 +207,7 @@ export type AgentDetail = {
         [key: string]: unknown;
     } | null;
     createdAt: string;
+    createdByAgentId: string | null;
     description: string | null;
     id: string;
     model: string | null;
@@ -4370,6 +4372,12 @@ export type TaskRunStarted = {
     };
     generation?: number;
     groupMemberContinuation?: boolean;
+    harnessUpgrade?: {
+        at: string;
+        by: string;
+        source: 'agent' | 'dc' | 'rollout' | 'user';
+        to?: 'go-v1' | 'legacy';
+    };
     heteroType?: string | null;
     historyRev?: number;
     memberOperationId?: string;
@@ -4857,6 +4865,7 @@ export type UserPreference = {
         enableTaskVerify?: boolean;
         enableEvalCapture?: boolean;
         enableTopicBugReport?: boolean;
+        showContextUsage?: boolean;
         showHarnessSettings?: boolean;
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
@@ -30202,6 +30211,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableTaskVerify?: boolean;
                 enableEvalCapture?: boolean;
                 enableTopicBugReport?: boolean;
+                showContextUsage?: boolean;
                 showHarnessSettings?: boolean;
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;

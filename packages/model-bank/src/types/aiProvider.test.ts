@@ -18,6 +18,13 @@ describe('AiProviderBaseURLSchema', () => {
   it('rejects malformed and non-HTTP endpoints', () => {
     expect(AiProviderBaseURLSchema.safeParse(invalidBaseURL).success).toBe(false);
     expect(AiProviderBaseURLSchema.safeParse('ftp://api.example.com/v1').success).toBe(false);
+    expect(AiProviderBaseURLSchema.safeParse('https:///api.example.com').success).toBe(false);
+  });
+
+  it.each([' ', '\n', '\t', '\u00A0', '\u3000'])('parses to the address without %j', (space) => {
+    expect(AiProviderBaseURLSchema.parse(`${space}https://api.example.com/v1${space}`)).toBe(
+      'https://api.example.com/v1',
+    );
   });
 });
 

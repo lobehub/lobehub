@@ -11,6 +11,7 @@ import type {
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   RuntimeMentionedAgent,
   UserInterventionConfig,
@@ -206,6 +207,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   /** Discord context for injecting channel/guild info into agent system message */
   discordContext?: any;
   /**
+   * The engine of this round was settled before it could start: whoever reserved its operation did,
+   * or the send that then waited for a free slot. It does not draw again. `note` says how, if that
+   * was a matter of the rollout.
+   */
+  engineDecision?: { note?: RunEngineNote };
+  /**
    * Inject a user-role message into the LLM context for this turn WITHOUT
    * persisting it (no DB row, no Agent Signal). Used for ephemeral orchestration
    * instructions — e.g. a group supervisor's `<speaker>` instruction to a member —
@@ -277,7 +284,9 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * Never inferred from trigger or accepted from client/API parameters.
    */
   markTopicRunning?: boolean;
-  /** Maximum steps for the agent operation */
+  /** Most LLM calls of the run, the closing answer included; see `AgentState.maxLlmCalls` */
+  maxLlmCalls?: number;
+  /** Maximum steps for the agent operation: an LLM call is one, the tools it calls are another */
   maxSteps?: number;
   /**
    * Agents the user @-mentioned in this message (multi-mention). When present
@@ -400,7 +409,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   sentAt?: Date;
   /**
-   * Shared-agent visitor gate. Set ONLY by the shareChat router after the
+   * Shared-agent visitor gate. Set ONLY on the server after the
    * share access check — never client-passable. Restricts tools/memory/files at
    * operation-build time, denies device access, and scopes the visitor's rows.
    */

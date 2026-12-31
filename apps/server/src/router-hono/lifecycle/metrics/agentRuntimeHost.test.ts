@@ -5,6 +5,7 @@ import { getAgentLoopObservation } from '../../../utils/agentLoopObservation/reg
 import {
   AGENT_RUNTIME_HOST_OBSERVER,
   countNewTopic,
+  countRolloutFallback,
   countUnstarted,
   hostBridge,
   hostCall,
@@ -30,13 +31,39 @@ describe('Go turn host observation', () => {
         '{engine="legacy",reason="switch_off"} 2',
         '{engine="legacy",reason="switch_unreadable"} 0',
         '{engine="legacy",reason="not_deployed"} 0',
-        '{engine="legacy",reason="old_client"} 0',
+        '{engine="legacy",reason="group"} 0',
       ])
         expect(metrics).toContain(`lobehub_agent_runtime_new_topics_total${line}`);
     } finally {
       uninstall();
     }
     expect(() => countNewTopic('chosen')).not.toThrow();
+  });
+
+  it('counts what the rollout brought, and the rounds it cannot keep on the Go engine', async () => {
+    const registry = new Registry();
+    const uninstall = installAgentRuntimeHostMetrics([registry]);
+    try {
+      countNewTopic('rollout');
+      countRolloutFallback('caller_tools');
+      const metrics = await registry.metrics();
+      expect(metrics).toContain(
+        'lobehub_agent_runtime_new_topics_total{engine="go-v1",reason="rollout"} 1',
+      );
+      for (const [reason, count] of [
+        ['caller_tools', 1],
+        ['client_run', 0],
+        ['switch_off', 0],
+      ])
+        expect(metrics).toContain(
+          `lobehub_agent_runtime_rollout_fallbacks_total{reason="${reason}"} ${count}`,
+        );
+      // The labels are fixed lists: no topic and no user.
+      expect(metrics.match(/rollout_fallbacks_total\{[^}]*\}/g)).toHaveLength(9);
+    } finally {
+      uninstall();
+    }
+    expect(() => countRolloutFallback('client_run')).not.toThrow();
   });
 
   it('counts turns that end before the Go engine has them', async () => {

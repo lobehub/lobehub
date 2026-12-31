@@ -432,9 +432,7 @@ func (e *engine) contextSelections(message object) *userContent {
 		}
 	}
 	replies := filter(selections, func(s object) bool { return s.Get("source") == "message" })
-	background := filter(selections, func(s object) bool {
-		return s.Get("source") != "message" && (s.Get("source") != "mcpApp" || js.Truthy(e.params.mcpApps))
-	})
+	background := filter(selections, func(s object) bool { return s.Get("source") != "message" })
 	if len(replies)+len(background) == 0 {
 		return nil
 	}

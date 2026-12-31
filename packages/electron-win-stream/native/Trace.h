@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <share.h>
+
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
@@ -15,9 +17,8 @@ inline void Trace(const char *format, ...) {
   static FILE *file = [] {
     char path[MAX_PATH] = {};
     if (!GetEnvironmentVariableA("LOBEHUB_WIN_STREAM_TRACE", path, MAX_PATH)) return static_cast<FILE *>(nullptr);
-    FILE *opened = nullptr;
-    fopen_s(&opened, path, "a");
-    return opened;
+    // Shared, so the trace can be read while the stream runs.
+    return _fsopen(path, "a", _SH_DENYNO);
   }();
   if (!file) return;
   static std::mutex mutex;

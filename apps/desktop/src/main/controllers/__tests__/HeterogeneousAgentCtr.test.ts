@@ -4432,8 +4432,8 @@ describe('HeterogeneousAgentCtr', () => {
         secondOptions: { args: ['--provider', 'openai'] },
       },
       {
-        firstOptions: { env: { PI_ACCEPTANCE_CONFIG: 'first' } },
-        secondOptions: { env: { PI_ACCEPTANCE_CONFIG: 'second' } },
+        firstOptions: { env: { PI_ACCEPTANCE_CONFIG: 'first' } as Record<string, string> },
+        secondOptions: { env: { PI_ACCEPTANCE_CONFIG: 'second' } as Record<string, string> },
       },
       {
         firstOptions: { env: { LOBEHUB_TOPIC_ID: 'topic-1' } },

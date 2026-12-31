@@ -1,3 +1,4 @@
+import { AgentRuntimeErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRuntimeHost } from '../transport';
@@ -49,6 +50,7 @@ const pendingTool = {
 describe('requestHumanApprove', () => {
   let createToolMessage: ReturnType<typeof vi.fn>;
   let deleteMessage: ReturnType<typeof vi.fn>;
+  let findToolMessageIdByToolCallId: ReturnType<typeof vi.fn>;
   let query: ReturnType<typeof vi.fn>;
   let updateToolIntervention: ReturnType<typeof vi.fn>;
   let host: AgentRuntimeHost;
@@ -56,6 +58,7 @@ describe('requestHumanApprove', () => {
   beforeEach(() => {
     createToolMessage = vi.fn().mockResolvedValue({ id: 'tool-msg-1' });
     deleteMessage = vi.fn().mockResolvedValue(undefined);
+    findToolMessageIdByToolCallId = vi.fn().mockResolvedValue(undefined);
     query = vi.fn().mockResolvedValue([]);
     updateToolIntervention = vi.fn().mockResolvedValue(undefined);
 
@@ -68,7 +71,13 @@ describe('requestHumanApprove', () => {
         topicId: 'topic-1',
       },
       transports: {
-        messages: { createToolMessage, deleteMessage, query, updateToolIntervention },
+        messages: {
+          createToolMessage,
+          deleteMessage,
+          findToolMessageIdByToolCallId,
+          query,
+          updateToolIntervention,
+        },
         stream: { publishChunk: vi.fn(), publishEvent: vi.fn() },
       },
     } as unknown as AgentRuntimeHost;
@@ -144,7 +153,7 @@ describe('requestHumanApprove', () => {
     expect(createToolMessage.mock.calls[0][0]).toMatchObject({ parentId: 'assistant-previous' });
   });
 
-  it('does not create tool messages on the resume path', async () => {
+  it('does not create tool messages on the resume path and resolves them by indexed lookup', async () => {
     const instruction: Extract<AgentInstruction, { type: 'request_human_approve' }> = {
       parentMessageId: 'assistant-current',
       pendingToolsCalling: [pendingTool],
@@ -152,13 +161,13 @@ describe('requestHumanApprove', () => {
       type: 'request_human_approve',
     };
 
-    query.mockResolvedValue([
-      { id: 'tool-msg-existing', role: 'tool', tool_call_id: 'call_ask_1' },
-    ]);
+    findToolMessageIdByToolCallId.mockResolvedValue('tool-msg-existing');
 
     await requestHumanApprove(host)(instruction, createState());
 
     expect(createToolMessage).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+    expect(findToolMessageIdByToolCallId).toHaveBeenCalledWith('call_ask_1', 'assistant-current');
     expect(
       (host.transports.stream.publishChunk as ReturnType<typeof vi.fn>).mock.calls[0][0],
     ).toMatchObject({ toolMessageIds: { call_ask_1: 'tool-msg-existing' } });
@@ -189,10 +198,9 @@ describe('requestHumanApprove', () => {
         status: 'pending' as const,
       },
     };
-    query.mockResolvedValue([
-      { id: 'tool-msg-existing-1', role: 'tool', tool_call_id: 'call_ask_1' },
-      { id: 'tool-msg-existing-2', role: 'tool', tool_call_id: 'call_ask_2' },
-    ]);
+    findToolMessageIdByToolCallId.mockImplementation(async (toolCallId: string) =>
+      toolCallId === 'call_ask_1' ? 'tool-msg-existing-1' : 'tool-msg-existing-2',
+    );
 
     const result = await requestHumanApprove(host)(
       {
@@ -234,11 +242,14 @@ describe('requestHumanApprove', () => {
         },
         createState(),
       ),
-    ).rejects.toThrow(/partial or mixed durable intervention batch/);
+    ).rejects.toMatchObject({
+      errorType: AgentRuntimeErrorType.AgentRuntimeError,
+      message: expect.stringMatching(/partial or mixed durable intervention batch/),
+    });
     expect(updateToolIntervention).not.toHaveBeenCalled();
   });
 
-  it('fails closed when a resumed batch cannot locate every durable tool row', async () => {
+  it('fails closed with a structured AgentRuntimeError when a resumed batch cannot locate every durable tool row', async () => {
     const instruction: Extract<AgentInstruction, { type: 'request_human_approve' }> = {
       parentMessageId: 'assistant-current',
       pendingToolsCalling: [pendingTool],
@@ -246,10 +257,55 @@ describe('requestHumanApprove', () => {
       type: 'request_human_approve',
     };
 
-    await expect(requestHumanApprove(host)(instruction, createState())).rejects.toThrow(
-      /Missing durable tool message/,
-    );
+    await expect(requestHumanApprove(host)(instruction, createState())).rejects.toMatchObject({
+      errorType: AgentRuntimeErrorType.AgentRuntimeError,
+      message: expect.stringMatching(/Missing durable tool message/),
+    });
     expect(updateToolIntervention).not.toHaveBeenCalled();
+  });
+
+  it('propagates transport lookup failures instead of swallowing them into a missing-row error', async () => {
+    findToolMessageIdByToolCallId.mockRejectedValue(new Error('database connection lost'));
+
+    await expect(
+      requestHumanApprove(host)(
+        {
+          parentMessageId: 'assistant-current',
+          pendingToolsCalling: [pendingTool],
+          skipCreateToolMessage: true,
+          type: 'request_human_approve',
+        },
+        createState(),
+      ),
+    ).rejects.toThrow('database connection lost');
+    expect(updateToolIntervention).not.toHaveBeenCalled();
+  });
+
+  it('resolves durable tool rows in group runs even when query() would prune the source turn after placeholder deletion', async () => {
+    host.operation.groupId = 'group-1';
+    query.mockResolvedValue([]);
+    findToolMessageIdByToolCallId.mockResolvedValue('tool-msg-group-1');
+
+    const result = await requestHumanApprove(host)(
+      {
+        parentMessageId: 'assistant-source-turn',
+        pendingToolsCalling: [pendingTool],
+        skipCreateToolMessage: true,
+        type: 'request_human_approve',
+      },
+      createState({ pendingAssistantMessageId: 'assistant-placeholder-in-group' }),
+    );
+
+    expect(deleteMessage).toHaveBeenCalledWith('assistant-placeholder-in-group');
+    expect(query).not.toHaveBeenCalled();
+    expect(findToolMessageIdByToolCallId).toHaveBeenCalledWith(
+      'call_ask_1',
+      'assistant-source-turn',
+    );
+    expect(result.newState.pendingToolMessageIds).toEqual({
+      call_ask_1: 'tool-msg-group-1',
+    });
+    expect(result.newState.status).toBe('waiting_for_human');
   });
 
   describe('unconsumed assistant placeholder', () => {
@@ -266,9 +322,7 @@ describe('requestHumanApprove', () => {
     } as unknown as AgentInstruction;
 
     beforeEach(() => {
-      query.mockResolvedValue([
-        { id: 'tool-msg-existing', role: 'tool', tool_call_id: 'call_ask_1' },
-      ]);
+      findToolMessageIdByToolCallId.mockResolvedValue('tool-msg-existing');
     });
 
     it('retires the seeded placeholder when the run parks without calling the LLM', async () => {

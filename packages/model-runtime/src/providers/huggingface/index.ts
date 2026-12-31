@@ -1,12 +1,13 @@
 import { InferenceClient } from '@huggingface/inference';
 import { ModelProvider } from 'model-bank';
-import urlJoin from 'url-join';
 
 import { convertOpenAIMessagesToHFFormat } from '../../core/contextBuilders/huggingface';
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
+import { fetchWithProviderEvents } from '../../core/providerEvents';
 import { convertIterableToStream } from '../../core/streams';
 import { AgentRuntimeErrorType } from '../../types/error';
+import { joinBaseURL } from '../../utils/baseURL';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import type { HuggingFaceRouterResponse } from './type';
 
@@ -29,7 +30,7 @@ export const params = {
       const hfRes = client.chatCompletionStream(
         {
           endpointUrl: instance.baseURL
-            ? urlJoin(instance.baseURL, payload.model)
+            ? joinBaseURL(instance.baseURL, payload.model)
             : instance.baseURL,
           max_tokens: payload.max_tokens,
           messages: convertOpenAIMessagesToHFFormat(payload.messages),
@@ -45,7 +46,12 @@ export const params = {
                 : payload?.top_p
             : undefined,
         },
-        { signal: options?.signal },
+        {
+          ...(options?.onProviderEvent && {
+            fetch: fetchWithProviderEvents(options.onProviderEvent),
+          }),
+          signal: options?.signal,
+        },
       );
 
       return convertIterableToStream(hfRes);

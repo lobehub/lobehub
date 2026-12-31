@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "Esta galeria não tem imagens",
   "workingPanel.works.collectionUntitled": "Galeria sem título",
   "workingPanel.works.documentDeleted": "Este documento foi excluído",
-  "workingPanel.works.documentLoadError": "Falha ao carregar o documento",
   "workingPanel.works.empty": "Ainda não há trabalhos nesta conversa",
   "workingPanel.works.emptyVersions": "Ainda não há versões",
   "workingPanel.works.error": "Falha ao carregar os trabalhos",

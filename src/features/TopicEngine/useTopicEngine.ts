@@ -22,7 +22,7 @@ interface TopicEngineParams {
 /**
  * The engine that was chosen for a topic, by itself or by its agent. Nothing where there is no such
  * choice: a topic that does not exist yet takes the engine of its agent, an external agent has one
- * of its own, and a group and a guest cannot choose.
+ * of its own, a group and a guest cannot choose, and one the rollout brought was not chosen.
  */
 export const useTopicEngineChoice = ({
   agentId,
@@ -41,7 +41,9 @@ export const useTopicEngineChoice = ({
   const topic = stored ?? row;
   if (!topicId || !topic || isGroup || isGuestRun || isExternal) return;
   const { harness, harnessUpgrade } = topic.metadata ?? {};
-  if (!isOffered && harness !== 'go-v1' && !harnessUpgrade) return;
+  // The rollout brings topics of people who never saw this choice, and does not show it to them.
+  const isChosen = harnessUpgrade ? harnessUpgrade.source !== 'rollout' : harness === 'go-v1';
+  if (!isOffered && !isChosen) return;
   return chooseTopicHarness(setting as AgentHarnessSetting | undefined, topic).harness;
 };
 

@@ -169,14 +169,6 @@ describe('conversationSelectors', () => {
         expect(conversationSelectors.isSharePage(store)).toBe(true);
       });
 
-      it('should return true for a shared-agent visitor', () => {
-        const store = createMockState({
-          context: { agentId: 'session-1', agentShareId: 'agent-share-1', topicId: 'topic-1' },
-        });
-
-        expect(conversationSelectors.isSharePage(store)).toBe(true);
-      });
-
       it('should return false in the owner conversation', () => {
         const store = createMockState({
           context: { agentId: 'session-1', topicId: 'topic-1', threadId: null },

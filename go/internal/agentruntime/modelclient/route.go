@@ -11,17 +11,20 @@ import (
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // channel is one route made ready to be called.
 type channel struct {
-	call modelruntime.Call
+	call  modelruntime.Call
+	route *agentruntimev1.ModelRoute
 	// name is the provider the user chose, for errors.
 	name string
-	// guarded is the host of an address the user typed.
-	guarded string
+	// guarded is set when the user typed the address. All requests of the channel are
+	// then guarded, whatever host the vendor's runtime makes of it.
+	guarded bool
 	aws     *modelruntime.AWSCredentials
 	copilot *modelruntime.CopilotTokens
 	// retries is how often the vendor's library may repeat a request, negative
@@ -48,14 +51,14 @@ func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *
 		payload = payload.With("model", route.GetModel())
 	}
 	scope := request.Start.GetScope()
-	ch := &channel{name: route.GetProvider(), retries: -1, call: modelruntime.Call{
+	ch := &channel{route: route, name: route.GetProvider(), retries: -1, call: modelruntime.Call{
 		Payload: payload,
 		Options: modelruntime.Options{
 			User: scope.GetUserId(), TopicID: scope.GetTopicId(), SessionID: randomUUID(), ToolActivationContext: request.Activations,
 		},
 		Route: modelruntime.Route{
 			Provider: modelruntime.RuntimeOf(route.GetProvider(), api), APIType: api, RouterID: route.GetRouterId(), ChannelID: route.GetChannelId(),
-			Options: options, Rewrites: rewrites,
+			Options: options, Rewrites: rewrites, Price: u.price(request, route, route.PricingJson),
 		},
 		Env:     u.environment,
 		Catalog: u.Catalog,
@@ -74,6 +77,26 @@ func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *
 		return ch, nil
 	}
 	return ch, u.authorize(ctx, ch, route.GetCredential())
+}
+
+// price reads what the deployment says a call costs, nil when it says nothing.
+// What it cannot say is not looked up in the built-in list: a cost that is
+// missing gets noticed, one that is a little wrong does not.
+func (u *Upstream) price(request *engine.Request, route *agentruntimev1.ModelRoute, said *string) *modelruntime.Price {
+	if said == nil {
+		return nil
+	}
+	value, err := js.Parse(*said)
+	card := js.AsObject(value)
+	if card == nil && (err != nil || value != nil) {
+		u.Log.Warn("the price of a model call cannot be read, its cost is not recorded", about(request, route)...)
+	}
+	return &modelruntime.Price{Card: card}
+}
+
+// about names a call and its model in the log.
+func about(request *engine.Request, route *agentruntimev1.ModelRoute) []any {
+	return []any{observe.OperationID, request.Turn, "llmCall", request.LLMCall, "provider", route.GetProvider(), "model", route.GetModel()}
 }
 
 func (u *Upstream) environment(name string) (*string, bool) {
@@ -110,20 +133,24 @@ func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *agent
 		}
 	}
 	text := func(name string) string { return js.AsString(fields.Get(name)) }
-	if base := text("baseURL"); base != "" {
-		// White space alone is still an address, and an invalid one.
-		base = js.Trim(base)
-		address, err := url.Parse(base)
-		if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" {
-			return &modelruntime.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
+	if typed := text("baseURL"); typed != "" {
+		base, err := typedAddress(typed)
+		if err != nil {
+			return err
 		}
-		call.Options, ch.guarded = call.Options.With("baseURL", base), hostOf(address)
+		call.Options, ch.guarded = call.Options.With("baseURL", base), true
 	}
-	if base := text("baseURLOrAccountID"); base != "" {
-		call.Options = call.Options.With("baseURLOrAccountID", base)
-		if address, err := url.Parse(base); err == nil && address.Host != "" {
-			ch.guarded = hostOf(address)
+	if typed := text("baseURLOrAccountID"); typed != "" {
+		base := js.Trim(typed)
+		// The id of an account is used at Cloudflare itself.
+		if base == "" || modelruntime.IsCloudflareAddress(base) {
+			var err error
+			if base, err = typedAddress(typed); err != nil {
+				return err
+			}
+			ch.guarded = true
 		}
+		call.Options = call.Options.With("baseURLOrAccountID", base)
 	}
 	switch call.APIType {
 	case "bedrock":
@@ -150,6 +177,20 @@ func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *agent
 		call.APIKey = u.pick(text("apiKey"))
 	}
 	return nil
+}
+
+// lineBreaks are what a URL parser of the web leaves out anywhere in an address.
+var lineBreaks = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+
+// typedAddress cleans an address a user typed, once: what it returns is checked and
+// called. White space alone is still an address, and an invalid one.
+func typedAddress(typed string) (string, error) {
+	base := lineBreaks.Replace(js.Trim(typed))
+	address, err := url.Parse(base)
+	if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" {
+		return "", &modelruntime.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
+	}
+	return base, nil
 }
 
 // pick chooses one of several keys separated by commas.
@@ -228,8 +269,6 @@ func parseRewrites(text string) (modelruntime.Rewrites, error) {
 	}
 	return out, nil
 }
-
-func hostOf(address *url.URL) string { return strings.ToLower(address.Hostname()) }
 
 func randomUUID() string {
 	var b [16]byte

@@ -501,6 +501,7 @@ export function bindGatewayClientHandlers(
             cwd: request.cwd,
             denyToolPermissions: request.denyToolPermissions,
             deviceId: client.currentDeviceId,
+            ...(ownLogin ? {} : { getManagedAuthToken: () => getAuth().token }),
             handTools: request.handTools,
             imageList: request.imageList,
             jwt: request.jwt,

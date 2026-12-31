@@ -298,15 +298,11 @@ Client messages that target an op: verify the connection is subscribed to it (el
    taken from the op metadata already passed in (`topicId`, `threadId`, `agentId`,
    `groupId`, `taskId`, `scope`, `parentOperationId`, `mirrorToOperationId`,
    `rootOperationId` — only those that exist on the metadata; do not invent lookups).
-2. New tRPC procedures returning `{ token }` = `signUserJWT(<subject>)` (5m TTL, as today):
-   - `aiAgent.issueGatewayUserToken` — no input, subject `ctx.userId`.
-   - `shareChat.issueGatewayUserToken({ agentShareId })` — subject the visitor user id
-     resolved the same way `shareChat.refreshGatewayToken` resolves it (reuse its helper),
-     without requiring a running operation.
-     Keep `refreshGatewayToken` untouched (v1 path).
-3. `src/services/gatewayToken.ts` `issueGatewayUserToken()` and `src/services/shareChat.ts`
-   `issueGatewayUserToken(agentShareId)` wrappers.
-4. Tests for both procedures and the init body.
+2. New tRPC procedure `aiAgent.issueGatewayUserToken` returning `{ token }` =
+   `signUserJWT(ctx.userId)` (5m TTL, as today): no input, no running operation required.
+   Keep `refreshGatewayToken` untouched (v1 path).
+3. `src/services/gatewayToken.ts` `issueGatewayUserToken()` wrapper.
+4. Tests for the procedure and the init body.
 
 ## 6. Client package (`packages/agent-gateway-client`)
 
@@ -374,11 +370,9 @@ Behavior:
   _Update: the rollout gate (later the `agent_gateway_mux` feature flag) has been
   removed. Web takes v2 wherever `serverConfig.agentGatewayProtocol === 2`._
 - `GatewayActionImpl.createClient(options, ctx)` — when the flag is on, return
-  `createOperationClient(getMux(identity), operationId, {...})` where `identity` is
-  `'owner'` (getToken = `issueGatewayUserToken`) or `share:${agentShareId}`
-  (getToken = `shareChatService.issueGatewayUserToken(agentShareId)`); one
-  `GatewayMuxClient` per identity per page (module-level registry). Flag off ⇒ v1
-  `AgentStreamClient` exactly as today.
+  `createOperationClient(getMux(), operationId, {...})` (getToken =
+  `issueGatewayUserToken`); one `GatewayMuxClient` per page (module-level registry).
+  Flag off ⇒ v1 `AgentStreamClient` exactly as today.
 - `resume_complete{gap:true}` ⇒ run the same DB refetch as the `notify_update` handler
   (`fetchAndReplaceMessages`) for the op's topic.
 - The rest of `connectToGateway` / `reconnectToGatewayOperation` / event handler stays.

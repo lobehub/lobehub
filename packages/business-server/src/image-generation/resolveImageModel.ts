@@ -1,8 +1,18 @@
 import type { EnabledImageProviderModels } from '@/utils/defaultImageModel';
 
+export interface ResolveBusinessImageSizingParams {
+  aspectRatio?: string;
+  height?: number;
+  resolution?: string;
+  size?: string;
+  width?: number;
+}
+
 export interface ResolveBusinessImageModelParams {
   getEnabledProviderModels: () => Promise<EnabledImageProviderModels[]>;
   hasReferenceImage: boolean;
+  /** Validated sizing fields extracted from caller params, when present. */
+  imageParams?: ResolveBusinessImageSizingParams;
   model?: string;
   prompt: string;
   provider?: string;

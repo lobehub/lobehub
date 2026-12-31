@@ -53,6 +53,7 @@ import { idGenerator } from '../utils/idGenerator';
 import { createdAt, softDeleteColumns, timestamptz, updatedAt } from './_helpers';
 import { agents } from './agent';
 import { agentOperations } from './agentOperations';
+import { devices } from './device';
 import { files } from './file';
 import { projects } from './project';
 import { topics } from './topic';
@@ -316,6 +317,8 @@ export const channelMemberGrants = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     deviceId: varchar('device_id', { length: 64 }).notNull(),
+    /** Canonical `devices.id` anchor; `SET NULL` on delete preserves grant audit history. */
+    deviceUuid: uuid('device_uuid').references(() => devices.id, { onDelete: 'set null' }),
     /** Canonical path, so `/repo` and `/repo/` bind to the same grant. */
     workingDirectory: text('working_directory').notNull(),
     /** Person who pulled the member in or switched its environment. */
@@ -332,6 +335,9 @@ export const channelMemberGrants = pgTable(
   (t) => [
     uniqueIndex('channel_member_grants_member_unique').on(t.memberId),
     index('channel_member_grants_owner_status_idx').on(t.deviceOwnerId, t.status),
+    index('channel_member_grants_device_uuid_idx')
+      .on(t.deviceUuid)
+      .where(sql`${t.deviceUuid} IS NOT NULL`),
     foreignKey({
       columns: [t.channelId, t.memberId],
       foreignColumns: [channelMembers.channelId, channelMembers.id],

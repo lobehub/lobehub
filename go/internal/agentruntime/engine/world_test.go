@@ -63,6 +63,8 @@ type world struct {
 	shown  []Update
 	// pieces arrive before each reply.
 	pieces []modelruntime.Event
+	// during sends more of the answer, whenever it wants to.
+	during func(receive func(modelruntime.Event) error)
 	// look is asked while something is shown.
 	look      func(Update)
 	settled   []*agentruntimev1.TurnEvent
@@ -78,14 +80,20 @@ type world struct {
 	// everywhere counts what the worker asks others as well.
 	everywhere bool
 
-	denied    string
-	allowing  func()
-	revoked   []string
-	images    []string
-	refreshed []object
+	denied *store.Denied
+	// owner says why the account of the turn may not be used, ownerReads how often
+	// that was asked.
+	owner      *store.Denied
+	ownerReads int
+	allowing   func()
+	revoked    []string
+	images     []string
+	refreshed  []object
 	// looked are the questions of what changed without a call, answered by facts.
 	looked []object
 	facts  func(question object) (object, error)
+	// absent says that no host answers this question of the engine.
+	absent func(api string) bool
 	// anchor says what a message that joins follows, or that nobody knows.
 	anchor    func(asked int) (string, error)
 	anchored  int
@@ -108,6 +116,10 @@ type world struct {
 	refuse func() error
 	// outage is how long the host may be out of reach, 0 for as usual.
 	outage time.Duration
+	// patience is how long people wait before they are told, zero for as usual.
+	patience Patience
+	// recheck is how often a long reply looks whether its people still may.
+	recheck time.Duration
 	// objects is where large parts of the state go, nil for Redis.
 	objects state.Objects
 
@@ -227,6 +239,9 @@ func (w *world) Call(ctx context.Context, r *Request, receive func(modelruntime.
 			return nil, err
 		}
 	}
+	if w.during != nil {
+		w.during(receive)
+	}
 	w.mu.Lock()
 	next := w.replies[min(len(w.requests), len(w.replies)-1)]
 	w.requests = append(w.requests, r)
@@ -241,6 +256,9 @@ func (w *world) ExecuteTool(ctx context.Context, r *agentruntimev1.ExecuteToolRe
 	if r.GetInternal() {
 		if err := w.asked(ctx); err != nil {
 			return err
+		}
+		if w.absent != nil && w.absent(r.GetApiName()) {
+			return connect.NewError(connect.CodeUnavailable, errors.New("connection refused"))
 		}
 		return w.internal(r, receive)
 	}
@@ -346,9 +364,9 @@ func (w *world) OnTurnEvent(_ context.Context, event *agentruntimev1.TurnEvent) 
 	return nil
 }
 
-func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (string, error) {
+func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (*store.Denied, error) {
 	if err := w.asked(ctx); err != nil {
-		return "", err
+		return nil, err
 	}
 	if w.allowing != nil {
 		w.allowing()
@@ -356,6 +374,13 @@ func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (st
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.denied, nil
+}
+
+func (w *world) OwnerDenied(context.Context, *agentruntimev1.StartRequest) *store.Denied {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.ownerReads++
+	return w.owner
 }
 
 func (w *world) Load(_ context.Context, _ string, ids []string) (map[string]object, error) {
@@ -509,7 +534,7 @@ func (w *world) engine() (leave, kill func()) {
 	e := New(w.ledger(""), Config{
 		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
-		Outage: w.outage, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
+		Outage: w.outage, Recheck: w.recheck, Patience: w.patience, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
 		}),

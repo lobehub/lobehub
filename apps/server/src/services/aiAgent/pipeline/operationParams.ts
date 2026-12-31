@@ -17,11 +17,13 @@ export type OperationRequest = Pick<
   | 'disabledPluginIds'
   | 'discordContext'
   | 'enableExpertise'
+  | 'engineNote'
   | 'evalContext'
   | 'evalRuntime'
   | 'includeFinalState'
   | 'initialLlmCalls'
   | 'initialStepCount'
+  | 'maxLlmCalls'
   | 'maxSteps'
   | 'oauthClientId'
   | 'operationId'
@@ -83,11 +85,13 @@ export const buildOperationParams = (
     clientIp,
     disabledPluginIds,
     discordContext,
+    engineNote,
     enableExpertise,
     evalContext,
     evalRuntime,
     initialLlmCalls,
     initialStepCount,
+    maxLlmCalls,
     maxSteps,
     oauthClientId,
     operationId,
@@ -206,6 +210,7 @@ export const buildOperationParams = (
       ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
       defaultTaskAssigneeAgentId: appContext?.defaultTaskAssigneeAgentId,
       documentId: appContext?.documentId,
+      engineNote,
       groupId: appContext?.groupId,
       isSubAgent: appContext?.isSubAgent,
       // Persist the orchestration role on state.metadata so the
@@ -237,6 +242,7 @@ export const buildOperationParams = (
     enableExpertise,
     initialLlmCalls,
     initialStepCount,
+    maxLlmCalls,
     maxSteps,
     timeLimitMs,
     modelRuntimeConfig: { ...modelCapabilities, model, provider },

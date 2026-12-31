@@ -19,6 +19,9 @@ GRANT SELECT ON
   resource_permissions, topic_shares, workspace_members, workspace_user_settings,
   workspaces
 TO lobehub_agent_runtime;
+-- Who was let in to a share by card, and which accounts are banned.
+GRANT SELECT (share_id, user_id, revoked_at) ON agent_share_grants TO lobehub_agent_runtime;
+GRANT SELECT (id, banned, ban_expires) ON users TO lobehub_agent_runtime;
 -- A file is told which message it belongs to, unless it was put somewhere else.
 GRANT UPDATE (metadata, ref_id, ref_type, updated_at) ON files TO lobehub_agent_runtime;
 GRANT SELECT (file_id) ON agents_files, knowledge_base_files TO lobehub_agent_runtime;

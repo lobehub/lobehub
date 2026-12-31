@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { AgentHarness, LobeAgentChatConfig } from '../agent/chatConfig';
+import type { AgentHarness, LobeAgentChatConfig, TopicHarnessChange } from '../agent/chatConfig';
 import type { CreateThreadWithMessageParams } from '../aiChat';
 import type { DeviceUnavailableErrorData } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -13,6 +13,7 @@ import type { ChatTopic, ChatTopicBotContext } from '../topic';
 export * from './credentialFacts';
 export * from './initRequest';
 export * from './modelFacts';
+export * from './modelWait';
 export * from './turn';
 export * from './turnBrowserTiming';
 export * from './turnOperationTiming';
@@ -361,7 +362,7 @@ export interface ExecAgentParams {
   appContext?: ExecAgentAppContext;
   /** Whether to auto-start execution after creating operation (default: true) */
   autoStart?: boolean;
-  /** Supported execution paths. The server chooses the owner; clients cannot force it. */
+  /** What the client can show. It never chooses the engine, and a run is the same without it. */
   clientCapabilities?: string[];
   /** Client-minted ids for the rows this run creates (fresh sends only). */
   clientIds?: ExecAgentClientIds;
@@ -489,8 +490,6 @@ export interface ExecAgentParams {
 export interface ScheduleAgentRunParams {
   /** The agent ID to run (either agentId or slug is required) */
   agentId?: string;
-  /** See {@link ExecAgentParams.clientCapabilities}. */
-  clientCapabilities?: string[];
   /** File IDs of already-uploaded attachments to attach when the run fires */
   fileIds?: string[];
   /** Group to file the topic under, when scheduling from a group conversation */
@@ -542,6 +541,11 @@ export interface ExecAgentResult {
    * member can be the supervisor agent itself.
    */
   groupMemberContinuation?: boolean;
+  /**
+   * The rollout brought the topic to its engine, which nobody chose. The topic records it, and a
+   * client that has not read the topic since adds it to its own copy.
+   */
+  harnessUpgrade?: TopicHarnessChange;
   /**
    * External heterogeneous producer for this run. `null` explicitly denotes
    * the normal AgentRuntime path; `undefined` is reserved for rolling clients

@@ -540,8 +540,12 @@ const TopicItemRow = memo<TopicItemRowProps>(
       // so its clock outranks the other states.
       if (isScheduled) {
         const visual = TOPIC_STATUS_VISUALS.scheduled;
-        const runAt = metadata?.scheduledRun?.runAt;
+        const scheduledRun = metadata?.scheduledRun;
+        const runAt = scheduledRun?.runAt;
         const icon = <Icon icon={visual.icon} size={'small'} style={{ color: visual.color }} />;
+        if (scheduledRun?.kind === 'waiting_run_slot') {
+          return <Tooltip title={t('waitingRunSlotStatusTip')}>{icon}</Tooltip>;
+        }
         return runAt ? (
           <Tooltip title={t('scheduledStatusTip', { time: dayjs(runAt).format('MM-DD HH:mm') })}>
             {icon}

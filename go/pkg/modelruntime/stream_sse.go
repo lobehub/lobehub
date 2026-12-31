@@ -24,12 +24,21 @@ type serverEvent struct {
 type byteSource struct {
 	body   io.Reader
 	buffer [32 << 10]byte
-	// heard is told of what arrives: every event, or every read of a format
-	// without events.
+	// heard is told of what arrives: every line of server-sent events, or every
+	// read of another format.
 	heard func()
 	// events is set by a reader that calls event itself, so that what lies
 	// between the events does not count.
 	events bool
+	lines  *eventLines
+}
+
+// serverSent says that the body holds server-sent events. The legacy engine only
+// takes the comments out for who listens, and some readers then answer otherwise.
+func (s *byteSource) serverSent() {
+	if s.heard != nil {
+		s.lines = &eventLines{}
+	}
 }
 
 // event is called for every event, whatever is in it.
@@ -43,11 +52,18 @@ func (s *byteSource) event() {
 func (s *byteSource) next() ([]byte, *ModelError) {
 	for {
 		n, err := s.body.Read(s.buffer[:])
+		chunk := s.buffer[:n]
+		switch {
+		case s.lines != nil:
+			chunk = s.lines.withoutComments(chunk, s.event)
+		case n > 0 && !s.events:
+			s.event()
+		}
+		if len(chunk) > 0 {
+			return chunk, nil
+		}
 		if n > 0 {
-			if !s.events {
-				s.event()
-			}
-			return s.buffer[:n], nil
+			continue
 		}
 		if errors.Is(err, io.EOF) {
 			return nil, nil
@@ -56,6 +72,61 @@ func (s *byteSource) next() ([]byte, *ModelError) {
 			return nil, lostConnection(err)
 		}
 	}
+}
+
+// eventLines follows the lines of server-sent events across the reads. The
+// legacy engine has the same rules in core/providerEvents.ts.
+type eventLines struct{ at linePlace }
+
+type linePlace int
+
+const (
+	lineStart linePlace = iota
+	inLine
+	inComment
+	// afterComment is behind a \r, whose \n may follow.
+	afterComment
+)
+
+// withoutComments takes the comments out of a read, in place, and calls line
+// for every line that ends in it and is not blank. A comment is the sign of
+// life of a provider that has nothing to say yet, but some of the readers lose
+// an event that comes right after one.
+func (l *eventLines) withoutComments(chunk []byte, line func()) []byte {
+	kept := chunk[:0]
+	for _, c := range chunk {
+		if l.at == afterComment {
+			l.at = lineStart
+			if c == '\n' {
+				continue
+			}
+		}
+		switch {
+		case c != '\n' && c != '\r':
+			if l.at == lineStart {
+				l.at = inLine
+				if c == ':' {
+					l.at = inComment
+				}
+			}
+		case l.at == inComment:
+			line()
+			l.at = lineStart
+			if c == '\r' {
+				l.at = afterComment
+			}
+			continue
+		default:
+			if l.at == inLine {
+				line()
+			}
+			l.at = lineStart
+		}
+		if l.at != inComment {
+			kept = append(kept, c)
+		}
+	}
+	return kept
 }
 
 func lostConnection(err error) *ModelError {
@@ -169,13 +240,12 @@ func serverEvents(source *byteSource, yield func(serverEvent) bool) *ModelError 
 		events  eventDecoder
 		stopped bool
 	)
-	source.events = true
+	source.serverSent()
 	deliver := func(line string) {
 		if stopped {
 			return
 		}
 		if event, ok := events.line(line); ok {
-			source.event()
 			stopped = !yield(event)
 		}
 	}

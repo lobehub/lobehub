@@ -1,3 +1,5 @@
+import type { GatewayClient } from '@lobechat/device-gateway-client';
+
 import type { resolveToken } from '../../auth/resolveToken';
 import {
   MANAGED_DEVICE_SECRET_ENV,
@@ -8,6 +10,7 @@ import {
   readManagedDeviceConfig,
   readManagedTokenPrincipal,
 } from '../../device/managed';
+import { ManagedDisconnectWatchdog } from '../../device/managedDisconnectWatchdog';
 
 interface ManagedFlagOptions {
   daemon?: boolean;
@@ -109,4 +112,75 @@ export async function startManagedDevice(logger: {
     process.exit(1);
     throw new Error('process.exit', { cause: err });
   }
+}
+
+export interface ManagedConnectionLifecycle {
+  armDisconnectWatchdog: () => void;
+  exit: (message: string) => void;
+  handleAuthFailed: (reason: string) => Promise<void>;
+  onConnected: () => void;
+  onDisconnected: () => void;
+  stop: () => void;
+}
+
+export function createManagedConnectionLifecycle(options: {
+  cleanup: () => void;
+  client: GatewayClient;
+  error: (msg: string) => void;
+  info: (msg: string) => void;
+  isBusy: () => boolean;
+  session: ManagedTokenSession;
+}): ManagedConnectionLifecycle {
+  const { cleanup, client, error, info, isBusy, session } = options;
+
+  // A scheduled refresh, auth handler, and disconnect watchdog can all decide
+  // to exit; tear down and exit only once.
+  let exiting = false;
+  const exit = (message: string) => {
+    if (exiting) return;
+    exiting = true;
+    error(message);
+    cleanup();
+    process.exit(1);
+  };
+
+  // One token refresh per rejected connection. A token the gateway rejects
+  // right after it was issued will not get better by retrying, so exit and let
+  // the platform restart the agent.
+  let authRetried = false;
+
+  // If the gateway connection stays down continuously while idle, exit so
+  // `rc-kube` restarts a fresh agent instead of stranding a zombie Pod.
+  const disconnectWatchdog = new ManagedDisconnectWatchdog({
+    isBusy,
+    logger: { info },
+    onExit: (reason) => exit(reason),
+  });
+
+  const handleAuthFailed = async (reason: string) => {
+    if (authRetried) {
+      exit(`The gateway rejected the managed device token: ${reason}`);
+      return;
+    }
+    authRetried = true;
+    info(`Authentication failed (${reason}). Getting a new managed device token...`);
+    try {
+      await session.refreshNow();
+      await client.reconnect();
+    } catch (err) {
+      exit((err as Error).message);
+    }
+  };
+
+  return {
+    armDisconnectWatchdog: () => disconnectWatchdog.markDisconnected(),
+    exit,
+    handleAuthFailed,
+    onConnected: () => {
+      authRetried = false;
+      disconnectWatchdog.markConnected();
+    },
+    onDisconnected: () => disconnectWatchdog.markDisconnected(),
+    stop: () => disconnectWatchdog.stop(),
+  };
 }

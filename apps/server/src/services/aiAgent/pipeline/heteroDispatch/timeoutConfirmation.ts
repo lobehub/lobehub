@@ -1,3 +1,4 @@
+import { ChatErrorType } from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -48,7 +49,12 @@ export const confirmTimedOutDispatch = async (
     deps.db,
     deps.userId,
     deps.workspaceId,
-  ).settleUnconfirmedRunning(run.operationId, dispatchedAt);
+  ).settleUnconfirmedRunning(run.operationId, dispatchedAt, {
+    ...(finalize.deviceRoute && { deviceRoute: finalize.deviceRoute }),
+    ...(finalize.dispatchCode && { code: finalize.dispatchCode }),
+    message: finalize.message,
+    type: String(finalize.errorType ?? ChatErrorType.ServerAgentRuntimeError),
+  });
   if (!settled) {
     log('confirmTimedOutDispatch: op=%s started or settled, keeping it', run.operationId);
     return 'confirmed';

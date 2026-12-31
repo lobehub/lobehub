@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,6 +80,9 @@ func newEdge(t *testing.T) *edge {
 func (w *edge) restart() {
 	t := w.t // The Worker outlives a subtest.
 	t.Helper()
+	// The new Worker may deliver a late result before its token is known here.
+	w.inbox.Lock()
+	defer w.inbox.Unlock()
 	if w.peer != nil {
 		w.peer.Stop()
 	}
@@ -350,6 +354,33 @@ func TestWorker(t *testing.T) {
 		expect(t, w.run(call), "written before the restart", true, "")
 	})
 
+	t.Run("the result of a call that takes long", func(t *testing.T) {
+		ctx, leave := context.WithCancelCause(t.Context())
+		call := numbered(request(localSystem, "writeFile", `{"path":"a","content":"b"}`), "waits")
+		first := w.start(ctx, call)
+		id := l.next("tool_call_request").RequestID
+		leave(errors.New("the worker leaves"))
+		<-first
+		counting := &counting{Client: w.client}
+		runner, got, ended := w.runner(), reply{}, make(chan time.Time, 1)
+		runner.Gateway = counting
+		go func() {
+			got.err = runner.ExecuteTool(t.Context(), call, func(event *agentruntimev1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+			ended <- time.Now()
+		}()
+		time.Sleep(3 * time.Second)
+		answered := time.Now()
+		l.answer(id, `{"content":"written slowly","success":true}`)
+		late := (<-ended).Sub(answered)
+		expect(t, got, "written slowly", true, "")
+		// A Worker from before probes could wait is asked again and again.
+		if asked := counting.probes.Load(); asked == 1 && late > time.Second || asked > 10 {
+			t.Errorf("came %s after the answer of the device, asked %d times", late, asked)
+		} else {
+			t.Logf("came %s after the answer of the device, asked %d times", late, asked)
+		}
+	})
+
 	t.Run("large files", func(t *testing.T) {
 		// A line break is escaped twice on the way, so that the second frame is
 		// close to the 32 MiB that a Worker can receive.
@@ -401,6 +432,17 @@ func plain(t *testing.T, value map[string]any) any {
 		t.Fatal(err)
 	}
 	return parsed
+}
+
+// counting counts the probes.
+type counting struct {
+	devicegateway.Client
+	probes atomic.Int32
+}
+
+func (c *counting) Probe(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
+	c.probes.Add(1)
+	return c.Client.Probe(ctx, request)
 }
 
 // moving is a gateway whose device reconnects after the first lookup.

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/agentruntime/v1/input.proto.
  */
 export const file_lobehub_agentruntime_v1_input: GenFile = /*@__PURE__*/
-  fileDesc("CiNsb2JlaHViL2FnZW50cnVudGltZS92MS9pbnB1dC5wcm90bxIXbG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEingMKCVR1cm5TY29wZRIPCgd1c2VyX2lkGAEgASgJEhkKDHdvcmtzcGFjZV9pZBgCIAEoCUgAiAEBEhAKCGFnZW50X2lkGAMgASgJEhAKCHRvcGljX2lkGAQgASgJEhYKCXRocmVhZF9pZBgFIAEoCUgBiAEBEhEKCWJyYW5jaF9pZBgGIAEoCRITCgtoaXN0b3J5X3JldhgHIAEoBBISCgpnZW5lcmF0aW9uGAggASgEEg8KB3RyaWdnZXIYCSABKAkSGwoOcGFyZW50X3R1cm5faWQYCiABKAlIAogBARIfChJwYXJlbnRfZGlzcGF0Y2hfaWQYCyABKAlIA4gBARIVCghncm91cF9pZBgMIAEoCUgEiAEBEjEKB3Zpc2l0b3IYDSABKAsyIC5sb2JlaHViLmFnZW50cnVudGltZS52MS5WaXNpdG9yQg8KDV93b3Jrc3BhY2VfaWRCDAoKX3RocmVhZF9pZEIRCg9fcGFyZW50X3R1cm5faWRCFQoTX3BhcmVudF9kaXNwYXRjaF9pZEILCglfZ3JvdXBfaWQiRAoHVmlzaXRvchIPCgd1c2VyX2lkGAEgASgJEhAKCHNoYXJlX2lkGAIgASgJEhYKDmNhbl91c2VfZGV2aWNlGAMgASgIIskBCgtUdXJuQ29udGV4dBIbChNmaXJzdF9tZXNzYWdlc19qc29uGAEgASgJEhYKDm1hdGVyaWFsc19qc29uGAIgASgJEk8KDnNuYXBzaG90c19qc29uGAMgAygLMjcubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuVHVybkNvbnRleHQuU25hcHNob3RzSnNvbkVudHJ5GjQKElNuYXBzaG90c0pzb25FbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIoACCgdUb29sc2V0EhQKDGNhdGFsb2dfaGFzaBgBIAEoCRIUCgxjYXRhbG9nX2pzb24YAiABKAkSLAoFdG9vbHMYAyADKAsyHS5sb2JlaHViLmFnZW50cnVudGltZS52MS5Ub29sEhgKEGRlZmluaXRpb25zX2pzb24YBCABKAkSEwoLZW5hYmxlZF9pZHMYBSADKAkSLwoGZGV2aWNlGAYgASgLMh8ubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuRGV2aWNlEjsKCnJlcGVhdGFibGUYByADKAsyJy5sb2JlaHViLmFnZW50cnVudGltZS52MS5SZXBlYXRhYmxlVG9vbCIyCg5SZXBlYXRhYmxlVG9vbBISCgppZGVudGlmaWVyGAEgASgJEgwKBGFwaXMYAiADKAkiUwoEVG9vbBISCgppZGVudGlmaWVyGAEgASgJEhUKDW1hbmlmZXN0X2pzb24YAiABKAkSDgoGc291cmNlGAMgASgJEhAKCGV4ZWN1dG9yGAQgASgJIkIKBkRldmljZRIKCgJpZBgBIAEoCRIZChF3b3JraW5nX2RpcmVjdG9yeRgCIAEoCRIRCglpbmZvX2pzb24YAyABKAkicAoIQXBwcm92YWwSDAoEbW9kZRgBIAEoCRISCgphbGxvd19saXN0GAIgAygJEhIKCnVuYXR0ZW5kZWQYAyABKAgSGwoOYmxhY2tsaXN0X2pzb24YBCABKAlIAIgBAUIRCg9fYmxhY2tsaXN0X2pzb24isAIKCk1vZGVsUm91dGUSEAoIcHJvdmlkZXIYASABKAkSDQoFbW9kZWwYAiABKAkSEAoIYXBpX3R5cGUYAyABKAkSFAoMb3B0aW9uc19qc29uGAQgASgJEhEKCWNhcmRfanNvbhgFIAEoCRI3CgpjcmVkZW50aWFsGAYgASgLMiMubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuQ3JlZGVudGlhbBIOCgZiaWxsZWQYByABKAgSFQoNcmV3cml0ZXNfanNvbhgIIAEoCRIQCghyZXZpc2lvbhgJIAEoCRIRCglyb3V0ZXJfaWQYCiABKAkSEgoKY2hhbm5lbF9pZBgLIAEoCRItCgVyZWxheRgMIAEoCzIeLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLlJlbGF5IiEKBVJlbGF5EhgKEHJ1bnRpbWVfcHJvdmlkZXIYASABKAkiNQoKQ3JlZGVudGlhbBIOCgZzZWFsZWQYASABKAwSFwoPcHJvdmlkZXJfcm93X2lkGAIgASgJIloKC0NvbXByZXNzaW9uEg8KB2VuYWJsZWQYASABKAgSOgoNc3VtbWFyeV9yb3V0ZRgCIAEoCzIjLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLk1vZGVsUm91dGUicgoKVHVybkxpbWl0cxIRCgltYXhfc3RlcHMYASABKA0SEAoIbWF4X2Nvc3QYAiABKAESEwoLZGVhZGxpbmVfbXMYAyABKAMSGQoRcmVzdWx0X21heF9sZW5ndGgYBCABKA0SDwoHc3RvcF9tcxgFIAEoAyJGCgtUcmFjZVBvbGljeRIOCgZyZWNvcmQYASABKAgSDgoGcHJlZml4GAIgASgJEhcKD2NhcHR1cmVfc2lnbmFscxgDIAEoCELxAQobY29tLmxvYmVodWIuYWdlbnRydW50aW1lLnYxQgpJbnB1dFByb3RvUAFaSGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViL2dvL2dlbi9sb2JlaHViL2FnZW50cnVudGltZS92MTthZ2VudHJ1bnRpbWV2MaICA0xBWKoCF0xvYmVodWIuQWdlbnRydW50aW1lLlYxygIXTG9iZWh1YlxBZ2VudHJ1bnRpbWVcVjHiAiNMb2JlaHViXEFnZW50cnVudGltZVxWMVxHUEJNZXRhZGF0YeoCGUxvYmVodWI6OkFnZW50cnVudGltZTo6VjFiBnByb3RvMw");
+  fileDesc("CiNsb2JlaHViL2FnZW50cnVudGltZS92MS9pbnB1dC5wcm90bxIXbG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEi2AMKCVR1cm5TY29wZRIPCgd1c2VyX2lkGAEgASgJEhkKDHdvcmtzcGFjZV9pZBgCIAEoCUgAiAEBEhAKCGFnZW50X2lkGAMgASgJEhAKCHRvcGljX2lkGAQgASgJEhYKCXRocmVhZF9pZBgFIAEoCUgBiAEBEhEKCWJyYW5jaF9pZBgGIAEoCRITCgtoaXN0b3J5X3JldhgHIAEoBBISCgpnZW5lcmF0aW9uGAggASgEEg8KB3RyaWdnZXIYCSABKAkSGwoOcGFyZW50X3R1cm5faWQYCiABKAlIAogBARIfChJwYXJlbnRfZGlzcGF0Y2hfaWQYCyABKAlIA4gBARIVCghncm91cF9pZBgMIAEoCUgEiAEBEjEKB3Zpc2l0b3IYDSABKAsyIC5sb2JlaHViLmFnZW50cnVudGltZS52MS5WaXNpdG9yEjgKC2VuZ2luZV9ub3RlGA4gASgLMiMubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuRW5naW5lTm90ZUIPCg1fd29ya3NwYWNlX2lkQgwKCl90aHJlYWRfaWRCEQoPX3BhcmVudF90dXJuX2lkQhUKE19wYXJlbnRfZGlzcGF0Y2hfaWRCCwoJX2dyb3VwX2lkIlgKCkVuZ2luZU5vdGUSCgoCYnkYASABKAkSEgoFc2hhcmUYAiABKAlIAIgBARIUCgdwZXJjZW50GAMgASgBSAGIAQFCCAoGX3NoYXJlQgoKCF9wZXJjZW50IkQKB1Zpc2l0b3ISDwoHdXNlcl9pZBgBIAEoCRIQCghzaGFyZV9pZBgCIAEoCRIWCg5jYW5fdXNlX2RldmljZRgDIAEoCCLJAQoLVHVybkNvbnRleHQSGwoTZmlyc3RfbWVzc2FnZXNfanNvbhgBIAEoCRIWCg5tYXRlcmlhbHNfanNvbhgCIAEoCRJPCg5zbmFwc2hvdHNfanNvbhgDIAMoCzI3LmxvYmVodWIuYWdlbnRydW50aW1lLnYxLlR1cm5Db250ZXh0LlNuYXBzaG90c0pzb25FbnRyeRo0ChJTbmFwc2hvdHNKc29uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKAAgoHVG9vbHNldBIUCgxjYXRhbG9nX2hhc2gYASABKAkSFAoMY2F0YWxvZ19qc29uGAIgASgJEiwKBXRvb2xzGAMgAygLMh0ubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuVG9vbBIYChBkZWZpbml0aW9uc19qc29uGAQgASgJEhMKC2VuYWJsZWRfaWRzGAUgAygJEi8KBmRldmljZRgGIAEoCzIfLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLkRldmljZRI7CgpyZXBlYXRhYmxlGAcgAygLMicubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuUmVwZWF0YWJsZVRvb2wiMgoOUmVwZWF0YWJsZVRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIMCgRhcGlzGAIgAygJIlMKBFRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEg4KBnNvdXJjZRgDIAEoCRIQCghleGVjdXRvchgEIAEoCSJCCgZEZXZpY2USCgoCaWQYASABKAkSGQoRd29ya2luZ19kaXJlY3RvcnkYAiABKAkSEQoJaW5mb19qc29uGAMgASgJInAKCEFwcHJvdmFsEgwKBG1vZGUYASABKAkSEgoKYWxsb3dfbGlzdBgCIAMoCRISCgp1bmF0dGVuZGVkGAMgASgIEhsKDmJsYWNrbGlzdF9qc29uGAQgASgJSACIAQFCEQoPX2JsYWNrbGlzdF9qc29uItwCCgpNb2RlbFJvdXRlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhAKCGFwaV90eXBlGAMgASgJEhQKDG9wdGlvbnNfanNvbhgEIAEoCRIRCgljYXJkX2pzb24YBSABKAkSNwoKY3JlZGVudGlhbBgGIAEoCzIjLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLkNyZWRlbnRpYWwSDgoGYmlsbGVkGAcgASgIEhUKDXJld3JpdGVzX2pzb24YCCABKAkSEAoIcmV2aXNpb24YCSABKAkSEQoJcm91dGVyX2lkGAogASgJEhIKCmNoYW5uZWxfaWQYCyABKAkSLQoFcmVsYXkYDCABKAsyHi5sb2JlaHViLmFnZW50cnVudGltZS52MS5SZWxheRIZCgxwcmljaW5nX2pzb24YDSABKAlIAIgBAUIPCg1fcHJpY2luZ19qc29uIiEKBVJlbGF5EhgKEHJ1bnRpbWVfcHJvdmlkZXIYASABKAkiNQoKQ3JlZGVudGlhbBIOCgZzZWFsZWQYASABKAwSFwoPcHJvdmlkZXJfcm93X2lkGAIgASgJInEKC0NvbXByZXNzaW9uEg8KB2VuYWJsZWQYASABKAgSOgoNc3VtbWFyeV9yb3V0ZRgCIAEoCzIjLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLk1vZGVsUm91dGUSFQoNc3VtbWFyeV9tb2RlbBgDIAEoCSKJAQoKVHVybkxpbWl0cxIRCgltYXhfc3RlcHMYASABKA0SEAoIbWF4X2Nvc3QYAiABKAESEwoLZGVhZGxpbmVfbXMYAyABKAMSGQoRcmVzdWx0X21heF9sZW5ndGgYBCABKA0SDwoHc3RvcF9tcxgFIAEoAxIVCg1tYXhfbGxtX2NhbGxzGAYgASgNIkYKC1RyYWNlUG9saWN5Eg4KBnJlY29yZBgBIAEoCBIOCgZwcmVmaXgYAiABKAkSFwoPY2FwdHVyZV9zaWduYWxzGAMgASgIQvEBChtjb20ubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjFCCklucHV0UHJvdG9QAVpIZ2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvYWdlbnRydW50aW1lL3YxO2FnZW50cnVudGltZXYxogIDTEFYqgIXTG9iZWh1Yi5BZ2VudHJ1bnRpbWUuVjHKAhdMb2JlaHViXEFnZW50cnVudGltZVxWMeICI0xvYmVodWJcQWdlbnRydW50aW1lXFYxXEdQQk1ldGFkYXRh6gIZTG9iZWh1Yjo6QWdlbnRydW50aW1lOjpWMWIGcHJvdG8z");
 
 /**
  * @generated from message lobehub.agentruntime.v1.TurnScope
@@ -86,6 +86,13 @@ export type TurnScope = Message<"lobehub.agentruntime.v1.TurnScope"> & {
    * @generated from field: lobehub.agentruntime.v1.Visitor visitor = 13;
    */
   visitor?: Visitor | undefined;
+
+  /**
+   * Why this engine has the turn. Only logged.
+   *
+   * @generated from field: lobehub.agentruntime.v1.EngineNote engine_note = 14;
+   */
+  engineNote?: EngineNote | undefined;
 };
 
 /**
@@ -94,6 +101,42 @@ export type TurnScope = Message<"lobehub.agentruntime.v1.TurnScope"> & {
  */
 export const TurnScopeSchema: GenMessage<TurnScope> = /*@__PURE__*/
   messageDesc(file_lobehub_agentruntime_v1_input, 0);
+
+/**
+ * Groups the runs of both engines, to tell whether the rollout made anything
+ * worse. See RunEngineNote in packages/types.
+ *
+ * @generated from message lobehub.agentruntime.v1.EngineNote
+ */
+export type EngineNote = Message<"lobehub.agentruntime.v1.EngineNote"> & {
+  /**
+   * draw_hit, rollout or chosen.
+   *
+   * @generated from field: string by = 1;
+   */
+  by: string;
+
+  /**
+   * The share that brought the topic: new-topics or existing-topics.
+   *
+   * @generated from field: optional string share = 2;
+   */
+  share?: string | undefined;
+
+  /**
+   * That share at the time of the draw, from 0 to 100.
+   *
+   * @generated from field: optional double percent = 3;
+   */
+  percent?: number | undefined;
+};
+
+/**
+ * Describes the message lobehub.agentruntime.v1.EngineNote.
+ * Use `create(EngineNoteSchema)` to create a new message.
+ */
+export const EngineNoteSchema: GenMessage<EngineNote> = /*@__PURE__*/
+  messageDesc(file_lobehub_agentruntime_v1_input, 1);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Visitor
@@ -124,7 +167,7 @@ export type Visitor = Message<"lobehub.agentruntime.v1.Visitor"> & {
  * Use `create(VisitorSchema)` to create a new message.
  */
 export const VisitorSchema: GenMessage<Visitor> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 1);
+  messageDesc(file_lobehub_agentruntime_v1_input, 2);
 
 /**
  * @generated from message lobehub.agentruntime.v1.TurnContext
@@ -160,7 +203,7 @@ export type TurnContext = Message<"lobehub.agentruntime.v1.TurnContext"> & {
  * Use `create(TurnContextSchema)` to create a new message.
  */
 export const TurnContextSchema: GenMessage<TurnContext> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 2);
+  messageDesc(file_lobehub_agentruntime_v1_input, 3);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Toolset
@@ -214,7 +257,7 @@ export type Toolset = Message<"lobehub.agentruntime.v1.Toolset"> & {
  * Use `create(ToolsetSchema)` to create a new message.
  */
 export const ToolsetSchema: GenMessage<Toolset> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 3);
+  messageDesc(file_lobehub_agentruntime_v1_input, 4);
 
 /**
  * @generated from message lobehub.agentruntime.v1.RepeatableTool
@@ -236,7 +279,7 @@ export type RepeatableTool = Message<"lobehub.agentruntime.v1.RepeatableTool"> &
  * Use `create(RepeatableToolSchema)` to create a new message.
  */
 export const RepeatableToolSchema: GenMessage<RepeatableTool> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 4);
+  messageDesc(file_lobehub_agentruntime_v1_input, 5);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Tool
@@ -274,7 +317,7 @@ export type Tool = Message<"lobehub.agentruntime.v1.Tool"> & {
  * Use `create(ToolSchema)` to create a new message.
  */
 export const ToolSchema: GenMessage<Tool> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 5);
+  messageDesc(file_lobehub_agentruntime_v1_input, 6);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Device
@@ -301,7 +344,7 @@ export type Device = Message<"lobehub.agentruntime.v1.Device"> & {
  * Use `create(DeviceSchema)` to create a new message.
  */
 export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 6);
+  messageDesc(file_lobehub_agentruntime_v1_input, 7);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Approval
@@ -337,7 +380,7 @@ export type Approval = Message<"lobehub.agentruntime.v1.Approval"> & {
  * Use `create(ApprovalSchema)` to create a new message.
  */
 export const ApprovalSchema: GenMessage<Approval> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 7);
+  messageDesc(file_lobehub_agentruntime_v1_input, 8);
 
 /**
  * @generated from message lobehub.agentruntime.v1.ModelRoute
@@ -368,7 +411,8 @@ export type ModelRoute = Message<"lobehub.agentruntime.v1.ModelRoute"> & {
   optionsJson: string;
 
   /**
-   * Model card: window, output limit, abilities, pricing.
+   * Model card: window, output limit, abilities, pricing. Compression goes by it,
+   * so it is about the model the user selected and has no discounts.
    *
    * @generated from field: string card_json = 5;
    */
@@ -414,6 +458,15 @@ export type ModelRoute = Message<"lobehub.agentruntime.v1.ModelRoute"> & {
    * @generated from field: lobehub.agentruntime.v1.Relay relay = 12;
    */
   relay?: Relay | undefined;
+
+  /**
+   * What a call of this route costs: the price of the model that runs, null when
+   * it has none. For a billed route the gateway says it again with each answer,
+   * and that counts. Unset by a host from before this field.
+   *
+   * @generated from field: optional string pricing_json = 13;
+   */
+  pricingJson?: string | undefined;
 };
 
 /**
@@ -421,7 +474,7 @@ export type ModelRoute = Message<"lobehub.agentruntime.v1.ModelRoute"> & {
  * Use `create(ModelRouteSchema)` to create a new message.
  */
 export const ModelRouteSchema: GenMessage<ModelRoute> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 8);
+  messageDesc(file_lobehub_agentruntime_v1_input, 9);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Relay
@@ -440,7 +493,7 @@ export type Relay = Message<"lobehub.agentruntime.v1.Relay"> & {
  * Use `create(RelaySchema)` to create a new message.
  */
 export const RelaySchema: GenMessage<Relay> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 9);
+  messageDesc(file_lobehub_agentruntime_v1_input, 10);
 
 /**
  * Encrypted with the deployment key. Never logged, stored or traced.
@@ -466,7 +519,7 @@ export type Credential = Message<"lobehub.agentruntime.v1.Credential"> & {
  * Use `create(CredentialSchema)` to create a new message.
  */
 export const CredentialSchema: GenMessage<Credential> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 10);
+  messageDesc(file_lobehub_agentruntime_v1_input, 11);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Compression
@@ -483,6 +536,14 @@ export type Compression = Message<"lobehub.agentruntime.v1.Compression"> & {
    * @generated from field: lobehub.agentruntime.v1.ModelRoute summary_route = 2;
    */
   summaryRoute?: ModelRoute | undefined;
+
+  /**
+   * What the user selected for it, which the route can lead away from. Unset by a
+   * host from before this field.
+   *
+   * @generated from field: string summary_model = 3;
+   */
+  summaryModel: string;
 };
 
 /**
@@ -490,7 +551,7 @@ export type Compression = Message<"lobehub.agentruntime.v1.Compression"> & {
  * Use `create(CompressionSchema)` to create a new message.
  */
 export const CompressionSchema: GenMessage<Compression> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 11);
+  messageDesc(file_lobehub_agentruntime_v1_input, 12);
 
 /**
  * @generated from message lobehub.agentruntime.v1.TurnLimits
@@ -527,6 +588,14 @@ export type TurnLimits = Message<"lobehub.agentruntime.v1.TurnLimits"> & {
    * @generated from field: int64 stop_ms = 5;
    */
   stopMs: bigint;
+
+  /**
+   * Zero means no limit. Counts the calls to models that the usage of the turn
+   * reports. The last one gets no tools.
+   *
+   * @generated from field: uint32 max_llm_calls = 6;
+   */
+  maxLlmCalls: number;
 };
 
 /**
@@ -534,7 +603,7 @@ export type TurnLimits = Message<"lobehub.agentruntime.v1.TurnLimits"> & {
  * Use `create(TurnLimitsSchema)` to create a new message.
  */
 export const TurnLimitsSchema: GenMessage<TurnLimits> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 12);
+  messageDesc(file_lobehub_agentruntime_v1_input, 13);
 
 /**
  * @generated from message lobehub.agentruntime.v1.TracePolicy
@@ -561,5 +630,5 @@ export type TracePolicy = Message<"lobehub.agentruntime.v1.TracePolicy"> & {
  * Use `create(TracePolicySchema)` to create a new message.
  */
 export const TracePolicySchema: GenMessage<TracePolicy> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 13);
+  messageDesc(file_lobehub_agentruntime_v1_input, 14);
 

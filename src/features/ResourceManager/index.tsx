@@ -173,6 +173,7 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero, pen
   return (
     <>
       <DragUploadZone
+        allowFolderUpload
         enabledFiles={canUpload}
         style={{ height: '100%' }}
         onUploadFiles={handleUploadFiles}

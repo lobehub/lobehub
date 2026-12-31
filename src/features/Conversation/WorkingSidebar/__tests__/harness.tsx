@@ -373,12 +373,11 @@ vi.mock('@/helpers/executionTarget', () => ({
   },
 }));
 vi.mock('@/helpers/gatewayMode', () => ({ useIsGatewayModeEnabled: () => false }));
-// Every suite renders the sidebar with MCP Apps off: the flag lives in the
-// server-config store, which needs its provider, and app discovery is covered
+// The server-config store needs its provider, and MCP App discovery is covered
 // on its own (it would pull the whole tool store into the sidebar's import)
 vi.mock('@/store/serverConfig', () => ({
   getServerConfigStoreState: () => undefined,
-  serverConfigSelectors: { enableMcpApps: () => false },
+  serverConfigSelectors: {},
   useServerConfigStore: () => false,
 }));
 vi.mock('@/features/MCPApp/useMcpAppEntrypoints', () => ({ useMcpAppEntrypoints: () => [] }));

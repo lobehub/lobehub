@@ -114,6 +114,8 @@ export default {
 
   'cmdk.keywords.billing': 'billing payment invoice transaction',
 
+  'cmdk.keywords.invoices': 'invoices billing receipt payment history transaction',
+
   'cmdk.keywords.marketplace':
     'plugin plugins marketplace market community discover agent skill connector model provider mcp',
 

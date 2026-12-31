@@ -266,7 +266,7 @@ func errorOf(err error) any {
 	case errors.As(err, &known):
 		return agentruntime.StoredError(known.value, "")
 	case errors.As(err, &upstream):
-		return agentruntime.StoredError(failureValue(upstream, false), "")
+		return agentruntime.StoredError(agentruntime.FailureValue(upstream, false), "")
 	case errors.As(err, &refused):
 		return js.Obj("type", refused.Type, "message", refused.Message)
 	}
@@ -555,6 +555,9 @@ func (t *turn) finalState() object {
 		"status", "done", "stepCount", float64(t.counted()), "usage", t.Usage)
 	if most := t.plan.start.GetLimits().GetMaxSteps(); most > 0 {
 		state.Set("maxSteps", float64(most))
+	}
+	if most := t.plan.start.GetLimits().GetMaxLlmCalls(); most > 0 {
+		state.Set("maxLlmCalls", float64(most))
 	}
 	if len(t.Activated) > 0 {
 		state.Set("activatedStepTools", []any(t.Activated))

@@ -52,7 +52,7 @@ export interface DeviceMcpRuntimeOptions {
 /** Whether MCP Apps are announced on the session a call runs on. */
 export interface McpSessionOptions {
   elicitationEnabled?: boolean;
-  /** Announce MCP Apps on the session: the user has the `mcp_apps` flag. */
+  /** Announce MCP Apps on the session. */
   mcpApps?: boolean;
 }
 

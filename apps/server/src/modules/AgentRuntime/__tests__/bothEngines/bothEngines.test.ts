@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
 import type {
@@ -16,16 +18,20 @@ import {
   getLLMRetryDelayMs,
   shouldRetryLLM,
 } from '@lobechat/agent-runtime';
-import { ModelRuntime } from '@lobechat/model-runtime';
+import { createRouterRuntime, ModelRuntime } from '@lobechat/model-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
 
+import { createServerCallLlmAttempt } from '../../adapters/serverCallLlmAttempt';
 import { ServerLLMTransport } from '../../adapters/ServerLLMTransport';
 import type { RuntimeExecutorContext } from '../../context';
+import { formatErrorForState } from '../../formatErrorForState';
 import approval from './approval.json';
 import compression from './compression.json';
 import context from './context.json';
+import continuation from './continuation.json';
+import failure from './failure.json';
 import requests from './requests.json';
 import retry from './retry.json';
 import stop from './stop.json';
@@ -72,6 +78,106 @@ const VERDICTS: Record<string, string> = {
   call_tool: 'run',
   request_human_approve: 'ask',
   resolve_blocked_tools: 'reject',
+};
+
+/** How long the run waits before each time it asks a model again after this error. */
+const waitsAfter = (provider: string, error: any) => {
+  const policy: LLMRetryPolicy = new ServerLLMTransport({
+    operationId: 'op',
+    stepIndex: 0,
+  } as RuntimeExecutorContext).retryPolicy;
+  const { kind } = policy.classifyError(error);
+  const waits: number[] = [];
+  for (
+    let attempt = 1;
+    shouldRetryLLM(kind, attempt, policy.resolveRetryBudget(provider, error));
+    attempt++
+  )
+    waits.push(getLLMRetryDelayMs(attempt));
+  return waits;
+};
+
+interface VendorAnswer {
+  body?: unknown;
+  broken?: boolean;
+  events?: string[];
+  status?: number;
+}
+
+/**
+ * A vendor that gives these answers in turn, the last one again and again. It ends each, or drops
+ * the connection.
+ */
+const listen = async (...replies: VendorAnswer[]) => {
+  const sent: string[] = [];
+  const server = createServer(async (request, response) => {
+    let text = '';
+    for await (const chunk of request.setEncoding('utf8')) text += chunk;
+    const {
+      body,
+      broken,
+      events = [],
+      status,
+    } = replies[Math.min(sent.length, replies.length - 1)];
+    sent.push(text);
+    if (status) {
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(body));
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.flushHeaders();
+    response.write(events.map((event) => `${event}\n\n`).join(''), () => {
+      if (!broken) response.end();
+      // What was sent has to arrive first.
+      else setTimeout(() => response.destroy(), 50);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => server.close(),
+    sent,
+  };
+};
+
+/** What the run keeps of a model call that failed. */
+const failedCall = async (
+  modelRuntime: Pick<ModelRuntime, 'chat' | 'handleChatStreamError'>,
+  provider: string,
+  model: string,
+) => {
+  const attempt = createServerCallLlmAttempt({
+    attempt: 1,
+    chatPayload: { messages: [{ content: 'hi', role: 'user' }], model, stream: true },
+    ctx: {
+      operationId: 'op',
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: async () => 'event',
+        publishStreamEvent: async () => 'event',
+      },
+      userId: 'user',
+    } as unknown as RuntimeExecutorContext,
+    events: [],
+    maxAttempts: 1,
+    messageCount: 1,
+    model,
+    modelRuntime,
+    onFirstChunk: () => {},
+    operationLogId: 'op:0',
+    provider,
+    resolved: { promptManifestMap: {}, sourceMap: {}, tools: [] } as any,
+  });
+  const error = await attempt.execute().then(
+    () => undefined,
+    (thrown) => thrown,
+  );
+  if (error === undefined) return { answered: true };
+  const { body, ...stored } = formatErrorForState(error, { configuredProvider: provider });
+  // A stack names files of this engine.
+  const { stack: _stack, ...rest } = (body ?? {}) as { stack?: string };
+  return { stored: { ...stored, body: rest }, waits: waitsAfter(provider, error) };
 };
 
 const answers: Record<string, (input: any) => unknown> = {
@@ -142,6 +248,53 @@ const answers: Record<string, (input: any) => unknown> = {
     };
   },
 
+  /** Gemini gives a long output in parts, each the answer to a request of its own. */
+  continuation: async ({ model, parts }) => {
+    const vendor = await listen(...parts);
+    try {
+      const response = await ModelRuntime.initializeWithProvider('google', {
+        apiKey: 'offline',
+        baseURL: vendor.baseURL,
+      }).chat({ max_tokens: 200_000, messages: [{ content: 'hi', role: 'user' }], model });
+      const text = await response.text();
+      return {
+        events: [...text.matchAll(/^event: (.*)\ndata: (.*)$/gm)]
+          .filter(([, type]) => type !== 'speed')
+          .map(([, type, data]) => ({ data: JSON.parse(data), type })),
+        sent: vendor.sent.map((body) => JSON.parse(body)),
+      };
+    } finally {
+      vendor.close();
+    }
+  },
+
+  /** The platform's own provider sends a call through a router. A channel of the user has none. */
+  failure: async ({ apiType, broken, events, model, outputsImages }) => {
+    const vendor = await listen({ broken, events });
+    const account = { apiKey: 'offline', baseURL: vendor.baseURL };
+    const Router = createRouterRuntime({
+      id: 'lobehub',
+      isImageOutputModel: () => Boolean(outputsImages),
+      onRouteAttemptFinished: async () => {},
+      routers: [
+        { apiType, id: 'router', models: [model], options: [{ ...account, id: 'channel' }] },
+      ],
+      shouldFallbackChatAttempt: () => false,
+    });
+    try {
+      return {
+        ownChannel: await failedCall(
+          ModelRuntime.initializeWithProvider(apiType, account),
+          apiType,
+          model,
+        ),
+        platform: await failedCall(new ModelRuntime(new Router()), 'lobehub', model),
+      };
+    } finally {
+      vendor.close();
+    }
+  },
+
   requests: async ({ payload, provider }) => {
     let sent: unknown;
     vi.stubGlobal('fetch', async (target: Request | URL | string, init?: RequestInit) => {
@@ -158,21 +311,7 @@ const answers: Record<string, (input: any) => unknown> = {
     return sent;
   },
 
-  retry: ({ error, provider }) => {
-    const policy: LLMRetryPolicy = new ServerLLMTransport({
-      operationId: 'op',
-      stepIndex: 0,
-    } as RuntimeExecutorContext).retryPolicy;
-    const { kind } = policy.classifyError(error);
-    const waits: number[] = [];
-    for (
-      let attempt = 1;
-      shouldRetryLLM(kind, attempt, policy.resolveRetryBudget(provider, error));
-      attempt++
-    )
-      waits.push(getLLMRetryDelayMs(attempt));
-    return { waits };
-  },
+  retry: ({ error, provider }) => ({ waits: waitsAfter(provider, error) }),
 
   stop: async ({ sent, ...state }) => {
     const steps = await afterReply([], sent, state);
@@ -184,7 +323,16 @@ const answers: Record<string, (input: any) => unknown> = {
   },
 };
 
-const files: Record<string, CaseFile> = { approval, compression, context, requests, retry, stop };
+const files: Record<string, CaseFile> = {
+  approval,
+  compression,
+  context,
+  continuation,
+  failure,
+  requests,
+  retry,
+  stop,
+};
 
 describe('cases of both agent engines', () => {
   beforeEach(() => {

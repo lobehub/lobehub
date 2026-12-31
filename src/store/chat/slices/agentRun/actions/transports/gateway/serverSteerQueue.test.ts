@@ -74,7 +74,6 @@ describe('canQueueOnServer', () => {
   it.each([
     ['the run is not on the Gateway', () => {}, context, false],
     ['the conversation is a thread', () => {}, { ...context, threadId: 'thd-1' }, true],
-    ['the visitor is on a share', () => {}, { ...context, agentShareId: 'shr-1' }, true],
     // The server queue is per topic: these share one topic between several
     // message buckets it cannot tell apart.
     ['it is a group conversation', () => {}, { ...context, groupId: 'grp-1' }, true],

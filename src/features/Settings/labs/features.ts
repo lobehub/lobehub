@@ -17,6 +17,7 @@ type LabFeatureI18nKey =
   | 'agentGraphConfig'
   | 'claudeCodeSdk'
   | 'codexAppServer'
+  | 'contextUsage'
   | 'desktopSplitView'
   | 'deviceStreaming'
   | 'harnessSettings'
@@ -57,6 +58,12 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     flag: 'showHarnessSettings',
     i18nKey: 'harnessSettings',
     searchKeywords: ['agent harness', 'execution engine', 'topic'],
+    stage: 'alpha',
+  },
+  {
+    flag: 'showContextUsage',
+    i18nKey: 'contextUsage',
+    searchKeywords: ['context window', 'context usage', '/context', 'tokens'],
     stage: 'alpha',
   },
   {

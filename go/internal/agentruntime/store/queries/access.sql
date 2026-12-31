@@ -21,10 +21,30 @@ SELECT
         THEN h.workspace_id IS NULL AND h.user_id = @user_id
         ELSE h.workspace_id = sqlc.narg(workspace_id) END
   ))::boolean AS thread,
-  (sqlc.narg(share_id)::text IS NULL OR EXISTS (
-    SELECT 1 FROM agent_shares s
-    WHERE s.id::text = sqlc.narg(share_id) AND s.agent_id = @agent_id AND s.visibility = 'link'
-  ))::boolean AS share;
+  -- Whom the share of this run lets in, or nothing when it is gone. Whoever made the
+  -- agent may also try it as a visitor while the share is paused.
+  coalesce((
+    SELECT CASE WHEN a.user_id = sqlc.narg(visitor_id) THEN 'creator' ELSE s.visibility END
+    FROM agent_shares s JOIN agents a ON a.id = s.agent_id AND a.is_deleted IS NOT TRUE
+    WHERE s.id::text = sqlc.narg(share_id) AND (s.agent_id = @agent_id
+      -- A sub-agent works for the agent that is shared.
+      OR @child::boolean AND s.agent_id = (SELECT t.agent_id FROM topics t WHERE t.id = @topic_id))
+  ), '')::text AS share;
+
+-- name: ReadShareGrant :one
+-- Whether the owner of a `card` share let this visitor in, and still does. It is a
+-- query of its own because a statement needs every right it names: a worker without
+-- this one can still run everything else.
+SELECT EXISTS (
+  SELECT 1 FROM agent_share_grants
+  WHERE share_id = @share_id AND user_id = @visitor_id AND revoked_at IS NULL
+);
+
+-- name: ReadBan :one
+-- Whether an account is banned now. It is a query of its own like ReadShareGrant.
+SELECT EXISTS (
+  SELECT 1 FROM users WHERE id = @user_id AND banned AND (ban_expires IS NULL OR ban_expires > now())
+);
 
 -- name: ReadWorkspaceAccess :many
 -- The agents and groups a turn uses in a workspace, with what decides whether

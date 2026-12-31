@@ -862,6 +862,7 @@ type Plan struct {
 	ResultMaxLength uint32       `protobuf:"varint,6,opt,name=result_max_length,json=resultMaxLength,proto3" json:"result_max_length,omitempty"`
 	// Empty keeps the client that was declared before.
 	LlmExecutorJson string `protobuf:"bytes,7,opt,name=llm_executor_json,json=llmExecutorJson,proto3" json:"llm_executor_json,omitempty"`
+	MaxLlmCalls     uint32 `protobuf:"varint,8,opt,name=max_llm_calls,json=maxLlmCalls,proto3" json:"max_llm_calls,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -943,6 +944,13 @@ func (x *Plan) GetLlmExecutorJson() string {
 		return x.LlmExecutorJson
 	}
 	return ""
+}
+
+func (x *Plan) GetMaxLlmCalls() uint32 {
+	if x != nil {
+		return x.MaxLlmCalls
+	}
+	return 0
 }
 
 type ToolAnswer struct {
@@ -1369,7 +1377,7 @@ const file_lobehub_agentruntime_v1_signal_proto_rawDesc = "" +
 	"batch_size\x18\n" +
 	" \x01(\rR\tbatchSize\x121\n" +
 	"\x04plan\x18\v \x01(\v2\x1d.lobehub.agentruntime.v1.PlanR\x04planB\x11\n" +
-	"\x0f_arguments_json\"\xe1\x02\n" +
+	"\x0f_arguments_json\"\x85\x03\n" +
 	"\x04Plan\x12%\n" +
 	"\x0ematerials_json\x18\x01 \x01(\tR\rmaterialsJson\x12:\n" +
 	"\atoolset\x18\x02 \x01(\v2 .lobehub.agentruntime.v1.ToolsetR\atoolset\x129\n" +
@@ -1377,7 +1385,8 @@ const file_lobehub_agentruntime_v1_signal_proto_rawDesc = "" +
 	"\vcompression\x18\x04 \x01(\v2$.lobehub.agentruntime.v1.CompressionR\vcompression\x12\x1b\n" +
 	"\tmax_steps\x18\x05 \x01(\rR\bmaxSteps\x12*\n" +
 	"\x11result_max_length\x18\x06 \x01(\rR\x0fresultMaxLength\x12*\n" +
-	"\x11llm_executor_json\x18\a \x01(\tR\x0fllmExecutorJson\"d\n" +
+	"\x11llm_executor_json\x18\a \x01(\tR\x0fllmExecutorJson\x12\"\n" +
+	"\rmax_llm_calls\x18\b \x01(\rR\vmaxLlmCalls\"d\n" +
 	"\n" +
 	"ToolAnswer\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1d\n" +

@@ -902,6 +902,17 @@ export const dispatchToWakingCliDevice = async (
     });
   }
 
+  // Mark the operation as awaiting managed-device wake BEFORE returning the HTTP
+  // response so a user Stop can settle immediately and Channel/Lobot runProgress
+  // can surface waking status uniformly across all clients.
+  try {
+    await deps.topicModel.patchRunningOperation(run.topicId, run.operationId, {
+      pendingWake: true,
+    });
+  } catch (err) {
+    log('execAgent: failed to mark runningOperation pendingWake: %O', err);
+  }
+
   const isStopped = () => isRunStopped(deps, run);
 
   const dispatchWhenOnline = async () => {
@@ -916,6 +927,13 @@ export const dispatchToWakingCliDevice = async (
           run.operationId,
         );
         return;
+      }
+      try {
+        await deps.topicModel.patchRunningOperation(run.topicId, run.operationId, {
+          pendingWake: false,
+        });
+      } catch (err) {
+        log('execAgent: failed to clear pendingWake before device dispatch: %O', err);
       }
       log(
         'execAgent: managed device %s online=%s, dispatching op=%s',

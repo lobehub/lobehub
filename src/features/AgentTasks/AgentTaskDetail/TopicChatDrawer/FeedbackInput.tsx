@@ -2,14 +2,18 @@ import { ChatInput, ChatInputActionBar, SendButton, useEditor } from '@lobehub/e
 import { Button, Flexbox } from '@lobehub/ui';
 import { $getRoot } from 'lexical';
 import { ChevronDownIcon, MessageCirclePlus } from 'lucide-react';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AttachmentUploadButton } from '@/features/AttachmentInput';
 import OpStatusTray from '@/features/Conversation/ChatInput/OpStatusTray';
 import QueueTray from '@/features/Conversation/ChatInput/QueueTray';
+import RunSlotQueueActivity, {
+  selectWaitingRunSlot,
+} from '@/features/Conversation/ChatInput/RunSlotQueueActivity';
 import { useConversationChatInputUiState } from '@/features/Conversation/ChatInput/useConversationChatInputUiState';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
+import type { RestoredInput } from '@/features/Conversation/Messages/components/MessageActionBar/actions/buildRestoredInput';
 import { useConversationStore } from '@/features/Conversation/store';
 import { EditorCanvas } from '@/features/EditorCanvas';
 import {
@@ -18,6 +22,7 @@ import {
   insertFilesIntoEditor,
 } from '@/features/EditorCanvas/editorAttachments';
 import { useEnterToSend } from '@/hooks/useEnterToSend';
+import { useChatStore } from '@/store/chat';
 
 import { useComposerFocus } from './useComposerFocus';
 import { useFollowUpQueue } from './useFollowUpQueue';
@@ -41,6 +46,9 @@ const FeedbackInput = memo<FeedbackInputProps>(
     const editor = useEditor();
     const sendMessage = useConversationStore((s) => s.sendMessage);
     const stopGenerating = useConversationStore((s) => s.stopGenerating);
+    const context = useConversationStore((s) => s.context);
+    const isWaitingRunSlot = useChatStore((s) => Boolean(selectWaitingRunSlot(context)(s)));
+    const pendingRestoreRef = useRef<RestoredInput | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [hasContent, setHasContent] = useState(false);
     const [hasAttachments, setHasAttachments] = useState(false);
@@ -66,8 +74,9 @@ const FeedbackInput = memo<FeedbackInputProps>(
 
     // Hold the send while an inline image is still uploading: its node still
     // carries the local `blob:` preview URL, and sending would hand the agent
-    // a link it can never open.
-    const canSubmit = (hasContent || hasAttachments) && !uploadingAttachments;
+    // a link it can never open. Also hold while the topic is already queued for
+    // a run slot so server admission doesn't reject a duplicate send.
+    const canSubmit = (hasContent || hasAttachments) && !uploadingAttachments && !isWaitingRunSlot;
     // The run this drawer shows is a real op in its own conversation context, so
     // the composer reads the same op-derived send area as the main composer:
     // while the agent is working the control is Stop, and a typed follow-up
@@ -95,8 +104,37 @@ const FeedbackInput = memo<FeedbackInputProps>(
       [editor],
     );
 
+    const handleFeedbackEditorInit = useCallback(
+      (instance: any) => {
+        const pending = pendingRestoreRef.current;
+        if (pending) {
+          pendingRestoreRef.current = null;
+          if (pending.editorData) {
+            instance.setJSONState?.(pending.editorData);
+          } else if (pending.markdown) {
+            instance.setDocument?.('markdown', pending.markdown);
+          }
+          handleContentChange();
+        }
+        handleEditorInit(instance);
+      },
+      [handleContentChange, handleEditorInit],
+    );
+
+    const handleQueueCancelRestored = useCallback(
+      (restored: RestoredInput | undefined) => {
+        if (composerExpanded) {
+          handleContentChange();
+        } else if (restored?.editorData || restored?.markdown) {
+          pendingRestoreRef.current = restored;
+          expand();
+        }
+      },
+      [composerExpanded, expand, handleContentChange],
+    );
+
     const handleSubmit = useCallback(async () => {
-      if (submitting || hasIncompleteEditorAttachments(editor)) return;
+      if (submitting || isWaitingRunSlot || hasIncompleteEditorAttachments(editor)) return;
       const editorData = editor?.getDocument?.('json') as Record<string, any> | undefined;
       const markdown = String(editor?.getDocument?.('markdown') ?? '').trim();
       const hasFiles = getAttachmentFileIdsFromEditor(editor).length > 0;
@@ -124,9 +162,15 @@ const FeedbackInput = memo<FeedbackInputProps>(
       } finally {
         setSubmitting(false);
       }
-    }, [editor, sendMessage, submitting]);
+    }, [editor, isWaitingRunSlot, sendMessage, submitting]);
 
-    if (!canUseResource) return <OpStatusTray seamless />;
+    if (!canUseResource)
+      return (
+        <>
+          <RunSlotQueueActivity readOnly seamless />
+          <OpStatusTray seamless />
+        </>
+      );
 
     // Surface the live running-op status flush above the reply affordance (seamless
     // inline row that renders nothing when idle), so the user can watch the agent
@@ -134,6 +178,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
     if (!composerExpanded) {
       return (
         <Flexbox gap={8}>
+          <RunSlotQueueActivity seamless editor={null} onRestored={handleQueueCancelRestored} />
           <OpStatusTray seamless />
           <Button block icon={MessageCirclePlus} variant={'secondary'} onClick={expand}>
             {t('taskDetail.sendFollowUp')}
@@ -142,17 +187,27 @@ const FeedbackInput = memo<FeedbackInputProps>(
       );
     }
 
+    const hasAttachedTray = hasQueuedMessages || isWaitingRunSlot;
+
     return (
-      <Flexbox gap={hasQueuedMessages ? 0 : 8}>
-        {hasQueuedMessages ? (
-          // Same stack as the main composer: the queue and the run status ride
+      <Flexbox gap={hasAttachedTray ? 0 : 8}>
+        {hasAttachedTray ? (
+          // Same stack as the main composer: the queue and status trays ride
           // flush on the input as attached cards, inset from its edges.
           <Flexbox paddingInline={12}>
-            <QueueTray />
-            <OpStatusTray topAttached />
+            {hasQueuedMessages && <QueueTray />}
+            <OpStatusTray topAttached={hasQueuedMessages} />
+            <RunSlotQueueActivity
+              editor={editor}
+              topAttached={hasQueuedMessages}
+              onRestored={handleQueueCancelRestored}
+            />
           </Flexbox>
         ) : (
-          <OpStatusTray seamless />
+          <>
+            <RunSlotQueueActivity seamless editor={editor} onRestored={handleQueueCancelRestored} />
+            <OpStatusTray seamless />
+          </>
         )}
         <ChatInput
           maxHeight={240}
@@ -231,7 +286,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
                 : t('taskDetail.replyPlaceholder')
             }
             onContentChange={handleContentChange}
-            onInit={handleEditorInit}
+            onInit={handleFeedbackEditorInit}
             onPressEnter={({ event }) => {
               if (shouldSendOnEnter(event)) {
                 handleSubmit();

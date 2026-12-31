@@ -7,10 +7,12 @@ import type {
 import { and, count, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
+import { uniqueImportClientIds } from '@/utils/uniqueImportClientIds';
 
 import { newTopicMetadata } from '../../models/topic/create';
 import { agents, messagePlugins, messages, threads, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import type { FollowAgentEngine } from '../../utils/agentEngine';
 import { idGenerator } from '../../utils/idGenerator';
 import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
 import { withoutEngine } from '../../utils/turnBranch';
@@ -22,7 +24,7 @@ const IMPORT_CLIENT_ID_PREFIXES = ['claude-code-session-', 'codex-session-'];
 export interface ImportHeteroSessionsParams {
   agentId: string;
   /** See `CreateTopicParams.followAgentEngine`. */
-  followAgentEngine?: boolean;
+  followAgentEngine?: FollowAgentEngine;
   groupId?: string | null;
   /** normalized payloads produced by `@lobechat/heterogeneous-agents/transcript` */
   sessions: HeteroSessionImportPayload[];
@@ -113,7 +115,7 @@ export class HeteroSessionImporterRepo {
     {
       followAgentEngine,
       heteroType,
-    }: { followAgentEngine?: boolean; heteroType?: string | null } = {},
+    }: { followAgentEngine?: FollowAgentEngine; heteroType?: string | null } = {},
   ): Promise<HeteroSessionImportResult> =>
     this.db.transaction(async (tx) => {
       // the source transcript's last raw-record timestamp — the picker compares it
@@ -191,7 +193,7 @@ export class HeteroSessionImporterRepo {
           // The agent picks the engine of the topic, not the imported metadata.
           metadata: newTopicMetadata(
             { userId: this.userId, workspaceId: this.workspaceId },
-            { agentId, followAgentEngine, groupId },
+            { agentId, followAgentEngine, groupId, id: topicId },
             { ...withoutEngine(session.metadata), ...metadataPatch },
           ),
           // An imported CLI session has no pinned model — the transcript's own
@@ -304,7 +306,10 @@ export class HeteroSessionImporterRepo {
       topicId: string;
     },
   ): Promise<{ inserted: number; skipped: number }> => {
-    const { agentId, clientIdToDbId, importMessages, threadId, topicId } = params;
+    const { agentId, clientIdToDbId, threadId, topicId } = params;
+    // The parsers already send unique ids; desktop apps released before that
+    // still send repeats, and two rows of one id would share a primary key.
+    const importMessages = uniqueImportClientIds(params.importMessages);
 
     const fresh = importMessages.filter((m) => !clientIdToDbId.has(m.clientId));
     const skipped = importMessages.length - fresh.length;

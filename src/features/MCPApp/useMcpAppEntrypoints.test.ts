@@ -7,7 +7,6 @@ import { useMcpAppEntrypoints } from './useMcpAppEntrypoints';
 
 const mocks = vi.hoisted(() => ({
   confirmed: true,
-  enabled: false,
   state: {
     installedPlugins: [] as any[],
     connectors: [] as any[],
@@ -17,11 +16,6 @@ const mocks = vi.hoisted(() => ({
     syncConnectorTools: vi.fn().mockResolvedValue(undefined),
   },
   discover: vi.fn().mockResolvedValue({ api: [], mcpAppEntrypoints: [] }),
-}));
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({}),
-  serverConfigSelectors: { enableMcpApps: () => mocks.enabled },
-  useServerConfigStore: () => mocks.enabled,
 }));
 vi.mock('@/store/tool', () => ({
   useToolStore: (selector: any) => selector(mocks.state),
@@ -41,30 +35,13 @@ beforeEach(() => {
   useMcpAppStore.setState(initialState);
   vi.clearAllMocks();
   mocks.confirmed = true;
-  mocks.enabled = false;
   mocks.state.installedPlugins = [];
   mocks.state.connectors = [];
   mocks.discover.mockResolvedValue({ api: [], mcpAppEntrypoints: [] });
 });
 
-describe('gated entrypoint discovery refresh', () => {
-  it('does not inspect app metadata or perform a refresh with the flag off', () => {
-    mocks.state.installedPlugins = [
-      {
-        identifier: 'notes',
-        get manifest() {
-          throw new Error('must not inspect');
-        },
-      },
-    ];
-    const { result } = renderHook(() => useMcpAppEntrypoints('agent'));
-    expect(result.current).toEqual([]);
-    expect(mocks.state.ensureConfirmedConnectors).not.toHaveBeenCalled();
-    expect(mocks.discover).not.toHaveBeenCalled();
-    expect(mocks.state.syncConnectorTools).not.toHaveBeenCalled();
-  });
+describe('entrypoint discovery refresh', () => {
   it('refreshes an old plugin manifest once and keeps discovery across plugin refreshes', async () => {
-    mocks.enabled = true;
     const entry = { title: 'Notes', toolName: 'open' };
     mocks.discover.mockResolvedValue({ api: [], mcpAppEntrypoints: [entry] });
     const plugin = {
@@ -104,7 +81,6 @@ describe('gated entrypoint discovery refresh', () => {
     expect(mocks.discover).toHaveBeenCalledOnce();
   });
   it('does not write a discovery that finishes after the user store resets', async () => {
-    mocks.enabled = true;
     let finish!: (manifest: any) => void;
     mocks.discover.mockImplementation(
       () =>
@@ -128,7 +104,6 @@ describe('gated entrypoint discovery refresh', () => {
   });
 
   it("waits for the server's plugin records before spending a plugin's discovery", async () => {
-    mocks.enabled = true;
     mocks.confirmed = false;
     // Painted from the local cache: the projection keeps the type, not the URL
     mocks.state.installedPlugins = [

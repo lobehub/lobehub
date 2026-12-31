@@ -95,6 +95,9 @@ const assertNoAgentBuilderProtectedFields = (data: Record<string, unknown>) => {
  */
 const IMMUTABLE_AGENT_FIELDS = [
   'createdAt',
+  // Who created the agent is recorded once, by the server.
+  'createdByAgentId',
+  'createdByOperationId',
   'id',
   // Folder placement is shared state and has its own validated path
   // (`updateSessionGroupId`), which checks the target is visible in scope and
@@ -216,11 +219,9 @@ const writeAgent = async (
   });
 };
 
-/** `agentHarnessMode` of `@lobechat/const/harness` for a row of `agents`. */
-const storedHarnessMode = sql<AgentHarnessMode>`case
-  when coalesce(${agents.chatConfig}->>'newTopicHarness', '') <> 'go-v1' then 'always-old'
-  when ${agents.chatConfig}->>'harnessForAllTopics' = 'true' then 'always-new'
-  else 'new-topics' end`;
+/** Whether new topics alone use the Go engine already: the only option that cannot be chosen again. */
+const isForNewTopics = sql<boolean>`(coalesce(${agents.chatConfig}->>'newTopicHarness', '') = 'go-v1'
+  and coalesce(${agents.chatConfig}->>'harnessForAllTopics', '') <> 'true')`;
 
 /**
  * Choose which engine the topics of an agent use, and record who did.
@@ -228,7 +229,8 @@ const storedHarnessMode = sql<AgentHarnessMode>`case
  * An "always" option also counts for the topics that exist, and the latest choice wins, so choosing
  * the same one again is a change: topics that were switched by themselves since follow it again.
  * With `restate: false` only another engine for new topics is one: that is how somebody asks who
- * only knows on and off.
+ * only knows on and off. Turning off an agent nobody chose for is one too, because it takes the
+ * agent out of the rollout, see `isUndecidedTopic`.
  * `new-topics` keeps what the agent last said about all of its topics. An agent turned off before
  * there were three options says it with the time of that change.
  *
@@ -269,9 +271,9 @@ export const setHarnessMode = async (
         ctx.ownership(),
         restate
           ? mode === 'new-topics'
-            ? sql`${storedHarnessMode} <> ${mode}`
+            ? sql`not ${isForNewTopics}`
             : undefined
-          : sql`coalesce(${agents.chatConfig}->>'newTopicHarness', 'legacy') <> ${harness}`,
+          : sql`coalesce(${agents.chatConfig}->>'newTopicHarness', '') <> ${harness}`,
       ),
     )
     .returning();

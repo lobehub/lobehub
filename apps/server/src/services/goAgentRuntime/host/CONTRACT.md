@@ -36,18 +36,19 @@ latest (`terminationGracePeriodSeconds: 3600`).
 
 `step` (every key optional unless marked):
 
-| Key                              | Value                                                                        |
-| -------------------------------- | ---------------------------------------------------------------------------- |
-| `mode` (required)                | `batch` when the model asked for several server tools at once, else `single` |
-| `model`, `provider` (required)   | In use now, after a model switch                                             |
-| `attempt`                        | 1 for the first run. Default 1                                               |
-| `callIndex`                      | Calls of this very tool in this turn, including this one. Default 1          |
-| `activatedToolIds`               | Tools activated since the turn started, in order                             |
-| `activatedSkills`                | Skills the conversation activated so far                                     |
-| `currentTodos`, `todoCallStreak` | In a batch: as the previous todo call of the batch left them                 |
-| `discoveredAgentFiles`           | `{deviceId, dirs, instructionPaths, skills}`                                 |
-| `device`, `deviceScope`          | `binding.device` once it is not the one the turn started with                |
-| `cost`, `usage`                  | Totals of the turn before this call, as stored on the operation              |
+| Key                              | Value                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `mode` (required)                | `batch` when the model asked for several server tools at once, else `single`  |
+| `model`, `provider` (required)   | In use now, after a model switch                                              |
+| `attempt`                        | 1 for the first run. Default 1                                                |
+| `lost`                           | Attempts whose outcome nobody knows. They are no tries of the tool. Default 0 |
+| `callIndex`                      | Calls of this very tool in this turn, including this one. Default 1           |
+| `activatedToolIds`               | Tools activated since the turn started, in order                              |
+| `activatedSkills`                | Skills the conversation activated so far                                      |
+| `currentTodos`, `todoCallStreak` | In a batch: as the previous todo call of the batch left them                  |
+| `discoveredAgentFiles`           | `{deviceId, dirs, instructionPaths, skills}`                                  |
+| `device`, `deviceScope`          | `binding.device` once it is not the one the turn started with                 |
+| `cost`, `usage`                  | Totals of the turn before this call, as stored on the operation               |
 
 ## Sending again
 
@@ -77,17 +78,17 @@ Go may therefore see one result twice, over a stream and as a signal.
 
 ## ToolResult
 
-| Field                             | Content                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `content`                         | What the model reads. Already archived or cut to the length limit                                                         |
-| `state_json`                      | The complete plugin state. Replaces what the row holds. Empty when there is none                                          |
-| `error_json`                      | The error as stored on the row, any JSON value. `kind: "retry"` asks for another try and only appears on attempts 1 and 2 |
-| `success`, `stop`                 | As the tool returned them                                                                                                 |
-| `started_at_ms`, `finished_at_ms` | Clock of this server                                                                                                      |
-| `materials_patch_json`            | Only sent when a call changed materials Go cannot derive itself. Also on the answer of a child                            |
-| `messages_json`                   | What a member of the group said, see below                                                                                |
-| `metadata_json`                   | One object, see below                                                                                                     |
-| `grant`                           | Never set                                                                                                                 |
+| Field                             | Content                                                                                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `content`                         | What the model reads. Already archived or cut to the length limit                                                                                     |
+| `state_json`                      | The complete plugin state. Replaces what the row holds. Empty when there is none                                                                      |
+| `error_json`                      | The error as stored on the row, any JSON value. `kind: "retry"` asks for another try and only appears on tries 1 and 2, which `lost` attempts are not |
+| `success`, `stop`                 | As the tool returned them                                                                                                                             |
+| `started_at_ms`, `finished_at_ms` | Clock of this server                                                                                                                                  |
+| `materials_patch_json`            | Only sent when a call changed materials Go cannot derive itself. Also on the answer of a child                                                        |
+| `messages_json`                   | What a member of the group said, see below                                                                                                            |
+| `metadata_json`                   | One object, see below                                                                                                                                 |
+| `grant`                           | Never set                                                                                                                                             |
 
 `materials_patch_json` holds what the previous engine would look up again before
 the next request and that a call can change: fields of `input` (null when gone),
@@ -214,6 +215,8 @@ no rights: a connector can have that name too, and its tools run as any other.
 
 `sign_device_run` and `anchor_user_message` are also evaluated on every request,
 and their answers are not kept here. The token must not reach a row, a log or a Trace.
+Nor is there a token when a private agent answers a colleague as its owner, see
+`AgentModel.getRunAgentAccess`.
 
 `check_context_sources` is evaluated on every request, also on a repeated one.
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
@@ -383,8 +386,9 @@ A route with `relay` set asks for it.
 - A summary never waits: without a client the history goes out whole.
 - A child is asked for on the channel of its parent, which `llm_executor_json`
   names. A turn of a visitor gets `PermissionDenied`.
-- Only clients with the capability `go_llm_relay@1` are asked. Others drop the
-  request, so they count as no client.
+- The gateway asks every client that is signed in with its own login, and one with
+  a ticket if it connected with the capability `go_llm_relay@1`. A request that
+  reaches nobody counts as one without a client.
 
 ## Turns without Go
 

@@ -22,8 +22,6 @@ const provided: BuiltinSkillManifest = {
   source: 'builtin',
 };
 
-const newAgent = '2026-12-01T00:00:00Z';
-
 describe('provided skills', () => {
   beforeEach(() => act(() => useToolStore.setState(initialBuiltinToolState)));
   afterEach(() => vi.restoreAllMocks());
@@ -46,21 +44,15 @@ describe('provided skills', () => {
 
   it('is on for an auto agent, and off once that agent turns it off', () => {
     const skills = [...bundledBuiltinSkills, provided];
-    expect(listedImplicitSkillIds(skills, newAgent, {})).toEqual(['desk-app']);
+    expect(listedImplicitSkillIds(skills, {})).toEqual(skills.map((skill) => skill.identifier));
     expect(getDisabledPluginIds(setBuiltinPluginMode([], 'desk-app', 'disabled'))).toEqual([
       'desk-app',
     ]);
   });
 
   it('is not on by itself for a manual agent', () => {
-    expect(listedImplicitSkillIds([provided], newAgent, { skillActivateMode: 'manual' })).toEqual(
-      [],
-    );
-  });
-
-  it('keeps the bundled skills an older agent had on', () => {
-    const ids = listedImplicitSkillIds(bundledBuiltinSkills, '2026-11-01T00:00:00Z', {});
-    expect(ids.length).toBeGreaterThan(0);
-    expect(ids).not.toContain('desk-app');
+    expect(
+      listedImplicitSkillIds([...bundledBuiltinSkills, provided], { skillActivateMode: 'manual' }),
+    ).toEqual([]);
   });
 });

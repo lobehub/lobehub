@@ -2,8 +2,12 @@ import createDebug from 'debug';
 
 import type { CreateVideoOptions } from '../../core/openaiCompatible';
 import type { CreateVideoPayload, CreateVideoResult } from '../../types/video';
+import { stripBaseURLPath } from '../../utils/baseURL';
 
 const log = createDebug('lobe-video:wenxin');
+
+/** Chat is served under this version, videos are not. */
+export const WENXIN_VERSION_PATH = /\/v2(?=[#/?]|$)/;
 
 interface WenxinVideoStatusResponse {
   content?: {
@@ -96,7 +100,8 @@ export async function createWenxinVideo(
 
   log('Creating video with Wenxin API - model: %s, params: %O', model, params);
 
-  const baseURL = options.baseURL?.replace('/v2', '') || 'https://qianfan.baidubce.com';
+  const baseURL =
+    stripBaseURLPath(options.baseURL || '', WENXIN_VERSION_PATH) || 'https://qianfan.baidubce.com';
 
   // Build content array based on Wenxin API format
   const content: Array<{ type: string; text?: string; image_url?: { url: string } }> = [

@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { agents, agentSkills, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
 import { listFollowUps } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { MessageService } from '@/server/services/message';
@@ -96,6 +97,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   const asking = {
     userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const },
   };
+  type Caller = ReturnType<typeof aiAgentRouter.createCaller>;
   type Config = InternalExecAgentParams['userInterventionConfig'];
   const waiting = ['waiting_for_human'];
   const ask = (id: string) => ({
@@ -740,6 +742,66 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
         })),
         send: { maxSteps: 3 },
       }));
+    });
+
+    it.each([
+      // An answer and the tools it calls are a step each.
+      { answers: 2, maxSteps: 3 },
+      { answers: 2, maxSteps: 4 },
+      { answers: 5 },
+      // The closing answer is one of the calls.
+      { answers: 0, maxLlmCalls: 1 },
+      { answers: 2, maxLlmCalls: 3 },
+      { answers: 5, maxLlmCalls: 60 },
+      { answers: 1, maxLlmCalls: 2, maxSteps: 60 },
+    ])('ends at the limits a client asks for: %o', async ({ answers, maxLlmCalls, maxSteps }) => {
+      const calling = Array.from({ length: 5 }, (_, index) => ({
+        calls: [{ ...look(`call_${index}`), args: { page: index } }],
+        text: `Step ${index}`,
+      }));
+      const { requests } = await compare(() => ({
+        replies: [...calling.slice(0, answers), { text: 'That is all.' }],
+        send: { clientIds: undefined, maxLlmCalls, maxSteps },
+        start: (params) =>
+          aiAgentRouter
+            .createCaller({ jwtPayload: { userId }, userId })
+            .execAgent(params as Parameters<Caller['execAgent']>[0]),
+      }));
+      const offersTools = requests.map(({ body }) => !!JSON.parse(body).tools?.length);
+      // Only the last request of a run that used up its limit has no tools.
+      expect(offersTools).toEqual([...Array.from({ length: answers }, () => true), answers === 5]);
+      const [run] = await operations();
+      expect(run).toMatchObject({
+        llmCalls: answers + 1,
+        maxSteps: maxSteps ?? null,
+        status: 'done',
+      });
+    });
+
+    it('counts the calls of a run anew after an approval', async () => {
+      const { requests } = await compare(() => ({
+        act: async ({ send, until, waitingCalls }) => {
+          await until(...waiting);
+          const [{ messageId, toolCallId }] = await waitingCalls();
+          await send({
+            maxLlmCalls: 2,
+            parentMessageId: messageId,
+            resumeApproval: { decision: 'approved', parentMessageId: messageId, toolCallId },
+            userInterventionConfig: { approvalMode: 'headless' },
+          });
+        },
+        replies: [
+          { calls: [look('call_1')] },
+          { calls: [{ ...look('call_2'), args: { page: 2 } }] },
+          { text: 'That is all.' },
+        ],
+        send: asking,
+      }));
+      expect(requests.map(({ body }) => !!JSON.parse(body).tools?.length)).toEqual([
+        true,
+        true,
+        false,
+      ]);
     });
 
     it('stops a model that repeats itself', async () => {

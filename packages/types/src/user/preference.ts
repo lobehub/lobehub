@@ -314,6 +314,11 @@ export const UserLabSchema = z.object({
    * (its ids and the client environment) to the support team
    */
   enableTopicBugReport: z.boolean().optional(),
+  /**
+   * always show the composer's context usage ring, and offer the `/context` panel in topics
+   * of the Go engine. When off, the ring appears once more than half of the window is used.
+   */
+  showContextUsage: z.boolean().optional(),
   /** Show configuration controls only. Execution follows the shared agent and topic. */
   showHarnessSettings: z.boolean().optional(),
   /** @deprecated Legacy client preference. Goals are available to everyone. */

@@ -369,6 +369,7 @@ export default {
   'renameModal.description': 'Keep it short and easy to recognize.',
   'renameModal.title': 'Rename topic',
   'scheduledStatusTip': 'Scheduled to run at {{time}}.',
+  'waitingRunSlotStatusTip': 'Queued for an available slot.',
   'searchPlaceholder': 'Search topics...',
   'searchResultEmpty': 'No search results found.',
   'showRunningTime': 'Show running time',

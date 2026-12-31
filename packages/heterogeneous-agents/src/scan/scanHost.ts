@@ -25,7 +25,7 @@ import {
 } from '../external/registry';
 import { invocationFromRegistration } from '../externalAgentInvocation';
 import { resolveCliSpawnPlan } from '../spawn/cliSpawn';
-import type { CliCommandStatus } from '../spawn/resolveCliCommand';
+import type { CliCommandStatus, HeterogeneousDetectOptions } from '../spawn/resolveCliCommand';
 import {
   detectHeterogeneousCliCommand,
   detectValidatedCommandCandidates,
@@ -215,6 +215,7 @@ const findWslNotifyPath = async (
 const resolveExternalAgentPreset = async (
   type: string,
   baseEnv: NodeJS.ProcessEnv,
+  { wslScope }: HeterogeneousDetectOptions = {},
 ): Promise<ExternalAgentPresetResolution> => {
   const config = getExternalAgentPreset(type);
   if (!config) return { status: { available: false, error: `Unknown external agent: ${type}` } };
@@ -236,7 +237,7 @@ const resolveExternalAgentPreset = async (
   );
   if (await canPrepareExternalAgentPreset(native, baseEnv)) return { status: native };
 
-  const candidates = await findWslCommandCandidates(config.cli.command);
+  const candidates = await findWslCommandCandidates(config.cli.command, { scope: wslScope });
   let notifyCandidates: string[] | undefined;
   const notifyPaths = new Map<string, string | undefined>();
   let missingNotifyDistro: string | undefined;
@@ -249,7 +250,7 @@ const resolveExternalAgentPreset = async (
 
     let notifyPath: string | undefined;
     if (config.invocation.reply === 'notify') {
-      notifyCandidates ??= await findWslCommandCandidates(WSL_NOTIFY_COMMAND);
+      notifyCandidates ??= await findWslCommandCandidates(WSL_NOTIFY_COMMAND, { scope: wslScope });
       if (!notifyPaths.has(wsl.distro)) {
         notifyPaths.set(wsl.distro, await findWslNotifyPath(notifyCandidates, wsl.distro));
       }
@@ -275,8 +276,11 @@ const resolveExternalAgentPreset = async (
 };
 
 /** Detection and capability checks use the same launch validation as task execution. */
-export const resolveExternalAgentCommand = async (type: string): Promise<CliCommandStatus> =>
-  (await resolveExternalAgentPreset(type, process.env)).status;
+export const resolveExternalAgentCommand = async (
+  type: string,
+  options: HeterogeneousDetectOptions = {},
+): Promise<CliCommandStatus> =>
+  (await resolveExternalAgentPreset(type, process.env, options)).status;
 
 /** @deprecated Use `resolveExternalAgentCommand`. */
 export const resolveRemotePlatformCommand = resolveExternalAgentCommand;

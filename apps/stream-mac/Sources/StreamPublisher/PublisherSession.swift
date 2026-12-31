@@ -201,6 +201,9 @@ public final class PublisherSession: @unchecked Sendable {
 
   public func sendFiles(_ wire: Data) { send(LSP_CHANNEL_FILES, wire, binary: false) }
 
+  /// Files dragged out of the picture: their bytes are binary frames (DragOut.swift).
+  public func sendFiles(_ wire: Data, binary: Bool) { send(LSP_CHANNEL_FILES, wire, binary: binary) }
+
   public func close() {
     lock.withLock {
       guard let peer else { return }

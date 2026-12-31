@@ -23,7 +23,7 @@ import (
 
 // Conn is one channel to the gateway. *gateway.Publisher is the real one.
 type Conn interface {
-	Publish(ctx context.Context, id string, event json.RawMessage) error
+	Send(ctx context.Context, patience time.Duration, events []agentgateway.Event, taken func() bool) error
 	End(ctx context.Context, id string, event json.RawMessage) error
 	Close() error
 }
@@ -80,12 +80,16 @@ type live struct {
 // state is what a window needs that joins now.
 type state struct {
 	status, answer, call string
-	text, reasoning      []byte
-	tools                []any
-	model, provider      any
-	step                 int
+	// reason is what the turn waits for.
+	reason          any
+	text, reasoning []byte
+	tools           []any
+	model, provider any
+	step            int
 	// open are the calls a browser may run or answer.
 	open []*js.Object
+	// wait says that the model keeps people waiting, or is nil.
+	wait *js.Object
 }
 
 // Show takes what the engine says. It never waits.
@@ -168,7 +172,7 @@ func (l *live) show(u engine.Update) {
 	}
 	switch u.Kind {
 	case "stream_start":
-		s.call, s.text, s.reasoning, s.tools = u.Call, nil, nil, nil
+		s.call, s.text, s.reasoning, s.tools, s.wait = u.Call, nil, nil, nil, nil
 		s.model, s.provider = data.Get("model"), data.Get("provider")
 		l.calls = append(l.calls, &agentruntimev1.LlmCallTiming{LlmCallId: u.Call, IterationNo: uint32(u.Step), State: "sent", StartedAtMs: time.Now().UnixMilli()})
 		data = data.With("llmCallId", u.Call)
@@ -185,10 +189,11 @@ func (l *live) show(u engine.Update) {
 		l.settleCall("failed")
 		return
 	case "parked":
+		s.reason = data.Get("status")
 		l.status("waiting")
 		return
 	case "resumed":
-		s.open = nil
+		s.open, s.reason = nil, nil
 		l.status("running")
 		return
 	case "tool_execute", "tool_input_required":
@@ -197,6 +202,12 @@ func (l *live) show(u engine.Update) {
 		return
 	case "tool_end":
 		l.closeCall(data)
+	case "step_complete":
+		if wait := js.AsObject(data.Get("modelWait")); wait != nil {
+			if s.wait = wait; wait.Get("state") == "resumed" || wait.Get("state") == "ended" {
+				s.wait = nil
+			}
+		}
 	case "compression_start", "compression_complete":
 		// The stored messages changed.
 		l.status(s.status)
@@ -267,7 +278,8 @@ func (l *live) send(u engine.Update, data *js.Object) {
 
 // status announces a change of the turn, or that its messages changed. The
 // owner also learns which calls a browser may run, by ID: one that does not know
-// a call asks for the view.
+// a call asks for the view. The gateway needs the reason of a wait for clients
+// that take a turn that waits for a person for finished.
 func (l *live) status(status string) {
 	l.state.status = status
 	own := js.Obj("status", status, "turnId", l.id, "operationId", l.id, "generation", float64(l.start.GetScope().GetGeneration()),
@@ -281,7 +293,12 @@ func (l *live) status(status string) {
 	if open != nil {
 		own.Set("openCalls", open)
 	}
-	l.note("turn.updated", l.id, own, js.Obj("status", status))
+	public := js.Obj("status", status)
+	if l.state.reason != nil {
+		own.Set("reason", l.state.reason)
+		public.Set("reason", l.state.reason)
+	}
+	l.note("turn.updated", l.id, own, public)
 }
 
 // note sends a numbered change to the owner and what others may know of it.
@@ -375,6 +392,10 @@ func (h *Hub) Read(turn, visibility string, after uint64) *agentruntimev1.GetVie
 		open[i] = call
 	}
 	data.Set("openCalls", open)
+	if s.wait != nil {
+		since, _ := s.wait.Get("since").(float64)
+		data.Set("modelWait", s.wait.With("elapsedMs", max(0, float64(time.Now().UnixMilli())-since)))
+	}
 	shown := any(data)
 	if visibility != "owner" {
 		shown = redact.Redact(data)

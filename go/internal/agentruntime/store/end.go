@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,7 +26,7 @@ type Totals struct {
 // Park sets the operation waiting. Its rows were written before.
 func (s *Store) Park(ctx context.Context, t Turn, status string, at time.Time, totals Totals) error {
 	if !parked(status) {
-		return errors.New("not a waiting status: " + status)
+		return refuse(notSupported, "not a waiting status")
 	}
 	var e encoder
 	p := db.ParkOperationParams{
@@ -74,6 +75,34 @@ type End struct {
 	TailID string
 	// ThreadError is what the card of an isolated run shows.
 	ThreadError json.RawMessage
+	// bare is set when nothing but the end itself is stored, see Bare.
+	bare bool
+}
+
+// errorCode is an error type that says nothing but which one it is.
+var errorCode = regexp.MustCompile(`^\w{1,64}$`)
+
+// Bare is the same end without anything the database could refuse: no usage, no
+// texts. It still lets go of the conversation.
+func (e End) Bare() End {
+	bare := End{
+		CommitID: e.CommitID, Status: e.Status, CompletionReason: e.CompletionReason, FinishReason: e.FinishReason,
+		At: e.At, TailID: e.TailID, bare: true,
+	}
+	bare.TraceS3Key = e.TraceS3Key // Whoever looks into it needs the trace, and we chose the path.
+	if len(e.Error) > 0 {
+		var known struct {
+			Type any `json:"type"`
+		}
+		_ = json.Unmarshal(e.Error, &known)
+		kind, _ := known.Type.(string)
+		if !errorCode.MatchString(kind) {
+			kind = "AgentRuntimeError"
+		}
+		bare.Error, _ = json.Marshal(map[string]string{"type": kind, "message": "The details of this error could not be stored."})
+		bare.ThreadError = bare.Error
+	}
+	return bare
 }
 
 // Finish commits the end of the turn and releases the topic. Repeating a commit
@@ -136,12 +165,14 @@ func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) (rev int6
 				return err
 			}
 		}
-		sum, err := withChildren(ctx, q, t, end.Progress)
-		if err != nil {
-			return err
+		if !end.bare {
+			sum, err := withChildren(ctx, q, t, end.Progress)
+			if err != nil {
+				return err
+			}
+			p.LlmCalls, p.ToolCalls, p.TotalCost = &sum.LLMCalls, &sum.ToolCalls, &sum.Cost
+			p.TotalInputTokens, p.TotalOutputTokens, p.TotalTokens = &sum.InputTokens, &sum.OutputTokens, &sum.TotalTokens
 		}
-		p.LlmCalls, p.ToolCalls, p.TotalCost = &sum.LLMCalls, &sum.ToolCalls, &sum.Cost
-		p.TotalInputTokens, p.TotalOutputTokens, p.TotalTokens = &sum.InputTokens, &sum.OutputTokens, &sum.TotalTokens
 		commit := map[string]any{"commitId": end.CommitID, "finishReason": end.FinishReason}
 		if sc == withTopic {
 			if rev, err = nextRevision(ctx, q, t); err != nil {
@@ -159,7 +190,14 @@ func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) (rev int6
 		if p.TurnMetadata, err = cleanJSON(encoded); err != nil {
 			return err
 		}
-		if err := q.FinishOperation(ctx, p); err != nil || sc == rowsOnly {
+		if end.bare {
+			err = q.EndOperation(ctx, db.EndOperationParams{
+				ID: p.ID, Status: p.Status, CompletionReason: p.CompletionReason, CompletedAt: p.CompletedAt, Error: p.Error, TraceS3Key: p.TraceS3Key, TurnMetadata: p.TurnMetadata,
+			})
+		} else {
+			err = q.FinishOperation(ctx, p)
+		}
+		if err != nil || sc == rowsOnly {
 			return err
 		}
 		return release(ctx, q, t, end, rev)
@@ -206,18 +244,21 @@ func release(ctx context.Context, q *db.Queries, t Turn, end End, rev int64) err
 		if err := q.ReleaseThreadBranch(ctx, db.ReleaseThreadBranchParams{ID: *t.ThreadID, OperationID: t.ID, HistoryRev: rev, TailMessageID: opt(end.TailID)}); err != nil {
 			return err
 		}
-		if err := settleThread(ctx, q, t, end); err != nil {
+		if err := settleThread(ctx, q, t, end); err != nil || end.bare {
 			return err
 		}
 		return refreshTopicUsage(ctx, q, t)
 	}
-	usage, err := readTopicUsage(ctx, q, t)
-	if err != nil {
-		return err
-	}
 	status := "active"
 	if end.Status == "done" {
 		status = "unread"
+	}
+	if end.bare {
+		return q.ReleaseTopic(ctx, db.ReleaseTopicParams{ID: t.TopicID, OperationID: t.ID, Status: status, HistoryRev: rev, TailMessageID: opt(end.TailID)})
+	}
+	usage, err := readTopicUsage(ctx, q, t)
+	if err != nil {
+		return err
 	}
 	return q.SettleTopic(ctx, db.SettleTopicParams{
 		ID: t.TopicID, OperationID: t.ID, Status: status, HistoryRev: rev, TailMessageID: opt(end.TailID), Usage: usage.Usage, Cost: usage.Cost, TotalCost: usage.TotalCost,
@@ -245,8 +286,8 @@ func settleThread(ctx context.Context, q *db.Queries, t Turn, end End) error {
 		return err
 	}
 	var run threadRun
-	if err := json.Unmarshal(raw, &run); err != nil {
-		return err
+	if err := json.Unmarshal(raw, &run); err != nil && !end.bare {
+		return refuse(invalidJSON, "unexpected record of a run in a thread")
 	}
 	total := func(earlier *float64, own float64) float64 {
 		if earlier == nil {
@@ -264,7 +305,9 @@ func settleThread(ctx context.Context, q *db.Queries, t Turn, end End) error {
 		"totalTokens":    total(run.Baseline.Tokens, float64(end.TotalTokens)),
 		"totalToolCalls": total(run.Baseline.ToolCalls, float64(end.ToolCalls)),
 	}
-	if started, err := time.Parse(time.RFC3339, run.StartedAt); err == nil {
+	if end.bare {
+		fields = map[string]any{"completedAt": fields["completedAt"], "operationId": t.ID}
+	} else if started, err := time.Parse(time.RFC3339, run.StartedAt); err == nil {
 		fields["duration"] = end.At.Sub(started).Milliseconds()
 	}
 	if len(end.ThreadError) > 0 {

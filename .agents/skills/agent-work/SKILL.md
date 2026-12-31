@@ -21,7 +21,7 @@ Two tables (`packages/database/src/schemas/work.ts`):
 
 The gate has two kinds of emission points, and both must honor the client's declaration:
 
-- **Pulled reads** (`message.getMessages`, `work.*` lists, `shareChat.getMessages`): the client service passes `includeFileWorks: true` on the request.
+- **Pulled reads** (`message.getMessages`, `work.*` lists): the client service passes `includeFileWorks: true` on the request.
 - **Pushed payloads** (the `uiMessages` snapshots and `message_patch` revisions built by `AgentRuntimeService.queryUiMessages`): no request carries the opt-in, so the starting client declares the `file_works` stream feature and the run stores it as `state.host.acceptsFileWorks`; approval continuations and group members inherit it. A pushed path that skips this check drops the card until the user reloads the page.
 
 ## Access scope (Agent Share visitors)

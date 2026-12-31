@@ -1,3 +1,5 @@
+import type { RunEngineNote } from '@lobechat/types';
+
 import { DeliveryObservation } from './delivery';
 import { currentObservationScope, getAgentLoopObservers, notifyObserver } from './registry';
 import { currentStep } from './step';
@@ -8,7 +10,7 @@ export interface RunSummaryState {
   cost?: { total?: number } | null;
   createdAt?: string;
   error?: { attribution?: unknown; type?: unknown } | null;
-  origin?: { trigger?: string } | null;
+  origin?: { engineNote?: RunEngineNote; trigger?: string } | null;
   status?: string;
   stepCount?: number;
   usage?: {
@@ -28,6 +30,15 @@ export interface RunSummaryState {
 }
 
 const TOP_TOOLS = 5;
+
+/** Why a run has its engine, in the fields both engines log it with. */
+export const engineNoteFields = (note: RunEngineNote | undefined) =>
+  note && {
+    engineBy: note.by,
+    engineFallback: note.fallback,
+    enginePercent: note.percent,
+    engineShare: note.share,
+  };
 
 /**
  * One `agent.run` line when a run stops (finished, failed or parked): the totals the state keeps
@@ -92,6 +103,7 @@ export const logAgentRunSummary = ({
     },
     tools: { calls: usage?.tools?.totalCalls, ms: usage?.tools?.totalTimeMs, top: topTools },
     ...(typeof state?.cost?.total === 'number' && { cost: state.cost.total }),
+    ...engineNoteFields(state?.origin?.engineNote),
     ...(thisDelivery && { thisDelivery }),
   };
 

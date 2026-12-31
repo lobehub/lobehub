@@ -7,6 +7,28 @@ export interface UnattendedViewer {
   name: string;
 }
 
+/** Windows remote control: whether this PC supports it, and its service. */
+export interface RemoteControlStatus {
+  /** The signed-in Windows user can say Yes to UAC (otherwise an administrator's password). */
+  admin: boolean;
+  /** LobeHub reaches the service's publisher and it is signed in. */
+  connected: boolean;
+  /**
+   * Why a running service does not stream for this account: it was turned on for another account
+   * (turning it off and on again fixes that), another Windows user is at the PC, or it waits for
+   * the publisher this LobeHub brought.
+   */
+  issue?: 'otherAccount' | 'otherUser' | 'outdated';
+  /** A stopped service for this account starts again without a UAC prompt, so without the dialog. */
+  startsWithoutPrompt: boolean;
+  state: 'missing' | 'running' | 'stopped' | 'unknown';
+  /** Windows: everywhere else this is false and nothing shows. */
+  supported: boolean;
+}
+
+export type EnableRemoteControlResult =
+  { ok: true } | { ok: false; reason: 'denied' | 'failed' | 'not_signed_in' | 'unsupported' };
+
 /** Device streaming in the desktop app: viewer windows and this Mac's unattended viewers. */
 class ElectronStreamingService {
   private get ipc() {
@@ -74,6 +96,20 @@ class ElectronStreamingService {
 
   revokeUnattendedViewer(deviceId: string) {
     return this.ipc.streaming.revokeUnattendedViewer({ deviceId });
+  }
+
+  getRemoteControlStatus(): Promise<RemoteControlStatus> {
+    return this.ipc.streaming.getRemoteControlStatus();
+  }
+
+  /** Starts the service again, or installs it through one Windows UAC prompt. */
+  enableRemoteControl(): Promise<EnableRemoteControlResult> {
+    return this.ipc.streaming.enableRemoteControl();
+  }
+
+  /** Turns the service off; no UAC prompt. */
+  disableRemoteControl(): Promise<{ state: RemoteControlStatus['state'] }> {
+    return this.ipc.streaming.disableRemoteControl();
   }
 }
 

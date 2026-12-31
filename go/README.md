@@ -67,7 +67,7 @@ Code that another module needs is in `pkg`. Nothing there may import `internal`,
 | `APP_URL`, `JWKS_KEY`, `KEY_VAULTS_SECRET` | Required. The same values as in the main server, as with every other variable it reads for OIDC: `KEY_VAULTS_FALLBACK_SECRET`, `MARKET_BASE_URL`, `OIDC_ENABLE_*`, `OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL` |
 | `OIDC_PUBLIC_ADDR`, `OIDC_PUBLIC_URL`      | The port and the address of the service's own domain. Leave both out when it has none                                                                                                                           |
 | `OIDC_INTERNAL_ADDR`                       | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                                                  |
-| `OIDC_METRICS_ADDR`                        | Where Prometheus reads `/metrics`, such as `:9090`. It asks for no credential, so do not expose it. Off when empty                                                                                              |
+| `OIDC_METRICS_ADDR`                        | Where Prometheus reads `/metrics`, such as `:9090`, and the platform `/healthz` and `/readyz`. It asks for no credential, so do not expose it. Off when empty                                                   |
 | `KEEP_ALIVE_TIMEOUT`                       | How long an idle connection stays open, in milliseconds, 120000 by default. Behind a load balancer it has to be longer than the idle timeout there. The main service reads the same variable                    |
 
 The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. The [gateway](internal/agentgateway/README.md) of the agent engine is another caller, `agent-runtime-gateway`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
@@ -84,9 +84,32 @@ The main server gets the public keys from here too, instead of reading `JWKS_KEY
 
 To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for a quarter of an hour, so that whoever checks tokens has it. Without the wait, valid tokens are refused and people are signed out. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired. If it has leaked, remove it at once and restart the main server too, which otherwise accepts it until it has fetched the keys again.
 
-`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
+`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the internal port, and on that of `OIDC_METRICS_ADDR`, which is the better one for probes: it stays open until the process ends.
 
 Prometheus finds under `/metrics` how long requests took and how they ended (`lobehub_oidc_http_request_duration_seconds`, by port, route and status code), what was issued (`lobehub_oidc_tokens_total`), and whether requests wait for a database connection (`lobehub_oidc_db_*`), besides the usual numbers of the Go runtime and the process.
+
+## How a service stops
+
+All programs here stop in the same way, with [`pkg/shutdown`](pkg/shutdown/shutdown.go). SIGTERM and an interrupt mean the same.
+
+1. `/readyz` returns 503 at once, and `/healthz` still 200. Each answer has `Connection: close`, so that the client opens its next connection to another replica. A client with HTTP/2 gets a GOAWAY; the services among themselves only use HTTP/1.1.
+2. For 15 seconds the process takes new connections and requests as before. Those that send them do not know yet that it stops: a load balancer that probes it every five seconds and gives up after three failures needs that long. A platform does not have to wait before it sends the signal, for example with a `preStop` hook.
+3. Then it closes its ports, finishes what has begun, and ends with 0. When its time is over it logs an error and ends with 1, whatever is left.
+
+| Service  | New connections | Then finishes                                       | Ends after | The platform waits at least |
+| -------- | --------------- | --------------------------------------------------- | ---------- | --------------------------- |
+| OIDC     | 15 s            | requests, 35 s                                      | 55 s       | 60 s                        |
+| Gateway  | 15 s            | streams and device calls, 25 s, then requests, 10 s | 55 s       | 60 s                        |
+| Worker   | 15 s            | its turns; it takes none after the signal           | 59 min     | 1 h                         |
+| Watchdog | none come       | the checks that have begun                          | 25 s       | 30 s                        |
+
+Set `terminationGracePeriodSeconds` or `stop_grace_period` to the last column, plus the time of a `preStop` hook. With less the process is killed in the middle; a turn then goes on elsewhere, but only after its lease has run out.
+
+A second SIGTERM changes nothing. A second interrupt, such as Ctrl-C, ends the process at once when it comes more than a second after the first.
+
+The main server does the same when it runs in production. On Kubernetes, with `DEPLOY_PLATFORM`, it has `/readyz` on its management port, `SHUTDOWN_DRAIN_DELAY_MS` for the 15 seconds and `SHUTDOWN_TIMEOUT_MS` for all of it. Anywhere else it has no `/readyz`, and all of it takes `HONO_SHUTDOWN_TIMEOUT_MS`: 10 seconds, or an hour with Agent Runtime. At most half of that is for new connections, so allow 30 seconds or more behind a load balancer that learns of the stop by itself.
+
+A client keeps an idle connection to these services for only 4 seconds. A server closes idle connections when its 15 seconds are over, and a request that was just being sent on one would be lost.
 
 ## Certificates instead of tokens
 

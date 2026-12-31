@@ -266,10 +266,20 @@ func (e *engine) skillContext(s *state) string {
 			continue
 		}
 		parts = append(parts, body)
+		e.partItems = append(e.partItems, Part{Source: text(skill.Get("name")), Text: body})
 	}
 	available := filter(skills, func(s object) bool { return !js.Truthy(s.Get("activated")) })
 	if len(available) > 0 {
-		parts = append(parts, skillList(available, e.canActivateSkill, e.skillStore, e.params.current(skillStore)))
+		list := skillList(available, e.canActivateSkill, e.skillStore, e.params.current(skillStore))
+		parts = append(parts, list)
+		// A list over its budget shortens or leaves out skills: only the ones
+		// listed as written are named, the rest stays with the list.
+		for _, item := range available {
+			skill := obj(item)
+			if tag := skillTag(skill, text(skill.Get("description")), skill.Get("location")); strings.Contains(list, tag) {
+				e.partItems = append(e.partItems, Part{Source: text(skill.Get("name")), Text: tag})
+			}
+		}
 	}
 	return strings.Join(parts, "\n\n")
 }

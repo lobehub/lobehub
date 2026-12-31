@@ -1,6 +1,7 @@
 package agentruntime
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strings"
@@ -271,4 +272,73 @@ func latestUser(messages []any) int {
 		}
 	}
 	return -1
+}
+
+// Part is what one source adds to a section of a request, in tokens.
+type Part struct {
+	ID       string
+	Tokens   float64
+	Children []Part
+}
+
+// Source is a text of a request and who wrote it. Items are what it holds,
+// where the writer says.
+type Source struct {
+	ID    string
+	Text  string
+	Items []Source
+}
+
+// ToolParts are the tool definitions of a request by the tool they belong to,
+// largest first. A hashed name that no longer says its tool keeps its own name.
+func ToolParts(tools []any) []Part {
+	var parts []Part
+	for _, tool := range tools {
+		name := js.AsString(get(tool, "function", "name"))
+		if name == "" {
+			name = js.AsString(get(tool, "name"))
+		}
+		id, _, _ := strings.Cut(name, nameSeparator)
+		if id == "" {
+			id = "other"
+		}
+		parts = addPart(parts, id, tokensOf(tool), nil)
+	}
+	return sortParts(parts)
+}
+
+// SourceParts split a section of total tokens by who wrote it, largest first.
+// What the sources do not explain, such as separators or text no source
+// claims, goes to rest. When later stages replaced what a source wrote, the
+// parts no longer add up and none are returned.
+func SourceParts(sources []Source, total float64, rest string) []Part {
+	var parts []Part
+	sum := 0.0
+	for _, source := range sources {
+		n := tokensOf(source.Text)
+		sum += n
+		parts = addPart(parts, source.ID, n, SourceParts(source.Items, n, "other"))
+	}
+	if len(parts) == 0 || sum > total {
+		return nil
+	}
+	if r := total - sum; r > 0 {
+		parts = addPart(parts, rest, r, nil)
+	}
+	return sortParts(parts)
+}
+
+func addPart(parts []Part, id string, tokens float64, children []Part) []Part {
+	if i := slices.IndexFunc(parts, func(p Part) bool { return p.ID == id }); i >= 0 {
+		parts[i].Tokens += tokens
+		// Two texts of one source cannot share one split of their items.
+		parts[i].Children = nil
+		return parts
+	}
+	return append(parts, Part{ID: id, Tokens: tokens, Children: children})
+}
+
+func sortParts(parts []Part) []Part {
+	slices.SortStableFunc(parts, func(a, b Part) int { return cmp.Compare(b.Tokens, a.Tokens) })
+	return parts
 }

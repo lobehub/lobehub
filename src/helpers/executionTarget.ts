@@ -410,10 +410,14 @@ export const isLocalSandboxEnabled = (
 export const canExecutionTargetReadLocalPaths = (
   target: DeviceExecutionTarget,
   agencyConfig: LobeAgentAgencyConfig | undefined,
-  currentDeviceId: string | undefined,
-): boolean =>
-  target === 'local' ||
-  (target === 'device' && !!currentDeviceId && agencyConfig?.boundDeviceId === currentDeviceId);
+  currentDeviceIdOrIds: string | readonly string[] | undefined,
+): boolean => {
+  if (target === 'local') return true;
+  if (target !== 'device' || !agencyConfig?.boundDeviceId || !currentDeviceIdOrIds) return false;
+  return Array.isArray(currentDeviceIdOrIds)
+    ? currentDeviceIdOrIds.includes(agencyConfig.boundDeviceId)
+    : agencyConfig.boundDeviceId === currentDeviceIdOrIds;
+};
 
 interface TopicDeviceBindingSource {
   agentId?: string | null;

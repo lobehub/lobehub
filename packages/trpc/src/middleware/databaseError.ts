@@ -4,6 +4,11 @@ import { findToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 import { TRPCError } from '@trpc/server';
 
 import { trpc } from '../lambda/init';
+import {
+  type DrizzleQueryErrorLike,
+  isDrizzleQueryError,
+  toLoggableDatabaseError,
+} from '../utils/databaseErrorLog';
 
 /**
  * Prefix of the reference we hand back to the client in place of a raw
@@ -18,14 +23,6 @@ const MAX_CAUSE_DEPTH = 5;
 /** PostgreSQL SQLSTATEs are five digits / uppercase letters (`23503`, `23505`, ...). */
 const SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/;
 
-interface DrizzleQueryErrorLike {
-  cause?: unknown;
-  message?: string;
-  name?: string;
-  params?: unknown;
-  query?: unknown;
-}
-
 interface PostgresErrorLike {
   code?: string;
   column?: string;
@@ -36,7 +33,7 @@ interface PostgresErrorLike {
 export interface DatabaseErrorLogEntry {
   column?: string;
   constraint?: string;
-  /** The error as it arrived, statement and bound values included. */
+  /** The error as it arrived, bound values included: never print it as it is. */
   error: unknown;
   ref: string;
   sqlstate?: string;
@@ -52,33 +49,6 @@ export interface ToDatabaseTRPCErrorOptions {
 
 const isObjectLike = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object';
-
-/**
- * Drizzle wraps every failed statement / transaction in a `DrizzleQueryError`
- * whose `message` is `` `Failed query: <sql>\nparams: <bound values>` ``, and
- * whose `cause` is the driver error.
- *
- * That wrapper message is what tRPC puts on the wire — and the chat input
- * renders `error.message` verbatim — so a routine constraint violation reaches
- * the user as a wall of SQL plus every bound parameter, including their own
- * message body. Meanwhile the actionable part (SQLSTATE, constraint name) only
- * exists on the driver error, which never leaves the server.
- *
- * We deliberately avoid `instanceof`: the error crosses bundler boundaries
- * (app router / worker bundles carry their own copy of the class), so class
- * identity is not stable. Match the shape Drizzle always produces instead.
- */
-export const isDrizzleQueryError = (error: unknown): error is DrizzleQueryErrorLike => {
-  if (!isObjectLike(error)) return false;
-  if (error.name === 'DrizzleQueryError') return true;
-
-  return (
-    typeof error.message === 'string' &&
-    error.message.startsWith('Failed query:') &&
-    'query' in error &&
-    'params' in error
-  );
-};
 
 /**
  * Walk the cause chain for the driver error. Both `postgres` and the Neon
@@ -110,11 +80,12 @@ export const createDatabaseErrorRef = (): string =>
   `${DATABASE_ERROR_REF_PREFIX}${randomUUID().replaceAll('-', '').slice(0, 12)}`;
 
 /**
- * A one-line index (no SQL, no bound values) plus the error itself. The full
- * error is kept on purpose — the client only gets the reference, so the log is
- * the only place the statement and driver diagnostics still exist. Logging both
- * here rather than relying on the route's `onError` also covers callers that
- * never go through an HTTP handler (server-side `createCallerFactory` calls).
+ * A one-line index (no SQL, no bound values) plus the statement and the driver
+ * diagnostics. The client only gets the reference, so the log is where the
+ * failure can be looked up. The bound values stay out: they are user content,
+ * and printing those of a batch insert held a whole process for 110 seconds.
+ * Logging here rather than relying on the route's `onError` also covers callers
+ * that never go through an HTTP handler (server-side `createCallerFactory` calls).
  */
 const logDatabaseError = (entry: DatabaseErrorLogEntry) => {
   const fields = [`ref=${entry.ref}`, `sqlstate=${entry.sqlstate ?? 'unknown'}`];
@@ -123,7 +94,7 @@ const logDatabaseError = (entry: DatabaseErrorLogEntry) => {
   if (entry.column) fields.push(`column=${entry.column}`);
 
   console.error(`[db-error] ${fields.join(' ')}`);
-  console.error(`[db-error] ${entry.ref} original`, entry.error);
+  console.error(`[db-error] ${entry.ref} original`, toLoggableDatabaseError(entry.error));
 };
 
 /**
@@ -196,7 +167,7 @@ export const toDatabaseTRPCError = (
 
 /**
  * Keep Drizzle's SQL dump out of the client response: the user gets a neutral
- * message plus a reference, the server log keeps the whole error.
+ * message plus a reference, the server log keeps the statement and the cause.
  */
 export const databaseError = trpc.middleware(async ({ next }) => {
   const result = await next();

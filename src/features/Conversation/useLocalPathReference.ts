@@ -2,7 +2,7 @@ import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { isDesktop } from '@lobechat/const';
 import { useCallback } from 'react';
 
-import type { DroppedLocalPath } from '@/components/DragUploadZone';
+import type { DroppedLocalPath, FolderUnsupportedReason } from '@/components/DragUploadZone';
 import { insertLocalPathTags } from '@/features/ChatInput/InputEditor/insertLocalFileTags';
 import {
   canExecutionTargetReadLocalPaths,
@@ -11,6 +11,7 @@ import {
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
+import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -18,6 +19,7 @@ import {
   type AgentRuntimeType,
   selectRuntimeType,
 } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
+import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 
 /**
@@ -52,14 +54,16 @@ export const canReadLocalFileReferences = ({
  * `undefined` = the runtime config is invalid and the run cannot start.
  */
 export const canRuntimeReachLocalMachine = ({
+  boundDeviceOnline = false,
   gatewayConnected,
   runtime,
 }: {
+  boundDeviceOnline?: boolean;
   gatewayConnected: boolean;
   runtime: AgentRuntimeType | undefined;
 }) => {
   if (!runtime) return false;
-  return runtime !== 'gateway' || gatewayConnected;
+  return runtime !== 'gateway' || gatewayConnected || boundDeviceOnline;
 };
 
 /**
@@ -105,7 +109,10 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
   const pinnedPluginIds = useAgentStore(agentByIdSelectors.getAgentPluginsById(agentId));
   const workingDirectory = useEffectiveWorkingDirectory(agentId, { topicId });
   const { agencyConfig, workspaceScoped } = useEffectiveAgencyConfig(agentId, { topicId });
-  const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
+  // Match both this desktop's personal deviceId and its active workspace
+  // deviceId (`lh connect --workspace` or desktop share enrolls a separate id
+  // per workspace for the same physical machine).
+  const localMachineDeviceIds = useLocalMachineDeviceIds();
   const gatewayConnected = useElectronStore((s) => s.gatewayConnectionStatus === 'connected');
   const isGatewayMode = useIsGatewayModeEnabled(agentId);
   const isWorkspaceAgent = useAgentStore((s) => !!s.agentMap[agentId]?.workspaceId);
@@ -114,6 +121,19 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
     isHetero: isHeterogeneous,
     workspaceScoped,
   });
+  const canTargetReadLocalPaths = canExecutionTargetReadLocalPaths(
+    executionTarget,
+    agencyConfig,
+    localMachineDeviceIds,
+  );
+  const boundDeviceId = agencyConfig?.boundDeviceId;
+  const boundDeviceOnline = useDeviceStore((s) =>
+    executionTarget === 'device' && !!boundDeviceId && canTargetReadLocalPaths
+      ? deviceSelectors
+          .deviceList(s)
+          .some((device) => device.deviceId === boundDeviceId && !!device.online)
+      : false,
+  );
   const enableLocalPathReference =
     isDesktop &&
     hasLocalPathReferenceScope({ isHeterogeneous, workingDirectory }) &&
@@ -123,8 +143,9 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
       pinnedPluginIds,
       toolMode,
     }) &&
-    canExecutionTargetReadLocalPaths(executionTarget, agencyConfig, currentDeviceId) &&
+    canTargetReadLocalPaths &&
     canRuntimeReachLocalMachine({
+      boundDeviceOnline,
       gatewayConnected,
       runtime: resolveRuntime({
         boundDeviceId: agencyConfig?.boundDeviceId,
@@ -136,11 +157,16 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
       }),
     });
 
+  const folderUnsupportedReason: FolderUnsupportedReason | undefined =
+    isDesktop && !enableLocalPathReference && !canTargetReadLocalPaths
+      ? 'remote-target'
+      : undefined;
+
   const handleLocalPaths = useCallback((paths: DroppedLocalPath[]) => {
     const editor = useChatStore.getState().mainInputEditor?.instance;
     if (!editor) return;
     insertLocalPathTags(editor, paths);
   }, []);
 
-  return { enableLocalPathReference, handleLocalPaths };
+  return { enableLocalPathReference, folderUnsupportedReason, handleLocalPaths };
 };

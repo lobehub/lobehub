@@ -559,10 +559,7 @@ export class MessagesEngine {
       // Selected tools (ephemeral user-selected @tool for this request)
       new SelectedToolInjector({ enabled: hasSelectedTools, selectedTools }),
       // Generic user-attached selections from chat/code/text contexts.
-      new ContextSelectionsInjector({
-        enabled: true,
-        mcpAppsEnabled: this.params.enableMcpAppContext,
-      }),
+      new ContextSelectionsInjector({ enabled: true }),
       // When each user message was sent (`metadata.sentAt`)
       new SentAtInjector({ enabled: enableSentAt !== false }),
       // The machine each user message was sent from (`metadata.sourceDevice`)

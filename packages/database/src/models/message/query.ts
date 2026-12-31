@@ -381,10 +381,10 @@ export class MessageConversationQueries extends MessageScope {
   /**
    * Visitor-facing twin of {@link query} for agent-share reads.
    *
-   * Share messages persist under the CREATOR's account (see `shareChat.ts`),
-   * so `query()`'s joined `sender` and the billing/model-snapshot fields
-   * describe the creator, not the visitor reading them. Errors are projected to
-   * a classified type; model, provider and spend never reach a visitor.
+   * Share messages persist under the CREATOR's account, so `query()`'s joined
+   * `sender` and the billing/model-snapshot fields describe the creator, not
+   * the visitor reading them. Errors are projected to a classified type; model,
+   * provider and spend never reach a visitor.
    */
   queryForVisitor = async (
     params: QueryMessageParams = {},

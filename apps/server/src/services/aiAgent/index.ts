@@ -42,7 +42,6 @@ import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
 import { branchHead } from '@/database/utils/turnBranch';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
-import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -68,7 +67,6 @@ import type {
 } from '@/server/services/agentRuntime/types';
 import { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
-import { concernsGo } from '@/server/services/goAgentRuntime/nextEngine';
 import {
   listWaitingTurns,
   resumeWaitingTurn,
@@ -99,10 +97,11 @@ import {
 } from './pipeline/groupMemberApproval';
 import { resolveNewThread } from './pipeline/newThread';
 import { createGroupAgentTopic, type PrecreatedTopicDeps } from './pipeline/precreatedTopic';
-import { resolveRunEngine, type RunEngine, startsReservedOnGo } from './pipeline/runEngine';
+import { mayRunOnGo, resolveRunEngine, type RunEngine } from './pipeline/runEngine';
 import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
 import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
+import { signStreamToken } from './pipeline/streamToken';
 import { retireLiveRun, runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
 import { bindTopicWorkingDirectory } from './pipeline/topicWorkingDirectory';
 import { createRunFacts, type RunFacts } from './runFacts';
@@ -271,6 +270,12 @@ export class AiAgentService {
     };
   }
 
+  /** See `pipeline/streamToken`. */
+  signStreamToken(visitorUserId?: string): Promise<string | undefined> {
+    const { userId, withholdGatewayToken } = this;
+    return signStreamToken({ userId, withholdGatewayToken }, visitorUserId);
+  }
+
   /** Dependency bundle for one turn of `execAgent` (`pipeline/execTurn.ts`). */
   get execAgentTurnDeps(): ExecAgentTurnDeps {
     return {
@@ -427,12 +432,11 @@ export class AiAgentService {
   /** Runs of this user parked in `waiting_for_client`. */
   async listClientLlmWaits(
     providers?: string[],
-    capabilities: string[] = [],
+    /** The client asked for hears nothing of the calls of the Go engine. */
+    withoutGo = false,
   ): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
     const runs = this.agentRuntimeService.listClientLlmWaits(providers);
-    // A client that cannot run their models would only try in vain.
-    if (!capabilities.includes(GO_LLM_RELAY_CAPABILITY) || !readGoAgentRuntimeDeployment())
-      return runs;
+    if (withoutGo || !readGoAgentRuntimeDeployment()) return runs;
     const caller = { userId: this.userId, workspaceId: this.workspaceId };
     return [...(await runs), ...(await listWaitingTurns(this.db, caller, providers))];
   }
@@ -598,7 +602,11 @@ export class AiAgentService {
       },
       inputParams,
     );
-    if (decided) return decided;
+    if (decided)
+      return {
+        ...decided,
+        token: await this.signStreamToken(inputParams.shareGate?.visitorUserId),
+      };
 
     // An approval on a group member's tool continues that member, not the
     // conversation's supervisor (see `resolveGroupMemberApprovalContinuation`).
@@ -657,7 +665,7 @@ export class AiAgentService {
       );
       // Go owns admission, thread creation and interruption. A retry must
       // reach its receipt before any legacy reservation or supersession.
-      if (topic && (startsReservedOnGo(inputParams) || (await concernsGo(this.db, topic)))) {
+      if (topic && (await mayRunOnGo(this.db, topic, inputParams, runFacts))) {
         const { signal } = inputParams;
         const run = await resolveRunEngine(this.execAgentTurnDeps, inputParams, {
           runFacts,

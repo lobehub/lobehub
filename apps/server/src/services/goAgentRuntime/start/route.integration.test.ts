@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
+import type * as modelConfig from '@lobechat/business-model-bank/model-config';
+import { getModelPricing } from '@lobechat/model-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +21,19 @@ vi.mock('@/business/server/resolveExecutionModel', () => ({ resolveExecutionMode
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
   resolveProviderRelay: vi.fn(),
 }));
+
+vi.mock('@lobechat/business-model-bank/model-config', async (load) => {
+  const actual = await load<typeof modelConfig>();
+  const card = { abilities: { imageOutput: true }, type: 'chat' };
+  return {
+    ...actual,
+    loadModels: async () => [
+      ...(await actual.loadModels()),
+      { ...card, id: 'painter', providerId: 'lobehub' },
+      { ...card, id: 'served', providerId: 'google' },
+    ],
+  };
+});
 
 const db = await getTestDB();
 const [userId, workspaceId] = ['user_start_route', 'ws_start_route'];
@@ -96,6 +111,31 @@ describe('a model the deployment pays for', () => {
     expect(JSON.parse(cardJson)).toEqual(selected);
   });
 
+  it('says when the model that serves answers with images', async () => {
+    resolveBilledRoute.mockResolvedValue(billed);
+    const cardOf = async (executionModel: string, model = executionModel) => {
+      const target = { executionModel, model, provider: BRANDING_PROVIDER };
+      return JSON.parse((await buildModelRoute({ db, userId }, target, metadata)).cardJson);
+    };
+    expect((await cardOf('painter', 'auto')).imageOutput).toBe(true);
+    // Only another provider has a model of this name that does.
+    expect(await cardOf('served')).not.toHaveProperty('imageOutput');
+    expect(await cardOf('served', 'painter')).not.toHaveProperty('imageOutput');
+  });
+
+  it('costs what the model that serves costs', async () => {
+    resolveBilledRoute.mockResolvedValue({ ...billed, model: 'gpt-4o', provider: 'lobehub' });
+    const target = { executionModel: 'gpt-4o', model: 'claude-opus-4-6', provider: 'lobehub' };
+    const route = await buildModelRoute({ db, userId }, target, metadata);
+    const [serving, selected] = await Promise.all(
+      ['gpt-4o', 'claude-opus-4-6'].map((model) => getModelPricing(model, 'lobehub')),
+    );
+    expect(serving).not.toEqual(selected);
+    expect(JSON.parse(route.pricingJson!)).toEqual(serving);
+    // Compression still weighs the model the user selected.
+    expect(JSON.parse(route.cardJson).pricing).toEqual(selected);
+  });
+
   it('is compressed by the window the user set, of the model it was set for', async () => {
     const target = { model: 'm', modelFacts: factsOf('m', 5000), provider: 'custom' };
     expect((await modelCard(target)).contextWindowTokens).toBe(5000);
@@ -161,6 +201,42 @@ describe('a provider of the user', () => {
     const [again, other] = [await routeTo('openai'), await routeTo('openai', 'gpt-5')];
     expect(again.revision).toBe(route.revision);
     expect(other.revision).not.toBe(route.revision);
+  });
+
+  it.each([
+    // [provider, format, model, the runtime whose card has the price]
+    ['openai', undefined, 'gpt-4o', 'openai'],
+    ['anthropic', undefined, 'claude-sonnet-4-5-20250929', 'anthropic'],
+    ['my-own', undefined, 'gpt-4o', 'openai'],
+    ['my-own', 'anthropic', 'claude-sonnet-4-5-20250929', 'anthropic'],
+    ['my-own', 'router', 'gpt-4o', 'newapi'],
+    ['my-own', 'no-such-format', 'gpt-4o', 'openai'],
+    ['azure', undefined, 'gpt-4o', 'azure'],
+    ['azureai', undefined, 'DeepSeek-R1', 'azureai'],
+    ['bedrock', undefined, 'global.anthropic.claude-sonnet-4-5-20250929-v1:0', 'bedrock'],
+    ['vertexai', undefined, 'gemini-2.5-pro', 'vertexai'],
+    ['githubcopilot', undefined, 'gpt-4o', 'githubcopilot'],
+  ])('%s in the format %s has the price of %s at %s', async (provider, sdkType, model, runtime) => {
+    await provide(provider, { settings: { sdkType } as never });
+    const { pricingJson } = await routeTo(provider, model);
+    const pricing = await getModelPricing(model, runtime);
+    expect(pricing).toBeDefined();
+    expect(JSON.parse(pricingJson!)).toEqual(pricing);
+  });
+
+  it('has the price of its own card, not of another provider with the model', async () => {
+    const model = 'deepseek-v4-pro';
+    const [own, other] = await Promise.all(
+      ['qwen', 'openai'].map((id) => getModelPricing(model, id)),
+    );
+    expect(own).toBeDefined();
+    expect(own).not.toEqual(other);
+    expect(JSON.parse((await routeTo('qwen', model)).pricingJson!)).toEqual(own);
+    expect(JSON.parse((await routeTo('openai', model)).pricingJson!)).toEqual(other);
+  });
+
+  it('says so when a model has no price', async () => {
+    expect((await routeTo('my-own', 'nobody-knows-this-model')).pricingJson).toBe('null');
   });
 
   it('is named by its row when the engine has to renew its tokens', async () => {

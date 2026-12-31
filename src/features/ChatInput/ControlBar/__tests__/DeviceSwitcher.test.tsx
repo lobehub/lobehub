@@ -31,6 +31,7 @@ const directories = vi.hoisted(() => [
 ]);
 
 const pickerProps = vi.hoisted(() => ({ current: undefined as any }));
+const heteroThrowForAgent = vi.hoisted(() => ({ current: undefined as string | undefined }));
 
 const move = vi.hoisted(() => ({
   confirm: vi.fn<(options: { onOk: () => Promise<void> }) => void>(),
@@ -84,7 +85,12 @@ vi.mock('@/store/projectWorkingDirectory', () => ({
 vi.mock('../useBlankProjectAuto', () => ({ useBlankProjectAuto: () => undefined }));
 
 vi.mock('../HeteroDeviceSwitcher', () => ({
-  default: () => <div>general-picker</div>,
+  default: ({ agentId }: { agentId: string }) => {
+    if (heteroThrowForAgent.current === agentId) {
+      throw new Error('useConversationStore must be used within ConversationProvider');
+    }
+    return <div>general-picker</div>;
+  },
 }));
 
 vi.mock('../ProjectDeviceSwitcher', () => ({
@@ -101,6 +107,7 @@ describe('DeviceSwitcher', () => {
     state.setPendingNewTopicDirectory.mockClear();
     state.topics = {};
     pickerProps.current = undefined;
+    heteroThrowForAgent.current = undefined;
     directoryState.all = directories;
     directoryState.directoriesMap = { 'project-1': directories };
   });
@@ -237,5 +244,33 @@ describe('DeviceSwitcher', () => {
     render(<DeviceSwitcher agentId="agent-1" />);
 
     expect(screen.queryByText('general-picker')).not.toBeInTheDocument();
+  });
+
+  it('degrades silently inside SafeBoundary when HeteroDeviceSwitcher throws and resets on agent switch', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    heteroThrowForAgent.current = 'agent-broken';
+
+    try {
+      const { rerender } = render(
+        <div>
+          <DeviceSwitcher agentId="agent-broken" placement="bottomLeft" />
+          <div>composer-still-alive</div>
+        </div>,
+      );
+
+      expect(screen.getByText('composer-still-alive')).toBeInTheDocument();
+      expect(screen.queryByText('general-picker')).not.toBeInTheDocument();
+
+      rerender(
+        <div>
+          <DeviceSwitcher agentId="agent-healthy" placement="bottomLeft" />
+          <div>composer-still-alive</div>
+        </div>,
+      );
+
+      expect(screen.getByText('general-picker')).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

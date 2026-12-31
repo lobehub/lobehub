@@ -77,6 +77,16 @@ const hang = (text?: string) => async (_payload: any, options: any) => {
   );
 };
 
+/** The client refuses to send a key over plain HTTP. */
+const createAzureAI = (baseURL: string): LobeRuntimeAI => {
+  const runtime = new providerRuntimeMap.azureai({ apiKey: 'test', baseURL });
+  const { path } = runtime.client;
+  runtime.client.path = ((route: '/chat/completions') => ({
+    post: (options: any) => path(route).post({ ...options, allowInsecureConnection: true }),
+  })) as any;
+  return runtime;
+};
+
 describe('ServerLLMTransport with a silent provider', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -150,57 +160,163 @@ describe('ServerLLMTransport with a silent provider', () => {
   });
 });
 
-/** With the real provider SDK, which keeps some events of the provider to itself. */
+/** With the real provider SDK, which keeps some of what the provider sends to itself. */
 describe('ServerLLMTransport with a provider that sends no output', () => {
   const PING = 'event: ping\ndata: {"type":"ping"}\n\n';
-  const COMMENT = ': keep-alive\n\n';
+  const COMMENT = ': keepalive\n';
   const frame = (event: { type: string }) =>
     `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-  const BEGIN = frame({
-    message: { content: [], id: 'msg', model: 'claude', role: 'assistant', usage: {} },
-    type: 'message_start',
-  } as any);
-  const ANSWER = [
-    { content_block: { text: '', type: 'text' }, index: 0, type: 'content_block_start' },
-    { delta: { text: 'Hello', type: 'text_delta' }, index: 0, type: 'content_block_delta' },
-    { index: 0, type: 'content_block_stop' },
-    { delta: { stop_reason: 'end_turn' }, type: 'message_delta', usage: { output_tokens: 1 } },
-    { type: 'message_stop' },
-  ]
-    .map(frame)
-    .join('');
+  const CLAUDE = {
+    answer: [
+      { content_block: { text: '', type: 'text' }, index: 0, type: 'content_block_start' },
+      { delta: { text: 'Hello', type: 'text_delta' }, index: 0, type: 'content_block_delta' },
+      { index: 0, type: 'content_block_stop' },
+      { delta: { stop_reason: 'end_turn' }, type: 'message_delta', usage: { output_tokens: 1 } },
+      { type: 'message_stop' },
+    ]
+      .map(frame)
+      .join(''),
+    begin: frame({
+      message: { content: [], id: 'msg', model: 'claude', role: 'assistant', usage: {} },
+      type: 'message_start',
+    } as any),
+    model: 'claude-sonnet-4-5',
+  };
+  const chunk = (delta: object, rest = '') =>
+    `data: {"id":"c","choices":[{"index":0,"delta":${JSON.stringify(delta)}${rest}}]}\n\n`;
+  const CHAT = {
+    answer: `${chunk({ content: 'Hello' })}${chunk({}, ',"finish_reason":"stop"')}data: [DONE]\n\n`,
+    begin: chunk({ content: '', role: 'assistant' }),
+    model: 'some-model',
+  };
+  const RESPONSES = {
+    answer: [
+      { delta: 'Hello', item_id: 'i', type: 'response.output_text.delta' },
+      { response: { id: 'r', status: 'completed' }, type: 'response.completed' },
+    ]
+      .map(frame)
+      .join(''),
+    begin: frame({ response: { id: 'r', status: 'in_progress' }, type: 'response.created' } as any),
+    model: 'gpt-5-codex',
+  };
+  const gemini = (content: string) => `data: {"candidates":[{${content}}]}\n\n`;
+
+  const copilot = (baseURL: string): LobeRuntimeAI =>
+    Object.assign(
+      new providerRuntimeMap.githubcopilot({
+        bearerToken: 'test',
+        bearerTokenExpiresAt: Date.now() + 1e7,
+      }),
+      { baseURL },
+    );
+  const openai = (baseURL: string) => new providerRuntimeMap.openai({ apiKey: 'test', baseURL });
+
+  interface Upstream {
+    answer: string;
+    /** What the stream begins with. It has no output. */
+    begin: string;
+    create: (baseURL: string) => LobeRuntimeAI;
+    model: string;
+    provider: string;
+  }
+  const upstreams: Record<string, Upstream> = {
+    'anthropic': {
+      ...CLAUDE,
+      create: (baseURL) => new providerRuntimeMap.anthropic({ apiKey: 'test', baseURL }),
+      provider: 'anthropic',
+    },
+    'azureai': { ...CHAT, create: createAzureAI, provider: 'azureai' },
+    'azureopenai': {
+      ...CHAT,
+      create: (baseURL) =>
+        new providerRuntimeMap.azure({ apiKey: 'test', apiVersion: '2024-06-01', baseURL }),
+      provider: 'azure',
+    },
+    'cloudflare': {
+      answer: 'data: {"response":"Hello"}\n\ndata: [DONE]\n\n',
+      begin: 'data: {"response":""}\n\n',
+      create: (baseURL) =>
+        new providerRuntimeMap.cloudflare({ apiKey: 'test', baseURLOrAccountID: baseURL }),
+      model: 'some-model',
+      provider: 'cloudflare',
+    },
+    'github copilot with claude': { ...CLAUDE, create: copilot, provider: 'githubcopilot' },
+    'google': {
+      answer:
+        gemini('"content":{"role":"model","parts":[{"text":"Hello"}]}') +
+        gemini('"content":{"role":"model","parts":[]},"finishReason":"STOP"'),
+      begin: gemini('"content":{"role":"model","parts":[]}'),
+      create: (baseURL) => new providerRuntimeMap.google({ apiKey: 'test', baseURL }),
+      model: 'gemini-2.5-pro',
+      provider: 'google',
+    },
+    'huggingface': {
+      ...CHAT,
+      create: (baseURL) => new providerRuntimeMap.huggingface({ apiKey: 'test', baseURL }),
+      provider: 'huggingface',
+    },
+    'openai chat': { ...CHAT, create: openai, provider: 'openai' },
+    'openai responses': { ...RESPONSES, create: openai, provider: 'openai' },
+    // A provider that prepares the chunks itself.
+    'zhipu': {
+      ...CHAT,
+      create: (baseURL) => new providerRuntimeMap.zhipu({ apiKey: 'test', baseURL }),
+      provider: 'zhipu',
+    },
+  };
 
   let server: Server | undefined;
+  let pending: Promise<unknown> | undefined;
 
-  /** Sends `filler` for about 1.2 seconds, at least four times the limit, before the answer. */
-  const serve = async (filler: string, begin = BEGIN) => {
+  interface Sent {
+    /** What comes first, when it does not come with the rest of the answer. */
+    begin?: string;
+    /** Its parts are sent in turn, one every 50 ms. */
+    filler: string[];
+    /** For how long, by default more than twice the limit. */
+    parts?: number;
+    /** Leaves the connection open after the filler instead of finishing the answer. */
+    silent?: boolean;
+  }
+  const serve = async (upstream: Upstream, { begin, filler, parts = 14, silent }: Sent) => {
     const answer = async (response: ServerResponse) => {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      response.write(begin);
-      for (let index = 0; index < 24 && !response.destroyed; index++) {
+      response.flushHeaders();
+      if (begin) response.write(begin);
+      for (let index = 0; index < parts && !response.destroyed; index++) {
         await new Promise((resolve) => setTimeout(resolve, 50));
-        response.write(filler);
+        response.write(filler[index % filler.length]);
       }
-      response.end((begin ? '' : BEGIN) + ANSWER);
+      if (!silent) response.end((begin ? '' : upstream.begin) + upstream.answer);
     };
     server = createServer((request, response) => {
-      request.resume().on('end', () => void answer(response));
+      request.resume().on('end', () => (pending = answer(response)));
     });
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   };
 
-  const runtimes: Record<string, (baseURL: string) => LobeRuntimeAI> = {
-    anthropic: (baseURL) => new providerRuntimeMap.anthropic({ apiKey: 'test', baseURL }),
-    githubcopilot: (baseURL) =>
-      Object.assign(
-        new providerRuntimeMap.githubcopilot({
-          bearerToken: 'test',
-          bearerTokenExpiresAt: Date.now() + 1e7,
-        }),
-        { baseURL },
-      ),
+  const start = async (upstream: Upstream, sent: Sent) => {
+    const baseURL = await serve(upstream, sent);
+    const { transport } = createTransport(() => {
+      throw new Error('not used');
+    });
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(
+      async () => new ModelRuntime(upstream.create(baseURL)),
+    );
+    return transport;
   };
+  const call = async (upstream: Upstream, sent: Sent) =>
+    (await start(upstream, sent)).runAttempt({
+      ...attempt(upstream.provider),
+      model: upstream.model,
+    } as LLMAttemptInput);
+
+  const answered = { ok: true, output: { content: 'Hello' } };
+  const stopped = (stage: string) => ({
+    error: { error: { stage }, errorType: 'ProviderResponseTimeout' },
+    ok: false,
+  });
 
   beforeEach(() => {
     vi.stubEnv('MODEL_FIRST_CHUNK_TIMEOUT', '300');
@@ -211,65 +327,73 @@ describe('ServerLLMTransport with a provider that sends no output', () => {
     vi.unstubAllEnvs();
     server?.closeAllConnections();
     await new Promise((resolve) => (server ? server.close(resolve) : resolve(undefined)));
+    await pending;
     server = undefined;
   });
 
-  const start = async (provider: string, baseURL: string) => {
-    const { transport } = createTransport(() => {
-      throw new Error('not used');
+  describe.each(Object.entries(upstreams))('%s', (_, upstream) => {
+    it('waits before the answer as long as comments arrive', async () => {
+      expect(await call(upstream, { filler: [COMMENT] })).toMatchObject(answered);
     });
-    vi.mocked(initModelRuntimeFromDB).mockImplementation(
-      async () => new ModelRuntime(runtimes[provider](baseURL)),
+
+    it('waits in the middle of the answer as long as comments arrive', async () => {
+      expect(
+        await call(upstream, { begin: upstream.begin, filler: [`${COMMENT}\n`] }),
+      ).toMatchObject(answered);
+    });
+
+    it('knows a comment that comes in two parts', async () => {
+      expect(await call(upstream, { filler: [': keep', 'alive\n'] })).toMatchObject(answered);
+    });
+
+    it('stops when the comments stop', async () => {
+      expect(await call(upstream, { filler: [COMMENT], silent: true })).toMatchObject(
+        stopped('stream_idle'),
+      );
+    });
+
+    it('does not count comments as output', async () => {
+      vi.stubEnv('MODEL_SLOW_RESPONSE_TIMEOUT', '500');
+
+      expect(await call(upstream, { filler: [COMMENT] })).toMatchObject(stopped('too_slow'));
+    });
+  });
+
+  it.each(['anthropic', 'github copilot with claude'])('%s waits for pings', async (name) => {
+    expect(await call(upstreams[name], { begin: CLAUDE.begin, filler: [PING] })).toMatchObject(
+      answered,
     );
-    return transport;
-  };
-  const claude = (provider: string) =>
-    ({ ...attempt(provider), model: 'claude-sonnet-4-5' }) as LLMAttemptInput;
-
-  describe.each(Object.keys(runtimes))('%s', (provider) => {
-    it('waits as long as pings arrive', async () => {
-      const transport = await start(provider, await serve(PING));
-
-      expect(await transport.runAttempt(claude(provider))).toMatchObject({
-        ok: true,
-        output: { content: 'Hello' },
-      });
-    });
-
-    it('stops when only comments arrive', async () => {
-      const transport = await start(provider, await serve(COMMENT));
-
-      expect(await transport.runAttempt(claude(provider))).toMatchObject({
-        error: { error: { stage: 'stream_idle' }, errorType: 'ProviderResponseTimeout' },
-        ok: false,
-      });
-    });
   });
 
   it('takes a ping for the beginning of an answer', async () => {
-    const transport = await start('anthropic', await serve(PING, ''));
-
-    expect(await transport.runAttempt(claude('anthropic'))).toMatchObject({ ok: true });
+    expect(await call(upstreams.anthropic, { filler: [PING] })).toMatchObject(answered);
   });
 
   it('does not count a ping as output', async () => {
-    vi.stubEnv('MODEL_SLOW_RESPONSE_TIMEOUT', '600');
-    const transport = await start('anthropic', await serve(PING));
+    vi.stubEnv('MODEL_SLOW_RESPONSE_TIMEOUT', '500');
 
-    expect(await transport.runAttempt(claude('anthropic'))).toMatchObject({
-      error: { error: { stage: 'too_slow' }, errorType: 'ProviderResponseTimeout' },
-      ok: false,
-    });
+    expect(await call(upstreams.anthropic, { filler: [PING] })).toMatchObject(stopped('too_slow'));
   });
 
-  it('waits for a summary as long as pings arrive', async () => {
-    const transport = await start('anthropic', await serve(PING));
+  it('waits as long as Cloudflare sends events without text', async () => {
+    const { begin } = upstreams.cloudflare;
+
+    expect(await call(upstreams.cloudflare, { filler: [begin] })).toMatchObject(answered);
+  });
+
+  it.each([
+    ['pings', 'anthropic', PING],
+    ['comments', 'anthropic', COMMENT],
+    ['comments', 'openai chat', COMMENT],
+  ])('waits for a summary as long as %s arrive from %s', async (_, name, filler) => {
+    const { model, provider } = upstreams[name];
+    const transport = await start(upstreams[name], { filler: [filler] });
 
     expect(
       await transport.stream({
         messages: [{ content: 'Question', role: 'user' }],
-        model: 'claude-sonnet-4-5',
-        provider: 'anthropic',
+        model,
+        provider,
       } as any),
     ).toMatchObject({ content: 'Hello' });
   });
@@ -303,17 +427,7 @@ describe('ServerLLMTransport with a provider client of its own', () => {
     });
 
   const runtimes: Record<string, (baseURL: string) => LobeRuntimeAI> = {
-    azureai: (baseURL) => {
-      const runtime = new providerRuntimeMap.azureai({ apiKey: 'test', baseURL });
-      const { path } = runtime.client;
-      // The client refuses to send a key over plain HTTP.
-      runtime.client.path = ((route: '/chat/completions') => ({
-        post: (options: any) => path(route).post({ ...options, allowInsecureConnection: true }),
-      })) as any;
-      return runtime;
-    },
-    cloudflare: (baseURL) =>
-      new providerRuntimeMap.cloudflare({ apiKey: 'test', baseURLOrAccountID: baseURL }),
+    azureai: createAzureAI,
     huggingface: (baseURL) => new providerRuntimeMap.huggingface({ apiKey: 'test', baseURL }),
   };
 
@@ -366,24 +480,6 @@ describe('ServerLLMTransport with a provider client of its own', () => {
 
       expect(await soon(call)).not.toBe('still waiting');
       expect(await soon(closed)).toBeUndefined();
-    });
-  });
-
-  it('waits as long as Cloudflare sends events without text', async () => {
-    vi.stubEnv('MODEL_FIRST_CHUNK_TIMEOUT', '300');
-    vi.stubEnv('MODEL_STREAM_IDLE_TIMEOUT', '300');
-    const baseURL = await serve(async (response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      for (let index = 0; index < 24 && !response.destroyed; index++) {
-        response.write('data: {"response":""}\n\n');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      response.end('data: {"response":"Hello"}\n\ndata: [DONE]\n\n');
-    });
-
-    expect(await start('cloudflare', baseURL)).toMatchObject({
-      ok: true,
-      output: { content: 'Hello' },
     });
   });
 });

@@ -44,13 +44,6 @@ export const useGatewayReconnect = (
    * unset — see `reconnectToGatewayOperation`.
    */
   agentId?: string,
-  /**
-   * Present on the agent-share visitor surface. Routes the reconnect's token
-   * refresh and cancellation through the share-authorized `shareChat`
-   * procedures instead of the owner-scoped ones — see
-   * `reconnectToGatewayOperation`'s param JSDoc.
-   */
-  agentShareId?: string,
 ) => {
   const { workspaceSlug } = useParams<'workspaceSlug'>();
   const agentGatewayUrl = useServerConfigStore((s) =>
@@ -66,7 +59,6 @@ export const useGatewayReconnect = (
 
       await useChatStore.getState().reconnectToGatewayOperation({
         agentId,
-        agentShareId,
         assistantMessageId: runningOperation.assistantMessageId,
         engine: runningOperation.engine,
         generation: runningOperation.generation,

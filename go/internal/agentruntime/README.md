@@ -36,7 +36,7 @@ each process with only its own secrets. Never expose them in client config.
 | `AGENT_RUNTIME_CONCURRENCY`                                  | Worker                                   | Concurrent turns, defaults to 8                                                                                                                                                                                                                                                            |
 | `AGENT_RUNTIME_METRICS_ADDR`                                 | Worker, watchdog, gateway                | Listen address of `GET /metrics`, `GET /healthz` and `GET /readyz`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                               |
 | `AGENT_RUNTIME_LOG_SAMPLE_RATE`                              | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                             |
-| `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql)                                                                                                                                                                                            |
+| `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql). Apply that file again after an update: a new version can need more                                                                                                                        |
 | `AGENT_RUNTIME_RELEASE`                                      | Worker, watchdog, gateway                | Equal for all replicas of one rollout. Turns that a worker leaves behind avoid its release for a while. The logs and metrics name it                                                                                                                                                       |
 | `AGENT_RUNTIME_S3_*`                                         | Worker                                   | Private bucket for the recordings of running turns: `ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and optionally `ENABLE_PATH_STYLE`. Recordings expire, so the bucket must hold nothing else                                                                       |
 | `S3_*`                                                       | Worker                                   | The bucket where LobeHub has always kept its traces, with the values and defaults of the host. Finished traces are written there and never removed                                                                                                                                         |
@@ -80,9 +80,11 @@ AGENT_RUNTIME_METRICS_ADDR=:9092 go run ./cmd/agent-runtime-watchdog
 ```
 
 After SIGTERM a worker takes no more turns. Answers of models are finished
-however long they take, and tools get 10 minutes. The termination grace period
-of the platform should allow for that; a turn that is cut off goes on
-elsewhere. The watchdog puts turns that nobody works on back into the queue,
+however long they take, and tools get 10 minutes. All of it ends after 59
+minutes, and a turn that is cut off goes on elsewhere. [Every service stops the
+same way](../../README.md#how-a-service-stops), which also says how long the
+platform has to wait for each. The watchdog finishes the checks that have begun.
+It puts turns that nobody works on back into the queue,
 ends those that cannot go on, and logs an alert for every condition that needs
 a person. Run at least two replicas of it.
 
@@ -176,6 +178,19 @@ repeated, while its content cannot be stored. A turn that cannot read its
 content is tried again with growing pauses, and can be stopped at any time
 without the bucket.
 
+A model request whose connection to the model gateway fails goes out again under
+a new `llmCallId`, and the answer starts over: another instance of the host can
+serve it. That is no attempt of the model. A gateway that had the request may
+have asked a vendor, so that happens at most five times in a row. One that cannot
+be reached is asked for ten minutes, with pauses of up to five seconds. What the
+engine asks the host before it sends the request again counts towards that time.
+At any other moment such a question waits until a host answers. A stop ends
+every one of these waits. The worker sends
+`Agent-Runtime-Interruption: marked`. A gateway that answers with the same header
+ends an answer that its vendor broke off with a mark, and a connection that ends without
+one is the gateway's. An answer without the header does not go out again once it
+began, because nobody can tell who broke it off.
+
 `Start` accepts up to 128 MiB. A worker allows four times that size for a large
 turn, and takes several of them together only while they fit into two thirds of
 `GOMEMLIMIT`, or of 2 GiB without it. Set that variable below the memory limit
@@ -211,6 +226,23 @@ in the [contract of the host](../../../apps/server/src/services/goAgentRuntime/h
 Update the workers before LobeHub Server. A worker from before `look_again` does
 not know where a newer server puts what a request tells of the sandbox. A new
 worker does not ask a server that does not offer it.
+
+A database that does not answer is asked again for as long as it takes. One that
+refuses a change never keeps a turn running:
+
+- **What the row says** (SQLSTATE classes 22, 23 and 54): the turn ends at once
+  with the error `pg_<code>`. Only this change is given up, the others are made.
+- **Anything else**, such as a missing right or column, and errors inside of the
+  database (class XX): the turn is tried again like after a crash, so that it goes
+  on once the deployment is repaired. After the last try, or when the user stops
+  it, it ends in the same way.
+- **A summary:** the turn goes on without it.
+- **The end itself:** it is stored without usage and error details. When that is
+  refused too, or the worker cannot even claim the turn, it is tried every 15
+  minutes and the watchdog raises `crash-loop`.
+
+The log and the error name the code, table and constraint, and never the message
+of the database, which can quote the row.
 
 For tests, set `GO_TEST_REDIS_URL` and `GO_TEST_DATABASE_URL` to disposable
 loopback databases, the second one a PostgreSQL with pgvector (see
@@ -298,7 +330,7 @@ these names to a number that means something else in one engine.
 - No label holds an ID or a model. A provider or trigger that is not in the list becomes `other`.
 - `agent_runtime_notifications_failed_total` counts every `PUBLISH` that a Go service sends itself. One in a script fails with its script, and is not in it.
 - `agent_runtime_gateway_running` and `agent_runtime_gateway_retained` count the whole cluster in every replica. Use `max`, not `sum`.
-- A model call that a device answers counts like any other. It is no attempt while it waits for a client, or when the host left it and it goes out again.
+- A model call that a device answers counts like any other. It is no attempt while it waits for a client, or when the host left it and it goes out again. The same goes for one that its model gateway left.
 - A human answer continues the same run here and begins a new one in the previous engine, so compare rates of failure rather than numbers of runs.
 
 All three write JSON lines to the standard error output, with the levels of pino
@@ -311,8 +343,27 @@ is the `operationId` in LobeHub Server's log and the ID in `lh trace op`:
 | `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                                                 |
 | `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_RUNTIME_LOG_SAMPLE_RATE`                      |
 | `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost. Subject to the same share |
-| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, and how many events                                    |
+| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, how many events, and in how many `calls` to the edge   |
+| `the gateway has the end of a turn`                             | Worker  | How long the end was on its way (`ms`), and how many events waited before it (`behind`)             |
 | `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                             |
+
+`agent.run` also says why this engine has the run, in the fields LobeHub Server
+uses in its own `agent.run` line for a run of the previous engine:
+
+| `engineBy`         | Engine   | The run                                                                         |
+| ------------------ | -------- | ------------------------------------------------------------------------------- |
+| `draw_hit`         | Go       | Its topic drew with this round, and the rollout brought it here                 |
+| `draw_miss`        | previous | Its topic drew with this round, and stayed                                      |
+| `rollout`          | Go       | A later round of a topic that the rollout brought                               |
+| `rollout_fallback` | previous | Such a round, which this engine could not have. `engineFallback` has the reason |
+| `chosen`           | Go       | Somebody chose this engine, for the agent or in the topic                       |
+
+`engineShare` is the share that was drawn against (`new-topics` or
+`existing-topics`), and `enginePercent` its value at that time. To see whether
+the rollout makes anything worse, compare `draw_hit` with `draw_miss` of the same
+hours, share and percentage: only chance tells these rounds apart. Later rounds
+have no such counterpart, so `rollout` only shows how they do by themselves. A
+run without `engineBy` had nothing to do with the rollout.
 
 Neither has the text of a conversation, arguments or results of tools, or
 credentials. The query of an address is removed.

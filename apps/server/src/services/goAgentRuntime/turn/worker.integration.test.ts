@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Code, ConnectError } from '@connectrpc/connect';
 import { buildLlmRelayChannelId, llmRelayChannelScope } from '@lobechat/agent-gateway-client';
+import { isGoOperation } from '@lobechat/const/operationId';
 import { countRequestPayloadTokens } from '@lobechat/context-engine';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
@@ -64,6 +65,7 @@ import {
   McpInvocationRegistry,
   runProducedMcpCall,
 } from '../../../../../../packages/device-mcp/src';
+import { roundUnderWayMessage } from '../admissionError';
 import type { HostOperation } from '../host/operation';
 import { ToolHost } from '../host/toolHost';
 import { openAsk } from '../start/ask';
@@ -994,29 +996,129 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
       });
     });
 
-    it('is the only one that the previous engine lets into the conversation', async () => {
-      await prepare('go-v1');
-      vendor.plan([{ text: 'I can write.' }]);
-      await say('What can you do?');
-      await settled();
+    // legacyTurnGuard.test.ts has every rule. This is what the requests do beside a real turn.
+    describe('a client that runs its rounds itself', () => {
+      const older = { userId } as never;
+      const [oldChat, oldRun] = [
+        aiChatRouter.createCaller(older),
+        aiAgentRouter.createCaller(older),
+      ];
       const question = {
         agentId,
         newAssistantMessage: model,
-        newUserMessage: { content: 'What can you do?' },
+        newUserMessage: { content: 'Name a color.' },
         topicId,
       };
-      const refused = { code: 'PRECONDITION_FAILED' };
-      await expect(chat.sendMessageInServer(question)).rejects.toMatchObject(refused);
-      // A client that would run the mentioned agent by itself.
-      await expect(
-        run.createClientTaskThread({
+      const runMentioned = (parentMessageId: string) =>
+        oldRun.createClientTaskThread({
           agentId: mentionedId,
-          instruction: 'Name a color.',
-          parentMessageId: (await ask(mentionedId, 'Name a color.')).assistantMessageId,
+          instruction: 'Name a shape.',
+          parentMessageId,
           topicId,
-        }),
-      ).rejects.toMatchObject(refused);
-      expect(await db.select().from(threads).where(eq(threads.topicId, topicId))).toEqual([]);
+        });
+      const stored = async () => ({
+        messages: await rows(),
+        threads: await db.select().from(threads).where(eq(threads.topicId, topicId)),
+        topic: (await db.select().from(topics).where(eq(topics.id, topicId)))[0],
+      });
+      const metadata = async () => (await stored()).topic.metadata;
+
+      it('takes a round between two turns, and the next turn reads it', async () => {
+        await prepare('go-v1');
+        vendor.plan([{ text: 'I can write.' }, { text: 'Blue is calm.' }]);
+        await say('What can you do?');
+        await settled();
+        expect(await metadata()).toHaveProperty('turnBranch');
+
+        const pair = await oldChat.sendMessageInServer(question);
+        await message.update({
+          agentId,
+          id: pair.assistantMessageId,
+          topicId,
+          value: { content: 'Red.' },
+        });
+        expect(await metadata()).toMatchObject({ harness: 'go-v1' });
+
+        await say('And blue?');
+        await settled();
+        const [, next] = await db
+          .select({ id: agentOperations.id, status: agentOperations.status })
+          .from(agentOperations)
+          .where(eq(agentOperations.userId, userId))
+          .orderBy(asc(agentOperations.createdAt));
+        expect(isGoOperation(next.id)).toBe(true);
+        expect(next.status).toBe('done');
+        const said = body(1).messages.map(({ content }: { content: unknown }) =>
+          JSON.stringify(content),
+        );
+        const at = ['I can write.', 'Name a color.', 'Red.', 'And blue?'].map((text) =>
+          said.findIndex((content: string) => content.includes(text)),
+        );
+        expect(at).not.toContain(-1);
+        expect(at).toEqual(at.toSorted((a, b) => a - b));
+
+        // An agent that it runs in a thread may write there now as well.
+        expect(await metadata()).toHaveProperty('turnBranch');
+        const { threadId } = await runMentioned((await rows()).at(-1)!.id);
+        expect((await stored()).threads).toMatchObject([{ agentId: mentionedId, id: threadId }]);
+        expect(await metadata()).toMatchObject({ harness: 'go-v1' });
+      });
+
+      it('is sent to the gateway when it knows how, before anything is written', async () => {
+        await prepare('go-v1');
+        vendor.plan([{ text: 'I can write.' }]);
+        await say('What can you do?');
+        await settled();
+        const before = await stored();
+        const userMessageId = 'msg_namedByTheClient';
+        await expect(
+          chat.sendMessageInServer({
+            ...question,
+            newUserMessage: { ...question.newUserMessage, id: userMessageId },
+          }),
+        ).rejects.toMatchObject({
+          cause: {
+            data: {
+              agentId,
+              code: 'GATEWAY_REQUIRED',
+              engine: 'go-v1',
+              topicId,
+              userMessageId,
+              writeAccepted: false,
+            },
+          },
+          code: 'PRECONDITION_FAILED',
+        });
+        expect(await stored()).toEqual(before);
+      });
+
+      it('has to wait for the turn that is not over, and writes nothing', async () => {
+        await prepare('go-v1');
+        const { promise, resolve } = Promise.withResolvers<void>();
+        vendor.plan([{ hold: promise, text: 'I can write.' }]);
+        await say('What can you do?');
+        await asked(1);
+        // The turn itself still writes, so this compares what a client could have added.
+        const kept = async () => {
+          const { messages: found, threads: own } = await stored();
+          const branch = await branchHead(db, caller, topicId);
+          return { branch, ids: found.map(({ id }) => id), own };
+        };
+        const before = await kept();
+        expect(before.branch?.activeTurnId).toBeTruthy();
+        const refused = { code: 'PRECONDITION_FAILED', message: roundUnderWayMessage };
+        await expect(oldChat.sendMessageInServer(question)).rejects.toMatchObject(refused);
+        await expect(runMentioned(before.ids.at(-1)!)).rejects.toMatchObject(refused);
+        expect(await kept()).toEqual(before);
+
+        resolve();
+        await settled();
+        expect((await rows()).map(({ content }) => content)).toEqual([
+          'What can you do?',
+          'I can write.',
+        ]);
+        await expect(oldChat.sendMessageInServer(question)).resolves.toBeDefined();
+      });
     });
 
     it('can be the first one that a new conversation asks', async () => {

@@ -24,13 +24,15 @@ type HostPhase =
 type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
 
 /**
- * What became of a new topic whose agent is set to the Go engine. `chosen` runs there. The others
- * run on the previous engine. The first reason that applies is counted, in this order. What the Go
- * engine cannot run comes before the switch, so that `switch_off` are the topics that only the
- * switch keeps off it.
+ * What became of a new topic whose agent is set to the Go engine, or that a share of the rollout
+ * brings there. `chosen` and `rollout` run there. The others run on the previous engine. The first
+ * reason that applies is counted, in this order. What the Go engine cannot run comes before the
+ * switch, so that `switch_off` are the topics that only the switch keeps off it.
  */
 export const newTopicOutcomes = [
   'chosen',
+  /** Nobody chose an engine for the agent. The share of new topics brought the topic. */
+  'rollout',
   /** This server has no Go engine. */
   'not_deployed',
   /** The visitor of a shared agent pays, or is kept apart from its owner. */
@@ -43,8 +45,6 @@ export const newTopicOutcomes = [
   /** The caller starts the turn with a second call. */
   'no_auto_start',
   'caller_tools',
-  /** The client does not know the Go engine. */
-  'old_client',
   'graph_agent',
   /** Somebody closed the emergency switch. */
   'switch_off',
@@ -55,6 +55,27 @@ export const newTopicOutcomes = [
 ] as const;
 
 export type NewTopicOutcome = (typeof newTopicOutcomes)[number];
+
+/**
+ * Why a round of a topic that is on the Go engine ran on the previous one. A client may run a round
+ * of every topic itself. The other reasons are for topics that the rollout brought: what the Go
+ * engine cannot do has to be built before the previous one can go. Groups, visitors and agents that
+ * run themselves are no matter of the rollout.
+ */
+export const rolloutFallbacks = [
+  'not_deployed',
+  'no_model',
+  'no_auto_start',
+  'caller_tools',
+  'graph_agent',
+  'switch_off',
+  'switch_unreadable',
+  'client_relay',
+  /** The client runs the round itself. */
+  'client_run',
+] as const satisfies readonly ('client_run' | NewTopicOutcome)[];
+
+export type RolloutFallback = (typeof rolloutFallbacks)[number];
 
 /**
  * Why a turn ended that this server accepted and the Go engine never had, so the engine reports
@@ -69,6 +90,7 @@ export interface HostObserver {
   duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
   io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
   newTopic?: (outcome: NewTopicOutcome) => void;
+  rolloutFallback?: (reason: RolloutFallback) => void;
   unstarted?: (outcome: UnstartedOutcome) => void;
   volume: (kind: 'trace.download', size: number) => void;
 }
@@ -94,12 +116,16 @@ export const hostCall = (method: string, ms: number, code: string) =>
   report((o) => o.call?.(method, ms, code));
 
 /**
- * Counts a new topic once it is stored. Only for agents that are set to the Go engine: a topic
- * that was never meant to use it has no outcome, and is no fallback.
+ * Counts a new topic once it is stored. Only for agents that are set to the Go engine and for
+ * topics of the rollout: any other was never meant to use it, has no outcome, and is no fallback.
  */
 export const countNewTopic = (outcome: NewTopicOutcome | undefined) => {
   if (outcome) report((o) => o.newTopic?.(outcome));
 };
+
+/** Counts a round that the previous engine begins in a topic of the Go engine. */
+export const countRolloutFallback = (reason: RolloutFallback) =>
+  report((o) => o.rolloutFallback?.(reason));
 
 export const countUnstarted = (outcome: UnstartedOutcome) => report((o) => o.unstarted?.(outcome));
 

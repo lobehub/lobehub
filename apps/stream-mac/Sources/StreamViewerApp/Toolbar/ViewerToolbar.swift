@@ -17,11 +17,19 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   var onClipboardSend: (() -> Void)?
   var onClipboardFetch: (() -> Void)?
   var onClipboardSync: ((Bool) -> Void)?
+  var onModifierMode: ((ModifierMode) -> Void)?
+  var onRdpScale: ((RdpScale) -> Void)?
   var onPopOut: ((WindowEntry) -> Void)?
   var onPin: ((Bool) -> Void)?
 
   /// The window whose subtitle says what is shown and how it is connected.
-  weak var window: NSWindow? { didSet { updateSubtitle() } }
+  weak var window: NSWindow? {
+    didSet {
+      // The toolbar draws the title itself (WindowTitleView); macOS's stays for the Window menu.
+      window?.titleVisibility = .hidden
+      updateSubtitle()
+    }
+  }
   private(set) var state = ViewerToolbarState()
   private let deviceName: String
   private var shownTitle: String
@@ -30,6 +38,9 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   private var simulators: [SimulatorEntry] = []
   private var phones: [AndroidEntry] = []
   private var display = ControlMessage.Sources.Display(available: true)
+  /// The publisher's platform: the desktop's heading says Mac or PC.
+  private var platform: String?
+  private let titleView = WindowTitleView()
   private(set) var pinned = false
   private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
@@ -38,8 +49,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
     static func of(_ action: ViewerToolbarState.Action) -> Group {
       switch action {
-      case .fit, .layers: .view
-      case .sound, .clipboard, .quality: .media
+      case .fit, .layers, .rdp, .rdpScale: .view
+      case .sound, .clipboard, .keyboard, .quality: .media
       case .back, .home, .recents, .deviceFrame, .fold, .deviceButtons: .device
       case .stats: .info
       }
@@ -48,6 +59,9 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
   private static let navigationId = NSToolbarItem.Identifier("navigation")
   private static let sourceId = NSToolbarItem.Identifier("source")
+  /// The title (WindowTitleView): the remote computer's logo and name, then what is shown and how it
+  /// is connected; an item of its own after the capsule.
+  private static let titleId = NSToolbarItem.Identifier("title")
   private static let windowsId = NSToolbarItem.Identifier("windows")
   private static let statsId = NSToolbarItem.Identifier("stats")
   private static let pinId = NSToolbarItem.Identifier("pin")
@@ -64,8 +78,12 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     [sourceId] + (state.windowPicker != .hidden ? [windowsId] : [])
   }
 
-  static func identifiers(for state: ViewerToolbarState) -> [NSToolbarItem.Identifier] {
-    var ids: [NSToolbarItem.Identifier] = [navigationId, .flexibleSpace]
+  /// The source picker is left out where it would offer only the desktop: a PC streams neither
+  /// single windows nor Simulators.
+  static func picksSources(windows: Bool?, otherSources: Bool) -> Bool { windows != false || otherSources }
+
+  static func identifiers(for state: ViewerToolbarState, picker: Bool = true) -> [NSToolbarItem.Identifier] {
+    var ids: [NSToolbarItem.Identifier] = (picker ? [navigationId] : []) + [titleId, .flexibleSpace]
     for group in Group.allCases {
       var members = state.items.filter { Group.of($0.action) == group && $0.action != .stats }.map { id($0.action) }
       if group == .info { members = [statsId, pinId] }
@@ -89,11 +107,13 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     apply(state)
   }
 
-  func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] { Self.identifiers(for: state) }
+  func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] { Self.identifiers(for: state, picker: picker) }
+
+  private var picker: Bool { Self.picksSources(windows: state.sources.windows, otherSources: !simulators.isEmpty || !phones.isEmpty) }
 
   func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
-    var all: [NSToolbarItem.Identifier] = [Self.navigationId, Self.sourceId, Self.windowsId, Self.statsId, Self.pinId, .flexibleSpace, .space]
-    all += [ViewerToolbarState.Action.fit, .layers, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
+    var all: [NSToolbarItem.Identifier] = [Self.navigationId, Self.titleId, Self.sourceId, Self.windowsId, Self.statsId, Self.pinId, .flexibleSpace, .space]
+    all += [ViewerToolbarState.Action.fit, .layers, .rdp, .rdpScale, .sound, .clipboard, .keyboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
     return all
   }
 
@@ -115,6 +135,13 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       items[id] = group
       setNavigation(state)
       return group
+    case Self.titleId:
+      let title = NSToolbarItem(itemIdentifier: id)
+      title.view = titleView
+      title.isNavigational = true
+      title.isBordered = false
+      items[id] = title
+      return title
     case Self.sourceId:
       let menu = NSMenuToolbarItem(itemIdentifier: id)
       menu.menu = sourceMenu
@@ -135,6 +162,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       case .clipboard: item = menuItem(id, kind: "clipboard", image: ToolbarGlyphs.image(.clipboard, on: false), label: T("streaming.clipboard.title"))
       case .quality: item = menuItem(id, kind: "quality", image: ToolbarGlyphs.image(.quality, on: false), label: T("streaming.quality.title"))
       case .deviceButtons: item = menuItem(id, kind: "deviceButtons", image: symbol("iphone"), label: T("streaming.keys.title"))
+      case .keyboard: item = menuItem(id, kind: "keyboard", image: ToolbarGlyphs.image(.keyboard, on: false), label: T("streaming.keyboard.title"))
+      case .rdpScale: item = menuItem(id, kind: "rdpScale", image: ToolbarGlyphs.image(.scaleSharp, on: false), label: T("streaming.rdp.scale"))
       default:
         item = NSToolbarItem(itemIdentifier: id)
         item.target = self
@@ -161,7 +190,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   }
 
   private static func action(of id: NSToolbarItem.Identifier) -> ViewerToolbarState.Action? {
-    [ViewerToolbarState.Action.fit, .layers, .sound, .clipboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons]
+    [ViewerToolbarState.Action.fit, .layers, .rdp, .rdpScale, .sound, .clipboard, .keyboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons]
       .first { Self.id($0) == id }
   }
 
@@ -184,7 +213,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     let listNow = next.connection == .connected && state.connection != .connected && next.windowPicker != .hidden
     state = next
     if moved { selectCurrent() }
-    let wanted = Self.identifiers(for: next)
+    let wanted = Self.identifiers(for: next, picker: picker)
     if toolbar.items.map(\.itemIdentifier) != wanted {
       while !toolbar.items.isEmpty { toolbar.removeItem(at: toolbar.items.count - 1) }
       for (index, id) in wanted.enumerated() { toolbar.insertItem(withItemIdentifier: id, at: index) }
@@ -250,8 +279,10 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   }
 
   private func updateSubtitle() {
-    window?.subtitle = Self.subtitle(shown: shownTitle, deviceName: deviceName,
-                                     connection: T("streaming.connection.\(state.connection.rawValue)"))
+    let subtitle = Self.subtitle(shown: shownTitle, deviceName: deviceName,
+                                 connection: T("streaming.connection.\(state.connection.rawValue)"))
+    window?.subtitle = subtitle
+    titleView.show(title: window?.title ?? deviceName, subtitle: subtitle)
   }
 
   func show(windows next: [WindowEntry]) {
@@ -271,6 +302,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
   func show(sources next: ControlMessage.Sources) {
     display = next.display
+    platform = next.platform
+    titleView.show(platform: next.platform, known: true)
     simulators = next.simulators
     phones = next.android ?? []
     rebuildSources()
@@ -311,6 +344,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     // Our own glyphs (ToolbarGlyphs); a device's buttons keep the system's symbols.
     case .fit: set(ToolbarGlyphs.image(.fit, on: false), T("streaming.fitWindow"))
     case .layers: set(ToolbarGlyphs.image(.layers, on: entry.active), T("streaming.window.layers"))
+    case .rdp: set(ToolbarGlyphs.image(.rdp, on: entry.active), T(entry.active ? "streaming.rdp.leave" : "streaming.rdp.mode"))
+    case .rdpScale: set(ToolbarGlyphs.image(state.rdpSharp ? .scaleSharp : .scaleFast, on: false), T("streaming.rdp.scale"))
     case .sound: set(ToolbarGlyphs.image(state.sound ? .soundOn : .soundOff, on: false), T(state.sound ? "streaming.sound.on" : "streaming.sound.off"))
     case .clipboard: set(ToolbarGlyphs.image(entry.active ? .clipboardSync : .clipboard, on: entry.active), T("streaming.clipboard.title"))
     case .back: set("arrow.left", T("streaming.keys.back"))
@@ -320,6 +355,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     case .fold:
       set(state.unfolded ? "rectangle.portrait" : "rectangle.split.2x1", T(state.unfolded ? "streaming.fold.close" : "streaming.fold.open"))
     case .deviceButtons: set("iphone", T("streaming.keys.title"))
+    case .keyboard: set(ToolbarGlyphs.image(.keyboard, on: false), T("streaming.keyboard.title"))
     case .quality:
       set(ToolbarGlyphs.image(entry.active ? .qualityLimited : .quality, on: entry.active),
           state.qualityOutdated ? T("streaming.quality.outdated", ["name": deviceName]) : T("streaming.quality.title"))
@@ -356,6 +392,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     case "clipboard": clipboardMenu()
     case "quality": qualityMenu()
     case "deviceButtons": deviceButtonsMenu()
+    case "keyboard": keyboardMenu()
+    case "rdpScale": rdpScaleMenu()
     default: nil
     }
     guard let fresh else { return }
@@ -473,7 +511,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     let menu = sourceMenu
     menu.removeAllItems()
     menu.autoenablesItems = false
-    menu.addItem(NSMenuItem.sectionHeader(title: T("streaming.source.groupMac")))
+    menu.addItem(NSMenuItem.sectionHeader(title: T(platform == "win32" ? "streaming.source.groupPc" : "streaming.source.groupMac")))
     let desktop = item(display.available ? T("streaming.source.desktop") : "\(T("streaming.source.desktop")) · \(T("streaming.source.unavailable"))") {
       [weak self] in self?.onSelect?(.display)
     }

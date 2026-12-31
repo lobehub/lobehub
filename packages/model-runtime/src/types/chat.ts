@@ -251,9 +251,8 @@ export interface ChatMethodOptions {
   /** Metadata passed to hooks (billing, tracing, etc.) */
   metadata?: Record<string, unknown>;
   /**
-   * Called for events the provider sends, for a caller that gives up on a silent one. Needed
-   * where some of them are dropped on the way (`ping` of the Anthropic format, Cloudflare
-   * events without text); any other event shows in the response stream.
+   * Called for what the provider sends, for a caller that gives up on a silent one. It tells
+   * also of what never shows in the response stream: comments, a `ping`, events without output.
    */
   onProviderEvent?: () => void;
   /** Request-scoped pricing context for model-bank pricing lookups. */

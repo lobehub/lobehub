@@ -6,8 +6,15 @@ import Foundation
 struct Reopen {
   static let window: TimeInterval = 30
   static let delay: TimeInterval = 1.5
-  /// Ends seen while the new helper is not up yet.
-  static let whileComingBack: Set<String> = ["target_offline", "connect_timeout", "connection_failed", "peer_closed"]
+  /// While a PC asks its user to turn remote control on: each time it says it still asks, the viewer
+  /// waits this much longer, opening again every `askingDelay`.
+  static let asking: TimeInterval = 30
+  static let askingDelay: TimeInterval = 2
+  /// Ends seen while the new helper (or a PC's just started remote control service) is not up yet.
+  static let whileComingBack: Set<String> = ["target_offline", "connect_timeout", "connection_failed", "peer_closed",
+                                             "remote_control_unreachable"]
+
+  static func delay(after reason: String?) -> TimeInterval { reason == "remote_control_asking" ? askingDelay : delay }
 
   private(set) var until: Date?
 
@@ -15,6 +22,10 @@ struct Reopen {
   mutating func shouldReopen(after reason: String?, now: Date = Date()) -> Bool {
     if reason == "host_restarting" {
       until = now.addingTimeInterval(Self.window)
+      return true
+    }
+    if reason == "remote_control_asking" {
+      until = now.addingTimeInterval(Self.asking)
       return true
     }
     guard let until, now < until, let reason, Self.whileComingBack.contains(reason) else {

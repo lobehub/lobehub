@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,7 +25,11 @@ var (
 	ErrGone = errors.New("conversation record no longer exists")
 )
 
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+	// lacks remembers which missing rights were already reported.
+	lacks struct{ bans, grants sync.Once }
+}
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
@@ -155,22 +160,4 @@ func missing(err error) error {
 		return ErrGone
 	}
 	return err
-}
-
-// Temporary reports whether a failed write can succeed when it is repeated:
-// the database did not answer, or gave up for reasons of its own.
-func Temporary(err error) bool {
-	if err == nil || errors.Is(err, ErrFenced) || errors.Is(err, ErrGone) {
-		return false
-	}
-	var pg *pgconn.PgError
-	if !errors.As(err, &pg) {
-		var ended *EndedError
-		return !errors.As(err, &ended)
-	}
-	switch pg.Code[:2] {
-	case "08", "40", "53", "55", "57", "58", "XX":
-		return true
-	}
-	return false
 }

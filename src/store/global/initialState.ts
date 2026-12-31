@@ -85,6 +85,7 @@ export enum SettingsTabs {
   APIKey = 'apikey',
   Appearance = 'appearance',
   Automations = 'automations',
+  /** @deprecated Use Invoices or Plans instead */
   Billing = 'billing',
   /** @deprecated Use Conversation instead */
   ChatAppearance = 'chat-appearance',
@@ -101,6 +102,7 @@ export enum SettingsTabs {
   Hotkey = 'hotkey',
   /** @deprecated Use ServiceModel instead */
   Image = 'image',
+  Invoices = 'invoices',
   Labels = 'labels',
   Labs = 'labs',
   LLM = 'llm',

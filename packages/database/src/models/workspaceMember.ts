@@ -18,6 +18,7 @@ import { nanoid as secureNanoid } from 'nanoid';
 import { nanoid } from 'nanoid/non-secure';
 
 import { devices } from '../schemas/device';
+import { deviceExecGrants } from '../schemas/deviceExecGrant';
 import { messengerAccountLinks } from '../schemas/messengerAccountLink';
 import { projectMembers } from '../schemas/projectReview';
 import { tasks } from '../schemas/task';
@@ -31,6 +32,7 @@ import {
 import type { LobeChatDatabase } from '../type';
 import { ilikeContains as containsIgnoreCase } from '../utils/like';
 import { memberNicknameSql } from '../utils/workspaceMemberNickname';
+import { DeviceWorkspaceBindingModel } from './deviceWorkspaceBinding';
 import { ResourcePermissionModel } from './resourcePermission';
 
 type MemberRole = 'admin' | 'member' | 'viewer';
@@ -391,6 +393,26 @@ export class WorkspaceMemberModel {
         );
 
       await new ResourcePermissionModel(tx, workspaceId).removeMemberGrants(userId);
+
+      // Revoke the departed member's user-owned/private workspace device
+      // bindings and any open device exec grants they held in this workspace.
+      // Workspace-owned public devices survive untouched.
+      await new DeviceWorkspaceBindingModel(tx).revokeMemberOwnedBindings(
+        workspaceId,
+        userId,
+        this.userId,
+      );
+
+      await tx
+        .update(deviceExecGrants)
+        .set({ revokedAt: new Date(), revokedBy: this.userId })
+        .where(
+          and(
+            eq(deviceExecGrants.workspaceId, workspaceId),
+            eq(deviceExecGrants.granteeId, userId),
+            isNull(deviceExecGrants.revokedAt),
+          ),
+        );
 
       await tx
         .delete(projectMembers)

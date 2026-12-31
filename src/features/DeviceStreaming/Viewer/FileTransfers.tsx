@@ -13,7 +13,7 @@ import {
   type ViewerClient,
   type ViewerSnapshot,
 } from './client/ViewerClient';
-import { isDesktopValue } from './client/viewerState';
+import { isDesktopValue, takesFiles } from './client/viewerState';
 import DropTargetOverlay from './DropTargetOverlay';
 import type { PictureGeometry, StagePoint } from './pictureGeometry';
 import { useFileDrop } from './useFileDrop';
@@ -54,10 +54,12 @@ interface FileRowProps {
   deviceName: string;
   ended: boolean;
   file: FileTransfer;
+  /** A Windows PC: its file manager is File Explorer, and Downloads is not behind a macOS permission. */
+  pc: boolean;
   viewer: ViewerClient;
 }
 
-const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
+const FileRow = ({ deviceName, ended, file, pc, viewer }: FileRowProps) => {
   const { t } = useTranslation('device');
 
   const status = () => {
@@ -81,7 +83,9 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
           : t('streaming.files.doneRenamed', { name: file.savedAs });
       }
       case 'failed': {
-        return t(`streaming.files.failed.${file.reason}`, {
+        const reason =
+          pc && file.reason === 'downloads_denied' ? 'downloads_deniedPc' : file.reason;
+        return t(`streaming.files.failed.${reason}`, {
           message:
             file.reason === 'too_large_for_relay' ? formatSize(Number(file.message)) : file.message,
           name: deviceName,
@@ -98,7 +102,7 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
         </Text>
         {file.state === 'done' && !ended && (
           <Button size={'small'} type={'text'} onClick={() => viewer.revealFile(file.id)}>
-            {t('streaming.files.reveal')}
+            {t(pc ? 'streaming.files.revealPc' : 'streaming.files.reveal')}
           </Button>
         )}
         <ActionIcon
@@ -142,29 +146,32 @@ const FileTransfers = ({
   viewer,
 }: FileTransfersProps) => {
   const { t } = useTranslation('device');
-  const { connection, dropTarget, files, streaming } = snapshot;
+  const { connection, dropTarget, files, sources, streaming } = snapshot;
   const [pointer, setPointer] = useState<StagePoint>();
   const desktop = connection !== 'ended' && isDesktopValue(streaming);
+  // A publisher that takes no files (a Windows PC) is told none: the drop is refused, with why.
+  const filesTaken = takesFiles(sources);
+  const droppable = desktop && filesTaken;
   const failedFirst = files.toSorted(
     (a, b) => Number(b.state === 'failed') - Number(a.state === 'failed'),
   );
 
   const dragging = useFileDrop(
     (dropped, at) => {
-      if (!desktop) return;
+      if (!droppable) return;
       // Let go on the picture: into whatever is there. Elsewhere (the margins): only to Downloads.
       viewer.sendFiles(dropped, picture.locate(at));
       onDropped();
     },
     (at) => {
       setPointer(at && picture.toStage(at));
-      viewer.hoverDrop(at && desktop ? picture.locate(at) : undefined);
+      viewer.hoverDrop(at && droppable ? picture.locate(at) : undefined);
     },
   );
 
   return (
     <>
-      {dragging && desktop && (
+      {dragging && droppable && (
         <DropTargetOverlay
           deviceName={deviceName}
           picture={picture}
@@ -172,14 +179,18 @@ const FileTransfers = ({
           target={dropTarget}
         />
       )}
-      {dragging && connection !== 'ended' && !desktop && (
+      {dragging && connection !== 'ended' && !droppable && (
         <Center gap={8} {...stylex.props(styles.drop, styles.dropRefused)}>
           <Icon
             icon={MonitorXIcon}
             size={ICON_DISPLAY_SIZE.xs}
             style={{ color: cssVar.colorTextTertiary }}
           />
-          <Text weight={600}>{t('streaming.files.dropRefused')}</Text>
+          <Text weight={600}>
+            {filesTaken
+              ? t('streaming.files.dropRefused')
+              : t('streaming.files.dropUnsupported', { name: deviceName })}
+          </Text>
         </Center>
       )}
       {files.length > 0 && (
@@ -199,6 +210,7 @@ const FileTransfers = ({
                 ended={connection === 'ended'}
                 file={file}
                 key={file.id}
+                pc={sources?.platform === 'win32'}
                 viewer={viewer}
               />
             ))}

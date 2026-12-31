@@ -102,6 +102,8 @@ export interface ToolStepFacts {
    * with its calls, and complete there.
    */
   knownTools?: Record<string, LobeToolManifest>;
+  /** Attempts whose outcome nobody knows. They are no tries of the tool. */
+  lost?: number;
   /** `batch` when the model asked for several server tools at once. */
   mode: 'batch' | 'single';
   model: string;
@@ -124,6 +126,7 @@ const runtimeSchema = z.object({
     activatedSkills: z.array(z.unknown()).optional(),
     activatedToolIds: z.array(z.string()).optional(),
     attempt: z.number().int().positive().optional(),
+    lost: z.number().int().nonnegative().optional(),
     callIndex: z.number().int().positive().optional(),
     cost: object.optional(),
     currentTodos: z.array(object).optional(),

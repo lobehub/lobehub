@@ -74,7 +74,7 @@ func (c *conversion) huggingFaceRequest(payload *js.Object, base string) (*Reque
 	headers.set("content-type", "application/json")
 	r := &reading{
 		provider: c.Route.Provider, model: js.AsString(c.Payload.Get("model")), streaming: js.Truthy(payload.Get("stream")),
-		pricing: c.catalog().Pricing(c.Route.Provider, js.AsString(c.Payload.Get("model"))), includeUsage: js.Truthy(payload.Get("stream")),
+		price: c.price(c.Route.Provider, js.AsString(c.Payload.Get("model"))), includeUsage: js.Truthy(payload.Get("stream")),
 		classifyStream: huggingFaceError, open: (*modelStream).openHuggingFace, unreachable: unreachableFetch,
 	}
 	if payload.Get("stream") == false {
@@ -191,7 +191,7 @@ func (s *modelStream) readHuggingFace(handle func(any)) {
 		skip    bool
 		data    string
 	)
-	s.body.source.events = true
+	s.body.source.serverSent()
 	for s.stop == nil {
 		chunk, lost := s.body.source.next()
 		if lost != nil {
@@ -249,7 +249,6 @@ func (s *modelStream) readHuggingFace(handle func(any)) {
 				}
 				huggingFaceThrow("an occurred while streaming the response: " + said)
 			}
-			s.body.source.event()
 			handle(value)
 		}
 	}

@@ -82,6 +82,15 @@ type Route struct {
 	AccountToken string
 	// Rewrites are applied to the finished body, see Rewrites.
 	Rewrites Rewrites
+	// Price is what a call costs. Without one the built-in list says it.
+	Price *Price
+}
+
+// Price is what a model costs, as somebody who knows said.
+type Price struct {
+	// Card has the pricing of a model card, nil for a model without a price. The
+	// usage of such a model says no cost.
+	Card *js.Object
 }
 
 // Header is one request header.
@@ -373,6 +382,14 @@ func (h *headerSet) setAll(headers *js.Object) {
 			h.set(name, s)
 		}
 	}
+}
+
+// price is what a call of the model costs.
+func (c *conversion) price(provider, model string) *Price {
+	if c.Route.Price != nil {
+		return c.Route.Price
+	}
+	return &Price{Card: c.catalog().Pricing(provider, model)}
 }
 
 func (c *conversion) catalog() *modelbank.Catalog {

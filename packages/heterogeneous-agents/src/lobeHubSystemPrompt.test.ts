@@ -145,6 +145,10 @@ describe('buildBrainExecPrompt', () => {
     expect(prompt).toContain('images and PDFs');
     expect(prompt).toContain('isDirectory');
     expect(prompt).toContain('lh term new');
+    expect(prompt).toContain('prefer `rg` or `git grep`');
+    expect(prompt).toContain('never run unfiltered `grep -r`');
+    expect(prompt).toContain('--timeout <seconds>');
+    expect(prompt).toContain('105s');
   });
 
   it('prefers explicit handWorkingDirectory over homePath while preserving known Hand locations', () => {

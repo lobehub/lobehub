@@ -103,6 +103,7 @@ export const TAB_SEARCH_EN_KEYWORDS: Partial<Record<string, string[]>> = {
   [SettingsTabs.Creds]: ['credentials', 'secrets', 'oauth'],
   [SettingsTabs.Devices]: ['devices', 'sessions', 'logged in devices'],
   [SettingsTabs.Hotkey]: ['hotkey', 'shortcut', 'keyboard'],
+  [SettingsTabs.Invoices]: ['invoices', 'billing', 'receipt', 'payment history', 'transaction'],
   [SettingsTabs.Labs]: ['labs', 'experiment', 'beta', 'preview', 'developer'],
   [SettingsTabs.Mcp]: ['mcp', 'mcp servers', 'connectors', 'integrations', 'plugins', 'tools'],
   [SettingsTabs.Memory]: ['memory', 'memories', 'personalization'],
@@ -136,7 +137,17 @@ export const TAB_SEARCH_EN_KEYWORDS: Partial<Record<string, string[]>> = {
     'wechat',
   ],
   [SettingsTabs.OAuthApps]: ['oauth', 'oauth apps', 'developer apps'],
-  [SettingsTabs.Plans]: ['subscription', 'plan', 'upgrade', 'pricing', 'membership'],
+  [SettingsTabs.Plans]: [
+    'subscription',
+    'plan',
+    'upgrade',
+    'pricing',
+    'membership',
+    'billing',
+    'payment',
+    'card',
+    'cancel',
+  ],
   [SettingsTabs.Profile]: [
     'profile',
     'account',
@@ -225,6 +236,7 @@ export const TAB_SEARCH_KEYWORDS_KEYS: Partial<Record<string, string>> = {
   [SettingsTabs.Devices]: 'settingsSearch.tabKeywords.devices',
   [SettingsTabs.Labels]: 'settingsSearch.tabKeywords.labels',
   [SettingsTabs.Hotkey]: 'settingsSearch.tabKeywords.hotkey',
+  [SettingsTabs.Invoices]: 'settingsSearch.tabKeywords.invoices',
   [SettingsTabs.Labs]: 'settingsSearch.tabKeywords.labs',
   [SettingsTabs.Mcp]: 'settingsSearch.tabKeywords.connector',
   [SettingsTabs.Memory]: 'settingsSearch.tabKeywords.memory',
@@ -767,27 +779,27 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   // Business pages below are rendered by business slots (cloud implementation);
   // their tabs only appear when the business build provides them, so tab
   // visibility via useCategory is the effective gate — no per-item gate needed.
-  // Billing
+  // Subscription plans & invoices
   {
     anchor: 'billing-summary',
     keywords: ['payment method', 'next payment', 'card'],
     labelKey: 'summary.title',
     ns: 'subscription',
-    tab: SettingsTabs.Billing,
+    tab: SettingsTabs.Plans,
   },
   {
     anchor: 'billing-current-plan',
     keywords: ['plan', 'subscription', 'cancel'],
     labelKey: 'currentPlan.title',
     ns: 'subscription',
-    tab: SettingsTabs.Billing,
+    tab: SettingsTabs.Plans,
   },
   {
     anchor: 'billing-history',
     keywords: ['invoice', 'receipt', 'payment history'],
     labelKey: 'billing.history',
     ns: 'subscription',
-    tab: SettingsTabs.Billing,
+    tab: SettingsTabs.Invoices,
   },
   // Usage and balance (balance anchors keep their `credits-` ids for old links)
   {

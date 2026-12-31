@@ -10,6 +10,7 @@ import (
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
@@ -138,7 +139,7 @@ func TestAMessageWithoutRightsStaysOut(t *testing.T) {
 	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		w.steer("late")
 		w.mu.Lock()
-		w.denied = "not a member"
+		w.denied = &store.Denied{Reason: "not a member"}
 		w.mu.Unlock()
 		return gives("x")(ctx, r, receive)
 	}

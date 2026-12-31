@@ -25,7 +25,6 @@ export type ComposerRunRequest = Pick<
   | 'agentSender'
   | 'appContext'
   | 'autoStart'
-  | 'clientCapabilities'
   | 'clientIds'
   | 'clientProtocol'
   | 'commandId'
@@ -37,6 +36,8 @@ export type ComposerRunRequest = Pick<
   | 'includeFinalState'
   | 'llmExecutor'
   | 'localDeviceId'
+  | 'maxLlmCalls'
+  | 'maxSteps'
   | 'mentionedAgents'
   | 'model'
   | 'openedByTopicId'
@@ -151,7 +152,6 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     appContext,
     oauthClientId: ctx.oauthClientId,
     autoStart: input.autoStart,
-    ...(input.clientCapabilities && { clientCapabilities: input.clientCapabilities }),
     clientIds: input.clientIds,
     ...(input.commandId && { commandId: input.commandId }),
     ...(input.historyRev !== undefined && { historyRev: input.historyRev }),
@@ -201,6 +201,8 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     }),
     extensions: input.extensions,
     fileIds: input.fileIds,
+    ...(input.maxLlmCalls !== undefined && { maxLlmCalls: input.maxLlmCalls }),
+    ...(input.maxSteps !== undefined && { maxSteps: input.maxSteps }),
     mentionedAgents: input.mentionedAgents,
     model: newTopicModel?.model,
     openedByTopicId: input.openedByTopicId,

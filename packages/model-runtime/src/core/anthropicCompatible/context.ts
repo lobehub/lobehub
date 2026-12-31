@@ -10,6 +10,8 @@ export interface AnthropicCompatibleRuntimeContext {
   _options: ConstructorOptions;
   baseURL: string;
   client: Anthropic;
+  /** The time a request may take was set by the channel, the provider or the deployment. */
+  hasConfiguredTimeout: boolean;
   id: string;
   logPrefix: string;
   withMappedRequestModel: <TPayload extends { model?: string }>(
