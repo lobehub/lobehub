@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { inboundWebhook } from './inboundWebhook';
 
-const { getInternalRedisClient, getRedisServiceClient } = vi.hoisted(() => ({
-  getInternalRedisClient: vi.fn(),
+const { getAgentRuntimeRedisClient, getRedisServiceClient } = vi.hoisted(() => ({
+  getAgentRuntimeRedisClient: vi.fn(),
   getRedisServiceClient: vi.fn(),
 }));
-vi.mock('./client', () => ({ getInternalRedisClient, getRedisServiceClient }));
+vi.mock('./client', () => ({ getAgentRuntimeRedisClient, getRedisServiceClient }));
 
 let domain: typeof inboundWebhook;
 const store = new Map<string, number>();
@@ -159,13 +159,13 @@ describe('merge windows of a webhook group', () => {
     expect(await enter()).toBe(0);
   });
 
-  it('keeps them in the internal Redis, and in the main one only without it', async () => {
-    const internal = { del: vi.fn(), eval: vi.fn(async () => 2500) };
+  it('keeps them in the Agent Runtime Redis, and in the main one only without it', async () => {
+    const agentRuntime = { del: vi.fn(), eval: vi.fn(async () => 2500) };
     const main = { del: vi.fn(), eval: vi.fn(async () => -1) };
     getRedisServiceClient.mockResolvedValue(main);
-    getInternalRedisClient.mockResolvedValue(internal);
+    getAgentRuntimeRedisClient.mockResolvedValue(agentRuntime);
     expect(await enter()).toBe(2500);
-    expect(internal.eval).toHaveBeenCalledWith(
+    expect(agentRuntime.eval).toHaveBeenCalledWith(
       expect.any(String),
       1,
       'inbound-webhook:wake_window:v1:webhook:group',
@@ -173,14 +173,14 @@ describe('merge windows of a webhook group', () => {
     );
     expect(main.eval).not.toHaveBeenCalled();
 
-    getInternalRedisClient.mockResolvedValue(null);
+    getAgentRuntimeRedisClient.mockResolvedValue(null);
     expect(await enter()).toBeUndefined();
     expect(main.eval).toHaveBeenCalledOnce();
   });
 
-  it('still wakes while the internal Redis is down', async () => {
+  it('still wakes while the Agent Runtime Redis is down', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    getInternalRedisClient.mockRejectedValue(new Error('connection is reconnecting'));
+    getAgentRuntimeRedisClient.mockRejectedValue(new Error('connection is reconnecting'));
     expect(await enter()).toBe(0);
     expect(await enter()).toBe(10_000);
   });

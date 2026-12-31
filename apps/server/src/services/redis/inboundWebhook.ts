@@ -2,7 +2,7 @@ import { RedisKeys } from '@/server/modules/Redis';
 import { RedisKeyNamespace } from '@/server/modules/Redis/keys';
 
 import { claimRedisOnce, readThroughRedis } from './cache';
-import { getInternalRedisClient, getRedisServiceClient } from './client';
+import { getAgentRuntimeRedisClient, getRedisServiceClient } from './client';
 
 const client = () => getRedisServiceClient('inboundWebhook');
 
@@ -44,20 +44,20 @@ const enterLocalWindow = (key: string): number => {
   return Math.max(0, left);
 };
 
-/** The internal Redis has neither a key prefix nor a namespace of its own. */
-const internalKey = (key: string) => `${RedisKeyNamespace.INBOUND_WEBHOOK}:${key}`;
+/** The Agent Runtime Redis has neither a key prefix nor a namespace of its own. */
+const agentRuntimeKey = (key: string) => `${RedisKeyNamespace.INBOUND_WEBHOOK}:${key}`;
 
 /**
- * Merge windows live in the internal Redis (`INTERNAL_REDIS_URL`), and in the main one on a
- * deployment without it.
+ * Merge windows live in the Agent Runtime Redis (`AGENT_RUNTIME_REDIS_URL`), and in the main one on
+ * a deployment without it.
  */
 const windowStore = async () => {
-  const internal = await getInternalRedisClient();
-  if (internal)
+  const agentRuntime = await getAgentRuntimeRedisClient();
+  if (agentRuntime)
     return {
-      del: (key: string) => internal.del(internalKey(key)),
+      del: (key: string) => agentRuntime.del(agentRuntimeKey(key)),
       eval: (script: string, key: string, arg: number) =>
-        internal.eval(script, 1, internalKey(key), arg),
+        agentRuntime.eval(script, 1, agentRuntimeKey(key), arg),
     };
   const redis = await client();
   return (

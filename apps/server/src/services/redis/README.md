@@ -129,6 +129,7 @@ This foundation does not migrate existing runtime, bot or OAuth stores.
   `undefined` without Redis; the caller waits for nothing and falls back to its existing wake.
 
 - `inboundWebhook`: delivery replay claims (24 hours), wake debounce (10 seconds), merge windows of a
-  generic webhook's threads (10 seconds, in the internal Redis when `INTERNAL_REDIS_URL` is set), manual checks
+  generic webhook's threads (10 seconds, in the Redis at `AGENT_RUNTIME_REDIS_URL` when that is set, over
+  `getAgentRuntimeRedisClient()`, else in the main one), manual checks
   (30 seconds), maintenance/sweep slots (one minute). Claims fall back to a process-local map;
   durable signal uniqueness remains the event deduplication boundary across instances.

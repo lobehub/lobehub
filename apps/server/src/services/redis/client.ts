@@ -383,3 +383,10 @@ export const getRedisServiceReadClient = async (
  * instead of returning `null`. `null` when the variable is not set.
  */
 export { getInternalRedisClient } from '@/server/modules/Redis/internal';
+
+/**
+ * The Redis of the Go agent engine at `AGENT_RUNTIME_REDIS_URL`, with the same behavior: no
+ * `REDIS_PREFIX`, failures throw, and `null` when the variable is not set. `agent:*` is the
+ * engine's.
+ */
+export { getAgentRuntimeRedisClient } from '@/server/modules/Redis/agentRuntime';

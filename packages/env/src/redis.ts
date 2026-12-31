@@ -27,6 +27,7 @@ export const getRedisEnv = () => {
       REDIS_TLS: parseRedisTls(process.env.REDIS_TLS),
       REDIS_URL: process.env.REDIS_URL,
       REDIS_USERNAME: process.env.REDIS_USERNAME,
+      AGENT_RUNTIME_REDIS_URL: process.env.AGENT_RUNTIME_REDIS_URL?.trim() || undefined,
     },
     server: {
       /**
@@ -43,6 +44,12 @@ export const getRedisEnv = () => {
       // NOTE: don't use z.string().url() because docker will pass empty string when not set
       REDIS_URL: z.string().optional(),
       REDIS_USERNAME: z.string().optional(),
+      /**
+       * The private-network Redis of the Go agent engine, as `redis://` or `rediss://` with
+       * credentials. This server keeps the merge windows of webhooks in it. None of the REDIS_*
+       * options or the REDIS_PREFIX key prefix apply to it. Server-only.
+       */
+      AGENT_RUNTIME_REDIS_URL: z.string().optional(),
     },
   });
 };
