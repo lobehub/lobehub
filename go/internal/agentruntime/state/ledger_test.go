@@ -258,7 +258,7 @@ func TestATurnLeavesTheReleaseThatIsReplaced(t *testing.T) {
 		state[l] = as
 		for range 2 {
 			for l, as := range state {
-				f.ok(l.Report(f.ctx, as, 1))
+				f.ok(l.Report(f.ctx, as, true))
 			}
 		}
 	}

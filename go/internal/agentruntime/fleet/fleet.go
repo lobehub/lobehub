@@ -1,6 +1,7 @@
 // Package fleet records which workers exist. Every worker reports its release,
-// state and free slots once a second. The scheduler reads the records when it
-// decides who may claim a turn, and the watchdog reads them to raise alerts.
+// its state and whether it takes another turn once a second. The scheduler reads
+// the records when it decides who may claim a turn, and the watchdog reads them
+// to raise alerts.
 package fleet
 
 import (
@@ -36,9 +37,10 @@ const (
 type Worker struct {
 	ID, Release string
 	State       State
-	Free        int
-	Seen        time.Time
-	Alive       bool
+	// Accepts is set while it has room for another turn.
+	Accepts bool
+	Seen    time.Time
+	Alive   bool
 }
 
 var release = regexp.MustCompile(`^[a-zA-Z0-9._:/@-]{0,128}$`)
@@ -55,7 +57,9 @@ func ValidRelease(id string) error {
 // says with every claim what it knows.
 func key(deployment string) string { return redisdb.Of(redisdb.Exec, deployment, "workers") }
 
-// A record is state|free|time|release, with the clock of Redis.
+// A record is state|free|time|release, with the clock of Redis. Free was the
+// number of turns that fit in, and is 0 or 1 now: workers and watchdogs of two
+// versions read each other's records during a release.
 var report = redis.NewScript(`
 local t=redis.call("TIME")
 local now=t[1]*1000+math.floor(t[2]/1000)
@@ -72,7 +76,11 @@ return {now,all}`)
 func Report(ctx context.Context, db *redis.Client, deployment string, w Worker) ([]Worker, error) {
 	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
-	reply, err := report.Run(ctx, db, []string{key(deployment)}, w.ID, string(w.State), max(w.Free, 0), w.Release, retention.Milliseconds()).Slice()
+	free := 0
+	if w.Accepts {
+		free = 1
+	}
+	reply, err := report.Run(ctx, db, []string{key(deployment)}, w.ID, string(w.State), free, w.Release, retention.Milliseconds()).Slice()
 	if err != nil {
 		return nil, err
 	}
@@ -130,5 +138,5 @@ func parse(id, raw string) (Worker, error) {
 	if err = errors.Join(err, err2); err != nil {
 		return Worker{}, fmt.Errorf("invalid record of worker %s: %w", id, err)
 	}
-	return Worker{ID: id, State: State(fields[0]), Free: free, Seen: time.UnixMilli(seen), Release: fields[3]}, nil
+	return Worker{ID: id, State: State(fields[0]), Accepts: free > 0, Seen: time.UnixMilli(seen), Release: fields[3]}, nil
 }

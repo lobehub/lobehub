@@ -125,6 +125,10 @@ type world struct {
 	patience Patience
 	// recheck is how often a long reply looks whether its people still may.
 	recheck time.Duration
+	// memory decides how many turns a worker takes, by default only four.
+	memory Memory
+	// release is that of the workers.
+	release string
 	// objects is where large parts of the state go, nil for Redis.
 	objects state.Objects
 
@@ -542,9 +546,9 @@ func (w *world) engine() (leave, kill func()) {
 	if w.quick {
 		after = func(time.Duration) <-chan time.Time { return time.After(0) }
 	}
-	e := New(w.ledger(""), Config{
+	e := New(w.ledger(w.release), Config{
 		After: after,
-		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
+		Slots: 4, Memory: w.memory, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
 		Outage: w.outage, Recheck: w.recheck, Patience: w.patience, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),

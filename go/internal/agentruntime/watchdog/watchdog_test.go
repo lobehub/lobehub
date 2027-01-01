@@ -353,9 +353,10 @@ func TestWaitingIsReportedAfterAWhile(t *testing.T) {
 		t.Fatal(alerts, dog.gauges)
 	}
 	w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
-	w.ok(w.ledger("worker").Report(w.ctx, fleet.Ready, 3))
-	w.ok(w.ledger("leaving").Report(w.ctx, fleet.Draining, 5))
-	if alerts = scan(dog); alerts != "" || dog.gauges["slots_free"] != 3 || dog.gauges["workers_draining"] != 1 {
+	w.ok(w.ledger("worker").Report(w.ctx, fleet.Ready, true))
+	w.ok(w.ledger("full").Report(w.ctx, fleet.Ready, false))
+	w.ok(w.ledger("leaving").Report(w.ctx, fleet.Draining, true))
+	if alerts = scan(dog); alerts != "" || dog.gauges["workers_accepting"] != 1 || dog.gauges["workers_ready"] != 2 || dog.gauges["workers_draining"] != 1 {
 		t.Fatal(alerts, dog.gauges)
 	}
 }
