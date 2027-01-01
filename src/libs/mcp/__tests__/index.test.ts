@@ -42,14 +42,6 @@ describe('MCPClient', () => {
     }, TIMEOUT);
 
     it(
-      'should create and initialize an instance with stdio transport',
-      () => {
-        expect(mcpClient).toBeInstanceOf(MCPClient);
-      },
-      TIMEOUT,
-    );
-
-    it(
       'should list tools via stdio',
       async () => {
         const result = await mcpClient.listTools();

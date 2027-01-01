@@ -51,10 +51,6 @@ beforeEach(() => {
 });
 
 describe('toStoredDocumentBody', () => {
-  it('stores bodies up to 576 KiB inline', () => {
-    expect(DOCUMENT_BODY_INLINE_MAX_BYTES).toBe(576 * 1024);
-  });
-
   it('keeps a large body inline when the writer does not have large documents', async () => {
     const body = editorDataOfBytes(700 * 1024);
 

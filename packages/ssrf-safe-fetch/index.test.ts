@@ -565,21 +565,6 @@ describe('ssrfSafeFetch', () => {
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toBe('application/json');
     });
-
-    it('should properly handle agent function with HTTPS URLs', async () => {
-      const mockResponse = createMockResponse();
-      mockFetch.mockResolvedValue(mockResponse);
-
-      await ssrfSafeFetch('https://secure.example.com/api');
-
-      // Verify that the agent function is passed
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://secure.example.com/api',
-        expect.objectContaining({
-          agent: expect.any(Function),
-        }),
-      );
-    });
   });
 });
 

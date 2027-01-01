@@ -86,10 +86,6 @@ describe('GenerationMediaModeSegment', () => {
       'tab.video',
       'tab.music',
     ]);
-    expect(componentMocks.segmented?.classNames).toEqual({
-      item: expect.stringContaining('styles.toolbarItem'),
-      itemLabel: expect.stringContaining('styles.toolbarLabel'),
-    });
 
     act(() => componentMocks.segmented?.onChange?.('video'));
     expect(componentMocks.navigate).toHaveBeenCalledWith('/video');

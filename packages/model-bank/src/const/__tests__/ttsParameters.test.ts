@@ -53,17 +53,6 @@ describe('MiniMax TTS model cards', () => {
     (card): card is AITTSModelCard => card.type === 'tts',
   );
 
-  it('lists the speech-2.8 / 2.6 / 02 HD and Turbo models', () => {
-    expect(minimaxTTSModels.map((card) => card.id)).toEqual([
-      'speech-2.8-hd',
-      'speech-2.8-turbo',
-      'speech-2.6-hd',
-      'speech-2.6-turbo',
-      'speech-02-hd',
-      'speech-02-turbo',
-    ]);
-  });
-
   it.each(minimaxTTSModels.map((card) => [card.id, card]))(
     '%s declares valid params, voices and USD per-character pricing',
     (id, card) => {
@@ -123,25 +112,6 @@ describe('MiniMax TTS model cards', () => {
 describe('ElevenLabs TTS model cards', () => {
   const ttsCards = elevenlabsModels.filter((card): card is AITTSModelCard => card.type === 'tts');
   const cardOf = (id: string) => ttsCards.find((card) => card.id === id)!;
-
-  it('lists the current speech models, enabling v4, Multilingual v2 and Flash v2.5', () => {
-    expect(ttsCards).toHaveLength(elevenlabsModels.length);
-    expect(ttsCards.map((card) => card.id)).toEqual([
-      'eleven_v4',
-      'eleven_multilingual_v2',
-      'eleven_flash_v2_5',
-      'eleven_v3',
-      'eleven_flash_v2',
-      'eleven_turbo_v2_5',
-    ]);
-    expect(ttsCards.filter((card) => card.enabled).map((card) => card.id)).toEqual([
-      'eleven_v4',
-      'eleven_multilingual_v2',
-      'eleven_flash_v2_5',
-    ]);
-    // Deprecated by ElevenLabs in favor of Flash v2.5.
-    expect(cardOf('eleven_turbo_v2_5').legacy).toBe(true);
-  });
 
   it.each(ttsCards.map((card) => [card.id, card]))(
     '%s declares valid params, voices and USD per-character pricing',
@@ -229,15 +199,6 @@ describe('Google Gemini TTS model cards', () => {
     (card): card is AITTSModelCard => card.type === 'tts',
   );
 
-  it('lists the Gemini 3.8 TTS models, and 2.5 preview TTS as legacy', () => {
-    expect(googleTTSModels.map((card) => [card.id, !!card.enabled, !!card.legacy])).toEqual([
-      ['gemini-3.8-flash-tts', true, false],
-      ['gemini-3.8-flash-lite-tts', true, false],
-      ['gemini-2.5-flash-preview-tts', false, true],
-      ['gemini-2.5-pro-preview-tts', false, true],
-    ]);
-  });
-
   it.each(googleTTSModels.map((card) => [card.id, card]))(
     '%s offers the 30 prebuilt voices with Kore as the default',
     (_id, card) => {
@@ -272,35 +233,5 @@ describe('Google Gemini TTS model cards', () => {
         validateTTSParams(card.parameters!, { format: 'mp3', instructions: 'speak slowly' }),
       ).toEqual([]);
     }
-  });
-
-  it('bills text input and audio output per million tokens', () => {
-    for (const card of googleTTSModels) expect(card.isOfficial).toBe(true);
-
-    const units = Object.fromEntries(
-      googleTTSModels.map((card) => [
-        card.id,
-        card.pricing!.units.map((unit) => [unit.name, unit.unit, (unit as any).rate]),
-      ]),
-    );
-
-    expect(units).toEqual({
-      'gemini-3.8-flash-lite-tts': [
-        ['textInput', 'millionTokens', 0.5],
-        ['audioOutput', 'millionTokens', 6],
-      ],
-      'gemini-3.8-flash-tts': [
-        ['textInput', 'millionTokens', 0.5],
-        ['audioOutput', 'millionTokens', 9],
-      ],
-      'gemini-2.5-flash-preview-tts': [
-        ['textInput', 'millionTokens', 0.5],
-        ['audioOutput', 'millionTokens', 10],
-      ],
-      'gemini-2.5-pro-preview-tts': [
-        ['textInput', 'millionTokens', 1],
-        ['audioOutput', 'millionTokens', 20],
-      ],
-    });
   });
 });

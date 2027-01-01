@@ -19,7 +19,7 @@ describe('loadI18nNamespaceModule', () => {
     expect(resource.default).toMatchObject({ cancel: 'Cancel' });
   });
 
-  it.each(['index', 'toolTerminology.test'])(
+  it.each(['index', 'spendTriggerLabels.test'])(
     'does not expose the non-namespace module %s as a translation namespace',
     async (ns) => {
       await expect(loadI18nNamespaceModule({ ...defaultParams, ns })).rejects.toThrow();

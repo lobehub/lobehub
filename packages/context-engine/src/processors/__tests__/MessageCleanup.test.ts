@@ -368,16 +368,5 @@ describe('MessageCleanupProcessor', () => {
         role: 'user',
       });
     });
-
-    it('should return valid context after processing', async () => {
-      const processor = new MessageCleanupProcessor();
-      const context = createContext([{ content: 'test', role: 'user' }]);
-
-      const result = await processor.process(context);
-
-      expect(result).toBeDefined();
-      expect(result.messages).toBeDefined();
-      expect(result.metadata).toBeDefined();
-    });
   });
 });

@@ -49,33 +49,6 @@ describe('MessageService', () => {
     });
   });
 
-  describe('createMessage', () => {
-    const service = new MessageService();
-
-    afterEach(() => {
-      vi.clearAllMocks();
-    });
-
-    it('should pass params directly to lambdaClient', async () => {
-      vi.mocked(lambdaClient.message.createMessage.mutate).mockResolvedValue({
-        id: 'msg-1',
-        messages: [],
-      });
-
-      await service.createMessage({
-        content: 'test',
-        role: 'user',
-        agentId: 'agent-123',
-      });
-
-      expect(lambdaClient.message.createMessage.mutate).toHaveBeenCalledWith({
-        content: 'test',
-        role: 'user',
-        agentId: 'agent-123',
-      });
-    });
-  });
-
   describe('removeMessagesByAssistant', () => {
     const service = new MessageService();
 

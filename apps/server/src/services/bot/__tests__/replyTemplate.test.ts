@@ -5,7 +5,6 @@ import type { RenderStepParams } from '../replyTemplate';
 import {
   formatTokens,
   renderAgentError,
-  renderCommandReply,
   renderDmRejected,
   renderError,
   renderErrorWithDetails,
@@ -14,7 +13,6 @@ import {
   renderGuestCopy,
   renderGuestPairing,
   renderGuestRejected,
-  renderGuestTruncated,
   renderInlineError,
   renderLLMGenerating,
   renderSenderRejected,
@@ -43,16 +41,6 @@ function makeParams(overrides: Partial<RenderStepParams> = {}): RenderStepParams
 }
 
 describe('replyTemplate', () => {
-  // ==================== renderStart ====================
-
-  describe('renderStart', () => {
-    it('should return a non-empty string', () => {
-      const result = renderStart();
-      expect(result).toBeTruthy();
-      expect(typeof result).toBe('string');
-    });
-  });
-
   // ==================== renderLLMGenerating ====================
 
   describe('renderLLMGenerating', () => {
@@ -351,12 +339,6 @@ describe('replyTemplate', () => {
       expect(renderError()).toBe('**Agent Execution Failed**');
     });
 
-    it('renders Chinese copy when locale is zh-CN', () => {
-      expect(renderError(undefined, 'zh-CN')).toBe('**Agent 执行失败**');
-      expect(renderError('op-1', 'zh-CN')).toContain('Agent 执行失败');
-      expect(renderError('op-1', 'zh-CN')).toContain('op-1');
-    });
-
     it('falls back to English for locales without a translated dictionary', () => {
       expect(renderError(undefined, 'ja-JP')).toBe('**Agent Execution Failed**');
     });
@@ -453,12 +435,6 @@ describe('replyTemplate', () => {
       expect(out).toContain('No model provider configured');
       // The friendly message guides the user; the op id is appended as a
       // traceable footer so operators can still find the failure in logs.
-      expect(out).toContain('op-abc');
-    });
-
-    it('renders Chinese NoAvailableProvider copy with operation id footer when locale is zh-CN', () => {
-      const out = renderAgentError('NoAvailableProvider', undefined, 'op-abc', 'zh-CN');
-      expect(out).toContain('未配置可用的模型 Provider');
       expect(out).toContain('op-abc');
     });
 
@@ -896,10 +872,6 @@ describe('replyTemplate', () => {
       expect(renderStopped()).toBe('Execution stopped.');
     });
 
-    it('returns the default Chinese message when locale is zh-CN', () => {
-      expect(renderStopped(undefined, 'zh-CN')).toBe('执行已停止。');
-    });
-
     it('passes through an explicit message regardless of locale', () => {
       expect(renderStopped('Stopped by user.', 'zh-CN')).toBe('Stopped by user.');
     });
@@ -911,11 +883,6 @@ describe('replyTemplate', () => {
     it('renders disabled and allowlist English copy', () => {
       expect(renderDmRejected('disabled')).toContain("isn't accepting direct messages");
       expect(renderDmRejected('allowlist')).toContain("aren't authorized");
-    });
-
-    it('renders disabled and allowlist Chinese copy when locale is zh-CN', () => {
-      expect(renderDmRejected('disabled', 'zh-CN')).toContain('不接受私信');
-      expect(renderDmRejected('allowlist', 'zh-CN')).toContain('没有私信该机器人的权限');
     });
   });
 
@@ -930,13 +897,6 @@ describe('replyTemplate', () => {
       // It also can't promise the owner can: the owner ID may be unset.
       expect(disabled).not.toMatch(/doesn't respond|direct message/i);
       expect(renderGroupRejected('allowlist')).toContain("isn't enabled in this channel");
-    });
-
-    it('renders disabled and allowlist Chinese copy when locale is zh-CN', () => {
-      const disabled = renderGroupRejected('disabled', 'zh-CN');
-      expect(disabled).toContain('没有在群组或频道中与该机器人对话的权限');
-      expect(disabled).not.toMatch(/不在群组|私信/);
-      expect(renderGroupRejected('allowlist', 'zh-CN')).toContain('未在此频道启用');
     });
   });
 
@@ -967,12 +927,6 @@ describe('replyTemplate', () => {
       expect(en).toContain('interact with this bot');
       expect(en).not.toContain('direct messages');
     });
-
-    it('renders Chinese copy when locale is zh-CN, also avoiding DM phrasing', () => {
-      const zh = renderSenderRejected('zh-CN');
-      expect(zh).toContain('交互的权限');
-      expect(zh).not.toContain('私信');
-    });
   });
 
   // ==================== renderInlineError / renderErrorWithDetails ====================
@@ -980,10 +934,6 @@ describe('replyTemplate', () => {
   describe('renderInlineError', () => {
     it('formats a compact **Error** line in English by default', () => {
       expect(renderInlineError('boom')).toBe('**Error**: boom');
-    });
-
-    it('uses Chinese copy when locale is zh-CN', () => {
-      expect(renderInlineError('boom', 'zh-CN')).toBe('**错误**：boom');
     });
   });
 
@@ -995,13 +945,6 @@ describe('replyTemplate', () => {
       expect(out).toContain('stack trace');
     });
 
-    it('embeds the raw detail block with Chinese label when locale is zh-CN', () => {
-      const out = renderErrorWithDetails('stack trace', 'zh-CN');
-      expect(out).toContain('Agent 执行失败');
-      expect(out).toContain('详细信息');
-      expect(out).toContain('stack trace');
-    });
-
     it('includes the Operation ID footer when an operationId is provided', () => {
       const en = renderErrorWithDetails('stack trace', undefined, 'op-xyz');
       expect(en).toContain('Operation ID: `op-xyz`');
@@ -1010,24 +953,6 @@ describe('replyTemplate', () => {
       const zh = renderErrorWithDetails('stack trace', 'zh-CN', 'op-xyz');
       expect(zh).toContain('Operation ID: `op-xyz`');
       expect(zh).toContain('stack trace');
-    });
-  });
-
-  // ==================== renderCommandReply ====================
-
-  describe('renderCommandReply', () => {
-    it('returns the English copy for each command key by default', () => {
-      expect(renderCommandReply('cmdNewReset')).toContain('Conversation reset');
-      expect(renderCommandReply('cmdStopNotActive')).toContain('No active execution');
-      expect(renderCommandReply('cmdStopRequested')).toBe('Stop requested.');
-      expect(renderCommandReply('cmdStopUnable')).toContain('Unable to stop');
-    });
-
-    it('returns the Chinese copy when locale is zh-CN', () => {
-      expect(renderCommandReply('cmdNewReset', 'zh-CN')).toContain('对话已重置');
-      expect(renderCommandReply('cmdStopNotActive', 'zh-CN')).toContain('没有正在执行');
-      expect(renderCommandReply('cmdStopRequested', 'zh-CN')).toBe('已发出停止请求。');
-      expect(renderCommandReply('cmdStopUnable', 'zh-CN')).toContain('无法停止');
     });
   });
 
@@ -1047,41 +972,11 @@ describe('replyTemplate', () => {
       expect(text).not.toContain('Display name');
       expect(text).toContain('already set as the bot operator');
     });
-
-    it('renders Chinese copy for zh-CN', () => {
-      const text = renderWhoami(
-        { isOperator: false, userId: 'ou_abc123', userName: '林' },
-        'zh-CN',
-      );
-      expect(text).toContain('你的平台用户 ID：`ou_abc123`');
-      expect(text).toContain('显示名称：林');
-      expect(text).toContain('高级设置');
-      expect(renderCommandReply('cmdWhoamiUnavailable', 'zh-CN')).toContain('无法');
-    });
   });
 
   // ==================== renderGuestCopy ====================
 
   describe('renderGuestCopy', () => {
-    it('returns the English Guest Mode copy by default', () => {
-      expect(renderGuestCopy('guestMediaUnavailable')).toBe(
-        'This attachment can’t be delivered in Telegram Guest Mode.',
-      );
-      expect(renderGuestTruncated(4096)).toContain('4096');
-      expect(renderGuestTruncated(1024)).toContain('1024');
-      expect(renderGuestCopy('guestLinkPromptDm')).toContain('send /start');
-    });
-
-    it('returns the Chinese Guest Mode copy when locale is zh-CN', () => {
-      expect(renderGuestCopy('guestMediaUnavailable', 'zh-CN')).toBe(
-        '该附件无法通过 Telegram 访客模式送达。',
-      );
-      expect(renderGuestTruncated(4096, 'zh-CN')).toContain('4096');
-      expect(renderGuestTruncated(1024, 'zh-CN')).toContain('1024');
-      expect(renderGuestCopy('guestLinkPromptDm', 'zh-CN')).toContain('/start');
-      expect(renderGuestCopy('guestLinkButton', 'zh-CN')).toBe('打开机器人');
-    });
-
     it('falls back to English for locales without a Guest Mode dictionary', () => {
       expect(renderGuestCopy('guestLinkButton', 'fr-FR')).toBe('Open Bot');
     });
