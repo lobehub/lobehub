@@ -973,7 +973,6 @@ export class TaskLifecycleService {
         title?: string;
       };
 
-      // Update topic title
       if (handoff.title) {
         await this.topicModel.update(topicId, { title: sanitizeNullBytes(handoff.title) });
       }
