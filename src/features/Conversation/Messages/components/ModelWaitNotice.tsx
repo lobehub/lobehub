@@ -8,6 +8,8 @@ import type { ModelWaitNotice as Notice } from '@/store/chat/slices/operation/ty
 import { shinyTextStyles } from '@/styles/loading';
 import { sx } from '@/styles/sx';
 
+import { useHasFollowUpBelow } from '../AssistantGroup/components/useTurnFollowUp';
+
 const MINUTE = 60_000;
 
 /** Whole minutes since `startedAt`, kept up to date. */
@@ -32,7 +34,18 @@ const NoticeText = memo<Pick<Notice, 'stage' | 'startedAt'>>(({ stage, startedAt
   );
 });
 
-interface ModelWaitNoticeProps {
+interface NoticePosition {
+  isLatestItem?: boolean;
+  rowId: string;
+}
+
+// Subscribe to the queue only for a visible wait, not for every historical answer.
+const WaitAtTail = ({ notice, rowId, isLatestItem }: NoticePosition & { notice: Notice }) => {
+  if (useHasFollowUpBelow(rowId, isLatestItem)) return null;
+  return <NoticeText key={notice.startedAt} stage={notice.stage} startedAt={notice.startedAt} />;
+};
+
+interface ModelWaitNoticeProps extends NoticePosition {
   /** The messages this place stands for. */
   ids: string[];
 }
@@ -41,13 +54,9 @@ interface ModelWaitNoticeProps {
  * The server says that the model keeps this answer waiting. Shown below whatever there is of it, and
  * takes the place of {@link ContentLoading}.
  */
-const ModelWaitNotice = memo<ModelWaitNoticeProps>(({ ids }) => {
+const ModelWaitNotice = memo<ModelWaitNoticeProps>(({ ids, rowId, isLatestItem }) => {
   const notice = useChatStore(operationSelectors.getModelWaitByMessages(ids));
-  return (
-    notice && (
-      <NoticeText key={notice.startedAt} stage={notice.stage} startedAt={notice.startedAt} />
-    )
-  );
+  return notice && <WaitAtTail isLatestItem={isLatestItem} notice={notice} rowId={rowId} />;
 });
 
 export default ModelWaitNotice;

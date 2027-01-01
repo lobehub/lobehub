@@ -98,7 +98,10 @@ vi.mock('./PrintTranscript', () => ({
 
 const originalResizeObserver = globalThis.ResizeObserver;
 
+const resize = new Map<Element, () => void>();
+
 const installResizeObserver = () => {
+  resize.clear();
   class MockResizeObserver {
     private callback: ResizeObserverCallback;
 
@@ -109,6 +112,7 @@ const installResizeObserver = () => {
     disconnect() {}
 
     observe(target: Element) {
+      resize.set(target, () => this.observe(target));
       const el = target as HTMLElement;
       this.callback(
         [
@@ -175,6 +179,31 @@ describe('VirtualizedList pointer-events guarding', () => {
   afterEach(() => {
     vi.useRealTimers();
     globalThis.ResizeObserver = originalResizeObserver;
+  });
+
+  it('offers BackBottom on expansion and resumes at the bottom on collapse without scroll events', () => {
+    vi.useFakeTimers();
+    const { content, scroller, store } = renderList();
+    scroller.scrollTop = 1200;
+    act(() => store.getState().setScrollState({ atBottom: true, autoScrollDetached: true }));
+
+    const setHeight = (value: number) => {
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value });
+      act(() => {
+        resize.get(content)?.();
+        vi.advanceTimersByTime(500);
+      });
+    };
+
+    setHeight(2400);
+    expect(store.getState().atBottom).toBe(false);
+    expect(store.getState().autoScrollDetached).toBe(true);
+    setHeight(1810);
+    expect(store.getState().autoScrollDetached).toBe(true);
+    setHeight(1800);
+    expect(store.getState().atBottom).toBe(true);
+    expect(store.getState().autoScrollDetached).toBe(false);
+    expect(scroller.scrollTop).toBe(1200);
   });
 
   it('keeps pointer events enabled during programmatic scrolls', () => {

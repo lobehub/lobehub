@@ -295,7 +295,7 @@ const Group = memo<GroupChildrenProps>(
             startTime={lastBlockCreatedAt}
           />
         )}
-        <ModelWaitNotice ids={messageIds} />
+        <ModelWaitNotice ids={messageIds} isLatestItem={isLatestItem} rowId={id} />
       </ProcessFoldTransition>
     );
   },

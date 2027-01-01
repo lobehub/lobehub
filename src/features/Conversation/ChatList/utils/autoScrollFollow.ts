@@ -11,7 +11,7 @@ export const AUTO_SCROLL_REATTACH_THRESHOLD = 24;
  * that still ends here can only be the browser clamping the offset after the
  * content shrank (e.g. collapsing a block near the bottom).
  */
-const AT_REAL_BOTTOM_EPSILON = 1;
+export const AT_REAL_BOTTOM_EPSILON = 1;
 
 interface ResolveAutoScrollDetachedParams {
   /** Current detached state */
