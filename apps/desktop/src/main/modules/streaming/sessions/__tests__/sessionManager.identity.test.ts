@@ -54,6 +54,7 @@ describe('StreamingSessionManager device identity', () => {
   let peers: PeerIdentities;
 
   let saved: Array<[string, string]>;
+  let paired: string[];
 
   const managerAs = (self: 'publisher' | 'viewer', signs = true) => {
     const manager = new StreamingSessionManager({
@@ -70,6 +71,7 @@ describe('StreamingSessionManager device identity', () => {
           signs ? signStreamIdentity(fields, seed(vectors[self].seed)) : undefined,
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
+      onPairCredential: (sessionId) => paired.push(sessionId),
       viewerCredentials: {
         get: (id) => (id === PUBLISHER ? 'stored' : undefined),
         save: (...args) => saved.push(args),
@@ -86,6 +88,7 @@ describe('StreamingSessionManager device identity', () => {
     ended = [];
     peers = new PeerIdentities(memory());
     saved = [];
+    paired = [];
   });
 
   afterEach(() => vi.useRealTimers());
@@ -247,6 +250,61 @@ describe('StreamingSessionManager device identity', () => {
       gateway.deliver(description('publisher', sessionId, { seedHex: OTHER_SEED }));
 
       expect(ended).toEqual([{ reason: 'identity_changed', sessionId }]);
+    });
+  });
+
+  describe('pairing, as the viewer', () => {
+    const pair = (sessionId?: string) => {
+      const manager = managerAs('viewer');
+      const opened = manager.openViewer(PUBLISHER, { purpose: 'pair', sessionId });
+      gateway.deliver({
+        fromDeviceId: PUBLISHER,
+        iceServers: ICE,
+        kind: 'ice_servers',
+        sessionId: opened.sessionId,
+      });
+      return opened.sessionId;
+    };
+
+    it('opens with the session id of the invite it answers', () => {
+      expect(pair('invited-session-1')).toBe('invited-session-1');
+      expect(gateway.sent[0]).toEqual({
+        kind: 'open',
+        sessionId: 'invited-session-1',
+        targetDeviceId: PUBLISHER,
+      });
+    });
+
+    it('keeps the credential and the key as compared, and says the pairing is done', () => {
+      const sessionId = pair();
+      gateway.deliver(description('publisher', sessionId));
+      hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
+      expect(saved).toEqual([[PUBLISHER, 'fresh']]);
+      expect(peers.get(PUBLISHER)).toMatchObject({
+        publicKey: vectors.publisher.publicKey,
+        verified: 'code',
+      });
+      expect(paired).toEqual([sessionId]);
+    });
+
+    it('goes on with a publisher whose key changed: the digits are compared there', () => {
+      peers.pin(PUBLISHER, vectors.publisher.publicKey, 1);
+      const sessionId = pair();
+      gateway.deliver(description('publisher', sessionId, { seedHex: OTHER_SEED }));
+      expect(ended).toEqual([]);
+      hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
+      expect(saved).toEqual([[PUBLISHER, 'fresh']]);
+      expect(peers.get(PUBLISHER)?.publicKey).not.toBe(vectors.publisher.publicKey);
+      expect(peers.get(PUBLISHER)?.verified).toBe('code');
+      expect(paired).toEqual([sessionId]);
+    });
+
+    it('keeps nothing from a publisher that did not sign', () => {
+      const sessionId = pair();
+      gateway.deliver(description('publisher', sessionId, { unsigned: true }));
+      hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
+      expect(saved).toEqual([]);
+      expect(paired).toEqual([]);
     });
   });
 

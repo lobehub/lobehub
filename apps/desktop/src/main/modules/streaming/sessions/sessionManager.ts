@@ -50,13 +50,19 @@ export class StreamingSessionManager {
     gateway.onStreamSignal((message) => this.onSignal(message));
   }
 
-  /** Starts viewing `targetDeviceId`; the caller wires the viewer window to the returned host. */
+  /**
+   * Starts viewing `targetDeviceId`; the caller wires the viewer window (or, pairing, the main
+   * process's own port) to the returned host. `sessionId` answers an invite with its id.
+   */
   openViewer(
     targetDeviceId: string,
-    options: { relayOnly?: boolean; retrust?: boolean } = {},
+    options: { purpose?: 'pair'; relayOnly?: boolean; retrust?: boolean; sessionId?: string } = {},
   ): { host: HostHandle; sessionId: string } {
     if (!this.gateway) throw new Error('Device Gateway is not connected');
-    const session = this.create(randomUUID(), 'viewer', targetDeviceId);
+    const id = options.sessionId ?? randomUUID();
+    if (this.sessions.has(id)) throw new Error('A stream session with this id is open already');
+    const session = this.create(id, 'viewer', targetDeviceId);
+    session.purpose = options.purpose;
     session.relayOnly = options.relayOnly;
     session.retrust = options.retrust;
     session.pendingOpen = true;
@@ -259,6 +265,16 @@ export class StreamingSessionManager {
           this.deps.viewerCredentials?.save(session.peer, event.credential);
           return;
         }
+        // Pairing: issued once the person there compared the digits, also with a key that changed.
+        if (session.purpose === 'pair') {
+          const identity = session.identity;
+          if (identity?.status === 'unsigned' || !identity?.peerKey) return;
+          this.deps.identity.peers.pin(session.peer, identity.peerKey, Date.now(), 'code');
+          session.identity = { peerKey: identity.peerKey, status: 'verified' };
+          this.deps.viewerCredentials?.save(session.peer, event.credential);
+          this.deps.onPairCredential?.(session.id);
+          return;
+        }
         // Issued only after both screens showed the same digits: keep it, and the key as compared.
         if (session.identity?.status !== 'verified') return;
         this.deps.identity.peers.upgrade(session.peer, session.identity.peerKey);
@@ -351,7 +367,13 @@ export class StreamingSessionManager {
       this.end(session, result.reason, true);
       return false;
     }
-    if (result.identity.status === 'changed' && session.role === 'viewer' && !session.retrust) {
+    // Pairing compares the digits there, which settles a changed key as retrusting does.
+    if (
+      result.identity.status === 'changed' &&
+      session.role === 'viewer' &&
+      !session.retrust &&
+      session.purpose !== 'pair'
+    ) {
       this.log(session, 'peer identity: changed');
       this.end(session, 'identity_changed', true);
       return false;

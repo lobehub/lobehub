@@ -48,6 +48,8 @@ export interface Session {
   /** Signals that arrived before the host was started. */
   pending: SignalMessage[];
   pendingOpen?: boolean;
+  /** Viewer role: the session only pairs (see pairSessions). */
+  purpose?: 'pair';
   /** Viewer role: connect through TURN only. */
   relayOnly?: boolean;
   /** The plan's relay limits for this session, from the gateway. */
@@ -108,6 +110,8 @@ export interface StreamingSessionDeps {
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
   onLocalNetworkDenied?: (role: Session['role']) => void;
+  /** Viewer role: a pairing session kept the credential its publisher issued (see pairSessions). */
+  onPairCredential?: (sessionId: string) => void;
   /** Publisher role: guide the person at this Mac to a permission streaming lacks. */
   onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
