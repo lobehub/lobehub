@@ -231,6 +231,11 @@ export interface GlobalServerConfig {
    * Whether Gateway mode is available for app-level agent execution.
    */
   enableGatewayMode?: boolean;
+  /**
+   * Whether the API service in Go answers below `/rpc` of this server (`GO_API_URL`). Only then
+   * can a user choose it in Labs.
+   */
+  enableGoApi?: boolean;
   /** Passkeys bound to a former RP ID still work, so the sign-in page offers them separately. */
   enableLegacyPasskey?: boolean;
   enableLobehubSkill?: boolean;

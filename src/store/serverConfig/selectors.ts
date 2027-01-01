@@ -19,6 +19,8 @@ export const serverConfigSelectors = {
   enableChannels: (s: ServerConfigStore) => s.featureFlags.enableChannels === true,
   enableDashboard: (s: ServerConfigStore) => s.featureFlags.enableDashboard === true,
   enableGatewayMode: (s: ServerConfigStore) => s.serverConfig.enableGatewayMode || false,
+  /** Whether this deployment has the API service in Go, which Labs then offers. */
+  enableGoApi: (s: ServerConfigStore) => s.serverConfig.enableGoApi || false,
   /** Runtime flag `large_document`: long-page virtualization and the single-writer room fallback. */
   enableLargeDocument: (s: ServerConfigStore) => s.featureFlags.enableLargeDocument === true,
   /** Runtime flag `next_message_suggestion`: the predicted next message in the empty input. */

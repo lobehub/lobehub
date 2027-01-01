@@ -13,6 +13,7 @@ import {
 const webContext: SettingsSearchContext = {
   disableEmailPassword: false,
   enableBusinessFeatures: true,
+  enableGoApi: true,
   enableChannels: false,
   enableComposio: true,
   enableNextMessageSuggestion: true,
@@ -96,6 +97,13 @@ describe('settings search index', () => {
       expect(item.visible?.(webContext)).toBe(true);
       expect(item.visible?.({ ...webContext, enableBusinessFeatures: false })).toBe(false);
     }
+  });
+
+  it('offers the API service in Go only where there is one', () => {
+    const item = SETTINGS_SEARCH_ITEMS.find(({ anchor }) => anchor === 'labs-enableGoApi')!;
+
+    expect(item.visible?.(webContext)).toBe(true);
+    expect(item.visible?.({ ...webContext, enableGoApi: false })).toBe(false);
   });
 
   it('indexes the inbox notification channel', () => {

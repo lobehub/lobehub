@@ -100,15 +100,16 @@ export const COPIED = [
   'src/libs/mcp/connectorPermissionCheck.ts',
 ];
 
-const TEST = /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|\/__tests__\/|\/__snapshots__\/|\/__fixtures__\/)/;
+const TEST =
+  /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|\/__tests__\/|\/__snapshots__\/|\/__fixtures__\/)/;
 const PROSE = /\.mdx?$/;
 
-const isIn = (places) => (file) => places.some((place) => file.startsWith(place));
-const isCode = (file) => !TEST.test(file) && !PROSE.test(file);
+export const isIn = (places) => (file) => places.some((place) => file.startsWith(place));
+export const isCode = (file) => !TEST.test(file) && !PROSE.test(file);
 
-/** Why Go needs no change, or undefined. */
-export const readReason = (body) => {
-  for (const [, text] of stripComments(body ?? '').matchAll(GO_ENGINE_FIELD)) {
+/** Why the other side needs no change, or undefined. */
+export const readReason = (body, field = GO_ENGINE_FIELD) => {
+  for (const [, text] of stripComments(body ?? '').matchAll(field)) {
     const reason = text
       .replaceAll(/[*_`]/g, '')
       .trim()

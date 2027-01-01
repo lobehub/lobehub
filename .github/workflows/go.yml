@@ -21,6 +21,8 @@ on:
       # Some defaults of the schema come from here.
       - 'packages/const/src/**'
       - 'packages/database/migrations/**'
+      - 'packages/database/src/models/__tests__/messages/bothLanguages/**'
+      - 'src/libs/better-auth/bothLanguages/**'
       - 'packages/database/src/repositories/ftsSearchSyncOutbox/captureInfrastructure.ts'
       - 'packages/database/src/schemas/**'
       - 'packages/database/src/types/**'

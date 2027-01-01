@@ -253,6 +253,10 @@ export const UserLabSchema = z.object({
    */
   enableHeteroSessionImport: z.boolean().optional(),
   /**
+   * send the calls that the API service in Go has too to that one instead of tRPC
+   */
+  enableGoApi: z.boolean().optional(),
+  /**
    * enable multi-agent group chat mode
    */
   enableGroupChat: z.boolean().optional(),
