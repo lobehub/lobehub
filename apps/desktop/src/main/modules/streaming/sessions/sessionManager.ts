@@ -12,6 +12,13 @@ import type { DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { HostCommand, HostEvent, PublishingSource } from '../host/hostCommands';
 import type { SignalMessage } from '../transport/signaling';
+import {
+  checkDescription,
+  hostIdentity,
+  type SessionIdentity,
+  signDescription,
+  type StreamIdentityDeps,
+} from './sessionIdentity';
 import { fromStreamSignal, toStreamSignal } from './signalPayload';
 
 /** The personal Device Gateway connection, as far as streaming needs it. */
@@ -35,8 +42,12 @@ interface Session {
   hasRelay?: boolean;
   host: HostHandle;
   id: string;
+  /** What the peer's signed descriptions showed so far; undefined before the first one. */
+  identity?: SessionIdentity;
   localNetworkBlocked?: boolean;
   localNetworkTimer?: NodeJS.Timeout;
+  /** The key this end signed its descriptions with. */
+  ownKey?: string;
   /** The other device's id, as stamped by the gateway. */
   peer: string;
   /** Signals that arrived before the host was started. */
@@ -50,6 +61,8 @@ interface Session {
   relayUnavailable?: boolean;
   /** Viewer role: the next open while the PC asks to turn remote control on. */
   reopenTimer?: NodeJS.Timeout;
+  /** Viewer role: the person chose to compare digits with a publisher whose key changed. */
+  retrust?: boolean;
   role: 'publisher' | 'viewer';
   /** Publisher role: what the viewer is shown. */
   source?: PublishingSource;
@@ -72,6 +85,8 @@ export interface StreamingSessionDeps {
    */
   canPublish?: () => boolean;
   createHost: () => HostHandle;
+  /** Signs this end's descriptions and checks the peer's; absent, descriptions pass unsigned. */
+  identity?: StreamIdentityDeps;
   log?: (message: string) => void;
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
@@ -130,11 +145,12 @@ export class StreamingSessionManager {
   /** Starts viewing `targetDeviceId`; the caller wires the viewer window to the returned host. */
   openViewer(
     targetDeviceId: string,
-    options: { relayOnly?: boolean } = {},
+    options: { relayOnly?: boolean; retrust?: boolean } = {},
   ): { host: HostHandle; sessionId: string } {
     if (!this.gateway) throw new Error('Device Gateway is not connected');
     const session = this.create(randomUUID(), 'viewer', targetDeviceId);
     session.relayOnly = options.relayOnly;
+    session.retrust = options.retrust;
     session.pendingOpen = true;
     this.gatewayConnected();
     this.log(session, options.relayOnly ? 'opened, relay only' : 'opened');
@@ -266,6 +282,7 @@ export class StreamingSessionManager {
       default: {
         const signal = fromStreamSignal(message.kind, message.payload);
         if (!signal) return;
+        if (signal.kind === 'description' && !this.acceptIdentity(session, message.payload)) return;
         if (session.started) session.host.send({ message: signal, type: 'signal' });
         else session.pending.push(signal);
       }
@@ -275,8 +292,17 @@ export class StreamingSessionManager {
   private onHostEvent(session: Session, event: HostEvent) {
     if (!this.sessions.has(session.id)) return;
     if (event.type === 'signal') {
+      const signal = toStreamSignal(event.message);
+      if (event.message.kind === 'description' && this.deps.identity) {
+        const signed = signDescription(this.deps.identity, session, {
+          sdp: event.message.sdp,
+          type: event.message.type,
+        });
+        signal.payload = signed.payload;
+        session.ownKey = signed.ownKey ?? session.ownKey;
+      }
       this.gateway?.sendStreamSignal({
-        ...toStreamSignal(event.message),
+        ...signal,
         sessionId: session.id,
         targetDeviceId: session.peer,
       });
@@ -344,6 +370,44 @@ export class StreamingSessionManager {
         true,
       );
     }
+  }
+
+  /** What the peer's device identity showed in this session so far. */
+  identityOf(sessionId: string): SessionIdentity | undefined {
+    return this.sessions.get(sessionId)?.identity;
+  }
+
+  /**
+   * Checks the identity on a description from the peer before its host sees it. A viewer ends the
+   * session when the publisher's key changed (unless the person asked to compare digits); a
+   * publisher goes on and leaves it to the consent dialog, which no longer honours that viewer's
+   * credential. A signature that does not verify ends the session either way.
+   */
+  private acceptIdentity(session: Session, payload: unknown): boolean {
+    if (!this.deps.identity) return true;
+    const result = checkDescription(this.deps.identity, session, payload, session.identity);
+    if (!result.ok) {
+      this.log(session, `peer identity: ${result.reason}`);
+      this.end(session, result.reason, true);
+      return false;
+    }
+    if (result.identity.status === 'changed' && session.role === 'viewer' && !session.retrust) {
+      this.log(session, 'peer identity: changed');
+      this.end(session, 'identity_changed', true);
+      return false;
+    }
+    const changed = session.identity?.status !== result.identity.status;
+    session.identity = result.identity;
+    if (changed) this.log(session, `peer identity: ${result.identity.status}`);
+    session.host.send({
+      identity: hostIdentity(
+        session,
+        result.identity,
+        session.ownKey ?? this.deps.identity.ownPublicKey(),
+      ),
+      type: 'identity',
+    });
+    return true;
   }
 
   private failedToConnect(session: Session, reason: string) {

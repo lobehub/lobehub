@@ -20,6 +20,7 @@ import {
 import { resourcesDir } from '@/const/dir';
 import type { App } from '@/core/App';
 import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
+import DeviceSecretSrv from '@/services/deviceSecretSrv';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
@@ -36,6 +37,7 @@ import {
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+import { PeerIdentities } from '../identity/peerIdentities';
 import { mergePublishing, type NativeStreaming } from '../native/nativeStreaming';
 import { remoteControlFacts } from '../native/remoteControlCondition';
 import { PROMPT_STARTING_MS, RemoteControlPrompt } from '../native/remoteControlPrompt';
@@ -226,6 +228,10 @@ const createPresenceTray = (): PresenceTray => {
 export class StreamingRuntime {
   readonly sessions: StreamingSessionManager;
   readonly unattendedViewers: UnattendedViewers;
+  /** The identity keys of the other devices this one streamed with, pinned on first use. */
+  readonly peerIdentities: PeerIdentities;
+  /** This app's own gateway connection, whose device id its stream sessions sign. */
+  private client?: GatewayClient;
   /** The desktop consent, shared by the Electron and the native publisher. */
   readonly authorizeDesktop: ReturnType<typeof createDesktopAuthorizer>;
   private readonly viewerCredentials: ViewerCredentials;
@@ -310,10 +316,29 @@ export class StreamingRuntime {
       }
       return authorize(viewerDeviceId, viewerName, credential);
     };
+    this.peerIdentities = new PeerIdentities({
+      read: () => store.get('streamingPeerIdentities', {}),
+      write: (value) => store.set('streamingPeerIdentities', value),
+    });
+    // Without a keychain there is no identity: sessions then go out unsigned, as an older client's.
+    const deviceSecret = () => app.getService(DeviceSecretSrv);
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
       canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,
+      identity: {
+        ownDeviceId: () => this.client?.currentDeviceId,
+        ownPublicKey: () => {
+          try {
+            return deviceSecret()?.getIdentity().identityPublicKey;
+          } catch (error) {
+            logger.warn('No device identity to sign stream sessions with', error);
+            return undefined;
+          }
+        },
+        peers: this.peerIdentities,
+        sign: (fields) => deviceSecret()?.signStreamIdentity(fields),
+      },
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
       refusal: (viewerDeviceId) => {
@@ -440,6 +465,7 @@ export class StreamingRuntime {
 
   /** `connectionStatus`: the app's personal connection, which the native helper's sign-in follows. */
   serve(client: GatewayClient, connectionStatus?: () => string | undefined) {
+    this.client = client;
     client.setCapabilities(streamingCapabilities());
     if (this.native && connectionStatus) this.native.follow(client, connectionStatus);
     this.sessions.attachGateway({

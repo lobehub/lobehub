@@ -1,5 +1,6 @@
 import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
 
+import type { HostSessionIdentity } from '../sessions/sessionIdentity';
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalMessage } from '../transport/signaling';
 
@@ -27,6 +28,8 @@ export type HostCommand =
       unattendedCredential?: string;
     }
   | { message: SignalMessage; type: 'signal' }
+  /** What the main process found out about the peer's device identity, whenever it changes. */
+  | { identity: HostSessionIdentity; type: 'identity' }
   /** The main process's answer to a `consent-request`. */
   | { credential?: string; granted: boolean; requestId: number; type: 'consent-result' }
   /** Ends the host; a viewer window is told `reason` first. */
