@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +104,10 @@ func TestLostRights(t *testing.T) {
 			w.equal(len(w.requests), 1)
 			w.equal(len(w.calls), c.calls)
 			w.is(fmt.Sprintf(`[%q, %q]`, c.kind, c.message), `SELECT jsonb_build_array(error ->> 'type', error ->> 'message') FROM agent_operations WHERE id = 'op'`)
+			// Only the log says what is gone, since the error always names the message.
+			if logged := strings.Contains(w.lines.text.String(), `"reason":"deleted"`); logged != c.denied.Gone {
+				t.Errorf("the reason is logged: %v", logged)
+			}
 		})
 	}
 }

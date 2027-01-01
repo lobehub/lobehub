@@ -207,7 +207,11 @@ func TestAnAgentMayWorkInTheTopicOfAnother(t *testing.T) {
 	s.exec(t, `INSERT INTO threads (id, user_id, topic_id, agent_id, type) VALUES ('th', 'me', 't', 'guest', 'isolation')`)
 	s.exec(t, `INSERT INTO agent_shares (id, agent_id, visibility) VALUES ('00000000-0000-4000-8000-000000000001', 'host', 'link'),
 		('00000000-0000-4000-8000-000000000002', 'guest', 'link')`)
-	const gone, lost, quiet = "gone", "lost", "quiet"
+	const (
+		noTopic, noAgent = "gone: The topic is no longer available", "gone: The agent is no longer available"
+		lost             = "lost: The agent may no longer be used in this workspace"
+		unshared         = "quiet: The topic is not one of the agent that is shared"
+	)
 	for name, c := range map[string]struct {
 		agent, topic, thread, share string
 		refused                     string
@@ -217,14 +221,14 @@ func TestAnAgentMayWorkInTheTopicOfAnother(t *testing.T) {
 		"the thread of another":               {agent: "other", topic: "t", thread: "th"},
 		"the topic of another":                {agent: "guest", topic: "t"},
 		"a topic that names no agent":         {agent: "guest", topic: "old"},
-		"the topic of somebody else":          {agent: "guest", topic: "their topic", refused: gone},
-		"the agent of somebody else":          {agent: "theirs", topic: "t", refused: gone},
+		"the topic of somebody else":          {agent: "guest", topic: "their topic", refused: noTopic},
+		"the agent of somebody else":          {agent: "theirs", topic: "t", refused: noAgent},
 		"a visitor":                           {agent: "host", topic: "visited", share: "1"},
-		"a visitor of another agent":          {agent: "guest", topic: "visited", share: "2", refused: quiet},
+		"a visitor of another agent":          {agent: "guest", topic: "visited", share: "2", refused: unshared},
 		"in a workspace":                      {agent: "wguest", topic: "wt"},
 		"no agent in a workspace":             {agent: "wguest", topic: "wold"},
 		"of an agent that is hidden from one": {agent: "wguest", topic: "wh", refused: lost},
-		"across a workspace":                  {agent: "guest", topic: "wt", refused: gone},
+		"across a workspace":                  {agent: "guest", topic: "wt", refused: noTopic},
 	} {
 		t.Run(name, func(t *testing.T) {
 			scope := &agentruntimev1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: c.topic, UserId: "me"}
@@ -240,14 +244,14 @@ func TestAnAgentMayWorkInTheTopicOfAnother(t *testing.T) {
 			switch {
 			case denied == nil:
 			case denied.Quiet:
-				got = quiet
+				got = "quiet: " + denied.Reason
 			case denied.Gone:
-				got = gone
+				got = "gone: " + denied.Reason
 			default:
-				got = lost
+				got = "lost: " + denied.Reason
 			}
 			if got != c.refused {
-				t.Errorf("refused as %q, want %q: %+v", got, c.refused, denied)
+				t.Errorf("refused as %q, want %q", got, c.refused)
 			}
 		})
 	}
