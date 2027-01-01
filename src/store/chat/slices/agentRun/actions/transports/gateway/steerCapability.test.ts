@@ -128,7 +128,7 @@ describe('steerCapability', () => {
       expect(readRememberedRuntimeSteerCapability(execMode)).toBeUndefined();
     });
 
-    it('falls back to persisted topic heteroLiveSteer only when the execution device matches', () => {
+    it('falls back to persisted topic heteroLiveSteer only when device, authMode, and codexAppServer all match', () => {
       const scope = resolveRuntimeSteerScope({
         agentConfig: {
           agencyConfig: {
@@ -142,13 +142,43 @@ describe('steerCapability', () => {
       });
 
       expect(
-        readRememberedRuntimeSteerCapability(scope, { deviceId: 'dev-1', liveSteer: true }),
+        readRememberedRuntimeSteerCapability(scope, {
+          codexAppServer: true,
+          deviceId: 'dev-1',
+          liveSteer: true,
+        }),
       ).toBe(true);
       expect(
-        readRememberedRuntimeSteerCapability(scope, { deviceId: 'dev-1', liveSteer: false }),
+        readRememberedRuntimeSteerCapability(scope, {
+          codexAppServer: true,
+          deviceId: 'dev-1',
+          liveSteer: false,
+        }),
       ).toBe(false);
+      // Different device -> ignored.
       expect(
-        readRememberedRuntimeSteerCapability(scope, { deviceId: 'dev-2', liveSteer: true }),
+        readRememberedRuntimeSteerCapability(scope, {
+          codexAppServer: true,
+          deviceId: 'dev-2',
+          liveSteer: true,
+        }),
+      ).toBeUndefined();
+      // Stale exec-mode report after enabling Codex App Server -> ignored.
+      expect(
+        readRememberedRuntimeSteerCapability(scope, {
+          codexAppServer: false,
+          deviceId: 'dev-1',
+          liveSteer: false,
+        }),
+      ).toBeUndefined();
+      // Different authMode -> ignored.
+      expect(
+        readRememberedRuntimeSteerCapability(scope, {
+          authMode: 'api',
+          codexAppServer: true,
+          deviceId: 'dev-1',
+          liveSteer: false,
+        }),
       ).toBeUndefined();
     });
   });

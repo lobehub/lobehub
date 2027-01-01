@@ -20,6 +20,11 @@ type TopicOperation = {
    * mid-run, when known at dispatch or reported on its first `stream_start`.
    */
   liveSteer?: boolean;
+  /** Runtime scope dimensions paired with `liveSteer` when persisted to `topic.metadata.heteroLiveSteer`. */
+  steerScope?: {
+    authMode?: string;
+    codexAppServer?: boolean;
+  };
   /**
    * Serialized lifecycle hooks (onComplete / onError) registered for this run.
    *

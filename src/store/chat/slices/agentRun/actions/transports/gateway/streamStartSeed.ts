@@ -169,24 +169,20 @@ export const applyStreamStartMetadata = (
       context.topicId && state.topicDataMap
         ? topicSelectors.getTopicById(context.topicId)(state)?.metadata
         : undefined;
-    void Promise.all([
-      import('@/store/agent'),
-      import('@/store/user'),
-      import('@/store/user/selectors'),
-      import('./steerCapability'),
-    ])
+    void Promise.all([import('@/store/agent'), import('@/store/user'), import('./steerCapability')])
       .then(
         ([
           { getAgentStoreState },
-          { getUserStoreState },
-          { labPreferSelectors },
+          { useUserStore },
           { recordRuntimeSteerCapability, resolveRuntimeSteerScope },
         ]) => {
-          const agentConfig = getAgentStoreState().agentMap?.[context.agentId];
+          const agentConfig = getAgentStoreState?.()?.agentMap?.[context.agentId];
           const scope = resolveRuntimeSteerScope({
             agentConfig,
             agentId: context.agentId,
-            codexAppServer: labPreferSelectors.enableCodexAppServer(getUserStoreState()),
+            codexAppServer: Boolean(
+              useUserStore?.getState?.()?.preference?.lab?.enableCodexAppServer,
+            ),
             heteroType,
             topicMetadata,
           });

@@ -767,7 +767,13 @@ export const dispatchToCliDevice = async (
         deviceId: dispatchDeviceId,
         deviceWorkspaceId: dispatchWorkspaceId,
         heteroType,
-        ...(heteroType === 'codex' && { liveSteer: Boolean(nativeCodex) }),
+        ...(heteroType === 'codex' && {
+          liveSteer: Boolean(nativeCodex),
+          steerScope: {
+            ...(heterogeneousProvider?.authMode && { authMode: heterogeneousProvider.authMode }),
+            codexAppServer: useHostedLogin ? true : Boolean(codexRuntime.appServerLabEnabled),
+          },
+        }),
       }),
     );
     // A background sub-agent outlives its parent's marker; keep the route

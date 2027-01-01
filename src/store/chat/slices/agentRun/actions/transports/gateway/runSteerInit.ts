@@ -4,8 +4,7 @@ import type { ChatTopicMetadata, ConversationContext } from '@lobechat/types';
 import { getAgentStoreState } from '@/store/agent';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
-import { getUserStoreState } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
+import { useUserStore } from '@/store/user';
 
 import { getFollowUpMode } from '../../lifecycle/followUpMode';
 import { watchSteerRestart } from '../../lifecycle/steerRestart';
@@ -19,6 +18,9 @@ import {
   supportsLocalSteer,
 } from './steerCapability';
 
+const readCodexAppServerEnabled = (): boolean =>
+  Boolean(useUserStore.getState()?.preference?.lab?.enableCodexAppServer);
+
 /**
  * Resolve initial steer metadata for a starting `sendMessage` op in a
  * single-agent conversation from the loaded agent config and any remembered
@@ -29,7 +31,7 @@ export const resolveSendSteerMetadata = (
   topicMetadata?: ChatTopicMetadata | null,
 ): SteerOperationMetadata => {
   if (context.groupId) return {};
-  const agentConfig = getAgentStoreState().agentMap?.[context.agentId];
+  const agentConfig = getAgentStoreState?.()?.agentMap?.[context.agentId];
   if (!agentConfig) return {};
 
   const heteroType = agentConfig.agencyConfig?.heterogeneousProvider?.type;
@@ -43,7 +45,7 @@ export const resolveSendSteerMetadata = (
   const scope = resolveRuntimeSteerScope({
     agentConfig,
     agentId: context.agentId,
-    codexAppServer: labPreferSelectors.enableCodexAppServer(getUserStoreState()),
+    codexAppServer: readCodexAppServerEnabled(),
     topicMetadata,
   });
 
@@ -61,7 +63,7 @@ export const resolveSendSteerMetadata = (
 export const resolveLocalHeteroSteerMetadata = (heteroType: string): SteerOperationMetadata => {
   const canSteer =
     supportsLocalSteer(heteroType, {
-      codexAppServer: labPreferSelectors.enableCodexAppServer(getUserStoreState()),
+      codexAppServer: readCodexAppServerEnabled(),
     }) && !(heteroType === 'claude-code' && getFollowUpMode() !== 'steer');
   return canSteer ? { liveSteer: true } : { steerUnsupported: true };
 };
@@ -85,12 +87,12 @@ export const prepareGatewayRunMetadata = ({
   operationId: string;
   topicId?: string;
 }) => {
-  const agentConfig = getAgentStoreState().agentMap?.[context.agentId];
+  const agentConfig = getAgentStoreState?.()?.agentMap?.[context.agentId];
   const topicMetadata = topicId ? topicSelectors.getTopicById(topicId)(get())?.metadata : undefined;
   const scope = resolveRuntimeSteerScope({
     agentConfig,
     agentId: context.agentId,
-    codexAppServer: labPreferSelectors.enableCodexAppServer(getUserStoreState()),
+    codexAppServer: readCodexAppServerEnabled(),
     heteroType,
     topicMetadata,
   });
@@ -113,5 +115,9 @@ export const watchRunIfSteerUnsupported = (
   metadata: SteerOperationMetadata,
   params: { context: ConversationContext; get: () => ChatStore; operationId: string },
 ): void => {
-  if (metadata.steerUnsupported) void watchSteerRestart(params);
+  if (metadata.steerUnsupported) {
+    void watchSteerRestart(params).catch((error) =>
+      console.error('[runSteerInit] watching for a steer restart failed:', error),
+    );
+  }
 };

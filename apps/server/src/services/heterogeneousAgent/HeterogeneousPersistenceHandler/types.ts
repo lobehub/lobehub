@@ -17,7 +17,7 @@ export interface OperationState {
   codexTurnId?: string;
   /** Execution device recorded on the running marker (null for cloud sandbox). */
   deviceId?: string | null;
-  /** Last liveSteer capability reported by this run's `stream_start` events. */
+  /** Last liveSteer capability persisted to `topic.metadata.heteroLiveSteer` by this run. */
   heteroLiveSteer?: boolean;
   /**
    * CC-native session id this run is producing, captured off the stream_start
@@ -55,6 +55,11 @@ export interface OperationState {
   sourceUserMessageId?: string;
   /** Steer user messages written in this run, by id (see `streamStartParentMessages`). */
   steerMessages: Map<string, StreamStartParentMessage>;
+  /** Runtime scope dimensions from `runningOperation` paired with `heteroLiveSteer`. */
+  steerScope?: {
+    authMode?: string;
+    codexAppServer?: boolean;
+  };
   /**
    * Assistant row each main-agent `stream_start` resolved to, keyed by
    * `eventKey`. Read when the event is published (stamped as

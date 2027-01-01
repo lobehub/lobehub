@@ -77,6 +77,13 @@ export const readRememberedRuntimeSteerCapability = (
   if (cached !== undefined) return cached;
   if (!topicHeteroLiveSteer) return undefined;
   if ((topicHeteroLiveSteer.deviceId ?? null) !== (scope.deviceId ?? null)) return undefined;
+  if ((topicHeteroLiveSteer.authMode ?? '') !== (scope.authMode ?? '')) return undefined;
+  if (
+    scope.heteroType === 'codex' &&
+    topicHeteroLiveSteer.codexAppServer !== Boolean(scope.codexAppServer)
+  ) {
+    return undefined;
+  }
   return topicHeteroLiveSteer.liveSteer;
 };
 

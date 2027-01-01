@@ -260,6 +260,9 @@ const dispatchHeteroAgentImpl = async (
     assistantMessageId,
     heteroType,
     ...(resolvedLiveSteer !== undefined && { liveSteer: resolvedLiveSteer }),
+    ...(heterogeneousProvider?.authMode && {
+      steerScope: { authMode: heterogeneousProvider.authMode },
+    }),
     hooks: serializedHooks,
     startedAt: new Date().toISOString(),
     ...(isRemoteHetero && remoteDeviceId

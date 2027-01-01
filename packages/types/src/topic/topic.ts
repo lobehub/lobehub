@@ -303,10 +303,12 @@ export interface ChatTopicMetadata {
   /**
    * Last reported live-steer capability for a runtime-dependent heterogeneous
    * agent (e.g. Codex `app-server` vs `codex exec`) on this topic, scoped by
-   * execution device so subsequent turns reuse it until a newer turn reports
-   * otherwise.
+   * execution device, auth mode, and Codex App Server toggle so subsequent
+   * turns only reuse it when the runtime scope still matches.
    */
   heteroLiveSteer?: {
+    authMode?: string;
+    codexAppServer?: boolean;
     deviceId?: string | null;
     liveSteer: boolean;
   };

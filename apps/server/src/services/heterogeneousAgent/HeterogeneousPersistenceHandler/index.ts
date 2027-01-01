@@ -509,7 +509,14 @@ export class HeterogeneousPersistenceHandler {
     if (state.threadId) return;
     try {
       await this.deps.topicModel.updateMetadata(state.topicId, {
-        heteroLiveSteer: { deviceId: state.deviceId ?? null, liveSteer },
+        heteroLiveSteer: {
+          ...(state.steerScope?.authMode && { authMode: state.steerScope.authMode }),
+          ...(state.steerScope?.codexAppServer !== undefined && {
+            codexAppServer: state.steerScope.codexAppServer,
+          }),
+          deviceId: state.deviceId ?? null,
+          liveSteer,
+        },
       });
       await this.deps.topicModel.patchRunningOperation?.(state.topicId, state.operationId, {
         liveSteer,
