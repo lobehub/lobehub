@@ -456,6 +456,7 @@ describe('KimiCodeQuotaMenu', () => {
 
     expect(closePopoverMock).toHaveBeenCalledTimes(1);
     expect(openQuotaCalendarModal).toHaveBeenCalledWith({
+      agentId: 'agent-1',
       externalAccountId: 'kimi-ext-1',
       provider: 'kimi-code',
     });
@@ -515,6 +516,7 @@ describe('CodexQuotaMenu', () => {
 
     expect(closePopoverMock).toHaveBeenCalledTimes(1);
     expect(openQuotaCalendarModal).toHaveBeenCalledWith({
+      agentId: 'agent-1',
       externalAccountId: 'codex-ext-1',
       provider: 'codex',
     });

@@ -94,6 +94,8 @@ export const QuotaAccountActions = memo<
         onClick={() => {
           close();
           openQuotaCalendarModal({
+            agentId,
+            ...(deviceId && { deviceId }),
             externalAccountId: snapshot.identity?.externalAccountId,
             provider,
           });
