@@ -61,4 +61,20 @@ describe('provider artwork', () => {
     // The logo only: Codex's own wordmark is not drawn.
     expect(wordmark.match(/<svg /g)).toHaveLength(1);
   });
+
+  it.each(['orvado', 'Orvado'])(
+    'renders the official %s avatar and combined wordmark',
+    (provider) => {
+      const avatar = renderToStaticMarkup(
+        createElement(ProviderIcon, { provider, type: 'avatar' }),
+      );
+      const wordmark = renderToStaticMarkup(createElement(ProviderCombine, { provider }));
+
+      expect(avatar).toContain('<title>Orvado</title>');
+      expect(avatar).not.toContain('lucide-provider');
+      expect(wordmark).toContain('aria-label="Orvado"');
+      expect(wordmark).toContain('Orvado</span>');
+      expect(wordmark).not.toContain('lucide-provider');
+    },
+  );
 });

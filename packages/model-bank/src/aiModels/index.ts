@@ -59,6 +59,7 @@ import { default as openai } from './openai';
 import { default as opencodecodingplan } from './opencodeCodingPlan';
 import { default as opencodezen } from './opencodeZen';
 import { default as openrouter } from './openrouter';
+import { default as orvado } from './orvado';
 import { default as perplexity } from './perplexity';
 import { default as ppio } from './ppio';
 import { default as qiniu } from './qiniu';
@@ -177,6 +178,7 @@ const staticModelMap: ModelsMap = {
   opencodecodingplan,
   opencodezen,
   openrouter,
+  orvado,
   perplexity,
   ppio,
   qiniu,
@@ -321,6 +323,7 @@ export { default as openai, openaiChatModels } from './openai';
 export { default as opencodecodingplan } from './opencodeCodingPlan';
 export { default as opencodezen } from './opencodeZen';
 export { default as openrouter } from './openrouter';
+export { default as orvado } from './orvado';
 export { default as perplexity } from './perplexity';
 export { default as ppio } from './ppio';
 export { default as qiniu } from './qiniu';

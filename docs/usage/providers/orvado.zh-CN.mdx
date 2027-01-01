@@ -1,0 +1,42 @@
+---
+title: 在 LobeHub 中使用 Orvado
+description: 使用单一 Orvado API Key 在 LobeHub 中调用 Claude、GPT、Gemini 等语言模型与图像生成模型。
+tags:
+  - Orvado
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 Orvado
+
+[Orvado](https://orvado.dev) 是一个统一的 AI API 网关，通过单一 API Key 提供兼容 OpenAI 的接口，访问 Anthropic、OpenAI 和 Google 的前沿语言模型与图像生成模型。当前支持的模型与实时价格可在 [Orvado 价格页面](https://orvado.dev/pricing) 查看（也可通过 `https://orvado.dev/v1/pricing` 获取 JSON 列表）。
+
+<Steps>
+  ### 创建 Orvado API Key
+
+  - 访问 [orvado.dev](https://orvado.dev) 注册或登录账户。
+  - 为账户充值后，在 [Orvado Tokens 页面](https://orvado.dev/tokens) 创建 API Key。
+  - 更多接口说明请参见 [Orvado 快速开始](https://docs.orvado.dev/quickstart)。
+
+  ### 在 LobeHub 中配置 Orvado
+
+  - 打开 **设置 → AI 服务商**，选择 **Orvado**。
+  - 启用服务商，粘贴 API Key，点击 **检查** 验证连通性。
+  - **API 代理地址** 留空将默认使用 `https://orvado.dev/v1`，也可按需填写自定义兼容地址。
+
+  ### 选择模型
+
+  - 预置目录包含文本模型（如 `claude-opus-5-5`、`claude-sonnet-5-5`、`gpt-6.3-astra`、`gpt-6.1-sol`、`gemini-4-neon`、`gemini-helium`）和图像模型（如 `gpt-image-2.6-flare`、`gpt-image-2.6-sunburst`、`gemini-nano-banana-3`、`gemini-3-pro-image`）。
+  - 点击 **获取模型列表** 可通过 `GET /v1/models` 拉取当前 Key 可用的最新模型。
+  - 在对话或生图页面的模型选择器中选择 Orvado 模型即可开始使用。
+</Steps>
+
+## 服务端配置
+
+自托管部署管理员可通过 `ORVADO_API_KEY` 为部署内所有用户提供共用 Key，通过 `ORVADO_PROXY_URL` 覆盖接口地址，或通过 `ORVADO_MODEL_LIST` 自定义模型列表。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#orvado)。
+
+## 常见问题
+
+- **401 Unauthorized**：请检查 API Key 是否完整复制且无多余空格，并确认该 Key 在 [orvado.dev/tokens](https://orvado.dev/tokens) 中处于有效状态。
+- **余额不足**：请在 Orvado 控制台充值后重试。
+- **模型不存在**：点击 **获取模型列表** 刷新当前 Key 可调用的模型。

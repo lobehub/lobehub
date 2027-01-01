@@ -45,6 +45,7 @@ var compatible = map[string]openAIRuntime{
 	"nvidia":               {baseURL: "https://integrate.api.nvidia.com/v1", window: "nvidia", payload: nvidiaPayload},
 	"ollamacloud":          {baseURL: "https://ollama.com/v1", payload: modelLastPayload},
 	"openrouter":           {baseURL: "https://openrouter.ai/api/v1", payload: openRouterPayload, headers: openRouterHeaders},
+	"orvado":               {baseURL: "https://orvado.dev/v1"},
 	"perplexity":           {baseURL: "https://api.perplexity.ai", payload: perplexityPayload},
 	"ppio":                 {baseURL: "https://api.ppinfra.com/v3/openai", headers: js.Obj("X-API-Source", "lobechat")},
 	"qiniu":                {baseURL: "https://openai.qiniu.com/v1", apiKey: placeholderKey},

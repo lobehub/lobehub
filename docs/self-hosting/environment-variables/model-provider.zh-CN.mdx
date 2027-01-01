@@ -25,7 +25,7 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 ### `LOBEBASE_API_KEY`
 
 - 类型：可选
-- 描述：部署内所有用户共用的 LobeBase API Key，可在 [LobeBase API Keys 页面](https://lobebase.com/api-keys?utm_source=lobehub&utm_medium=docs) 创建；不设置时由每位用户在设置中填写自己的 Key
+- 描述：部署内所有用户共用的 LobeBase API Key，可在 [LobeBase API Keys 页面](https://lobebase.com/api-keys?utm_source=lobehub\&utm_medium=docs) 创建；不设置时由每位用户在设置中填写自己的 Key
 - 默认值：-
 - 示例：`sk-xxxxxx...xxxxxx`
 
@@ -407,6 +407,29 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 描述：用来控制模型列表，使用 `+` 增加一个模型，使用 `-` 来隐藏一个模型，使用 `模型名=展示名<扩展配置>` 来自定义模型的展示名，用英文逗号隔开。模型定义语法规则见 [模型列表][model-list]
 - 默认值：`-`
 - 示例：`-all,+01-ai/yi-34b-chat,+huggingfaceh4/zephyr-7b-beta`
+
+## Orvado
+
+### `ORVADO_API_KEY`
+
+- 类型：可选
+- 描述：部署内共用的 Orvado API Key，可在 [Orvado Tokens 页面](https://orvado.dev/tokens) 创建；不设置时用户可在设置中填写自己的 Key
+- 默认值：`-`
+- 示例：`sk-xxxxxxxxxx`
+
+### `ORVADO_PROXY_URL`
+
+- 类型：可选
+- 描述：覆盖 Orvado 的 OpenAI 兼容 API 基础 URL
+- 默认值：`https://orvado.dev/v1`
+- 示例：`https://orvado.dev/v1`
+
+### `ORVADO_MODEL_LIST`
+
+- 类型：可选
+- 描述：用来控制 Orvado 模型列表，使用 `+` 增加一个模型，使用 `-` 来隐藏一个模型，使用 `模型名=展示名<扩展配置>` 来自定义模型的展示名，用英文逗号隔开。模型定义语法规则见 [模型列表][model-list]
+- 默认值：`-`
+- 示例：`-all,+claude-opus-5-5,+gpt-6.1-sol,+gemini-4-neon`
 
 ## PPIO
 
