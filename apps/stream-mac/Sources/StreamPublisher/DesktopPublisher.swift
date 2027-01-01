@@ -36,6 +36,8 @@ public struct DesktopPublisherOptions: Sendable {
   public var relayFileBytes: Int?
   /// The titles of the windows streamed on their own, whenever they change (the menu bar lists them).
   public var onWindows: (@Sendable (_ titles: [String]) -> Void)?
+  /// Brings a window in front for the viewer; a recorder in tests.
+  public var focusWindow: @Sendable (UInt32) -> Void = { _ = LHWindows.focusWindow($0) }
 
   public init(requestConsent: @escaping @Sendable (String, String?) async -> ConsentAnswer,
               openInput: @escaping @Sendable (Bool) -> PointerKeyboard? = { global in
@@ -221,7 +223,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .closeWindow(ref): windowStreams.close(UInt32(ref.windowId), notify: false)
     case let .focusWindow(ref):
       guard desktopAllowed, windowStreams.frame(of: UInt32(ref.windowId)) != nil else { return }
-      _ = LHWindows.focusWindow(UInt32(ref.windowId))
+      options.focusWindow(UInt32(ref.windowId))
       windowStreams.focus(UInt32(ref.windowId))
     case let .resizeWindow(request):
       guard desktopAllowed, windowStreams.frame(of: UInt32(request.windowId)) != nil else { return }
@@ -452,7 +454,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     var input: PointerKeyboard?
     var watcher: DispatchSourceTimer?
     if case let .window(windowId) = source {
-      _ = LHWindows.focusWindow(UInt32(windowId))
+      options.focusWindow(UInt32(windowId))
       watcher = watch(windowId: UInt32(windowId), frame: windowFrame)
     }
     input = options.openInput(source.kind == .window)
@@ -677,10 +679,10 @@ public final class DesktopPublisher: @unchecked Sendable {
       // Without a virtual display windows overlap: the one the input is for goes in front first.
       if windowStreams.inPlace, raisedWindow != windowId {
         raisedWindow = windowId
-        _ = LHWindows.focusWindow(windowId)
+        options.focusWindow(windowId)
       }
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: windowId, $0, $1) },
-                        onPress: { _ = LHWindows.focusWindow(windowId) })
+                        onPress: { options.focusWindow(windowId) })
       return
     }
     if let device = active?.device {
@@ -692,7 +694,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .window(windowId):
       let id = UInt32(windowId)
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: id, $0, $1) },
-                        onPress: { _ = LHWindows.focusWindow(id) })
+                        onPress: { options.focusWindow(id) })
     default:
       InputBridge.apply(message, to: input, map: { ($0, $1) })
     }
