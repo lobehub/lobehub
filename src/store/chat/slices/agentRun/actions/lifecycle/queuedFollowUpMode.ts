@@ -32,12 +32,19 @@ export const leadingSteerCount = (
 
 /**
  * Whether a message waits for the run end, so one sent now waits behind it even
- * when it steers. Takes the setting, for a component to follow its changes.
+ * when it steers. Takes the setting, for a component to follow its changes, and
+ * an optional `canJoin` predicate for runs (e.g. local CLIs) where attachments
+ * or rich selections also wait for the run to end.
  */
-export const queueWaitsForRunEnd = (queue: QueuedMessage[], setting: FollowUpBehavior): boolean =>
+export const queueWaitsForRunEnd = (
+  queue: QueuedMessage[],
+  setting: FollowUpBehavior,
+  canJoin: (message: QueuedMessage) => boolean = () => true,
+): boolean =>
   queue.some(
     (message) =>
-      !isServerDeliveringQueuedMessage(message) && (message.followUpMode ?? setting) === 'queue',
+      !isServerDeliveringQueuedMessage(message) &&
+      ((message.followUpMode ?? setting) === 'queue' || !canJoin(message)),
   );
 
 /** Whether the queue's head steers the running turn: then the run hands its turn back for it. */
