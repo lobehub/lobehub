@@ -162,7 +162,7 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
   let app = try #require(AppClient(path: h.path))
   app.send(#"{"type":"hello","appVersion":"2.4.0","protocol":\#(HelperProtocol.version),"features":["stream-identity"]}"#)
   try await eventually { !app.received("welcome").isEmpty }
-  #expect(app.received("welcome").first?["features"] as? [String] == ["stream-identity"])
+  #expect(app.received("welcome").first?["features"] as? [String] == ["stream-identity", "consent-panel"])
   app.send(config)
   try await eventually { h.runtime.ownDeviceId == "studio" }
   #expect(h.runtime.signs && h.runtime.appPresent)
@@ -382,4 +382,33 @@ private func signingApp(_ h: Harness) async throws -> AppClient {
   try await Task.sleep(for: .milliseconds(200))
   #expect(second.received("viewer-credential").isEmpty)
   #expect(h.runtime.viewerCredential(for: "air") == nil)
+}
+
+@Test func showsTheAppsConsentPanelAndClosesEveryOneWhenTheAppLeaves() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  final class Commands: @unchecked Sendable {
+    let lock = NSLock()
+    var all: [ConsentPanelCommand] = []
+    func add(_ command: ConsentPanelCommand) { lock.withLock { all.append(command) } }
+    var list: [ConsentPanelCommand] { lock.withLock { all } }
+  }
+  let commands = Commands()
+  h.runtime.onConsentPanel = { commands.add($0) }
+  let app = try await h.attach()
+  app.send(#"{"type":"consent-show","requestId":5,"content":{"actions":[{"choice":"deny","label":"Deny","tone":"quiet"}],"detail":"d","expiresAt":1,"eyebrow":"e","here":"laptop","message":"m","platform":"mac","timer":"{s}","viewerChanged":false,"windowTitle":"w"}}"#)
+  try await eventually { commands.list.count == 1 }
+  guard case let .show(id, content) = commands.list[0] else { Issue.record("not shown"); return }
+  #expect(id == 5 && content.message == "m" && content.code == nil)
+
+  h.runtime.answerConsentPanel(5, choice: "deny")
+  try await eventually { !app.received("consent-answer").isEmpty }
+  #expect(app.received("consent-answer").first?["choice"] as? String == "deny")
+
+  app.send(#"{"type":"consent-dismiss","requestId":5}"#)
+  try await eventually { commands.list.count == 2 }
+  #expect(commands.list[1] == .dismiss(requestId: 5))
+  app.close()
+  try await eventually { commands.list.count == 3 }
+  #expect(commands.list[2] == .dismissAll)
 }

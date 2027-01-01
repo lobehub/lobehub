@@ -50,7 +50,8 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
                                          _ identity: ConsentIdentity, _ onCode: @escaping @Sendable () -> Void) async -> ConsentResult)?
   /// Whether this viewer may see this Mac's Simulators (the app asks, or knows the viewer); nil: no
   /// one is asked, as before Simulator consent.
-  public var requestSimulatorConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ identity: ConsentIdentity) async -> Bool)?
+  public var requestSimulatorConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ identity: ConsentIdentity,
+                                                  _ showCode: @escaping @Sendable () -> Void) async -> Bool)?
   /// Signs this Mac's offers and keeps the viewers' keys; nil streams unsigned, as before identities.
   public weak var identity: (any StreamIdentityAuthority)?
   public var log: (@Sendable (String) -> Void)?
@@ -202,9 +203,9 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       return ConsentAnswer(granted: result.granted, credential: result.credential)
     }
     if let askSimulators = requestSimulatorConsent {
-      options.requestSimulatorConsent = { [queue] viewerName in
+      options.requestSimulatorConsent = { [queue] viewerName, showCode in
         let identity = queue.sync { gate.consentIdentity(confirmCode: false) }
-        return await askSimulators(peer, viewerName, identity)
+        return await askSimulators(peer, viewerName, identity, showCode)
       }
     }
     let previous = options.onPublishing

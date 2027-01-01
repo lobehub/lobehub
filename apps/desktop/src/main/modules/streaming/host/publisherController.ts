@@ -486,7 +486,7 @@ export class PublisherController {
     this.session.sendControl({ state: 'pending', type: 'consent' });
     const answer = await this.options
       .requestConsent(this.hello?.viewerName ?? '', undefined, {
-        onCode: () => {},
+        onCode: () => this.session.sendControl({ state: 'confirm-code', type: 'consent' }),
         scope: 'simulator',
       })
       .catch(() => ({ granted: false }) as ConsentAnswer);

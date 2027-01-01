@@ -42,9 +42,8 @@ import { PROMPT_STARTING_MS, RemoteControlPrompt } from '../native/remoteControl
 import { remoteControlServiceState } from '../native/remoteControlService';
 import { electronPublishesDesktop, publishRefusal } from '../publishing';
 import {
-  askDesktopConsentDialog,
-  askSimulatorConsentDialog,
-  confirmPairingCode,
+  askConsentWindow,
+  type ShowNativeConsent,
   showRemoteControlPrompt,
 } from './consentDialogs';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
@@ -240,16 +239,20 @@ export class StreamingRuntime {
     });
     // Credentials from before they were bound to the viewer's key: every viewer is asked again.
     this.unattendedViewers.pruneLegacy();
+    // On a Mac the streaming helper draws the consent panel natively; otherwise the app's window.
+    const showNativeConsent: ShowNativeConsent = (content, signal) =>
+      process.platform === 'darwin'
+        ? this.native?.supervisor.showConsentPanel(content, signal)
+        : undefined;
     const authorize = createDesktopAuthorizer({
-      ask: (prompt, ended) => askDesktopConsentDialog(dialogT, prompt, ended),
-      confirmCode: (viewerName, code, ended) =>
-        confirmPairingCode(dialogT, viewerName, code, ended),
+      ask: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
       peers: this.peerIdentities,
       viewers: this.unattendedViewers,
     });
     const authorizeSimulator = createSimulatorAuthorizer({
-      ask: (prompt, ended) => askSimulatorConsentDialog(dialogT, prompt, ended),
+      ask: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
       peers: this.peerIdentities,
+      trustAccountDevices: () => store.get('streamingSimulatorsTrustAccount', true),
     });
     this.authorizeSimulator = authorizeSimulator;
     // A viewer the person at this PC just turned remote control on for is not asked a second time.

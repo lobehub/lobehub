@@ -75,8 +75,10 @@ private func selectSimulator(allow: Bool?) async throws -> (asked: [String], con
   sessions.bindAddress = "127.0.0.1"
   sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: false, credential: nil) }
   if let allow {
-    sessions.requestSimulatorConsent = { _, viewerName, _ in
+    sessions.requestSimulatorConsent = { _, viewerName, _, showCode in
       asked.add(viewerName)
+      // The person here compares the digits: the viewer shows its own.
+      showCode()
       return allow
     }
   }
@@ -109,6 +111,7 @@ private func selectSimulator(allow: Bool?) async throws -> (asked: [String], con
   let (asked, controls) = try await selectSimulator(allow: false)
   #expect(asked == ["Studio"])
   #expect(controls.contains { if case let .consent(c) = $0 { c.state == .pending } else { false } })
+  #expect(controls.contains { if case let .consent(c) = $0 { c.state == .confirmCode } else { false } })
   #expect(controls.contains { if case let .consent(c) = $0 { c.state == .denied } else { false } })
   #expect(controls.contains { if case let .error(e) = $0 { e.code == "consent_denied" } else { false } })
 }

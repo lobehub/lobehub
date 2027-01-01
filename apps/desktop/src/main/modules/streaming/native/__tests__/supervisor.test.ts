@@ -43,7 +43,13 @@ let onPermissionNeeded: Mock<
 let onViewerCredential: Mock<(deviceId: string, credential: string) => void>;
 let onPeerIdentity: Mock<(deviceId: string, publicKey: string, verified?: 'code') => void>;
 let authorizeSimulator: Mock<
-  (id: string, name: string, identity: unknown, ended: AbortSignal) => Promise<{ granted: boolean }>
+  (
+    id: string,
+    name: string,
+    identity: unknown,
+    onCode: () => void,
+    ended: AbortSignal,
+  ) => Promise<{ granted: boolean }>
 >;
 let signStreamIdentity: Mock<(fields: StreamIdentityFields) => StreamIdentity | undefined>;
 
@@ -241,6 +247,7 @@ describe('NativeHelperSupervisor stream identity', () => {
       'air',
       'Air',
       identity,
+      expect.any(Function),
       expect.any(AbortSignal),
     );
     expect(link.sent).toContainEqual({ granted: false, requestId: 8, type: 'consent-result' });
@@ -582,5 +589,65 @@ describe('NativeHelperSupervisor', () => {
     supervisor.prepareQuit(true);
     await flush();
     expect(connect).not.toHaveBeenCalled();
+  });
+});
+
+describe('NativeHelperSupervisor consent panel', () => {
+  const content = {
+    actions: [{ choice: 'deny' as const, label: 'Deny', tone: 'quiet' as const }],
+    detail: 'd',
+    expiresAt: 1,
+    eyebrow: 'e',
+    here: 'laptop' as const,
+    message: 'm',
+    platform: 'mac' as const,
+    timer: '{s}',
+    viewerChanged: false,
+    windowTitle: 'w',
+  };
+  const attached = async (features?: string[]) => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const supervisor = make();
+    supervisor.start();
+    await flush();
+    link.say({
+      features,
+      helperVersion: 'core-2',
+      pid: 1,
+      protocol: NATIVE_HELPER_PROTOCOL,
+      type: 'welcome',
+    });
+    return { link, supervisor };
+  };
+
+  it('leaves the panel to the app when the helper does not draw it', async () => {
+    const { supervisor } = await attached(['stream-identity']);
+    expect(supervisor.showConsentPanel(content, new AbortController().signal)).toBeUndefined();
+    expect(make().showConsentPanel(content, new AbortController().signal)).toBeUndefined();
+  });
+
+  it('has the helper show the panel and settles with what was pressed', async () => {
+    const { link, supervisor } = await attached(['stream-identity', 'consent-panel']);
+    const shown = supervisor.showConsentPanel(content, new AbortController().signal);
+    expect(link.sent.at(-1)).toEqual({ content, requestId: 1, type: 'consent-show' });
+    link.say({ choice: 'always', requestId: 1, type: 'consent-answer' });
+    await expect(shown).resolves.toBe('always');
+    // A second answer for the same panel changes nothing.
+    link.say({ choice: 'deny', requestId: 1, type: 'consent-answer' });
+  });
+
+  it('closes the panel when asked to, and settles empty when the helper goes away', async () => {
+    const { link, supervisor } = await attached(['consent-panel']);
+    const controller = new AbortController();
+    const closed = supervisor.showConsentPanel(content, controller.signal);
+    controller.abort();
+    await expect(closed).resolves.toBeUndefined();
+    expect(link.sent.at(-1)).toEqual({ requestId: 1, type: 'consent-dismiss' });
+
+    const orphaned = supervisor.showConsentPanel(content, new AbortController().signal);
+    link.hangUp();
+    await expect(orphaned).resolves.toBeUndefined();
+    expect(supervisor.showConsentPanel(content, new AbortController().signal)).toBeUndefined();
   });
 });

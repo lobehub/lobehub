@@ -141,6 +141,11 @@ export interface ElectronMainStore {
     { pinnedAt: number; publicKey: string; simulatorAllowed?: boolean; verified: 'code' | 'tofu' }
   >;
   /**
+   * Device streaming, publisher side: the account's devices open this Mac's Simulators without being
+   * asked, unless their key changed or they do not sign.
+   */
+  streamingSimulatorsTrustAccount: boolean;
+  /**
    * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without
    * the consent dialog, by device id. Only a SHA-256 of each viewer's credential is kept.
    */

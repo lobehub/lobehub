@@ -7,19 +7,12 @@ export type ConsentChoice = 'allow' | 'always' | 'deny';
 export const CONSENT_TIMEOUT_MS = 30_000;
 
 /**
- * Button order of the consent dialog. Deny comes first so it is the default and the cancel
- * answer: Return, Escape, closing the dialog and the timeout all refuse.
- */
-export const CONSENT_BUTTONS: readonly ConsentChoice[] = ['deny', 'allow', 'always'];
-
-/**
- * Asks the person at this Mac. `show` opens the dialog with `choices` as its buttons and resolves
- * with the clicked one's index; aborting its signal closes the dialog, which then resolves as
- * cancelled. `ended`: the session it asks for ended, which closes the dialog too.
+ * Asks the person here. `show` opens the consent window and resolves with the chosen answer, or
+ * nothing when it was closed; aborting its signal closes it. Closing, Escape, the timeout and
+ * `ended` (the session it asks for ended) all refuse.
  */
 export const askDesktopConsent = async (
-  show: (signal: AbortSignal) => Promise<number>,
-  choices: readonly ConsentChoice[] = CONSENT_BUTTONS,
+  show: (signal: AbortSignal) => Promise<ConsentChoice | undefined>,
   timeoutMs = CONSENT_TIMEOUT_MS,
   ended?: AbortSignal,
 ): Promise<ConsentChoice> => {
@@ -29,9 +22,9 @@ export const askDesktopConsent = async (
   ended?.addEventListener('abort', close);
   if (ended?.aborted) close();
   try {
-    const index = await show(controller.signal);
+    const choice = await show(controller.signal);
     if (controller.signal.aborted) return 'deny';
-    return choices[index] ?? 'deny';
+    return choice ?? 'deny';
   } catch {
     return 'deny';
   } finally {
@@ -57,9 +50,9 @@ export interface ConsentIdentity {
   status: 'changed' | 'unsigned' | 'verified';
 }
 
-/** What the consent dialog shows. */
+/** What the consent window shows. */
 export interface ConsentPrompt {
-  /** The six digits to compare with the viewer's screen, when this dialog trusts a key. */
+  /** The six digits to compare with the viewer's screen, whenever both ends signed. */
   code?: string;
   /**
    * `ask`: the usual question; `changed`: the viewer signs with another key than it used to;
@@ -68,6 +61,8 @@ export interface ConsentPrompt {
   kind: 'ask' | 'changed' | 'confirm';
   /** "Always allow" is offered only to a viewer both screens can compare digits with. */
   offerAlways: boolean;
+  /** What the viewer wants: the desktop (absent) or only this Mac's Simulators. */
+  scope?: 'simulator';
   /**
    * The viewer did not sign its session (an older LobeHub, or someone stripping its signature), or
    * its key changed and there are no digits to compare.
@@ -79,16 +74,14 @@ export interface ConsentPrompt {
 /**
  * Decides whether a viewer may stream this Mac's desktop. A viewer allowed from now on passes at
  * once, if it presents its credential in a session it signed with the key it was allowed with;
- * anyone else is asked. Whenever the answer trusts a key (always allow, a key that changed, or a
- * viewer comparing digits), both screens show the same six digits first, and `onCode` tells the
- * viewer to show its own. A key met for the first time is remembered only once the person allowed
- * it. `ended`: the session ended; its dialogs close and nothing is trusted after that.
+ * anyone else is asked, with the six digits both screens show whenever both ends signed (`onCode`
+ * tells the viewer to show its own): allowing then says they matched, and the key is trusted as
+ * compared. A key met for the first time is remembered only once the person allowed it. `ended`:
+ * the session ended; its window closes and nothing is trusted after that.
  */
 export const createDesktopAuthorizer =
   (deps: {
     ask: (prompt: ConsentPrompt, ended?: AbortSignal) => Promise<ConsentChoice>;
-    /** After "always allow" on the usual question: were the digits on both screens the same? */
-    confirmCode: (viewerName: string, code: string, ended?: AbortSignal) => Promise<boolean>;
     peers?: Pick<PeerIdentities, 'get' | 'pin' | 'upgrade'>;
     viewers: UnattendedViewers;
   }) =>
@@ -115,11 +108,10 @@ export const createDesktopAuthorizer =
         : identity.status === 'verified' && identity.confirmCode
           ? 'confirm'
           : 'ask';
-    const codeShown = kind !== 'ask' && !!code;
-    if (codeShown) onCode?.();
+    if (code) onCode?.();
     const choice = await deps.ask(
       {
-        ...(codeShown && { code }),
+        ...(code && { code }),
         kind,
         offerAlways: !!code,
         unverified: identity.status === 'unsigned' || (kind === 'changed' && !code),
@@ -129,14 +121,8 @@ export const createDesktopAuthorizer =
     );
     if (choice === 'deny' || ended?.aborted) return { granted: false };
 
-    // Allowing after seeing the digits says they matched: trust the key they were made from.
-    let compared = codeShown;
-    if (!codeShown && choice === 'always' && code) {
-      onCode?.();
-      if (!(await deps.confirmCode(viewerName, code, ended)) || ended?.aborted)
-        return { granted: false };
-      compared = true;
-    }
+    // Allowing with the digits on screen says they matched: trust the key they were made from.
+    const compared = !!code;
     if (kind === 'changed') {
       if (compared) deps.peers?.pin(viewerDeviceId, key!, Date.now(), 'code');
     } else {

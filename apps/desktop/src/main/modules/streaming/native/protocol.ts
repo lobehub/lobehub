@@ -18,6 +18,12 @@ export const NATIVE_HELPER_PROTOCOL = 1;
  * does not say it gets none of these messages.
  */
 export const HELPER_FEATURES = ['stream-identity'] as const;
+/**
+ * Said by a helper in its welcome: it draws LobeHub's consent panel itself, natively (consent-show),
+ * and answers with the choice (consent-answer). The app decides what the panel says and what the
+ * answer means; without it, the app shows its own window.
+ */
+export const CONSENT_PANEL_FEATURE = 'consent-panel';
 const featuresSchema = z.array(z.string().max(64)).max(16).optional();
 
 const gatewayConfigSchema = z.object({
@@ -80,6 +86,41 @@ const consentIdentitySchema = z.object({
   peerKey: z.string().optional(),
   status: z.enum(['changed', 'unsigned', 'verified']),
 });
+
+const consentChoiceSchema = z.enum(['allow', 'always', 'deny']);
+
+/**
+ * LobeHub's consent panel, every string already in LobeHub's language (see consentContent.ts).
+ * `timer` holds "{s}" for the seconds left until `expiresAt` (epoch ms), when the request is declined.
+ */
+export const consentPanelSchema = z.object({
+  actions: z
+    .array(
+      z.object({
+        choice: consentChoiceSchema,
+        label: z.string(),
+        tone: z.enum(['primary', 'quiet', 'secondary']),
+      }),
+    )
+    .min(1)
+    .max(3),
+  code: z.string().optional(),
+  codeQuestion: z.string().optional(),
+  detail: z.string(),
+  expiresAt: z.number(),
+  eyebrow: z.string(),
+  eyebrowTone: z.literal('warning').optional(),
+  here: z.enum(['laptop', 'monitor', 'smartphone']),
+  message: z.string(),
+  note: z
+    .object({ body: z.string(), title: z.string(), tone: z.enum(['info', 'warning']) })
+    .optional(),
+  platform: z.enum(['mac', 'win']),
+  timer: z.string(),
+  viewerChanged: z.boolean(),
+  windowTitle: z.string(),
+});
+export type ConsentPanelContent = z.infer<typeof consentPanelSchema>;
 
 const sourceSchema = z.union([
   z.object({ kind: z.literal('display') }),
@@ -151,6 +192,14 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
   }),
   /** Show the permissions window, in LobeHub's language (`zh-CN`, `en-US`…). */
   z.object({ locale: z.string().max(35).optional(), type: z.literal('show-permissions') }),
+  /** Show LobeHub's consent panel; the helper answers with consent-answer. */
+  z.object({
+    content: consentPanelSchema,
+    requestId: z.number().int(),
+    type: z.literal('consent-show'),
+  }),
+  /** Close a consent panel (the viewer left, or time ran out): no answer follows. */
+  z.object({ requestId: z.number().int(), type: z.literal('consent-dismiss') }),
   /** The app is restarting (update, relaunch): keep the sessions until it is back. */
   z.object({ type: z.literal('keep') }),
   /** The user quit the app: end every session and exit. */
@@ -225,6 +274,12 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
     type: z.literal('publishing'),
   }),
   z.object({ type: z.literal('local-network-denied') }),
+  /** What the person pressed in a consent panel; no choice: it was closed. */
+  z.object({
+    choice: consentChoiceSchema.optional(),
+    requestId: z.number().int(),
+    type: z.literal('consent-answer'),
+  }),
   /**
    * Publishing lacks a permission, a viewer window asked for the system shortcuts without one, or
    * the permissions window's "Allow…" was pressed: guide the person at this Mac to it.

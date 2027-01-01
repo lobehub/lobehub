@@ -46,6 +46,14 @@ export const answerConsent = async (
                 session.peer,
                 request.viewerName,
                 consentIdentity(session, undefined, context.ownKey),
+                () => {
+                  if (context.live())
+                    session.host.send({
+                      requestId,
+                      state: 'confirm-code',
+                      type: 'consent-progress',
+                    });
+                },
                 ended,
               )
               .catch(() => ({ granted: false }))

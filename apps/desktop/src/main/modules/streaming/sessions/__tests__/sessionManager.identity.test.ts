@@ -394,6 +394,7 @@ describe('StreamingSessionManager device identity', () => {
         VIEWER,
         'Air',
         expect.objectContaining({ peerKey: vectors.viewer.publicKey, status: 'verified' }),
+        expect.any(Function),
         expect.any(AbortSignal),
       );
       expect(hosts[0].commands.at(-1)).toEqual({

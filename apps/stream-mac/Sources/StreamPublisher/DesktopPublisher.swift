@@ -32,7 +32,8 @@ public struct DesktopPublisherOptions: Sendable {
   public var requestConsentWith: (@Sendable (ConsentRequest) async -> ConsentAnswer)?
   /// Whether this viewer may see this Mac's Simulators, asked apart from the desktop once per session
   /// (a viewer allowed the desktop sees them anyway). Nil: no one is asked.
-  public var requestSimulatorConsent: (@Sendable (_ viewerName: String) async -> Bool)?
+  /// `showCode`: the person here compares the six digits, so the viewer shows its own.
+  public var requestSimulatorConsent: (@Sendable (_ viewerName: String, _ showCode: @escaping @Sendable () -> Void) async -> Bool)?
   /// The input a source drives; nil leaves it view-only. `globalPoints` for a window's input.
   public var openInput: @Sendable (_ globalPoints: Bool) -> PointerKeyboard?
   /// The plan's relay bitrate, applied while the session goes through the relay.

@@ -3,24 +3,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PeerIdentities, type PeerIdentityRecord } from '../../identity/peerIdentities';
 import {
   askDesktopConsent,
-  CONSENT_BUTTONS,
   CONSENT_TIMEOUT_MS,
+  type ConsentChoice,
+  type ConsentPrompt,
   createDesktopAuthorizer,
 } from '../desktopConsent';
-import { type ConsentPrompt } from '../desktopConsent';
 import { type UnattendedViewer, UnattendedViewers } from '../unattendedViewers';
 
-/** A dialog that stays open until clicked or closed by its signal (resolving as cancelled). */
+/** A consent window that stays open until answered or closed by its signal (resolving empty). */
 const fakeDialog = () => {
-  let click: ((index: number) => void) | undefined;
+  let click: ((choice: ConsentChoice | undefined) => void) | undefined;
   const show = vi.fn(
     (signal: AbortSignal) =>
-      new Promise<number>((resolve) => {
+      new Promise<ConsentChoice | undefined>((resolve) => {
         click = resolve;
-        signal.addEventListener('abort', () => resolve(CONSENT_BUTTONS.indexOf('deny')));
+        signal.addEventListener('abort', () => resolve(undefined));
       }),
   );
-  return { click: (choice: string) => click?.(CONSENT_BUTTONS.indexOf(choice as never)), show };
+  return { click: (choice: ConsentChoice) => click?.(choice), show };
 };
 
 describe('askDesktopConsent', () => {
@@ -46,21 +46,14 @@ describe('askDesktopConsent', () => {
     expect(dialog.show.mock.calls[0][0].aborted).toBe(true);
   });
 
-  it('reads the clicked button from the choices the dialog showed', async () => {
-    const asking = askDesktopConsent(async () => 1, ['deny', 'allow']);
-    await expect(asking).resolves.toBe('allow');
-    await expect(askDesktopConsent(async () => 2, ['deny', 'allow'])).resolves.toBe('deny');
+  it('refuses when the window was closed without an answer', async () => {
+    await expect(askDesktopConsent(async () => undefined)).resolves.toBe('deny');
   });
 
   it('closes the dialog and refuses when the session it asks for ends', async () => {
     const dialog = fakeDialog();
     const ended = new AbortController();
-    const asking = askDesktopConsent(
-      dialog.show,
-      CONSENT_BUTTONS,
-      CONSENT_TIMEOUT_MS,
-      ended.signal,
-    );
+    const asking = askDesktopConsent(dialog.show, CONSENT_TIMEOUT_MS, ended.signal);
     ended.abort();
     await expect(asking).resolves.toBe('deny');
     expect(dialog.show.mock.calls[0][0].aborted).toBe(true);
@@ -78,7 +71,7 @@ describe('createDesktopAuthorizer', () => {
   const OTHER_KEY = 'B'.repeat(43);
   const verified = { pairingCode: '123456', peerKey: KEY, status: 'verified' as const };
 
-  const setup = (choice: 'allow' | 'always' | 'deny', codesMatch = true) => {
+  const setup = (choice: 'allow' | 'always' | 'deny') => {
     let stored: Record<string, UnattendedViewer> = {};
     const viewers = new UnattendedViewers({
       read: () => stored,
@@ -87,20 +80,21 @@ describe('createDesktopAuthorizer', () => {
     let pinned: Record<string, PeerIdentityRecord> = {};
     const peers = new PeerIdentities({ read: () => pinned, write: (value) => (pinned = value) });
     const ask = vi.fn(async (_prompt: ConsentPrompt) => choice);
-    const confirmCode = vi.fn(async () => codesMatch);
     const onCode = vi.fn();
-    const authorize = createDesktopAuthorizer({ ask, confirmCode, peers, viewers });
-    return { ask, authorize, confirmCode, onCode, peers, viewers };
+    const authorize = createDesktopAuthorizer({ ask, peers, viewers });
+    return { ask, authorize, onCode, peers, viewers };
   };
 
-  it('asks a verified viewer, offering "always allow"', async () => {
+  it('asks a verified viewer with the digits on both screens, offering "always allow"', async () => {
     const once = setup('allow');
-    await expect(once.authorize('laptop', 'MacBook Air', undefined, verified)).resolves.toEqual({
-      granted: true,
-    });
+    await expect(
+      once.authorize('laptop', 'MacBook Air', undefined, verified, once.onCode),
+    ).resolves.toEqual({ granted: true });
     expect(once.viewers.list()).toEqual([]);
+    expect(once.onCode).toHaveBeenCalledOnce();
     expect(once.ask).toHaveBeenCalledWith(
       {
+        code: '123456',
         kind: 'ask',
         offerAlways: true,
         unverified: false,
@@ -115,7 +109,7 @@ describe('createDesktopAuthorizer', () => {
     });
   });
 
-  it('issues a credential for "always allow" only after both screens showed the same digits', async () => {
+  it('issues a credential for "always allow", chosen with the digits on both screens', async () => {
     const always = setup('always');
     always.peers.pin('laptop', KEY, 1);
     const result = await always.authorize(
@@ -126,16 +120,10 @@ describe('createDesktopAuthorizer', () => {
       always.onCode,
     );
     expect(always.onCode).toHaveBeenCalledOnce();
-    expect(always.confirmCode).toHaveBeenCalledWith('MacBook Air', '123456', undefined);
+    expect(always.ask).toHaveBeenCalledOnce();
     expect(result.granted).toBe(true);
     expect(always.viewers.verify('laptop', result.credential, KEY)).toBe(true);
     expect(always.peers.get('laptop')?.verified).toBe('code');
-
-    const mismatch = setup('always', false);
-    await expect(mismatch.authorize('laptop', 'MacBook Air', undefined, verified)).resolves.toEqual(
-      { granted: false },
-    );
-    expect(mismatch.viewers.list()).toEqual([]);
   });
 
   it('lets an allowed viewer in without asking only when it signed with the key it was allowed with', async () => {
@@ -176,7 +164,7 @@ describe('createDesktopAuthorizer', () => {
   });
 
   it('shows the digits with the warning when a viewer key changed, and trusts the new key once allowed', async () => {
-    const { ask, authorize, confirmCode, onCode, peers } = setup('allow');
+    const { ask, authorize, onCode, peers } = setup('allow');
     peers.pin('laptop', KEY, 1);
     const result = await authorize(
       'laptop',
@@ -196,7 +184,6 @@ describe('createDesktopAuthorizer', () => {
       undefined,
     );
     expect(onCode).toHaveBeenCalledOnce();
-    expect(confirmCode).not.toHaveBeenCalled();
     expect(result).toEqual({ granted: true });
     expect(peers.get('laptop')).toMatchObject({ publicKey: OTHER_KEY, verified: 'code' });
   });
@@ -247,9 +234,10 @@ describe('createDesktopAuthorizer', () => {
     await expect(allowed.authorize('laptop', 'MacBook Air', undefined, verified)).resolves.toEqual({
       granted: true,
     });
-    expect(allowed.peers.get('laptop')).toMatchObject({ publicKey: KEY, verified: 'tofu' });
+    // Allowed with the digits on screen: pinned as compared.
+    expect(allowed.peers.get('laptop')).toMatchObject({ publicKey: KEY, verified: 'code' });
 
-    // "Always allow" with matching digits: pinned as compared, and the credential works.
+    // "Always allow": pinned as compared, and the credential works.
     const always = setup('always');
     const result = await always.authorize('laptop', 'MacBook Air', undefined, verified);
     expect(always.peers.get('laptop')).toMatchObject({ publicKey: KEY, verified: 'code' });

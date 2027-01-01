@@ -93,11 +93,11 @@ export default {
   'streaming.access.consent.compareTitle': 'Compare the digits with {{name}}',
   'streaming.access.consent.expires': 'The request is declined after 30 seconds without an answer.',
   'streaming.access.consent.stepAllow':
-    'Click “Allow”. To skip this next time, click “Always Allow This Device”.',
+    'Allow it there. If it shows six digits, allow only when they match the ones here.',
   'streaming.access.consent.stepCompare':
     '{{name}} shows six digits. Allow there only if they match the ones here.',
   'streaming.access.consent.stepFind':
-    'On that computer, find the “Screen Streaming Request” window.',
+    'On that computer, find the LobeHub request from this device.',
   'streaming.access.consent.title': 'Allow viewing on {{name}}',
   'streaming.access.denied.desc':
     'The request was declined, or nobody answered within 30 seconds. Send it again, then click “Allow” on that computer.',

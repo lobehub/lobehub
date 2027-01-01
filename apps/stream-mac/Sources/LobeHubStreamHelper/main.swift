@@ -102,9 +102,9 @@ sessions.requestConsent = { viewerDeviceId, viewerName, credential, identity, on
   await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
                                identity: identity, onCode: onCode)
 }
-sessions.requestSimulatorConsent = { viewerDeviceId, viewerName, identity in
+sessions.requestSimulatorConsent = { viewerDeviceId, viewerName, identity, showCode in
   await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: nil, identity: identity,
-                               scope: "simulator").granted
+                               scope: "simulator", onCode: showCode).granted
 }
 // The app signs this Mac's descriptions for both roles; the runtime keeps the peers' keys.
 sessions.identity = runtime
@@ -128,6 +128,10 @@ viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: 
 // After an update, the viewer apps not open now get the new viewer (an open one on its next open).
 DispatchQueue.global(qos: .utility).async { proxies.refreshStale() }
 runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.show(locale: locale) } }
+// LobeHub's consent panels, drawn here natively; the app decides what they say and mean.
+let consentPanels = ConsentPanels()
+consentPanels.answer = { id, choice in runtime.answerConsentPanel(id, choice: choice) }
+runtime.onConsentPanel = { command in DispatchQueue.main.async { consentPanels.handle(command) } }
 /// Makes (or refreshes) another computer's viewer app and opens it. `rdp`: straight into High
 /// Performance (a running viewer hears it as a notification; a launch would not reach it).
 /// `retrust`: compare digits with that Mac and trust its changed key again (the Portal's button).

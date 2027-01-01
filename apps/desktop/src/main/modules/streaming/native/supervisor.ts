@@ -1,12 +1,18 @@
 import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
 
-import type { ConsentIdentity, DesktopConsentResult } from '../consent/desktopConsent';
+import type {
+  ConsentChoice,
+  ConsentIdentity,
+  DesktopConsentResult,
+} from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
 import type { PeerIdentityRecord } from '../identity/peerIdentities';
 import type { JsonLink } from './jsonSocket';
 import {
   type AppToHelper,
+  CONSENT_PANEL_FEATURE,
+  type ConsentPanelContent,
   HELPER_FEATURES,
   type HelperGatewayConfig,
   type HelperPermission,
@@ -35,6 +41,7 @@ export interface NativeHelperSupervisorDeps {
     viewerDeviceId: string,
     viewerName: string,
     identity: ConsentIdentity,
+    onCode: () => void,
     ended: AbortSignal,
   ) => Promise<{ granted: boolean }>;
   /**
@@ -80,6 +87,11 @@ export class NativeHelperSupervisor {
   private config?: HelperGatewayConfig;
   /** Consent requests still open, by request id: cancelling one closes its dialog. */
   private readonly consents = new Map<number, AbortController>();
+  /** Consent panels the helper shows, by request id: each settles with what was pressed. */
+  private readonly panels = new Map<number, (choice: ConsentChoice | undefined) => void>();
+  private nextPanelId = 1;
+  /** What the attached helper said it does, in its welcome. */
+  private helperFeatures: readonly string[] = [];
   private link?: HelperLink;
   private quitting = false;
   /** The last helper that answered spoke another protocol (it retired). */
@@ -161,6 +173,37 @@ export class NativeHelperSupervisor {
     if (!this.link) return false;
     this.link.send({ locale, type: 'show-permissions' });
     return true;
+  }
+
+  /**
+   * Shows LobeHub's consent panel, drawn natively by the helper; settles with what was pressed, or
+   * nothing when it was closed or the helper went away. Aborting `signal` closes it. Undefined when
+   * no attached helper draws it: the caller shows its own window.
+   */
+  showConsentPanel(
+    content: ConsentPanelContent,
+    signal: AbortSignal,
+  ): Promise<ConsentChoice | undefined> | undefined {
+    const link = this.link;
+    if (!link || this.incompatible || !this.helperFeatures.includes(CONSENT_PANEL_FEATURE))
+      return undefined;
+    const requestId = this.nextPanelId++;
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        if (!this.panels.has(requestId)) return;
+        link.send({ requestId, type: 'consent-dismiss' });
+        finish(undefined);
+      };
+      const finish = (choice: ConsentChoice | undefined) => {
+        if (!this.panels.delete(requestId)) return;
+        signal.removeEventListener('abort', onAbort);
+        resolve(choice);
+      };
+      this.panels.set(requestId, finish);
+      if (signal.aborted) return onAbort();
+      signal.addEventListener('abort', onAbort);
+      link.send({ content, requestId, type: 'consent-show' });
+    });
   }
 
   /** On quit: `restarting` keeps the helper's sessions for the app that comes back. */
@@ -264,6 +307,7 @@ export class NativeHelperSupervisor {
           this.otherProtocol = false;
           this.deps.onStateChange?.();
         }
+        this.helperFeatures = message.features ?? [];
         if (
           this.deps.checkHelperVersion !== false &&
           message.helperVersion !== this.deps.appVersion
@@ -292,6 +336,7 @@ export class NativeHelperSupervisor {
                 message.viewerDeviceId,
                 message.viewerName,
                 identity,
+                () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
                 ended.signal,
               ) ?? Promise.resolve({ granted: false }))
             : this.deps.authorize(
@@ -313,6 +358,10 @@ export class NativeHelperSupervisor {
       case 'consent-cancel': {
         this.consents.get(message.requestId)?.abort();
         this.consents.delete(message.requestId);
+        return;
+      }
+      case 'consent-answer': {
+        this.panels.get(message.requestId)?.(message.choice);
         return;
       }
       case 'publishing': {
@@ -367,6 +416,8 @@ export class NativeHelperSupervisor {
     // Nobody is left to hear an answer, and the sessions they were for are gone with the helper.
     for (const ended of this.consents.values()) ended.abort();
     this.consents.clear();
+    for (const finish of this.panels.values()) finish(undefined);
+    this.helperFeatures = [];
     this.ready = false;
     this.deps.onPublishing([]);
     this.deps.onStateChange?.();

@@ -1,0 +1,238 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <!-- LobeHub's consent window: who asks to view this device, the digits to compare, the answers.
+         Drawn from the JSON in the URL hash (sessions/consentContent.ts); every string is set as
+         text. Reports its height and the answer to the main process through document.title. -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --text: #080808;
+        --text-2: #666666;
+        --text-3: #999999;
+        --fill-3: rgba(0, 0, 0, 0.03);
+        --fill-2: rgba(0, 0, 0, 0.06);
+        --border: #e3e3e3;
+        --primary: #222222;
+        --on-primary: #ffffff;
+        --warning: #ee9e0b;
+        --warning-bg: #fff8e6;
+        --warning-text: #a86b00;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1a1a1a;
+          --text: #ffffff;
+          --text-2: #aaaaaa;
+          --text-3: #6f6f6f;
+          --fill-3: rgba(255, 255, 255, 0.06);
+          --fill-2: rgba(255, 255, 255, 0.1);
+          --border: #2a2a2a;
+          --primary: #eeeeee;
+          --on-primary: #000000;
+          --warning: #ffb224;
+          --warning-bg: rgba(255, 178, 36, 0.1);
+          --warning-text: #ffcb6b;
+        }
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        -webkit-font-smoothing: antialiased;
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI Variable Text', 'Segoe UI',
+          'Microsoft YaHei UI', sans-serif;
+        color: var(--text);
+        user-select: none;
+        cursor: default;
+      }
+      /* The window's own corners and shadow are the system's; the page only fills it. */
+      .win { -webkit-app-region: drag; }
+      .inner {
+        padding: 28px 24px 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+      .shake { display: flex; align-items: center; }
+      .dev {
+        position: relative;
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        color: var(--text-2);
+        background: var(--fill-3);
+        box-shadow: inset 0 0 0 0.5px var(--border);
+      }
+      .dev svg { width: 22px; height: 22px; }
+      .badge {
+        position: absolute;
+        right: -4px;
+        bottom: -4px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--warning);
+        color: #fff;
+        box-shadow: 0 0 0 2px var(--bg);
+      }
+      .badge svg { width: 12px; height: 12px; }
+      .link { width: 28px; border-top: 1.5px dashed var(--border); }
+      .app { width: 52px; height: 52px; border-radius: 13px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14); }
+      .eyebrow { margin-top: 20px; font-size: 12px; color: var(--text-3); }
+      .eyebrow.warning { color: var(--warning-text); font-weight: 500; }
+      .message { margin-top: 4px; font-size: 16px; font-weight: 600; line-height: 1.5; text-wrap: balance; }
+      .detail { margin-top: 4px; font-size: 14px; line-height: 1.5714; color: var(--text-2); text-wrap: pretty; }
+      .note {
+        margin-top: 16px;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px 12px;
+        border-radius: 12px;
+        text-align: left;
+        font-size: 12px;
+        line-height: 1.6667;
+        color: var(--text-2);
+        background: var(--fill-3);
+      }
+      .note.warning { background: var(--warning-bg); color: var(--text); }
+      .note b { color: var(--text); font-weight: 600; }
+      .code {
+        margin-top: 20px;
+        font-family: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+        font-size: 40px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        line-height: 1;
+        user-select: text;
+      }
+      .code-question { margin-top: 8px; font-size: 12px; color: var(--text-3); }
+      .actions { width: 100%; display: grid; gap: 8px; margin-top: 20px; -webkit-app-region: no-drag; }
+      button {
+        width: 100%;
+        height: 36px;
+        border-radius: 999px;
+        border: none;
+        font: inherit;
+        font-size: 14px;
+        color: var(--text);
+        background: transparent;
+      }
+      button.primary { background: var(--primary); color: var(--on-primary); font-weight: 500; }
+      button.secondary { background: var(--fill-2); }
+      button.quiet { color: var(--text-2); }
+      button:focus-visible { outline: 2px solid #0072f5; outline-offset: 2px; }
+      .timer { margin-top: 12px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body>
+    <div class="win" role="dialog" aria-modal="true"><div class="inner" id="inner"></div></div>
+    <script>
+      (() => {
+        const SVG = {
+          exclamation: '<path d="M12 7v6"/><path d="M12 17h.01"/>',
+          laptop:
+            '<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>',
+          monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+          smartphone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+        };
+        const icon = (name, stroke = 2) => {
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24');
+          svg.setAttribute('fill', 'none');
+          svg.setAttribute('stroke', 'currentColor');
+          svg.setAttribute('stroke-width', String(stroke));
+          svg.setAttribute('stroke-linecap', 'round');
+          svg.setAttribute('stroke-linejoin', 'round');
+          svg.setAttribute('aria-hidden', 'true');
+          svg.innerHTML = SVG[name] || '';
+          return svg;
+        };
+        const el = (tag, className, text) => {
+          const node = document.createElement(tag);
+          if (className) node.className = className;
+          if (text !== undefined) node.textContent = text;
+          return node;
+        };
+        const report = (kind, value) => (document.title = 'lobehub-consent:' + kind + ':' + value);
+
+        const c = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+        document.documentElement.lang = navigator.language;
+        document.body.classList.add('platform-' + c.platform);
+        document.querySelector('.win').setAttribute('aria-label', c.windowTitle);
+        const inner = document.getElementById('inner');
+
+        const shake = el('div', 'shake');
+        const viewer = el('div', 'dev');
+        viewer.append(icon('monitor', 1.75));
+        if (c.viewerChanged) {
+          const badge = el('span', 'badge');
+          badge.append(icon('exclamation', 3));
+          viewer.append(badge);
+        }
+        const app = el('img', 'app');
+        app.src = 'consent-icon.png';
+        app.alt = 'LobeHub';
+        const here = el('div', 'dev');
+        here.append(icon(c.here, 1.75));
+        shake.append(viewer, el('span', 'link'), app, el('span', 'link'), here);
+        inner.append(shake);
+
+        inner.append(el('div', 'eyebrow' + (c.eyebrowTone ? ' ' + c.eyebrowTone : ''), c.eyebrow));
+        inner.append(el('div', 'message', c.message));
+        inner.append(el('div', 'detail', c.detail));
+        if (c.note) {
+          const note = el('div', 'note ' + c.note.tone);
+          note.append(el('b', '', c.note.title), document.createTextNode(c.note.body));
+          inner.append(note);
+        }
+        if (c.code) {
+          const code = el('div', 'code', c.code);
+          code.setAttribute('aria-label', c.code.replace(/\s/g, ''));
+          inner.append(code, el('div', 'code-question', c.codeQuestion));
+        }
+        const actions = el('div', 'actions');
+        let deny;
+        for (const action of c.actions) {
+          const button = el('button', action.tone, action.label);
+          button.type = 'button';
+          button.addEventListener('click', () => report('choice', action.choice));
+          if (action.choice === 'deny') deny = button;
+          actions.append(button);
+        }
+        inner.append(actions);
+        const timer = el('div', 'timer');
+        inner.append(timer);
+        const tick = () => {
+          const seconds = Math.max(0, Math.ceil((c.expiresAt - Date.now()) / 1000));
+          timer.textContent = c.timer.replace('{s}', String(seconds));
+        };
+        tick();
+        setInterval(tick, 500);
+
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') report('choice', 'deny');
+        });
+        // Deny holds the focus: Return or Space refuses unless the person picks an answer.
+        deny?.focus({ focusVisible: false });
+        const size = () => report('size', document.querySelector('.win').getBoundingClientRect().height);
+        new ResizeObserver(size).observe(document.querySelector('.win'));
+        app.addEventListener('load', size);
+        size();
+      })();
+    </script>
+  </body>
+</html>

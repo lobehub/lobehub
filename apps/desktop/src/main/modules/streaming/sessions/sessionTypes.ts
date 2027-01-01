@@ -84,6 +84,8 @@ export interface StreamingSessionDeps {
     viewerDeviceId: string,
     viewerName: string,
     identity: ConsentIdentity,
+    /** Tells the viewer to show its digits: the person here is about to compare them. */
+    onCode: () => void,
     ended: AbortSignal,
   ) => Promise<{ granted: boolean }>;
   /**

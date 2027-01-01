@@ -104,6 +104,16 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
   /// The app asked to show another Mac (open-viewer).
   /// The app asked for the permissions window (in its language); called on the runtime's queue.
   public var onShowPermissions: (@Sendable (_ locale: String?) -> Void)?
+  /// The app asked to show or close LobeHub's consent panel; called on the runtime's queue.
+  public var onConsentPanel: (@Sendable (ConsentPanelCommand) -> Void)?
+
+  /// What the person pressed in consent panel `requestId` (nil: closed), for the app; any queue.
+  public func answerConsentPanel(_ requestId: Int, choice: String?) {
+    queue.async {
+      guard let app = self.app else { return }
+      self.send(.consentAnswer(requestId: requestId, choice: choice), to: app)
+    }
+  }
   public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool, _ udid: String?, _ retrust: Bool) -> Void)?
   /// The sign-in the app handed over changed (a new token included); nil when signed out.
   public var onGatewayConfig: (@Sendable (HelperGatewayConfig?) -> Void)?
@@ -327,6 +337,8 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
     case let .endSession(id): sessions.end(sessionId: id)
     case let .openViewer(deviceId, name, relayOnly, udid, retrust): onOpenViewer?(deviceId, name, relayOnly ?? false, udid, retrust ?? false)
     case let .showPermissions(locale): onShowPermissions?(locale)
+    case let .consentShow(id, content): onConsentPanel?(.show(requestId: id, content: content))
+    case let .consentDismiss(id): onConsentPanel?(.dismiss(requestId: id))
     case .keep: break // The app is restarting; the grace period covers its absence.
     case .stop:
       sessions.endAll(reason: "app_quit")
@@ -362,6 +374,7 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
   private func detach(_ link: LineLink) {
     guard link === app else { return }
     app = nil
+    onConsentPanel?(.dismissAll)
     identityLock.withLock {
       identityAppPresent = false
       identityAppSigns = false

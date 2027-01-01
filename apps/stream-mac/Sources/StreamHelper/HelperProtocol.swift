@@ -10,7 +10,8 @@ public enum HelperProtocol {
   public static let maxLineBytes = 1024 * 1024
   /// What this helper does on top of the protocol, said in its welcome (protocol.ts HELPER_FEATURES).
   /// `stream-identity`: it asks the app to sign each description and checks the peer's.
-  public static let features = ["stream-identity"]
+  /// `consent-panel`: it draws LobeHub's consent panel natively (consent-show) and answers with the choice.
+  public static let features = ["stream-identity", "consent-panel"]
 }
 
 /// The fields of one end of a stream session that the helper asks the app to sign; the app adds its
@@ -107,13 +108,17 @@ public enum AppToHelper: Codable, Equatable, Sendable {
   case openViewer(deviceId: String, name: String, relayOnly: Bool?, udid: String? = nil, retrust: Bool? = nil)
   /// Show the permissions window, in LobeHub's language.
   case showPermissions(locale: String?)
+  /// Show LobeHub's consent panel; answered with consent-answer.
+  case consentShow(requestId: Int, content: ConsentPanelContent)
+  /// Close a consent panel: no answer follows.
+  case consentDismiss(requestId: Int)
   case keep
   case stop
   case retire
 
   private enum Keys: String, CodingKey {
     case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly, udid, credentials, locale
-    case features, state, identities, identity, error, retrust
+    case features, state, identities, identity, error, retrust, content
   }
 
   public init(from decoder: Decoder) throws {
@@ -141,6 +146,9 @@ public enum AppToHelper: Codable, Equatable, Sendable {
                          relayOnly: try c.decodeIfPresent(Bool.self, forKey: .relayOnly), udid: try c.decodeIfPresent(String.self, forKey: .udid),
                          retrust: try c.decodeIfPresent(Bool.self, forKey: .retrust))
     case "show-permissions": self = .showPermissions(locale: try c.decodeIfPresent(String.self, forKey: .locale))
+    case "consent-show":
+      self = .consentShow(requestId: try c.decode(Int.self, forKey: .requestId), content: try c.decode(ConsentPanelContent.self, forKey: .content))
+    case "consent-dismiss": self = .consentDismiss(requestId: try c.decode(Int.self, forKey: .requestId))
     case "keep": self = .keep
     case "stop": self = .stop
     case "retire": self = .retire
@@ -172,6 +180,9 @@ public enum AppToHelper: Codable, Equatable, Sendable {
       try c.encodeIfPresent(relayOnly, forKey: .relayOnly); try c.encodeIfPresent(udid, forKey: .udid)
       try c.encodeIfPresent(retrust, forKey: .retrust)
     case let .showPermissions(locale): try c.encode("show-permissions", forKey: .type); try c.encodeIfPresent(locale, forKey: .locale)
+    case let .consentShow(requestId, content):
+      try c.encode("consent-show", forKey: .type); try c.encode(requestId, forKey: .requestId); try c.encode(content, forKey: .content)
+    case let .consentDismiss(requestId): try c.encode("consent-dismiss", forKey: .type); try c.encode(requestId, forKey: .requestId)
     case .keep: try c.encode("keep", forKey: .type)
     case .stop: try c.encode("stop", forKey: .type)
     case .retire: try c.encode("retire", forKey: .type)
@@ -198,10 +209,12 @@ public enum HelperToApp: Codable, Equatable, Sendable {
   case permissionNeeded(String)
   /// Another Mac issued this device a credential for unattended access: the app keeps it.
   case viewerCredential(deviceId: String, credential: String)
+  /// What the person pressed in a consent panel; nil: it was closed.
+  case consentAnswer(requestId: Int, choice: String?)
 
   private enum Keys: String, CodingKey {
     case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions, permission, deviceId
-    case features, identity, fields, publicKey, scope, verified
+    case features, identity, fields, publicKey, scope, verified, choice
   }
 
   public init(from decoder: Decoder) throws {
@@ -227,6 +240,8 @@ public enum HelperToApp: Codable, Equatable, Sendable {
     case "permission-needed": self = .permissionNeeded(try c.decode(String.self, forKey: .permission))
     case "viewer-credential":
       self = .viewerCredential(deviceId: try c.decode(String.self, forKey: .deviceId), credential: try c.decode(String.self, forKey: .credential))
+    case "consent-answer":
+      self = .consentAnswer(requestId: try c.decode(Int.self, forKey: .requestId), choice: try c.decodeIfPresent(String.self, forKey: .choice))
     case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown \(other)")
     }
   }
@@ -254,6 +269,8 @@ public enum HelperToApp: Codable, Equatable, Sendable {
     case let .permissionNeeded(permission): try c.encode("permission-needed", forKey: .type); try c.encode(permission, forKey: .permission)
     case let .viewerCredential(deviceId, credential):
       try c.encode("viewer-credential", forKey: .type); try c.encode(deviceId, forKey: .deviceId); try c.encode(credential, forKey: .credential)
+    case let .consentAnswer(requestId, choice):
+      try c.encode("consent-answer", forKey: .type); try c.encode(requestId, forKey: .requestId); try c.encodeIfPresent(choice, forKey: .choice)
     }
   }
 }

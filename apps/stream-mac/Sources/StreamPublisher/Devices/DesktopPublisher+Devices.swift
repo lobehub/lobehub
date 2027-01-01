@@ -109,8 +109,14 @@ extension DesktopPublisher {
     guard let ask = options.requestSimulatorConsent, !desktopAllowed, !simulatorsAllowed else { return then() }
     session.sendControl(.consent(.init(state: .pending)))
     let viewerName = hello?.viewerName ?? ""
+    let showCode: @Sendable () -> Void = { [weak self] in
+      self?.queue.async {
+        guard let self, !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: .confirmCode)))
+      }
+    }
     consentAsks.append(Task {
-      let granted = await ask(viewerName)
+      let granted = await ask(viewerName, showCode)
       self.queue.async {
         guard !self.closed else { return }
         self.session.sendControl(.consent(.init(state: granted ? .granted : .denied)))

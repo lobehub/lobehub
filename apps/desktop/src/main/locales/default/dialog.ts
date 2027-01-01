@@ -63,34 +63,37 @@ const dialog = {
     'Quick Composer needs Screen Recording permission before it can capture screenshots.',
   'screenCaptureAccess.openSettings': 'Open Settings',
   'screenCaptureAccess.title': 'Screen Recording Permission Required',
-  'streamingConsent.allow': 'Allow',
-  'streamingConsent.always': 'Always Allow This Device',
-  'streamingConsent.changedDetail':
-    'This device now identifies itself with a different key. If it was reinstalled, that is expected; otherwise someone may be pretending to be it. Allow only if the viewer’s screen shows {{code}}.',
-  'streamingConsent.changedUnverifiedDetail':
-    'This device’s identity can’t be checked this time: it didn’t prove who it is, so there are no digits to compare. Someone may be pretending to be it. Allow only if you know it is yours.',
-  'streamingConsent.changedMessage': '{{viewer}} has a new identity',
-  'streamingConsent.changedTitle': 'Device Identity Changed',
-  'streamingConsent.codeDetail':
-    'Allow {{viewer}} from now on only if its screen shows the same six digits.',
-  'streamingConsent.codeMatch': 'They Match',
-  'streamingConsent.codeMessage': 'Does the viewer show {{code}}?',
-  'streamingConsent.codeMismatch': 'They Don’t Match',
-  'streamingConsent.confirmDetail':
-    'The viewer is checking this device’s identity. Allow only if its screen shows {{code}}.',
+  'streamingConsent.allowMatch': 'They Match, Allow Once',
+  'streamingConsent.allowOnce': 'Allow Once',
+  'streamingConsent.alwaysMatch': 'They Match, Always Allow',
+  'streamingConsent.changedNote':
+    'That is expected if LobeHub was reinstalled there; otherwise someone may be pretending to be it. Allow only if the digits below match its screen.',
+  'streamingConsent.changedNoteTitle': 'This device uses a new key.',
+  'streamingConsent.changedTitle': 'LobeHub · Device Identity Changed',
+  'streamingConsent.changedUnverifiedNote':
+    'It did not prove who it is this time, so there are no digits to compare. Allow only if you know it is yours.',
+  'streamingConsent.changedUnverifiedNoteTitle': 'This device’s identity changed.',
+  'streamingConsent.codeQuestion': 'Do these match the digits on {{viewer}}?',
+  'streamingConsent.confirmNote':
+    'It wants to be sure it reached you. Allow only if the digits below match its screen.',
+  'streamingConsent.confirmNoteTitle': 'This device’s key changed.',
   'streamingConsent.deny': 'Deny',
   'streamingConsent.detail':
-    'They will see everything on your main display and can use your mouse and keyboard. Windows they open on their own may be moved to a hidden display while they view, and are put back when they finish. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
-  'streamingConsent.detailPc':
-    'They will see everything on your main display and can use your mouse and keyboard. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
-  'streamingConsent.message': '{{viewer}} wants to view and control this Mac’s screen',
-  'streamingConsent.messagePc': '{{viewer}} wants to view and control this PC’s screen',
+    'They will see your whole screen and use your mouse and keyboard. Windows they open on their own may move to a hidden display for a while.',
+  'streamingConsent.detailPc': 'They will see your whole screen and use your mouse and keyboard.',
+  'streamingConsent.eyebrow': 'LobeHub Remote View',
+  'streamingConsent.eyebrowChanged': 'Its identity changed',
+  'streamingConsent.eyebrowConfirm': 'It is checking this device',
+  'streamingConsent.message': '{{viewer}} wants to view and control this Mac',
+  'streamingConsent.messagePc': '{{viewer}} wants to view and control this PC',
   'streamingConsent.simulatorDetail':
-    'They will see and use the Simulators running on this Mac, not the rest of your screen. Without an answer within 30 seconds, the request is declined.',
+    'They will see and use only the Simulators, not the rest of your screen.',
   'streamingConsent.simulatorMessage': '{{viewer}} wants to view and control this Mac’s Simulators',
-  'streamingConsent.title': 'Screen Streaming Request',
-  'streamingConsent.unverifiedDetail':
-    'This device’s identity can’t be verified, usually because it runs an older LobeHub. It can be allowed this time only.',
+  'streamingConsent.timer': 'Declined in {{seconds}} s',
+  'streamingConsent.title': 'LobeHub · Remote View Request',
+  'streamingConsent.unverifiedNote':
+    'It runs an older LobeHub, so there are no digits to compare. It can be allowed this time only.',
+  'streamingConsent.unverifiedNoteTitle': 'Its identity can’t be checked.',
   'streamingLocalNetwork.body':
     'LobeHub on this Mac can’t reach the local network. Click to fix it.',
   'streamingLocalNetwork.detail':
