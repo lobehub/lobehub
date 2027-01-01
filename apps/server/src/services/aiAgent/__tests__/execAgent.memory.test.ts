@@ -58,13 +58,13 @@ const expectMemoryDiscovery = async (agentId: string, available: boolean) => {
 
   expect(state.status).toBe('done');
   expect(state.operationToolSet).toBeDefined();
-  expect(Object.keys(state.operationToolSet!.manifestMap).includes('lobe-user-memory')).toBe(
+  expect(Object.keys(state.operationToolSet!.manifestMap).includes('builtin-user-memory')).toBe(
     available,
   );
   const { tools } = mockResponsesCreate.mock.calls[0][0];
   expect(tools).not.toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ name: expect.stringContaining('lobe-user-memory') }),
+      expect.objectContaining({ name: expect.stringContaining('builtin-user-memory') }),
     ]),
   );
 };

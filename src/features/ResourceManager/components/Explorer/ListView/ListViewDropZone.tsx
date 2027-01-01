@@ -1,6 +1,8 @@
-import { createStaticStyles, cx } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import type { ReactNode, RefObject } from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
+
+import { sx } from '@/styles/sx';
 
 import { styles } from './styles';
 import { useExplorerDropZone } from './useExplorerDropZone';
@@ -11,12 +13,12 @@ interface ListViewDropZoneProps {
   virtuosoRef: RefObject<VirtuosoHandle | null>;
 }
 
-const localStyles = createStaticStyles(({ css }) => ({
-  container: css`
-    position: relative;
-    overflow: hidden;
-  `,
-}));
+const localStyles = stylex.create({
+  container: {
+    position: 'relative',
+    overflow: 'hidden',
+  },
+});
 
 const ListViewDropZone = ({ children, currentFolderId, virtuosoRef }: ListViewDropZoneProps) => {
   const { containerRef, handleDragLeave, handleDragOver, handleDrop, isDropZoneActive } =
@@ -27,7 +29,7 @@ const ListViewDropZone = ({ children, currentFolderId, virtuosoRef }: ListViewDr
       data-drop-target-id={currentFolderId || undefined}
       data-is-folder="true"
       ref={containerRef}
-      className={cx(
+      {...sx(
         localStyles.container,
         'list-view-drop-zone',
         styles.dropZone,

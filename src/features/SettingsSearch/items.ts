@@ -14,6 +14,8 @@ export interface SettingsSearchContext {
   enableBusinessFeatures: boolean;
   enableChannels: boolean;
   enableComposio: boolean;
+  enableGoApi: boolean;
+  enableNextMessageSuggestion: boolean;
   /** Whether the signed-in user has an email on their profile */
   hasEmail: boolean;
   hideDocs: boolean;
@@ -102,6 +104,7 @@ export const TAB_SEARCH_EN_KEYWORDS: Partial<Record<string, string[]>> = {
   [SettingsTabs.Creds]: ['credentials', 'secrets', 'oauth'],
   [SettingsTabs.Devices]: ['devices', 'sessions', 'logged in devices'],
   [SettingsTabs.Hotkey]: ['hotkey', 'shortcut', 'keyboard'],
+  [SettingsTabs.Invoices]: ['invoices', 'billing', 'receipt', 'payment history', 'transaction'],
   [SettingsTabs.Labs]: ['labs', 'experiment', 'beta', 'preview', 'developer'],
   [SettingsTabs.Mcp]: ['mcp', 'mcp servers', 'connectors', 'integrations', 'plugins', 'tools'],
   [SettingsTabs.Memory]: ['memory', 'memories', 'personalization'],
@@ -135,7 +138,17 @@ export const TAB_SEARCH_EN_KEYWORDS: Partial<Record<string, string[]>> = {
     'wechat',
   ],
   [SettingsTabs.OAuthApps]: ['oauth', 'oauth apps', 'developer apps'],
-  [SettingsTabs.Plans]: ['subscription', 'plan', 'upgrade', 'pricing', 'membership'],
+  [SettingsTabs.Plans]: [
+    'subscription',
+    'plan',
+    'upgrade',
+    'pricing',
+    'membership',
+    'billing',
+    'payment',
+    'card',
+    'cancel',
+  ],
   [SettingsTabs.Profile]: [
     'profile',
     'account',
@@ -224,6 +237,7 @@ export const TAB_SEARCH_KEYWORDS_KEYS: Partial<Record<string, string>> = {
   [SettingsTabs.Devices]: 'settingsSearch.tabKeywords.devices',
   [SettingsTabs.Labels]: 'settingsSearch.tabKeywords.labels',
   [SettingsTabs.Hotkey]: 'settingsSearch.tabKeywords.hotkey',
+  [SettingsTabs.Invoices]: 'settingsSearch.tabKeywords.invoices',
   [SettingsTabs.Labs]: 'settingsSearch.tabKeywords.labs',
   [SettingsTabs.Mcp]: 'settingsSearch.tabKeywords.connector',
   [SettingsTabs.Memory]: 'settingsSearch.tabKeywords.memory',
@@ -469,6 +483,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     tab: SettingsTabs.Conversation,
   },
   {
+    anchor: 'conversation-nextMessageSuggestion',
+    descKey: 'systemAgent.nextMessageSuggestion.modelDesc',
+    keywords: ['next message', 'predict', 'suggestion', 'tab'],
+    labelKey: 'systemAgent.nextMessageSuggestion.title',
+    tab: SettingsTabs.Conversation,
+    visible: (ctx) => ctx.enableNextMessageSuggestion && !ctx.isMobile,
+  },
+  {
     anchor: 'conversation-followUpAction',
     descKey: 'systemAgent.followUpAction.modelDesc',
     keywords: ['follow up', 'suggestion', 'chips'],
@@ -584,7 +606,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   // lab flag becomes searchable without a second registration. Anchors use
   // `labs-${flag}`, matching the SettingsSearchAnchor wrap on each toggle.
   ...LAB_FEATURES.map(
-    ({ desktopOnly, flag, i18nKey, searchKeywords, workspaceOnly }): SettingsSearchItem => ({
+    ({
+      desktopOnly,
+      flag,
+      goApiOnly,
+      i18nKey,
+      searchKeywords,
+      workspaceOnly,
+    }): SettingsSearchItem => ({
       anchor: `labs-${flag}`,
       descKey: `features.${i18nKey}.desc`,
       keywords: searchKeywords,
@@ -592,11 +621,21 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
       ns: 'labs',
       tab: SettingsTabs.Labs,
       ...(desktopOnly ? { visible: (ctx: SettingsSearchContext) => ctx.isDesktop } : {}),
+      ...(goApiOnly ? { visible: (ctx: SettingsSearchContext) => ctx.enableGoApi } : {}),
       ...(workspaceOnly
         ? { visible: (ctx: SettingsSearchContext) => ctx.enableBusinessFeatures }
         : {}),
     }),
   ),
+  // Memory
+  {
+    anchor: 'memory-nightly-review',
+    descKey: 'memory.nightlyReview.desc',
+    keywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
+    labelKey: 'memory.nightlyReview.title',
+    tab: SettingsTabs.Memory,
+    visible: (ctx) => ctx.enableBusinessFeatures,
+  },
   // Service Model
   {
     anchor: 'service-model-assignments',
@@ -616,6 +655,8 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
       'memory',
       'prompt rewrite',
       'history compress',
+      'channel summary',
+      '频道总结',
     ],
     labelKey: 'serviceModel.advanced.title',
     tab: SettingsTabs.ServiceModel,
@@ -749,27 +790,27 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   // Business pages below are rendered by business slots (cloud implementation);
   // their tabs only appear when the business build provides them, so tab
   // visibility via useCategory is the effective gate — no per-item gate needed.
-  // Billing
+  // Subscription plans & invoices
   {
     anchor: 'billing-summary',
     keywords: ['payment method', 'next payment', 'card'],
     labelKey: 'summary.title',
     ns: 'subscription',
-    tab: SettingsTabs.Billing,
+    tab: SettingsTabs.Plans,
   },
   {
     anchor: 'billing-current-plan',
     keywords: ['plan', 'subscription', 'cancel'],
     labelKey: 'currentPlan.title',
     ns: 'subscription',
-    tab: SettingsTabs.Billing,
+    tab: SettingsTabs.Plans,
   },
   {
     anchor: 'billing-history',
     keywords: ['invoice', 'receipt', 'payment history'],
     labelKey: 'billing.history',
     ns: 'subscription',
-    tab: SettingsTabs.Billing,
+    tab: SettingsTabs.Usage,
   },
   // Usage and balance (balance anchors keep their `credits-` ids for old links)
   {

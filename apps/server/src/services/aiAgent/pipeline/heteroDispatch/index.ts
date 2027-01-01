@@ -1,4 +1,5 @@
 import {
+  getHeterogeneousAgentSteerCapability,
   HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR,
   isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
@@ -82,6 +83,16 @@ const dispatchHeteroAgentImpl = async (
   } = input;
 
   const isRemoteHetero = isExternalAgentType(heteroType);
+  const staticSteerCapability = getHeterogeneousAgentSteerCapability(heteroType);
+  let resolvedLiveSteer: boolean | undefined =
+    staticSteerCapability === 'supported'
+      ? true
+      : staticSteerCapability === 'unsupported'
+        ? false
+        : undefined;
+  const onResolvedLiveSteer = (liveSteer: boolean) => {
+    resolvedLiveSteer = liveSteer;
+  };
   const { shareGate } = ctx;
   // A share visitor's run executes as the creator but streams only to the
   // visitor: the gateway registers the op under this id, the token it returns
@@ -248,6 +259,10 @@ const dispatchHeteroAgentImpl = async (
   const childOperation = {
     assistantMessageId,
     heteroType,
+    ...(resolvedLiveSteer !== undefined && { liveSteer: resolvedLiveSteer }),
+    ...(heterogeneousProvider?.authMode && {
+      steerScope: { authMode: heterogeneousProvider.authMode },
+    }),
     hooks: serializedHooks,
     startedAt: new Date().toISOString(),
     ...(isRemoteHetero && remoteDeviceId
@@ -547,13 +562,21 @@ const dispatchHeteroAgentImpl = async (
     // Brain-Hand separation: when the deployment assigns an isolated hidden
     // Brain node, dispatch the CLI to the Brain (`lh device exec` mode for any
     // local provider, or legacy `lobe_cc` MCP proxy for Claude Code).
+    // Only forward a topic's recorded `heteroRunAccount` when it belongs to
+    // the current execution target (`cliDeviceId ?? '__agent__'`), so moving a
+    // topic to another device never carries over a stale per-device override
+    // (such as `device-login`) ahead of the agent's pinned coding plan.
+    const topicRunAccount = prepared.topic?.metadata?.heteroRunAccount;
+    const topicRunAccountTarget = cliDeviceId ?? '__agent__';
+    const topicAccountId =
+      topicRunAccount?.deviceId === topicRunAccountTarget && topicRunAccount.accountId
+        ? topicRunAccount.accountId
+        : undefined;
     const brainRoute =
       !callerToolsRequested && !shareGate
         ? await traceHeteroStage('resolve_brain_route', () =>
             resolveHeteroBrainRoute({
-              ...(prepared.topic?.metadata?.heteroRunAccount?.accountId && {
-                accountId: prepared.topic.metadata.heteroRunAccount.accountId,
-              }),
+              ...(topicAccountId && { accountId: topicAccountId }),
               agentId: resolvedAgentId,
               agentType: heteroType,
               ...(cliDeviceId && { handDeviceId: cliDeviceId }),
@@ -565,6 +588,10 @@ const dispatchHeteroAgentImpl = async (
         : undefined;
 
     if (brainRoute) {
+      const wakeableHandDevice =
+        heteroPlan.kind === 'device-wakeable'
+          ? wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)
+          : undefined;
       failure = await traceHeteroStage('brain_hand_dispatch', () =>
         dispatchBrainHandRun(deps, run, {
           agentConfig,
@@ -573,7 +600,9 @@ const dispatchHeteroAgentImpl = async (
           cliDeviceWorkspaceId,
           handPlan: heteroPlan,
           heteroType,
+          onResolvedLiveSteer,
           prepared,
+          ...(wakeableHandDevice ? { wakeableHandDevice } : {}),
         }),
       );
     } else {
@@ -584,6 +613,8 @@ const dispatchHeteroAgentImpl = async (
               deviceAccessDenied,
               disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
               heteroType,
+              heterogeneousProvider,
+              onResolvedLiveSteer,
               prepared,
             }),
           );
@@ -597,6 +628,7 @@ const dispatchHeteroAgentImpl = async (
               ...cliDispatchParams,
               device: wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)!,
               heteroPlan,
+              onResolvedLiveSteer,
             }),
           );
           break;
@@ -609,13 +641,21 @@ const dispatchHeteroAgentImpl = async (
             break;
           }
           failure = await traceHeteroStage('device_dispatch', () =>
-            dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
+            dispatchToCliDevice(deps, run, {
+              ...cliDispatchParams,
+              heteroPlan,
+              onResolvedLiveSteer,
+            }),
           );
           break;
         }
         default: {
           failure = await traceHeteroStage('device_dispatch', () =>
-            dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
+            dispatchToCliDevice(deps, run, {
+              ...cliDispatchParams,
+              heteroPlan,
+              onResolvedLiveSteer,
+            }),
           );
         }
       }
@@ -640,6 +680,7 @@ const dispatchHeteroAgentImpl = async (
     autoStarted: true,
     createdAt: new Date().toISOString(),
     heteroType,
+    ...(resolvedLiveSteer !== undefined && { liveSteer: resolvedLiveSteer }),
     message: 'Hetero agent dispatched successfully',
     operationId,
     status: 'created',

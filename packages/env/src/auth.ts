@@ -111,6 +111,15 @@ declare global {
       AUTH_ZITADEL_SECRET?: string;
 
       /**
+       * Where LobeHub presents itself to the services that users connect, in place of
+       * `<APP_URL>/oauth/connector`. `<address>/client-metadata.json` serves its Client ID Metadata
+       * Document, and `<address>/callback` passes the browser on to `/oauth/connector/callback` of
+       * LobeHub with the query unchanged. Connectors keep the address that they were authorized
+       * with: when this one goes away or changes, those that use it have to be authorized again.
+       */
+      CONNECTOR_OAUTH_URL?: string;
+
+      /**
        * Internal JWT expiration time for lambda → async calls.
        * Format: number followed by unit (s=seconds, m=minutes, h=hours)
        * Examples: '10s', '1m', '1h'
@@ -125,6 +134,7 @@ declare global {
        * Used for internal service authentication and other cryptographic operations.
        * Must be a JWKS JSON string containing an RS256 RSA key pair.
        * Can be generated using `node scripts/generate-oidc-jwk.mjs`.
+       * Not read when `OIDC_SERVICE_URL` is set: the service has the key, and tells the public part.
        */
       JWKS_KEY?: string;
 
@@ -142,9 +152,10 @@ declare global {
       OIDC_SERVICE_TOKEN?: string;
       /**
        * Internal address of the OIDC service written in Go (see `go/README.md`). When set, it
-       * answers every `/oidc` protocol request, keeps the state and signs the internal tokens;
-       * without it, this server and the provider built into it do. Both use the same tables, so a
-       * deployment can switch either way.
+       * answers every `/oidc` protocol request, keeps the state, signs the internal tokens and
+       * provides the public keys that this server checks tokens with; without it, this server and
+       * the provider built into it do. Both use the same tables, so a deployment can switch either
+       * way.
        */
       OIDC_SERVICE_URL?: string;
     }
@@ -246,6 +257,7 @@ export const getAuthConfig = () => {
       OIDC_SERVICE_URL: z.string().url().optional(),
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
       OIDC_PUBLIC_URL: z.string().url().optional(),
+      CONNECTOR_OAUTH_URL: z.url({ protocol: /^https$/ }).optional(),
 
       // OAuth open platform — every switch is off unless set to `1`
       // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
@@ -357,10 +369,11 @@ export const getAuthConfig = () => {
       CASDOOR_WEBHOOK_SECRET: process.env.CASDOOR_WEBHOOK_SECRET,
 
       JWKS_KEY: process.env.JWKS_KEY,
-      ENABLE_OIDC: !!process.env.JWKS_KEY,
+      ENABLE_OIDC: !!(process.env.JWKS_KEY || process.env.OIDC_SERVICE_URL),
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
       OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
+      CONNECTOR_OAUTH_URL: process.env.CONNECTOR_OAUTH_URL || undefined,
 
       OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
       OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',

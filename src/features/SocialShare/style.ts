@@ -1,102 +1,109 @@
-// oxlint-disable-next-line stylex-migration/no-emotion-styles -- moved verbatim from SharePopover/style.ts; the tile's nested :hover/:disabled span selectors have no StyleX form yet
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  qrcode: css`
-    flex: none;
-    padding: 6px;
-    border-radius: ${cssVar.borderRadius};
-    background: ${cssVar.colorWhite};
-  `,
-  socialGrid: css`
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
-  `,
-  socialIcon: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  socialLabel: css`
-    overflow: hidden;
+import { socialTileMarker } from './markers.stylex';
 
-    max-width: 100%;
+export const styles = stylex.create({
+  qrcode: {
+    flex: 'none',
+    padding: '6px',
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorWhite,
+    backgroundImage: 'none',
+  },
+  socialGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+    gap: '6px',
+  },
+  socialIcon: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  socialLabel: {
+    overflow: 'hidden',
 
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  socialPanel: css`
-    padding: ${densityVars.contentGap};
-    border-radius: ${cssVar.borderRadius};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  socialPreview: css`
-    padding-block: 6px;
-    padding-inline: 8px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusSM};
+    maxWidth: '100%',
 
-    font-size: 12px;
-    line-height: 1.5;
-    color: ${cssVar.colorText};
-    word-break: break-all;
-    white-space: pre-wrap;
+    fontSize: '12px',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  /** Both spans of a tile: `.tile:hover:not(:disabled) span` beats `.tileActive span`. */
+  socialTileText: {
+    color: {
+      default: cssVar.colorTextSecondary,
+      [stylex.when.ancestor(':hover:not(:disabled)', socialTileMarker)]: cssVar.colorText,
+    },
+  },
+  socialTileTextActive: {
+    color: {
+      default: cssVar.colorPrimaryText,
+      [stylex.when.ancestor(':hover:not(:disabled)', socialTileMarker)]: cssVar.colorText,
+    },
+  },
+  socialPanel: {
+    padding: densityTokens['--lobe-density-content-gap'],
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  socialPreview: {
+    paddingBlock: '6px',
+    paddingInline: '8px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusSM,
 
-    background: ${cssVar.colorBgContainer};
-  `,
-  socialTile: css`
-    cursor: pointer;
+    fontSize: '12px',
+    lineHeight: 1.5,
+    color: cssVar.colorText,
+    wordBreak: 'break-all',
+    whiteSpace: 'pre-wrap',
 
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    align-items: center;
-    justify-content: center;
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  socialTile: {
+    cursor: { 'default': 'pointer', ':disabled': 'not-allowed' },
 
-    min-width: 0;
-    min-height: 56px;
-    padding: 6px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+    alignItems: 'center',
+    justifyContent: 'center',
 
-    font: inherit;
+    minWidth: 0,
+    minHeight: '56px',
+    padding: '6px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
 
-    background: transparent;
+    font: 'inherit',
 
-    transition:
-      background 150ms ${cssVar.motionEaseOut},
-      border-color 150ms ${cssVar.motionEaseOut};
+    opacity: { 'default': null, ':disabled': 0.45 },
+    backgroundColor: {
+      'default': 'transparent',
+      ':hover:not(:disabled)': cssVar.colorFillTertiary,
+    },
+    backgroundImage: 'none',
 
-    &:hover:not(:disabled) {
-      background: ${cssVar.colorFillTertiary};
-    }
+    transition: `background 150ms ${cssVar.motionEaseOut}, border-color 150ms ${cssVar.motionEaseOut}`,
 
-    &:hover:not(:disabled) span {
-      color: ${cssVar.colorText};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimaryBorder};
-      outline-offset: -2px;
-    }
-
-    &:disabled {
-      cursor: not-allowed;
-      opacity: 0.45;
-    }
-  `,
-  socialTileActive: css`
-    border-color: ${cssVar.colorPrimaryBorder};
-    background: ${cssVar.colorPrimaryBg};
-
-    span {
-      color: ${cssVar.colorPrimaryText};
-    }
-  `,
-}));
+    outline: { 'default': null, ':focus-visible': `2px solid ${cssVar.colorPrimaryBorder}` },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
+  },
+  socialTileActive: {
+    borderColor: cssVar.colorPrimaryBorder,
+    backgroundColor: {
+      'default': cssVar.colorPrimaryBg,
+      ':hover:not(:disabled)': cssVar.colorFillTertiary,
+    },
+  },
+});

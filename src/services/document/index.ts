@@ -1,5 +1,6 @@
 import { isCountedAuthoredDocumentFileType } from '@lobechat/const';
 import { type DocumentItem } from '@lobechat/database/schemas';
+import type { DocumentSizeInfo } from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import type {
@@ -237,7 +238,11 @@ export class DocumentService {
     return serializeHistoryComparison(result);
   }
 
-  async getDocumentById(id: string, uniqueKey?: string): Promise<DocumentItem | undefined> {
+  /** The stored document, with its size against the plan (`size`) when the server measured it. */
+  async getDocumentById(
+    id: string,
+    uniqueKey?: string,
+  ): Promise<(DocumentItem & { size?: DocumentSizeInfo }) | undefined> {
     if (uniqueKey) {
       // Use fixed key so switching documents cancels the previous request
       // This prevents race conditions where old document's data overwrites new document's editor
@@ -306,6 +311,14 @@ export class DocumentService {
     return {
       savedAt: result.savedAt instanceof Date ? result.savedAt.toISOString() : result.savedAt,
     };
+  }
+
+  /**
+   * Leaves a page's room the size limit blocked, so its members trim the page
+   * alone on its stored body. `dropped: false` when the room is no longer blocked.
+   */
+  async leaveBlockedRoom(id: string) {
+    return lambdaClient.document.leaveBlockedRoom.mutate({ id });
   }
 
   /** Store a page's live collaboration room as a version; false when it has no live room. */

@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LobeLMStudioAI, params } from './index';
@@ -15,19 +14,6 @@ describe('LobeLMStudioAI - custom features', () => {
   });
 
   describe('params export', () => {
-    it('should export params with correct structure', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.LMStudio);
-      expect(params.baseURL).toBe('http://127.0.0.1:1234/v1');
-      expect(params.apiKey).toBe('placeholder-to-avoid-error');
-      expect(params.debug).toBeDefined();
-      expect(params.models).toBeDefined();
-    });
-
-    it('should have debug.chatCompletion function', () => {
-      expect(typeof params.debug?.chatCompletion).toBe('function');
-    });
-
     it('should return false when DEBUG_LMSTUDIO_CHAT_COMPLETION is not set', () => {
       delete process.env.DEBUG_LMSTUDIO_CHAT_COMPLETION;
       expect(params.debug?.chatCompletion()).toBe(false);

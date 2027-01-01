@@ -4,11 +4,10 @@ import { RequestTrigger } from '@lobechat/types';
 import type { InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';
 
-import { isWebhookEnabled } from '../../featureGate';
 import type { InboundWebhookKindHandler } from '../types';
 import { parseGenericDelivery } from './delivery';
 import { presentedToken, tokenMatches } from './token';
-import { buildGenericWebhookPrompt, MAX_EVENTS_PER_PROMPT } from './wakePrompt';
+import { buildGenericWebhookPrompt } from './wakePrompt';
 
 /** The thread key of the Topic every call of a `reuse` webhook shares; a caller's key is never empty. */
 const SHARED_THREAD = '';
@@ -38,20 +37,6 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
       : { body: { id, status: 'accepted' }, status: 202 },
   canCheck: false,
   groupKey: groupKeyOf,
-  /**
-   * The oldest group this wake has not given up on: a thread's oldest waiting calls, or all calls
-   * without a thread, as many as one wake-up message carries. One wake runs one group; the rest
-   * stay pending for the next wake.
-   */
-  groupSignals(row, signals, exclude) {
-    const first = signals.find((signal) => !exclude.has(groupKeyOf(row, signal)));
-    if (!first) return [];
-    const key = groupKeyOf(row, first);
-    return signals
-      .filter((signal) => groupKeyOf(row, signal) === key)
-      .slice(0, MAX_EVENTS_PER_PROMPT);
-  },
-  isEnabled: isWebhookEnabled,
   async parseDelivery(ctx, request) {
     if (ctx.row.status === 'paused')
       return { response: { error: 'Webhook is paused' }, status: 409 };

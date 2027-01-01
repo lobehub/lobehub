@@ -37,9 +37,9 @@ const isDisplayMode = (value: unknown): value is 'inline' | 'fullscreen' =>
  * client that opens the conversation reads the view and makes its calls
  * through the server, to that device.
  *
- * Keep a view only while the caller's `mcp_apps` flag is on and the device's
- * client serves views (`supportedMcpFeatures` includes `'apps'`): any other
- * result reads as plain, as it did before views were relayed.
+ * Keep a view only while the device's client serves views
+ * (`supportedMcpFeatures` includes `'apps'`): any other result reads as plain,
+ * as it did before views were relayed.
  */
 export const relayDeviceViewState = async <T>(
   state: T,

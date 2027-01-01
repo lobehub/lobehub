@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Center, cssVar, Flexbox, Spin } from '@lobehub/ui';
+import { Button, Center, cssVar, Flexbox } from '@lobehub/ui';
 import { VirtuosoMasonry } from '@virtuoso.dev/masonry';
 import { SearchIcon } from 'lucide-react';
 import { memo, type UIEvent, useCallback, useMemo, useRef, useState } from 'react';
@@ -21,9 +21,11 @@ import {
 import { useExplorerSearchResults } from './hooks/useExplorerSearchResults';
 import { useExplorerSelectionActions } from './hooks/useExplorerSelection';
 import ListViewHeader from './ListView/ListViewHeader';
+import ListViewSkeleton from './ListView/Skeleton';
 import VirtualizedFileList from './ListView/VirtualizedFileList';
 import MasonryItemWrapper from './MasonryView/MasonryItem/MasonryItemWrapper';
 import SelectionToolbar from './MasonryView/SelectionToolbar';
+import MasonryViewSkeleton from './MasonryView/Skeleton';
 import { useContainerMasonryColumnCount } from './useMasonryColumnCount';
 
 const SearchResultsOverlay = memo(() => {
@@ -104,9 +106,11 @@ const SearchResultsOverlay = memo(() => {
       }}
     >
       {isLoading ? (
-        <Center height="100%">
-          <Spin size="large" />
-        </Center>
+        viewMode === 'list' ? (
+          <ListViewSkeleton columnWidths={columnWidths} count={10} isWorkspace={isWorkspace} />
+        ) : (
+          <MasonryViewSkeleton columnCount={columnCount} />
+        )
       ) : error && data.length === 0 ? (
         // A failed search fetch used to fall through to the "no results" state, telling
         // the user their query matched nothing when the request actually errored

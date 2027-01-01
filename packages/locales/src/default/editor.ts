@@ -79,6 +79,7 @@ export default {
   'slash.tex': 'TeX formula',
   'slash.translate': 'Translate',
   'slash.video': 'Video',
+  'documentFrontmatter.title': 'Metadata',
   'skillFrontmatter.edit': 'Edit metadata',
   'skillFrontmatter.empty': 'No metadata',
   'skillFrontmatter.invalid.descriptionInvalid': 'Description must be single-line text.',

@@ -27,6 +27,13 @@ export const LLM_RELAY_CAPABILITY = 'llm_relay@1';
  */
 export const CLIENT_LLM_WAIT_CAPABILITY = 'llm_client_wait@1';
 
+/**
+ * Declared by a client that also runs the relayed attempts of the Go engine's
+ * runs. The first clients that followed such runs ignored `llm_execute`, so
+ * neither the server nor the gateway hands them one without this.
+ */
+export const GO_LLM_RELAY_CAPABILITY = 'go_llm_relay@1';
+
 /** Header carrying the per-call lease token on the relay endpoints. */
 export const LLM_RELAY_LEASE_HEADER = 'x-llm-relay-lease';
 

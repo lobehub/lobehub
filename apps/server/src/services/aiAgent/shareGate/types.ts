@@ -6,11 +6,11 @@ import type { AgentShareConfig } from '@/database/schemas';
 /**
  * Server-side gate for shared-agent visitor conversations.
  *
- * Built exclusively by the shareChat router after the share access check —
- * never from client input. The gate is applied at operation-build time inside
+ * Built exclusively on the server after the share access check — never from
+ * client input. The gate is applied at operation-build time inside
  * `AiAgentService.execAgent`, so the restricted tool/memory/file surface is
- * snapshotted into the operation state and every later step inherits it
- * without the context engine knowing about shares.
+ * snapshotted into the operation state and every later step inherits it without
+ * the context engine knowing about shares.
  */
 export interface AgentShareGate {
   agentId: string;
@@ -39,6 +39,8 @@ export interface AgentShareGate {
    * or an agent delete + recreate.
    */
   shareId: string;
+  /** Resolved together with {@link canUseDevice}; see {@link AgentShareVisitorContext.visitorFence}. */
+  visitorFence?: AgentShareVisitorContext['visitorFence'];
   visitorScope?: AgentShareVisitorContext['visitorScope'];
   /**
    * The signed-in visitor driving this run. Recorded on `topics.senderId` and
@@ -73,6 +75,8 @@ export interface ShareDataToolPermissions {
    */
   skillGrants?: string[];
   toolGrants?: AgentShareToolGrant[];
+  /** {@link AgentShareGate.visitorFence}: of the device tools, only local-system runs behind it. */
+  visitorFence?: AgentShareVisitorContext['visitorFence'];
 }
 
 /**

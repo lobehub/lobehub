@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -62,6 +66,32 @@ describe('task comment attribution', () => {
       id: 'T-1',
     });
     expect(client.topic.getTopicDetail.query).not.toHaveBeenCalled();
+  });
+
+  it('reads a comment of several lines from a file', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'lh-task-comment-'));
+    const file = path.join(dir, 'comment.md');
+    const content = `# Title\n\n${'Long body. '.repeat(1000)}`;
+    writeFileSync(file, content);
+
+    try {
+      await createProgram().parseAsync(['node', 'test', 'task', 'comment', 'T-1', '-F', file]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+
+    expect(client.task.addComment.mutate).toHaveBeenCalledWith({ content, id: 'T-1' });
+  });
+
+  it.each([
+    [[], 'The comment is empty'],
+    [['-m', '  '], 'The comment is empty'],
+    [['-m', 'a', '-F', 'b.md'], 'not both'],
+  ])('refuses %j before posting', async (args, message) => {
+    await expect(
+      createProgram().parseAsync(['node', 'test', 'task', 'comment', 'T-1', ...args]),
+    ).rejects.toThrow(message);
+    expect(client.task.addComment.mutate).not.toHaveBeenCalled();
   });
 
   it('uses the executing agent, not the task assignee', async () => {

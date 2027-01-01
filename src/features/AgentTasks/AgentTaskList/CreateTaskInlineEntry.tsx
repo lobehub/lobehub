@@ -12,6 +12,7 @@ import {
   Flexbox,
   Icon,
   Text,
+  textStyles,
   toast,
 } from '@lobehub/ui';
 import { $getRoot } from 'lexical';
@@ -43,6 +44,7 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { shinyTextStyles } from '@/styles';
 import { useDensityTokens } from '@/styles/density';
+import { sx } from '@/styles/sx';
 
 import ScheduleChip from '../CreateTaskModal/ScheduleChip';
 import {
@@ -1026,7 +1028,9 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                   // Same shimmer every other "a model is working on this" label in
                   // the app uses, so the wait reads as the product thinking rather
                   // than as the button having gone inert.
-                  <span className={shinyTextStyles.shinyText}>{t('taskIntent.analyzing')}</span>
+                  <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+                    {t('taskIntent.analyzing')}
+                  </span>
                 ) : (
                   t(schedule ? 'createTask.submitScheduled' : 'createTask.submit')
                 )}

@@ -132,8 +132,10 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
         channelId: route.channelId,
         channelTitle: route.channelTitle,
         enabled: route.enabled,
+        ...(route.fallback && { fallback: true }),
         id: route.id,
         instructions: route.instructions,
+        ...(route.isDirect ? { isDirect: true } : {}),
         threadId: route.threadId,
         threadTitle: route.threadTitle,
       }))
@@ -147,6 +149,7 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
     createdAt: item.createdAt,
     deliversTo,
     endpoint: item.endpoint,
+    ...(item.hiddenRouteCount ? { hiddenRouteCount: item.hiddenRouteCount } : {}),
     id: item.id,
     identifier: item.identifier,
     instructions: item.instructions,
@@ -319,15 +322,13 @@ export class WebhookExecutionRuntime {
   setWebhookRoute = (args: SetWebhookRouteArgs) =>
     this.result(async (): Promise<WebhookRouteState> => {
       const current = await this.own(args.webhookId);
-      const instructions = args.instructions?.trim();
-      if (!instructions)
-        throw new WebhookToolError('bad_request', 'Route instructions cannot be empty.');
+      const instructions = args.instructions === undefined ? undefined : args.instructions.trim();
       const target = await this.resolveRouteTarget(args.target);
       const enabled = args.enabled ?? true;
       const { item, route } = await this.service.upsertRoute(current.id, {
         channelId: target.channelId,
         enabled,
-        instructions,
+        ...(instructions !== undefined && { instructions }),
         ...(target.threadId ? { threadId: target.threadId } : {}),
       });
       return {
@@ -335,8 +336,10 @@ export class WebhookExecutionRuntime {
           channelId: route.channelId,
           channelTitle: route.channelTitle,
           enabled: route.enabled,
+          ...(route.fallback && { fallback: true }),
           id: route.id,
           instructions: route.instructions,
+          ...(route.isDirect ? { isDirect: true } : {}),
           threadId: route.threadId,
           threadTitle: route.threadTitle,
         },

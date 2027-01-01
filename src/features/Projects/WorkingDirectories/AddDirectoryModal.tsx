@@ -53,10 +53,9 @@ function AddDirectoryContent({
     ? fixedDevice?.friendlyName || fixedDevice?.hostname || initialDeviceId
     : undefined;
   const [path, setPath] = useState('');
-  // An online machine is browsed for the folder; typing the path is the fallback.
-  const [manual, setManual] = useState(false);
   const device = devices.find((item) => item.deviceId === deviceId);
-  const browsable = !!device?.online && !manual;
+  // An online machine is browsed for the folder; an offline one takes a typed path.
+  const browsable = !!device?.online;
   const deviceOptions = useDeviceSelectOptions(devices, deviceId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -112,7 +111,6 @@ function AddDirectoryContent({
             value={deviceId}
             onChange={(id) => {
               setDevice(id ?? '');
-              setManual(false);
               setError(undefined);
             }}
           />
@@ -126,15 +124,9 @@ function AddDirectoryContent({
           loading={pending}
           onCancel={close}
           onSelect={(picked) => void save(picked)}
-          onManual={(typed) => {
-            setPath(typed);
-            setError(undefined);
-            setManual(true);
-          }}
         />
       ) : (
         <ManualPath
-          canBrowse={!!device?.online}
           deviceId={deviceId}
           environmentId={environmentId}
           error={error}
@@ -144,7 +136,6 @@ function AddDirectoryContent({
           submitLabel={t(
             initialDeviceId ? 'settings.setDeviceDirectory' : 'settings.addExecutionEnvironment',
           )}
-          onBrowse={() => setManual(false)}
           onCancel={close}
           onSave={() => void save(path)}
           onChange={(next) => {
@@ -165,14 +156,12 @@ function AddDirectoryContent({
   );
 }
 
-/** The typed-path form: for an offline machine, or when the person chose to type it. */
+/** The typed-path form, for a machine that is offline or not picked yet. */
 const ManualPath = ({
-  canBrowse,
   deviceId,
   environmentId,
   error,
   errorMessage,
-  onBrowse,
   onCancel,
   onChange,
   onSave,
@@ -180,12 +169,10 @@ const ManualPath = ({
   pending,
   submitLabel,
 }: {
-  canBrowse: boolean;
   deviceId: string;
   environmentId: string;
   error: unknown;
   errorMessage?: string;
-  onBrowse: () => void;
   onCancel: () => void;
   onChange: (path: string) => void;
   onSave: () => void;
@@ -194,7 +181,6 @@ const ManualPath = ({
   submitLabel: string;
 }) => {
   const { t } = useTranslation('project');
-  const { t: tDevice } = useTranslation('device');
   return (
     <>
       <Text>{t('directories.path')}</Text>
@@ -214,27 +200,18 @@ const ManualPath = ({
           type="error"
         />
       ) : null}
-      <Flexbox horizontal align="center" gap={8} justify="space-between">
-        <div>
-          {canBrowse && (
-            <Button disabled={pending} onClick={onBrowse}>
-              {tDevice('workingDirectory.browseFolders')}
-            </Button>
-          )}
-        </div>
-        <Flexbox horizontal gap={8}>
-          <Button disabled={pending} onClick={onCancel}>
-            {t('cancel', { ns: 'common' })}
-          </Button>
-          <Button
-            disabled={!environmentId || !deviceId || !path.trim()}
-            loading={pending}
-            variant="primary"
-            onClick={onSave}
-          >
-            {submitLabel}
-          </Button>
-        </Flexbox>
+      <Flexbox horizontal gap={8} justify="flex-end">
+        <Button disabled={pending} onClick={onCancel}>
+          {t('cancel', { ns: 'common' })}
+        </Button>
+        <Button
+          disabled={!environmentId || !deviceId || !path.trim()}
+          loading={pending}
+          variant="primary"
+          onClick={onSave}
+        >
+          {submitLabel}
+        </Button>
       </Flexbox>
     </>
   );

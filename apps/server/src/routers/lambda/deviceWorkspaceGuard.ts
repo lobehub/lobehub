@@ -1,8 +1,17 @@
+import { isHiddenBrainDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import type { DeviceModel } from '@/database/models/device';
 import { isPathWithinRoot } from '@/server/services/deviceGateway';
+
+/**
+ * Refuse any user-initiated operation (terminal, tunnel, file browse, git,
+ * CLI maintenance, `lh device exec`, or registration edit) against a hidden
+ * coding-plan Brain node.
+ */
+export const HIDDEN_BRAIN_OPERABLE_REFUSAL =
+  'This platform-managed Brain node does not allow direct terminal, file, or command access.';
 
 /**
  * Registration edits are limited to the enrolling member and workspace owners.
@@ -285,5 +294,8 @@ export const assertWorkspaceDeviceVisible = async (
   const device = await deviceModel.findWorkspaceDeviceById(deviceId);
   if (!device) {
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+  }
+  if (isHiddenBrainDevice(device)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
   }
 };

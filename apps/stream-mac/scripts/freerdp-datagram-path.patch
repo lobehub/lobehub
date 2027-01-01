@@ -1,0 +1,199 @@
+diff --color -ruN a/freerdp-3.35.1/include/freerdp/transport_io.h b/freerdp-3.35.1/include/freerdp/transport_io.h
+--- a/include/freerdp/transport_io.h	2026-12-28 22:00:07
++++ b/include/freerdp/transport_io.h	2026-12-31 04:05:29
+@@ -108,6 +108,11 @@
+ 	 */
+ 	typedef BOOL (*pTransportAttachLayer)(rdpTransport* transport, rdpTransportLayer* layer);
+ 
++	/** A connected datagram socket for RDP-UDP (multitransport), or -1 to decline it. When set,
++	 * multitransport uses only what this returns and never resolves or dials an address.
++	 * The connection takes ownership of the socket. (LobeHub patch) */
++	typedef int (*pDatagramConnect)(rdpContext* context);
++
+ 	struct rdp_transport_io
+ 	{
+ 		WINPR_ATTR_NODISCARD pTCPConnect TCPConnect;
+@@ -122,7 +127,8 @@
+ 		WINPR_ATTR_NODISCARD pTransportSetBlockingMode SetBlockingMode; /** @since version 3.3.0 */
+ 		WINPR_ATTR_NODISCARD pTransportConnectLayer ConnectLayer;       /** @since 3.9.0 */
+ 		WINPR_ATTR_NODISCARD pTransportAttachLayer AttachLayer;         /** @since 3.9.0 */
+-		UINT64 reserved[64 - 12];                  /* Reserve some space for ABI compatibility */
++		WINPR_ATTR_NODISCARD pDatagramConnect DatagramConnect;         /** LobeHub patch */
++		UINT64 reserved[64 - 13];                  /* Reserve some space for ABI compatibility */
+ 	};
+ 	typedef struct rdp_transport_io rdpTransportIo;
+ 
+diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/multitransport.c b/freerdp-3.35.1/libfreerdp/core/multitransport.c
+--- a/libfreerdp/core/multitransport.c	2026-12-28 22:00:07
++++ b/libfreerdp/core/multitransport.c	2026-12-31 04:06:06
+@@ -29,6 +29,7 @@
+ #endif
+ #include <freerdp/log.h>
+ #include <freerdp/multitransport.h>
++#include <freerdp/transport_io.h>
+ #include <freerdp/channels/drdynvc.h>
+ 
+ #include "settings.h"
+@@ -377,6 +378,47 @@
+ 	{
+ 		WLog_INFO(TAG, "declining UDP, the main connection does not use TLS");
+ 		return multitransport_decline(multi, reqId);
++	}
++
++	/* LobeHub patch: the embedder carries the datagrams on a path of its own. Nothing is resolved
++	 * or dialed, whatever the proxy, gateway or server address settings say. */
++	const rdpTransportIo* io = freerdp_get_io_callbacks(rdp->context);
++	if (io && io->DatagramConnect)
++	{
++		const int fd = io->DatagramConnect(rdp->context);
++		if (fd < 0)
++		{
++			WLog_INFO(TAG, "declining UDP, the embedder has no datagram path");
++			return multitransport_decline(multi, reqId);
++		}
++
++		rdpEmt* emt = rdpemt_new(WLog_Get(TAG), reqId, cookie,
++		                         freerdp_settings_get_string(settings, FreeRDP_ServerHostname),
++		                         publicKey, publicKeyLength, multitransport_tunnel_event, multi);
++		if (!emt)
++		{
++			closesocket((SOCKET)fd);
++			return multitransport_decline(multi, reqId);
++		}
++
++		EnterCriticalSection(&multi->lock);
++		multi->reliable = emt;
++		multi->reliableState = FREERDP_MULTITRANSPORT_TUNNEL_PENDING;
++		multi->reliableResponseSent = FALSE;
++		LeaveCriticalSection(&multi->lock);
++
++		if (!rdpemt_start_fd(emt, (SOCKET)fd))
++		{
++			EnterCriticalSection(&multi->lock);
++			multi->reliable = nullptr;
++			multi->reliableState = FREERDP_MULTITRANSPORT_TUNNEL_NONE;
++			LeaveCriticalSection(&multi->lock);
++			rdpemt_free(emt);
++			return multitransport_decline(multi, reqId);
++		}
++
++		WLog_INFO(TAG, "setting up a reliable UDP tunnel on the embedder's datagram path for request %" PRIu32, reqId);
++		return STATE_RUN_SUCCESS;
+ 	}
+ 
+ 	if (freerdp_settings_get_uint32(settings, FreeRDP_ProxyType) != PROXY_TYPE_NONE)
+diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpemt.c b/freerdp-3.35.1/libfreerdp/core/rdpemt.c
+--- a/libfreerdp/core/rdpemt.c	2026-12-28 22:00:07
++++ b/libfreerdp/core/rdpemt.c	2026-12-31 04:05:59
+@@ -1599,6 +1599,18 @@
+ 	return emt->thread != nullptr;
+ }
+ 
++BOOL rdpemt_start_fd(rdpEmt* emt, SOCKET sockfd)
++{
++	WINPR_ASSERT(emt);
++
++	emt->started = GetTickCount64();
++	if (!rdpudp_connect_fd(emt->udp, sockfd))
++		return FALSE;
++
++	emt->thread = CreateThread(nullptr, 0, emt_thread, emt, 0, nullptr);
++	return emt->thread != nullptr;
++}
++
+ BOOL rdpemt_start_gateway(rdpEmt* emt, const rdpGatewayUdpInfo* gateway)
+ {
+ 	WINPR_ASSERT(emt);
+diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpemt.h b/freerdp-3.35.1/libfreerdp/core/rdpemt.h
+--- a/libfreerdp/core/rdpemt.h	2026-12-28 22:00:07
++++ b/libfreerdp/core/rdpemt.h	2026-12-31 04:05:59
+@@ -92,6 +92,11 @@
+ WINPR_ATTR_NODISCARD
+ FREERDP_LOCAL BOOL rdpemt_start(rdpEmt* emt, const struct sockaddr* addr, size_t addrlen);
+ 
++/** Client: starts the tunnel on a connected datagram socket the embedder relays; takes ownership
++ * of the socket. (LobeHub patch) */
++WINPR_ATTR_NODISCARD
++FREERDP_LOCAL BOOL rdpemt_start_fd(rdpEmt* emt, SOCKET sockfd);
++
+ /** Client: starts the tunnel over an [MS-TSGU] RDGUDP side channel to the RD Gateway. */
+ WINPR_ATTR_NODISCARD
+ FREERDP_LOCAL BOOL rdpemt_start_gateway(rdpEmt* emt, const rdpGatewayUdpInfo* gateway);
+@@ -208,6 +213,13 @@
+                                 WINPR_ATTR_UNUSED const struct sockaddr* addr,
+                                 WINPR_ATTR_UNUSED size_t addrlen)
+ {
++	return FALSE;
++}
++
++WINPR_ATTR_NODISCARD
++static inline BOOL rdpemt_start_fd(WINPR_ATTR_UNUSED rdpEmt* emt, SOCKET sockfd)
++{
++	closesocket(sockfd);
+ 	return FALSE;
+ }
+ 
+diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpudp.c b/freerdp-3.35.1/libfreerdp/core/rdpudp.c
+--- a/libfreerdp/core/rdpudp.c	2026-12-28 22:00:07
++++ b/libfreerdp/core/rdpudp.c	2026-12-31 05:05:04
+@@ -86,6 +86,8 @@
+ 
+ #define RDPUDP_MTU 1232
+ #define RDPUDP_MIN_MTU 1132
++/* LobeHub patch: rdpudp_connect_fd's MTU (MS-RDPEUDP allows 1132..1232). */
++#define RDPUDP_EMBEDDER_MTU 1160
+ 
+ /* What this side advertises in uReceiveWindowSize (versions 1 and 2). */
+ #define RDPUDP_RECEIVE_WINDOW 64
+@@ -3203,6 +3205,35 @@
+ 		WLog_Print(udp->log, WLOG_ERROR, "failed to connect the UDP socket");
+ 		return FALSE;
+ 	}
++
++	if (!set_non_blocking(udp->sockfd))
++		return FALSE;
++
++	udp->state = RDPUDP_STATE_SYN_SENT;
++	udp->lastReceived = now_ms(udp);
++	return send_syn(udp);
++}
++
++BOOL rdpudp_connect_fd(rdpUdp* udp, SOCKET sockfd)
++{
++	WINPR_ASSERT(udp);
++
++	if ((udp->state != RDPUDP_STATE_CLOSED) || (udp->sockfd != INVALID_SOCKET))
++	{
++		closesocket(sockfd);
++		return FALSE;
++	}
++
++	udp->sockfd = sockfd;
++	udp->ownsSocket = TRUE;
++	/* The embedder's datagram path wraps each datagram again (LobeHub: RTP and SRTP on a WebRTC
++	 * media track, maybe through TURN): a smaller MTU keeps that packet within 1280 bytes. */
++	udp->mtu = RDPUDP_EMBEDDER_MTU;
++
++	const UINT32 optval = RDPUDP_RECEIVE_BUFFER;
++	if (_setsockopt(udp->sockfd, SOL_SOCKET, SO_RCVBUF, (const char*)&optval,
++	                WINPR_ASSERTING_INT_CAST(int, sizeof(optval))) != 0)
++		WLog_Print(udp->log, WLOG_WARN, "setsockopt() SOL_SOCKET, SO_RCVBUF failed");
+ 
+ 	if (!set_non_blocking(udp->sockfd))
+ 		return FALSE;
+diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpudp.h b/freerdp-3.35.1/libfreerdp/core/rdpudp.h
+--- a/libfreerdp/core/rdpudp.h	2026-12-28 22:00:07
++++ b/libfreerdp/core/rdpudp.h	2026-12-31 04:05:59
+@@ -72,6 +72,12 @@
+ WINPR_ATTR_NODISCARD
+ FREERDP_LOCAL BOOL rdpudp_connect(rdpUdp* udp, const struct sockaddr* addr, size_t addrlen);
+ 
++/** Client: starts the handshake on a datagram socket that is already connected (any family, such as
++ * one end of an AF_UNIX SOCK_DGRAM pair the embedder relays). Takes ownership of the socket, also on
++ * failure. (LobeHub patch) */
++WINPR_ATTR_NODISCARD
++FREERDP_LOCAL BOOL rdpudp_connect_fd(rdpUdp* udp, SOCKET sockfd);
++
+ /** Client (socketless, e.g. over [MS-TSGU] RDGUDP): sends datagrams via \b send and expects
+  *  incoming datagrams via rdpudp_receive(). \b maxMtu caps the offered/negotiated MTU
+  *  (0 uses the default RDP-UDP MTU). */

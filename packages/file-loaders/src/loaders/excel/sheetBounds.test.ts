@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as xlsx from 'xlsx';
 
-import { clampSheetRefToData, MAX_SHEET_CELLS } from './sheetBounds';
+import { clampSheetRefToData } from './sheetBounds';
 
 const sheetWith = (ref: string, cells: Record<string, xlsx.CellObject>): xlsx.WorkSheet => ({
   '!ref': ref,
@@ -132,9 +132,5 @@ describe('clampSheetRefToData', () => {
     const ws = sheetWith('A1:Z100', { A1: { t: 's', v: 'h' }, J10: { t: 's', v: 't' } });
 
     expect(() => clampSheetRefToData(ws, { maxCells: 100 })).not.toThrow();
-  });
-
-  it('defaults to a 5,000,000 cell budget', () => {
-    expect(MAX_SHEET_CELLS).toBe(5_000_000);
   });
 });

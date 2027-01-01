@@ -244,3 +244,127 @@ describe('liveRefreshInterval', () => {
     expect(liveRefreshInterval('live', 0)).toBe(0);
   });
 });
+
+describe('RealtimeHub with the gateway of a second engine', () => {
+  const views = (hub: RealtimeHub) => {
+    const heard = { channel: vi.fn(), run: vi.fn() };
+    hub.subscribe({ kind: 'channel' }, heard.channel);
+    hub.subscribe({ kind: 'operation', topicId: 't' }, heard.run);
+    return heard;
+  };
+  const running = {
+    meta: { topicId: 't' },
+    operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+    status: 'running',
+  };
+
+  it('has one status for everything while there is no second gateway', () => {
+    const mux = fakeMux();
+    const hub = hubFor(mux);
+    expect(hub.runStatus).toBe(hub.status);
+    hub.ensure();
+    for (const status of ['connected', 'disconnected', 'connected'] as const) {
+      mux.setStatus(status);
+      expect(hub.runStatus).toBe(hub.status);
+    }
+  });
+
+  it('hears of its runs, also without a gateway of the first engine', () => {
+    vi.useFakeTimers();
+    for (const first of [fakeMux('connected'), undefined]) {
+      const second = fakeMux('connected');
+      const hub = hubFor(first);
+      hub.ensure();
+      hub.follow(second as unknown as GatewayMuxClient);
+      hub.follow(second as unknown as GatewayMuxClient);
+      const { channel, run } = views(hub);
+
+      second.emit('lifecycle', running);
+      vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
+
+      expect(run.mock.calls.map(([event]) => event.operationId)).toEqual([
+        'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+        'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      ]);
+      expect(channel).not.toHaveBeenCalled();
+    }
+    vi.useRealTimers();
+  });
+
+  it('asks the views of runs to read again each time it comes up', () => {
+    const second = fakeMux('connecting');
+    const hub = hubFor(fakeMux('connected'));
+    hub.ensure();
+    const { channel, run } = views(hub);
+    hub.follow(second as unknown as GatewayMuxClient);
+
+    second.setStatus('connected');
+    second.setStatus('disconnected');
+    second.setStatus('connected');
+
+    expect(run.mock.calls).toEqual([[{ kind: 'resync' }], [{ kind: 'resync' }]]);
+    expect(channel).not.toHaveBeenCalled();
+  });
+
+  it('lets only the views of runs poll at their own pace while it is down', () => {
+    const second = fakeMux('connected');
+    const hub = hubFor(fakeMux('connected'));
+    hub.ensure();
+    const changed = vi.fn();
+    hub.subscribeStatus(changed);
+    hub.follow(second as unknown as GatewayMuxClient);
+    expect([hub.status, hub.runStatus]).toEqual(['live', 'live']);
+
+    changed.mockClear();
+    second.setStatus('disconnected');
+    expect([hub.status, hub.runStatus]).toEqual(['live', 'connecting']);
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it('dates the last notice of each topic, heard or not, only while live', () => {
+    const now = vi.spyOn(Date, 'now');
+    const mux = fakeMux();
+    const hub = hubFor(mux);
+    hub.ensure();
+    const GOALS = { kind: 'user', topic: 'goals' } as const;
+    const TASKS = { kind: 'user', topic: 'tasks' } as const;
+    expect(hub.noticedAt([GOALS])).toBeUndefined();
+
+    now.mockReturnValue(100);
+    mux.setStatus('connected');
+    expect(hub.noticedAt([GOALS])).toBe(100);
+
+    // No view listens to `goals`: its notice still dates every copy read before it.
+    now.mockReturnValue(200);
+    mux.emit('user_changed', { topic: 'goals' });
+    expect(hub.noticedAt([GOALS])).toBe(200);
+    expect(hub.noticedAt([TASKS])).toBe(100);
+    expect(hub.noticedAt([TASKS, GOALS])).toBe(200);
+
+    // A run-only socket coming back says nothing of the user's notices.
+    const second = fakeMux('connecting');
+    hub.follow(second as unknown as GatewayMuxClient);
+    now.mockReturnValue(300);
+    second.setStatus('connected');
+    expect(hub.noticedAt([TASKS])).toBe(100);
+    expect(hub.noticedAt([{ kind: 'operation' }])).toBe(300);
+
+    mux.setStatus('disconnected');
+    expect(hub.noticedAt([GOALS])).toBeUndefined();
+    now.mockRestore();
+  });
+
+  it('forgets it after a reset', () => {
+    const second = fakeMux('connected');
+    const hub = hubFor(fakeMux('connected'));
+    hub.ensure();
+    hub.follow(second as unknown as GatewayMuxClient);
+    hub.reset();
+    hub.ensure();
+    const { run } = views(hub);
+    second.emit('lifecycle', running);
+    second.setStatus('disconnected');
+    expect(run).not.toHaveBeenCalled();
+    expect(hub.runStatus).toBe('live');
+  });
+});

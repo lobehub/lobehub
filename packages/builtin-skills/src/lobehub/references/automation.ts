@@ -1,6 +1,6 @@
 const content = `# lh automation (alias: lh automations) - Automations (MCP Events subscriptions)
 
-An automation runs an agent when a connector (MCP server) reports an event: an agent subscribed to that event in a conversation, and each event wakes it with what happened. Automations are not webhooks; custom webhook URLs are managed with \`lh webhook\` (see \`references/webhook\`). \`lh automation\` refuses a custom webhook's id and names the \`lh webhook\` command to use.
+An automation runs an agent when a connector (MCP server) reports an event: an agent subscribed to that event in a conversation, and each event wakes it with what happened. Automations are not webhooks; custom webhook URLs are managed with \`lh webhook\` (see \`references/webhook.md\`). \`lh automation\` refuses a custom webhook's id and names the \`lh webhook\` command to use.
 
 Creating an automation stays a conversation action: ask the agent to subscribe to the event. Changing what it follows (event, filter) means subscribing again and deleting the old one.
 

@@ -43,6 +43,7 @@ import { briefs, tasks } from '../schemas/task';
 import { acceptances } from '../schemas/verify';
 import { works, workVersions } from '../schemas/work';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { announceGoalChange } from '../utils/goalChanges';
 import { notTrashed } from '../utils/softDelete';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import { assertContainerEdge } from './goalEdgeRules';
@@ -131,7 +132,11 @@ export class GoalGraphModel {
     return goal;
   };
 
-  private appendEvent = async (tx: Transaction, goalId: string, input: EventInput) => {
+  private appendEvent = async (
+    tx: LobeChatDatabase | Transaction,
+    goalId: string,
+    input: EventInput,
+  ) => {
     const actor = this.actor ?? { id: this.userId, type: 'user' as const };
     const [event] = await tx
       .insert(goalEvents)
@@ -142,6 +147,7 @@ export class GoalGraphModel {
         goalId,
       })
       .returning();
+    announceGoalChange(goalId); // every graph write records an event: views showing it re-read
     return event;
   };
 
@@ -383,13 +389,10 @@ export class GoalGraphModel {
           : to === 'failed' || to === 'canceled'
             ? 'rejected'
             : 'updated';
-    await this.db.insert(goalEvents).values({
-      actorId: this.actor?.id ?? this.userId,
-      actorType: this.actor?.type ?? 'user',
+    await this.appendEvent(this.db, goalId, {
       entityId: goalId,
       entityType: 'goal',
       eventType,
-      goalId,
       reason: reason ?? `status ${from} → ${to}`,
     });
   };
@@ -403,13 +406,10 @@ export class GoalGraphModel {
     goalId: string,
     input: { operationId?: string; reason: string },
   ): Promise<void> => {
-    await this.db.insert(goalEvents).values({
-      actorId: this.actor?.id ?? this.userId,
-      actorType: this.actor?.type ?? 'user',
+    await this.appendEvent(this.db, goalId, {
       entityId: goalId,
       entityType: 'goal',
       eventType: 'updated',
-      goalId,
       operationId: input.operationId,
       reason: input.reason,
     });
@@ -1148,6 +1148,7 @@ export class GoalGraphModel {
           and(eq(goalNodeDecisions.id, ownedDecision.id), eq(goalNodeDecisions.status, 'pending')),
         )
         .returning();
+      if (decision) announceGoalChange(goalId); // no event, but the question is on screen
       return decision;
     });
 

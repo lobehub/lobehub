@@ -16,6 +16,7 @@ import { isShareBlockedBuiltinDispatch } from '@/business/server/agent-share/gat
 import { UserModel } from '@/database/models/user';
 import { ComposioService } from '@/server/services/composio';
 import { MarketService } from '@/server/services/market';
+import { omitAccountArg } from '@/server/services/market/skillAccounts';
 
 import { getServerRuntime, hasServerRuntime } from './serverRuntimes';
 import { type IToolExecutor, type ToolExecutionContext, type ToolExecutionResult } from './types';
@@ -45,10 +46,8 @@ const needsGitHubCheckout = (command: unknown): boolean =>
   });
 
 /**
- * Market rejects a trusted-client token 5 minutes after it was minted, while one
- * executor can outlive that (the inline step loop keeps it for a whole
- * `/api/agent/run` invocation). Rebuild the MarketService — and so re-mint the
- * token — well before the deadline.
+ * One executor can live for a whole `/api/agent/run` invocation, longer than the user's own Market
+ * access token, which another request may have renewed. Rebuild the MarketService to read it again.
  */
 const MARKET_SERVICE_MAX_AGE_MS = 4 * 60 * 1000;
 
@@ -244,9 +243,8 @@ export class BuiltinToolsExecutor implements IToolExecutor {
       const callSkill = (marketService: MarketService) =>
         marketService.executeLobehubSkill({
           args,
-          context: {
-            topicId: context.topicId,
-          },
+          context: { isShareVisitor: !!context.agentShareVisitor, topicId: context.topicId },
+          manifest: context.toolManifestMap?.[identifier],
           provider: identifier,
           timeoutMs: context.executionTimeoutMs,
           toolName: apiName,
@@ -270,7 +268,7 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         return {
           ...result,
           workRegistration: {
-            args,
+            args: omitAccountArg(args),
             data: safeParseJSON(result.content) ?? result.content,
             provider: identifier,
             toolName: apiName,
@@ -297,6 +295,7 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         agentId: context.agentId,
         args,
         identifier,
+        isShareVisitor: !!context.agentShareVisitor,
         toolSlug: apiName,
         topicId: context.topicId,
       });

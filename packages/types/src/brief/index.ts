@@ -1,4 +1,6 @@
-import type { BriefDecisionMetadata } from './decision';
+import type { A2uiSurfaceRecord } from '@lobehub/a2ui/types';
+
+import type { BriefDecisionMetadata, BriefDecisionPoint } from './decision';
 
 export * from './decision';
 
@@ -7,6 +9,13 @@ export interface BriefAction {
   key: string;
   /** Display label, e.g. "✅ Confirm Start", "💬 Revisions" */
   label: string;
+  /**
+   * What picking it means, in one line. A client may draw a decision whose `resolve` actions all
+   * have one as a choice between them.
+   */
+  note?: string;
+  /** What follows once it is picked, step by step. */
+  points?: BriefDecisionPoint[];
   /**
    * Action type:
    * - 'resolve': directly mark brief as resolved
@@ -102,9 +111,19 @@ export interface BriefMetadata {
   [key: string]: unknown;
   /** Agent Signal extension metadata. */
   agentSignal?: BriefAgentSignalMetadata;
-  /** A decision brief's advice, evidence and outward draft (see `normalizeBriefDecisionMetadata`). */
+  /** A decision brief's points, advice, evidence and outward draft (see `normalizeBriefDecisionMetadata`). */
   decision?: BriefDecisionMetadata;
   goal?: BriefGoalMetadata;
+  /**
+   * The run found nothing new since the last one, so a list may fold the brief into one row.
+   * Only on `insight` / `result` briefs; such a brief carries no `surface`.
+   */
+  noChange?: boolean;
+  /**
+   * One A2UI card that shows the brief as a picture, in the shape of an entry of a Channel
+   * message's `metadata.surfaces`. Display only: nothing on it sends an event.
+   */
+  surface?: A2uiSurfaceRecord;
   /**
    * `llm_generation_tracing` row id of the generation that produced this brief's
    * title/summary. Set for LLM-synthesized briefs so the user's resolve action

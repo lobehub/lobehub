@@ -108,6 +108,22 @@ describe('DocumentIdMode', () => {
     saveHotkeyHandler = undefined;
   });
 
+  it('writes nothing while saving is suspended', async () => {
+    vi.mocked(InternalEditor).mockClear();
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    render(<DocumentIdMode suspendSave documentId="doc-1" editable={false} editor={editor} />);
+
+    const { editable, onContentChange } = vi.mocked(InternalEditor as any).mock.lastCall![0];
+    expect(editable).toBe(false);
+    await act(async () => {
+      onContentChange();
+      await saveHotkeyHandler?.();
+    });
+
+    expect(markEditorChanged).not.toHaveBeenCalled();
+    expect(saveVersion).not.toHaveBeenCalled();
+  });
+
   it('should save with manual source when save hotkey is triggered', async () => {
     render(
       <DocumentIdMode
@@ -390,6 +406,38 @@ describe('DocumentIdMode', () => {
     );
   });
 
+  describe('a refresh failure on a page that already loaded', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    const loaded = { id: 'doc-1', updatedAt: new Date('2026-01-01T00:00:00.000Z') };
+    const failWith = (error: unknown) =>
+      useFetchDocument.mockReturnValue({ ...createFetchDocumentResult(), data: loaded, error });
+
+    afterEach(() => {
+      useFetchDocument.mockImplementation(() => createFetchDocumentResult());
+    });
+
+    it('keeps the page quiet when the network is down', () => {
+      // The background revalidation (focus, resource event) while offline.
+      failWith(new TypeError('Failed to fetch'));
+
+      render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+      expect(screen.getByTestId('internal-editor')).toBeInTheDocument();
+      expect(screen.queryByTestId('async-error')).not.toBeInTheDocument();
+    });
+
+    it('still says so when the member lost access to the page', () => {
+      failWith(
+        Object.assign(new Error('forbidden'), { data: { code: 'FORBIDDEN', httpStatus: 403 } }),
+      );
+
+      render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+      expect(screen.getByTestId('async-error')).toBeInTheDocument();
+      expect(screen.getByTestId('internal-editor')).toBeInTheDocument();
+    });
+  });
+
   it('should render not found when the document fetch resolves to null', () => {
     const editor = {
       getLexicalEditor: vi.fn(() => ({})),
@@ -423,6 +471,20 @@ describe('DocumentIdMode', () => {
 
     expect(screen.queryByTestId('pending-body')).not.toBeInTheDocument();
     expect(screen.getByTestId('internal-editor')).toBeVisible();
+  });
+
+  // The room filled the editor; leaving it, the editor must show the stored body
+  // again, even when it was loaded once before the page joined its room.
+  it('loads the stored body again once the page leaves its room', async () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    const { rerender } = render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+    await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(1));
+
+    rerender(<DocumentIdMode collab documentId="doc-1" editor={editor} />);
+    rerender(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+    await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(2));
+    expect(onEditorInit).toHaveBeenLastCalledWith(editor, 'doc-1');
   });
 
   describe('long bodies', () => {

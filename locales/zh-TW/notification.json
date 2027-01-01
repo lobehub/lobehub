@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "查看 {{successor}}",
   "subscription_one_time_expired_legacy_title": "您的 {{plan}} 計劃已結束",
   "subscription_one_time_expired_title": "您的 {{plan}} 計劃已結束",
-  "subscription_one_time_expiring": "當您的一次性 {{plan}} 方案結束時，您的帳戶將轉為免費方案，用量上限較低且沒有雲端機器。方案結束後，請在方案頁面續訂 {{plan}}，以恢復這些福利，包括其每月雲端機器執行時間。",
   "subscription_one_time_expiring_action": "查看計劃",
   "subscription_one_time_expiring_discontinued": "當您的一次性 {{plan}} 方案結束時，您的帳戶將轉為免費方案，用量上限較低。{{plan}} 已不再提供；方案結束後，請查看方案頁面以了解販售中的方案，這些方案每月均包含雲端機器執行時間。",
   "subscription_one_time_expiring_final_action": "查看計劃",

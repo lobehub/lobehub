@@ -1,3 +1,5 @@
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
+
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalMessage } from '../transport/signaling';
 
@@ -17,6 +19,8 @@ export type HostCommand =
       iceServers: IceServerInput[];
       /** Viewer role: connect through TURN only and log what the relay answers. */
       relayOnly?: boolean;
+      /** The plan's relay limits, kept while the session goes through the relay. */
+      relayQuota?: StreamRelayQuota;
       role: 'publisher' | 'viewer';
       type: 'start';
       /** Viewer role: the credential this publisher issued earlier, presented in the hello. */
@@ -26,7 +30,9 @@ export type HostCommand =
   /** The main process's answer to a `consent-request`. */
   | { credential?: string; granted: boolean; requestId: number; type: 'consent-result' }
   /** Ends the host; a viewer window is told `reason` first. */
-  | { reason?: string; type: 'stop' };
+  | { reason?: string; type: 'stop' }
+  /** Viewer role: still opening, waiting on the other end (`remote_control_asking`). */
+  | { reason: string; type: 'waiting' };
 
 /** Events the stream host sends back to the main process. */
 export type HostEvent =
@@ -38,6 +44,11 @@ export type HostEvent =
   /** Publisher role: who is watching and what, for the streaming indicator. */
   | { source?: PublishingSource; type: 'publishing'; viewerName: string }
   | { type: 'local-network-blocked' }
+  /**
+   * Publisher role: streaming lacks a permission on this Mac; guide whoever sits at it to allow it.
+   * `accessibility` is the permission to control the Mac (remote input, dropping files).
+   */
+  | { permission: 'accessibility' | 'screen'; type: 'permission-needed' }
   /** Viewer role: the publisher allowed this device unattended access; keep the credential. */
   | { credential: string; type: 'unattended-credential' }
   /** Synthesized by the main process when the utility process exits (crash or `stop`). */

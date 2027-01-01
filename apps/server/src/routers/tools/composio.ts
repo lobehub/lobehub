@@ -10,11 +10,12 @@ import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { ConnectorToolPermission } from '@/database/schemas';
 import { getComposioClient, isComposioConnectedAccountNotFoundError } from '@/libs/composio';
-import { listComposioToolkitTools } from '@/libs/composio/toolkitTools';
+import { listComposioToolkitActions, listComposioToolkitTools } from '@/libs/composio/toolkitTools';
 import { buildBlockedToolResponse } from '@/libs/mcp/connectorPermissionCheck';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { ComposioService } from '@/server/services/composio';
+import { ConnectorLinkSelectionError } from '@/server/services/connector/links';
 import { MCPService } from '@/server/services/mcp';
 
 // wsCompatProcedure (not authedProcedure): when a request carries X-Workspace-Id
@@ -100,12 +101,19 @@ export const composioToolsRouter = router({
       // topic the caller does not own widens nothing), and never the plugin
       // mirror of a connector row it left out. `ownerUserId` is the Composio
       // entity that linked the account, not the caller.
-      const account = await ctx.composioService.resolveComposioAccount(input.identifier, {
-        agentId: input.agentId,
-        topicId: input.topicId,
-      });
+      const account = await ctx.composioService
+        .resolveComposioAccount(
+          input.identifier,
+          { agentId: input.agentId, topicId: input.topicId },
+          { args: input.toolArgs, toolSlug: input.toolSlug },
+        )
+        .catch((error) => {
+          if (error instanceof ConnectorLinkSelectionError)
+            throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
+          throw error;
+        });
       if (!account) throw notFound();
-      const { connectedAccountId, connector, ownerUserId } = account;
+      const { args, connectedAccountId, connector, ownerUserId } = account;
 
       // The per-tool gate the runtime applies (`ToolExecutionService`): only a
       // tool the connector this call runs lists, and has not disabled, reaches
@@ -133,7 +141,7 @@ export const composioToolsRouter = router({
       let result: unknown;
       try {
         result = await (ctx.composioClient.tools as any).execute(input.toolSlug, {
-          arguments: input.toolArgs || {},
+          arguments: args,
           connectedAccountId,
           // Toolkit version resolves to "latest"; allow manual execution without a
           // pinned version (Composio otherwise throws ComposioToolVersionRequiredError).
@@ -192,23 +200,7 @@ export const composioToolsRouter = router({
   listActions: composioProcedure
     .input(z.object({ appSlug: z.string() }))
     .query(async ({ ctx, input }) => {
-      // Use getRawComposioTools (raw tool defs with slug/inputParameters), NOT
-      // tools.get() — the latter returns provider-wrapped (OpenAI-format) tools
-      // whose name/params live under `.function`, so slug/name/inputSchema come
-      // back empty and every tool collapses to the same `${identifier}____` name.
-      const items = await listComposioToolkitTools(ctx.composioClient, input.appSlug);
-      const tools = Array.isArray(items)
-        ? items.map((tool: any) => ({
-            description: tool.description || '',
-            inputSchema: tool.inputParameters ||
-              tool.inputSchema || {
-                properties: {},
-                type: 'object',
-              },
-            name: tool.slug || tool.name || '',
-          }))
-        : [];
-
+      const tools = await listComposioToolkitActions(ctx.composioClient, input.appSlug);
       return { tools };
     }),
 });

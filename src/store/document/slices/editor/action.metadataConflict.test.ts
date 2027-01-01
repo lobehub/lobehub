@@ -109,6 +109,39 @@ describe('DocumentStore - title / emoji save after the version moved (T-14156)',
     );
   });
 
+  it('replays an emoji-only save although the room renamed the page meanwhile', async () => {
+    seedRoomPage();
+    // The room stores the title with the body; this save does not carry one.
+    vi.mocked(documentService.getDocumentById).mockResolvedValue({
+      content: '# Body edited in the room',
+      id: 'doc-1',
+      metadata: { emoji: '⭐' },
+      title: 'Renamed in the room',
+      updatedAt: projectedAt,
+    } as any);
+    vi.mocked(documentService.updateDocument)
+      .mockRejectedValueOnce(versionConflict())
+      .mockResolvedValueOnce({
+        historyAppended: false,
+        id: 'doc-1',
+        updatedAt: '2026-01-01T00:05:01.000Z',
+      } as any);
+
+    await act(async () => {
+      await useDocumentStore
+        .getState()
+        .performSave('doc-1', { emoji: '🔥' }, { metadataOnly: true, saveSource: 'autosave' });
+    });
+
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(2);
+    expect(documentService.updateDocument).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ expectedUpdatedAt: projectedAt, metadata: { emoji: '🔥' } }),
+    );
+    expect(vi.mocked(documentService.updateDocument).mock.calls[1][0].title).toBeUndefined();
+    expect(useDocumentStore.getState().documents['doc-1'].saveStatus).toBe('saved');
+  });
+
   it('does not overwrite a title a collaborator changed meanwhile, and reports the failure', async () => {
     seedRoomPage();
     vi.mocked(documentService.getDocumentById).mockResolvedValue({

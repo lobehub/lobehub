@@ -42,7 +42,11 @@ const VideoLoadingItem = memo<VideoLoadingItemProps>(
         }}
       >
         <Center gap={8}>
-          {progress !== null ? <Progress percent={progress} size={48} type="circle" /> : <Spin />}
+          {progress !== null ? (
+            <Progress percent={progress} size={48} type="circle" />
+          ) : (
+            <Spin variant="network" />
+          )}
           {progress === MAX_ESTIMATED_PROGRESS && (
             <ElapsedTime generationId={generation.id} isActive={isGenerating} />
           )}

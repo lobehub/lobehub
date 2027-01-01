@@ -99,24 +99,24 @@ export const WebhookManifest: BuiltinToolManifest = {
       name: WebhookApiName.setWebhookRoute,
       humanIntervention: 'required',
       description:
-        'Attach or update a Layer 2 Channel delivery route on an existing custom webhook for this Channel (or Thread). Lets one webhook fan out to multiple Channels with different screening and formatting rules. Active routes take over from single-target delivery.',
+        'Attach or update a Channel delivery target on an existing custom webhook for this Channel (or Thread) — works identically in a direct Channel and group Channels. Leave instructions blank to post on every call using the webhook task, or specify screening and formatting rules.',
       parameters: {
         type: 'object',
-        required: ['webhookId', 'instructions'],
+        required: ['webhookId'],
         properties: {
           enabled: {
             description:
-              'Whether this route is active (default true). Pass false to pause deliveries to this Channel without deleting the rule.',
+              'Whether this route is active (default true). Pass false to pause deliveries to this Channel without deleting it.',
             type: 'boolean',
           },
           instructions: {
             description:
-              'Screening criteria and formatting instructions for this Channel: specify which events match, how to format the post, and what to ignore.',
+              'Optional screening criteria and formatting instructions for this Channel. When adding a route, omit or leave blank to post on every call. When updating an existing route, omit to keep its current rule, or pass an empty string to clear it and post on every call.',
             type: 'string',
           },
           target: {
             description:
-              "Where matching events post in this Channel: 'channel' (default) = the Channel's main timeline, 'thread' = only the Thread this conversation is in.",
+              "Where posts land in this Channel: 'channel' (default) = the Channel's main timeline, 'thread' = only the Thread this conversation is in.",
             enum: ['channel', 'thread'],
             type: 'string',
           },
@@ -128,7 +128,7 @@ export const WebhookManifest: BuiltinToolManifest = {
       name: WebhookApiName.removeWebhookRoute,
       humanIntervention: 'required',
       description:
-        'Remove a Layer 2 Channel delivery route from a custom webhook, stopping routed deliveries to that Channel without affecting other Channels or the webhook itself.',
+        'Remove a Channel delivery target from a custom webhook, stopping deliveries to that Channel without affecting other Channels or the webhook itself.',
       parameters: {
         type: 'object',
         required: ['webhookId'],

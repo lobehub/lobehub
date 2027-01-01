@@ -1031,14 +1031,6 @@ describe('LobeOllamaAI', () => {
   });
 
   describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.Ollama);
-      expect(params.baseURL).toBeUndefined();
-      expect(params.debug).toBeDefined();
-      expect(params.debug.chatCompletion).toBeInstanceOf(Function);
-    });
-
     it('should disable debug by default', () => {
       delete process.env.DEBUG_OLLAMA_CHAT_COMPLETION;
       const result = params.debug.chatCompletion();

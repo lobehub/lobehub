@@ -112,6 +112,7 @@ export interface OverviewRowProps {
   interactive?: boolean;
   onClick?: () => void;
   spin?: boolean;
+  testId?: string;
   title?: string;
   trailing?: ReactNode;
   value: ReactNode;
@@ -127,6 +128,7 @@ export const OverviewRow = memo<OverviewRowProps>(
     interactive,
     onClick,
     spin,
+    testId,
     title,
     trailing,
     value,
@@ -142,6 +144,7 @@ export const OverviewRow = memo<OverviewRowProps>(
           !onClick && !interactive && rowStyles.rowStatic,
           overviewRowMarker,
         )}
+        data-testid={testId}
         role={onClick || interactive ? 'button' : undefined}
         onClick={onClick}
       >
@@ -172,6 +175,15 @@ OverviewRow.displayName = 'OverviewRow';
 export const PickerGlyph = () => (
   <Icon icon={ChevronsUpDownIcon} size={ICON_SIZE.xs} style={{ opacity: 0.6 }} />
 );
-export const ChevronRight = () => (
-  <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} style={{ opacity: 0.6 }} />
+/** A row's way in; `rotated` points it down while the row's own list is open. */
+export const ChevronRight = ({ rotated }: { rotated?: boolean }) => (
+  <Icon
+    icon={ChevronRightIcon}
+    size={ICON_SIZE.sm}
+    style={{
+      opacity: 0.6,
+      transform: rotated ? 'rotate(90deg)' : undefined,
+      transition: 'transform 0.2s cubic-bezier(0.2, 0, 0, 1)',
+    }}
+  />
 );

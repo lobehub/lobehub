@@ -1,5 +1,10 @@
 import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
-import { genericWebhookIdentifierOf } from '@lobechat/types';
+import {
+  activeWebhookRoutes,
+  genericWebhookIdentifierOf,
+  normalizeGenericWebhookRoutes,
+  resolveWebhookDeliveryPlan,
+} from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { visibleDeliveryChannels } from '@/business/server/channel/deliveryChannels';
@@ -53,22 +58,24 @@ async function deliveryChannels(
   rows: InboundWebhookView[],
   actor: InboundWebhookActor,
 ) {
-  const routeRefs = rows.flatMap((r) => (r.kind === 'generic' ? (r.config.routes ?? []) : []));
+  const routeRefs = rows.flatMap((r) =>
+    r.kind === 'generic' ? normalizeGenericWebhookRoutes(r.config) : [],
+  );
   const channelIds = [
     ...new Set([
-      ...rows.flatMap((r) => r.config.delivery?.channelId ?? []),
+      ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.channelId ?? []) : [])),
       ...routeRefs.map((route) => route.channelId),
     ]),
   ];
   const threadIds = [
     ...new Set([
-      ...rows.flatMap((r) => r.config.delivery?.threadId ?? []),
+      ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.threadId ?? []) : [])),
       ...routeRefs.flatMap((route) => (route.threadId ? [route.threadId] : [])),
     ]),
   ];
   if (!channelIds.length)
     return {
-      channels: new Map<string, { projectId: string | null; title: string }>(),
+      channels: new Map<string, { isDirect?: boolean; projectId: string | null; title: string }>(),
       threads: [],
     };
   const [channels, threads] = await Promise.all([
@@ -192,36 +199,50 @@ export async function inboundWebhookItems(
             (t) => t.id === (row.topicId ?? pinnedTopicId(row)) && t.agentId === row.agentId,
           )
         : undefined;
-      const target = row.config.delivery;
+      const normalizedRoutes =
+        row.kind === 'generic' ? normalizeGenericWebhookRoutes(row.config) : [];
+      const deliveryPlan = resolveWebhookDeliveryPlan(row);
+      const target =
+        row.kind === 'mcp_events'
+          ? row.config.delivery
+          : deliveryPlan.kind === 'direct'
+            ? deliveryPlan.delivery
+            : undefined;
       const channel = target && delivery.channels.get(target.channelId);
       const thread =
         target?.threadId &&
         delivery.threads.find((t) => t.id === target.threadId && t.channelId === target.channelId);
+      const canSeeRoute = (route: { channelId: string }) =>
+        canConfigure || delivery.channels.has(route.channelId);
+      const hiddenRouteCount = agentRow
+        ? activeWebhookRoutes({ routes: normalizedRoutes }).filter((route) => !canSeeRoute(route))
+            .length
+        : 0;
       const routes: InboundWebhookRouteItem[] | undefined =
-        agentRow && row.kind === 'generic' && row.config.routes?.length
-          ? row.config.routes
-              .filter((route) => canConfigure || delivery.channels.has(route.channelId))
-              .map((route) => {
-                const routeChannel = delivery.channels.get(route.channelId);
-                const routeThread =
-                  route.threadId &&
-                  delivery.threads.find(
-                    (t) => t.id === route.threadId && t.channelId === route.channelId,
-                  );
-                return {
-                  channelId: route.channelId,
-                  channelTitle: routeChannel ? routeChannel.title : null,
-                  enabled: route.enabled !== false,
-                  id: route.id,
-                  instructions: route.instructions,
-                  projectId: routeChannel ? routeChannel.projectId : null,
-                  threadId: route.threadId ?? null,
-                  threadTitle:
-                    routeChannel && routeThread
-                      ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
-                      : null,
-                };
-              })
+        agentRow && row.kind === 'generic' && normalizedRoutes.length
+          ? normalizedRoutes.filter(canSeeRoute).map((route) => {
+              const routeChannel = delivery.channels.get(route.channelId);
+              const routeThread =
+                route.threadId &&
+                delivery.threads.find(
+                  (t) => t.id === route.threadId && t.channelId === route.channelId,
+                );
+              return {
+                channelId: route.channelId,
+                channelTitle: routeChannel ? routeChannel.title : null,
+                enabled: route.enabled !== false,
+                ...(route.fallback && { fallback: true }),
+                id: route.id,
+                instructions: route.instructions ?? '',
+                ...(routeChannel?.isDirect ? { isDirect: true } : {}),
+                projectId: routeChannel ? routeChannel.projectId : null,
+                threadId: route.threadId ?? null,
+                threadTitle:
+                  routeChannel && routeThread
+                    ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
+                    : null,
+              };
+            })
           : undefined;
       return [
         {
@@ -233,6 +254,7 @@ export async function inboundWebhookItems(
             target && channel
               ? {
                   id: target.channelId,
+                  ...(channel.isDirect ? { isDirect: true } : {}),
                   projectId: channel.projectId,
                   threadId: target.threadId ?? null,
                   threadTitle: thread ? thread.content.slice(0, THREAD_TITLE_LENGTH) || null : null,
@@ -254,6 +276,7 @@ export async function inboundWebhookItems(
           // Holds no secret: the key goes in a header. Shown wherever the agent is.
           endpoint: row.kind === 'generic' && agentRow ? genericWebhookEndpoint(row.id) : null,
           expiresAt: kind.expiresAt?.(row) ?? null,
+          ...(hiddenRouteCount ? { hiddenRouteCount } : {}),
           id: row.id,
           identifier:
             row.kind === 'generic' ? genericWebhookIdentifierOf(row) : row.config.eventName,

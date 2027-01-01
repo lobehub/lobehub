@@ -74,7 +74,6 @@ export const FeatureFlagsSchema = z.object({
    * stays on screen when the turn folds. Off: such results render as plain
    * tool results. Array values are user ids.
    */
-  mcp_apps: FeatureFlagValue.optional(),
 
   /**
    * Artboard: the agent's builtin-artboard tool in project conversations, the
@@ -85,12 +84,11 @@ export const FeatureFlagsSchema = z.object({
   artboard: FeatureFlagValue.optional(),
 
   /**
-   * Inbound webhooks wake Agents: MCP Events subscriptions, generic webhooks (the Agent Profile
-   * Webhook tab) and the Automations lists. Off: deliveries are still verified, stored and
-   * acknowledged, but run nothing, and the subscription tools, the Webhook and Automations
-   * entries are hidden. Array values are user ids.
+   * Next message suggestion: once a reply finishes, predict what the user sends
+   * next and show it in the empty input (Tab accepts). Off: no prediction is
+   * requested and its settings row is hidden. Array values are user ids.
    */
-  webhook: FeatureFlagValue.optional(),
+  next_message_suggestion: FeatureFlagValue.optional(),
 
   /**
    * Shows every agent's own knowledge base in the library, the agent profile and the
@@ -129,6 +127,16 @@ export const FeatureFlagsSchema = z.object({
   subscription_account_workspaces: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
+
+  /**
+   * Large documents: page bodies over the inline threshold go to S3 (gzip), long
+   * pages render virtualized, and a page the collaboration room refuses as too
+   * large falls back to single-writer editing. Rollout and kill switch only:
+   * per-document size limits come from the plan. Off: bodies stay in the
+   * database, pages render whole, and a refused page is read-only. Array values
+   * are user ids (with an optional `rollout:<n>` token), evaluated per writer.
+   */
+  large_document: FeatureFlagValue.optional(),
 
   // internal flag
   dev_dock: FeatureFlagValue.optional(),
@@ -226,9 +234,10 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // On in development only; production needs an explicit allowlist.
   artboard: isDev,
 
+  // On in development only; production starts with an internal allowlist.
+  next_message_suggestion: isDev,
+
   // Off until an admin publishes a user allowlist or flips it to true.
-  mcp_apps: false,
-  webhook: false,
   agent_knowledge_space: true,
 
   // Off until an admin publishes a user allowlist or flips it to true.
@@ -243,6 +252,9 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
 
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
+
+  // Off until an admin publishes a user allowlist, a rollout or flips it to true.
+  large_document: false,
 
   dev_dock: isDev,
   auth_captcha: true,
@@ -283,6 +295,11 @@ export const mapFeatureFlagsEnvToState = (
     enableGatewayMuxMobile: ENABLE_BUSINESS_FEATURES,
     enableLlmRelay: evaluateFeatureFlag(config.agent_llm_relay, userId, 'agent_llm_relay'),
     enableArtboard: evaluateFeatureFlag(config.artboard, userId, 'artboard'),
+    enableNextMessageSuggestion: evaluateFeatureFlag(
+      config.next_message_suggestion,
+      userId,
+      'next_message_suggestion',
+    ),
     enableDeferredHeteroDispatch: evaluateFeatureFlag(
       config.agent_deferred_hetero_dispatch,
       userId,
@@ -294,8 +311,10 @@ export const mapFeatureFlagsEnvToState = (
       'agent_runtime_slim_state',
     ),
     enableDashboard: evaluateFeatureFlag(config.dashboard, userId, 'dashboard'),
-    enableMcpApps: evaluateFeatureFlag(config.mcp_apps, userId, 'mcp_apps'),
-    enableWebhook: evaluateFeatureFlag(config.webhook, userId, 'webhook'),
+    // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
+    enableMcpApps: true,
+    // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
+    enableWebhook: true,
     enableAgentKnowledgeSpace: evaluateFeatureFlag(
       config.agent_knowledge_space,
       userId,
@@ -305,6 +324,7 @@ export const mapFeatureFlagsEnvToState = (
     // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
     enableManagedCloudDevice: ENABLE_BUSINESS_FEATURES,
     enableTopicPreview: evaluateFeatureFlag(config.topic_preview, userId, 'topic_preview'),
+    enableLargeDocument: evaluateFeatureFlag(config.large_document, userId, 'large_document'),
     showProvider: evaluateFeatureFlag(config.provider_settings, userId, 'provider_settings'),
 
     showOpenAIApiKey: evaluateFeatureFlag(config.openai_api_key, userId, 'openai_api_key'),

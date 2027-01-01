@@ -16,7 +16,7 @@ export interface ScheduledRunContext {
 }
 
 type ScheduledRunHandlers = {
-  [K in Exclude<TopicScheduledRunKind, 'worktree_start'>]: (
+  [K in Exclude<TopicScheduledRunKind, 'waiting_run_slot' | 'worktree_start'>]: (
     run: Extract<TopicScheduledRun, { kind: K }>,
     ctx: ScheduledRunContext,
   ) => Promise<ExecAgentResult>;
@@ -127,6 +127,7 @@ const runDelayedStart: ScheduledRunHandlers['delayed_start'] = async (
     appContext: { topicId: topic.id },
     autoStart: true,
     model: run.model,
+    turnSource: { kind: 'scheduled', sourceId: userMessage.id },
     // `suppressUserMessage` creates no user row, so the assistant turn anchors on
     // `parentMessageId` alone. Leave it out and the reply persists as a SECOND
     // root: the renderer walks the parentId forest depth-first, so it would land
@@ -152,7 +153,7 @@ const HANDLERS: ScheduledRunHandlers = {
  * {@link TopicScheduledRun} and an entry here; the type forces the pairing.
  */
 export const dispatchScheduledRun = (
-  run: Exclude<TopicScheduledRun, { kind: 'worktree_start' }>,
+  run: Exclude<TopicScheduledRun, { kind: 'waiting_run_slot' | 'worktree_start' }>,
   ctx: ScheduledRunContext,
 ): Promise<ExecAgentResult> => {
   const handler = HANDLERS[run.kind] as (

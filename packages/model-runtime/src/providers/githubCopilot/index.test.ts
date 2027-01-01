@@ -329,38 +329,7 @@ describe('LobeGithubCopilotAI', () => {
       expect(isResponsesAPIModel('gpt-4o')).toBe(false);
     });
 
-    it('should convert chat completion tool to responses tool', () => {
-      const instance = new LobeGithubCopilotAI({ apiKey: 'ghp_test' });
-      const chatTool = {
-        function: {
-          description: 'Get weather',
-          name: 'get_weather',
-          parameters: {
-            properties: {
-              city: { type: 'string' },
-            },
-            type: 'object',
-          },
-        },
-        type: 'function',
-      };
-
-      const responseTool = (instance as any).convertChatCompletionToolToResponseTool(chatTool);
-
-      expect(responseTool).toEqual({
-        description: 'Get weather',
-        name: 'get_weather',
-        parameters: {
-          properties: {
-            city: { type: 'string' },
-          },
-          type: 'object',
-        },
-        type: 'function',
-      });
-    });
-
-    it('should map verbosity to responses text.verbosity', async () => {
+    it('should map verbosity and declare tools the Responses way', async () => {
       vi.resetModules();
 
       const responsesCreateMock = vi.fn().mockRejectedValue({ status: 500 });
@@ -388,6 +357,15 @@ describe('LobeGithubCopilotAI', () => {
         instance.chat({
           messages: [{ content: 'hello', role: 'user' }],
           model: 'gpt-5.1-codex-mini',
+          tools: [
+            {
+              function: {
+                name: 'get_weather',
+                parameters: { properties: { city: { type: 'string' } }, type: 'object' },
+              },
+              type: 'function',
+            },
+          ],
           verbosity: 'high',
         } as any),
       ).rejects.toBeDefined();
@@ -397,6 +375,15 @@ describe('LobeGithubCopilotAI', () => {
       const payload = responsesCreateMock.mock.calls[0][0];
       expect(payload.text).toEqual({ verbosity: 'high' });
       expect(payload.verbosity).toBeUndefined();
+      // `city` is optional; strict mode, the default of the Responses API, would require it.
+      expect(payload.tools).toEqual([
+        {
+          name: 'get_weather',
+          parameters: { properties: { city: { type: 'string' } }, type: 'object' },
+          strict: false,
+          type: 'function',
+        },
+      ]);
 
       vi.doUnmock('openai');
     });

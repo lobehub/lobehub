@@ -1,5 +1,5 @@
 import { GOAL_TITLE_MAX_LENGTH } from '@lobechat/const/goal';
-import { TextArea } from '@lobehub/ui';
+import { TextArea, textStyles } from '@lobehub/ui';
 import { memo, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { goalSelectors, useGoalStore } from '@/store/goal';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import { useGoalRename } from './useGoalActions';
 import { useGoalTitleEditor } from './useGoalTitleEditor';
@@ -41,7 +42,7 @@ const GoalDetailTitle = memo<GoalDetailTitleProps>(({ creatorUserId, goalId, inp
       <TextArea
         aria-label={t('rename')}
         autoSize={{ maxRows: MAX_TITLE_ROWS, minRows: 1 }}
-        className={renaming ? shinyTextStyles.shinyText : undefined}
+        className={renaming ? sx(shinyTextStyles.shinyText, textStyles.shiny).className : undefined}
         maxLength={GOAL_TITLE_MAX_LENGTH}
         readOnly={!canEdit || !canManage || renaming}
         ref={inputRef}

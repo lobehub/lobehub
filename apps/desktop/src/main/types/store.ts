@@ -3,6 +3,7 @@ import type {
   DataSyncConfig,
   ImessageBridgeConfig,
   NetworkProxySettings,
+  SkillSyncRecord,
   UpdateChannel,
   WindowsShellMode,
 } from '@lobechat/electron-client-ipc';
@@ -109,6 +110,13 @@ export interface ElectronMainStore {
   localFileWorkspaceRoots: string[];
   networkProxy: NetworkProxySettings;
   pendingRestoreRoute: string;
+  /** Windows remote control: the account the service was turned on for (it serves that one alone). */
+  remoteControlAccount?: { gatewayUrl: string; serverUrl: string; userId: string };
+  /**
+   * Windows remote control: the secret the service's publisher proves its pipe with, encrypted with
+   * safeStorage (base64). Saved when the user turns remote control on; empty before.
+   */
+  remoteControlPipeSecret?: string;
   /**
    * Settings → About → Remote Debugging: open the Chromium DevTools protocol port on every
    * launch, even in packaged builds, so agents can evaluate code, read store
@@ -116,6 +124,13 @@ export interface ElectronMainStore {
    */
   remoteDebuggingEnabled: boolean;
   shortcuts: Record<string, string>;
+  /**
+   * Accounts (`<serverKey>#<userId>`) that keep this computer's skill folders in step with their
+   * library. Per account, so signing in as someone else never uploads or downloads on its own.
+   */
+  skillAutoSyncAccounts: string[];
+  /** What this computer synced for each of those accounts, newest first. */
+  skillSyncRecords: Record<string, { history: SkillSyncRecord[]; lastSyncedAt?: number }>;
   storagePath: string;
   /**
    * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without

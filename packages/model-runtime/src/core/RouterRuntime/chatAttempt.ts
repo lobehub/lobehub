@@ -14,6 +14,7 @@ import {
 import type { ChatMethodOptions, ChatStreamCallbacks, OnFinishData } from '../../types';
 import type { ModelRuntimeDiagnostics } from '../../types/providerDiagnostics';
 import { AgentRuntimeError } from '../../utils/createError';
+import { classifyAttemptError } from './attemptErrors';
 import type { RouteAttemptFinished, RouteAttemptOutcome, RouteAttemptStart } from './routeAttempt';
 
 export type { RouteAttemptFinished, RouteAttemptOutcome, RouteAttemptStart } from './routeAttempt';
@@ -192,6 +193,12 @@ export const observeChatAttempt = async (
     const usage =
       finishData?.usage || observedUsage ? { ...observedUsage, ...finishData?.usage } : undefined;
     const finalError = error ?? streamError ?? finishData?.error;
+    // Classify terminal request errors on stream failures too so stream fallback
+    // and health tracking stop on non-retryable input errors (e.g. image decode).
+    const classifiedError =
+      outcome !== 'completed' && outcome !== 'cancelled' && finalError !== undefined
+        ? classifyAttemptError(finalError)
+        : undefined;
     if (outcome !== 'failed' && !receivedFinalCallback) {
       terminalCallbacks.push({
         callback: callback?.onFinal,
@@ -216,6 +223,14 @@ export const observeChatAttempt = async (
       durationMs: durationMs ?? completedAt - attempt.startedAt,
       error: finalError,
       finishReason: finishData?.finishReason,
+      ...(classifiedError?.nonRetryable
+        ? {
+            nonRetryable: true,
+            ...(classifiedError.nonRetryableReason
+              ? { nonRetryableReason: classifiedError.nonRetryableReason }
+              : {}),
+          }
+        : {}),
       outcome,
       speed: finishData?.speed
         ? {

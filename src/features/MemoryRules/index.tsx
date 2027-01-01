@@ -1,12 +1,21 @@
 'use client';
 
-import { Block, Button, cx, Flexbox, Icon, SortableList, Text, toast } from '@lobehub/ui';
-import { ArrowDownIcon, ArrowUpIcon, FileSearchIcon, PencilIcon, PlusIcon } from 'lucide-react';
+import { Block, Button, Flexbox, Icon, SortableList, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronRightIcon,
+  FileSearchIcon,
+  PencilIcon,
+  PlusIcon,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { MemoryRulesBodySkeleton } from '@/components/Skeleton/MemoryRules';
+import { ICON_SIZE } from '@/const/iconSize';
 import NavHeader from '@/features/NavHeader';
 import { SelfLearningLabOff, useSelfLearningSurface } from '@/features/SelfLearning/SurfaceGate';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -17,6 +26,7 @@ import {
   type UpdateRuleInput,
 } from '@/services/expertise';
 import { expertiseActions } from '@/store/expertise';
+import { sx } from '@/styles/sx';
 
 import { createComposeRuleModal } from './ComposeModal';
 import DetailPanel from './DetailPanel';
@@ -62,6 +72,8 @@ const MemoryRules = () => {
   const [titleEditing, setTitleEditing] = useState(false);
   const [mergeFrom, setMergeFrom] = useState<string>();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // Folded by default: the nightly upkeep archives too, so this can outgrow the rules in force.
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [partKey, setPartKey] = useState('mine');
   const [runsSort, setRunsSort] = useState<RunsSort>(null);
 
@@ -312,7 +324,7 @@ const MemoryRules = () => {
               disabled: true,
               key: 'gate',
               label: (
-                <span className={styles.muted} style={{ display: 'block', maxWidth: 280 }}>
+                <span {...sx(styles.muted, { display: 'block', maxWidth: 280 })}>
                   {t('rules.group.gate', { gate: group.domain.domainFilter })}
                 </span>
               ),
@@ -329,9 +341,7 @@ const MemoryRules = () => {
           onWrite={() => compose(group.domain.id)}
         />
         {isCollapsed ? null : items.length === 0 ? (
-          <div className={styles.muted} style={{ padding: '10px 8px' }}>
-            {t('rules.group.empty')}
-          </div>
+          <div {...sx(styles.muted, { padding: '10px 8px' })}>{t('rules.group.empty')}</div>
         ) : (
           <SortableList
             gap={0}
@@ -361,7 +371,7 @@ const MemoryRules = () => {
     <Flexbox height={'100%'} width={'100%'}>
       <NavHeader />
       <Flexbox horizontal flex={1} height={'100%'} width={'100%'}>
-        <Flexbox className={styles.body}>
+        <Flexbox className={stylex.props(styles.body).className}>
           {/* Full width: with direction, effect, check and count columns the sheet needs the
               room, and a centred reading column only squeezed the rule text. */}
           <WideScreenContainer fullWidth gap={18} paddingBlock={'24px 96px'} paddingInline={32}>
@@ -443,7 +453,7 @@ const MemoryRules = () => {
                   </Flexbox>
                 )}
                 {!mineOnboarding && (
-                  <div className={cx(styles.grid, styles.thead)}>
+                  <div {...stylex.props(styles.grid, styles.thead)}>
                     <span />
                     <span>{t('rules.columns.code')}</span>
                     <span>{t('rules.columns.rule')}</span>
@@ -454,7 +464,7 @@ const MemoryRules = () => {
                       aria-pressed={runsSort !== null}
                       title={t(`rules.columns.runsSort.${runsSort ?? 'off'}`)}
                       type={'button'}
-                      className={cx(
+                      {...stylex.props(
                         styles.sortHeader,
                         runsSort !== null && styles.sortHeaderActive,
                       )}
@@ -483,15 +493,25 @@ const MemoryRules = () => {
                 )}
                 {partArchived.length > 0 && (
                   <>
-                    <div className={styles.divider}>
+                    <button
+                      aria-expanded={archiveOpen}
+                      {...stylex.props(styles.divider)}
+                      type={'button'}
+                      onClick={() => setArchiveOpen((open) => !open)}
+                    >
+                      <span {...stylex.props(styles.chevron, archiveOpen && styles.chevronOpen)}>
+                        <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} />
+                      </span>
                       {t('rules.archived.group', { count: partArchived.length })}
-                    </div>
-                    <SortableList
-                      gap={0}
-                      items={sortByRuns(partArchived, runsSort)}
-                      renderItem={renderRow}
-                      onChange={() => {}}
-                    />
+                    </button>
+                    {archiveOpen && (
+                      <SortableList
+                        gap={0}
+                        items={sortByRuns(partArchived, runsSort)}
+                        renderItem={renderRow}
+                        onChange={() => {}}
+                      />
+                    )}
                   </>
                 )}
               </div>

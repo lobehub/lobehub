@@ -1,5 +1,7 @@
 import { type ItemType } from '@lobehub/ui';
-import { createStaticStyles, cssVar, Flexbox, Icon, SearchBar, stopPropagation } from '@lobehub/ui';
+import { Flexbox, Icon, SearchBar, stopPropagation } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronRight, ExternalLink, Settings, UserRoundPlus } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,7 +11,8 @@ import { ScrollSignalProvider } from '@/features/ChatInput/ActionBar/Tools/Scrol
 import ToolsList, { toolsListStyles } from '@/features/ChatInput/ActionBar/Tools/ToolsList';
 import { MARKETPLACE_INSTALLED_CONNECTORS_PATH } from '@/features/Marketplace/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import Empty from './Empty';
 
@@ -41,24 +44,30 @@ const filterItems = (items: ItemType[], keyword: string): ItemType[] => {
     .filter(Boolean) as ItemType[];
 };
 
-const styles = createStaticStyles(({ css }) => ({
-  footer: css`
-    padding: 4px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  header: css`
-    padding-block: ${densityVars.spaceSm};
-    padding-inline: 8px;
-    border-block-end: 1px solid ${cssVar.colorFill};
-    background: transparent;
-  `,
-  scroller: css`
-    overflow: hidden auto;
-  `,
-  trailingIcon: css`
-    opacity: 0.5;
-  `,
-}));
+const styles = stylex.create({
+  footer: {
+    padding: '4px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  header: {
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
+    paddingInline: '8px',
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorFill,
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  scroller: {
+    overflowX: 'hidden',
+    overflowY: 'auto',
+  },
+  trailingIcon: {
+    opacity: 0.5,
+  },
+});
 
 interface PopoverContentProps {
   items: ItemType[];
@@ -83,7 +92,7 @@ const PopoverContent = memo<PopoverContentProps>((props) => {
 
   return (
     <Flexbox style={{ maxHeight: 500, width: '100%' }}>
-      <div className={styles.header} onClick={stopPropagation}>
+      <div {...stylex.props(styles.header)} onClick={stopPropagation}>
         <SearchBar
           allowClear
           placeholder={t(toolsOnly ? 'tools.picker.search' : 'tools.search')}
@@ -95,10 +104,10 @@ const PopoverContent = memo<PopoverContentProps>((props) => {
           onKeyDown={stopPropagation}
         />
       </div>
-      <ScrollSignalProvider className={styles.scroller} style={{ flex: 1 }}>
+      <ScrollSignalProvider {...sx(styles.scroller, { flex: 1 })}>
         {isEmpty ? <Empty /> : <ToolsList items={filteredItems} />}
       </ScrollSignalProvider>
-      <div className={styles.footer}>
+      <div {...stylex.props(styles.footer)}>
         {onConnectForAgent ? (
           <div
             className={toolsListStyles.item}
@@ -112,7 +121,11 @@ const PopoverContent = memo<PopoverContentProps>((props) => {
             <div className={toolsListStyles.itemContent}>
               {t('settingAgent.tools.connection.connectForAgent')}
             </div>
-            <Icon className={styles.trailingIcon} icon={ChevronRight} size={ICON_SIZE.md} />
+            <Icon
+              className={stylex.props(styles.trailingIcon).className}
+              icon={ChevronRight}
+              size={ICON_SIZE.md}
+            />
           </div>
         ) : null}
         <div
@@ -130,7 +143,11 @@ const PopoverContent = memo<PopoverContentProps>((props) => {
           <div className={toolsListStyles.itemContent}>
             {t(toolsOnly ? 'tools.picker.management' : 'tools.plugins.management')}
           </div>
-          <Icon className={styles.trailingIcon} icon={ExternalLink} size={ICON_SIZE.md} />
+          <Icon
+            className={stylex.props(styles.trailingIcon).className}
+            icon={ExternalLink}
+            size={ICON_SIZE.md}
+          />
         </div>
       </div>
     </Flexbox>

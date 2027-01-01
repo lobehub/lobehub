@@ -32,6 +32,39 @@ fails on any added key, and its legacy list only shrinks.
   [Zustand data structures](../zustand/references/data-structures.md). For store layout
   and action classes, use [zustand](../zustand/SKILL.md).
 
+## Server push and polling
+
+Data that changes on the server while a view is open stays current through `live` on the
+replica slice, not a `refreshInterval` in the view. Notices carry no data: a notice re-reads
+the mounted queries, and polling is kept as the fallback because push is off on deployments
+without the gateway.
+
+```typescript
+this.#graph = createReplicaSlice(goalGraphResource, {
+  fetcher,
+  get,
+  set,
+  stateKey: 'goalGraphReplica',
+  view: recordLens('goalGraphMap'),
+  live: {
+    topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.goals }, { kind: 'operation' }],
+    fallbackMs: 5_000, // poll while push is not live
+    activeWhile: (graph) => isAdvancing(graph), // false stops the poll, keeps listening
+  },
+});
+useFetchGoalGraph = (goalId?: string) => this.#graph.useSync(goalId);
+```
+
+- Topics: `{ kind: 'user', topic }` from `REALTIME_USER_TOPICS` (`packages/const/src/realtime.ts`),
+  sent by the server's `emitChange(topic, recipients)` (`apps/server/src/services/realtime`)
+  after the write; `{ kind: 'operation', topicId? }` for Agent run transitions;
+  `{ kind: 'resource', type, id }` for one resource's SSE stream (`/webapi/resource/events`).
+- `topics` may be `(params, data) => topics` to listen only while it matters; `liveMs` sets the
+  safety-net poll while push is live; `idleFallbackMs` polls inactive data while push is off.
+- Loops outside React (executors waiting on a run) use `waitForChange` from `@/libs/realtime`.
+- oxlint rejects a raw `refreshInterval` in `src/store/**` and `src/features/**`; files that
+  still poll are listed in `lint.realtimePolling.mjs`, a list that only shrinks.
+
 ## Home First Paint and Persistent Caches
 
 When changing home/sidebar first paint or persisted display data, read
@@ -72,6 +105,38 @@ returned by another, keep it disabled until that value exists.
 
 For lists cached separately under multiple parents, see
 [parent-keyed lists](references/walkthrough.md). Ordinary flat lists need no extra layer.
+
+## Freshness tiers and `<Activity>` revalidation
+
+`useClientDataSWR` (and therefore `replicaSWRDriver`) defaults to `dedupingInterval: 0`.
+Because React 19 `<Activity mode="hidden">` re-runs mount effects when revealed, any hook
+without a dedupe window refetches on every route return.
+
+- **Never add a blanket global `dedupingInterval` to `replicaSWRDriver` or
+  `useClientDataSWR`.** SWR's `refreshInterval` shares the same `FETCH[key]` deduping
+  bucket, so a global `10s`–`30s` default silently drops active `5s`–`10s` polls (such as
+  running topics or task details) and conflicts with shorter `focusThrottleInterval`
+  settings.
+- Pick an explicit tier from `SYNC_DEDUPE_MS` (`@/libs/swr/dedupe`,
+  `src/libs/swr/dedupe.ts`) per resource:
+  - **Real-time / polling (`0`–`10s`)**: active polling hooks, short `focusThrottleInterval`
+    feeds (for example `homeInboxTopics`), surfaces without post-write revalidation
+    (`recents`), and realtime surfaces inside `<Activity>` whose subscriptions tear down
+    while hidden (for example `briefs` via `useRealtimeTopic`).
+  - **Active workflow lists (`SYNC_DEDUPE_MS.activeWorkflow`, `30s`)**: agent/group topic
+    lists and task lists/boards whose writes call `revalidate()`.
+  - **Low-frequency navigation (`SYNC_DEDUPE_MS.lowFrequencyNav`, `5m`)**: sidebar
+    projects, agents, favorites, labels, workspace preferences, and docs/pages lists.
+    Local mutations still bypass deduping through `revalidate()`, and the `5m` window
+    matches `focusThrottleInterval` and `REALTIME_SAFETY_REFRESH_MS`.
+  - **Static metadata (`SYNC_DEDUPE_MS.staticMetadata`, `10m`+)**: model catalogs, skill
+    update checks, and rarely changing configuration.
+- **Guard revalidation indicators against cold misses and pagination footers.** Gate
+  header revalidation spinners on settled data (`isValidating && isListInit`) so cold
+  cache misses show `<SkeletonList />` alone instead of stacking both. For paginated
+  lists, never pass head-page `isValidating` into the list's load-more `isLoading` prop;
+  doing so shows the bottom pagination loader and masks `loadMoreError` during routine
+  background refreshes.
 
 ## Mutations
 

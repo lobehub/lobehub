@@ -18,6 +18,7 @@
   "dependencies": {
     "chat": "~4.38.0",
     "mime": "^4.1.0",
+    "opus-decoder": "^0.7.12",
     "silk-wasm": "^3.7.1"
   },
   "devDependencies": {

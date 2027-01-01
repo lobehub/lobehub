@@ -37,7 +37,10 @@ describe('confirmTimedOutDispatch', () => {
     ).resolves.toBe('confirmed');
 
     expect(wait).toHaveBeenCalledWith(HETERO_DISPATCH_CONFIRM_WINDOW_MS);
-    expect(mocks.settleUnconfirmedRunning).toHaveBeenCalledWith('op-1', dispatchedAt);
+    expect(mocks.settleUnconfirmedRunning).toHaveBeenCalledWith('op-1', dispatchedAt, {
+      message: 'timeout',
+      type: 'ServerAgentRuntimeError',
+    });
     expect(mocks.failHeteroDispatch).not.toHaveBeenCalled();
   });
 

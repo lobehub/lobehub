@@ -20,15 +20,16 @@ import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { openPickWorkingDirModal } from '@/features/WorkingDirectory';
+import { useOpenInFileManager } from '@/features/WorkingDirectory/useOpenInFileManager';
 import {
   getWorkingDirectoryName,
   getWorkingDirectoryPathString,
 } from '@/helpers/workingDirectoryPath';
+import { useIsThisMachine } from '@/hooks/useIsThisMachine';
 import { electronSystemService } from '@/services/electron/system';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
-import { isMacOS } from '@/utils/platform';
 
 import DashedFolderIcon from './DashedFolderIcon';
 import DirIcon from './DirIcon';
@@ -226,6 +227,10 @@ export const WorkingDirectoryMenu = ({
   const [search, setSearch] = useState('');
   const { spaceBase } = useDensityTokens();
   const activeRowRef = useRef<HTMLDivElement>(null);
+  // In a workspace this machine is listed under another id than its personal
+  // one, which is all `isLocalDevice` compares.
+  const isTargetThisMachine = useIsThisMachine(targetDeviceId);
+  const isThisMachine = isLocalDevice || isTargetThisMachine;
 
   const rawRecents = useDeviceStore(deviceSelectors.getDeviceWorkingDirs(targetDeviceId));
   const recents = useMemo(() => rawRecents.filter(isValidWorkingDirEntry), [rawRecents]);
@@ -279,7 +284,8 @@ export const WorkingDirectoryMenu = ({
     changeOpen(false);
   };
 
-  const { clear, openInSystem, pickListed } = useWorkingDirectoryMenuActions({
+  const { label: openInSystemLabel, open: openInSystem } = useOpenInFileManager();
+  const { clear, pickListed } = useWorkingDirectoryMenuActions({
     close: () => changeOpen(false),
     onClear,
     onPick,
@@ -329,10 +335,6 @@ export const WorkingDirectoryMenu = ({
     }
   };
 
-  const openInSystemLabel = t(
-    isMacOS() ? 'workingDirectory.openInFinder' : 'workingDirectory.openInFileManager',
-  );
-
   const renderRow = (entry: WorkingDirEntry) => {
     const sourcePath = getWorkingDirSourcePath(entry);
     const isActive = sourcePath === selectedDir;
@@ -371,7 +373,7 @@ export const WorkingDirectoryMenu = ({
               from under yourself. */}
           <div {...stylex.props(styles.rowActions)}>
             {/* Only this machine's folders exist in its file manager. */}
-            {isLocalDevice && (
+            {isThisMachine && (
               <ActionIcon
                 aria-label={openInSystemLabel}
                 icon={FolderSearchIcon}

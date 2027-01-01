@@ -120,9 +120,7 @@ describe('shouldFoldProcess', () => {
         processSegments: [segment],
       }),
     ).toBe(true);
-    expect(splitProcessForFold([segment], { enableMcpApps: false }).liftedSegments).toEqual([
-      segment,
-    ]);
+    expect(splitProcessForFold([segment]).liftedSegments).toEqual([segment]);
   });
 
   it('folds a finished turn whose process only READ an image', () => {

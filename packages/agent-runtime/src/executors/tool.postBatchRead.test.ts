@@ -51,15 +51,41 @@ describe('callToolsBatch post-batch message read (T-15307)', () => {
     expect(newState.messagesStale).toBeUndefined();
   });
 
-  it('reads when the working set holds a message the host will not rehydrate', async () => {
+  it('only adds the results when the working set holds a message that is not stored', async () => {
     const messages = [
       { content: 'supervisor instruction', role: 'user' },
       ...entryMessages(),
     ] as AgentState['messages'];
 
-    await callToolsBatch(host)(batch(), createState({ messages }));
+    const assistant = {
+      content: '',
+      id: 'assistant-1',
+      role: 'assistant',
+      tool_calls: [{ id: 'call-a' }, { id: 'call-b' }],
+    };
+    const results = ['call-a', 'call-b'].map((id) => ({
+      content: 'Tool result',
+      id: `tool-${id}`,
+      parentId: 'assistant-1',
+      role: 'tool',
+      tool_call_id: id,
+    }));
+    query.mockResolvedValue([
+      messages[1],
+      { ...assistant, tool_calls: undefined, tools: [{ id: 'call-a' }, { id: 'call-b' }] },
+      ...results,
+    ]);
+    // The instruction comes after the history, before the run's own answer.
+    const working = [messages[1], messages[0], assistant] as AgentState['messages'];
 
-    expect(query).toHaveBeenCalledTimes(1);
+    const { newState } = await callToolsBatch(host)(batch(), createState({ messages: working }));
+
+    expect(query).toHaveBeenCalledWith(expect.anything(), {
+      flatten: false,
+      resolveAssetUrls: true,
+    });
+    expect(newState.messages).toEqual([...working, ...results]);
+    expect(newState.messagesStale).toBeUndefined();
   });
 
   it('reads when the operation has no topic to rehydrate from', async () => {

@@ -13,6 +13,12 @@ import type { QuotaDeviceAccount } from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
+/** Optional device / agent context that authorizes read-only quota usage & history. */
+export interface QuotaReadAccessScope {
+  agentId?: string;
+  deviceId?: string;
+}
+
 /**
  * Renderer-side service for the account-scoped quota data layer (persisted via
  * the lambda tRPC → server DB). Distinct from `heterogeneousAgentService`, which
@@ -64,24 +70,35 @@ class AgentQuotaService {
   listAccounts = async () => lambdaClient.agentQuota.listAccounts.query();
 
   /**
+   * Resolve a read-only quota account handle for a provider via direct account
+   * visibility or an operable device / accessible agent.
+   */
+  resolveReadableAccount = async (params: {
+    agentId?: string;
+    deviceId?: string;
+    externalAccountId?: string;
+    provider: 'claude-code' | 'codex' | 'kimi-code';
+  }) => lambdaClient.agentQuota.resolveReadableAccount.query(params);
+
+  /**
    * Newest reading per limit bucket — what the panel renders. Windows are keyed
    * by `resets_at`, so a limit reported without one (an untouched model-scoped
    * weekly) only exists here.
    */
-  getLatestReadings = async (accountId: string) =>
-    lambdaClient.agentQuota.getLatestReadings.query({ accountId });
+  getLatestReadings = async (accountId: string, scope?: QuotaReadAccessScope) =>
+    lambdaClient.agentQuota.getLatestReadings.query({ accountId, ...scope });
 
   /** Recent concrete windows (weekly + session), newest reset first — calendar read model. */
-  getWindows = async (accountId: string, limit?: number) =>
-    lambdaClient.agentQuota.getWindows.query({ accountId, limit });
+  getWindows = async (accountId: string, limit?: number, scope?: QuotaReadAccessScope) =>
+    lambdaClient.agentQuota.getWindows.query({ accountId, limit, ...scope });
 
   /** Full reading series (oldest first) for the burn-down chart / calendar heat. */
-  listSnapshots = async (accountId: string, sinceDays?: number) =>
-    lambdaClient.agentQuota.listSnapshots.query({ accountId, sinceDays });
+  listSnapshots = async (accountId: string, sinceDays?: number, scope?: QuotaReadAccessScope) =>
+    lambdaClient.agentQuota.listSnapshots.query({ accountId, sinceDays, ...scope });
 
   /** Per-turn token + cost spend (oldest first) for the calendar's daily totals. */
-  listUsageTurns = async (accountId: string, sinceDays?: number) =>
-    lambdaClient.agentQuota.listUsageTurns.query({ accountId, sinceDays });
+  listUsageTurns = async (accountId: string, sinceDays?: number, scope?: QuotaReadAccessScope) =>
+    lambdaClient.agentQuota.listUsageTurns.query({ accountId, sinceDays, ...scope });
 
   /** Agent runs in flight on an account, newest turn first. */
   listActiveRuns = async (accountId: string) =>

@@ -56,6 +56,17 @@ describe('mapJournalEvent', () => {
     });
   });
 
+  it('does not take news about a running step for its end', () => {
+    for (const phase of ['model_wait', 'subagent_progress'])
+      expect(mapJournalEvent(ev('step_complete', { phase }, '3-1'), 'op-1')).toEqual([]);
+    expect(
+      mapJournalEvent(
+        ev('step_complete', { llmCalls: 2, phase: 'execution_complete' }, '3-2'),
+        'op-1',
+      ),
+    ).toMatchObject([{ data: { llmCalls: 2 }, type: 'step.completed' }]);
+  });
+
   it('drops internal traffic', () => {
     for (const type of ['message_patch', 'notify_update', 'llm_execute', 'stream_retry'])
       expect(mapJournalEvent(ev(type, {}, '4-0'), 'op-1')).toEqual([]);

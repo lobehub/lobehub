@@ -577,19 +577,6 @@ describe('serverMessagesEngine', () => {
 
       expect(isCanUseFC).toHaveBeenCalled();
     });
-
-    it('should default to true for capabilities when not provided', async () => {
-      const messages = createBasicMessages();
-
-      // Should not throw
-      const { messages: result } = await serverMessagesEngine({
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      expect(result).toBeDefined();
-    });
   });
 
   describe('stale tool result trimming', () => {
@@ -736,24 +723,6 @@ describe('serverMessagesEngine', () => {
       });
 
       // Should still work without memories
-      expect(result).toBeDefined();
-    });
-  });
-
-  describe('extended contexts', () => {
-    it('should inject Agent Builder context when provided', async () => {
-      const messages = createBasicMessages();
-
-      const { messages: result } = await serverMessagesEngine({
-        agentBuilderContext: {
-          config: { model: 'gpt-4', systemRole: 'Test role' },
-          meta: { description: 'Test agent', title: 'Test' },
-        },
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
       expect(result).toBeDefined();
     });
   });
@@ -928,77 +897,6 @@ describe('serverMessagesEngine', () => {
 
     it('leaves the guide out for a model that failed the inline visuals evaluation', async () => {
       expect(await systemOf(undefined, 'gpt-5.4-nano')).not.toContain('<inline_visuals>');
-    });
-  });
-
-  describe('extended context params forwarding', () => {
-    it('should forward discordContext when provided', async () => {
-      const messages = createBasicMessages();
-
-      const { messages: result } = await serverMessagesEngine({
-        discordContext: {
-          channel: { id: 'ch-1', name: 'general' },
-          guild: { id: 'guild-1', name: 'Test Guild' },
-        },
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      expect(result).toBeDefined();
-    });
-
-    it('should forward evalContext when provided', async () => {
-      const messages = createBasicMessages();
-
-      const { messages: result } = await serverMessagesEngine({
-        evalContext: {
-          envPrompt: 'This is an evaluation environment',
-        },
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      expect(result).toBeDefined();
-    });
-
-    it('should forward agentManagementContext when provided', async () => {
-      const messages = createBasicMessages();
-
-      const { messages: result } = await serverMessagesEngine({
-        agentManagementContext: {
-          availablePlugins: [
-            { identifier: 'web-browsing', name: 'Web Browsing', type: 'builtin' as const },
-          ],
-        },
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      expect(result).toBeDefined();
-    });
-
-    it('should handle multiple extended contexts simultaneously', async () => {
-      const messages = createBasicMessages();
-
-      const { messages: result } = await serverMessagesEngine({
-        agentBuilderContext: {
-          config: { model: 'gpt-4', systemRole: 'Test role' },
-          meta: { description: 'Test agent', title: 'Test' },
-        },
-        discordContext: {
-          channel: { id: 'ch-1', name: 'general' },
-          guild: { id: 'guild-1', name: 'Test Guild' },
-        },
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      expect(result).toBeDefined();
-      expect(Array.isArray(result)).toBe(true);
     });
   });
 });

@@ -417,6 +417,7 @@ describe('BriefService', () => {
       const service = new BriefService(db, userId);
       const range = {
         endAt: new Date('2026-08-06T00:00:00Z'),
+        excludeNoChange: true,
         startAt: new Date('2026-08-05T00:00:00Z'),
       };
 
@@ -437,7 +438,9 @@ describe('BriefService', () => {
       expect(mockBriefModel.listNewsEnriched).toHaveBeenCalledWith(range);
       // `hasEarlier` must be measured against the day being viewed, not "now" —
       // it drives the pager's "older" arrow while browsing history.
-      expect(mockBriefModel.hasNewsBefore).toHaveBeenCalledWith(range.startAt);
+      expect(mockBriefModel.hasNewsBefore).toHaveBeenCalledWith(range.startAt, {
+        excludeNoChange: true,
+      });
       expect(result.hasEarlier).toBe(true);
       expect(result.data).toHaveLength(1);
       expect(result.data[0]).toMatchObject({

@@ -108,7 +108,11 @@ const createRuntime = (workspaceId?: string) =>
     workspaceId,
   });
 
-const groupCtx = { editingGroupId: 'cg_1' } as never;
+const groupCtx = {
+  agentId: 'agt_builder',
+  editingGroupId: 'cg_1',
+  operationId: 'op_1',
+} as never;
 
 describe('groupAgentBuilderRuntime', () => {
   beforeEach(() => {
@@ -142,14 +146,17 @@ describe('groupAgentBuilderRuntime', () => {
         groupCtx,
       );
 
-      expect(mockBatchCreate).toHaveBeenCalledWith([
-        expect.objectContaining({
-          plugins: ['lobe-web-browsing'],
-          title: 'Product Manager',
-          virtual: true,
-          visibility: 'public',
-        }),
-      ]);
+      expect(mockBatchCreate).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            plugins: ['lobe-web-browsing'],
+            title: 'Product Manager',
+            virtual: true,
+            visibility: 'public',
+          }),
+        ],
+        { agentId: 'agt_builder', operationId: 'op_1' },
+      );
       expect(mockAddAgentsToGroup).toHaveBeenCalledWith('cg_1', ['agt_new']);
       expect(result).toMatchObject({
         state: { agentId: 'agt_new', success: true, title: 'Product Manager' },

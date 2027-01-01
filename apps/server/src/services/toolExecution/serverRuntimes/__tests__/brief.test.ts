@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BriefModel } from '@/database/models/brief';
+import { MessageModel } from '@/database/models/message';
 
 import { briefRuntime } from '../brief';
 
 vi.mock('@/database/models/brief');
+vi.mock('@/database/models/message', () => ({ MessageModel: vi.fn() }));
 vi.mock('@/database/models/task');
 
 describe('briefRuntime', () => {
@@ -74,6 +76,32 @@ describe('briefRuntime', () => {
     );
   });
 
+  it('stores the points of a decision and what each answer means', async () => {
+    create.mockResolvedValue({ id: 'brief-1' });
+    const runtime = briefRuntime.factory({
+      agentId: 'agent-1',
+      serverDB: {},
+      userId: 'user-1',
+    } as never);
+    const points = [{ label: 'If not', text: 'Long chats still stop.' }];
+    const actions = [
+      { key: 'ours', label: 'Ours', note: 'One check left', points, type: 'resolve' },
+      { key: 'theirs', label: 'Theirs', note: 'Seven checks fail', type: 'resolve' },
+    ];
+
+    await runtime.createBrief({
+      actions,
+      points,
+      summary: 'Both change the same place.',
+      title: 'Which fix should we keep?',
+      type: 'decision',
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ actions, metadata: { decision: { points } } }),
+    );
+  });
+
   it('keeps decision fields off other brief types', async () => {
     create.mockResolvedValue({ id: 'brief-2' });
     const runtime = briefRuntime.factory({
@@ -90,5 +118,80 @@ describe('briefRuntime', () => {
     });
 
     expect(create.mock.calls[0][0]).not.toHaveProperty('metadata');
+  });
+
+  describe('card', () => {
+    const listToolStatesByOperationId = vi.fn();
+    const drawn = (component: Record<string, unknown>) => ({
+      surface: {
+        operations: [
+          {
+            updateComponents: { components: [{ id: 'root', ...component }], surfaceId: 'rate' },
+            version: '1.0',
+          },
+        ],
+        surfaceId: 'rate',
+      },
+    });
+    const report = { summary: 'Over the line.', title: 'Failure rate', type: 'insight' };
+    const createBrief = (args: Record<string, unknown>) =>
+      briefRuntime
+        .factory({
+          agentId: 'agent-1',
+          operationId: 'op-1',
+          serverDB: {},
+          topicId: 'tpc-1',
+          userId: 'user-1',
+        } as never)
+        .createBrief({ ...report, ...args });
+
+    beforeEach(() => {
+      create.mockResolvedValue({ id: 'brief-3' });
+      listToolStatesByOperationId.mockReset();
+      vi.mocked(MessageModel).mockImplementation(function () {
+        return { listToolStatesByOperationId } as never;
+      });
+      listToolStatesByOperationId.mockResolvedValue([
+        drawn({ component: 'Stat', label: 'Failure rate', value: '4.2%' }),
+      ]);
+    });
+
+    it('puts the named card on the brief', async () => {
+      const result = await createBrief({ surfaceId: 'rate' });
+
+      expect(result.success).toBe(true);
+      expect(create.mock.calls[0][0].metadata).toEqual({
+        surface: expect.objectContaining({ surfaceId: 'rate' }),
+      });
+    });
+
+    it('creates nothing and says why when the card was never drawn or has a form', async () => {
+      const missing = await createBrief({ surfaceId: 'other' });
+      expect(missing).toMatchObject({ success: false });
+      expect(missing.content).toContain('No card "other" was drawn');
+
+      listToolStatesByOperationId.mockResolvedValue([
+        drawn({ component: 'TextField', label: 'Reason', value: '' }),
+      ]);
+      const form = await createBrief({ surfaceId: 'rate' });
+      expect(form.content).toContain('remove TextField (root)');
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('marks a report with nothing new as info, without a card', async () => {
+      await createBrief({ noChange: true, priority: 'normal', surfaceId: 'rate' });
+
+      expect(create.mock.calls[0][0]).toMatchObject({
+        metadata: { noChange: true },
+        priority: 'info',
+      });
+    });
+
+    it('ignores noChange on a decision', async () => {
+      await createBrief({ noChange: true, priority: 'urgent', type: 'decision' });
+
+      expect(create.mock.calls[0][0].priority).toBe('urgent');
+      expect(create.mock.calls[0][0]).not.toHaveProperty('metadata');
+    });
   });
 });

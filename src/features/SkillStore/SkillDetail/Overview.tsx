@@ -1,9 +1,12 @@
 'use client';
 
 import { Flexbox, Icon, Text, Typography } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ExternalLink } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { sx } from '@/styles/sx';
 
 import { useDetailContext } from './DetailContext';
 import { styles } from './styles';
@@ -21,35 +24,35 @@ const Overview = memo(() => {
   return (
     <Flexbox gap={20}>
       {/* Introduction */}
-      <Typography className={styles.introduction}>{localizedReadme}</Typography>
+      <Typography className={stylex.props(styles.introduction).className}>
+        {localizedReadme}
+      </Typography>
 
       {/* Developed by */}
       <Flexbox gap={8}>
         <Flexbox horizontal align="center" gap={4}>
-          <span className={styles.sectionTitle}>{t('skillDetail.developedBy')}</span>
+          <span {...stylex.props(styles.sectionTitle)}>{t('skillDetail.developedBy')}</span>
           <span
-            className={styles.authorLink}
-            style={{ cursor: authorUrl ? 'pointer' : 'default' }}
+            {...sx(styles.authorLink, { cursor: authorUrl ? 'pointer' : 'default' })}
             onClick={handleAuthorClick}
           >
             {author}
             {authorUrl && <Icon icon={ExternalLink} />}
           </span>
         </Flexbox>
-        <Text className={styles.trustWarning} type="secondary">
+        <Text className={stylex.props(styles.trustWarning).className} type="secondary">
           {t('skillDetail.trustWarning')}
         </Text>
       </Flexbox>
 
       {/* Details */}
       <Flexbox gap={12}>
-        <span className={styles.sectionTitle}>{t('skillDetail.details')}</span>
+        <span {...stylex.props(styles.sectionTitle)}>{t('skillDetail.details')}</span>
         <Flexbox horizontal gap={16}>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>{t('skillDetail.author')}</span>
+          <div {...stylex.props(styles.detailItem)}>
+            <span {...stylex.props(styles.detailLabel)}>{t('skillDetail.author')}</span>
             <span
-              className={styles.authorLink}
-              style={{ cursor: authorUrl ? 'pointer' : 'default' }}
+              {...sx(styles.authorLink, { cursor: authorUrl ? 'pointer' : 'default' })}
               onClick={handleAuthorClick}
             >
               {author}

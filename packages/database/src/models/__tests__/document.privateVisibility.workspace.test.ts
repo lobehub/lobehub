@@ -64,6 +64,17 @@ describe('DocumentModel — private/public cross-user isolation', () => {
       expect(await callerB.findById('d-private')).toBeUndefined();
     });
 
+    it('answers canRead exactly like findById, without loading the row', async () => {
+      await insertDocument({ id: 'd-private', userId: userA, visibility: 'private', workspaceId });
+      await insertDocument({ id: 'd-public', userId: userA, visibility: 'public', workspaceId });
+
+      const callerB = new DocumentModel(serverDB, userB, workspaceId);
+      expect(await callerB.canRead('d-private')).toBe(false);
+      expect(await callerB.canRead('d-public')).toBe(true);
+      expect(await callerB.canRead('d-missing')).toBe(false);
+      expect(await new DocumentModel(serverDB, userA, workspaceId).canRead('d-private')).toBe(true);
+    });
+
     it('exposes public documents to every workspace member', async () => {
       await insertDocument({ id: 'd-public', userId: userA, visibility: 'public', workspaceId });
 

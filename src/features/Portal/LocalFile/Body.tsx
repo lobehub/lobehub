@@ -1,4 +1,5 @@
 import { isDesktop } from '@lobechat/const';
+import { getModelFormat } from '@lobechat/utils/modelPreview';
 import type { MarkdownProps } from '@lobehub/ui';
 import {
   Center,
@@ -30,9 +31,10 @@ import { useInRouterContext } from 'react-router';
 
 import CodeEditorPane from '@/components/CodeEditorPane';
 import { applyHtmlPreviewBaseUrl, InlineHtmlPreview, isHtmlFile } from '@/components/HtmlPreview';
-import Loading from '@/components/Loading/CircleLoading';
+import PictureSketch from '@/components/Skeleton/Sketch/Picture';
 import type { ManagedDeviceWakeRefusal } from '@/features/ChatInput/ControlBar/reconnectDevice';
 import { showManagedDeviceWakeRefusal } from '@/features/ChatInput/ControlBar/showManagedDeviceWakeError';
+import FileLoading from '@/features/FileViewer/FileLoading';
 import {
   PublishHtmlArtifactLiveBar,
   PublishHtmlArtifactProvider,
@@ -67,6 +69,7 @@ import PreviewToolbar, { ToolbarActionButton, toolbarToggleClassNames } from './
 import UnsupportedPreview from './UnsupportedPreview';
 import VideoPreview from './VideoPreview';
 
+const ModelViewer = lazy(() => import('@/features/FileViewer/Renderer/Model'));
 // Deferred: pulls in react-pdf, only needed once a binary document is opened.
 const DocumentPreview = lazy(() => import('@/features/FileViewer/Renderer/Document'));
 
@@ -87,7 +90,7 @@ const ImagePreview = memo<ImagePreviewProps>(({ blob, filename }) => {
     };
   }, [blob]);
 
-  if (!imageSrc) return <Loading />;
+  if (!imageSrc) return <PictureSketch />;
 
   return (
     <Center height={'100%'} style={{ overflow: 'auto' }} width={'100%'}>
@@ -649,9 +652,9 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     }, [refreshPreview, requestDeviceOnline, target]);
 
     // The persisted preview is still being read: paint nothing rather than a
-    // spinner that the cached text replaces a few frames later.
+    // skeleton that the cached text replaces a few frames later.
     if (isLoading && wakeStatus !== 'waking' && !deviceSleeping) {
-      return isHydrated ? <Loading /> : null;
+      return isHydrated ? <FileLoading fileName={filePath} /> : null;
     }
 
     // Text previews are persisted (stale-while-revalidate): a transiently failed
@@ -668,7 +671,7 @@ const ActiveFileView = memo<ActiveFileViewProps>(
         wake,
       });
 
-      if (reason === 'checking') return <Loading />;
+      if (reason === 'checking') return <FileLoading fileName={filePath} />;
 
       if (reason !== 'error' && reason !== 'sandbox-unavailable') {
         return (
@@ -696,6 +699,25 @@ const ActiveFileView = memo<ActiveFileViewProps>(
       );
     }
 
+    const format = getModelFormat(filename);
+    if (preview.type === 'model' && format) {
+      return (
+        <Suspense fallback={<FileLoading fileName={filePath} />}>
+          <ModelViewer
+            format={format}
+            source={preview.blob}
+            fallback={(oversized) => (
+              <UnsupportedPreview
+                filePath={filePath}
+                isLocalFile={isDesktop && !deviceId && !sandboxTopicId}
+                oversized={oversized}
+              />
+            )}
+          />
+        </Suspense>
+      );
+    }
+
     if (preview.type === 'image') {
       return <ImagePreview blob={preview.blob} filename={filename} />;
     }
@@ -714,7 +736,7 @@ const ActiveFileView = memo<ActiveFileViewProps>(
 
     if (preview.type === 'document') {
       return (
-        <Suspense fallback={<Loading />}>
+        <Suspense fallback={<FileLoading fileName={filePath} />}>
           {/* Key by source + path: without a remount, switching between two files of
               the same document type reuses the pane instance, whose local
               loading/parse state isn't reset on blob change — the previous file's

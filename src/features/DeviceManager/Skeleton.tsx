@@ -1,106 +1,113 @@
 'use client';
 
-import { createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import DeviceGrid from './DeviceGrid';
+import { skeletonDetailRowMarker } from './markers.stylex';
 
-const styles = createStaticStyles(({ css }) => ({
+const CARD_PADDING = densityTokens['--lobe-density-card-padding'];
+
+const styles = stylex.create({
   // Same frame and sections as `DeviceCard`.
-  body: css`
-    padding-block: 16px;
-    padding-inline: 20px;
-  `,
+  body: { paddingBlock: '16px', paddingInline: '20px' },
   // Same frame as `DetailCard` in `DeviceOverview`.
-  detailCard: css`
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-  `,
-  detailCardHeader: css`
-    padding-block: 10px;
-    padding-inline: ${densityVars.cardPadding};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  detailGrid: css`
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-    gap: ${densityVars.sectionGap};
-  `,
-  detailRow: css`
-    min-height: 48px;
-    padding-block: 10px;
-    padding-inline: ${densityVars.cardPadding};
-
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  tabs: css`
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  card: css`
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  footer: css`
-    min-height: 40px;
-    margin-block-start: auto;
-    padding-block: 10px;
-    padding-inline: 20px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  // Always two rows of cards, whatever the column count the grid steps to.
-  twoRows: css`
-    & > :nth-child(n + 3) {
-      display: none;
-    }
-
-    @container device-grid (min-width: 560px) {
-      & > :nth-child(n + 3) {
-        display: flex;
-      }
-
-      & > :nth-child(n + 5) {
-        display: none;
-      }
-    }
-
-    @container device-grid (min-width: 880px) {
-      & > :nth-child(n + 5) {
-        display: flex;
-      }
-
-      & > :nth-child(n + 7) {
-        display: none;
-      }
-    }
-
-    @container device-grid (min-width: 1200px) {
-      & > :nth-child(n + 7) {
-        display: flex;
-      }
-    }
-  `,
-}));
+  detailCard: {
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '0',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+  },
+  detailCardHeader: {
+    paddingBlock: '10px',
+    paddingInline: CARD_PADDING,
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  detailGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
+    gap: densityTokens['--lobe-density-section-gap'],
+  },
+  // Rows follow the card header contiguously, so "after another row" is "after
+  // a marked sibling".
+  detailRow: {
+    minHeight: '48px',
+    paddingBlock: '10px',
+    paddingInline: CARD_PADDING,
+    borderBlockStartWidth: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', skeletonDetailRowMarker)]: '1px',
+    },
+    borderBlockStartStyle: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', skeletonDetailRowMarker)]: 'solid',
+    },
+    borderBlockStartColor: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', skeletonDetailRowMarker)]: cssVar.colorBorderSecondary,
+    },
+  },
+  tabs: {
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  card: {
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '0',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  footer: {
+    minHeight: '40px',
+    marginBlockStart: 'auto',
+    paddingBlock: '10px',
+    paddingInline: '20px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  // Always two rows of cards, whatever the column count the grid steps to: cards 3–4
+  // show from two columns, 5–6 from three, 7–8 from four. Only the grid skeleton
+  // renders cards, so their position in the grid is their position here.
+  cardInTwoRows: {
+    display: {
+      'default': 'flex',
+      ':nth-child(n + 3)': 'none',
+      '@container device-grid (min-width: 560px) and (not (min-width: 880px))': {
+        'default': 'flex',
+        ':nth-child(n + 5)': 'none',
+      },
+      '@container device-grid (min-width: 880px) and (not (min-width: 1200px))': {
+        'default': 'flex',
+        ':nth-child(n + 7)': 'none',
+      },
+      '@container device-grid (min-width: 1200px)': 'flex',
+    },
+  },
+});
 
 /** A text placeholder centered in the line box of the text it stands in for. */
 const Line = ({
@@ -118,8 +125,8 @@ const Line = ({
 );
 
 const CardSkeleton = () => (
-  <div className={styles.card}>
-    <Flexbox className={styles.body}>
+  <div {...stylex.props(styles.card, styles.cardInTwoRows)}>
+    <Flexbox className={stylex.props(styles.body).className}>
       <Flexbox horizontal align={'center'} gap={16}>
         <SkeletonBar height={48} radius={12} width={48} />
         <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
@@ -128,7 +135,7 @@ const CardSkeleton = () => (
         </Flexbox>
       </Flexbox>
     </Flexbox>
-    <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
+    <Flexbox horizontal align={'center'} className={stylex.props(styles.footer).className} gap={8}>
       <SkeletonBar height={8} radius={'50%'} width={8} />
       <Line barHeight={12} height={20} width={'48%'} />
     </Flexbox>
@@ -140,7 +147,7 @@ const CardSkeleton = () => (
  * outlines — so loading → loaded is a content swap, not a relayout (ux §4.1).
  */
 export const DeviceGridSkeleton = memo(() => (
-  <DeviceGrid className={styles.twoRows}>
+  <DeviceGrid>
     {Array.from({ length: 8 }, (_, index) => (
       <CardSkeleton key={index} />
     ))}
@@ -225,7 +232,7 @@ export const DeviceDetailSkeleton = memo(() => {
           <Line barHeight={13} height={24} width={280} />
         </Flexbox>
       </Flexbox>
-      <Flexbox horizontal className={styles.tabs} gap={24} height={46}>
+      <Flexbox horizontal className={stylex.props(styles.tabs).className} gap={24} height={46}>
         {(['overview', 'files', 'agents'] as const).map((key) => (
           <Flexbox horizontal align={'center'} gap={6} key={key}>
             <SkeletonBar height={14} width={14} />
@@ -235,10 +242,15 @@ export const DeviceDetailSkeleton = memo(() => {
           </Flexbox>
         ))}
       </Flexbox>
-      <div className={styles.detailGrid}>
+      <div {...stylex.props(styles.detailGrid)}>
         {DETAIL_CARDS.map((card, index) => (
-          <section className={styles.detailCard} key={index}>
-            <Flexbox horizontal align={'center'} className={styles.detailCardHeader} gap={8}>
+          <section key={index} {...stylex.props(styles.detailCard)}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.detailCardHeader).className}
+              gap={8}
+            >
               <SkeletonBar height={14} width={14} />
               <Text fontSize={13} weight={500}>
                 {t(card.titleKey as any)}
@@ -248,7 +260,7 @@ export const DeviceDetailSkeleton = memo(() => {
               <Flexbox
                 horizontal
                 align={'center'}
-                className={styles.detailRow}
+                className={stylex.props(skeletonDetailRowMarker, styles.detailRow).className}
                 justify={'space-between'}
                 key={row}
               >

@@ -4,8 +4,6 @@ import {
   ActionIcon,
   Block,
   Button,
-  createStaticStyles,
-  cssVar,
   Empty,
   Flexbox,
   ScrollShadow,
@@ -14,6 +12,8 @@ import {
   Spin,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { LayoutGridIcon, ListIcon, PlusIcon, RefreshCwIcon, SearchXIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +29,7 @@ import type { GoalListFilter } from '@/store/goal';
 import { goalSelectors, useGoalStore } from '@/store/goal';
 import { globalGoalListScopeId, goalListKey, goalListScopeId } from '@/store/goal/projection';
 import { useDensityTokens } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { createGoalModal } from './CreateGoalModal';
 import GoalAgentFilter from './GoalAgentFilter';
@@ -41,54 +41,58 @@ import { filterGoalsByKeyword, normalizeGoalKeyword } from './goalKeywordFilter'
 import { GoalListItem } from './GoalListItem';
 import { useGoalListAutoLoad } from './useGoalListAutoLoad';
 
-const styles = createStaticStyles(({ css }) => ({
-  countBadge: css`
-    padding-block: 1px;
-    padding-inline: 7px;
-    border-radius: 99px;
-
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    line-height: 18px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  overview: css`
-    padding-block: 6px 18px;
-  `,
-  list: css`
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: ${densityVars.contentGap};
-
-    @media (width <= 900px) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  `,
-  listRows: css`
-    display: flex;
-    flex-direction: column;
-    border-block: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  metric: css`
-    min-width: 88px;
-    padding-inline-start: ${densityVars.cardPadding};
-    border-inline-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    &:first-child {
-      padding-inline-start: 0;
-      border-inline-start: 0;
-    }
-  `,
-  search: css`
-    flex: none;
-    width: 200px;
-  `,
-  sentinel: css`
-    height: 1px;
-  `,
-}));
+const styles = stylex.create({
+  countBadge: {
+    paddingBlock: '1px',
+    paddingInline: '7px',
+    borderRadius: '99px',
+    fontSize: '12px',
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: '18px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  overview: {
+    paddingBlockStart: '6px',
+    paddingBlockEnd: '18px',
+  },
+  list: {
+    display: 'grid',
+    gridTemplateColumns: {
+      'default': 'repeat(2, minmax(0, 1fr))',
+      '@media (width <= 900px)': 'minmax(0, 1fr)',
+    },
+    gap: densityTokens['--lobe-density-content-gap'],
+  },
+  listRows: {
+    display: 'flex',
+    flexDirection: 'column',
+    borderBlockWidth: '1px',
+    borderBlockStyle: 'solid',
+    borderBlockColor: cssVar.colorBorderSecondary,
+  },
+  metric: {
+    minWidth: '88px',
+    paddingInlineStart: {
+      'default': densityTokens['--lobe-density-card-padding'],
+      ':first-child': 0,
+    },
+    borderInlineStartWidth: { 'default': '1px', ':first-child': 0 },
+    borderInlineStartStyle: { 'default': 'solid', ':first-child': 'none' },
+    borderInlineStartColor: {
+      'default': cssVar.colorBorderSecondary,
+      ':first-child': 'currentcolor',
+    },
+  },
+  search: {
+    flex: 'none',
+    width: '200px',
+  },
+  sentinel: {
+    height: '1px',
+  },
+});
 
 /**
  * The list failed to load — the page's own read, or the selected tab's. Both
@@ -342,7 +346,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
             {/* The overview sizes up one agent's or project's goals; across
               every agent the list and its tabs already carry that. */}
             {!isGlobal && (
-              <Flexbox className={styles.overview}>
+              <Flexbox className={stylex.props(styles.overview).className}>
                 <Flexbox
                   horizontal
                   align={'center'}
@@ -357,7 +361,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                     <Text type={'secondary'}>{t('goalPage.description')}</Text>
                   </Flexbox>
                   <Flexbox horizontal gap={20}>
-                    <Flexbox className={styles.metric} gap={2}>
+                    <Flexbox className={stylex.props(styles.metric).className} gap={2}>
                       <Text fontSize={20} weight={600}>
                         {summary.total}
                       </Text>
@@ -365,7 +369,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                         {t('goalPage.metrics.total')}
                       </Text>
                     </Flexbox>
-                    <Flexbox className={styles.metric} gap={2}>
+                    <Flexbox className={stylex.props(styles.metric).className} gap={2}>
                       <Text fontSize={20} weight={600}>
                         {summary.pursuing ?? '—'}
                       </Text>
@@ -373,7 +377,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                         {t('goalPage.metrics.pursuing')}
                       </Text>
                     </Flexbox>
-                    <Flexbox className={styles.metric} gap={2}>
+                    <Flexbox className={stylex.props(styles.metric).className} gap={2}>
                       <Text fontSize={20} weight={600}>
                         {summary.delivered ?? '—'}
                       </Text>
@@ -392,7 +396,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                   <Text fontSize={pageTitleFontSize} weight={600}>
                     {t('goalPage.listTitle')}
                   </Text>
-                  <span className={styles.countBadge}>{visibleGoalCount}</span>
+                  <span {...stylex.props(styles.countBadge)}>{visibleGoalCount}</span>
                   {/* Persisted rows paint first; this shows the tab is still re-reading so stale rows are not mistaken for current ones. */}
                   {tabSync.isValidating && !isTabPending && <Spin size={'small'} />}
                 </Flexbox>
@@ -409,7 +413,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                   <SearchBar
                     allowClear
                     aria-label={t('goalPage.searchPlaceholder')}
-                    className={styles.search}
+                    className={stylex.props(styles.search).className}
                     placeholder={t('goalPage.searchPlaceholder')}
                     size={'small'}
                     value={keyword}
@@ -484,7 +488,7 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                   </Button>
                 </Flexbox>
               )}
-              <div className={viewMode === 'card' ? styles.list : styles.listRows}>
+              <div {...stylex.props(viewMode === 'card' ? styles.list : styles.listRows)}>
                 {isTabError ? (
                   <GoalLoadError onRetry={() => void refreshGoals(scopeId)} />
                 ) : isTabPending ? (
@@ -517,7 +521,9 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                     ))
                 )}
               </div>
-              {hasMoreGoals && <div aria-hidden className={styles.sentinel} ref={sentinelRef} />}
+              {hasMoreGoals && (
+                <div aria-hidden {...stylex.props(styles.sentinel)} ref={sentinelRef} />
+              )}
               {isSearchPartial && (
                 <Text align={'center'} fontSize={12} type={'secondary'}>
                   {t('goalPage.searchPartial', {

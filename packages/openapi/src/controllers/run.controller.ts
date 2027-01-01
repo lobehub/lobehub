@@ -1,7 +1,9 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { runJournal } from '@/server/services/goAgentRuntime/turn/runJournal';
 
 import { BaseController } from '../common/base.controller';
 import { RunRestService } from '../services/run.service';
@@ -65,6 +67,7 @@ export class RunController extends BaseController {
         return this.error(c, 'Last-Event-ID is not an event id of this stream', 400);
       }
       const service = await this.service(c);
+      const database = await this.getDatabase();
       // Authorize before the stream opens, so a refusal is a plain JSON error.
       await service.requireRun(id);
 
@@ -72,8 +75,11 @@ export class RunController extends BaseController {
         const controller = new AbortController();
         stream.onAbort(() => controller.abort());
         const events = runEventStream({
-          after: lastEventId || after || '0',
-          journal: createStreamEventManager(),
+          after: lastEventId || after,
+          // The Go engine tells by itself that a run stopped, so its status is rarely read.
+          ...(isGoOperation(id)
+            ? { journal: runJournal(database, id), statusCheckMs: 30_000 }
+            : { journal: createStreamEventManager() }),
           readRun: () => service.snapshot(id),
           runId: id,
           signal: controller.signal,

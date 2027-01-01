@@ -54,7 +54,7 @@ interface AssistantMessageProps {
 }
 
 const AssistantMessage = memo<AssistantMessageProps>(
-  ({ id, index, disableEditing, footerRender }) => {
+  ({ id, index, disableEditing, footerRender, isLatestItem }) => {
     // Get message and actionsConfig from ConversationStore
     const item = useConversationStore(dataSelectors.getDisplayMessageById(id), isEqual)!;
 
@@ -245,7 +245,7 @@ const AssistantMessage = memo<AssistantMessageProps>(
         {runningThreadId ? (
           <DirectMentionProgress agentId={agentId!} messageId={id} threadId={runningThreadId} />
         ) : (
-          <MessageContent {...item} />
+          <MessageContent {...item} isLatestItem={isLatestItem} />
         )}
       </ChatItem>
     );

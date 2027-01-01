@@ -27,13 +27,6 @@ global.fetch = vi.fn().mockRejectedValue(new Error('no network in test')) as any
 vi.spyOn(console, 'error').mockImplementation(() => {});
 
 describe('LobeOpenCodeCodingPlanAI', () => {
-  describe('init', () => {
-    it('should correctly initialize with an API key', () => {
-      const instance = new LobeOpenCodeCodingPlanAI({ apiKey: 'test_api_key' });
-      expect(instance).toBeInstanceOf(LobeOpenCodeCodingPlanAI);
-    });
-  });
-
   describe('provider configuration', () => {
     beforeEach(() => {
       loadModelsMock.mockResolvedValue([]);

@@ -26,7 +26,6 @@ const fromLegacyPageSelections = (
 export interface ContextSelectionsInjectorConfig {
   /** Whether generic contextSelections injection is enabled */
   enabled?: boolean;
-  mcpAppsEnabled?: boolean;
 }
 
 /**
@@ -59,11 +58,7 @@ export class ContextSelectionsInjector extends BaseEveryUserContentProvider {
     }
 
     const replies = contextSelections.filter((selection) => selection.source === 'message');
-    const background = contextSelections.filter(
-      (selection) =>
-        selection.source !== 'message' &&
-        (selection.source !== 'mcpApp' || this.config.mcpAppsEnabled),
-    );
+    const background = contextSelections.filter((selection) => selection.source !== 'message');
     if (!replies.length && !background.length) return null;
 
     log(

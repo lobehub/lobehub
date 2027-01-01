@@ -2,6 +2,7 @@ import type { ChatModelCard } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
+import { dropMessageReasoning } from '../../core/contextBuilders/openai';
 import {
   captureRawProviderResponse,
   finalizeProviderResponse,
@@ -9,6 +10,7 @@ import {
   observeProviderReadableStream,
   recordProviderError,
 } from '../../core/providerDiagnostics';
+import { observeProviderEvents } from '../../core/providerEvents';
 import { createCallbacksTransformer } from '../../core/streams';
 import {
   CloudflareStreamTransformer,
@@ -21,6 +23,7 @@ import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
 import { debugStream } from '../../utils/debugStream';
 import { StreamingResponse } from '../../utils/response';
+import { isCloudflareAddress } from './address';
 import { recordCloudflareStreamChunk } from './providerDiagnostics';
 
 export interface CloudflareModelCard {
@@ -58,18 +61,20 @@ function extractProviderErrorMessage(err: unknown): string | undefined {
 export interface LobeCloudflareParams {
   apiKey?: string;
   baseURLOrAccountID?: string;
+  fetch?: typeof fetch;
 }
 
 export class LobeCloudflareAI implements LobeRuntimeAI {
   baseURL: string;
   accountID: string;
   apiKey?: string;
+  private requestFetch: LobeCloudflareParams['fetch'];
 
-  constructor({ apiKey, baseURLOrAccountID }: LobeCloudflareParams = {}) {
+  constructor({ apiKey, baseURLOrAccountID, fetch }: LobeCloudflareParams = {}) {
     if (!baseURLOrAccountID) {
       throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
     }
-    if (baseURLOrAccountID.startsWith('http')) {
+    if (isCloudflareAddress(baseURLOrAccountID)) {
       this.baseURL = baseURLOrAccountID.endsWith('/')
         ? baseURLOrAccountID
         : baseURLOrAccountID + '/';
@@ -83,19 +88,33 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
       this.baseURL = fillUrl(baseURLOrAccountID);
     }
     this.apiKey = apiKey;
+    this.requestFetch = fetch;
   }
 
   async chat(payload: ChatStreamPayload, options?: ChatMethodOptions): Promise<Response> {
-    // Remove internal apiMode parameter to prevent sending to Cloudflare API
-    const { model, tools, apiMode: _, ...restPayload } = payload;
+    // Remove internal parameters to prevent sending them to Cloudflare API
+    const {
+      messages,
+      model,
+      tools,
+      apiMode: _,
+      dropMismatchedThinking: _dropMismatchedThinking,
+      preserveThinking: _preserveThinking,
+      ...restPayload
+    } = payload;
     const functions = tools?.map((tool) => tool.function);
     const headers = options?.headers || {};
     if (this.apiKey) {
       headers['Authorization'] = `Bearer ${this.apiKey}`;
     }
-    const url = new URL(model, this.baseURL);
+    // Relative to the address, whatever the name of the model looks like.
+    const url = new URL(`./${model}`, this.baseURL);
     const desensitizedEndpoint = desensitizeCloudflareUrl(url.toString());
-    const requestPayload = { tools: functions, ...restPayload };
+    const requestPayload = {
+      tools: functions,
+      ...restPayload,
+      messages: dropMessageReasoning(messages),
+    };
     const providerResponseDiagnostics = initializeProviderDiagnostics({
       apiMode: 'cloudflare_workers_ai',
       diagnostics: options?.diagnostics,
@@ -106,7 +125,8 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
 
     let response: Response;
     try {
-      response = await fetch(url, {
+      const send = this.requestFetch ?? fetch;
+      response = await send(url, {
         body: JSON.stringify(requestPayload),
         headers: { 'Content-Type': 'application/json', ...headers },
         method: 'POST',
@@ -175,6 +195,7 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
 
     return StreamingResponse(
       responseBody
+        .pipeThrough(observeProviderEvents(options?.onProviderEvent))
         .pipeThrough(new TransformStream(new CloudflareStreamTransformer()))
         .pipeThrough(createCallbacksTransformer(options?.callback)),
       { headers: options?.headers },

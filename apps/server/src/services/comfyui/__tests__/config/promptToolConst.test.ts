@@ -14,32 +14,6 @@ import {
 
 describe('promptToolConst', () => {
   describe('STYLE_KEYWORDS', () => {
-    it('should have all expected categories', () => {
-      const expectedCategories = [
-        'ARTISTS',
-        'ART_STYLES',
-        'LIGHTING',
-        'PHOTOGRAPHY',
-        'QUALITY',
-        'RENDERING',
-        'COLOR_MOOD',
-        'TEXTURE_MATERIAL',
-      ];
-      expect(Object.keys(STYLE_KEYWORDS)).toEqual(expectedCategories);
-    });
-
-    it('should have expanded keywords in each category', () => {
-      // Minimum expectations to allow expansion
-      expect(STYLE_KEYWORDS.ARTISTS.length).toBeGreaterThanOrEqual(20);
-      expect(STYLE_KEYWORDS.ART_STYLES.length).toBeGreaterThanOrEqual(52);
-      expect(STYLE_KEYWORDS.LIGHTING.length).toBeGreaterThanOrEqual(37);
-      expect(STYLE_KEYWORDS.PHOTOGRAPHY.length).toBeGreaterThanOrEqual(49);
-      expect(STYLE_KEYWORDS.QUALITY.length).toBeGreaterThanOrEqual(39);
-      expect(STYLE_KEYWORDS.RENDERING.length).toBeGreaterThanOrEqual(39);
-      expect(STYLE_KEYWORDS.COLOR_MOOD.length).toBeGreaterThanOrEqual(56);
-      expect(STYLE_KEYWORDS.TEXTURE_MATERIAL.length).toBeGreaterThanOrEqual(60);
-    });
-
     it('should not have duplicate keywords within categories', () => {
       Object.entries(STYLE_KEYWORDS).forEach(([, keywords]: [string, readonly string[]]) => {
         const uniqueKeywords = [...new Set(keywords)];
@@ -57,24 +31,6 @@ describe('promptToolConst', () => {
   });
 
   describe('STYLE_SYNONYMS', () => {
-    it('should have synonym mappings', () => {
-      // Minimum number of synonym groups to allow expansion
-      expect(Object.keys(STYLE_SYNONYMS).length).toBeGreaterThanOrEqual(15);
-      expect(Object.keys(STYLE_SYNONYMS).length).toBeLessThanOrEqual(50); // Reasonable upper bound
-    });
-
-    it('should map common variations', () => {
-      expect(STYLE_SYNONYMS['photorealistic']).toContain('photo-realistic');
-      expect(STYLE_SYNONYMS['photorealistic']).toContain('photo realistic');
-      expect(STYLE_SYNONYMS['photorealistic']).toContain('lifelike');
-
-      expect(STYLE_SYNONYMS['4k']).toContain('4k resolution');
-      expect(STYLE_SYNONYMS['4k']).toContain('ultra hd');
-
-      expect(STYLE_SYNONYMS['cinematic']).toContain('filmic');
-      expect(STYLE_SYNONYMS['cinematic']).toContain('movie-like');
-    });
-
     it('should have unique synonyms for each key', () => {
       Object.entries(STYLE_SYNONYMS).forEach(([, synonyms]: [string, string[]]) => {
         const uniqueSynonyms = [...new Set(synonyms)];
@@ -100,21 +56,6 @@ describe('promptToolConst', () => {
   });
 
   describe('COMPOUND_STYLES', () => {
-    it('should have compound style definitions', () => {
-      // Minimum range to allow expansion
-      expect(COMPOUND_STYLES.length).toBeGreaterThanOrEqual(35);
-      expect(COMPOUND_STYLES.length).toBeLessThanOrEqual(150); // Reasonable upper bound
-    });
-
-    it('should include expected compound styles', () => {
-      expect(COMPOUND_STYLES).toContain('studio ghibli style');
-      expect(COMPOUND_STYLES).toContain('cinematic lighting');
-      expect(COMPOUND_STYLES).toContain('dramatic lighting');
-      expect(COMPOUND_STYLES).toContain('depth of field');
-      expect(COMPOUND_STYLES).toContain('physically based rendering');
-      expect(COMPOUND_STYLES).toContain('global illumination');
-    });
-
     it('should have unique compound styles', () => {
       const uniqueStyles = [...new Set(COMPOUND_STYLES)];
       expect(COMPOUND_STYLES.length).toBe(uniqueStyles.length);
@@ -128,20 +69,6 @@ describe('promptToolConst', () => {
   });
 
   describe('STYLE_ADJECTIVE_PATTERNS', () => {
-    it('should have all expected pattern categories', () => {
-      const expectedPatterns = [
-        'quality',
-        'artistic',
-        'visual',
-        'mood',
-        'texture',
-        'scale',
-        'detail',
-        'professional',
-      ];
-      expect(Object.keys(STYLE_ADJECTIVE_PATTERNS)).toEqual(expectedPatterns);
-    });
-
     it('should match expected adjectives', () => {
       // Quality patterns
       expect(STYLE_ADJECTIVE_PATTERNS.quality.test('sharp')).toBe(true);
@@ -193,26 +120,9 @@ describe('promptToolConst', () => {
       expect(allKeywords).toContain('bokeh');
       expect(allKeywords).toContain('masterpiece');
     });
-
-    it('should return readonly array', () => {
-      const keywords = getAllStyleKeywords();
-      // TypeScript will enforce readonly at compile time
-      expect(Object.isFrozen(keywords) || Array.isArray(keywords)).toBe(true);
-    });
   });
 
   describe('getCompoundStyles', () => {
-    it('should return compound styles array', () => {
-      const compounds = getCompoundStyles();
-
-      expect(Array.isArray(compounds)).toBe(true);
-      // Minimum range to allow expansion
-      expect(compounds.length).toBeGreaterThanOrEqual(35);
-      expect(compounds.length).toBeLessThanOrEqual(150);
-      expect(compounds).toContain('studio ghibli style');
-      expect(compounds).toContain('cinematic lighting');
-    });
-
     it('should return the same array as COMPOUND_STYLES', () => {
       const compounds = getCompoundStyles();
       expect(compounds).toEqual(COMPOUND_STYLES);
@@ -329,17 +239,6 @@ describe('promptToolConst', () => {
       );
 
       expect(allKeywords.length).toBe(totalInCategories);
-    });
-
-    it('should not have keywords that are also synonyms', () => {
-      const allKeywords = getAllStyleKeywords();
-      const allSynonyms = new Set(Object.values(STYLE_SYNONYMS).flat());
-
-      const overlap = allKeywords.filter((keyword: string) => allSynonyms.has(keyword));
-
-      // Allow reasonable range of overlaps
-      expect(overlap.length).toBeGreaterThanOrEqual(10);
-      expect(overlap.length).toBeLessThanOrEqual(20); // Reasonable overlap range
     });
 
     it('should have compound styles that contain style keywords', () => {

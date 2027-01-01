@@ -108,6 +108,26 @@ const measureContinuation = async (
  * when the user stopped the run before or during the hold: the CLI must not
  * start then either.
  */
+/** Retry interval while a local CLI run waits in an entitled workspace's concurrency queue. */
+export const LOCAL_RUN_QUEUE_POLL_MS = 10_000;
+
+const waitAbortable = (ms: number, signal?: AbortSignal): Promise<boolean> =>
+  new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve(false);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+
 export const claimLocalRunFee = async (
   claim: LocalRunFeeClaim,
   run: {
@@ -125,23 +145,46 @@ export const claimLocalRunFee = async (
   claim.startedAt = Date.now();
   claim.workspaceId = run.workspaceId ?? null;
   abortSignal?.addEventListener('abort', () => (claim.stoppedAt ??= Date.now()), { once: true });
-  const params = {
+  const baseParams = {
     agentId: run.context.agentId || undefined,
     agentType: run.heterogeneousProvider?.type,
     topicId: run.context.topicId ?? undefined,
   };
   if (run.continuesRun) {
-    claim.measuring = measureContinuation(claim, params);
+    claim.measuring = measureContinuation(claim, baseParams);
     return;
   }
-  const timeout = AbortSignal.timeout(LOCAL_RUN_FEE_HOLD_TIMEOUT_MS);
+
+  const waitingSince = Date.now();
+  let queuedHolderId: string | undefined;
   try {
-    const { feeId } = await aiAgentService.beginLocalHeteroRunFee(params, {
-      signal: abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout,
-      workspaceId: claim.workspaceId,
-    });
-    claim.feeId = feeId;
-    if (feeId && !abortSignal?.aborted) claim.heartbeat = startLocalRunHeartbeat(claim);
+    while (!abortSignal?.aborted) {
+      const timeout = AbortSignal.timeout(LOCAL_RUN_FEE_HOLD_TIMEOUT_MS);
+      const response = await aiAgentService.beginLocalHeteroRunFee(
+        {
+          ...baseParams,
+          ...(claim.workspaceId && {
+            allowQueue: true,
+            ...(queuedHolderId && { holderId: queuedHolderId }),
+            waitingSince,
+          }),
+        },
+        {
+          signal: abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout,
+          workspaceId: claim.workspaceId,
+        },
+      );
+      if (response.queued) {
+        queuedHolderId = response.feeId;
+        const waited = await waitAbortable(LOCAL_RUN_QUEUE_POLL_MS, abortSignal);
+        if (!waited) break;
+        continue;
+      }
+      claim.feeId = response.feeId;
+      claim.startedAt = Date.now();
+      if (response.feeId && !abortSignal?.aborted) claim.heartbeat = startLocalRunHeartbeat(claim);
+      break;
+    }
   } catch (error) {
     const refusal = toRefusal(error);
     if (refusal) return refusal;
@@ -149,6 +192,18 @@ export const claimLocalRunFee = async (
       console.error('[HeterogeneousAgent] run fee hold failed; running without it:', error);
   }
   if (!abortSignal?.aborted) return;
+  if (queuedHolderId && !claim.feeId) {
+    await aiAgentService
+      .cancelLocalHeteroRunWaiter(
+        { feeId: queuedHolderId },
+        {
+          signal: AbortSignal.timeout(LOCAL_RUN_FEE_SETTLE_TIMEOUT_MS),
+          workspaceId: claim.workspaceId,
+        },
+      )
+      .catch(() => undefined);
+    return 'stopped';
+  }
   await settleLocalRunFee(claim, { aborted: true, failed: false });
   return 'stopped';
 };

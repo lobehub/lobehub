@@ -1,227 +1,123 @@
 'use client';
 
-import { fetchEventSource } from '@lobechat/utils/client';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
+import {
+  liveRefreshInterval,
+  type RealtimeTopic,
+  useRealtimeTopics,
+  useRealtimeTopicsStatus,
+} from '@/libs/realtime';
 import { isPageVisible } from '@/utils/client/pageVisibility';
 
 const EVENT_DEBOUNCE_INTERVAL = 250;
-const POLLING_INTERVAL = 30_000;
+/** Reconciliation poll while the topic's stream is not live. */
+export const TOPIC_COMMENTS_POLL_INTERVAL = 30_000;
 const POLLING_MAX_BACKOFF_EXPONENT = 4;
 const POLLING_MAX_INTERVAL = 5 * 60_000;
-const RECONNECT_BASE_INTERVAL = 5000;
-const RECONNECT_MAX_INTERVAL = 60_000;
+const NO_TOPICS: RealtimeTopic[] = [];
 
-const buildHeaders = async (): Promise<Record<string, string>> => {
-  const { createHeaderWithAuth } = await import('@/services/_auth');
-  const headers = (await createHeaderWithAuth()) as Record<string, string>;
-  const { getBusinessTrpcHeaders } = await import('@/business/client/trpc-headers');
-  Object.assign(headers, await getBusinessTrpcHeaders());
-  return headers;
-};
-
+/**
+ * Keep a topic's comments current: re-read on every `topic.commentsChanged` of the topic's
+ * resource stream (debounced, so a burst is one read) and whenever the stream (re)opens. The
+ * stream is shared with every other view of the topic. While it is not live (no Redis fan-out,
+ * reconnecting, or no access) the list polls every 30 s, backing off after failed reads; while it
+ * is, the poll is a 5 min safety net. A hidden page neither polls nor reads, and reconciles on
+ * return.
+ */
 export const useTopicCommentEvents = (
   topicId: string | undefined,
   refresh: () => void | Promise<void>,
 ) => {
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const topics = useMemo<RealtimeTopic[]>(
+    () =>
+      topicId
+        ? [{ events: ['topic.commentsChanged'], id: topicId, kind: 'resource', type: 'topic' }]
+        : NO_TOPICS,
+    [topicId],
+  );
+  const status = useRealtimeTopicsStatus(topics);
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const runRefreshRef = useRef<() => Promise<void>>(undefined);
+  const scheduleRef = useRef<() => void>(undefined);
+
   useEffect(() => {
     if (!topicId) return;
 
-    const ac = new AbortController();
     let cancelled = false;
-    let terminal = false;
-    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-    let pollTimer: ReturnType<typeof setInterval> | undefined;
-    let pendingWaitCleanup: (() => void) | undefined;
-    let pollingFailureCount = 0;
-    let reconnectAttempt = 0;
+    let failures = 0;
     let refreshing = false;
     let refreshQueued = false;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const isVisible = isPageVisible;
-    const stopPolling = () => {
-      clearInterval(pollTimer);
+    const interval = () =>
+      liveRefreshInterval(
+        statusRef.current,
+        Math.min(POLLING_MAX_INTERVAL, TOPIC_COMMENTS_POLL_INTERVAL * 2 ** failures),
+      );
+    const schedule = () => {
+      clearTimeout(pollTimer);
       pollTimer = undefined;
-    };
-    const startPolling = () => {
-      if (!pollTimer && !cancelled && !terminal && isVisible()) {
-        const interval = Math.min(
-          POLLING_MAX_INTERVAL,
-          POLLING_INTERVAL * 2 ** pollingFailureCount,
-        );
-        pollTimer = setInterval(() => void runRefresh(), interval);
-      }
-    };
-    const updatePollingBackoff = (failureCount: number) => {
-      if (pollingFailureCount === failureCount) return;
-      pollingFailureCount = failureCount;
-      if (!pollTimer) return;
-      stopPolling();
-      startPolling();
+      if (cancelled || !isPageVisible()) return;
+      pollTimer = setTimeout(() => void runRefresh(), interval());
     };
     async function runRefresh() {
-      if (cancelled || terminal || !isVisible()) return;
+      if (cancelled || !isPageVisible()) return;
       if (refreshing) {
         refreshQueued = true;
         return;
       }
       refreshing = true;
       try {
-        await refresh();
-        updatePollingBackoff(0);
+        await refreshRef.current();
+        failures = 0;
       } catch {
-        updatePollingBackoff(Math.min(pollingFailureCount + 1, POLLING_MAX_BACKOFF_EXPONENT));
+        failures = Math.min(failures + 1, POLLING_MAX_BACKOFF_EXPONENT);
       } finally {
         refreshing = false;
         if (refreshQueued && !cancelled) {
           refreshQueued = false;
           void runRefresh();
+        } else {
+          schedule();
         }
       }
     }
-    const scheduleRefresh = () => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => void runRefresh(), EVENT_DEBOUNCE_INTERVAL);
-    };
-    const stopPendingWait = () => {
-      const cleanup = pendingWaitCleanup;
-      pendingWaitCleanup = undefined;
-      cleanup?.();
-    };
-    const waitUntilVisible = () => {
-      if (isVisible()) return Promise.resolve();
+    runRefreshRef.current = runRefresh;
+    scheduleRef.current = schedule;
 
-      return new Promise<void>((resolve) => {
-        const finish = () => {
-          document.removeEventListener('visibilitychange', handleVisibilityChange);
-          if (pendingWaitCleanup === finish) pendingWaitCleanup = undefined;
-          resolve();
-        };
-        const handleVisibilityChange = () => {
-          if (isVisible()) finish();
-        };
-        pendingWaitCleanup = finish;
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-      });
-    };
-    const waitBeforeReconnect = (attempt: number) =>
-      new Promise<void>((resolve) => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const delay = Math.min(
-          RECONNECT_MAX_INTERVAL,
-          Math.round(RECONNECT_BASE_INTERVAL * 2 ** attempt * (0.8 + Math.random() * 0.4)),
-        );
-        const finish = () => {
-          clearTimeout(timer);
-          document.removeEventListener('visibilitychange', handleVisibilityChange);
-          if (pendingWaitCleanup === finish) pendingWaitCleanup = undefined;
-          resolve();
-        };
-        const schedule = () => {
-          if (!timer && isVisible()) timer = setTimeout(finish, delay);
-        };
-        const handleVisibilityChange = () => {
-          if (isVisible()) {
-            schedule();
-          } else {
-            clearTimeout(timer);
-            timer = undefined;
-          }
-        };
-        pendingWaitCleanup = finish;
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        schedule();
-      });
-
-    const handleVisibilityChange = () => {
-      if (!isVisible()) {
-        stopPolling();
-        clearTimeout(debounceTimer);
+    const onVisibilityChange = () => {
+      if (!isPageVisible()) {
+        clearTimeout(pollTimer);
+        pollTimer = undefined;
         return;
       }
-      if (terminal) return;
-      startPolling();
       void runRefresh();
     };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    startPolling();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    schedule();
 
-    const start = async () => {
-      while (!cancelled) {
-        await waitUntilVisible();
-        if (cancelled) return;
-
-        let headers: Record<string, string>;
-        try {
-          headers = await buildHeaders();
-        } catch {
-          if (cancelled) return;
-          startPolling();
-          await waitBeforeReconnect(reconnectAttempt++);
-          continue;
-        }
-        if (cancelled) return;
-
-        await fetchEventSource(
-          `/webapi/topic-comment/events?topicId=${encodeURIComponent(topicId)}`,
-          {
-            credentials: 'include',
-            headers,
-            onerror: (error: { fatal?: boolean }) => {
-              if (cancelled) return;
-              if (error?.fatal) {
-                terminal = true;
-                stopPolling();
-                return;
-              }
-              startPolling();
-            },
-            onmessage: (event) => {
-              if (!event.data) return;
-              try {
-                const parsed = JSON.parse(event.data) as { type?: string };
-                if (parsed.type === 'topic.commentsChanged') scheduleRefresh();
-              } catch {
-                // Ignore malformed transport frames; canonical polling remains available.
-              }
-            },
-            onopen: async (response) => {
-              if (
-                response.ok &&
-                response.headers.get('content-type')?.includes('text/event-stream')
-              ) {
-                reconnectAttempt = 0;
-                await runRefresh();
-                return;
-              }
-              const error: Error & { fatal?: boolean } = new Error(
-                `SSE failed: ${response.status}`,
-              );
-              error.fatal = [400, 401, 403, 404].includes(response.status);
-              throw error;
-            },
-            signal: ac.signal,
-          },
-        );
-        if (cancelled || terminal) return;
-
-        // The shared fetchEventSource is intentionally one-shot. A normal server
-        // close resolves without onerror, so reconnect explicitly and poll across the gap.
-        startPolling();
-        await waitBeforeReconnect(reconnectAttempt++);
-      }
-    };
-
-    void start().catch(() => {
-      if (!cancelled) startPolling();
-    });
     return () => {
       cancelled = true;
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      stopPendingWait();
-      ac.abort();
-      clearTimeout(debounceTimer);
-      stopPolling();
+      runRefreshRef.current = undefined;
+      scheduleRef.current = undefined;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      clearTimeout(pollTimer);
     };
-  }, [refresh, topicId]);
+  }, [topicId]);
+
+  // The stream going live or down re-times the pending poll.
+  useEffect(() => {
+    scheduleRef.current?.();
+  }, [status]);
+
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(debounceRef.current), [topicId]);
+  useRealtimeTopics(topics, () => {
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => void runRefreshRef.current?.(), EVENT_DEBOUNCE_INTERVAL);
+  });
 };

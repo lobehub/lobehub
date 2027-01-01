@@ -25,10 +25,20 @@ export type PoolErrorCode =
   | 'unauthorized'
   | 'unsupported_version';
 
+export interface PoolCacheEntry {
+  key: string;
+  ttlMs: number;
+  value: string;
+}
+
 export type PoolRequest =
   | { op: 'ping' }
   | { op: 'status' }
   | { op: 'shutdown' }
+  | { op: 'prewarm'; target: PoolTarget }
+  | { keys: string[]; op: 'cache_get' }
+  | { entries: PoolCacheEntry[]; op: 'cache_set' }
+  | { keys: string[]; op: 'cache_delete' }
   | {
       cwd?: string;
       imageDir?: string;
@@ -51,7 +61,8 @@ export type PoolRequest =
     }
   | {
       append?: boolean;
-      contentBase64: string;
+      contentBase64?: string;
+      contentFilePath?: string;
       cwd?: string;
       mkdir?: boolean;
       op: 'fs_write';
@@ -71,9 +82,11 @@ export type PoolRequest =
       target: PoolTarget;
     }
   | {
+      agentFilesSessionKey?: string;
       argv: string[];
       cwd?: string;
       env?: Record<string, string>;
+      envTicket?: string;
       op: 'exec';
       target: PoolTarget;
       tty?: { cols: number; rows: number };
@@ -116,5 +129,5 @@ export type PoolExecClientFrame =
 export type PoolExecServerFrame =
   | { data: string; kind: 'stdout' }
   | { data: string; kind: 'stderr' }
-  | { data: string; kind: 'agent_files' }
+  | { data: string; kind: 'agent_files'; rendered?: string }
   | { closeMessage?: string; code: number; kind: 'exited' };

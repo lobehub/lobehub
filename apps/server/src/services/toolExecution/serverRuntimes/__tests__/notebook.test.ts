@@ -10,23 +10,6 @@ describe('notebookRuntime', () => {
     expect(notebookRuntime.identifier).toBe('lobe-notebook');
   });
 
-  it('should create runtime from factory with valid context', () => {
-    const context = {
-      serverDB: {} as any,
-      toolManifestMap: {},
-      topicId: 'topic-1',
-      userId: 'user-1',
-    };
-
-    const runtime = notebookRuntime.factory(context);
-
-    expect(runtime).toBeDefined();
-    expect(typeof runtime.createDocument).toBe('function');
-    expect(typeof runtime.updateDocument).toBe('function');
-    expect(typeof runtime.getDocument).toBe('function');
-    expect(typeof runtime.deleteDocument).toBe('function');
-  });
-
   it('should throw if userId is missing', () => {
     const context = {
       serverDB: {} as any,

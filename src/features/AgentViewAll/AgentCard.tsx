@@ -8,22 +8,27 @@ import {
   Block,
   Center,
   ContextMenuTrigger,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- FluentEmoji img inside lobe-ui Avatar / AgentGroupAvatar has no slot
   createStaticStyles,
-  cx,
   type DropdownItem,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import AgentCover from './AgentCover';
 import AgentPendant from './AgentPendant';
 import type { AgentRowAuthor } from './AgentRow';
 import ItemActions from './ItemActions';
+import { agentGrid } from './layout.stylex';
+import { cardMarker } from './markers.stylex';
 import { resolveAgentBadge } from './resolveAgentBadge';
 import SidebarItemAvatar from './SidebarItemAvatar';
 import { useAgentCoverColor } from './useAgentCoverColor';
@@ -34,58 +39,174 @@ import { useAgentCoverColor } from './useAgentCoverColor';
 // line up across a row. The avatar straddles the cover's bottom edge.
 const COVER_HEIGHT = 80;
 const AVATAR_SIZE = 56;
-export const AGENT_GRID_MIN_COLUMN = 260;
 
-export const cardStyles = createStaticStyles(({ css, cssVar }) => ({
-  card: css`
-    position: relative;
+const styles = stylex.create({
+  card: {
+    position: 'relative',
 
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
 
-    padding-block: ${COVER_HEIGHT - AVATAR_SIZE / 2}px 16px;
-    padding-inline: ${densityVars.contentGap};
+    paddingBlockStart: COVER_HEIGHT - AVATAR_SIZE / 2,
+    paddingBlockEnd: 16,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
 
-    text-align: center;
+    textAlign: 'center',
 
-    transition:
-      transform 0.18s,
-      box-shadow 0.18s,
-      border-color 0.18s;
+    transition: 'transform 0.18s, box-shadow 0.18s, border-color 0.18s',
+    transform: { 'default': null, ':hover': 'translateY(-1px)' },
+    boxShadow: { 'default': null, ':hover': cssVar.boxShadowTertiary },
+  },
+  cover: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetInline: 0,
+  },
+  avatarRing: {
+    position: 'relative',
 
-    &:hover {
-      transform: translateY(-1px);
-      box-shadow: ${cssVar.boxShadowTertiary};
-    }
-  `,
-  cover: css`
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline: 0;
-  `,
-  avatarRing: css`
-    position: relative;
+    overflow: 'hidden',
+    display: 'inline-flex',
 
-    overflow: hidden;
-    display: inline-flex;
+    borderWidth: 3,
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBgContainer,
+    borderRadius: '50%',
 
-    border: 3px solid ${cssVar.colorBgContainer};
-    border-radius: 50%;
-
-    /* Neutral face plate for emoji avatars without a background color;
-       images and colored avatars paint over it. The fill is translucent, so it
-       sits on an opaque card-color base: a cover image would show through it. */
-    background:
-      linear-gradient(${cssVar.colorFillTertiary}, ${cssVar.colorFillTertiary}),
-      ${cssVar.colorBgContainer};
-    background-clip: padding-box;
-  `,
+    // Neutral face plate for emoji avatars without a background color;
+    // images and colored avatars paint over it. The fill is translucent, so it
+    // sits on an opaque card-color base: a cover image would show through it.
+    // The shorthand's second layer is the colour, so the image list keeps an empty `none` layer.
+    backgroundImage: `linear-gradient(${cssVar.colorFillTertiary}, ${cssVar.colorFillTertiary}), none`,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundClip: 'padding-box',
+  },
   // Group avatars are a square member grid; a circle would clip its corners.
-  avatarRingGroup: css`
-    border-radius: ${cssVar.borderRadiusLG};
-  `,
+  avatarRingGroup: {
+    borderRadius: cssVar.borderRadiusLG,
+  },
+  nameRow: {
+    width: '100%',
+    marginBlockStart: 8,
+  },
+  name: {
+    minWidth: 0,
+
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 600,
+    lineHeight: '22px',
+  },
+  roleRow: {
+    display: 'flex',
+    justifyContent: 'center',
+
+    width: '100%',
+    height: 22,
+    marginBlockStart: 4,
+  },
+  role: {
+    overflow: 'hidden',
+
+    maxWidth: '100%',
+    paddingInline: 8,
+    borderRadius: 999,
+
+    fontSize: 12,
+    lineHeight: '22px',
+    color: cssVar.colorTextSecondary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  description: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+
+    width: '100%',
+    height: 36,
+    marginBlockStart: 8,
+
+    fontSize: 12,
+    lineHeight: '18px',
+    color: cssVar.colorTextSecondary,
+    overflowWrap: 'anywhere',
+  },
+  // Pinned to the bottom-left corner: auto top margin takes up whatever height
+  // the grid row adds, so the owner sits on the same line across a row.
+  owner: {
+    display: 'flex',
+    gap: 6,
+    alignItems: 'center',
+    alignSelf: 'stretch',
+
+    minWidth: 0,
+    marginBlockStart: 'auto',
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+
+    fontSize: 12,
+    lineHeight: '16px',
+    color: cssVar.colorTextTertiary,
+  },
+  ownerName: {
+    overflow: 'hidden',
+    minWidth: 0,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  // Columns come from the content width: as many 260px+ badges as fit, so a
+  // ~1300px page shows four and an ultra-wide one six, instead of a fixed four
+  // stretching each badge. Shares the min width with SidebarAgentsSection so
+  // the two grids line up.
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(${agentGrid.minColumn}, 100%), 1fr))`,
+    gap: densityTokens['--lobe-density-content-gap'],
+
+    width: '100%',
+    minWidth: 0,
+  },
+  // Top-right "…" slot, a SIBLING of the card link (absolutely positioned
+  // over it) — nesting an interactive menu trigger inside the <a> would put
+  // a button inside a link in the accessibility tree. It fades in on hover /
+  // focus so the wall stays clean, and is always shown on touch screens.
+  actions: {
+    position: 'absolute',
+    insetBlockStart: 8,
+    insetInlineEnd: 8,
+
+    borderRadius: cssVar.borderRadiusSM,
+
+    opacity: {
+      'default': 0,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', cardMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', cardMarker)]: 1,
+    },
+    backgroundColor: `color-mix(in srgb, ${cssVar.colorBgContainer} 85%, transparent)`,
+    backgroundImage: 'none',
+
+    transition: 'opacity 0.15s',
+  },
+  link: {
+    display: 'block',
+    minWidth: 0,
+    height: '100%',
+    color: 'inherit',
+  },
+  wrapper: {
+    position: 'relative',
+    minWidth: 0,
+    height: '100%',
+  },
+});
+
+const fallback = createStaticStyles(({ css }) => ({
   // Colored avatars already shrink their emoji (emojiScaleWithBackground);
   // plain ones would fill the whole circle, so give them the same breathing room.
   avatarPlain: css`
@@ -93,130 +214,11 @@ export const cardStyles = createStaticStyles(({ css, cssVar }) => ({
       transform: scale(0.72);
     }
   `,
-  nameRow: css`
-    width: 100%;
-    margin-block-start: 8px;
-  `,
-  name: css`
-    min-width: 0;
-
-    font-size: ${densityVars.fontSize};
-    font-weight: 600;
-    line-height: 22px;
-  `,
-  roleRow: css`
-    display: flex;
-    justify-content: center;
-
-    width: 100%;
-    height: 22px;
-    margin-block-start: 4px;
-  `,
-  role: css`
-    overflow: hidden;
-
-    max-width: 100%;
-    padding-inline: 8px;
-    border-radius: 999px;
-
-    font-size: 12px;
-    line-height: 22px;
-    color: ${cssVar.colorTextSecondary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  description: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-
-    width: 100%;
-    height: 36px;
-    margin-block-start: 8px;
-
-    font-size: 12px;
-    line-height: 18px;
-    color: ${cssVar.colorTextSecondary};
-    overflow-wrap: anywhere;
-  `,
-  // Pinned to the bottom-left corner: auto top margin takes up whatever height
-  // the grid row adds, so the owner sits on the same line across a row.
-  owner: css`
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    align-self: stretch;
-
-    min-width: 0;
-    margin-block-start: auto;
-    padding-block-start: ${densityVars.contentGap};
-
-    font-size: 12px;
-    line-height: 16px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  ownerName: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  // Columns come from the content width: as many 260px+ badges as fit, so a
-  // ~1300px page shows four and an ultra-wide one six, instead of a fixed four
-  // stretching each badge. Shares the min width with SidebarAgentsSection so
-  // the two grids line up.
-  grid: css`
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(${AGENT_GRID_MIN_COLUMN}px, 100%), 1fr));
-    gap: ${densityVars.contentGap};
-
-    width: 100%;
-    min-width: 0;
-  `,
-  /* Top-right "…" slot, a SIBLING of the card link (absolutely positioned
-     over it) — nesting an interactive menu trigger inside the <a> would put
-     a button inside a link in the accessibility tree. It fades in on hover /
-     focus so the wall stays clean, and is always shown on touch screens. */
-  actions: css`
-    position: absolute;
-    inset-block-start: 8px;
-    inset-inline-end: 8px;
-
-    border-radius: ${cssVar.borderRadiusSM};
-
-    opacity: 0;
-    background: color-mix(in srgb, ${cssVar.colorBgContainer} 85%, transparent);
-
-    transition: opacity 0.15s;
-
-    @media (hover: none) {
-      opacity: 1;
-    }
-  `,
-  link: css`
-    display: block;
-    min-width: 0;
-    height: 100%;
-    color: inherit;
-  `,
-  wrapper: css`
-    position: relative;
-    min-width: 0;
-    height: 100%;
-
-    &:hover > [data-card-actions],
-    &:focus-within > [data-card-actions] {
-      opacity: 1;
-    }
-  `,
 }));
 
 /** Badge-wall grid wrapper. */
 export const AgentCardGrid = memo<{ children: ReactNode }>(({ children }) => (
-  <div className={cardStyles.grid}>{children}</div>
+  <div {...stylex.props(styles.grid)}>{children}</div>
 ));
 
 AgentCardGrid.displayName = 'AgentCardGrid';
@@ -255,16 +257,21 @@ const AgentCard = memo<AgentCardProps>(({ item, lock, onToggleSidebar, owner, si
 
   return (
     <ContextMenuTrigger items={getContextMenuItems}>
-      <div className={cardStyles.wrapper}>
+      <div {...stylex.props(cardMarker, styles.wrapper)}>
         <WorkspaceLink
           aria-label={displayTitle}
-          className={cardStyles.link}
+          className={stylex.props(styles.link).className}
           ref={setAnchor}
           to={type === 'group' ? GROUP_CHAT_URL(id) : AGENT_CHAT_URL(id, false)}
           onPointerEnter={activateMenu}
         >
-          <Block clickable className={cardStyles.card} height={'100%'} variant={'outlined'}>
-            <div className={cardStyles.cover}>
+          <Block
+            clickable
+            className={stylex.props(styles.card).className}
+            height={'100%'}
+            variant={'outlined'}
+          >
+            <div {...stylex.props(styles.cover)}>
               <AgentCover
                 agentId={id}
                 color={coverColor}
@@ -274,44 +281,44 @@ const AgentCard = memo<AgentCardProps>(({ item, lock, onToggleSidebar, owner, si
             </div>
             <AgentPendant bottom={badge.bottom} top={badge.top}>
               <span
-                className={cx(
-                  cardStyles.avatarRing,
-                  !badge.cover && cardStyles.avatarPlain,
-                  type === 'group' && cardStyles.avatarRingGroup,
+                {...sx(
+                  styles.avatarRing,
+                  type === 'group' && styles.avatarRingGroup,
+                  !badge.cover && fallback.avatarPlain,
                 )}
               >
                 <SidebarItemAvatar item={item} shape={'circle'} size={AVATAR_SIZE - 6} />
               </span>
             </AgentPendant>
-            <Center horizontal className={cardStyles.nameRow} gap={6}>
-              <Text ellipsis className={cardStyles.name}>
+            <Center horizontal className={stylex.props(styles.nameRow).className} gap={6}>
+              <Text ellipsis className={stylex.props(styles.name).className}>
                 {displayTitle}
               </Text>
               {lock && <PrivateLockIcon />}
             </Center>
-            <div className={cardStyles.roleRow}>
+            <div {...stylex.props(styles.roleRow)}>
               {roleTag ? (
-                <span className={cardStyles.role} title={roleTag}>
+                <span {...stylex.props(styles.role)} title={roleTag}>
                   {roleTag}
                 </span>
               ) : null}
             </div>
-            <div className={cardStyles.description}>{description}</div>
+            <div {...stylex.props(styles.description)}>{description}</div>
             {owner?.name ? (
-              <div className={cardStyles.owner}>
+              <div {...stylex.props(styles.owner)}>
                 <Avatar
                   avatar={owner.avatar || DEFAULT_USER_AVATAR_URL}
                   shape={'circle'}
                   size={16}
                 />
-                <span className={cardStyles.ownerName} title={owner.name}>
+                <span {...stylex.props(styles.ownerName)} title={owner.name}>
                   {owner.name}
                 </span>
               </div>
             ) : null}
           </Block>
         </WorkspaceLink>
-        <span data-card-actions className={cardStyles.actions}>
+        <span data-card-actions {...stylex.props(styles.actions)}>
           {/* Visible "…" trigger AND right-click open the same menu — the
               context menu alone proved undiscoverable (the sidebar toggle
               folds into it via includeSidebarToggle). Rendered as a SIBLING

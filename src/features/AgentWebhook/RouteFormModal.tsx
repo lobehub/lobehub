@@ -1,16 +1,19 @@
 'use client';
 
 import {
+  INBOUND_WEBHOOK_DIRECT_CHANNEL,
   type InboundWebhookChannelRouteInput,
   type InboundWebhookItem,
   type InboundWebhookRouteItem,
   WEBHOOK_ROUTE_INSTRUCTIONS_MAX,
+  webhookRouteMode,
 } from '@lobechat/types';
 import {
   Button,
   createModal,
   Flexbox,
   type ModalInstance,
+  Segmented,
   Select,
   TextArea,
   toast,
@@ -60,14 +63,22 @@ const RouteForm = (props: RouteFormProps) => {
   const { close } = useModalContext();
   const { targets } = useWebhookDeliveryTargets(agentId);
   const channels = targets.data?.channels ?? [];
+  const directChannel = targets.data?.directChannel;
   const loading = targets.data === undefined && !targets.error;
   const existingRoutes = 'item' in props ? props.item.routes : props.existingRoutes;
   const taken = takenRouteTargets({ routes: existingRoutes }, route);
 
   const [channel, setChannel] = useState<RouteChannelOption | undefined>(
-    route ? { id: route.channelId, title: route.channelTitle } : undefined,
+    route
+      ? {
+          id: route.channelId,
+          isDirect: route.isDirect || route.channelId === INBOUND_WEBHOOK_DIRECT_CHANNEL,
+          title: route.channelTitle,
+        }
+      : undefined,
   );
   const [threadId, setThreadId] = useState<string | undefined>(route?.threadId ?? undefined);
+  const [mode, setMode] = useState(webhookRouteMode(route ?? {}));
   const [instructions, setInstructions] = useState(route?.instructions ?? '');
   const [saving, setSaving] = useState(false);
   // Missing answers are named when the form is submitted, not while it is still being filled in.
@@ -76,17 +87,23 @@ const RouteForm = (props: RouteFormProps) => {
   const [error, setError] = useState<InlineErrorState | null>(null);
 
   const enabled = route?.enabled ?? true;
-  const selectedChannel = channels.find((entry) => entry.channelId === channel?.id);
+  const selectedChannel = channel?.isDirect
+    ? undefined
+    : channels.find((entry) => entry.channelId === channel?.id);
   const showThreadPicker = !!selectedChannel && selectedChannel.threads.length > 0;
   const keepUnlistedThread =
     !!threadId &&
     (!selectedChannel || !selectedChannel.threads.some((entry) => entry.threadId === threadId));
   const missingChannel = submitted && !channel;
-  const missingInstructions = submitted && !instructions.trim();
+  const missingCondition = mode === 'conditional' && !instructions.trim();
 
   const pickChannel = (next: RouteChannelOption) => {
-    if (next.id === channel?.id) return;
+    if (next.id === channel?.id && !!next.isDirect === !!channel?.isDirect) return;
     setChannel(next);
+    if (next.isDirect) {
+      setThreadId(undefined);
+      return;
+    }
     if (route && next.id === route.channelId) {
       setThreadId(route.threadId ?? undefined);
       return;
@@ -97,14 +114,15 @@ const RouteForm = (props: RouteFormProps) => {
 
   const submit = async () => {
     setSubmitted(true);
-    if (!channel || !instructions.trim()) return;
+    if (!channel || missingCondition) return;
     setSaving(true);
     setError(null);
     try {
       const input: InboundWebhookChannelRouteInput = {
         channelId: channel.id,
         enabled,
-        instructions: instructions.trim(),
+        fallback: mode === 'fallback',
+        instructions: mode === 'conditional' ? instructions.trim() : '',
         ...(route && { id: route.id }),
         ...(threadId && { threadId }),
       };
@@ -121,7 +139,11 @@ const RouteForm = (props: RouteFormProps) => {
           : route && route.threadId === threadId
             ? route.threadTitle
             : null;
-        props.onDraftSaved(input, { channelTitle: channel.title, threadTitle });
+        props.onDraftSaved(input, {
+          channelTitle: channel.title,
+          ...(channel.isDirect ? { isDirect: true } : {}),
+          threadTitle,
+        });
       }
       close();
     } catch (err) {
@@ -142,11 +164,12 @@ const RouteForm = (props: RouteFormProps) => {
             ? t('webhook.route.form.thread.hint', {
                 thread: route?.threadTitle?.trim() || t('webhook.route.target.untitledThread'),
               })
-            : t('webhook.route.form.channel.hint')
+            : t('webhook.route.form.channel.unifiedHint')
         }
       >
         <ChannelPicker
           channels={channels}
+          directChannel={directChannel}
           error={targets.error}
           invalid={missingChannel}
           loading={loading}
@@ -189,19 +212,41 @@ const RouteForm = (props: RouteFormProps) => {
         )}
       </FormField>
       <FormField
-        error={missingInstructions ? t('webhook.route.form.instructions.required') : undefined}
-        hint={t('webhook.route.form.instructions.hint')}
-        label={t('webhook.route.form.instructions.label')}
+        hint={mode === 'fallback' && t('webhook.route.mode.fallbackHint')}
+        label={t('webhook.route.mode.label')}
       >
-        <TextArea
-          aria-invalid={missingInstructions || undefined}
-          autoSize={{ maxRows: 8, minRows: 3 }}
-          maxLength={WEBHOOK_ROUTE_INSTRUCTIONS_MAX}
-          placeholder={t('webhook.route.form.instructions.placeholder')}
-          value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
+        <Segmented
+          block
+          aria-label={t('webhook.route.mode.label')}
+          value={mode}
+          options={[
+            { label: t('webhook.route.mode.conditional'), value: 'conditional' },
+            { label: t('webhook.route.mode.always'), value: 'always' },
+            { label: t('webhook.route.mode.fallback'), value: 'fallback' },
+          ]}
+          onChange={(value) => setMode(value as typeof mode)}
         />
       </FormField>
+      {mode === 'conditional' && (
+        <FormField
+          label={t('webhook.route.form.instructions.label')}
+          error={
+            submitted && missingCondition
+              ? t('webhook.route.form.instructions.required')
+              : undefined
+          }
+        >
+          <TextArea
+            aria-invalid={submitted && missingCondition}
+            aria-label={t('webhook.route.form.instructions.label')}
+            autoSize={{ maxRows: 8, minRows: 3 }}
+            maxLength={WEBHOOK_ROUTE_INSTRUCTIONS_MAX}
+            placeholder={t('webhook.route.form.instructions.placeholder')}
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+          />
+        </FormField>
+      )}
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       <Button block loading={saving} variant={'primary'} onClick={submit}>
         {t(route ? 'webhook.form.save' : 'webhook.route.form.add')}
@@ -210,7 +255,7 @@ const RouteForm = (props: RouteFormProps) => {
   );
 };
 
-/** Add a Channel route to a webhook, or edit one. */
+/** Add a Channel target to a webhook, or edit one. */
 export const openWebhookRouteModal = (props: RouteFormProps): ModalInstance =>
   createModal({
     content: <RouteForm {...props} />,

@@ -12,12 +12,13 @@ import {
   LIBRARY_RUNTIME_WORDING,
   LibraryExecutionRuntime,
 } from '@lobechat/builtin-tool-agent-documents/libraryRuntime';
-import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 
 import { type AgentDocumentListItem, AgentDocumentModel } from '@/database/models/agentDocuments';
 import { TaskModel } from '@/database/models/task';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { createDocumentWorkRegistrar } from '@/server/services/agentDocuments/documentWork';
 import {
   explainMissingDocument,
@@ -25,6 +26,7 @@ import {
 } from '@/server/services/agentDocuments/missingDocument';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
+import { emitChange, scopeRecipients } from '@/server/services/realtime';
 
 import { createKnowledgeBaseRuntime } from './knowledgeBase';
 import { withKnowledgeBaseSwitches } from './knowledgeBaseSwitches';
@@ -55,13 +57,11 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
     }
 
     const shareTopicId = context.agentShareVisitor ? context.topicId : undefined;
-    const documentAccessScope = context.agentShareVisitor
-      ? agentShareDocumentAccessScope({
-          shareId: context.agentShareVisitor.shareId,
-          topicId: shareTopicId!,
-          visitorUserId: context.agentShareVisitor.visitorUserId,
-        })
-      : ordinaryDocumentAccessScope;
+    const documentAccessScope = resolveConversationDocumentScope({
+      agentShareVisitor: context.agentShareVisitor,
+      botContext: context.botContext,
+      topicId: shareTopicId,
+    });
     const { taskId } = context;
     // Resolve and validate the task-derived scope once, before any document
     // read or write. Even when the pipeline supplied workspaceId, a task that
@@ -135,6 +135,11 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
     ) => {
       try {
         const result = await operation();
+        // Every write of this runtime passes here: views listing the agent's documents re-read.
+        emitChange(
+          REALTIME_USER_TOPICS.agentDocs,
+          scopeRecipients({ db, userId, workspaceId: await resolveWorkspaceId() }),
+        );
         await emitDocumentOutcome({
           agentId: input.agentId,
           agentDocumentId: input.getAgentDocumentId?.(result),
@@ -424,7 +429,7 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
       {
         explainMissingDocument: async ({ agentId, id }) =>
           explainMissingDocument(
-            new AgentDocumentModel(db, userId, await resolveWorkspaceId()),
+            new AgentDocumentModel(db, userId, await resolveWorkspaceId(), documentAccessScope),
             agentId,
             id,
           ),
@@ -432,9 +437,14 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
           (await getWorkRegistrar()).buildRegisteredDocumentUrl(agentId, documentId),
         getLibraryDocumentUrl: async ({ documentId, knowledgeBaseId }) =>
           (await getWorkRegistrar()).buildKnowledgeBaseDocumentUrl(knowledgeBaseId, documentId),
-        // Deleted from this agent or turned off for it, and in no knowledge base of the user.
+        // Deleted from this agent, turned off for it or private to its owner, and in no knowledge base of the user.
         isReadableElsewhere: async ({ agentId, id }) => {
-          const model = new AgentDocumentModel(db, userId, await resolveWorkspaceId());
+          const model = new AgentDocumentModel(
+            db,
+            userId,
+            await resolveWorkspaceId(),
+            documentAccessScope,
+          );
           const { documentIds } = await findRevokedDocumentReads(model, agentId, [id]);
           return !documentIds.includes(id);
         },

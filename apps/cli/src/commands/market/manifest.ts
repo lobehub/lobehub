@@ -8,6 +8,8 @@ import {
   hasUrlCredentials,
   isLocalOrPrivateHttpUrl,
   PLUGIN_CATEGORIES,
+  type pluginArtifactsInputSchema,
+  type pluginDeploymentOptionInputSchema,
   publicMcpEndpointSchema,
   publishPluginInputSchema,
   publishPluginVersionInputSchema,
@@ -30,10 +32,12 @@ export interface PluginLocalization {
 }
 
 export interface PluginManifest {
+  artifacts?: z.input<typeof pluginArtifactsInputSchema>;
   author?: string;
   authorUrl?: string;
   category?: string;
-  cloudEndpoint?: string;
+  cloudEndpoint?: string | null;
+  deploymentOptions?: Array<z.input<typeof pluginDeploymentOptionInputSchema>> | null;
   description?: string;
   homepage?: string;
   icon?: string;
@@ -569,6 +573,21 @@ export const validateManifestForPublish = (
     warnings.push(
       'Manifest declares 0 tools, 0 resources, and 0 prompts. Run `lh market mcp init --refresh --stdio "<cmd>"` or `--url <endpoint> --header "Authorization: Bearer ..."` to populate capabilities.',
     );
+  }
+
+  if (Array.isArray(manifest.deploymentOptions)) {
+    const nonWebTransports = [
+      ...new Set(
+        manifest.deploymentOptions
+          .map((opt) => opt?.connection?.type)
+          .filter((type): type is 'sse' | 'websocket' => type === 'sse' || type === 'websocket'),
+      ),
+    ];
+    if (nonWebTransports.length > 0) {
+      warnings.push(
+        `deploymentOptions declares ${nonWebTransports.join('/')} transport(s). They are saved for catalog display and external MCP clients; current LobeHub Web one-click install supports "http" (Streamable HTTP), hosted "cloud", and desktop/device "stdio".`,
+      );
+    }
   }
 
   if (!parsed.success) return { errors, warnings };

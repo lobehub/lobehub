@@ -72,8 +72,12 @@ describe('validateOIDCJWT token purposes', () => {
 
   it('rejects the other device gateway tokens as a login', async () => {
     const { validateOIDCJWT } = await import('./jwt');
-    const { signDeviceExecToken, signTunnelAccessToken, signWorkspaceDeviceToken } =
-      await import('@/libs/trpc/utils/internalJwt');
+    const {
+      signDeviceExecToken,
+      signDeviceStreamToken,
+      signTunnelAccessToken,
+      signWorkspaceDeviceToken,
+    } = await import('@/libs/trpc/utils/internalJwt');
 
     await expect(
       validateOIDCJWT(await signTunnelAccessToken({ userId: 'user-1' })),
@@ -87,6 +91,34 @@ describe('validateOIDCJWT token purposes', () => {
       workspaceId: 'workspace-1',
     });
     await expect(validateOIDCJWT(execToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    const { token: streamToken } = await signDeviceStreamToken({
+      access: 'view',
+      deviceId: 'device-1',
+      grantExpiresAt: new Date(Date.now() + 60_000),
+      grantId: 'grant-0001',
+      ownerId: 'user-2',
+      userId: 'user-1',
+    });
+    await expect(validateOIDCJWT(streamToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  // The tickets are in addresses, and a visitor of a shared agent has one, too.
+  it('rejects every ticket for the gateway of Agent Runtime as a login', async () => {
+    const { validateOIDCJWT } = await import('./jwt');
+    const { issueToken, TOKEN_TYPES } = await import('./issueToken');
+    const types = Object.keys(TOKEN_TYPES).filter((type) => type.startsWith('agent-runtime-'));
+
+    expect(types).toHaveLength(5);
+    for (const type of types)
+      await expect(
+        validateOIDCJWT(
+          await issueToken(type as keyof typeof TOKEN_TYPES, { expires: '30s', subject: 'user-1' }),
+        ),
+      ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    // A service can know a kind before this server does.
+    await expect(
+      validateOIDCJWT(await sign({ purpose: 'agent-runtime-later' }, 'user-1')),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
   it('still accepts an OIDC access token', async () => {

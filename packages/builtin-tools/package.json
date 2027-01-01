@@ -11,6 +11,7 @@
     "./displayControls": "./src/displayControls.ts",
     "./inspectors": "./src/inspectors.ts",
     "./interventions": "./src/interventions.ts",
+    "./interventionPresentation": "./src/interventionPresentation.ts",
     "./placeholders": "./src/placeholders.ts",
     "./portals": "./src/portals.ts",
     "./streamings": "./src/streamings.ts",

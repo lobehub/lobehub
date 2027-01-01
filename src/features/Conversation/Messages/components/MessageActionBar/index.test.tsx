@@ -26,13 +26,9 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
   ActionIconGroup: ({
     items,
     menu,
-    style,
-    variant,
   }: {
     items: { key?: string }[];
     menu?: { key?: string; type?: string }[];
-    style?: React.CSSProperties;
-    variant?: string;
   }) => (
     (rendered.menu = menu),
     (
@@ -41,8 +37,6 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
         data-items={items.map((item) => item.key).join(',')}
         data-menu={menu?.map((item) => item.key || item.type).join(',') ?? ''}
         data-testid="action-group"
-        data-variant={variant}
-        style={style}
       />
     )
   ),
@@ -79,7 +73,6 @@ vi.mock('./useBuildActions', () => ({
     del: { key: 'del', label: 'Delete' },
     edit: { key: 'edit', label: 'Edit' },
     regenerate: { key: 'regenerate', label: 'Regenerate' },
-    saveAsEvalCase: { key: 'saveAsEvalCase', label: 'Save as eval case' },
   }),
 }));
 
@@ -101,9 +94,6 @@ describe('MessageActionBar', () => {
 
     const container = screen.getByTestId('action-container');
     expect(container).toContainElement(screen.getByRole('button', { name: 'Reaction' }));
-    const actionGroup = screen.getByTestId('action-group');
-    expect(actionGroup).toHaveAttribute('data-variant', 'borderless');
-    expect(actionGroup).toHaveStyle({ background: 'transparent', borderRadius: '0' });
   });
 
   it('keeps read-only comments available to workspace viewers', () => {
@@ -263,7 +253,6 @@ describe('MessageActionBar', () => {
       tailMock.current = { endsWithTool: false, failed: false, messageId: 'message-1', ...tail };
       render(
         <MessageActionBar
-          advanced={['saveAsEvalCase']}
           bar={['copy']}
           menu={HETERO_MENU}
           ctx={{
@@ -283,7 +272,6 @@ describe('MessageActionBar', () => {
       expect(advanced.children.map((item: { key: string }) => item.key)).toEqual([
         'copyMessageId',
         'copyOperationId',
-        'saveAsEvalCase',
       ]);
     });
 

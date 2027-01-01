@@ -106,6 +106,28 @@ describe('executeGatewayAgentRun with an installed agent credential', () => {
     expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).not.toHaveBeenCalled();
   });
 
+  it('resolves an installed credential for Antigravity runs', async () => {
+    const deps = createDeps({
+      env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
+      kind: 'spawn',
+      unsetEnv: ['GEMINI_API_KEY'],
+    });
+    const agyRequest = {
+      ...pinnedElsewhere,
+      agentType: 'antigravity',
+      claudeAccountRouting: undefined,
+    } as typeof pinnedElsewhere;
+
+    expect(await executeGatewayAgentRun(agyRequest, deps)).toEqual({ status: 'accepted' });
+    expect(deps.resolveAgentCredential).toHaveBeenCalledWith('antigravity');
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountEnv: expect.objectContaining({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' }),
+        accountUnsetEnv: ['GEMINI_API_KEY'],
+      }),
+    );
+  });
+
   it('falls back to account routing when nothing is installed', async () => {
     const deps = createDeps({ kind: 'none' });
 
@@ -191,6 +213,50 @@ describe('executeGatewayAgentRun with a run credential', () => {
     const codexEnv = vi.mocked(deps.heterogeneousAgentCtr.spawnLhHeteroExec).mock.calls[0][0]
       .accountEnv as Record<string, string>;
     expect(codexEnv).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
+  });
+
+  it('spawns Antigravity on a gemini-relay run credential and strips conflicting env', async () => {
+    const deps = createDeps({ kind: 'none' });
+    deps.resolveRunCredential = vi.fn().mockResolvedValue({
+      env: {
+        GEMINI_API_KEY: 'lbk_gemini-relay-token',
+        GOOGLE_GEMINI_BASE_URL: 'https://relay.example.com/coding',
+        LOBEHUB_ANTIGRAVITY_GEMINI_DIR: '/store/antigravity/relay-gemini',
+      },
+      kind: 'spawn',
+      unsetEnv: ['AGY_ADC_AUTH', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', 'GOOGLE_API_KEY'],
+    });
+    const agyRun = {
+      ...pinnedElsewhere,
+      agentEnv: { GOOGLE_API_KEY: 'agent-google-key', KEEP_VAR: '1' },
+      agentType: 'antigravity',
+      claudeAccountRouting: undefined,
+      runCredential: {
+        provider: 'antigravity' as const,
+        secret: {
+          baseUrl: 'https://relay.example.com/coding',
+          expiresAt: '2026-12-01T00:00:00.000Z',
+          token: 'lbk_gemini-relay-token',
+          type: 'gemini-relay' as const,
+        },
+      },
+    } as typeof pinnedElsewhere;
+
+    expect(await executeGatewayAgentRun(agyRun, deps)).toEqual({ status: 'accepted' });
+    expect(deps.resolveRunCredential).toHaveBeenCalledWith('antigravity', agyRun.runCredential);
+    expect(deps.resolveAgentCredential).not.toHaveBeenCalled();
+    const spawnParams = vi.mocked(deps.heterogeneousAgentCtr.spawnLhHeteroExec).mock.calls[0][0];
+    expect(spawnParams.accountEnv).toEqual({
+      GEMINI_API_KEY: 'lbk_gemini-relay-token',
+      GOOGLE_GEMINI_BASE_URL: 'https://relay.example.com/coding',
+      KEEP_VAR: '1',
+      LOBEHUB_ANTIGRAVITY_GEMINI_DIR: '/store/antigravity/relay-gemini',
+    });
+    expect(spawnParams.accountUnsetEnv).toEqual([
+      'AGY_ADC_AUTH',
+      'AGY_CLI_FORCE_FILE_TOKEN_STORAGE',
+      'GOOGLE_API_KEY',
+    ]);
   });
 });
 

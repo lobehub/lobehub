@@ -6,7 +6,7 @@ import Memory from './Memory';
 import Mention from './Mention';
 import Model from './Model';
 import Params from './Params';
-import Plus, { LauncherPlus } from './Plus';
+import Plus, { GroupPlus, LauncherPlus } from './Plus';
 import PromptTransform from './PromptTransform';
 import Search from './Search';
 import ContextWindow from './Token';
@@ -18,6 +18,7 @@ export const actionMap = {
   clear: Clear,
   contextWindow: ContextWindow,
   fileUpload: Upload,
+  groupPlus: GroupPlus,
   plus: Plus,
   history: History,
   launcherPlus: LauncherPlus,

@@ -113,7 +113,8 @@ export const createStreamCallbackDispatcher = (
   const dispatch = async (event: ModelStreamEvent): Promise<void> => {
     const data = event.data as any;
 
-    if (!data) return;
+    // An empty signature withdraws the one streamed before it, so it must reach the case below.
+    if (!data && event.type !== 'reasoning_signature') return;
 
     switch (event.type) {
       case 'text': {

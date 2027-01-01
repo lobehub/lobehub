@@ -128,3 +128,41 @@ describe('TTSService with a custom provider whose model shares a Fish id', () =>
     );
   });
 });
+
+describe('TTSService.cloneVoice', () => {
+  it('requires a model when cloning through the LobeHub provider', async () => {
+    await expect(
+      new TTSService({} as any, 'user-1').cloneVoice({
+        audio: new Uint8Array([1, 2, 3]),
+        name: 'Hero',
+        provider: 'lobehub',
+      }),
+    ).rejects.toThrow(/model is required/i);
+  });
+
+  it('forwards model and returns usage from runtime.cloneVoice', async () => {
+    const cloneVoice = vi.fn(async () => ({
+      model: 'speech-2.8-turbo',
+      name: 'Hero',
+      usage: { cost: 0.000_278_4, inputCharacters: 4 },
+      voiceId: 'lobe0_voice123',
+    }));
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({ cloneVoice } as any);
+
+    const result = await new TTSService({} as any, 'user-1').cloneVoice({
+      audio: new Uint8Array([1, 2, 3]),
+      model: 'speech-2.8-turbo',
+      name: 'Hero',
+      provider: 'lobehub',
+      text: '你好',
+    });
+
+    expect(result).toEqual({
+      model: 'speech-2.8-turbo',
+      name: 'Hero',
+      provider: 'lobehub',
+      usage: { cost: 0.000_278_4, inputCharacters: 4 },
+      voiceId: 'lobe0_voice123',
+    });
+  });
+});

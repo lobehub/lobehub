@@ -155,6 +155,14 @@ export const documents = pgTable(
     clientId: text('client_id'),
 
     editorData: jsonb('editor_data').$type<Record<string, any>>(),
+    /**
+     * Object-storage key of an editor body too large to keep inline. When set,
+     * `editor_data` is `NULL` and the body is read from S3; `content` keeps the
+     * Markdown inline for search and agents.
+     */
+    bodyKey: text('body_key'),
+    /** Serialized size of the body stored at `body_key`, in bytes. */
+    bodyBytes: integer('body_bytes'),
 
     slug: varchar('slug', { length: 255 }).$defaultFn(() => randomSlug(3)),
 

@@ -23,6 +23,15 @@ const toUpdateInfo = (version: string, event: Partial<SparkleBridgeEvent> = {}):
 
 export class SparkleEngine extends EventEmitter<UpdateEngineEvents> implements UpdateEngine {
   readonly kind = 'sparkle';
+
+  // EventEmitter's typed `on` is a conditional type a generic key does not resolve.
+  override on<K extends keyof UpdateEngineEvents>(
+    event: K,
+    listener: (...args: UpdateEngineEvents[K]) => void,
+  ): this {
+    return super.on(event, listener as never);
+  }
+
   private available: UpdateInfo | null = null;
   private progressStartedAt = 0;
   private lastTransferred = 0;

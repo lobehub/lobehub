@@ -17,6 +17,9 @@ vi.mock('../controllers/audio.controller', () => ({
     handleSpeech() {
       return new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'audio/mpeg' } });
     }
+    handleVoiceClone() {
+      return Response.json({ name: 'Test', provider: 'minimax', voiceId: 'lobe0_1234567890abcdef' });
+    }
   },
 }));
 
@@ -66,5 +69,25 @@ describe('POST /audio/speech access', () => {
     const res = await requestAs(['generation:write'], false);
 
     expect(res.status).toBe(403);
+  });
+});
+
+describe('POST /audio/voices/clone access', () => {
+  it('accepts generation:write and rejects unrelated scopes', async () => {
+    const callClone = (apiKeyScopes: string[]) => {
+      rbacAllows = true;
+      const app = new Hono();
+      app.use('*', async (c, next) => {
+        c.set('userId' as never, 'user-1' as never);
+        c.set('authType' as never, 'apikey' as never);
+        c.set('apiKeyScopes' as never, apiKeyScopes as never);
+        await next();
+      });
+      app.route('/', AudioRoutes);
+      return app.request('/voices/clone', { method: 'POST' });
+    };
+
+    expect((await callClone(['generation:write'])).status).toBe(200);
+    expect((await callClone(['chat:read'])).status).toBe(403);
   });
 });

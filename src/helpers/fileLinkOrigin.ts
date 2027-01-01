@@ -88,7 +88,3 @@ export const getFileThumbnailUrl = (url: string, size: number, fileType?: string
   parsed.searchParams.set('w', String(THUMBNAIL_WIDTH));
   return parsed.href;
 };
-
-/** The public `/f/:id` link for a file the client knows only by id. */
-export const buildFileProxyUrl = (fileId: string, appOrigin: string): string =>
-  `${getConfiguredOrigin() ?? appOrigin}/f/${encodeURIComponent(fileId)}`;

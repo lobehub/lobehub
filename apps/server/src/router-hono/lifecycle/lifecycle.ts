@@ -25,11 +25,21 @@ import { afterTaskStats } from '../../utils/requestScope';
 import { DEFAULT_STALL_THRESHOLD_MS } from './metrics/eventLoopStalls';
 import type { ServerMetricsOptions } from './metrics/index';
 import { createServerMetrics } from './metrics/index';
+import { DEFAULT_SLOW_REQUEST_MS } from './metrics/slowRequests';
 
 export const DEFAULT_MANAGEMENT_PORT = 9090;
-export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 5000;
+/**
+ * How long a process that is told to stop takes requests as before. A load balancer learns it from
+ * the probes: three that are five seconds apart. `Notice` in go/pkg/shutdown is the same.
+ */
+export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 15_000;
 /** 29.5 minutes: fires before SIGKILL with `terminationGracePeriodSeconds: 1800`. */
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 1_770_000;
+/**
+ * 59.5 minutes where the Go engine is deployed: its tools run here, and one that is cut off cannot
+ * be run again. Fires before SIGKILL with `terminationGracePeriodSeconds: 3600`.
+ */
+export const GO_SHUTDOWN_TIMEOUT_MS = 3_570_000;
 /** setTimeout clamps anything longer to 1 ms. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -40,6 +50,7 @@ const MAX_TIMER_MS = 2_147_483_647;
 export const RESUMABLE_STREAM_PATHS = [
   '/webapi/document/events',
   '/webapi/topic-comment/events',
+  '/webapi/resource/events',
   '/api/acceptance-review/v1/events',
 ];
 
@@ -74,6 +85,11 @@ export interface LifecycleOptions {
   logger?: LifecycleLogger;
   managementHost?: string;
   managementPort?: number;
+  /**
+   * What requests cannot do without: `/readyz` returns 503 until it resolves. Called once the
+   * application has started. Nothing restarts the Pod meanwhile, so it should try until it succeeds.
+   */
+  readyWhen?: () => Promise<unknown>;
   /** Request paths whose open responses are closed when the listener stops accepting. */
   resumableStreamPaths?: readonly string[];
   /** Route templates for the metrics' `route` label. */
@@ -87,7 +103,10 @@ export interface KubernetesLifecycle {
   dispose: () => Promise<void>;
   /** The management listener's port (useful when it was started on port 0). */
   managementPort: number;
-  /** Application initialisation is complete: `/startupz` and `/readyz` may return 200. */
+  /**
+   * Application initialisation is complete: `/startupz` returns 200, and `/readyz` too as soon as
+   * `readyWhen` resolves.
+   */
   markStarted: () => void;
 }
 
@@ -120,17 +139,6 @@ const unfinishedAfterTasks = () => {
   return queued + running;
 };
 
-/**
- * Makes a response the last one on its connection. Before the headers are written, Node then
- * sends `Connection: close`. The socket is ended once the response has been flushed either way:
- * a response that is already streaming, or one that sets `Connection: keep-alive` itself (as the
- * SSE helpers do), would otherwise keep the connection open for another request.
- */
-const closeConnectionAfter = (response: ServerResponse, socket: Socket) => {
-  if (!response.headersSent) response.shouldKeepAlive = false;
-  response.once('finish', () => socket.destroySoon());
-};
-
 interface OpenRequest {
   path: string;
   socket: Socket;
@@ -142,6 +150,9 @@ export async function createKubernetesLifecycle(
   const host = options.host ?? process;
   const logger = options.logger ?? console;
   const env = options.env ?? process.env;
+  const defaultTimeoutMs = env.AGENT_RUNTIME_WORKER_URL
+    ? GO_SHUTDOWN_TIMEOUT_MS
+    : DEFAULT_SHUTDOWN_TIMEOUT_MS;
   let drainDelayMs =
     options.drainDelayMs ??
     readDuration(env, 'SHUTDOWN_DRAIN_DELAY_MS', DEFAULT_SHUTDOWN_DRAIN_DELAY_MS, logger, {
@@ -149,21 +160,24 @@ export async function createKubernetesLifecycle(
     });
   let timeoutMs =
     options.timeoutMs ??
-    readDuration(env, 'SHUTDOWN_TIMEOUT_MS', DEFAULT_SHUTDOWN_TIMEOUT_MS, logger, {
+    readDuration(env, 'SHUTDOWN_TIMEOUT_MS', defaultTimeoutMs, logger, {
       allowZero: false,
     });
   if (drainDelayMs >= timeoutMs) {
     logger.warn(
       `${LOG_PREFIX} drain delay ${drainDelayMs} ms is not shorter than the shutdown timeout ` +
-        `${timeoutMs} ms; using ${DEFAULT_SHUTDOWN_DRAIN_DELAY_MS} and ${DEFAULT_SHUTDOWN_TIMEOUT_MS}`,
+        `${timeoutMs} ms; using ${DEFAULT_SHUTDOWN_DRAIN_DELAY_MS} and ${defaultTimeoutMs}`,
     );
     drainDelayMs = DEFAULT_SHUTDOWN_DRAIN_DELAY_MS;
-    timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS;
+    timeoutMs = defaultTimeoutMs;
   }
   const resumableStreamPaths = new Set(options.resumableStreamPaths ?? RESUMABLE_STREAM_PATHS);
   const metrics = createServerMetrics({
     extend: options.extendMetrics,
     routeTemplates: options.routeTemplates ?? [],
+    slowRequestMs: readDuration(env, 'SLOW_REQUEST_LOG_MS', DEFAULT_SLOW_REQUEST_MS, logger, {
+      allowZero: true,
+    }),
     stallStackCaptureMs: readDuration(env, 'EVENT_LOOP_STALL_STACK_MS', 0, logger, {
       allowZero: true,
     }),
@@ -179,12 +193,27 @@ export async function createKubernetesLifecycle(
   });
 
   let started = false;
+  /** Never taken back: a Pod that has what it needs keeps serving. */
+  let ready = false;
   let draining = false;
   let stoppedAccepting = false;
   let watchdogFired = false;
   let signalledAt = 0;
   const timers: NodeJS.Timeout[] = [];
   const open = new Map<ServerResponse, OpenRequest>();
+
+  /**
+   * Makes a response the last one on its connection, by telling the client so. One that has sent its
+   * headers, or that sets `Connection: keep-alive` itself as the SSE helpers do, told it otherwise:
+   * the client may be sending its next request there, which gets the answer that says so. Only when
+   * nothing new is accepted does such a connection end with its response.
+   */
+  const closeConnectionAfter = (response: ServerResponse, socket: Socket) => {
+    if (!response.headersSent) response.shouldKeepAlive = false;
+    response.once('finish', () => {
+      if (stoppedAccepting) socket.destroySoon();
+    });
+  };
 
   const management = createServer((request, response) => {
     const path = request.url?.split('?', 1)[0];
@@ -210,7 +239,8 @@ export async function createKubernetesLifecycle(
       }
       case '/readyz': {
         if (draining) return reply(503, { status: 'draining' });
-        return started ? reply(200, { status: 'ok' }) : reply(503, { status: 'starting' });
+        if (ready) return reply(200, { status: 'ok' });
+        return reply(503, { status: started ? 'waiting' : 'starting' });
       }
       case '/metrics': {
         metrics.render().then(
@@ -366,7 +396,19 @@ export async function createKubernetesLifecycle(
     markStarted: () => {
       if (started) return;
       started = true;
-      logger.info(`${LOG_PREFIX} started; startup and readiness probes return 200`);
+      if (!options.readyWhen) {
+        ready = true;
+        logger.info(`${LOG_PREFIX} started; startup and readiness probes return 200`);
+        return;
+      }
+      logger.info(`${LOG_PREFIX} started; startup probe returns 200, readiness probe waits`);
+      options.readyWhen().then(
+        () => {
+          ready = true;
+          logger.info(`${LOG_PREFIX} ready; readiness probe returns 200`);
+        },
+        (error: Error) => logger.error(`${LOG_PREFIX} cannot become ready: ${error.message}`),
+      );
     },
   };
 }

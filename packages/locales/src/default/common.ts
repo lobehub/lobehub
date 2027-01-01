@@ -90,9 +90,11 @@ export default {
   'cmdk.context.settings': 'Settings',
   'cmdk.discover': 'Discover',
   'cmdk.filter.all': 'All',
+  'cmdk.filter.currentBadge': 'Current',
   'cmdk.filter.more': 'More',
   'cmdk.filter.scopeAgent': 'This agent',
   'cmdk.filter.scopeAll': 'All scope',
+  'cmdk.filter.scopeAllAgents': 'All agents',
   'cmdk.filter.sortNewest': 'Newest',
   'cmdk.filter.sortRelevance': 'Relevance',
   'cmdk.filter.time30d': 'Last 30 days',
@@ -111,6 +113,8 @@ export default {
   'cmdk.keywords.appearance': 'common appearance theme display',
 
   'cmdk.keywords.billing': 'billing payment invoice transaction',
+
+  'cmdk.keywords.invoices': 'invoices billing receipt payment history transaction',
 
   'cmdk.keywords.marketplace':
     'plugin plugins marketplace market community discover agent skill connector model provider mcp',
@@ -183,6 +187,14 @@ export default {
 
   'cmdk.painting': 'Image',
 
+  'cmdk.preview.earlierHidden': 'Earlier messages not shown',
+  'cmdk.preview.emptyHint': 'Hover or select a topic to preview',
+  'cmdk.preview.error': 'Failed to load topic preview',
+  'cmdk.preview.laterHidden': 'Later messages not shown',
+  'cmdk.preview.noMessages': 'No messages in this topic yet',
+  'cmdk.preview.searchEmptyHint': 'Type a keyword to preview matching topics',
+  'cmdk.preview.unavailable': 'This topic is unavailable or has been deleted',
+
   'cmdk.resource': 'Library',
 
   'cmdk.search.agent': 'Agent',
@@ -238,6 +250,8 @@ export default {
   'cmdk.search.topics': 'Topics',
   'cmdk.search.clearFilters': 'Clear filters',
   'cmdk.search.emptyHint': 'Search messages, topics, docs, tasks, and more. Type > for commands.',
+  'cmdk.search.emptyHintInAgent':
+    "Search this agent's topics, tasks, or goals. Type > for commands.",
   'cmdk.search.error': 'Search failed. Try again.',
   'cmdk.search.noMatchesInFilter': 'No matches with the current filters.',
   'cmdk.search.recentTopics': 'Recent topics',

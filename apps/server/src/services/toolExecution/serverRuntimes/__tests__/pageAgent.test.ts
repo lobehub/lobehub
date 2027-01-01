@@ -1,12 +1,21 @@
 // @vitest-environment node
+import { LoroDoc } from 'loro-crdt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
-import { projectPageState } from '@/server/services/pageCollab/fork';
+import { openPageFork, projectPageState } from '@/server/services/pageCollab/fork';
+import { projectLoroPageState } from '@/server/services/pageCollab/loroFork';
 
 import { pageAgentRuntime } from '../pageAgent';
 
-const room = vi.hoisted(() => ({ bootstrapped: false, doc: null as any, pushes: [] as any[] }));
+// The page's two gateway rooms: Loro, where rooms are created, and the Yjs room an
+// older client may still hold open.
+const room = vi.hoisted(() => ({
+  dropped: [] as string[],
+  loro: { bootstrapped: false, doc: null as any },
+  pushes: [] as any[],
+  yjs: { bootstrapped: false, doc: null as any },
+}));
 const env = vi.hoisted(() => ({ ENABLE_PAGE_COLLAB: true }));
 const meta = vi.hoisted(() => ({ workspaceId: 'ws_1' as string | null }));
 const store = vi.hoisted(() => ({
@@ -22,19 +31,45 @@ vi.mock('@/server/services/pageCollab/roomClient', async (importOriginal) => {
   return {
     ...actual,
     createPageRoomClient: () => ({
-      getState: async () => ({
-        bootstrapped: room.bootstrapped,
-        epoch: 'e1',
-        update: Yjs.encodeStateAsUpdate(room.doc),
-      }),
+      dropRoom: async (_id: string, crdt: string) => {
+        room.dropped.push(crdt);
+        return { pending: false };
+      },
+      getState: async (_id: string, crdt = 'yjs') =>
+        crdt === 'loro'
+          ? {
+              bootstrapped: room.loro.bootstrapped,
+              epoch: 'e1',
+              update: room.loro.doc.export({ mode: 'snapshot' }),
+            }
+          : {
+              bootstrapped: room.yjs.bootstrapped,
+              epoch: 'e1',
+              update: Yjs.encodeStateAsUpdate(room.yjs.doc),
+            },
       pushUpdate: async (_id: string, update: Uint8Array, options: any) => {
         room.pushes.push(options);
-        room.bootstrapped = true;
-        Yjs.applyUpdate(room.doc, update);
+        if (options?.crdt === 'loro') {
+          room.loro.bootstrapped = true;
+          room.loro.doc.import(update);
+        } else {
+          room.yjs.bootstrapped = true;
+          Yjs.applyUpdate(room.yjs.doc, update);
+        }
       },
     }),
   };
 });
+
+vi.mock('@/database/models/document', () => ({
+  DocumentModel: class {
+    findById = async () => store.row;
+    setCollabCrdt = async (_id: string, crdt: string) => {
+      store.row = { ...store.row, metadata: { ...store.row.metadata, collabCrdt: crdt } };
+      return true;
+    };
+  },
+}));
 
 vi.mock('@/server/services/resourcePermission', () => ({
   canPerformResourceAction: async () => true,
@@ -67,14 +102,16 @@ const createRuntime = () =>
   };
 
 beforeEach(() => {
-  room.doc = new Y.Doc();
+  room.dropped = [];
+  room.loro = { bootstrapped: false, doc: new LoroDoc() };
   room.pushes = [];
-  room.bootstrapped = false;
+  room.yjs = { bootstrapped: false, doc: new Y.Doc() };
   meta.workspaceId = 'ws_1';
   store.updates = [];
   store.row = {
     content: 'para one\n',
     editorData: null,
+    metadata: null,
     title: 'Page',
     updatedAt: new Date('2026-01-01T00:00:00Z'),
     workspaceId: 'ws_1',
@@ -86,13 +123,16 @@ describe('pageAgentRuntime initPage with collaboration', () => {
     env.ENABLE_PAGE_COLLAB = true;
   });
 
-  it('bootstraps the room from the stored page and replaces it through the room', async () => {
+  it('moves the page to Loro, bootstraps its room from the stored page and replaces it there', async () => {
     const result = await createRuntime().initPage({ markdown: '# Fresh\n\nnew body' }, ctx);
 
     expect(result.success).toBe(true);
     expect(result.state).toMatchObject({ changed: true, documentId: 'doc_1' });
-    expect(room.pushes[0]).toMatchObject({ bootstrap: true });
-    expect(room.pushes[1]).toMatchObject({ actor: 'agent:u1' });
+    expect(room.dropped).toEqual(['yjs']);
+    expect(store.row.metadata).toEqual({ collabCrdt: 'loro' });
+    expect(room.pushes[0]).toMatchObject({ bootstrap: true, crdt: 'loro' });
+    expect(room.pushes[1]).toMatchObject({ actor: 'agent:u1', crdt: 'loro' });
+    expect(room.yjs.bootstrapped).toBe(false);
 
     expect(store.updates).toHaveLength(1);
     expect(store.updates[0].params).toMatchObject({
@@ -102,9 +142,30 @@ describe('pageAgentRuntime initPage with collaboration', () => {
     });
     expect(store.updates[0].params.content).toContain('new body');
 
-    const projected = await projectPageState(Y.encodeStateAsUpdate(room.doc));
+    const projected = await projectLoroPageState(room.loro.doc.export({ mode: 'snapshot' }));
     expect(projected.markdown).toContain('new body');
     expect(projected.markdown).not.toContain('para one');
+    expect(projected.title).toBe('Fresh');
+  });
+
+  it('replaces the page through the Yjs room an older client still holds open', async () => {
+    const seed = await openPageFork(undefined, {
+      root: { children: [], direction: null, format: '', indent: 0, type: 'root', version: 1 },
+    } as any);
+    Y.applyUpdate(room.yjs.doc, seed.diff());
+    seed.destroy();
+    room.yjs.bootstrapped = true;
+
+    const result = await createRuntime().initPage({ markdown: '# Fresh\n\nnew body' }, ctx);
+
+    expect(result.success).toBe(true);
+    expect(room.dropped).toEqual([]);
+    expect(store.row.metadata).toBeNull();
+    expect(room.pushes).toEqual([expect.objectContaining({ actor: 'agent:u1' })]);
+    expect(room.loro.bootstrapped).toBe(false);
+
+    const projected = await projectPageState(Y.encodeStateAsUpdate(room.yjs.doc));
+    expect(projected.markdown).toContain('new body');
     expect(projected.title).toBe('Fresh');
   });
 

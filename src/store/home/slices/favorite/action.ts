@@ -6,6 +6,7 @@ import {
 } from '@lobechat/types';
 
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { favoriteService } from '@/services/favorite';
 import type { HomeStore } from '@/store/home/store';
 import type { StoreSetter } from '@/store/types';
@@ -17,6 +18,13 @@ import { favoriteSelectors } from './selectors';
 const n = setNamespace('favorite');
 
 const LIST_PARAMS = {} as Record<string, never>;
+
+/**
+ * Collapse repeated mounts within this window (e.g. revealing Home inside
+ * `<Activity>`). Mutations update optimistically or go through `revalidate`,
+ * which bypasses SWR's deduping window.
+ */
+const FAVORITE_LIST_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 type FavoriteSnapshot = Partial<Pick<FavoriteItem, 'icon' | 'path' | 'title'>>;
 
@@ -235,7 +243,10 @@ export class FavoriteActionImpl {
   };
 
   useFetchFavorites = (enabled: boolean): ReplicaSyncResult =>
-    this.#list.useSync(LIST_PARAMS, { enabled });
+    this.#list.useSync(LIST_PARAMS, {
+      dedupingInterval: FAVORITE_LIST_DEDUPING_INTERVAL,
+      enabled,
+    });
 }
 
 export type FavoriteAction = Pick<FavoriteActionImpl, keyof FavoriteActionImpl>;

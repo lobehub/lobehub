@@ -28,10 +28,10 @@ const blocks = [
   { content: 'Paris looks good for a day out.', id: 'step-4' },
 ] as AssistantContentBlock[];
 
-const view = (chainBlocks: AssistantContentBlock[], enableMcpApps: boolean) =>
+const view = (chainBlocks: AssistantContentBlock[]) =>
   buildChainView(
     { blocks: chainBlocks, id: 'assistant-1' },
-    { enableMcpApps, hasActiveOperation: false, isGenerating: false },
+    { hasActiveOperation: false, isGenerating: false },
   );
 
 const blockIds = (segments: GroupRenderSegment[]) =>
@@ -42,10 +42,8 @@ const blockIds = (segments: GroupRenderSegment[]) =>
 // The group's layout once a turn's process may fold (Group.tsx renders these slices)
 describe('folding a turn with an MCP App view', () => {
   it('keeps the view out of the fold, between the folded steps and the answer', () => {
-    const chain = view(blocks, true);
-    const { finalSegments, liftedSegments, processSegments } = splitProcessForFold(chain.segments, {
-      enableMcpApps: true,
-    });
+    const chain = view(blocks);
+    const { finalSegments, liftedSegments, processSegments } = splitProcessForFold(chain.segments);
 
     expect(blockIds(processSegments)).toEqual(['step-1', 'step-2']);
     expect(blockIds(liftedSegments)).toEqual(['step-3']);
@@ -53,9 +51,8 @@ describe('folding a turn with an MCP App view', () => {
   });
 
   it('keys the view by its place in the whole turn, so folding does not remount it', () => {
-    const chain = view(blocks, true);
-    const viewSegment = splitProcessForFold(chain.segments, { enableMcpApps: true })
-      .liftedSegments[0]!;
+    const chain = view(blocks);
+    const viewSegment = splitProcessForFold(chain.segments).liftedSegments[0]!;
 
     // The same key the unfolded turn renders the segment under
     expect(getChainSegmentKey(chain, viewSegment)).toBe(
@@ -64,30 +61,6 @@ describe('folding a turn with an MCP App view', () => {
         chain.segments.find((s) => blockIds([s]).includes('step-3'))!,
       ),
     );
-  });
-
-  it('keeps every key when the mcp_apps flag arrives after the first paint', () => {
-    const plain = [
-      { content: '', id: 'step-1', tools: [tool('t1', 'search_city')] },
-      { content: 'Paris looks good for a day out.', id: 'step-2' },
-    ] as AssistantContentBlock[];
-    const keys = (enableMcpApps: boolean) => {
-      const chain = view(plain, enableMcpApps);
-      return chain.segments.map((segment) => getChainSegmentKey(chain, segment));
-    };
-
-    expect(keys(true)).toEqual(keys(false));
-  });
-
-  it('folds the view with the rest of the process while the mcp_apps flag is off', () => {
-    const chain = view(blocks, false);
-    const { finalSegments, liftedSegments, processSegments } = splitProcessForFold(chain.segments, {
-      enableMcpApps: false,
-    });
-
-    expect(liftedSegments).toEqual([]);
-    expect(blockIds(processSegments)).toContain('step-3');
-    expect(blockIds(finalSegments)).toEqual(['step-4']);
   });
 });
 
@@ -111,11 +84,9 @@ describe('folding a turn with an A2UI card', () => {
     { content: 'Here is your card.', id: 'step-3' },
   ] as AssistantContentBlock[];
 
-  it('lifts the drawn card out of the fold with the mcp_apps flag off, and folds the failed draw', () => {
-    const chain = view(cardBlocks, false);
-    const { finalSegments, liftedSegments, processSegments } = splitProcessForFold(chain.segments, {
-      enableMcpApps: false,
-    });
+  it('lifts the drawn card out of the fold, and folds the failed draw', () => {
+    const chain = view(cardBlocks);
+    const { finalSegments, liftedSegments, processSegments } = splitProcessForFold(chain.segments);
 
     const toolIds = (segments: GroupRenderSegment[]) =>
       segments.flatMap((segment) =>

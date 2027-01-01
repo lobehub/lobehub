@@ -1,6 +1,8 @@
 'use client';
 
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the virtua list ChatList renders, and its -webkit-scrollbar parts, have no prop
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, Suspense, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -12,6 +14,9 @@ import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import GuestRunHint from '@/features/ChannelRunTopics/GuestRunHint';
+import { renderReadOnlyMessage } from '@/features/ChannelRunTopics/renderReadOnlyMessage';
+import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
@@ -20,6 +25,7 @@ import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMe
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
 import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
@@ -51,7 +57,7 @@ import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 const FLOATING_HEADER_SPACE = 44;
 const HEADER_CONTENT_GAP = 16;
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   // When the chat column is wide enough for the header to float above the
   // full-bleed list (see Conversation/Header), this in-list spacer keeps the
   // first message clear of it while still letting content scroll underneath.
@@ -59,13 +65,15 @@ const styles = createStaticStyles(({ css }) => ({
   // offset math. Height matches the 44px NavHeader plus a small gap so the
   // first message never hugs the header; when the header sits in flow (narrow
   // column) the spacer still leaves that gap under the header's bottom border.
-  floatingHeaderSpacer: css`
-    height: ${HEADER_CONTENT_GAP}px;
+  floatingHeaderSpacer: {
+    height: {
+      'default': `${HEADER_CONTENT_GAP}px`,
+      '@container agent-chat-layout (min-width: 1200px)': `${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px`,
+    },
+  },
+});
 
-    @container agent-chat-layout (min-width: 1200px) {
-      height: ${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px;
-    }
-  `,
+const fallback = createStaticStyles(({ css }) => ({
   // The standard scrollbar-width / scrollbar-color have no track inset, so the
   // floating list opts back into the -webkit- scrollbar to start its track at
   // the first message instead of under the floating header.
@@ -138,6 +146,10 @@ const Conversation = memo(() => {
   // read-only — the parent agent drives their execution, so hide the input.
   const isSubagentThread = useChatStore(threadSelectors.isActiveThreadSubagent);
 
+  // A guest's Channel run is read here and continued by the guest in the Channel: the server
+  // refuses every write to it.
+  const guestRun = useGuestRun(context.topicId);
+
   // Auto-reconnect to running Gateway operation on topic load
   const runningOperation = useChatStore((s) =>
     context.topicId
@@ -155,6 +167,7 @@ const Conversation = memo(() => {
       !isGenerating &&
       !runningOperation &&
       !isSubagentThread &&
+      !guestRun &&
       !isHeterogeneousAgent &&
       !context.threadId,
     topicId: context.topicId,
@@ -191,6 +204,12 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: context.agentId,
+    conversationKey: chatKey,
+    enabled: !isSubagentThread && !guestRun && !topicPending,
+    topicId: context.topicId ?? undefined,
+  });
   const { reportActivity } = useConversationManagedDeviceKeepAlive({
     agentId: context.agentId,
     topicId: context.topicId,
@@ -203,8 +222,15 @@ const Conversation = memo(() => {
         topicDetailSendGuard,
         businessAnalyticsHooks,
         chatFollowUpHooks,
+        nextMessageSuggestionHooks,
       ),
-    [slugRouteSendGuard, topicDetailSendGuard, businessAnalyticsHooks, chatFollowUpHooks],
+    [
+      slugRouteSendGuard,
+      topicDetailSendGuard,
+      businessAnalyticsHooks,
+      chatFollowUpHooks,
+      nextMessageSuggestionHooks,
+    ],
   );
 
   return (
@@ -216,7 +242,7 @@ const Conversation = memo(() => {
     >
       <SplitDropZone>
         <Flexbox
-          className={styles.messageViewport}
+          className={fallback.messageViewport}
           flex={1}
           ref={messageViewportRef}
           width={'100%'}
@@ -236,11 +262,15 @@ const Conversation = memo(() => {
               <ChatList
                 enableTopicFind
                 printable
-                headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
+                disableActionsBar={!!guestRun}
+                headerSlot={<div aria-hidden {...stylex.props(styles.floatingHeaderSpacer)} />}
+                itemContent={guestRun ? renderReadOnlyMessage : undefined}
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}
                 footerSlot={
-                  skillCapture.suggestion ? (
+                  guestRun ? (
+                    <GuestRunHint run={guestRun} />
+                  ) : skillCapture.suggestion ? (
                     <SkillCaptureBar
                       agentId={context.agentId!}
                       mutate={skillCapture.mutate}
@@ -272,7 +302,7 @@ const Conversation = memo(() => {
           )}
         </Flexbox>
       </SplitDropZone>
-      {!isSubagentThread && !topicPending && (
+      {!isSubagentThread && !guestRun && !topicPending && (
         <div
           style={{ display: 'contents' }}
           onKeyDownCapture={reportActivity}

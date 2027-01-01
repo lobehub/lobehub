@@ -8,6 +8,7 @@ import { useParams } from 'react-router';
 
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { agentDocumentService } from '@/services/agentDocument';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { buildAgentDocumentPath } from '../navigation';
 
@@ -52,9 +53,13 @@ const AgentDocumentsEmpty = memo(() => {
     <Center flex={1} height={'100%'} padding={24} width={'100%'}>
       <Flexbox align={'center'} gap={16}>
         <Empty
-          description={t('agentDocument.emptyDescription')}
           icon={FileTextIcon}
           title={t('agentDocument.emptyTitle')}
+          description={t(
+            isMobileSurface()
+              ? 'agentDocument.emptyDescriptionMobile'
+              : 'agentDocument.emptyDescription',
+          )}
         />
         <Button
           icon={<Icon icon={PlusIcon} />}

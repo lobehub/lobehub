@@ -1,20 +1,62 @@
-import { app } from 'electron';
+import { app, powerMonitor, safeStorage } from 'electron';
 
+import { ProxyUrlBuilder } from '@/modules/networkProxy/urlBuilder';
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
+import {
+  createNativeStreaming,
+  nativeStreamEnabled,
+  type NativeStreaming,
+} from '@/modules/streaming/native/nativeStreaming';
+import { isAppRestarting } from '@/modules/streaming/native/quitIntent';
+import { type RemoteControlAccount } from '@/modules/streaming/native/remoteControlCondition';
+import {
+  createRemoteControlHost,
+  type RemoteControlHost,
+  type RemoteControlIssue,
+} from '@/modules/streaming/native/remoteControlHost';
+import {
+  createWindowsRemoteControl,
+  type WindowsRemoteControl,
+} from '@/modules/streaming/native/remoteControlLink';
+import {
+  type RemoteControlServiceState,
+  remoteControlServiceState,
+} from '@/modules/streaming/native/remoteControlService';
+import {
+  createRemoteControlSetup,
+  type EnableResult,
+  remoteControlDir,
+  type RemoteControlSetup,
+  remoteControlShipped,
+} from '@/modules/streaming/native/remoteControlSetup';
+import {
+  openNativeViewer,
+  prepareHelperLog,
+  spawnNativeHelper,
+} from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { readFoldableModel } from '@/modules/streaming/sources/foldableModel';
+import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
+import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
+import { resolveUILocale } from '@/utils/system-language';
 
 import { ControllerModule, IpcMethod } from './index';
+
+const logger = createLogger('controllers:streaming');
 
 export default class StreamingCtr extends ControllerModule {
   static override readonly groupName = 'streaming';
 
   private runtime?: StreamingRuntime;
+  private native?: NativeStreaming;
+  private remoteControl?: WindowsRemoteControl;
+  private remoteControlSetup?: RemoteControlSetup;
+  private remoteControlHost?: RemoteControlHost;
 
   private get streaming() {
     this.runtime ??= new StreamingRuntime(this.app);
@@ -26,12 +68,179 @@ export default class StreamingCtr extends ControllerModule {
    * viewer at startup, `LOBE_STREAM_PROBE=1` makes it tap repeatedly and log touch→picture latency.
    */
   afterAppReady() {
+    if (nativeStreamEnabled()) this.startNativeHelper();
+    if (process.platform === 'win32' && remoteControlShipped(process.resourcesPath))
+      this.startWindowsRemoteControl();
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
-    setStreamingServer((client) => this.streaming.serve(client));
+    setStreamingServer((client) =>
+      this.streaming.serve(client, () =>
+        this.app.getService(GatewayConnectionService)?.getStatus(),
+      ),
+    );
 
     const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
     if (app.isPackaged || !udid) return;
     void this.openLoopbackViewer({ probe: process.env.LOBE_STREAM_PROBE === '1', udid });
+  }
+
+  /**
+   * The native streaming helper (apps/stream-mac) beside the app: it publishes this Mac's desktop
+   * over its own gateway connection, keeps its sessions across an update or relaunch, and stops
+   * with the app when the user quits.
+   */
+  private startNativeHelper() {
+    const native = createNativeStreaming({
+      appVersion: app.getVersion(),
+      authorize: this.streaming.authorizeDesktop,
+      log: (message) => logger.info(message),
+      onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
+      // The helper picks up a new grant in a new helper process: LobeHub need not restart.
+      // Local Network has no guide: macOS lists LobeHub there already, so its pane is enough.
+      onPermissionNeeded: (permission) =>
+        void (permission === 'localNetwork'
+          ? openLocalNetworkSettings()
+          : this.streaming.guidePermission(permission, { relaunch: false })),
+      onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
+      openApp: (args) => openNativeViewer(args, (message) => logger.warn(message)),
+      resourcesPath: process.resourcesPath,
+      spawn: (binary, options) => {
+        let logFile: string | undefined;
+        try {
+          logFile = prepareHelperLog(app.getPath('logs'));
+        } catch (error) {
+          logger.warn(`native streaming helper log unavailable: ${(error as Error).message}`);
+        }
+        logger.info(`native streaming helper logs to ${logFile ?? 'nowhere'}`);
+        return spawnNativeHelper(binary, { ...options, logFile }, (message) =>
+          logger.warn(message),
+        );
+      },
+      saveViewerCredential: (deviceId, credential) =>
+        this.streaming.saveViewerCredential(deviceId, credential),
+      userDataDir: app.getPath('userData'),
+      viewerCredentials: () => this.streaming.allViewerCredentials(),
+      viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
+    });
+    this.native = native;
+    this.streaming.attachNative(native);
+    native.supervisor.start();
+    app.on('before-quit', () => native.supervisor.prepareQuit(isAppRestarting()));
+  }
+
+  /**
+   * The Windows remote control service (built from LobeHub Cloud; a package without it offers no
+   * remote control), when the user turned it on: its
+   * publisher streams this PC over a gateway connection of its own. The app proves its pipe, then
+   * hands it the sign-in and the unattended viewers and answers its consent requests.
+   */
+  private startWindowsRemoteControl() {
+    const store = this.app.storeManager;
+    const remote = createWindowsRemoteControl({
+      appVersion: app.getVersion(),
+      authorize: this.streaming.authorizeDesktop,
+      locale: () => resolveUILocale(store.get('locale', 'auto') as string),
+      log: (message) => logger.info(message),
+      onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
+      onStateChange: () => this.remoteControlHost?.changed(),
+      proxy: () => {
+        // What the app's own gateway connection goes through (Settings › Network proxy).
+        const proxy = store.get('networkProxy');
+        return proxy?.enableProxy && proxy.proxyServer && proxy.proxyPort
+          ? ProxyUrlBuilder.build(proxy)
+          : undefined;
+      },
+      secret: () => this.remoteControlSecret(),
+      viewers: () => store.get('streamingUnattendedViewers', {}),
+    });
+    this.streaming.attachNative(remote);
+    this.remoteControl = remote;
+    const pinned = () => store.get('remoteControlAccount') as RemoteControlAccount | undefined;
+    const host = createRemoteControlHost({
+      log: (message) => logger.info(message),
+      pinned,
+      remote,
+      reregister: () =>
+        void this.app.getService(GatewayConnectionService)?.refreshDeviceRegistration(),
+      secret: () => this.remoteControlSecret(),
+    });
+    this.remoteControlHost = host;
+    this.remoteControlSetup = createRemoteControlSetup({
+      account: () => remote.account(),
+      appDir: remoteControlDir(process.resourcesPath),
+      pinned,
+      refresh: host.refresh,
+      reregister: async () => host.reregister(),
+      saveInstall: (secret, account) => {
+        if (!safeStorage.isEncryptionAvailable()) return;
+        store.set('remoteControlPipeSecret', safeStorage.encryptString(secret).toString('base64'));
+        store.set('remoteControlAccount', account);
+      },
+      secret: () => this.remoteControlSecret(),
+    });
+    // Someone tries to view this PC while remote control is off: ask the person here to turn it on.
+    this.streaming.useRemoteControlPrompt(() => this.enableRemoteControl());
+    // Switching to another Windows user locks this session; coming back unlocks it.
+    powerMonitor.on('lock-screen', host.changed);
+    powerMonitor.on('unlock-screen', host.changed);
+    void host.refresh().then((state) => logger.info(`remote control service: ${state}`));
+    remote.supervisor.start();
+    app.on('before-quit', () => remote.supervisor.prepareQuit(isAppRestarting()));
+  }
+
+  private remoteControlSecret() {
+    const saved = this.app.storeManager.get('remoteControlPipeSecret');
+    if (!saved || !safeStorage.isEncryptionAvailable()) return undefined;
+    try {
+      return safeStorage.decryptString(Buffer.from(saved, 'base64'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Windows remote control: whether this PC supports it, its service, and who may say Yes to UAC. */
+  @IpcMethod()
+  async getRemoteControlStatus(): Promise<{
+    admin: boolean;
+    connected: boolean;
+    issue?: RemoteControlIssue;
+    startsWithoutPrompt: boolean;
+    state: RemoteControlServiceState;
+    supported: boolean;
+  }> {
+    const setup = this.remoteControlSetup;
+    const host = this.remoteControlHost;
+    if (!setup || !host)
+      return {
+        admin: false,
+        connected: false,
+        startsWithoutPrompt: false,
+        state: 'missing',
+        supported: false,
+      };
+    const [state, admin] = await Promise.all([host.refresh(), setup.isAdmin()]);
+    return {
+      admin,
+      connected: this.remoteControl?.supervisor.isReady ?? false,
+      ...host.status(state),
+      state,
+      supported: true,
+    };
+  }
+
+  /** Turns remote control on: starts the service again, or installs it through one UAC prompt. */
+  @IpcMethod()
+  async enableRemoteControl(): Promise<EnableResult> {
+    if (!this.remoteControlSetup) return { ok: false, reason: 'unsupported' };
+    const result = await this.remoteControlSetup.enable();
+    logger.info(`turning remote control on: ${'reason' in result ? result.reason : 'on'}`);
+    return result;
+  }
+
+  /** Turns remote control off without UAC: the service stays installed and stopped. */
+  @IpcMethod()
+  async disableRemoteControl(): Promise<{ state: RemoteControlServiceState }> {
+    if (!this.remoteControlSetup) return { state: remoteControlServiceState() };
+    return { state: await this.remoteControlSetup.disable() };
   }
 
   /**
@@ -46,6 +255,9 @@ export default class StreamingCtr extends ControllerModule {
     relayOnly?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
+    // Another Mac opens in its native viewer app, a Simulator of it too (shown first); while no
+    // helper is there (it does not start on this Mac, or not yet), the Electron viewer does.
+    if (this.native?.supervisor.isAttached) return this.native.openViewer(params);
     return this.streaming.openViewer(params);
   }
 
@@ -90,12 +302,30 @@ export default class StreamingCtr extends ControllerModule {
    */
   @IpcMethod()
   async restartApp() {
-    relaunchApp(this.app);
+    relaunchApp(this.app, { restartStreamHost: true });
+  }
+
+  /**
+   * Opens the native helper's window of what streaming needs on this Mac, in the calling page's
+   * language; false where no native helper runs (the Electron path guides permission by permission).
+   */
+  @IpcMethod()
+  async openStreamHostPermissions(params: { locale?: string }): Promise<boolean> {
+    return this.native?.supervisor.showPermissions(params.locale) ?? false;
   }
 
   @IpcMethod()
   async openLocalNetworkSettings() {
     await openLocalNetworkSettings();
+  }
+
+  /**
+   * Guides to the permission a viewer window still needs to send ⌘Tab and ⌘Space to the stream;
+   * `restart` when both are allowed and only restarting the app makes them count.
+   */
+  @IpcMethod()
+  async openSystemKeysSettings(): Promise<'guided' | 'restart'> {
+    return this.streaming.guideSystemKeysPermission();
   }
 
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */

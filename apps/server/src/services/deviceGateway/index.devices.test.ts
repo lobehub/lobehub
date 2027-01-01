@@ -1,5 +1,8 @@
+import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
 import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { patientFetch } from '@/server/modules/ModelRuntime/connectionLimits';
 
 import { DeviceGateway } from '.';
 import { resolveDeviceClientKinds } from './clientKinds';
@@ -547,7 +550,9 @@ describe('DeviceGateway', () => {
 
       expect(MockGatewayHttpClient).toHaveBeenCalledTimes(1);
       expect(MockGatewayHttpClient).toHaveBeenCalledWith({
+        fetch: patientFetch,
         gatewayUrl: 'https://gateway.example.com',
+        headers: { [CLIENT_VERSION_HEADER]: CURRENT_VERSION },
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: 'token',
       });

@@ -93,25 +93,5 @@ describe('preferenceSelectors', () => {
 
       expect(labPreferSelectors.enableDesktopSplitView(store)).toBe(true);
     });
-
-    it('should default project workspaces to disabled and honor the lab preference', () => {
-      store.preference.lab = undefined;
-      expect(labPreferSelectors.enableProjects(store)).toBe(false);
-
-      store.preference.lab = { enableProjects: true };
-      expect(labPreferSelectors.enableProjects(store)).toBe(true);
-    });
-
-    it('keeps OAuth app management hidden by default', () => {
-      store.preference.lab = undefined;
-
-      expect(labPreferSelectors.enableOAuthApps(store)).toBe(false);
-    });
-
-    it('returns the configured OAuth app management preference', () => {
-      store.preference.lab = { enableOAuthApps: true };
-
-      expect(labPreferSelectors.enableOAuthApps(store)).toBe(true);
-    });
   });
 });
