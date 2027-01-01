@@ -49,7 +49,7 @@ import {
 } from '@/server/services/memory/userMemory/searchParams';
 
 import type { EvalMemoryEmbedder } from './embedding';
-import { draftOf, type EvalMemoryDraft, semanticText } from './entries';
+import { draftOf, type EvalMemoryDraft, semanticText, tagsOf } from './entries';
 import { searchEvalMemory } from './search';
 import { attemptWhere } from './where';
 
@@ -172,10 +172,7 @@ export class EvalMemoryRuntimeService implements MemoryRuntimeService {
         if (typeof rowType !== 'string' || !types.has(rowType)) return false;
       }
 
-      if (tags) {
-        const rowTags = [...asList(row.tags), ...asList(p.tags)];
-        if (!rowTags.some((t) => tags.has(t))) return false;
-      }
+      if (tags && !tagsOf(row).some((t) => tags.has(t))) return false;
 
       if (q) {
         const haystack = [
@@ -236,7 +233,7 @@ export class EvalMemoryRuntimeService implements MemoryRuntimeService {
 
     const items: ListMemoryItem[] = slice.map((row) => {
       const p = (row.payload ?? {}) as Payload;
-      const rowTags = asList(p.tags).length > 0 ? asList(p.tags) : asList(row.tags);
+      const rowTags = tagsOf(row);
       const base = {
         capturedAt: row.capturedAt ?? row.createdAt,
         id: row.id,
