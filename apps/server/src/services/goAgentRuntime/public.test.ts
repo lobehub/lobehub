@@ -8,7 +8,7 @@ import { agentOperations, messages } from '@/database/schemas';
 import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
-import { clean, ids, seed } from './host/host.testHelper';
+import { clean, cleanOnceBeforeCases, ids, seed } from './host/host.testHelper';
 import { inspectTurn, runsOnGo, stopTurn } from './public';
 import { type FakeTurn, fakeTurn, signals, turnId } from './turn/turn.testHelper';
 
@@ -34,6 +34,7 @@ const phase = (value: string) =>
   services.view.mockResolvedValue(create(GetViewResponseSchema, { found: true, phase: value }));
 
 useGoDeployment();
+cleanOnceBeforeCases(db);
 beforeEach(() => {
   vi.clearAllMocks();
   writer.mockResolvedValue(true);

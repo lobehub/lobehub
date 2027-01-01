@@ -15,6 +15,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/pkg/oidc/business"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
 
 func setEnvironment(t *testing.T, databaseURL string) {
@@ -52,12 +53,7 @@ func TestAWrongDatabaseAddressIsNotRepeated(t *testing.T) {
 
 // One port cannot tell internal requests from public ones.
 func TestThePortsAreNotTheSame(t *testing.T) {
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := free.Addr().String()
-	_ = free.Close()
+	addr := shutdowntest.Address(t)
 	ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
 	defer stop()
 	ok := http.NotFoundHandler()
