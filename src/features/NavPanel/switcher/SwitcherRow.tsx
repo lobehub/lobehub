@@ -1,32 +1,35 @@
-import { Avatar, Block, createStaticStyles, cssVar, Icon, Text } from '@lobehub/ui';
+import { Avatar, Block, cssVar, Icon, Text } from '@lobehub/ui';
+import { cssVar as stylexCssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CheckIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useNavItemMetrics } from '../density';
 import type { SwitcherItem } from './switcherItems';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  current: css`
-    background: ${cssVar.colorFillTertiary};
-  `,
-  row: css`
-    cursor: pointer;
-
-    overflow: hidden;
-    flex: none;
-
-    padding-inline: 8px;
-    border-radius: ${densityVars.radius};
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-}));
+const styles = stylex.create({
+  // Same fill as the row's hover, carried on both states so the hover map is not replaced.
+  current: {
+    backgroundColor: {
+      'default': stylexCssVar.colorFillTertiary,
+      ':hover': stylexCssVar.colorFillTertiary,
+    },
+    backgroundImage: { 'default': 'none', ':hover': 'none' },
+  },
+  row: {
+    cursor: 'pointer',
+    overflow: 'hidden',
+    flex: 'none',
+    paddingInline: '8px',
+    borderRadius: densityTokens['--lobe-density-radius'],
+    backgroundColor: { 'default': null, ':hover': stylexCssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+});
 
 interface SwitcherRowProps {
   active?: boolean;
@@ -44,7 +47,7 @@ const SwitcherRow = memo<SwitcherRowProps>(({ active, item, kind, onSelect, priv
       clickable
       horizontal
       align={'center'}
-      className={active ? `${styles.row} ${styles.current}` : styles.row}
+      className={stylex.props(styles.row, active && styles.current).className}
       flex={'none'}
       gap={metrics.gap}
       height={metrics.rowHeight}

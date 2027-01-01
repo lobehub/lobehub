@@ -34,7 +34,6 @@ import { useSlashItems } from './useSlashItems';
 
 const styles = stylex.create({
   editorShell: { minHeight: '300px' },
-  sourceEditor: { minHeight: '300px', backgroundColor: 'transparent', backgroundImage: 'none' },
 });
 
 const fallback = createStaticStyles(({ css }) => ({
@@ -507,9 +506,9 @@ const AgentEditorCanvas = memo<AgentEditorCanvasProps>(({ agentId, description, 
           </div>
           {activeEditorMode === 'source' && contentInit && (
             <CodeEditorPane
-              className={stylex.props(styles.sourceEditor).className}
               language={'markdown'}
               readOnly={!editable || streamingInProgress}
+              style={{ background: 'transparent', minHeight: 300 }}
               value={sourceMarkdown}
               onChange={handleSourceChange}
             />
