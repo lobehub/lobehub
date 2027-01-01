@@ -25,9 +25,9 @@ import { useTranslation } from 'react-i18next';
 import CopyableLabel from '@/components/CopyableLabel';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
-import { ICON_SIZE } from '@/const/iconSize';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { inboundWebhookService } from '@/services/inboundWebhook';
+import { motionTokens } from '@/styles/motion.stylex';
 
 import AdvancedSettingsSection from './AdvancedSettingsSection';
 import CloseOnNavigate from './CloseOnNavigate';
@@ -66,14 +66,11 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorBgContainerSecondary,
+    backgroundColor: cssVar.colorBgContainer,
   },
-  endpointMain: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '8px',
-    paddingBlock: '12px',
-    paddingInline: '16px',
+  endpointRow: {
+    paddingBlock: '8px',
+    paddingInline: '12px',
   },
   instructions: {
     fontSize: '14px',
@@ -86,23 +83,55 @@ const styles = stylex.create({
     flex: 'none',
     color: cssVar.colorTextTertiary,
   },
-  saveBar: {
-    paddingBlockStart: '12px',
+  reveal: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gridTemplateRows: '0fr',
+    opacity: 0,
+    visibility: 'hidden',
+    transitionProperty: 'grid-template-rows, opacity, visibility',
+    transitionDuration: {
+      'default': `${motionTokens.springNoBounceDuration}, 200ms, 200ms`,
+      '@media (prefers-reduced-motion: reduce)': '0s',
+    },
+    transitionTimingFunction: `${motionTokens.springNoBounce}, ease, ease`,
+  },
+  revealClip: {
+    minInlineSize: 0,
+    minBlockSize: 0,
+    overflow: 'hidden',
+  },
+  revealOpen: {
+    gridTemplateRows: '1fr',
+    opacity: 1,
+    visibility: 'visible',
+  },
+  saveBarInner: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    marginBlockStart: '16px',
+    paddingBlock: '12px',
+    paddingInline: '24px',
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
+    backgroundColor: cssVar.colorBgElevated,
+  },
+  saveBarSticky: {
+    position: 'sticky',
+    insetBlockEnd: '-16px',
+    zIndex: 2,
+    marginInline: '-24px',
+    pointerEvents: 'none',
+  },
+  saveBarStickyOpen: {
+    pointerEvents: 'auto',
   },
   statusControl: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '8px',
-    paddingBlock: '4px',
-    paddingInline: '12px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-    backgroundColor: cssVar.colorBgContainerSecondary,
   },
   statusDot: {
     flex: 'none',
@@ -119,10 +148,14 @@ const styles = stylex.create({
     fontWeight: 500,
     color: cssVar.colorTextSecondary,
   },
+  statusLabelPaused: {
+    color: cssVar.colorTextTertiary,
+  },
   taskEditorCard: {
     display: 'flex',
     flexDirection: 'column',
     gap: '8px',
+    marginBlockStart: '12px',
     paddingBlock: '12px',
     paddingInline: '16px',
     borderWidth: '1px',
@@ -137,19 +170,33 @@ const styles = stylex.create({
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
   },
+  unsavedDot: {
+    flex: 'none',
+    inlineSize: '6px',
+    blockSize: '6px',
+    borderRadius: '9999px',
+    backgroundColor: cssVar.colorWarning,
+  },
+  unsavedLabel: {
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
   usageBody: {
-    paddingBlockEnd: '16px',
-    paddingInline: '16px',
+    paddingBlock: '12px',
+    paddingInline: '12px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
     backgroundColor: cssVar.colorBgContainer,
   },
   usageToggle: {
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
+    gap: '8px',
     inlineSize: '100%',
     paddingBlock: '8px',
-    paddingInline: '16px',
+    paddingInline: '12px',
     borderWidth: 0,
     borderBlockStartWidth: '1px',
     borderStyle: 'none',
@@ -161,20 +208,21 @@ const styles = stylex.create({
     fontWeight: 500,
     color: cssVar.colorTextSecondary,
     textAlign: 'start',
-    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    backgroundColor: {
+      'default': cssVar.colorBgContainerSecondary,
+      ':hover': cssVar.colorFillTertiary,
+    },
+    transitionProperty: 'background-color',
+    transitionDuration: '150ms',
   },
   value: {
     flex: '1',
     minInlineSize: 0,
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
+    padding: 0,
+    borderWidth: 0,
     fontFamily: cssVar.fontFamilyCode,
     fontSize: '12px',
-    backgroundColor: cssVar.colorBgContainer,
+    backgroundColor: 'transparent',
     backgroundImage: 'none',
   },
 });
@@ -190,7 +238,7 @@ const Section = ({
 }) => (
   <Flexbox gap={8}>
     <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-      <Text weight={500}>{label}</Text>
+      <Text weight={600}>{label}</Text>
       {extra}
     </Flexbox>
     {children}
@@ -406,7 +454,7 @@ const WebhookDetails = ({
   );
 
   return (
-    <Flexbox gap={16}>
+    <Flexbox gap={20}>
       <Flexbox
         horizontal
         align={'center'}
@@ -427,13 +475,13 @@ const WebhookDetails = ({
             onChange={(key) => setActiveTab(key as WebhookPanelTab)}
           />
         ) : (
-          <Text weight={500}>{t('webhook.panel.tabs.config')}</Text>
+          <Text weight={600}>{t('webhook.panel.tabs.config')}</Text>
         )}
-        <Flexbox horizontal align={'center'} gap={8}>
+        <Flexbox horizontal align={'center'} gap={12}>
           {item.canManage && (
             <div {...stylex.props(styles.statusControl)}>
               <span {...stylex.props(styles.statusDot, isPaused && styles.statusDotPaused)} />
-              <span {...stylex.props(styles.statusLabel)}>
+              <span {...stylex.props(styles.statusLabel, isPaused && styles.statusLabelPaused)}>
                 {t(isPaused ? 'webhook.panel.statusPaused' : 'webhook.panel.statusActive')}
               </span>
               <Switch
@@ -473,143 +521,214 @@ const WebhookDetails = ({
           onSendTest={handleSendTest}
         />
       ) : (
-        <Flexbox gap={16}>
-          {item.endpoint && (
-            <div {...stylex.props(styles.endpointCard)}>
-              <div {...stylex.props(styles.endpointMain)}>
-                <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-                  <Text weight={500}>{t('webhook.endpoint.label')}</Text>
-                  {canConfigureGeneric && (
+        <Flexbox>
+          <Flexbox gap={24}>
+            {item.endpoint && (
+              <Section
+                label={t('webhook.endpoint.label')}
+                extra={
+                  canConfigureGeneric && (
                     <Button
                       icon={KeyRoundIcon}
                       size={'small'}
-                      variant={'ghost'}
+                      variant={'outline'}
                       onClick={handleRotateKey}
                     >
                       {t('webhook.actions.rotate')}
                     </Button>
-                  )}
-                </Flexbox>
-                <CopyableLabel
-                  wrap
-                  className={stylex.props(styles.value).className}
-                  value={item.endpoint}
-                />
-              </div>
-              <button
-                aria-expanded={usageExpanded}
-                type={'button'}
-                {...stylex.props(styles.usageToggle)}
-                onClick={() => setUsageExpanded((open) => !open)}
+                  )
+                }
               >
-                <Icon
-                  className={stylex.props(styles.mutedIcon).className}
-                  icon={usageExpanded ? ChevronDownIcon : ChevronRightIcon}
-                  size={ICON_SIZE.xs}
-                />
-                <span>{t('webhook.actions.usage')}</span>
-              </button>
-              {usageExpanded && (
-                <div {...stylex.props(styles.usageBody)}>
-                  <UsageGuide endpoint={item.endpoint} />
-                </div>
-              )}
-            </div>
-          )}
-
-          {canConfigureGeneric && (
-            <div {...stylex.props(styles.basicsContainer)}>
-              <div {...stylex.props(showModelField && styles.basicsGrid)}>
-                <FormField label={t('webhook.form.name.label')}>
-                  <Input
-                    maxLength={100}
-                    placeholder={t('webhook.form.name.placeholder')}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </FormField>
-                {showModelField && (
-                  <FormField
-                    hint={t('webhook.form.model.hint')}
-                    label={t('webhook.form.model.label')}
+                <div {...stylex.props(styles.endpointCard)}>
+                  <div {...stylex.props(styles.endpointRow)}>
+                    <CopyableLabel
+                      wrap
+                      className={stylex.props(styles.value).className}
+                      value={item.endpoint}
+                    />
+                  </div>
+                  <button
+                    aria-expanded={usageExpanded}
+                    type={'button'}
+                    {...stylex.props(styles.usageToggle)}
+                    onClick={() => setUsageExpanded((open) => !open)}
                   >
-                    <WebhookModelSelect value={modelOverride} onChange={setModelOverride} />
+                    <Icon
+                      className={stylex.props(styles.mutedIcon).className}
+                      icon={usageExpanded ? ChevronDownIcon : ChevronRightIcon}
+                    />
+                    <span>{t('webhook.actions.usage')}</span>
+                  </button>
+                  <div
+                    aria-hidden={!usageExpanded}
+                    {...stylex.props(styles.reveal, usageExpanded && styles.revealOpen)}
+                  >
+                    <div {...stylex.props(styles.revealClip)}>
+                      <div {...stylex.props(styles.usageBody)}>
+                        <UsageGuide endpoint={item.endpoint} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Section>
+            )}
+
+            {canConfigureGeneric && (
+              <Flexbox gap={16}>
+                <div {...stylex.props(styles.basicsContainer)}>
+                  <div {...stylex.props(showModelField && styles.basicsGrid)}>
+                    <FormField label={t('webhook.form.name.label')}>
+                      <Input
+                        maxLength={100}
+                        placeholder={t('webhook.form.name.placeholder')}
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                      />
+                    </FormField>
+                    {showModelField && (
+                      <FormField
+                        hint={t('webhook.form.model.hint')}
+                        label={t('webhook.form.model.label')}
+                      >
+                        <WebhookModelSelect value={modelOverride} onChange={setModelOverride} />
+                      </FormField>
+                    )}
+                  </div>
+                </div>
+
+                {!showGraph && (
+                  <FormField
+                    hint={t('webhook.form.instructions.unifiedHint')}
+                    label={t('webhook.form.instructions.label')}
+                  >
+                    <TextArea
+                      autoSize={{ maxRows: 8, minRows: 3 }}
+                      maxLength={4000}
+                      placeholder={t('webhook.form.instructions.placeholder')}
+                      value={instructions}
+                      onChange={(event) => setInstructions(event.target.value)}
+                    />
                   </FormField>
+                )}
+              </Flexbox>
+            )}
+
+            {!canConfigureGeneric && supportsModelOverride && source?.model && (
+              <Section label={t('webhook.form.model.label')}>
+                <Flexbox horizontal>
+                  <Tag>{source.model}</Tag>
+                </Flexbox>
+              </Section>
+            )}
+
+            {showGraph && (
+              <div>
+                {routes}
+                {canConfigureGeneric ? (
+                  <div
+                    aria-hidden={!taskExpanded}
+                    {...stylex.props(styles.reveal, taskExpanded && styles.revealOpen)}
+                  >
+                    <div {...stylex.props(styles.revealClip)}>
+                      <div {...stylex.props(styles.taskEditorCard)}>
+                        <FormField
+                          hint={t('webhook.form.instructions.hint')}
+                          label={t('webhook.form.instructions.label')}
+                        >
+                          <TextArea
+                            autoSize={{ maxRows: 8, minRows: 3 }}
+                            maxLength={4000}
+                            placeholder={t('webhook.form.instructions.placeholder')}
+                            value={instructions}
+                            onChange={(event) => setInstructions(event.target.value)}
+                          />
+                        </FormField>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  item.instructions && (
+                    <div
+                      aria-hidden={!taskExpanded}
+                      {...stylex.props(styles.reveal, taskExpanded && styles.revealOpen)}
+                    >
+                      <div {...stylex.props(styles.revealClip)}>
+                        <div {...stylex.props(styles.taskEditorCard)}>
+                          <Section label={t('webhook.details.instructions')}>
+                            <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
+                          </Section>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
+            {!showGraph && !canConfigureGeneric && item.instructions && (
+              <Section label={t('webhook.details.instructions')}>
+                <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
+              </Section>
+            )}
+
+            {!showGraph && routes}
+
+            {canConfigureGeneric && (
+              <AdvancedSettingsSection
+                agentId={resolvedAgentId}
+                autoApprove={autoApprove}
+                deliversToChannel={deliversToChannel}
+                topic={topic}
+                topicMode={topicMode}
+                onAutoApproveChange={setAutoApprove}
+                onTopicModeChange={setTopicMode}
+                onTopicChange={(next) => {
+                  setTopic(next);
+                  setTopicTouched(true);
+                }}
+              />
+            )}
+          </Flexbox>
+
+          <div
+            aria-hidden={!isDirty && !saveError}
+            {...stylex.props(
+              styles.reveal,
+              styles.saveBarSticky,
+              (isDirty || Boolean(saveError)) && styles.revealOpen,
+              (isDirty || Boolean(saveError)) && styles.saveBarStickyOpen,
+            )}
+          >
+            <div {...stylex.props(styles.revealClip)}>
+              <div {...stylex.props(styles.saveBarInner)}>
+                {saveError && (
+                  <InlineErrorText detail={saveError.detail}>{saveError.summary}</InlineErrorText>
+                )}
+                {isDirty && (
+                  <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
+                    <Flexbox horizontal align={'center'} gap={8}>
+                      <span {...stylex.props(styles.unsavedDot)} />
+                      <span {...stylex.props(styles.unsavedLabel)}>
+                        {t('webhook.form.unsaved')}
+                      </span>
+                    </Flexbox>
+                    <Flexbox horizontal align={'center'} gap={8}>
+                      <Button disabled={saving} variant={'ghost'} onClick={resetForm}>
+                        {t('webhook.form.reset')}
+                      </Button>
+                      <Button
+                        loading={saving}
+                        variant={'primary'}
+                        onClick={() => void handleSave()}
+                      >
+                        {t('webhook.form.save')}
+                      </Button>
+                    </Flexbox>
+                  </Flexbox>
                 )}
               </div>
             </div>
-          )}
-
-          {!canConfigureGeneric && supportsModelOverride && source?.model && (
-            <Section label={t('webhook.form.model.label')}>
-              <Flexbox horizontal>
-                <Tag>{source.model}</Tag>
-              </Flexbox>
-            </Section>
-          )}
-
-          {showGraph && routes}
-
-          {(!showGraph || taskExpanded) &&
-            (canConfigureGeneric ? (
-              <div {...stylex.props(showGraph && styles.taskEditorCard)}>
-                <FormField
-                  label={t('webhook.form.instructions.label')}
-                  hint={t(
-                    showGraph
-                      ? 'webhook.form.instructions.hint'
-                      : 'webhook.form.instructions.unifiedHint',
-                  )}
-                >
-                  <TextArea
-                    autoFocus={showGraph}
-                    autoSize={{ maxRows: 8, minRows: 3 }}
-                    maxLength={4000}
-                    placeholder={t('webhook.form.instructions.placeholder')}
-                    value={instructions}
-                    onChange={(event) => setInstructions(event.target.value)}
-                  />
-                </FormField>
-              </div>
-            ) : (
-              item.instructions && (
-                <Section label={t('webhook.details.instructions')}>
-                  <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
-                </Section>
-              )
-            ))}
-
-          {!showGraph && routes}
-
-          {canConfigureGeneric && (
-            <AdvancedSettingsSection
-              agentId={resolvedAgentId}
-              autoApprove={autoApprove}
-              deliversToChannel={deliversToChannel}
-              topic={topic}
-              topicMode={topicMode}
-              onAutoApproveChange={setAutoApprove}
-              onTopicModeChange={setTopicMode}
-              onTopicChange={(next) => {
-                setTopic(next);
-                setTopicTouched(true);
-              }}
-            />
-          )}
-
-          {saveError && (
-            <InlineErrorText detail={saveError.detail}>{saveError.summary}</InlineErrorText>
-          )}
-          {isDirty && (
-            <Flexbox horizontal gap={8} justify={'flex-end'} {...stylex.props(styles.saveBar)}>
-              <Button disabled={saving} variant={'ghost'} onClick={resetForm}>
-                {t('webhook.form.reset')}
-              </Button>
-              <Button loading={saving} variant={'primary'} onClick={() => void handleSave()}>
-                {t('webhook.form.save')}
-              </Button>
-            </Flexbox>
-          )}
+          </div>
         </Flexbox>
       )}
     </Flexbox>

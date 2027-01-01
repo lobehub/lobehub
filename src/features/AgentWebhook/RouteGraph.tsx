@@ -9,7 +9,6 @@ import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import { ICON_SIZE } from '@/const/iconSize';
 
 const NARROW = '@container (max-width: 560px)';
 const flow = stylex.keyframes({ to: { strokeDashoffset: -8 } });
@@ -23,20 +22,19 @@ const styles = stylex.create({
   },
   branch: {
     minInlineSize: 0,
-    paddingBlock: '8px',
+    paddingBlock: '12px',
     paddingInline: '12px',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadius,
     backgroundColor: cssVar.colorBgContainer,
-    boxShadow: cssVar.boxShadowTertiary,
   },
   branches: {
     display: 'grid',
     gap: '8px',
     minInlineSize: 0,
-    marginInlineStart: { default: 0, [NARROW]: '28px' },
+    marginInlineStart: { default: 0, [NARROW]: '24px' },
   },
   chevron: {
     stroke: cssVar.colorTextTertiary,
@@ -62,7 +60,7 @@ const styles = stylex.create({
     position: 'relative',
     display: 'grid',
     gridTemplateColumns: {
-      default: 'minmax(200px, 34%) minmax(0, 1fr)',
+      default: 'minmax(196px, 34%) minmax(0, 1fr)',
       [NARROW]: 'minmax(0, 1fr)',
     },
     alignItems: 'center',
@@ -78,7 +76,9 @@ const styles = stylex.create({
   editable: {
     cursor: 'pointer',
     borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
-    backgroundColor: cssVar.colorBgContainer,
+    backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillQuaternary },
+    transitionProperty: 'border-color, background-color',
+    transitionDuration: '150ms',
   },
   editableActive: {
     borderColor: cssVar.colorPrimary,
@@ -100,14 +100,14 @@ const styles = stylex.create({
   muted: {
     fontSize: '12px',
     lineHeight: 1.4,
-    color: cssVar.colorTextTertiary,
+    color: cssVar.colorTextSecondary,
   },
   node: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'stretch',
     justifyContent: 'center',
-    gap: '6px',
+    gap: '4px',
     minInlineSize: 0,
     paddingBlock: '12px',
     paddingInline: '12px',
@@ -121,7 +121,6 @@ const styles = stylex.create({
     color: cssVar.colorText,
     textAlign: 'start',
     backgroundColor: cssVar.colorBgContainer,
-    boxShadow: cssVar.boxShadowTertiary,
   },
   nodeHeader: {
     display: 'flex',
@@ -129,11 +128,12 @@ const styles = stylex.create({
     justifyContent: 'space-between',
     gap: '8px',
     inlineSize: '100%',
+    fontSize: '12px',
+    lineHeight: 1.4,
   },
   paused: {
     borderStyle: 'dashed',
     backgroundColor: cssVar.colorFillQuaternary,
-    boxShadow: 'none',
   },
   separated: { marginBlockStart: '8px' },
   taskLabel: {
@@ -301,7 +301,6 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
           <Icon
             className={stylex.props(styles.editIcon).className}
             icon={task.expanded ? ChevronDownIcon : task.canEdit ? PencilIcon : ChevronRightIcon}
-            size={ICON_SIZE.xs}
           />
         )}
       </span>

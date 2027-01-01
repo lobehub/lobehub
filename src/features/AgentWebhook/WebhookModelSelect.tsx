@@ -38,7 +38,6 @@ export const useWebhookSupportsModelOverride = (
 };
 
 interface WebhookModelSelectProps {
-  disabled?: boolean;
   onChange: (value: WebhookModelValue | null) => void;
   value: WebhookModelValue | null;
 }
@@ -47,13 +46,12 @@ interface WebhookModelSelectProps {
  * Optional model picker for LobeHub-harness webhooks. Clearing the selection returns to following
  * the agent's default model.
  */
-const WebhookModelSelect = ({ disabled, onChange, value }: WebhookModelSelectProps) => {
+const WebhookModelSelect = ({ onChange, value }: WebhookModelSelectProps) => {
   const { t } = useTranslation('agent');
 
   return (
     <ModelSelect
       allowClear
-      disabled={disabled}
       placeholder={t('webhook.form.model.placeholder')}
       popupWidth={380}
       style={{ width: '100%' }}

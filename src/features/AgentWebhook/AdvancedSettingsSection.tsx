@@ -8,7 +8,7 @@ import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ICON_SIZE } from '@/const/iconSize';
+import { motionTokens } from '@/styles/motion.stylex';
 
 import TopicPicker from './TopicPicker';
 import type { WebhookTopicOption } from './useWebhookTopics';
@@ -48,19 +48,44 @@ const styles = stylex.create({
     borderStyle: 'none',
     borderColor: 'currentcolor',
     font: 'inherit',
+    fontSize: '14px',
     color: cssVar.colorText,
     textAlign: 'start',
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    transitionProperty: 'background-color',
+    transitionDuration: '150ms',
   },
   hint: {
     fontSize: '12px',
     lineHeight: 1.5,
     color: cssVar.colorTextSecondary,
   },
+  reveal: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gridTemplateRows: '0fr',
+    opacity: 0,
+    visibility: 'hidden',
+    transitionProperty: 'grid-template-rows, opacity, visibility',
+    transitionDuration: {
+      'default': `${motionTokens.springNoBounceDuration}, 200ms, 200ms`,
+      '@media (prefers-reduced-motion: reduce)': '0s',
+    },
+    transitionTimingFunction: `${motionTokens.springNoBounce}, ease, ease`,
+  },
+  revealClip: {
+    minInlineSize: 0,
+    minBlockSize: 0,
+    overflow: 'hidden',
+  },
+  revealOpen: {
+    gridTemplateRows: '1fr',
+    opacity: 1,
+    visibility: 'visible',
+  },
   row: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '12px',
     paddingBlock: '12px',
     paddingInline: '16px',
   },
@@ -89,14 +114,20 @@ const styles = stylex.create({
   summary: {
     overflow: 'hidden',
     fontSize: '12px',
-    color: cssVar.colorTextTertiary,
+    color: cssVar.colorTextSecondary,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
+  },
+  topicPickerWrap: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    paddingBlockStart: '12px',
   },
   warning: {
     fontSize: '12px',
     lineHeight: 1.5,
-    color: cssVar.colorWarning,
+    color: cssVar.colorWarningText,
   },
 });
 
@@ -145,75 +176,83 @@ const AdvancedSettingsSection = ({
           <Icon
             className={stylex.props(styles.chevron).className}
             icon={open ? ChevronDownIcon : ChevronRightIcon}
-            size={ICON_SIZE.sm}
           />
-          <Text weight={500}>{t('webhook.form.advanced')}</Text>
+          <Text weight={600}>{t('webhook.form.advanced')}</Text>
         </Flexbox>
         {!open && <span {...stylex.props(styles.summary)}>{summary}</span>}
       </button>
 
-      {open && (
-        <div {...stylex.props(styles.body)}>
-          <div {...stylex.props(styles.row)}>
-            <div {...stylex.props(styles.rowMain)}>
-              <div {...stylex.props(styles.rowText)}>
-                <Text weight={500}>{t('webhook.form.topicMode.label')}</Text>
-                <span {...stylex.props(styles.hint)}>
-                  {t(
-                    topicMode === 'reuse'
-                      ? 'webhook.form.topicMode.reuseHint'
-                      : 'webhook.form.topicMode.newHint',
-                  )}
-                </span>
+      <div aria-hidden={!open} {...stylex.props(styles.reveal, open && styles.revealOpen)}>
+        <div {...stylex.props(styles.revealClip)}>
+          <div {...stylex.props(styles.body)}>
+            <div {...stylex.props(styles.row)}>
+              <div {...stylex.props(styles.rowMain)}>
+                <div {...stylex.props(styles.rowText)}>
+                  <Text weight={500}>{t('webhook.form.topicMode.label')}</Text>
+                  <span {...stylex.props(styles.hint)}>
+                    {t(
+                      topicMode === 'reuse'
+                        ? 'webhook.form.topicMode.reuseHint'
+                        : 'webhook.form.topicMode.newHint',
+                    )}
+                  </span>
+                </div>
+                <div {...stylex.props(styles.control)}>
+                  <Segmented
+                    size={'small'}
+                    value={topicMode}
+                    options={[
+                      { label: t('webhook.topicMode.new'), value: 'new' },
+                      { label: t('webhook.topicMode.reuse'), value: 'reuse' },
+                    ]}
+                    onChange={(value) => onTopicModeChange(value as GenericWebhookTopicMode)}
+                  />
+                </div>
               </div>
-              <div {...stylex.props(styles.control)}>
-                <Segmented
-                  size={'small'}
-                  value={topicMode}
-                  options={[
-                    { label: t('webhook.topicMode.new'), value: 'new' },
-                    { label: t('webhook.topicMode.reuse'), value: 'reuse' },
-                  ]}
-                  onChange={(value) => onTopicModeChange(value as GenericWebhookTopicMode)}
-                />
-              </div>
+              {agentId && (
+                <div
+                  aria-hidden={topicMode !== 'reuse'}
+                  {...stylex.props(styles.reveal, topicMode === 'reuse' && styles.revealOpen)}
+                >
+                  <div {...stylex.props(styles.revealClip)}>
+                    <div {...stylex.props(styles.topicPickerWrap)}>
+                      <Text style={{ fontSize: 12 }} type={'secondary'} weight={500}>
+                        {t('webhook.topic.label')}
+                      </Text>
+                      <TopicPicker agentId={agentId} value={topic} onChange={onTopicChange} />
+                      <span {...stylex.props(styles.hint)}>{t('webhook.topic.hint')}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
-            {topicMode === 'reuse' && agentId && (
-              <Flexbox gap={6}>
-                <Text style={{ fontSize: 12 }} type={'secondary'} weight={500}>
-                  {t('webhook.topic.label')}
-                </Text>
-                <TopicPicker agentId={agentId} value={topic} onChange={onTopicChange} />
-                <span {...stylex.props(styles.hint)}>{t('webhook.topic.hint')}</span>
-              </Flexbox>
-            )}
-          </div>
 
-          <div {...stylex.props(styles.row, styles.rowBorder)}>
-            <div {...stylex.props(styles.rowMain)}>
-              <div {...stylex.props(styles.rowText)}>
-                <Text weight={500}>{t('webhook.form.autoApprove.label')}</Text>
-                <span {...stylex.props(autoApprove ? styles.warning : styles.hint)}>
-                  {autoApprove
-                    ? t(
-                        deliversToChannel
-                          ? 'webhook.delivery.autoApproveOn'
-                          : 'webhook.form.autoApprove.onHint',
-                      )
-                    : t(
-                        deliversToChannel
-                          ? 'webhook.delivery.autoApproveOff'
-                          : 'webhook.form.autoApprove.offHint',
-                      )}
-                </span>
-              </div>
-              <div {...stylex.props(styles.control)}>
-                <Switch checked={autoApprove} onChange={onAutoApproveChange} />
+            <div {...stylex.props(styles.row, styles.rowBorder)}>
+              <div {...stylex.props(styles.rowMain)}>
+                <div {...stylex.props(styles.rowText)}>
+                  <Text weight={500}>{t('webhook.form.autoApprove.label')}</Text>
+                  <span {...stylex.props(autoApprove ? styles.warning : styles.hint)}>
+                    {autoApprove
+                      ? t(
+                          deliversToChannel
+                            ? 'webhook.delivery.autoApproveOn'
+                            : 'webhook.form.autoApprove.onHint',
+                        )
+                      : t(
+                          deliversToChannel
+                            ? 'webhook.delivery.autoApproveOff'
+                            : 'webhook.form.autoApprove.offHint',
+                        )}
+                  </span>
+                </div>
+                <div {...stylex.props(styles.control)}>
+                  <Switch checked={autoApprove} onChange={onAutoApproveChange} />
+                </div>
               </div>
             </div>
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };

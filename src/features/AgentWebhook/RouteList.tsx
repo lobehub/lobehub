@@ -44,9 +44,9 @@ import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getErrorDetail } from '@/components/InlineErrorText/errorDetail';
-import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { inboundWebhookService } from '@/services/inboundWebhook';
+import { motionTokens } from '@/styles/motion.stylex';
 
 import { openWebhookBranchModal } from './RouteFormModal';
 import RouteGraph from './RouteGraph';
@@ -69,9 +69,10 @@ const styles = stylex.create({
     gap: '4px',
     flex: 'none',
     paddingBlock: '2px',
-    paddingInline: '6px',
+    paddingInline: '8px',
     borderRadius: cssVar.borderRadiusSM,
     fontSize: '12px',
+    fontWeight: 500,
     lineHeight: 1.4,
     fontVariantNumeric: 'tabular-nums',
     color: cssVar.colorTextSecondary,
@@ -83,7 +84,7 @@ const styles = stylex.create({
     gap: '4px',
     flex: 'none',
     paddingBlock: '2px',
-    paddingInline: '6px',
+    paddingInline: '8px',
     borderRadius: cssVar.borderRadiusSM,
     fontSize: '12px',
     fontWeight: 500,
@@ -96,11 +97,23 @@ const styles = stylex.create({
     color: cssVar.colorTextTertiary,
     backgroundColor: cssVar.colorFillQuaternary,
   },
+  branchControls: {
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: '8px',
+  },
+  branchStack: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    minInlineSize: 0,
+  },
   condition: {
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
+    gap: '8px',
     minInlineSize: 0,
     padding: 0,
     borderWidth: 0,
@@ -138,6 +151,29 @@ const styles = stylex.create({
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   },
+  detailReveal: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gridTemplateRows: '0fr',
+    opacity: 0,
+    visibility: 'hidden',
+    transitionProperty: 'grid-template-rows, opacity, visibility',
+    transitionDuration: {
+      'default': `${motionTokens.springNoBounceDuration}, 200ms, 200ms`,
+      '@media (prefers-reduced-motion: reduce)': '0s',
+    },
+    transitionTimingFunction: `${motionTokens.springNoBounce}, ease, ease`,
+  },
+  detailRevealClip: {
+    minInlineSize: 0,
+    minBlockSize: 0,
+    overflow: 'hidden',
+  },
+  detailRevealOpen: {
+    gridTemplateRows: '1fr',
+    opacity: 1,
+    visibility: 'visible',
+  },
   draftText: { display: 'flex', flexDirection: 'column', gap: '4px' },
   fallbackCaption: {
     overflow: 'hidden',
@@ -147,17 +183,26 @@ const styles = stylex.create({
     whiteSpace: 'nowrap',
   },
   flowArrow: {
+    display: 'inline-flex',
     flex: 'none',
-    color: cssVar.colorTextQuaternary,
+    alignItems: 'center',
+    minBlockSize: '24px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
   },
   formatMark: { flex: 'none', color: cssVar.colorTextSecondary },
-  graphText: {
+  headerTitleGroup: {
     display: 'flex',
+    flex: '1',
     flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: '8px',
+    alignItems: 'baseline',
+    rowGap: '4px',
+    columnGap: '8px',
     minInlineSize: 0,
-    fontSize: '14px',
+  },
+  headerTitleText: {
+    flex: 'none',
+    whiteSpace: 'nowrap',
   },
   hint: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
   icon: { flex: 'none', color: cssVar.colorTextTertiary },
@@ -168,7 +213,7 @@ const styles = stylex.create({
     whiteSpace: 'nowrap',
   },
   linkPaused: { color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorLink } },
-  muted: { fontSize: '12px', color: cssVar.colorTextTertiary },
+  muted: { fontSize: '12px', color: cssVar.colorTextSecondary },
   preview: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   row: {
     paddingBlock: '8px',
@@ -187,7 +232,8 @@ const styles = stylex.create({
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadiusSM,
     fontSize: '12px',
-    color: cssVar.colorTextTertiary,
+    lineHeight: 1.5,
+    color: cssVar.colorTextSecondary,
   },
   target: {
     maxInlineSize: '100%',
@@ -198,13 +244,44 @@ const styles = stylex.create({
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadiusSM,
     fontSize: '12px',
-    backgroundColor: cssVar.colorFillTertiary,
+    lineHeight: 1.5,
+    backgroundColor: cssVar.colorFillQuaternary,
   },
-  targetsWrap: {
+  targetsCluster: {
+    display: 'flex',
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '120px',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '8px',
     minInlineSize: 0,
-    maxInlineSize: '100%',
+  },
+  targetsFlowRow: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '8px',
+    minInlineSize: 0,
   },
   text: { flex: '1', minInlineSize: 0 },
+  unconditionalLead: {
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: '8px',
+    fontSize: '12px',
+    lineHeight: 1.5,
+    color: cssVar.colorTextSecondary,
+    whiteSpace: 'nowrap',
+  },
+  unconditionalRow: {
+    display: 'flex',
+    flex: '1',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '8px',
+    minInlineSize: 0,
+  },
 });
 
 interface BaseRouteListProps {
@@ -288,19 +365,19 @@ const RouteList = (props: RouteListProps) => {
   if (branches.length === 0) {
     if (!showEmpty || !canAdd) return null;
     return (
-      <Flexbox gap={6}>
+      <Flexbox gap={8}>
         <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
-          <Text weight={500}>{t('webhook.route.title')}</Text>
-          <Flexbox horizontal align={'center'} gap={4}>
+          <Text weight={600}>{t('webhook.route.title')}</Text>
+          <Flexbox horizontal align={'center'} gap={8}>
             <Button
               icon={PlusIcon}
               size={'small'}
-              variant={'ghost'}
+              variant={'outline'}
               onClick={openEmptyDefaultEditor}
             >
               {t('webhook.route.add')}
             </Button>
-            <Button icon={PlusIcon} size={'small'} variant={'ghost'} onClick={() => openEditor()}>
+            <Button icon={PlusIcon} size={'small'} variant={'outline'} onClick={() => openEditor()}>
               {t('webhook.branch.add')}
             </Button>
           </Flexbox>
@@ -493,11 +570,11 @@ const RouteList = (props: RouteListProps) => {
         <Icon
           className={stylex.props(styles.icon).className}
           icon={target.isDirect ? MessageCircleIcon : HashIcon}
-          size={ICON_SIZE.sm}
         />
         {!canLink ? (
           <Text
             ellipsis
+            style={{ fontSize: 'inherit' }}
             type={
               !enabled || (!target.isDirect && target.channelTitle === null)
                 ? 'secondary'
@@ -522,7 +599,6 @@ const RouteList = (props: RouteListProps) => {
           <Icon
             className={stylex.props(styles.formatMark).className}
             icon={FileTextIcon}
-            size={ICON_SIZE.xs}
             title={target.instructions}
           />
         )}
@@ -553,7 +629,7 @@ const RouteList = (props: RouteListProps) => {
       </span>
     ) : hasConditionalBranches ? (
       <span {...stylex.props(styles.badgeElse, !enabled && styles.badgePaused)}>
-        <Icon icon={CornerDownRightIcon} size={ICON_SIZE.xs} />
+        <Icon icon={CornerDownRightIcon} />
         <span>{t('webhook.route.mode.fallback')}</span>
       </span>
     ) : null;
@@ -574,7 +650,6 @@ const RouteList = (props: RouteListProps) => {
             <Icon
               className={stylex.props(styles.icon).className}
               icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
-              size={ICON_SIZE.xs}
             />
           </button>
         );
@@ -602,7 +677,6 @@ const RouteList = (props: RouteListProps) => {
             <Icon
               className={stylex.props(styles.icon).className}
               icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
-              size={ICON_SIZE.xs}
             />
           </button>
         );
@@ -611,7 +685,7 @@ const RouteList = (props: RouteListProps) => {
         <Flexbox
           horizontal
           align={'center'}
-          gap={6}
+          gap={8}
           style={{ minWidth: 0 }}
           title={hasConditionalBranches ? t('webhook.route.mode.fallbackHint') : undefined}
         >
@@ -628,21 +702,8 @@ const RouteList = (props: RouteListProps) => {
       );
     };
 
-    const targetsNode = (
-      <Flexbox
-        horizontal
-        align={'center'}
-        className={stylex.props(styles.targetsWrap).className}
-        gap={6}
-        wrap={'wrap'}
-      >
-        {graph && (
-          <Icon
-            className={stylex.props(styles.flowArrow).className}
-            icon={ArrowRightIcon}
-            size={ICON_SIZE.xs}
-          />
-        )}
+    const targetChips = (
+      <div {...stylex.props(styles.targetsCluster)}>
         {branch.targets.map((target) => renderTargetPill(target, enabled))}
         {branch.hiddenTargetCount ? (
           <span {...stylex.props(styles.silentTarget)}>
@@ -651,82 +712,115 @@ const RouteList = (props: RouteListProps) => {
         ) : null}
         {branch.targets.length === 0 && !branch.hiddenTargetCount && (
           <span {...stylex.props(styles.silentTarget)}>
-            <Icon icon={BanIcon} size={ICON_SIZE.xs} />
+            <Icon icon={BanIcon} />
             <span>{t('webhook.branch.silentTarget')}</span>
           </span>
         )}
         {!graph && pausedTag}
-      </Flexbox>
+      </div>
     );
+
+    const branchControls = canEdit && (
+      <div {...stylex.props(styles.branchControls)}>
+        {showSwitch && (
+          <Switch
+            aria-label={switchLabel}
+            checked={enabled}
+            loading={branch.id in pending}
+            size={'small'}
+            title={switchLabel}
+            onChange={(next) => void setEnabled(branch, next)}
+          />
+        )}
+        <DropdownMenu items={menuOf(branch, condIndex)} placement={'bottomRight'}>
+          <ActionIcon
+            aria-label={t('webhook.actions.more')}
+            icon={MoreHorizontalIcon}
+            size={'small'}
+            title={t('webhook.actions.more')}
+          />
+        </DropdownMenu>
+      </div>
+    );
+
+    const singleUnconditionalGraph = graph && !hasConditionalBranches && !canExpandDetails;
 
     return (
       <div key={branch.id} {...stylex.props(!graph && styles.row)}>
-        <Flexbox horizontal align={'center'} gap={8}>
-          <div {...stylex.props(styles.text, graph ? styles.graphText : styles.draftText)}>
-            {graph ? (
-              <>
-                <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+        {graph ? (
+          singleUnconditionalGraph ? (
+            <Flexbox horizontal align={'center'} gap={12}>
+              <div {...stylex.props(styles.unconditionalRow)}>
+                <span {...stylex.props(styles.unconditionalLead, !enabled && styles.linkPaused)}>
+                  <span>{t('webhook.route.mode.always')}</span>
+                  <span {...stylex.props(styles.flowArrow)}>
+                    <Icon icon={ArrowRightIcon} />
+                  </span>
+                </span>
+                {targetChips}
+                {pausedTag}
+              </div>
+              {branchControls}
+            </Flexbox>
+          ) : (
+            <div {...stylex.props(styles.branchStack)}>
+              <Flexbox horizontal align={'center'} gap={12}>
+                <Flexbox horizontal align={'center'} gap={8} style={{ flex: 1, minWidth: 0 }}>
                   {renderConditionSummary()}
                   {pausedTag}
                 </Flexbox>
-                {targetsNode}
-              </>
-            ) : (
-              <>
-                <Flexbox horizontal align={'center'} gap={6} wrap={'wrap'}>
-                  {stepBadge}
-                  {targetsNode}
-                </Flexbox>
-                {!branch.fallback ? (
-                  <Text ellipsis={{ rows: 2 }} style={{ fontSize: 12 }} type={'secondary'}>
-                    {branch.condition}
-                  </Text>
-                ) : (
-                  <span {...stylex.props(styles.muted)}>
-                    {t(
-                      hasConditionalBranches
-                        ? 'webhook.route.mode.fallback'
-                        : 'webhook.route.mode.always',
-                    )}
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-          {canEdit && (
-            <>
-              {showSwitch && (
-                <Switch
-                  aria-label={switchLabel}
-                  checked={enabled}
-                  loading={branch.id in pending}
-                  size={'small'}
-                  title={switchLabel}
-                  onChange={(next) => void setEnabled(branch, next)}
-                />
-              )}
-              <DropdownMenu items={menuOf(branch, condIndex)} placement={'bottomRight'}>
-                <ActionIcon
-                  aria-label={t('webhook.actions.more')}
-                  icon={MoreHorizontalIcon}
-                  size={'small'}
-                  title={t('webhook.actions.more')}
-                />
-              </DropdownMenu>
-            </>
-          )}
-        </Flexbox>
-        {isOpen && (
-          <div {...stylex.props(styles.detail)}>
-            {!branch.fallback && <div>{branch.condition}</div>}
-            {customTargets.map((target) => (
-              <div key={target.id} {...stylex.props(styles.customNote)}>
-                <Text style={{ fontSize: 12 }} weight={500}>
-                  {targetLabel(target)}
-                </Text>
-                <span>{target.instructions}</span>
+                {branchControls}
+              </Flexbox>
+              <div {...stylex.props(styles.targetsFlowRow)}>
+                <span {...stylex.props(styles.flowArrow)}>
+                  <Icon icon={ArrowRightIcon} />
+                </span>
+                {targetChips}
               </div>
-            ))}
+            </div>
+          )
+        ) : (
+          <Flexbox horizontal align={'center'} gap={8}>
+            <div {...stylex.props(styles.text, styles.draftText)}>
+              <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+                {stepBadge}
+                {targetChips}
+              </Flexbox>
+              {!branch.fallback ? (
+                <Text ellipsis={{ rows: 2 }} style={{ fontSize: 12 }} type={'secondary'}>
+                  {branch.condition}
+                </Text>
+              ) : (
+                <span {...stylex.props(styles.muted)}>
+                  {t(
+                    hasConditionalBranches
+                      ? 'webhook.route.mode.fallback'
+                      : 'webhook.route.mode.always',
+                  )}
+                </span>
+              )}
+            </div>
+            {branchControls}
+          </Flexbox>
+        )}
+        {canExpandDetails && (
+          <div
+            aria-hidden={!isOpen}
+            {...stylex.props(styles.detailReveal, isOpen && styles.detailRevealOpen)}
+          >
+            <div {...stylex.props(styles.detailRevealClip)}>
+              <div {...stylex.props(styles.detail)}>
+                {!branch.fallback && <div>{branch.condition}</div>}
+                {customTargets.map((target) => (
+                  <div key={target.id} {...stylex.props(styles.customNote)}>
+                    <Text style={{ fontSize: 12 }} weight={500}>
+                      {targetLabel(target)}
+                    </Text>
+                    <span>{target.instructions}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -734,23 +828,23 @@ const RouteList = (props: RouteListProps) => {
   };
 
   return (
-    <Flexbox gap={graph ? 12 : 4}>
-      <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-        <Flexbox horizontal align={'baseline'} gap={8} style={{ minWidth: 0 }}>
-          <Text weight={500}>{t(graph ? 'webhook.details.routes' : 'webhook.route.title')}</Text>
+    <Flexbox gap={graph ? 8 : 4}>
+      <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
+        <div {...stylex.props(styles.headerTitleGroup)}>
+          <Text className={stylex.props(styles.headerTitleText).className} weight={600}>
+            {t(graph ? 'webhook.details.routes' : 'webhook.route.title')}
+          </Text>
           {graph && hasConditionalBranches && (
-            <span {...stylex.props(styles.muted, styles.preview)}>
-              {t('webhook.branch.flowOrderHint')}
-            </span>
+            <span {...stylex.props(styles.muted)}>{t('webhook.branch.flowOrderHint')}</span>
           )}
-        </Flexbox>
+        </div>
         {canAdd &&
           (atLimit ? (
             <span {...stylex.props(styles.muted)}>
               {t('webhook.route.limit', { count: MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES })}
             </span>
           ) : (
-            <Button icon={PlusIcon} size={'small'} variant={'ghost'} onClick={() => openEditor()}>
+            <Button icon={PlusIcon} size={'small'} variant={'outline'} onClick={() => openEditor()}>
               {t('webhook.branch.add')}
             </Button>
           ))}
