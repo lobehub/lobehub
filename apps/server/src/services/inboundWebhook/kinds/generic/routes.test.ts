@@ -10,8 +10,11 @@ import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun
 
 import {
   createGenericWebhook,
+  removeGenericWebhookBranch,
   removeGenericWebhookRoute,
+  reorderGenericWebhookBranches,
   updateGenericWebhook,
+  upsertGenericWebhookBranch,
   upsertGenericWebhookRoute,
 } from './service';
 
@@ -381,8 +384,19 @@ describe('Layer 2 generic webhook Channel routes', () => {
     });
     expect(activated.row.config.delivery).toBeUndefined();
     expect(resolveWebhookDeliveryPlan(activated.row)).toEqual({
-      kind: 'routes',
-      routes: [{ channelId: 'chn_direct', id: 'rt_1', instructions: 'Refunds' }],
+      branches: [
+        {
+          condition: 'Refunds',
+          id: 'rt_1',
+          targets: [{ channelId: 'chn_direct', id: 'rt_1' }],
+        },
+        {
+          fallback: true,
+          id: 'br_else',
+          targets: [],
+        },
+      ],
+      kind: 'branches',
     });
   });
 
@@ -538,5 +552,84 @@ describe('Layer 2 generic webhook Channel routes', () => {
       channelId: 'chn_bug',
     });
     expect(afterSecondRemove.config.routes).toBeUndefined();
+  });
+
+  it('manages piecewise if / else-if / else branches with parallel targets, channel reuse across branches, and reordering', async () => {
+    mocks.resolveDefaultChannelDelivery.mockResolvedValue({ channelId: 'chn_direct' });
+
+    const created = await createGenericWebhook(
+      db,
+      { userId },
+      {
+        agentId,
+        branches: [
+          {
+            condition: 'Spam or auto-reply emails',
+            targets: [],
+          },
+          {
+            condition: 'Paid user urgent support issue',
+            targets: [
+              { channelId: 'chn_support', instructions: 'Full support ticket' },
+              { channelId: 'chn_oncall', instructions: 'One-line P0 alert', threadId: 'cht_p0' },
+            ],
+          },
+          {
+            fallback: true,
+            targets: [{ channelId: 'direct', instructions: 'Short 1-line digest' }],
+          },
+        ],
+      },
+    );
+    expect(created.row.config.branches).toHaveLength(3);
+    const [spamBranch, paidBranch, elseBranch] = created.row.config.branches!;
+    expect(spamBranch.targets).toEqual([]);
+    expect(paidBranch.targets).toHaveLength(2);
+    expect(elseBranch).toMatchObject({
+      fallback: true,
+      targets: [{ channelId: 'chn_direct', instructions: 'Short 1-line digest' }],
+    });
+
+    // Reusing chn_support in another branch is allowed; duplicate target in the SAME branch is rejected
+    const addedElseIf = await upsertGenericWebhookBranch(db, created.row, {
+      condition: 'Free user feedback',
+      targets: [{ channelId: 'chn_support', instructions: 'Standard feedback summary' }],
+    });
+    expect(addedElseIf.row.config.branches).toHaveLength(4);
+    expect(addedElseIf.row.config.branches![2].id).toBe(addedElseIf.branch.id);
+    expect(addedElseIf.row.config.branches![3].fallback).toBe(true);
+
+    await expect(
+      upsertGenericWebhookBranch(db, addedElseIf.row, {
+        condition: 'Duplicate target in same branch',
+        targets: [{ channelId: 'chn_support' }, { channelId: 'chn_support' }],
+      }),
+    ).rejects.toThrow(/Duplicate Channel/i);
+
+    // Reorder conditional branches while keeping trailing else branch last
+    const reordered = await reorderGenericWebhookBranches(db, addedElseIf.row, [
+      paidBranch.id,
+      addedElseIf.branch.id,
+      spamBranch.id,
+    ]);
+    expect(reordered.config.branches!.map((b) => b.id)).toEqual([
+      paidBranch.id,
+      addedElseIf.branch.id,
+      spamBranch.id,
+      elseBranch.id,
+    ]);
+
+    // Removing a conditional branch drops it; removing the trailing else branch clears its targets
+    const afterRemoveSpam = await removeGenericWebhookBranch(db, reordered, spamBranch.id);
+    expect(afterRemoveSpam.config.branches!.map((b) => b.id)).toEqual([
+      paidBranch.id,
+      addedElseIf.branch.id,
+      elseBranch.id,
+    ]);
+    const afterClearElse = await removeGenericWebhookBranch(db, afterRemoveSpam, elseBranch.id);
+    expect(afterClearElse.config.branches!.at(-1)).toMatchObject({
+      fallback: true,
+      targets: [],
+    });
   });
 });

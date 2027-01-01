@@ -74,12 +74,95 @@ export interface InboundWebhookChannelDelivery {
 
 /** Maximum Layer 2 Channel routes per webhook (keeps prompt context bounded). */
 export const MAX_INBOUND_WEBHOOK_ROUTES = 20;
-/** Maximum length of a single route's screening / formatting instructions. */
+/** Maximum ordered `if / else-if / else` delivery branches per webhook (including trailing `else`). */
+export const MAX_INBOUND_WEBHOOK_BRANCHES = 20;
+/** Maximum parallel Channel/Thread targets inside a single delivery branch. */
+export const MAX_INBOUND_WEBHOOK_BRANCH_TARGETS = 10;
+/** Maximum length of a branch's matching condition. */
+export const WEBHOOK_BRANCH_CONDITION_MAX = 4000;
+/** Maximum length of a single route's or target's formatting instructions. */
 export const WEBHOOK_ROUTE_INSTRUCTIONS_MAX = 4000;
-/** Sentinel channelId accepted on create or route upsert to target the Agent's direct Channel. */
+/** Sentinel channelId accepted on create or route/branch upsert to target the Agent's direct Channel. */
 export const INBOUND_WEBHOOK_DIRECT_CHANNEL = 'direct' as const;
 /** Stable synthetic route id used when projecting a legacy single-target `config.delivery`. */
 export const LEGACY_DELIVERY_ROUTE_ID = 'rt_delivery' as const;
+/** Default stable branch id for the trailing `else` ("otherwise") branch. */
+export const DEFAULT_WEBHOOK_ELSE_BRANCH_ID = 'br_else' as const;
+
+/**
+ * One parallel Channel/Thread destination inside a delivery branch. Each target in a branch may
+ * optionally carry its own formatting instructions; when omitted or blank, it posts the run's
+ * shared webhook task output.
+ */
+export interface InboundWebhookBranchTarget {
+  channelId: string;
+  /** Stable target id (`tg_…` or migrated `rt_…`), unique within its branch. */
+  id: string;
+  /** Optional Channel-specific formatting/content instructions for this destination. */
+  instructions?: string;
+  threadId?: string;
+}
+
+export interface InboundWebhookBranchTargetInput {
+  /** Real Channel id (`chn_…`), or `'direct'` to open/target the Agent's direct Channel. */
+  channelId: string;
+  id?: string;
+  /** Optional Channel-specific formatting/content instructions; omit or blank to use shared output. */
+  instructions?: string;
+  threadId?: string;
+}
+
+export interface InboundWebhookBranchTargetItem {
+  channelId: string;
+  channelTitle: string | null;
+  id: string;
+  /** Empty when using the webhook's main task output. */
+  instructions: string;
+  /** True when the target is the caller's 1-on-1 direct Channel with this Agent. */
+  isDirect?: boolean;
+  projectId: string | null;
+  threadId: string | null;
+  threadTitle: string | null;
+}
+
+/**
+ * One branch in a generic webhook's ordered `if / else-if / else` piecewise routing chain.
+ *
+ * Incoming events evaluate enabled branches top-to-bottom and enter ONLY the first matching
+ * branch. Inside that branch, delivery fans out in parallel to all `targets` (`[]` = silent ignore).
+ * The trailing branch (`fallback: true`) has no `condition` and catches everything unmatched above.
+ */
+export interface InboundWebhookBranch {
+  /** Matching condition for `if` / `else-if` branches; omitted on the trailing `fallback` branch. */
+  condition?: string;
+  /** Active by default (`undefined` or `true`); `false` skips this branch during evaluation. */
+  enabled?: boolean;
+  /** True only on the trailing `else` ("otherwise") branch. */
+  fallback?: boolean;
+  /** Stable branch id (`br_…` or migrated `rt_…`), unique within the webhook. */
+  id: string;
+  /** Parallel Channel/Thread destinations notified when this branch matches (`[]` = silent ignore). */
+  targets: InboundWebhookBranchTarget[];
+}
+
+export interface InboundWebhookBranchInput {
+  condition?: string;
+  enabled?: boolean;
+  fallback?: boolean;
+  id?: string;
+  targets: InboundWebhookBranchTargetInput[];
+}
+
+export interface InboundWebhookBranchItem {
+  /** Empty string on the trailing `fallback` branch. */
+  condition: string;
+  enabled: boolean;
+  fallback?: boolean;
+  /** Active targets on this branch hidden because the viewer is not in their Channel. */
+  hiddenTargetCount?: number;
+  id: string;
+  targets: InboundWebhookBranchTargetItem[];
+}
 
 /**
  * Channel delivery target on a generic webhook. One webhook may hold many targets (its Agent's
@@ -174,16 +257,191 @@ export const normalizeGenericWebhookRoutes = (
   return routes;
 };
 
+const sameTargetDest = (
+  a: Pick<InboundWebhookChannelDelivery, 'channelId' | 'threadId'>,
+  b: Pick<InboundWebhookChannelDelivery, 'channelId' | 'threadId'>,
+) => a.channelId === b.channelId && (a.threadId ?? undefined) === (b.threadId ?? undefined);
+
+const dedupeBranchTargets = (
+  targets: readonly InboundWebhookBranchTarget[],
+): InboundWebhookBranchTarget[] => {
+  const out: InboundWebhookBranchTarget[] = [];
+  for (const target of targets) {
+    if (out.some((other) => sameTargetDest(other, target))) continue;
+    const instructions = target.instructions?.trim();
+    out.push({
+      channelId: target.channelId,
+      id: target.id,
+      ...(instructions ? { instructions } : {}),
+      ...(target.threadId ? { threadId: target.threadId } : {}),
+    });
+    if (out.length >= MAX_INBOUND_WEBHOOK_BRANCH_TARGETS) break;
+  }
+  return out;
+};
+
+/**
+ * Normalize a generic webhook's `branches`, legacy `routes`, and legacy `delivery` into one
+ * canonical ordered `if / else-if / else` branch list, always ending with exactly one `fallback`
+ * ("otherwise") branch.
+ */
+export const normalizeGenericWebhookBranches = (
+  config: Pick<GenericWebhookConfig, 'branches' | 'delivery' | 'routes'>,
+): InboundWebhookBranch[] => {
+  if (config.branches !== undefined) {
+    const conditionals: InboundWebhookBranch[] = [];
+    let elseBranch: InboundWebhookBranch | undefined;
+    for (const branch of config.branches) {
+      const targets = dedupeBranchTargets(branch.targets);
+      if (branch.fallback) {
+        if (!elseBranch) {
+          elseBranch = {
+            ...(branch.enabled === false ? { enabled: false } : {}),
+            fallback: true,
+            id: branch.id || DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+            targets,
+          };
+        }
+        continue;
+      }
+      const condition = branch.condition?.trim();
+      if (!condition) continue;
+      conditionals.push({
+        condition,
+        ...(branch.enabled === false ? { enabled: false } : {}),
+        id: branch.id,
+        targets,
+      });
+      if (conditionals.length >= MAX_INBOUND_WEBHOOK_BRANCHES - 1) break;
+    }
+    return [
+      ...conditionals,
+      elseBranch ?? {
+        fallback: true,
+        id: DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+        targets: [],
+      },
+    ];
+  }
+
+  const routes = normalizeGenericWebhookRoutes(config);
+  const conditionalRoutes = routes.filter((r) => webhookRouteMode(r) === 'conditional');
+  const fallbackRoutes = routes.filter((r) => webhookRouteMode(r) === 'fallback');
+  const alwaysRoutes = routes.filter((r) => webhookRouteMode(r) === 'always');
+  const activeAlwaysTargets: InboundWebhookBranchTarget[] = alwaysRoutes
+    .filter((r) => r.enabled !== false)
+    .map((r) => ({
+      channelId: r.channelId,
+      id: r.id,
+      ...(r.threadId ? { threadId: r.threadId } : {}),
+    }));
+
+  const conditionals: InboundWebhookBranch[] = conditionalRoutes
+    .slice(0, MAX_INBOUND_WEBHOOK_BRANCHES - 1)
+    .map((route) => ({
+      condition: route.instructions!.trim(),
+      ...(route.enabled === false ? { enabled: false } : {}),
+      id: route.id,
+      targets: dedupeBranchTargets([
+        {
+          channelId: route.channelId,
+          id: route.id,
+          ...(route.threadId ? { threadId: route.threadId } : {}),
+        },
+        ...activeAlwaysTargets,
+      ]),
+    }));
+
+  // Preserve legacy `config.delivery` when all explicit routes are paused and `normalizeGenericWebhookRoutes`
+  // could not append `rt_delivery` (either 20 paused routes or a paused conditional route on the same target).
+  const omittedLegacyDelivery =
+    config.delivery &&
+    activeWebhookRoutes(config).length === 0 &&
+    !fallbackRoutes.some((r) => sameTargetDest(r, config.delivery!)) &&
+    !alwaysRoutes.some((r) => sameTargetDest(r, config.delivery!))
+      ? config.delivery
+      : undefined;
+
+  const elseCandidates: InboundWebhookChannelRoute[] = [
+    ...fallbackRoutes,
+    ...alwaysRoutes,
+    ...(omittedLegacyDelivery
+      ? [
+          {
+            channelId: omittedLegacyDelivery.channelId,
+            id: LEGACY_DELIVERY_ROUTE_ID,
+            ...(omittedLegacyDelivery.threadId ? { threadId: omittedLegacyDelivery.threadId } : {}),
+          },
+        ]
+      : []),
+  ];
+
+  const anyElseEnabled = elseCandidates.some((r) => r.enabled !== false);
+  const chosenElseRoutes = anyElseEnabled
+    ? elseCandidates.filter((r) => r.enabled !== false)
+    : elseCandidates;
+  const elseTargets = dedupeBranchTargets(
+    chosenElseRoutes.map((r) => ({
+      channelId: r.channelId,
+      id: r.id,
+      ...(r.threadId ? { threadId: r.threadId } : {}),
+    })),
+  );
+  const elseId =
+    chosenElseRoutes.length === 1 &&
+    chosenElseRoutes[0].id !== LEGACY_DELIVERY_ROUTE_ID &&
+    !conditionals.some((b) => b.id === chosenElseRoutes[0].id)
+      ? chosenElseRoutes[0].id
+      : DEFAULT_WEBHOOK_ELSE_BRANCH_ID;
+
+  return [
+    ...conditionals,
+    {
+      ...(elseCandidates.length > 0 && !anyElseEnabled ? { enabled: false } : {}),
+      fallback: true,
+      id: elseId,
+      targets: elseTargets,
+    },
+  ];
+};
+
+/**
+ * Project normalized `branches` into legacy flat `InboundWebhookChannelRoute[]` for callers that
+ * still read `routes`.
+ */
+export const flattenWebhookBranchesToRoutes = (
+  branches: readonly InboundWebhookBranch[],
+): InboundWebhookChannelRoute[] => {
+  const out: InboundWebhookChannelRoute[] = [];
+  for (const branch of branches) {
+    for (const target of branch.targets) {
+      const targetInstructions = target.instructions?.trim();
+      const combinedInstructions = branch.fallback
+        ? targetInstructions
+        : [branch.condition?.trim(), targetInstructions].filter(Boolean).join('\n');
+      out.push({
+        channelId: target.channelId,
+        ...(branch.enabled === false ? { enabled: false } : {}),
+        ...(branch.fallback && !targetInstructions ? { fallback: true } : {}),
+        id: branch.targets.length === 1 && !branch.fallback ? branch.id : target.id,
+        ...(combinedInstructions ? { instructions: combinedInstructions } : {}),
+        ...(target.threadId ? { threadId: target.threadId } : {}),
+      });
+    }
+  }
+  return out;
+};
+
 /**
  * Resolved runtime delivery strategy for a webhook wake:
  * - `topic`: keep the run in its Topic only (no active Channel targets).
- * - `direct`: single unconditional Channel target — uses the zero-extra-turn `onComplete` post hook.
- * - `routes`: multiple targets or screened target(s) — uses the whitelisted `deliverToRoute` tool.
+ * - `direct`: single unconditional Channel target without custom target formatting — uses the zero-extra-turn `onComplete` post hook.
+ * - `branches`: ordered `if / else-if / else` branches or multi-target / custom-formatted delivery — uses the whitelisted `deliverToRoute` tool.
  */
 export type WebhookDeliveryPlan =
   | { kind: 'topic' }
   | { delivery: InboundWebhookChannelDelivery; kind: 'direct' }
-  | { kind: 'routes'; routes: InboundWebhookChannelRoute[] };
+  | { branches: InboundWebhookBranch[]; kind: 'branches' };
 
 /**
  * Snapshot of a webhook run's delivery mode recorded on `signal_decisions.metadata.extra` at wake
@@ -204,15 +462,19 @@ export const snapshotWebhookDeliveryPlan = (
 ): InboundWebhookDeliveryPlanSnapshot => {
   if (plan.kind === 'topic') return 'topic';
   if (plan.kind === 'direct') return 'direct';
-  if (plan.routes.some((route) => route.fallback)) return 'routes_fallback';
-  return plan.routes.some((route) => !!route.instructions?.trim())
-    ? 'routes_conditional'
-    : 'routes_always';
+  if (plan.branches.some((branch) => !branch.fallback)) {
+    const elseBranch = plan.branches.find((branch) => branch.fallback);
+    return elseBranch && elseBranch.targets.length > 0 ? 'routes_fallback' : 'routes_conditional';
+  }
+  return 'routes_always';
 };
 
 export const resolveWebhookDeliveryPlan = (
   row:
-    | { config: Pick<GenericWebhookConfig, 'delivery' | 'routes'>; kind: 'generic' }
+    | {
+        config: Pick<GenericWebhookConfig, 'branches' | 'delivery' | 'routes'>;
+        kind: 'generic';
+      }
     | { config: Pick<McpEventsWebhookConfig, 'delivery'>; kind: 'mcp_events' },
 ): WebhookDeliveryPlan => {
   if (row.kind === 'mcp_events') {
@@ -220,17 +482,25 @@ export const resolveWebhookDeliveryPlan = (
       ? { delivery: row.config.delivery, kind: 'direct' }
       : { kind: 'topic' };
   }
-  const active = activeWebhookRoutes(row.config);
-  if (active.length === 0) {
-    // Preserve legacy `config.delivery` fallback whenever no explicit route is active (including
-    // when a paused route targets the same Channel/Thread or all 20 route slots are paused).
-    return row.config.delivery
-      ? { delivery: row.config.delivery, kind: 'direct' }
-      : { kind: 'topic' };
+  const normalized = normalizeGenericWebhookBranches(row.config);
+  const activeConditionals = normalized.filter((b) => !b.fallback && b.enabled !== false);
+  const rawElse = normalized.find((b) => b.fallback);
+  const effectiveElse: InboundWebhookBranch = {
+    fallback: true,
+    id: rawElse?.id ?? DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+    targets: rawElse && rawElse.enabled !== false ? rawElse.targets : [],
+  };
+  const activeBranches = [...activeConditionals, effectiveElse];
+  const totalTargets = activeBranches.reduce((sum, b) => sum + b.targets.length, 0);
+  if (totalTargets === 0) {
+    return { kind: 'topic' };
   }
-  // A lone fallback has no enabled conditions to compete with, so it gets every event.
-  if (active.length === 1 && webhookRouteMode(active[0]) !== 'conditional') {
-    const [only] = active;
+  if (
+    activeConditionals.length === 0 &&
+    effectiveElse.targets.length === 1 &&
+    !effectiveElse.targets[0].instructions?.trim()
+  ) {
+    const [only] = effectiveElse.targets;
     return {
       delivery: {
         channelId: only.channelId,
@@ -239,7 +509,7 @@ export const resolveWebhookDeliveryPlan = (
       kind: 'direct',
     };
   }
-  return { kind: 'routes', routes: active };
+  return { branches: activeBranches, kind: 'branches' };
 };
 
 export interface McpEventsWebhookConfig {
@@ -326,6 +596,12 @@ export const GENERIC_WEBHOOK_THREAD_KEY_MAX = 200;
 export interface GenericWebhookConfig {
   /** Approve required tools as in auto-run. Tools marked `always` still require intervention. */
   autoApprove: boolean;
+  /**
+   * Ordered `if / else-if / else` delivery branches. Each branch matches a condition (except the
+   * trailing `fallback: true` branch) and delivers in parallel to `0..N` Channel/Thread targets,
+   * each optionally with its own formatting instructions.
+   */
+  branches?: InboundWebhookBranch[];
   /** Post the run's answer here when there are no active routes. */
   delivery?: InboundWebhookChannelDelivery;
   /**
@@ -336,8 +612,7 @@ export interface GenericWebhookConfig {
    */
   identifier?: string;
   /**
-   * Channel delivery targets: one webhook can deliver to the Agent's direct Channel, group
-   * Channels, or Threads, each optionally with screening and formatting instructions.
+   * Legacy Channel delivery targets (normalized into `branches` at runtime).
    */
   routes?: InboundWebhookChannelRoute[];
   /**
@@ -366,7 +641,7 @@ export interface McpEventsWebhookSource {
   eventName: string;
   kind: 'mcp_events';
 }
-export interface GenericWebhookSource extends Omit<GenericWebhookConfig, 'routes'> {
+export interface GenericWebhookSource extends Omit<GenericWebhookConfig, 'branches' | 'routes'> {
   kind: 'generic';
 }
 export type InboundWebhookSource = McpEventsWebhookSource | GenericWebhookSource;
@@ -402,6 +677,12 @@ export interface InboundWebhookItem {
     id: string;
     title: string | null;
   } | null;
+  /**
+   * Ordered `if / else-if / else` delivery branches visible to the caller, ending with the
+   * `fallback: true` ("otherwise") branch. Private Channel targets the caller is not a member of
+   * are redacted into `hiddenTargetCount` / `hiddenRouteCount`.
+   */
+  branches?: InboundWebhookBranchItem[];
   /** 这个 kind 是否支持手动检查（mcp_events 为 true，generic 为 false） */
   canCheck: boolean;
   /**
@@ -498,6 +779,68 @@ export const InboundWebhookChannelRouteInputSchema = z
   .strict()
   .refine((route) => !route.fallback || !route.instructions);
 
+const hasUniqueBranchTargets = (
+  targets: ReadonlyArray<{ channelId: string; threadId?: string }>,
+): boolean => {
+  const keys = new Set<string>();
+  for (const target of targets) {
+    const key = target.threadId ? `${target.channelId}:${target.threadId}` : target.channelId;
+    if (keys.has(key)) return false;
+    keys.add(key);
+  }
+  return true;
+};
+
+export const InboundWebhookBranchTargetSchema = z
+  .object({
+    channelId: z.string().min(1),
+    id: z.string().min(1).max(64),
+    instructions: z.string().max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX).optional(),
+    threadId: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const InboundWebhookBranchTargetInputSchema = z
+  .object({
+    channelId: z.string().min(1),
+    id: z.string().min(1).max(64).optional(),
+    instructions: z.string().trim().max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX).optional(),
+    threadId: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const InboundWebhookBranchSchema = z
+  .object({
+    condition: z.string().max(WEBHOOK_BRANCH_CONDITION_MAX).optional(),
+    enabled: z.boolean().optional(),
+    fallback: z.boolean().optional(),
+    id: z.string().min(1).max(64),
+    targets: z.array(InboundWebhookBranchTargetSchema).max(MAX_INBOUND_WEBHOOK_BRANCH_TARGETS),
+  })
+  .strict()
+  .refine((branch) => (branch.fallback ? !branch.condition?.trim() : !!branch.condition?.trim()), {
+    message: 'Conditional branches require a condition; the fallback branch cannot have one.',
+  })
+  .refine((branch) => hasUniqueBranchTargets(branch.targets), {
+    message: 'Duplicate Channel or Thread target within the same branch.',
+  });
+
+export const InboundWebhookBranchInputSchema = z
+  .object({
+    condition: z.string().trim().max(WEBHOOK_BRANCH_CONDITION_MAX).optional(),
+    enabled: z.boolean().optional(),
+    fallback: z.boolean().optional(),
+    id: z.string().min(1).max(64).optional(),
+    targets: z.array(InboundWebhookBranchTargetInputSchema).max(MAX_INBOUND_WEBHOOK_BRANCH_TARGETS),
+  })
+  .strict()
+  .refine((branch) => (branch.fallback ? !branch.condition : !!branch.condition), {
+    message: 'Conditional branches require a condition; the fallback branch cannot have one.',
+  })
+  .refine((branch) => hasUniqueBranchTargets(branch.targets), {
+    message: 'Duplicate Channel or Thread target within the same branch.',
+  });
+
 /** Validation stays beside domain types so the standalone database layer owns no protocol logic. */
 export const McpEventsWebhookConfigSchema = z
   .object({
@@ -536,6 +879,7 @@ export const McpEventsWebhookVerificationSchema = z
 export const GenericWebhookConfigSchema = z
   .object({
     autoApprove: z.boolean(),
+    branches: z.array(InboundWebhookBranchSchema).max(MAX_INBOUND_WEBHOOK_BRANCHES).optional(),
     delivery: InboundWebhookChannelDeliverySchema.optional(),
     identifier: z.string().regex(GENERIC_WEBHOOK_IDENTIFIER_PATTERN).optional(),
     routes: z.array(InboundWebhookChannelRouteSchema).max(MAX_INBOUND_WEBHOOK_ROUTES).optional(),

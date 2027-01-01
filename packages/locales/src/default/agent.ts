@@ -1259,6 +1259,54 @@ export default {
     'The current key stops working right away. Give every system that calls the webhook the new key. The URL stays the same, but a caller that has the key in it (?key=) needs the new key there.',
   'webhook.rotate.ok': 'Generate new key',
   'webhook.rotate.title': 'Generate a new key?',
+  'webhook.branch.actions.clearElse': 'Clear fallback Channels',
+  'webhook.branch.actions.moveDown': 'Move down',
+  'webhook.branch.actions.moveUp': 'Move up',
+  'webhook.branch.add': 'Add condition branch',
+  'webhook.branch.clearElse.content':
+    'Calls that match no condition above will stay in background topics only instead of posting to a Channel.',
+  'webhook.branch.clearElse.done': 'Fallback Channels cleared',
+  'webhook.branch.clearElse.ok': 'Clear Channels',
+  'webhook.branch.clearElse.title': 'Stop posting unmatched calls to Channels?',
+  'webhook.branch.delete.content':
+    'This condition branch and its Channel formatting instructions will be removed. Calls will continue through the remaining branches in order.',
+  'webhook.branch.delete.done': 'Branch deleted',
+  'webhook.branch.delete.ok': 'Delete branch',
+  'webhook.branch.delete.title': 'Delete this condition branch?',
+  'webhook.branch.elseIf': 'Else if',
+  'webhook.branch.form.addSubmit': 'Add branch',
+  'webhook.branch.form.addTitle': 'Add condition branch',
+  'webhook.branch.form.added': 'Branch added',
+  'webhook.branch.form.condition.hint':
+    'Evaluated from top to bottom. Each call enters only the first matching branch.',
+  'webhook.branch.form.condition.label': 'When should a call take this branch?',
+  'webhook.branch.form.condition.placeholder': 'e.g. Support or feedback emails from paid users',
+  'webhook.branch.form.condition.required': 'Describe when calls should take this branch',
+  'webhook.branch.form.editElseTitle': 'Edit otherwise branch',
+  'webhook.branch.form.editTitle': 'Edit condition branch',
+  'webhook.branch.form.elseHint':
+    'Calls take this branch only when none of the enabled condition branches above match.',
+  'webhook.branch.form.saved': 'Branch saved',
+  'webhook.branch.form.targetInstructions.hint':
+    'Optional custom content or format for this Channel. Leave blank to post the main task output.',
+  'webhook.branch.form.targetInstructions.label': 'Custom instructions for this Channel',
+  'webhook.branch.form.targetInstructions.placeholder':
+    'e.g. Include the user plan tier, issue summary, and suggested reply.',
+  'webhook.branch.form.targetInstructions.toggle': 'Custom format',
+  'webhook.branch.form.targets.add': 'Add Channel',
+  'webhook.branch.form.targets.elseIgnoreHint':
+    'Do not post to any Channel (keep in background topic only)',
+  'webhook.branch.form.targets.ignoreHint':
+    'Do not post to any Channel (silently ignore matching calls)',
+  'webhook.branch.form.targets.label': 'Deliver in parallel to',
+  'webhook.branch.form.targets.parallelHint':
+    'All Channels listed here receive the call in parallel when this branch matches. The same Channel can also be used in other branches.',
+  'webhook.branch.form.targets.remove': 'Remove Channel',
+  'webhook.branch.form.unconditionalHint':
+    'Every incoming call is delivered in parallel to the Channels below. Add a condition branch anytime to split traffic with if / else rules.',
+  'webhook.branch.hiddenTargets': '+{{count}} hidden Channel(s)',
+  'webhook.branch.if': 'If',
+  'webhook.branch.silentTarget': 'Do not post',
   'webhook.route.actions.pause': 'Pause route',
   'webhook.route.actions.resume': 'Resume route',
   'webhook.route.add': 'Add Channel route',

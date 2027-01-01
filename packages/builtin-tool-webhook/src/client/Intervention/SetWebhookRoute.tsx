@@ -24,6 +24,14 @@ const SetWebhookRouteIntervention = ({ args }: BuiltinInterventionProps<SetWebho
       <Row label={t('builtins.builtin-webhook.intervention.routeTarget')}>
         {destination(args?.target ?? 'channel')}
       </Row>
+      {args?.condition && (
+        <Row label={t('builtins.builtin-webhook.intervention.routeRule')}>{args.condition}</Row>
+      )}
+      {args?.fallback && (
+        <Row label={t('builtins.builtin-webhook.intervention.routeRule')}>
+          {tAgent('webhook.route.mode.fallback')}
+        </Row>
+      )}
       {args?.instructions && (
         <Row label={t('builtins.builtin-webhook.intervention.routeRule')}>{args.instructions}</Row>
       )}

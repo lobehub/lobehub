@@ -5,6 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as channelLookup from '@/business/server/channel/deliveryChannels';
+import * as runDelivery from '@/business/server/channel/runDelivery';
 import * as deliveryTargets from '@/business/server/channel/webhookDeliveryTargets';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import {
@@ -689,6 +690,83 @@ describe('Channel delivery without channels', () => {
     const always = (await update({ instructions: '' })).route;
     expect(always.fallback).toBeFalsy();
     expect(always.instructions).toBe('');
+  });
+
+  it('manages piecewise branches via tRPC and redacts private Channel targets per branch', async () => {
+    vi.spyOn(deliveryTargets, 'resolveDefaultChannelDelivery').mockResolvedValue({
+      channelId: 'chn_dm',
+    });
+    vi.spyOn(runDelivery, 'assertChannelDelivery').mockImplementation(
+      async (_db, _scope, _agentId, target) => target,
+    );
+    const { item } = await inWorkspace(creator).create({
+      agentId: `${agentId}-ws`,
+      branches: [
+        {
+          condition: 'Paid user issue',
+          targets: [
+            { channelId: 'chn_open', instructions: 'Public summary' },
+            { channelId: 'chn_secret', instructions: 'Confidential tier info' },
+          ],
+        },
+        {
+          condition: 'VIP private escalation',
+          targets: [{ channelId: 'chn_vip_only', instructions: 'Exec alert' }],
+        },
+        {
+          fallback: true,
+          targets: [{ channelId: 'direct', instructions: '1-line DM digest' }],
+        },
+      ],
+    });
+    expect(item.branches).toHaveLength(3);
+    const [b1, b2] = item.branches!;
+
+    const reordered = await inWorkspace(creator).reorderBranches({
+      branchIds: [b2.id, b1.id],
+      id: item.id,
+    });
+    expect(reordered.branches?.map((b) => b.id)).toEqual([b2.id, b1.id, 'br_else']);
+
+    // Colleague who is only in chn_open sees chn_open on b1 (with hiddenTargetCount=1),
+    // never sees b2's private condition or chn_vip_only/chn_secret/chn_dm
+    vi.spyOn(channelLookup, 'visibleDeliveryChannels').mockResolvedValueOnce(
+      new Map([['chn_open', { projectId: null, title: 'Open Support' }]]),
+    );
+    const seen = await inWorkspace(colleague).get({ id: item.id });
+    expect(seen.hiddenRouteCount).toBe(3);
+    expect(seen.branches).toEqual([
+      {
+        condition: 'Paid user issue',
+        enabled: true,
+        hiddenTargetCount: 1,
+        id: b1.id,
+        targets: [
+          {
+            channelId: 'chn_open',
+            channelTitle: 'Open Support',
+            id: b1.targets[0].id,
+            instructions: 'Public summary',
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+        ],
+      },
+      {
+        condition: '',
+        enabled: true,
+        fallback: true,
+        hiddenTargetCount: 1,
+        id: 'br_else',
+        targets: [],
+      },
+    ]);
+    const serialized = JSON.stringify(seen);
+    expect(serialized).not.toContain('VIP private escalation');
+    expect(serialized).not.toContain('chn_vip_only');
+    expect(serialized).not.toContain('chn_secret');
+    expect(serialized).not.toContain('Confidential tier info');
   });
 
   it('attaches delivery receipts and preserves historical deliveryOutcome across config edits', async () => {

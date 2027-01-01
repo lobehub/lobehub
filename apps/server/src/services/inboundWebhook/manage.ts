@@ -1,5 +1,7 @@
 import type {
   GenericWebhookTopicMode,
+  InboundWebhookBranchInput,
+  InboundWebhookBranchItem,
   InboundWebhookChannelRouteInput,
   InboundWebhookDeliveryPage,
   InboundWebhookDeliverySelection,
@@ -34,10 +36,13 @@ import {
   asGeneric,
   createGenericWebhook,
   GenericWebhookError,
+  removeGenericWebhookBranch,
   removeGenericWebhookRoute,
+  reorderGenericWebhookBranches,
   rotateGenericWebhookToken,
   sendGenericWebhookTest,
   updateGenericWebhook,
+  upsertGenericWebhookBranch,
   upsertGenericWebhookRoute,
 } from './kinds/generic/service';
 import { removeInboundWebhook } from './lifecycle';
@@ -74,11 +79,13 @@ export interface InboundWebhookManageScope {
 /** What a generic webhook runs; every field optional on update. */
 export interface GenericWebhookChanges {
   autoApprove?: boolean;
+  /** Initial ordered `if / else-if / else` delivery branches when creating a webhook. */
+  branches?: InboundWebhookBranchInput[];
   /** Legacy single-target setter; null clears an unconditional single target. */
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
-  /** Initial Channel delivery targets when creating a webhook. */
+  /** Legacy initial Channel delivery targets when creating a webhook. */
   routes?: InboundWebhookChannelRouteInput[];
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;
@@ -309,6 +316,73 @@ export class InboundWebhookManager {
     if (!updated) throw notFound();
     await this.audit('webhook.updated', updated, { renamed: true });
     return this.item(updated);
+  }
+
+  /** Add or update an ordered `if / else-if / else` delivery branch on a custom webhook. */
+  upsertBranch(
+    id: string,
+    input: InboundWebhookBranchInput & { autoApprove?: boolean },
+  ): Promise<{ branch: InboundWebhookBranchItem; item: InboundWebhookItem }> {
+    return guard(async () => {
+      const row = await this.manageableGeneric(id);
+      await this.assertAgentAccess(row.agentId, 'edit');
+      this.assertConfigures(row);
+      const { branch, row: updated } = await upsertGenericWebhookBranch(this.db, row, input);
+      await this.audit('webhook.updated', updated, {
+        branchAction: 'upsert',
+        branchId: branch.id,
+        targetCount: branch.targets.length,
+      });
+      const item = await this.item(updated);
+      const projected: InboundWebhookBranchItem = item.branches?.find(
+        (b) => b.id === branch.id,
+      ) ?? {
+        condition: branch.condition ?? '',
+        enabled: branch.enabled !== false,
+        ...(branch.fallback ? { fallback: true } : {}),
+        id: branch.id,
+        targets: branch.targets.map((target) => ({
+          channelId: target.channelId,
+          channelTitle: null,
+          id: target.id,
+          instructions: target.instructions ?? '',
+          projectId: null,
+          threadId: target.threadId ?? null,
+          threadTitle: null,
+        })),
+      };
+      return { branch: projected, item };
+    });
+  }
+
+  /** Remove a conditional branch (or clear targets on the trailing `else` branch). */
+  removeBranch(id: string, branchId: string): Promise<InboundWebhookItem> {
+    return guard(async () => {
+      const row = await this.manageableGeneric(id);
+      await this.assertAgentAccess(row.agentId, 'edit');
+      this.assertConfigures(row);
+      const updated = await removeGenericWebhookBranch(this.db, row, branchId);
+      await this.audit('webhook.updated', updated, {
+        branchAction: 'remove',
+        branchId,
+      });
+      return this.item(updated);
+    });
+  }
+
+  /** Reorder the conditional `if / else-if` branches on a custom webhook. */
+  reorderBranches(id: string, branchIds: readonly string[]): Promise<InboundWebhookItem> {
+    return guard(async () => {
+      const row = await this.manageableGeneric(id);
+      await this.assertAgentAccess(row.agentId, 'edit');
+      this.assertConfigures(row);
+      const updated = await reorderGenericWebhookBranches(this.db, row, branchIds);
+      await this.audit('webhook.updated', updated, {
+        branchAction: 'reorder',
+        branchIds,
+      });
+      return this.item(updated);
+    });
   }
 
   /** Add or update a Layer 2 Channel delivery route on a custom webhook. */

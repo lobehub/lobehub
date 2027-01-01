@@ -35,6 +35,7 @@ import DeliveryLog from './DeliveryLog';
 import FormField from './FormField';
 import { openWebhookKeyModal } from './KeyReveal';
 import RouteList from './RouteList';
+import { branchesOfWebhookItem } from './routeTarget';
 import UsageGuide from './UsageGuide';
 import type { WebhookTopicOption } from './useWebhookTopics';
 
@@ -143,7 +144,8 @@ const WebhookDetails = ({
   const [testing, setTesting] = useState(false);
   const [testDeliveryId, setTestDeliveryId] = useState(initialTestId);
   const [taskExpanded, setTaskExpanded] = useState(false);
-  const showGraph = channelsEnabled && !!source && !!item.routes?.length;
+  const branches = branchesOfWebhookItem(item);
+  const showGraph = channelsEnabled && !!source && branches.length > 0;
 
   const currentTopicId = source?.topicMode === 'reuse' ? (source.topicId ?? null) : null;
   const topicChanged =
@@ -159,7 +161,12 @@ const WebhookDetails = ({
       autoApprove !== (source?.autoApprove ?? false));
 
   const deliversToChannel =
-    channelsEnabled && (item.routes?.some((route) => route.enabled) ?? false);
+    channelsEnabled &&
+    (Boolean(item.hiddenRouteCount) ||
+      branches.some(
+        (branch) =>
+          branch.enabled && (branch.targets.length > 0 || Boolean(branch.hiddenTargetCount)),
+      ));
 
   const handleItemChange = (next: InboundWebhookItem) => {
     setItem(next);

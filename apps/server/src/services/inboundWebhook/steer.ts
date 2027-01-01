@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 
 import type {
   ExternalOriginMetadata,
+  InboundWebhookBranch,
   InboundWebhookChannelDelivery,
-  InboundWebhookChannelRoute,
   InboundWebhookDeliveryPlanSnapshot,
   UserInterventionConfig,
 } from '@lobechat/types';
@@ -25,7 +25,7 @@ import { turnFollowUps } from '@/server/services/goAgentRuntime/turn/followUps';
 import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { redisService } from '@/server/services/redis';
 
-import { webhookRouteDigest } from './routeGrant';
+import { webhookBranchDigest } from './routeGrant';
 import {
   readSteeredClaims,
   releaseWebhookSignalClaim,
@@ -69,16 +69,16 @@ export const NO_TARGETS = 'none';
 export const channelTargetsOf = (
   row: InboundWebhookView,
   delivery: InboundWebhookChannelDelivery | undefined,
-  routes: InboundWebhookChannelRoute[],
+  branches: InboundWebhookBranch[],
 ): string =>
-  delivery || routes.length
+  delivery || branches.length
     ? createHash('sha256')
         .update(
           JSON.stringify([
             row.id,
             delivery?.channelId,
             delivery?.threadId,
-            routes.map(webhookRouteDigest).sort(),
+            branches.map(webhookBranchDigest),
           ]),
         )
         .digest('hex')

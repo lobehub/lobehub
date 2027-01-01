@@ -1,7 +1,13 @@
-import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
+import type {
+  InboundWebhookBranchItem,
+  InboundWebhookBranchTargetItem,
+  InboundWebhookItem,
+  InboundWebhookRouteItem,
+} from '@lobechat/types';
 import {
-  activeWebhookRoutes,
+  flattenWebhookBranchesToRoutes,
   genericWebhookIdentifierOf,
+  normalizeGenericWebhookBranches,
   normalizeGenericWebhookRoutes,
   resolveWebhookDeliveryPlan,
 } from '@lobechat/types';
@@ -58,19 +64,19 @@ async function deliveryChannels(
   rows: InboundWebhookView[],
   actor: InboundWebhookActor,
 ) {
-  const routeRefs = rows.flatMap((r) =>
-    r.kind === 'generic' ? normalizeGenericWebhookRoutes(r.config) : [],
+  const branchTargets = rows.flatMap((r) =>
+    r.kind === 'generic' ? normalizeGenericWebhookBranches(r.config).flatMap((b) => b.targets) : [],
   );
   const channelIds = [
     ...new Set([
       ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.channelId ?? []) : [])),
-      ...routeRefs.map((route) => route.channelId),
+      ...branchTargets.map((target) => target.channelId),
     ]),
   ];
   const threadIds = [
     ...new Set([
       ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.threadId ?? []) : [])),
-      ...routeRefs.flatMap((route) => (route.threadId ? [route.threadId] : [])),
+      ...branchTargets.flatMap((target) => (target.threadId ? [target.threadId] : [])),
     ]),
   ];
   if (!channelIds.length)
@@ -199,8 +205,18 @@ export async function inboundWebhookItems(
             (t) => t.id === (row.topicId ?? pinnedTopicId(row)) && t.agentId === row.agentId,
           )
         : undefined;
+      const normalizedBranches =
+        row.kind === 'generic' ? normalizeGenericWebhookBranches(row.config) : [];
+      const isTopicOnlyGeneric =
+        normalizedBranches.length === 1 &&
+        Boolean(normalizedBranches[0].fallback) &&
+        normalizedBranches[0].targets.length === 0;
       const normalizedRoutes =
-        row.kind === 'generic' ? normalizeGenericWebhookRoutes(row.config) : [];
+        row.kind === 'generic'
+          ? row.config.branches !== undefined
+            ? flattenWebhookBranchesToRoutes(normalizedBranches)
+            : normalizeGenericWebhookRoutes(row.config)
+          : [];
       const deliveryPlan = resolveWebhookDeliveryPlan(row);
       const target =
         row.kind === 'mcp_events'
@@ -214,10 +230,86 @@ export async function inboundWebhookItems(
         delivery.threads.find((t) => t.id === target.threadId && t.channelId === target.channelId);
       const canSeeRoute = (route: { channelId: string }) =>
         canConfigure || delivery.channels.has(route.channelId);
-      const hiddenRouteCount = agentRow
-        ? activeWebhookRoutes({ routes: normalizedRoutes }).filter((route) => !canSeeRoute(route))
-            .length
-        : 0;
+      const hiddenActiveKeys = new Set<string>();
+      if (agentRow && row.kind === 'generic') {
+        for (const branch of normalizedBranches) {
+          if (branch.enabled === false) continue;
+          for (const branchTarget of branch.targets) {
+            if (!canSeeRoute(branchTarget)) {
+              hiddenActiveKeys.add(
+                branchTarget.threadId
+                  ? `${branchTarget.channelId}:${branchTarget.threadId}`
+                  : branchTarget.channelId,
+              );
+            }
+          }
+        }
+      }
+      const hiddenRouteCount = hiddenActiveKeys.size;
+      const projectTarget = (
+        branchTarget: (typeof normalizedBranches)[number]['targets'][number],
+      ): InboundWebhookBranchTargetItem => {
+        const targetChannel = delivery.channels.get(branchTarget.channelId);
+        const targetThread =
+          branchTarget.threadId &&
+          delivery.threads.find(
+            (t) => t.id === branchTarget.threadId && t.channelId === branchTarget.channelId,
+          );
+        return {
+          channelId: branchTarget.channelId,
+          channelTitle: targetChannel ? targetChannel.title : null,
+          id: branchTarget.id,
+          instructions: branchTarget.instructions ?? '',
+          ...(targetChannel?.isDirect ? { isDirect: true } : {}),
+          projectId: targetChannel ? targetChannel.projectId : null,
+          threadId: branchTarget.threadId ?? null,
+          threadTitle:
+            targetChannel && targetThread
+              ? targetThread.content.slice(0, THREAD_TITLE_LENGTH) || null
+              : null,
+        };
+      };
+      const projectedBranches: InboundWebhookBranchItem[] | undefined =
+        agentRow && row.kind === 'generic' && !isTopicOnlyGeneric
+          ? (() => {
+              const list: InboundWebhookBranchItem[] = [];
+              for (const branch of normalizedBranches) {
+                const visibleTargets = branch.targets.filter(canSeeRoute);
+                const hiddenTargets = branch.targets.filter((t) => !canSeeRoute(t));
+                if (!canConfigure && branch.targets.length > 0 && visibleTargets.length === 0) {
+                  if (branch.fallback) {
+                    list.push({
+                      condition: '',
+                      enabled: branch.enabled !== false,
+                      fallback: true,
+                      ...(branch.enabled !== false && hiddenTargets.length > 0
+                        ? { hiddenTargetCount: hiddenTargets.length }
+                        : {}),
+                      id: branch.id,
+                      targets: [],
+                    });
+                  }
+                  continue;
+                }
+                list.push({
+                  condition: branch.fallback ? '' : (branch.condition ?? ''),
+                  enabled: branch.enabled !== false,
+                  ...(branch.fallback ? { fallback: true } : {}),
+                  ...(branch.enabled !== false && hiddenTargets.length > 0
+                    ? { hiddenTargetCount: hiddenTargets.length }
+                    : {}),
+                  id: branch.id,
+                  targets: visibleTargets.map(projectTarget),
+                });
+              }
+              const onlyEmptyElse =
+                list.length === 1 &&
+                Boolean(list[0].fallback) &&
+                list[0].targets.length === 0 &&
+                !list[0].hiddenTargetCount;
+              return !canConfigure && onlyEmptyElse ? undefined : list;
+            })()
+          : undefined;
       const routes: InboundWebhookRouteItem[] | undefined =
         agentRow && row.kind === 'generic' && normalizedRoutes.length
           ? normalizedRoutes.filter(canSeeRoute).map((route) => {
@@ -247,6 +339,7 @@ export async function inboundWebhookItems(
       return [
         {
           agent: agentRow ? toAgentItem(agentRow) : null,
+          ...(projectedBranches?.length ? { branches: projectedBranches } : {}),
           canCheck: kind.canCheck,
           canConfigure,
           canManage,

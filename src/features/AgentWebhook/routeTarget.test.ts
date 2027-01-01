@@ -2,16 +2,24 @@ import { INBOUND_WEBHOOK_DIRECT_CHANNEL, type InboundWebhookRouteItem } from '@l
 import { describe, expect, it } from 'vitest';
 
 import {
+  branchesOfWebhookItem,
+  defaultDraftBranches,
   defaultDraftRoutes,
   type DeliveryTargetChannel,
   directChannelTargetId,
   firstAvailableThreadId,
   isChannelFullyTaken,
   isDirectChannelTaken,
+  removeDraftBranch,
   removeDraftRoute,
+  reorderDraftBranches,
   routeTargetKey,
+  setDraftBranchEnabled,
   setDraftRouteEnabled,
+  takenBranchTargets,
   takenRouteTargets,
+  uniqueActiveWebhookTargets,
+  upsertDraftBranch,
   upsertDraftRoute,
 } from './routeTarget';
 
@@ -242,5 +250,118 @@ describe('draft route helpers', () => {
       instructions: '',
       isDirect: true,
     });
+  });
+});
+
+describe('piecewise branch draft and target helpers', () => {
+  it('scopes taken targets to a single branch so different branches can reuse the same Channel', () => {
+    const taken = takenBranchTargets(
+      [
+        { channelId: 'ch_support', id: 'row_1', threadId: null },
+        { channelId: 'ch_oncall', id: 'row_2', threadId: 'cht_p0' },
+      ],
+      'row_1',
+    );
+    expect([...taken]).toEqual(['ch_oncall:cht_p0']);
+  });
+
+  it('seeds default direct Channel on trailing else branch and inserts conditional branches above it', () => {
+    const seeded = defaultDraftBranches(
+      {
+        available: true,
+        channels: [],
+        directChannel: { channelId: null, title: 'Support Bot' },
+      },
+      () => 'tg_dm',
+    );
+    expect(seeded).toEqual([
+      {
+        condition: '',
+        enabled: true,
+        fallback: true,
+        id: 'br_else',
+        targets: [
+          {
+            channelId: INBOUND_WEBHOOK_DIRECT_CHANNEL,
+            channelTitle: 'Support Bot',
+            id: 'tg_dm',
+            instructions: '',
+            isDirect: true,
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+        ],
+      },
+    ]);
+
+    let seq = 1;
+    const withPaid = upsertDraftBranch(
+      seeded,
+      {
+        condition: 'Paid user ticket',
+        targets: [
+          { channelId: 'ch_support', instructions: 'Ticket format' },
+          { channelId: 'ch_oncall', threadId: 'cht_p0' },
+        ],
+      },
+      [
+        { channelTitle: 'Support', threadTitle: null },
+        { channelTitle: 'Oncall', threadTitle: 'P0' },
+      ],
+      () => `id_${seq++}`,
+    );
+    expect(withPaid).toHaveLength(2);
+    expect(withPaid[0]).toMatchObject({
+      condition: 'Paid user ticket',
+      id: 'id_3',
+      targets: [
+        { channelId: 'ch_support', instructions: 'Ticket format' },
+        { channelId: 'ch_oncall', threadId: 'cht_p0', threadTitle: 'P0' },
+      ],
+    });
+    expect(withPaid[1].fallback).toBe(true);
+
+    const withGuest = upsertDraftBranch(
+      withPaid,
+      {
+        condition: 'Guest post inquiry',
+        targets: [{ channelId: 'ch_support', instructions: 'Blog summary' }],
+      },
+      [{ channelTitle: 'Support', threadTitle: null }],
+      () => `id_${seq++}`,
+    );
+    expect(withGuest.map((b) => b.id)).toEqual(['id_3', 'id_5', 'br_else']);
+
+    // Deduplicates ch_support across branches when counting unique active destinations
+    expect(uniqueActiveWebhookTargets({ branches: withGuest })).toHaveLength(3);
+
+    const reordered = reorderDraftBranches(withGuest, ['id_5', 'id_3']);
+    expect(reordered.map((b) => b.id)).toEqual(['id_5', 'id_3', 'br_else']);
+
+    const paused = setDraftBranchEnabled(reordered, 'id_5', false);
+    expect(paused[0].enabled).toBe(false);
+
+    const afterRemove = removeDraftBranch(paused, 'id_5');
+    expect(afterRemove.map((b) => b.id)).toEqual(['id_3', 'br_else']);
+
+    // Projecting legacy routes produces ordered conditional + trailing else branches
+    expect(
+      branchesOfWebhookItem({
+        routes: [
+          route({ channelId: 'ch_1', id: 'rt_1', instructions: 'Paid issues' }),
+          route({
+            channelId: 'ch_dm',
+            fallback: true,
+            id: 'rt_dm',
+            instructions: '',
+            isDirect: true,
+          }),
+        ],
+      }),
+    ).toMatchObject([
+      { condition: 'Paid issues', id: 'rt_1', targets: [{ channelId: 'ch_1' }] },
+      { fallback: true, id: 'rt_dm', targets: [{ channelId: 'ch_dm', isDirect: true }] },
+    ]);
   });
 });

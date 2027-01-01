@@ -83,4 +83,61 @@ describe('WebhookDeliveryCell', () => {
     renderCell({ routes: [route({ enabled: false })] });
     expect(screen.getByText(TOPIC_ONLY)).toBeInTheDocument();
   });
+
+  it('deduplicates the same Channel reused across multiple piecewise branches', () => {
+    renderCell({
+      branches: [
+        {
+          condition: 'Urgent paid user ticket',
+          enabled: true,
+          id: 'br_1',
+          targets: [
+            {
+              channelId: 'chn_support',
+              channelTitle: 'Support',
+              id: 'tg_1',
+              instructions: 'Urgent card',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+            {
+              channelId: 'chn_oncall',
+              channelTitle: 'Oncall',
+              id: 'tg_2',
+              instructions: '',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        },
+        {
+          condition: 'Regular feedback',
+          enabled: true,
+          id: 'br_2',
+          targets: [
+            {
+              channelId: 'chn_support',
+              channelTitle: 'Support',
+              id: 'tg_3',
+              instructions: 'Normal summary',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        },
+        {
+          condition: '',
+          enabled: true,
+          fallback: true,
+          id: 'br_else',
+          targets: [],
+        },
+      ],
+    });
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/channels/chn_support');
+    expect(screen.getByText('+1')).toBeInTheDocument();
+  });
 });

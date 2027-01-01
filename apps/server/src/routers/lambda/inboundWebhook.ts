@@ -7,8 +7,10 @@ import type {
 import {
   GENERIC_WEBHOOK_TOPIC_MODES,
   INBOUND_WEBHOOK_KINDS,
+  InboundWebhookBranchInputSchema,
   InboundWebhookChannelDeliverySchema,
   InboundWebhookChannelRouteInputSchema,
+  MAX_INBOUND_WEBHOOK_BRANCHES,
   MAX_INBOUND_WEBHOOK_ROUTES,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
@@ -95,6 +97,10 @@ export const inboundWebhookRouter = router({
     .input(
       z.object({
         agentId: z.string().min(1),
+        branches: z
+          .array(InboundWebhookBranchInputSchema)
+          .max(MAX_INBOUND_WEBHOOK_BRANCHES)
+          .optional(),
         routes: z
           .array(InboundWebhookChannelRouteInputSchema)
           .max(MAX_INBOUND_WEBHOOK_ROUTES)
@@ -158,6 +164,43 @@ export const inboundWebhookRouter = router({
   sendTest: writeProcedure
     .input(idInput)
     .mutation(({ ctx, input }) => run(() => ctx.webhooks.sendTest(input.id))),
+  /** Add or update an ordered `if / else-if / else` delivery branch on a custom webhook. */
+  upsertBranch: writeProcedure
+    .input(
+      z.object({
+        autoApprove: z.boolean().optional(),
+        branch: InboundWebhookBranchInputSchema,
+        id: z.string().uuid(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      run(() =>
+        ctx.webhooks.upsertBranch(input.id, {
+          ...input.branch,
+          ...(input.autoApprove !== undefined && { autoApprove: input.autoApprove }),
+        }),
+      ),
+    ),
+  /** Remove a conditional branch (or clear targets on the trailing `else` branch). */
+  removeBranch: writeProcedure
+    .input(
+      z.object({
+        branchId: z.string().min(1).max(64),
+        id: z.string().uuid(),
+      }),
+    )
+    .mutation(({ ctx, input }) => run(() => ctx.webhooks.removeBranch(input.id, input.branchId))),
+  /** Reorder the conditional (`if / else-if`) branches on a custom webhook. */
+  reorderBranches: writeProcedure
+    .input(
+      z.object({
+        branchIds: z.array(z.string().min(1).max(64)).max(MAX_INBOUND_WEBHOOK_BRANCHES),
+        id: z.string().uuid(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      run(() => ctx.webhooks.reorderBranches(input.id, input.branchIds)),
+    ),
   /** Add or update a Layer 2 Channel delivery route on a custom webhook. */
   upsertRoute: writeProcedure
     .input(
