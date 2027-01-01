@@ -77,7 +77,7 @@ export const MAX_INBOUND_WEBHOOK_ROUTES = 20;
 /** Maximum ordered `if / else-if / else` delivery branches per webhook (including trailing `else`). */
 export const MAX_INBOUND_WEBHOOK_BRANCHES = 20;
 /** Maximum parallel Channel/Thread targets inside a single delivery branch. */
-export const MAX_INBOUND_WEBHOOK_BRANCH_TARGETS = 10;
+export const MAX_INBOUND_WEBHOOK_BRANCH_TARGETS = 20;
 /** Maximum length of a branch's matching condition. */
 export const WEBHOOK_BRANCH_CONDITION_MAX = 4000;
 /** Maximum length of a single route's or target's formatting instructions. */
@@ -275,7 +275,6 @@ const dedupeBranchTargets = (
       ...(instructions ? { instructions } : {}),
       ...(target.threadId ? { threadId: target.threadId } : {}),
     });
-    if (out.length >= MAX_INBOUND_WEBHOOK_BRANCH_TARGETS) break;
   }
   return out;
 };
@@ -306,13 +305,13 @@ export const normalizeGenericWebhookBranches = (
       }
       const condition = branch.condition?.trim();
       if (!condition) continue;
+      if (conditionals.length >= MAX_INBOUND_WEBHOOK_BRANCHES - 1) continue;
       conditionals.push({
         condition,
         ...(branch.enabled === false ? { enabled: false } : {}),
         id: branch.id,
         targets,
       });
-      if (conditionals.length >= MAX_INBOUND_WEBHOOK_BRANCHES - 1) break;
     }
     return [
       ...conditionals,
@@ -352,13 +351,13 @@ export const normalizeGenericWebhookBranches = (
       ]),
     }));
 
-  // Preserve legacy `config.delivery` when all explicit routes are paused and `normalizeGenericWebhookRoutes`
-  // could not append `rt_delivery` (either 20 paused routes or a paused conditional route on the same target).
+  // Preserve legacy `config.delivery` whenever all explicit routes are paused and no enabled
+  // equivalent `fallback`/`always` route was materialized by `normalizeGenericWebhookRoutes`.
   const omittedLegacyDelivery =
     config.delivery &&
     activeWebhookRoutes(config).length === 0 &&
-    !fallbackRoutes.some((r) => sameTargetDest(r, config.delivery!)) &&
-    !alwaysRoutes.some((r) => sameTargetDest(r, config.delivery!))
+    !fallbackRoutes.some((r) => r.enabled !== false && sameTargetDest(r, config.delivery!)) &&
+    !alwaysRoutes.some((r) => r.enabled !== false && sameTargetDest(r, config.delivery!))
       ? config.delivery
       : undefined;
 

@@ -418,6 +418,93 @@ describe('Layer 2 webhook routes schema and helpers', () => {
     ]);
   });
 
+  it('keeps scanning for the trailing fallback branch when 19 conditional branches reach the limit', () => {
+    const nineteenConditionals = Array.from({ length: 19 }, (_, i) => ({
+      condition: `Rule ${i + 1}`,
+      id: `br_${i + 1}`,
+      targets: [{ channelId: `chn_${i + 1}`, id: `tg_${i + 1}` }],
+    }));
+    const normalized = normalizeGenericWebhookBranches({
+      branches: [
+        ...nineteenConditionals,
+        {
+          fallback: true,
+          id: 'br_else',
+          targets: [{ channelId: 'chn_fallback', id: 'tg_fallback' }],
+        },
+      ],
+    });
+
+    expect(normalized).toHaveLength(20);
+    expect(normalized.at(-1)).toEqual({
+      fallback: true,
+      id: 'br_else',
+      targets: [{ channelId: 'chn_fallback', id: 'tg_fallback' }],
+    });
+  });
+
+  it('preserves all 11-20 legacy destinations during compatibility normalization', () => {
+    const fifteenAlwaysRoutes = Array.from({ length: 15 }, (_, i) => ({
+      channelId: `chn_${i + 1}`,
+      id: `rt_${i + 1}`,
+    }));
+    const plan = resolveWebhookDeliveryPlan({
+      config: { routes: fifteenAlwaysRoutes },
+      kind: 'generic',
+    });
+
+    expect(plan.kind).toBe('branches');
+    if (plan.kind !== 'branches') throw new Error('expected branches');
+    expect(plan.branches).toHaveLength(1);
+    expect(plan.branches[0].targets).toHaveLength(15);
+    expect(plan.branches[0].targets.at(-1)).toEqual({
+      channelId: 'chn_15',
+      id: 'rt_15',
+    });
+  });
+
+  it('preserves legacy delivery when a duplicate always or fallback route on the same target is paused', () => {
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: {
+          delivery: { channelId: 'chn_direct', threadId: 'cht_1' },
+          routes: [
+            {
+              channelId: 'chn_direct',
+              enabled: false,
+              id: 'rt_always_paused',
+              threadId: 'cht_1',
+            },
+          ],
+        },
+        kind: 'generic',
+      }),
+    ).toEqual({
+      delivery: { channelId: 'chn_direct', threadId: 'cht_1' },
+      kind: 'direct',
+    });
+
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: {
+          delivery: { channelId: 'chn_direct' },
+          routes: [
+            {
+              channelId: 'chn_direct',
+              enabled: false,
+              fallback: true,
+              id: 'rt_fallback_paused',
+            },
+          ],
+        },
+        kind: 'generic',
+      }),
+    ).toEqual({
+      delivery: { channelId: 'chn_direct' },
+      kind: 'direct',
+    });
+  });
+
   it('snapshots delivery plans for immutable historical delivery outcomes', () => {
     expect(snapshotWebhookDeliveryPlan({ kind: 'topic' })).toBe('topic');
     expect(

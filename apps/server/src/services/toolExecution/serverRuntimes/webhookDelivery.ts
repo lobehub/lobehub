@@ -7,13 +7,18 @@ import {
 } from '@lobechat/builtin-tool-webhook';
 import type {
   BuiltinServerRuntimeOutput,
+  GenericWebhookConfig,
   InboundWebhookBranch,
-  InboundWebhookChannelRoute,
 } from '@lobechat/types';
 import {
+  activeWebhookRoutes,
+  flattenWebhookBranchesToRoutes,
   isInboundWebhookOfKind,
+  normalizeGenericWebhookBranches,
+  normalizeGenericWebhookRoutes,
   RequestTrigger,
   resolveWebhookDeliveryPlan,
+  webhookRouteMode,
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { toSurfaceRecords } from '@lobehub/a2ui/records';
@@ -50,40 +55,16 @@ const errorResult = (code: string, message: string): BuiltinServerRuntimeOutput 
   success: false,
 });
 
-const legacyRouteOfSingleBranch = (
-  branch: InboundWebhookBranch,
-): InboundWebhookChannelRoute | undefined => {
-  if (branch.targets.length !== 1) return undefined;
-  const [target] = branch.targets;
-  const instructions = branch.fallback
-    ? undefined
-    : [branch.condition?.trim(), target.instructions?.trim()].filter(Boolean).join('\n') ||
-      undefined;
-  return {
-    channelId: target.channelId,
-    ...(branch.fallback ? { fallback: true } : {}),
-    id: branch.id,
-    ...(instructions ? { instructions } : {}),
-    ...(target.threadId ? { threadId: target.threadId } : {}),
-  };
-};
-
 const isBranchGranted = (
   grant: WebhookRouteGrant,
   activeBranches: readonly InboundWebhookBranch[],
   branchIndex: number,
 ): boolean => {
   const branch = activeBranches[branchIndex];
-  if (!branch) return false;
-  if (grant.orderedBranches) {
-    if (branchIndex >= grant.routeDigests.length) return false;
-    return activeBranches
-      .slice(0, branchIndex + 1)
-      .every((entry, idx) => grant.routeDigests[idx] === webhookBranchDigest(entry));
-  }
-  if (grant.routeDigests.includes(webhookBranchDigest(branch))) return true;
-  const legacyRoute = legacyRouteOfSingleBranch(branch);
-  return !!legacyRoute && grant.routeDigests.includes(webhookRouteDigest(legacyRoute));
+  if (!branch || branchIndex >= grant.routeDigests.length) return false;
+  return activeBranches
+    .slice(0, branchIndex + 1)
+    .every((entry, idx) => grant.routeDigests[idx] === webhookBranchDigest(entry));
 };
 
 /**
@@ -194,6 +175,15 @@ export class WebhookDeliveryServerRuntime {
       row.workspaceId !== grant.workspaceId
     )
       return errorResult('forbidden', 'Webhook does not belong to this operation.');
+
+    if (!grant.orderedBranches) {
+      return this.deliverLegacyFlatRoute(params, {
+        grant,
+        routeId: branchId,
+        row,
+        topicId: operation.topicId,
+      });
+    }
 
     const plan = resolveWebhookDeliveryPlan(row);
     const activeBranches =
@@ -410,6 +400,161 @@ export class WebhookDeliveryServerRuntime {
         `Target Channel ${first.target.channelId} is unavailable for this Agent.`,
       error: {
         message: firstUnavailable?.outcome.error?.message || 'Channel unavailable',
+        type: 'channel_unavailable',
+      },
+      state,
+      success: false,
+    };
+  };
+
+  /**
+   * Preserve pre-deployment flat-route execution for operations already running at deployment
+   * whose persisted grant lacks `orderedBranches` and stores individual flat `webhookRouteDigest`s.
+   */
+  private deliverLegacyFlatRoute = async (
+    params: DeliverToRouteParams,
+    input: {
+      grant: WebhookRouteGrant;
+      routeId: string;
+      row: {
+        agentId: string;
+        config: GenericWebhookConfig;
+        id: string;
+        userId: string;
+        workspaceId: string | null;
+      };
+      topicId?: string | null;
+    },
+  ): Promise<BuiltinServerRuntimeOutput> => {
+    const { agentId, db, operationId, toolCallId, userId } = this.ctx;
+    const { grant, routeId, row, topicId } = input;
+    const routes =
+      row.config.branches !== undefined
+        ? flattenWebhookBranchesToRoutes(normalizeGenericWebhookBranches(row.config)).filter(
+            (r) => r.enabled !== false,
+          )
+        : activeWebhookRoutes({
+            routes: normalizeGenericWebhookRoutes(row.config),
+          });
+    const route = routes.find((r) => r.id === routeId);
+    if (!route || !grant.routeDigests.includes(webhookRouteDigest(route)))
+      return errorResult(
+        'route_not_allowed',
+        `Route "${routeId}" was not granted to this run or has since changed.`,
+      );
+
+    if (
+      route.fallback &&
+      (!grant.hasFallback ||
+        routes.length !== grant.routeDigests.length ||
+        routes.some((entry) => !grant.routeDigests.includes(webhookRouteDigest(entry))))
+    )
+      return errorResult(
+        'route_not_allowed',
+        'Webhook routes changed since this event was evaluated.',
+      );
+
+    const eventId = grant.hasFallback ? z.uuid().safeParse(params.eventId).data : undefined;
+    if (grant.hasFallback) {
+      if (!eventId) return errorResult('bad_request', 'Pass the id of the <event> as eventId.');
+      if (typeof db.update === 'function') {
+        const mode = webhookRouteMode(route);
+        const claimed = sql`${signals.metadata} #>> '{extra,webhookBranch}'`;
+        const [accepted] = await db
+          .update(signals)
+          .set({
+            metadata:
+              mode === 'always'
+                ? signals.metadata
+                : sql`jsonb_set(${signals.metadata}, '{extra,webhookBranch}', to_jsonb(${mode}::text))`,
+          })
+          .where(
+            and(
+              eq(signals.id, eventId),
+              eq(signals.userId, userId),
+              eq(signals.agentId, agentId),
+              eq(signals.source, 'webhook'),
+              eq(signals.scopeKey, `inbound-webhook:${row.id}`),
+              mode === 'always' ? undefined : sql`(${claimed} is null or ${claimed} = ${mode})`,
+              or(
+                sql`${signals.metadata} #>> '{extra,inboundWebhookWake,steer,operationId}' = ${operationId}`,
+                exists(
+                  db
+                    .select({ id: signalDecisions.id })
+                    .from(signalDecisions)
+                    .where(
+                      and(
+                        eq(signalDecisions.signalId, signals.id),
+                        eq(signalDecisions.operationId, operationId),
+                        eq(signalDecisions.outcome, 'wake'),
+                      ),
+                    ),
+                ),
+              ),
+            ),
+          )
+          .returning({ id: signals.id });
+        if (!accepted)
+          return errorResult(
+            'route_not_allowed',
+            'This event is outside the run or already took the other branch.',
+          );
+      }
+    }
+
+    const requestKey = `inbound-webhook-route:${operationId}:${eventId ? `${eventId}:${route.id}` : toolCallId || route.id}`;
+    const outcome = await deliverWebhookRouteToChannel(db, {
+      agentId: row.agentId,
+      content: params.content ?? '',
+      includeCards: params.includeCards,
+      operationId,
+      requestKey,
+      route,
+      scope: { userId: row.userId, workspaceId: row.workspaceId ?? undefined },
+      surfaceIds: params.surfaceIds,
+      topicId: topicId ?? undefined,
+      webhookId: row.id,
+    });
+
+    const state: DeliverToRouteState = {
+      channelId: route.channelId,
+      ...(outcome.messageId && { messageId: outcome.messageId }),
+      result: outcome.result,
+      routeId: route.id,
+      threadId: route.threadId ?? null,
+    };
+
+    if (outcome.result === 'posted') {
+      if (eventId && outcome.messageId && typeof db.update === 'function') {
+        await db
+          .update(signals)
+          .set({
+            metadata: sql`jsonb_set(${signals.metadata}, '{extra,webhookPostIds}', coalesce(${signals.metadata} #> '{extra,webhookPostIds}', '[]'::jsonb) || jsonb_build_array(${outcome.messageId}::text))`,
+          })
+          .where(and(eq(signals.id, eventId), eq(signals.userId, userId)))
+          .catch((error) => console.error('[webhookDelivery] Recording post failed', error));
+      }
+      return {
+        content: `Delivered to route ${route.id} (Channel ${route.channelId}${route.threadId ? `, Thread ${route.threadId}` : ''}).`,
+        state,
+        success: true,
+      };
+    }
+
+    if (outcome.result === 'silent')
+      return {
+        content: 'Nothing was posted: provide non-empty content or draw an A2UI card first.',
+        error: { message: 'Empty delivery', type: 'empty_delivery' },
+        state,
+        success: false,
+      };
+
+    return {
+      content:
+        outcome.error?.message ||
+        `Target Channel ${route.channelId} is unavailable for this Agent.`,
+      error: {
+        message: outcome.error?.message || 'Channel unavailable',
         type: 'channel_unavailable',
       },
       state,

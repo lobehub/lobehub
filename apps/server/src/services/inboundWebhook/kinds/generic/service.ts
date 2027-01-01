@@ -712,6 +712,11 @@ export async function upsertGenericWebhookRoute(
   input: InboundWebhookChannelRouteInput & { autoApprove?: boolean },
 ): Promise<{ route: InboundWebhookChannelRoute; row: InboundWebhookViewOf<'generic'> }> {
   if (row.config.branches !== undefined) {
+    const multiTargetConflict = () =>
+      new GenericWebhookError(
+        'invalid_route',
+        'This route belongs to a multi-Channel branch; update the branch instead so sibling Channels are not affected.',
+      );
     const scope = { userId: row.userId, workspaceId: row.workspaceId ?? undefined };
     const checked = await resolveRouteTarget(db, scope, row.agentId, {
       channelId: input.channelId,
@@ -719,13 +724,243 @@ export async function upsertGenericWebhookRoute(
     });
     const existing = normalizeGenericWebhookBranches(row.config);
     const elseBranch = existing.find((b) => b.fallback)!;
+
+    if (input.id) {
+      const elseTargetIdx = elseBranch.targets.findIndex((t) => t.id === input.id);
+      if (input.id === elseBranch.id || elseTargetIdx >= 0) {
+        if (elseBranch.targets.length > 1) {
+          if (elseTargetIdx === -1) throw multiTargetConflict();
+          if (input.enabled !== undefined && input.enabled !== (elseBranch.enabled !== false))
+            throw multiTargetConflict();
+          const currentTarget = elseBranch.targets[elseTargetIdx];
+          if (!input.fallback && input.instructions?.trim() && !currentTarget.instructions)
+            throw multiTargetConflict();
+          if (elseBranch.targets.some((t, i) => i !== elseTargetIdx && sameTarget(t, checked)))
+            throw new GenericWebhookError(
+              'invalid_route',
+              'Another target in this branch already posts to this Channel or Thread.',
+            );
+          const nextInstructions = input.fallback
+            ? undefined
+            : input.instructions === undefined
+              ? currentTarget.instructions
+              : input.instructions.trim() || undefined;
+          const nextTargets = elseBranch.targets.map((t, i) =>
+            i === elseTargetIdx
+              ? makeBranchTarget(checked, { id: currentTarget.id, instructions: nextInstructions })
+              : t,
+          );
+          const { branch, row: updated } = await upsertGenericWebhookBranch(db, row, {
+            autoApprove: input.autoApprove,
+            enabled: elseBranch.enabled !== false,
+            fallback: true,
+            id: elseBranch.id,
+            targets: nextTargets,
+          });
+          const saved = branch.targets.find((t) => t.id === currentTarget.id)!;
+          return {
+            route: makeRoute(checked, {
+              enabled: branch.enabled !== false,
+              fallback: !saved.instructions,
+              id: saved.id,
+              instructions: saved.instructions,
+            }),
+            row: updated,
+          };
+        }
+
+        const singleTarget = elseBranch.targets[0];
+        const nextCondition = !input.fallback ? input.instructions?.trim() : undefined;
+        if (nextCondition && !singleTarget?.instructions) {
+          const clearedRow = await removeGenericWebhookBranch(db, row, elseBranch.id);
+          const { branch, row: updated } = await upsertGenericWebhookBranch(db, clearedRow, {
+            autoApprove: input.autoApprove,
+            condition: nextCondition,
+            enabled: input.enabled ?? elseBranch.enabled !== false,
+            targets: [
+              { channelId: checked.channelId, id: singleTarget?.id, threadId: checked.threadId },
+            ],
+          });
+          return {
+            route: makeRoute(checked, {
+              enabled: branch.enabled !== false,
+              id: branch.id,
+              instructions: branch.condition,
+            }),
+            row: updated,
+          };
+        }
+
+        const nextInstructions = input.fallback
+          ? undefined
+          : input.instructions === undefined
+            ? singleTarget?.instructions
+            : input.instructions.trim() || undefined;
+        const { branch, row: updated } = await upsertGenericWebhookBranch(db, row, {
+          autoApprove: input.autoApprove,
+          enabled: input.enabled ?? elseBranch.enabled !== false,
+          fallback: true,
+          id: elseBranch.id,
+          targets: [
+            makeBranchTarget(checked, { id: singleTarget?.id, instructions: nextInstructions }),
+          ],
+        });
+        const saved = branch.targets[0]!;
+        return {
+          route: makeRoute(checked, {
+            enabled: branch.enabled !== false,
+            fallback: !saved.instructions,
+            id: saved.id,
+            instructions: saved.instructions,
+          }),
+          row: updated,
+        };
+      }
+
+      const condBranch = existing.find(
+        (b) => !b.fallback && (b.id === input.id || b.targets.some((t) => t.id === input.id)),
+      );
+      if (!condBranch) throw new GenericWebhookError('not_found', 'Route not found.');
+
+      const targetIdx = condBranch.targets.findIndex((t) => t.id === input.id);
+      if (condBranch.targets.length > 1) {
+        if (targetIdx === -1) throw multiTargetConflict();
+        const selectedTarget = condBranch.targets[targetIdx];
+        const combined = [condBranch.condition?.trim(), selectedTarget.instructions?.trim()]
+          .filter(Boolean)
+          .join('\n');
+        const trimmed = input.instructions?.trim();
+        const sameRule =
+          !input.fallback &&
+          (input.instructions === undefined ||
+            trimmed === condBranch.condition?.trim() ||
+            trimmed === combined);
+        if (
+          !sameRule ||
+          (input.enabled !== undefined && input.enabled !== (condBranch.enabled !== false))
+        )
+          throw multiTargetConflict();
+        if (condBranch.targets.some((t, i) => i !== targetIdx && sameTarget(t, checked)))
+          throw new GenericWebhookError(
+            'invalid_route',
+            'Another target in this branch already posts to this Channel or Thread.',
+          );
+        const preservedInstructions =
+          input.instructions === undefined || trimmed === combined
+            ? selectedTarget.instructions
+            : undefined;
+        const nextTargets = condBranch.targets.map((t, i) =>
+          i === targetIdx
+            ? makeBranchTarget(checked, {
+                id: selectedTarget.id,
+                instructions: preservedInstructions,
+              })
+            : t,
+        );
+        const { branch, row: updated } = await upsertGenericWebhookBranch(db, row, {
+          autoApprove: input.autoApprove,
+          condition: condBranch.condition,
+          enabled: condBranch.enabled !== false,
+          id: condBranch.id,
+          targets: nextTargets,
+        });
+        const saved = branch.targets.find((t) => t.id === selectedTarget.id)!;
+        const routeInstructions = [branch.condition?.trim(), saved.instructions?.trim()]
+          .filter(Boolean)
+          .join('\n');
+        return {
+          route: makeRoute(checked, {
+            enabled: branch.enabled !== false,
+            id: saved.id,
+            instructions: routeInstructions,
+          }),
+          row: updated,
+        };
+      }
+
+      const onlyTarget = condBranch.targets[0];
+      if (
+        Boolean(input.fallback) ||
+        (input.instructions !== undefined && !input.instructions.trim())
+      ) {
+        const withoutCond = await removeGenericWebhookBranch(db, row, condBranch.id);
+        const refreshedElse = normalizeGenericWebhookBranches(withoutCond.config).find(
+          (b) => b.fallback,
+        )!;
+        const elseIdx = refreshedElse.targets.findIndex((t) => sameTarget(t, checked));
+        const nextElseTargets =
+          elseIdx >= 0
+            ? refreshedElse.targets.map((t, i) =>
+                i === elseIdx
+                  ? makeBranchTarget(checked, { id: t.id, instructions: t.instructions })
+                  : t,
+              )
+            : [...refreshedElse.targets, makeBranchTarget(checked, { id: onlyTarget?.id })];
+        const { branch, row: updated } = await upsertGenericWebhookBranch(db, withoutCond, {
+          autoApprove: input.autoApprove,
+          enabled: input.enabled ?? refreshedElse.enabled !== false,
+          fallback: true,
+          id: refreshedElse.id,
+          targets: nextElseTargets,
+        });
+        const saved = branch.targets.find((t) => sameTarget(t, checked))!;
+        return {
+          route: makeRoute(checked, {
+            enabled: branch.enabled !== false,
+            fallback: !saved.instructions,
+            id: saved.id,
+            instructions: saved.instructions,
+          }),
+          row: updated,
+        };
+      }
+
+      const condition =
+        input.instructions === undefined ? condBranch.condition : input.instructions.trim();
+      if (!condition)
+        throw new GenericWebhookError(
+          'invalid_route',
+          'A conditional branch requires a condition.',
+        );
+      const preservedInstructions =
+        input.instructions === undefined ? onlyTarget?.instructions : undefined;
+      const { branch, row: updated } = await upsertGenericWebhookBranch(db, row, {
+        autoApprove: input.autoApprove,
+        condition,
+        enabled: input.enabled ?? condBranch.enabled !== false,
+        id: condBranch.id,
+        targets: [
+          {
+            channelId: checked.channelId,
+            id: onlyTarget?.id,
+            instructions: preservedInstructions,
+            threadId: checked.threadId,
+          },
+        ],
+      });
+      const savedOnly = branch.targets[0];
+      const routeInstructions = [branch.condition?.trim(), savedOnly?.instructions?.trim()]
+        .filter(Boolean)
+        .join('\n');
+      return {
+        route: makeRoute(checked, {
+          enabled: branch.enabled !== false,
+          id: branch.id,
+          instructions: routeInstructions,
+        }),
+        row: updated,
+      };
+    }
+
     const isUnconditionalOrFallback = Boolean(input.fallback) || !input.instructions?.trim();
-    if (isUnconditionalOrFallback && (!input.id || input.id === elseBranch.id)) {
+    if (isUnconditionalOrFallback) {
       const targetIdx = elseBranch.targets.findIndex((t) => sameTarget(t, checked));
       const nextTargets =
         targetIdx >= 0
           ? elseBranch.targets.map((t, i) =>
-              i === targetIdx ? makeBranchTarget(checked, { id: t.id }) : t,
+              i === targetIdx
+                ? makeBranchTarget(checked, { id: t.id, instructions: t.instructions })
+                : t,
             )
           : [...elseBranch.targets, makeBranchTarget(checked)];
       const { branch, row: updated } = await upsertGenericWebhookBranch(db, row, {
@@ -739,26 +974,22 @@ export async function upsertGenericWebhookRoute(
       return {
         route: makeRoute(checked, {
           enabled: branch.enabled !== false,
-          fallback: true,
+          fallback: !savedTarget.instructions,
           id: savedTarget.id,
+          instructions: savedTarget.instructions,
         }),
         row: updated,
       };
     }
-    const existingCond = input.id
-      ? existing.find(
-          (b) => !b.fallback && (b.id === input.id || b.targets.some((t) => t.id === input.id)),
-        )
-      : existing.find(
-          (b) => !b.fallback && b.targets.length === 1 && sameTarget(b.targets[0], checked),
-        );
-    const condition = input.instructions?.trim() || existingCond?.condition;
-    if (!condition)
-      throw new GenericWebhookError('invalid_route', 'A conditional branch requires a condition.');
+
+    const existingCond = existing.find(
+      (b) => !b.fallback && b.targets.length === 1 && sameTarget(b.targets[0], checked),
+    );
+    const condition = input.instructions!.trim();
     const { branch, row: updated } = await upsertGenericWebhookBranch(db, row, {
       autoApprove: input.autoApprove,
       condition,
-      enabled: input.enabled,
+      enabled: input.enabled ?? (existingCond ? existingCond.enabled !== false : true),
       id: existingCond?.id,
       targets: [
         {

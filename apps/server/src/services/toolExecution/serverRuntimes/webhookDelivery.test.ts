@@ -410,4 +410,58 @@ describe('webhook delivery server runtime (Layer 2)', () => {
     expect(result.success).toBe(false);
     expect(result.error?.type).toBe('route_not_allowed');
   });
+
+  it('delivers in-flight pre-deployment flat-route grants across multiple always routes without orderedBranches', async () => {
+    const legacyAlwaysRoutes = [
+      { channelId: 'chn_ops', id: 'rt_ops' },
+      { channelId: 'chn_audit', id: 'rt_audit', threadId: 'cht_log' },
+    ];
+    mocks.findWebhookById.mockResolvedValue({
+      ...activeWebhook(),
+      config: {
+        autoApprove: true,
+        identifier: 'support',
+        routes: legacyAlwaysRoutes,
+        topicMode: 'new',
+      },
+    });
+    mocks.findOperationById.mockResolvedValue({
+      ...operation,
+      metadata: {
+        webhookRouteGrant: {
+          ...grant,
+          // Pre-deployment grant: no orderedBranches flag, individual route digests
+          routeDigests: legacyAlwaysRoutes.map(webhookRouteDigest),
+        },
+      },
+    });
+    mocks.deliverWebhookRouteToChannel
+      .mockResolvedValueOnce({ messageId: 'cmsg_ops', result: 'posted' })
+      .mockResolvedValueOnce({ messageId: 'cmsg_audit', result: 'posted' });
+
+    const first = await webhookDeliveryRuntime
+      .factory({ ...context, toolCallId: 'call_ops' })
+      .deliverToRoute({ content: 'Ops alert', routeId: 'rt_ops' });
+    const second = await webhookDeliveryRuntime
+      .factory({ ...context, toolCallId: 'call_audit' })
+      .deliverToRoute({ content: 'Audit log', routeId: 'rt_audit' });
+
+    expect(first.success).toBe(true);
+    expect(first.state).toEqual({
+      channelId: 'chn_ops',
+      messageId: 'cmsg_ops',
+      result: 'posted',
+      routeId: 'rt_ops',
+      threadId: null,
+    });
+    expect(second.success).toBe(true);
+    expect(second.state).toEqual({
+      channelId: 'chn_audit',
+      messageId: 'cmsg_audit',
+      result: 'posted',
+      routeId: 'rt_audit',
+      threadId: 'cht_log',
+    });
+    expect(mocks.deliverWebhookRouteToChannel).toHaveBeenCalledTimes(2);
+  });
 });

@@ -632,4 +632,91 @@ describe('Layer 2 generic webhook Channel routes', () => {
       targets: [],
     });
   });
+
+  it('preserves sibling targets and formatting when legacy upsertRoute updates one target of a multi-target branch', async () => {
+    const created = await createGenericWebhook(
+      db,
+      { userId },
+      {
+        agentId,
+        branches: [
+          {
+            condition: 'Paid user outage',
+            targets: [
+              { channelId: 'chn_support', instructions: 'Support ticket format' },
+              {
+                channelId: 'chn_oncall',
+                instructions: 'Oncall incident format',
+                threadId: 'cht_1',
+              },
+            ],
+          },
+          {
+            fallback: true,
+            targets: [
+              { channelId: 'chn_general' },
+              { channelId: 'chn_audit', instructions: 'Audit log format' },
+            ],
+          },
+        ],
+      },
+    );
+    const [condBranch, fallbackBranch] = created.row.config.branches!;
+    const [supportTarget, oncallTarget] = condBranch.targets;
+    const [generalTarget, auditTarget] = fallbackBranch.targets;
+
+    // Retargeting the second target of the conditional branch preserves sibling target + both instructions
+    const retargeted = await upsertGenericWebhookRoute(db, created.row, {
+      channelId: 'chn_incidents',
+      id: oncallTarget.id,
+      threadId: 'cht_2',
+    });
+    expect(retargeted.route.id).toBe(oncallTarget.id);
+    expect(retargeted.row.config.branches![0]).toMatchObject({
+      condition: 'Paid user outage',
+      id: condBranch.id,
+      targets: [
+        {
+          channelId: 'chn_support',
+          id: supportTarget.id,
+          instructions: 'Support ticket format',
+        },
+        {
+          channelId: 'chn_incidents',
+          id: oncallTarget.id,
+          instructions: 'Oncall incident format',
+          threadId: 'cht_2',
+        },
+      ],
+    });
+
+    // Rejects legacy writes that would mutate shared branch condition or enabled state across siblings
+    await expect(
+      upsertGenericWebhookRoute(db, retargeted.row, {
+        channelId: 'chn_incidents',
+        id: oncallTarget.id,
+        instructions: 'Different condition that would overwrite sibling',
+        threadId: 'cht_2',
+      }),
+    ).rejects.toThrow(/multi-Channel branch/i);
+    await expect(
+      upsertGenericWebhookRoute(db, retargeted.row, {
+        channelId: 'chn_incidents',
+        enabled: false,
+        id: oncallTarget.id,
+        threadId: 'cht_2',
+      }),
+    ).rejects.toThrow(/multi-Channel branch/i);
+
+    // Retargeting one target of a multi-target fallback branch by its target id also preserves its sibling
+    const retargetedFallback = await upsertGenericWebhookRoute(db, retargeted.row, {
+      channelId: 'chn_lobby',
+      fallback: true,
+      id: generalTarget.id,
+    });
+    expect(retargetedFallback.row.config.branches![1].targets).toMatchObject([
+      { channelId: 'chn_lobby', id: generalTarget.id },
+      { channelId: 'chn_audit', id: auditTarget.id, instructions: 'Audit log format' },
+    ]);
+  });
 });
