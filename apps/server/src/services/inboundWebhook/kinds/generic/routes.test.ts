@@ -191,6 +191,35 @@ describe('piecewise if / else-if / else generic webhook branches', () => {
       }),
     ).rejects.toThrow(/Duplicate Channel/i);
 
+    await expect(
+      upsertGenericWebhookBranch(db, addedElseIf.row, {
+        condition: 'Duplicate target ID in same branch',
+        targets: [
+          { channelId: 'chn_support', id: 'tg_dup', instructions: 'Custom format' },
+          { channelId: 'chn_oncall', id: 'tg_dup' },
+        ],
+      }),
+    ).rejects.toThrow(/Duplicate target ID/i);
+
+    await expect(
+      createGenericWebhook(
+        db,
+        { userId },
+        {
+          agentId,
+          branches: [
+            {
+              condition: 'Duplicate target ID on create',
+              targets: [
+                { channelId: 'chn_support', id: 'tg_dup', instructions: 'Custom format' },
+                { channelId: 'chn_oncall', id: 'tg_dup' },
+              ],
+            },
+          ],
+        },
+      ),
+    ).rejects.toThrow(/Duplicate target ID/i);
+
     // Reorder conditional branches while keeping trailing else branch last
     const reordered = await reorderGenericWebhookBranches(db, addedElseIf.row, [
       paidBranch.id,

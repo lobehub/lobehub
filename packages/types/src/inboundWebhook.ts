@@ -740,6 +740,16 @@ const hasUniqueBranchTargets = (
   return true;
 };
 
+const hasUniqueBranchTargetIds = (targets: ReadonlyArray<{ id?: string }>): boolean => {
+  const ids = new Set<string>();
+  for (const target of targets) {
+    if (!target.id) continue;
+    if (ids.has(target.id)) return false;
+    ids.add(target.id);
+  }
+  return true;
+};
+
 export const InboundWebhookBranchTargetSchema = z
   .object({
     channelId: z.string().min(1),
@@ -774,6 +784,9 @@ export const InboundWebhookBranchSchema = z
   })
   .refine((branch) => hasUniqueBranchTargets(branch.targets), {
     message: 'Duplicate Channel or Thread target within the same branch.',
+  })
+  .refine((branch) => hasUniqueBranchTargetIds(branch.targets), {
+    message: 'Duplicate target ID within the same branch.',
   });
 
 export const InboundWebhookBranchInputSchema = z
@@ -790,6 +803,9 @@ export const InboundWebhookBranchInputSchema = z
   })
   .refine((branch) => hasUniqueBranchTargets(branch.targets), {
     message: 'Duplicate Channel or Thread target within the same branch.',
+  })
+  .refine((branch) => hasUniqueBranchTargetIds(branch.targets), {
+    message: 'Duplicate target ID within the same branch.',
   });
 
 /** Validation stays beside domain types so the standalone database layer owns no protocol logic. */
@@ -841,6 +857,9 @@ export const GenericWebhookConfigSchema = z
           message: `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches and one fallback branch.`,
         },
       )
+      .refine((branches) => new Set(branches.map((b) => b.id)).size === branches.length, {
+        message: 'Duplicate branch ID in webhook branches.',
+      })
       .optional(),
     delivery: InboundWebhookChannelDeliverySchema.optional(),
     identifier: z.string().regex(GENERIC_WEBHOOK_IDENTIFIER_PATTERN).optional(),

@@ -367,6 +367,23 @@ describe('Layer 2 webhook routes schema and helpers', () => {
     });
     expect(duplicateInSameBranch.success).toBe(false);
 
+    // Duplicate target ID across different channels within the SAME branch is rejected
+    const duplicateTargetIdInSameBranch = GenericWebhookConfigSchema.safeParse({
+      autoApprove: false,
+      branches: [
+        {
+          condition: 'Paid user issue',
+          id: 'br_paid',
+          targets: [
+            { channelId: 'chn_support', id: 'tg_same', instructions: 'Custom ticket' },
+            { channelId: 'chn_oncall', id: 'tg_same' },
+          ],
+        },
+      ],
+      topicMode: 'new',
+    });
+    expect(duplicateTargetIdInSameBranch.success).toBe(false);
+
     // Fallback branch cannot carry a condition
     const fallbackWithCondition = GenericWebhookConfigSchema.safeParse({
       autoApprove: false,

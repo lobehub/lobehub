@@ -159,6 +159,14 @@ const resolveBranchTargets = async (
       'route_limit',
       `A branch can have at most ${MAX_INBOUND_WEBHOOK_BRANCH_TARGETS} parallel Channel targets.`,
     );
+  const explicitIds = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.id) continue;
+    if (explicitIds.has(entry.id))
+      throw new GenericWebhookError('invalid_route', 'Duplicate target ID within the same branch.');
+    explicitIds.add(entry.id);
+  }
+  const usedIds = new Set<string>();
   const built: InboundWebhookBranchTarget[] = [];
   for (const entry of entries) {
     const checked = await resolveRouteTarget(db, scope, agentId, entry);
@@ -171,13 +179,20 @@ const resolveBranchTargets = async (
       ? previousTargets.find((prev) => prev.id === entry.id)
       : previousTargets.find((prev) => sameTarget(prev, checked));
     const enabled = entry.enabled ?? matchedPrev?.enabled;
-    built.push(
-      makeBranchTarget(checked, {
-        ...(enabled === false ? { enabled: false } : {}),
-        id: entry.id ?? matchedPrev?.id,
-        instructions: entry.instructions,
-      }),
-    );
+    const reusedPrevId =
+      !entry.id &&
+      matchedPrev?.id &&
+      !explicitIds.has(matchedPrev.id) &&
+      !usedIds.has(matchedPrev.id)
+        ? matchedPrev.id
+        : undefined;
+    const target = makeBranchTarget(checked, {
+      ...(enabled === false ? { enabled: false } : {}),
+      id: entry.id ?? reusedPrevId,
+      instructions: entry.instructions,
+    });
+    usedIds.add(target.id);
+    built.push(target);
   }
   return built;
 };
@@ -215,6 +230,7 @@ const buildInitialBranches = async (
       `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches.`,
     );
 
+  const usedBranchIds = new Set<string>();
   const built: InboundWebhookBranch[] = [];
   for (const entry of entries) {
     const condition = entry.condition?.trim();
@@ -225,12 +241,19 @@ const buildInitialBranches = async (
       );
     if (!entry.fallback && !condition)
       throw new GenericWebhookError('invalid_route', 'A conditional branch requires a condition.');
+    const branchId = entry.id || (entry.fallback ? DEFAULT_WEBHOOK_ELSE_BRANCH_ID : newBranchId());
+    if (
+      usedBranchIds.has(branchId) ||
+      (!entry.fallback && branchId === DEFAULT_WEBHOOK_ELSE_BRANCH_ID)
+    )
+      throw new GenericWebhookError('invalid_route', 'Duplicate branch ID in webhook branches.');
+    usedBranchIds.add(branchId);
     const targets = await resolveBranchTargets(db, scope, agentId, entry.targets);
     built.push({
       ...(!entry.fallback && condition ? { condition } : {}),
       ...(entry.enabled === false ? { enabled: false } : {}),
       ...(entry.fallback ? { fallback: true } : {}),
-      id: entry.id || (entry.fallback ? DEFAULT_WEBHOOK_ELSE_BRANCH_ID : newBranchId()),
+      id: branchId,
       targets,
     });
   }
