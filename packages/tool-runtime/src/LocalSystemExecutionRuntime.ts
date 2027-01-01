@@ -613,6 +613,7 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
   }: ExecuteCodeParams): Promise<BuiltinServerRuntimeOutput> {
     const failed = (content: string): BuiltinServerRuntimeOutput => ({
       content,
+      error: { message: content },
       state: { language, success: false } satisfies ExecuteCodeState,
       success: false,
     });
@@ -650,6 +651,7 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
           return failed(codeTooLong(code.length, 'that is too long for a command line here'));
         return {
           ...output,
+          error: output.error ?? { message: state?.error || output.content },
           state: { interpreter, language, success: false } satisfies ExecuteCodeState,
           success: false,
         };

@@ -212,6 +212,7 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
     expect(runCommand).not.toHaveBeenCalled();
     expect(output.success).toBe(false);
     expect(output.content).toContain('javascript, python');
+    expect(output.error).toMatchObject({ message: output.content });
   });
 
   it('refuses a snippet too long to travel in a command line', async () => {
@@ -225,6 +226,7 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
 
     expect(runCommand).not.toHaveBeenCalled();
     expect(output.content).toContain('writeFile');
+    expect(output.error).toMatchObject({ message: output.content });
   });
 
   it('is reachable through executeToolCall, anchored on the working directory', async () => {
@@ -282,6 +284,7 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
     expect(runCommand).toHaveBeenCalledTimes(1);
     expect(output.success).toBe(false);
     expect(output.content).toBe(error);
+    expect(output.error).toMatchObject({ message: error });
   });
 
   it('asks for a file when the system does not take so long a command line', async () => {

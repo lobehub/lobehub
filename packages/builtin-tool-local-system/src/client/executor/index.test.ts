@@ -293,6 +293,21 @@ describe('LocalSystemExecutor.runCommand', () => {
     expect(args.sandboxRoot).toBeUndefined();
   });
 
+  it('returns a structured error when rejecting an oversized snippet', async () => {
+    const result = await localSystemExecutor.executeCode({
+      code: 'x'.repeat(16_001),
+      description: 'Huge snippet',
+    });
+
+    expect(runCommandMock).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('writeFile');
+    expect(result.error).toMatchObject({
+      message: result.content,
+      type: 'PluginServerError',
+    });
+  });
+
   it('leaves an unfenced command without either sandbox field', async () => {
     // The historical path must not shift for agents that never opted in.
     await localSystemExecutor.runCommand(
