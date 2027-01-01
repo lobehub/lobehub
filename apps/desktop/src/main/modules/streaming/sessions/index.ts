@@ -592,11 +592,14 @@ export class StreamingRuntime {
     deviceId: string;
     deviceName?: string;
     relayOnly?: boolean;
+    /** Trust the publisher's changed identity key again once both screens showed the same digits. */
+    retrust?: boolean;
     udid?: string;
   }) {
     // The host is started once the gateway returns ICE servers, after it holds the window's port.
     const { host, sessionId } = this.sessions.openViewer(options.deviceId, {
       relayOnly: options.relayOnly,
+      retrust: options.retrust,
     });
     openViewerWindow({
       browsers: this.app.browserManager,

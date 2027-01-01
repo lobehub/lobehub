@@ -84,7 +84,7 @@ describe('the identity in a description payload', () => {
   const identity = {
     publicKey: vectors.publisher.publicKey,
     sig: vectors.publisher.signature,
-    v: 1,
+    v: 1 as const,
   };
 
   it('rides next to sdp and type, and is read back', () => {

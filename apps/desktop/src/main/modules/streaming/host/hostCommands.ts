@@ -17,6 +17,11 @@ export type HostCommand =
   | { type: 'start-loopback' }
   /** One end of a real session; signaling flows through the main process and Device Gateway. */
   | {
+      /**
+       * Viewer role: trusting the publisher's changed key again, so its hello asks the person
+       * there to compare the six digits.
+       */
+      confirmCode?: boolean;
       iceServers: IceServerInput[];
       /** Viewer role: connect through TURN only and log what the relay answers. */
       relayOnly?: boolean;

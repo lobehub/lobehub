@@ -82,6 +82,8 @@ export class ViewerBridge {
   constructor(
     private readonly port: MessagePortMain,
     private readonly options: {
+      /** Asks the publisher to compare digits: trusting its changed key again. */
+      confirmCode?: boolean;
       iceServers: IceServerInput[];
       onPeerState?: (state: string) => void;
       /** The publisher allowed this device unattended desktop access; keep this credential. */
@@ -245,6 +247,7 @@ export class ViewerBridge {
     if (!this.hello || !this.session.controlOpen) return;
     this.session.sendControl({
       android: true,
+      ...(this.options.confirmCode && { confirmCode: true }),
       decoders: this.hello.decoders,
       protocol: STREAM_PROTOCOL_VERSION,
       type: 'hello',

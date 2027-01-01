@@ -90,9 +90,12 @@ export default {
   'showcase.toolbar.ctaUpgrade': 'Get cloud machine',
   'streaming.access.accessibility.desc':
     'System Settings is open on {{name}}. Turn on LobeHub in the Accessibility list there, then try again.',
+  'streaming.access.consent.compareTitle': 'Compare the digits with {{name}}',
   'streaming.access.consent.expires': 'The request is declined after 30 seconds without an answer.',
   'streaming.access.consent.stepAllow':
     'Click “Allow”. To skip this next time, click “Always Allow This Device”.',
+  'streaming.access.consent.stepCompare':
+    '{{name}} shows six digits. Allow there only if they match the ones here.',
   'streaming.access.consent.stepFind':
     'On that computer, find the “Screen Streaming Request” window.',
   'streaming.access.consent.title': 'Allow viewing on {{name}}',
@@ -153,6 +156,10 @@ export default {
     "Remote view couldn't start on this computer. Update LobeHub and try again.",
   'streaming.ended.host_stopped':
     'Remote control on {{name}} stopped. It was turned off there, or the PC is restarting.',
+  'streaming.ended.identity_changed':
+    '{{name}} now proves its identity with a different key. If it was reinstalled, that is expected: compare the six digits on both screens to trust it again. Otherwise, someone may be pretending to be it.',
+  'streaming.ended.identity_invalid':
+    'The connection to {{name}} couldn’t prove who is on the other end, so it was closed. Try again later; if it keeps happening, something on the network may be tampering with it.',
   'streaming.ended.local_network_denied':
     "LobeHub can't reach your local network. If it's already on in System Settings → Privacy & Security → Local Network, restart LobeHub. Otherwise, turn it on there first.",
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
@@ -316,6 +323,10 @@ export default {
     'Allow each one once. It shows as Allowed here as soon as you do; LobeHub does not need to restart.',
   'streaming.hostPermissions.title': 'Remote view on this Mac',
   'streaming.hostPermissions.unavailable': 'Native streaming is not running on this Mac.',
+  'streaming.identity.retrust': 'Compare Digits and Trust Again',
+  'streaming.identity.unverified': 'Identity not verified',
+  'streaming.identity.unverifiedDesc':
+    '{{name}} runs an older LobeHub and can’t prove it is the device you think. You can view it this time, but it can’t allow this device from now on.',
   'streaming.keyboard.commandAsCtrl': 'Ctrl',
   'streaming.keyboard.commandAsWindows': 'Windows key',
   'streaming.keyboard.commandSends': '⌘ sends',

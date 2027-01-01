@@ -152,7 +152,7 @@ const startViewer = (
   signaling: SignalingChannel,
   iceServers: IceServerInput[],
   publisher?: PublisherController,
-  unattendedCredential?: string,
+  hello: { confirmCode?: boolean; unattendedCredential?: string } = {},
   onPeerState?: (state: string) => void,
 ) => {
   if (!viewerPort) throw new Error('viewer role needs the viewer window port first');
@@ -164,9 +164,10 @@ const startViewer = (
       emit({ state, type: 'peer-state' });
       port.postMessage({ state, type: 'connection' } satisfies HostToViewerMessage);
     },
+    confirmCode: hello.confirmCode,
     onUnattendedCredential: (credential) => emit({ credential, type: 'unattended-credential' }),
     signaling,
-    unattendedCredential,
+    unattendedCredential: hello.unattendedCredential,
   });
   viewerBridge = bridge;
   resources.push(bridge);
@@ -254,7 +255,10 @@ async function handleCommand(event: Electron.MessageEvent) {
             signaling,
             tunnel.servers,
             undefined,
-            command.unattendedCredential,
+            {
+              confirmCode: command.confirmCode,
+              unattendedCredential: command.unattendedCredential,
+            },
             (state) => {
               if (state !== 'connected') return;
               const message = `connected over ${bridge.session.link}`;
@@ -280,6 +284,10 @@ async function handleCommand(event: Electron.MessageEvent) {
       case 'identity': {
         if (command.unattendedCredential)
           viewerBridge?.setUnattendedCredential(command.unattendedCredential);
+        viewerPort?.postMessage({
+          identity: command.identity,
+          type: 'identity',
+        } satisfies HostToViewerMessage);
         break;
       }
       case 'signal': {

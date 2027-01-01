@@ -52,6 +52,20 @@ describe('ViewerClient source selection', () => {
     expect(client.getSnapshot().waiting).toBeUndefined();
   });
 
+  it('knows what the publisher identity showed, and shows the digits while the Mac compares them', async () => {
+    host.postMessage({ identity: { pairingCode: '503091', status: 'verified' }, type: 'identity' });
+    await fromHost({ state: 'pending', type: 'consent' });
+    expect(client.getSnapshot()).toMatchObject({
+      comparingCode: false,
+      consentPending: true,
+      identity: { pairingCode: '503091', status: 'verified' },
+    });
+    await fromHost({ state: 'confirm-code', type: 'consent' });
+    expect(client.getSnapshot()).toMatchObject({ comparingCode: true, consentPending: true });
+    await fromHost({ state: 'granted', type: 'consent' });
+    expect(client.getSnapshot()).toMatchObject({ comparingCode: false, consentPending: false });
+  });
+
   it('keeps which Simulator a device body belongs to', async () => {
     const body = {
       buttons: [],

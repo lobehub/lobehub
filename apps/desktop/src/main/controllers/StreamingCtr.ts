@@ -253,6 +253,8 @@ export default class StreamingCtr extends ControllerModule {
     deviceId: string;
     deviceName?: string;
     relayOnly?: boolean;
+    /** From the viewer's "identity changed" page: compare digits and trust the new key. */
+    retrust?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
     // Another Mac opens in its native viewer app, a Simulator of it too (shown first); while no

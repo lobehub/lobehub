@@ -192,6 +192,16 @@ describe('StreamingSessionManager device identity', () => {
       expect(peers.get(PUBLISHER)?.publicKey).toBe(vectors.publisher.publicKey);
     });
 
+    it('asks the publisher to compare digits when trusting a changed key again', () => {
+      open({ retrust: true });
+      expect(hosts[0].commands[0]).toEqual({
+        confirmCode: true,
+        iceServers: ICE,
+        role: 'viewer',
+        type: 'start',
+      });
+    });
+
     it('ends the session when a later offer drops the signature the first one had', () => {
       const { sessionId } = open();
       gateway.deliver(description('publisher', sessionId));

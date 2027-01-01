@@ -209,6 +209,7 @@ export class StreamingSessionManager {
       !session.relayUnavailable &&
       iceServers.some(({ urls }) => [urls].flat().some((url) => /^turns?:/i.test(url)));
     session.host.send({
+      ...(session.role === 'viewer' && session.retrust && { confirmCode: true }),
       iceServers,
       relayOnly: session.relayOnly,
       relayQuota: session.relayQuota,

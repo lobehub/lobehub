@@ -41,6 +41,8 @@ class ElectronStreamingService {
     deviceName?: string;
     /** Connect through TURN only (DevDock). */
     relayOnly?: boolean;
+    /** Compare digits with the streamed Mac and trust its changed identity key. */
+    retrust?: boolean;
     udid?: string;
   }) {
     return this.ipc.streaming.openStreamViewer(params);
