@@ -389,12 +389,14 @@ describe('a lost connection', () => {
   });
 
   it('does not signal a result that a second stream took', async () => {
-    const signal = vi.fn();
+    const signal = vi.fn(async () => status(SignalStatus.ACCEPTED));
     const { host, message, tool } = await start(signal);
-    const again = executeResult(host, message);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const again = host.execute(message, never);
+    expect((await again.next()).value?.kind.case).toBe('accepted');
+    // Whoever asks for what follows `Accepted` is waiting for the result from then on.
+    const rest = collect(again);
     tool.finish(ok);
-    expect((await again).content).toBe('done');
+    expect((await rest)[0].kind).toMatchObject({ case: 'result', value: { content: 'done' } });
     await drainAfterTasks();
     expect(signal).not.toHaveBeenCalled();
   });
@@ -663,9 +665,12 @@ describe('waiting for children', () => {
     const store = memoryStore();
     let going = 0;
     let most = 0;
+    const together = Promise.withResolvers<void>();
+    let work = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
     mockTool(async () => {
       most = Math.max(most, ++going);
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      if (going > 1) together.resolve();
+      await work();
       going -= 1;
       return ok;
     });
@@ -679,6 +684,8 @@ describe('waiting for children', () => {
       );
     await Promise.all(['a', 'b', 'c'].map((id) => send(id, true)));
     expect(most).toBe(1);
+    // However late the second one starts, the first is still at work.
+    work = () => together.promise;
     await Promise.all(['d', 'e', 'f'].map((id) => send(id, false)));
     expect(most).toBeGreaterThan(1);
   });
