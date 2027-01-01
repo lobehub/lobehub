@@ -17,8 +17,6 @@ import type { resolveForegroundInterventionConfig } from '@/server/services/aiAg
 
 export interface InboundWebhookContext<K extends InboundWebhookKind = InboundWebhookKind> {
   db: LobeChatDatabase;
-  /** Request-local kind gate snapshot, evaluated for row.userId by a batch/check caller. */
-  featureEnabled?: boolean;
   model: InboundWebhookModel;
   row: InboundWebhookViewOf<K>;
 }
@@ -101,7 +99,6 @@ export interface InboundWebhookKindHandler<K extends InboundWebhookKind = Inboun
    * events. One wake runs one group; each group has its own 10-second window.
    */
   groupKey: (row: InboundWebhookViewOf<K>, signal: SignalItem) => string;
-  isEnabled: (userId: string) => Promise<boolean>;
   maintain?: (ctx: InboundWebhookContext<K>) => Promise<void>;
   /** After a new delivery is stored, before it is acknowledged (e.g. advance a stream cursor). */
   onPersisted?: (ctx: InboundWebhookContext<K>, event: NormalizedWebhookEvent) => Promise<void>;

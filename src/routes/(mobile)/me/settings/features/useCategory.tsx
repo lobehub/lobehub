@@ -69,7 +69,6 @@ export const useCategory = (): CategoryGroup[] => {
   const { t } = useTranslation(['setting', 'auth', 'discover', 'labs', 'subscription']);
   const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const codingPlansTab = useCodingPlansTab();
 
   return useMemo(() => {
@@ -176,18 +175,16 @@ export const useCategory = (): CategoryGroup[] => {
         label: t('discover:tab.mcp'),
         onClick: () => navigate(MARKETPLACE_INSTALLED_MCP_PATH),
       },
-      enableWebhook &&
-        makeItem({
-          icon: ZapIcon,
-          key: SettingsTabs.Automations,
-          label: t('setting:tab.automations'),
-        }),
-      enableWebhook &&
-        makeItem({
-          icon: WebhookIcon,
-          key: SettingsTabs.Webhooks,
-          label: t('setting:tab.webhooks'),
-        }),
+      makeItem({
+        icon: ZapIcon,
+        key: SettingsTabs.Automations,
+        label: t('setting:tab.automations'),
+      }),
+      makeItem({
+        icon: WebhookIcon,
+        key: SettingsTabs.Webhooks,
+        label: t('setting:tab.webhooks'),
+      }),
     ].filter((item): item is CategoryItem => Boolean(item));
 
     const system: CategoryItem[] = [
@@ -219,7 +216,6 @@ export const useCategory = (): CategoryGroup[] => {
   }, [
     t,
     enableBusinessFeatures,
-    enableWebhook,
     codingPlansTab,
     hideDocs,
     showApiKeyManage,

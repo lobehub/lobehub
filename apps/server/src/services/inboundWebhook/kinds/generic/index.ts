@@ -4,7 +4,6 @@ import { RequestTrigger } from '@lobechat/types';
 import type { InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';
 
-import { isWebhookEnabled } from '../../featureGate';
 import type { InboundWebhookKindHandler } from '../types';
 import { parseGenericDelivery } from './delivery';
 import { presentedToken, tokenMatches } from './token';
@@ -38,7 +37,6 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
       : { body: { id, status: 'accepted' }, status: 202 },
   canCheck: false,
   groupKey: groupKeyOf,
-  isEnabled: isWebhookEnabled,
   async parseDelivery(ctx, request) {
     if (ctx.row.status === 'paused')
       return { response: { error: 'Webhook is paused' }, status: 409 };

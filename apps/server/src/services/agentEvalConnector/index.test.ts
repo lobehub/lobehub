@@ -24,6 +24,7 @@ import {
 const mocked = vi.hoisted(() => ({
   callTool: vi.fn(),
   fetch: vi.fn(),
+  getEventsCapability: vi.fn(),
   listRawTools: vi.fn(),
   gateKeeper: {
     decrypt: vi.fn(async (ciphertext: string) => ({

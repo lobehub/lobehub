@@ -30,7 +30,6 @@ interface RouterTestContext {
 
 const boundary = vi.hoisted(() => ({
   canEdit: vi.fn(),
-  enabled: vi.fn(),
   limits: vi.fn(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
@@ -43,9 +42,6 @@ vi.mock('@/envs/app', async (importOriginal) => {
 });
 vi.mock('@/business/server/inboundWebhookLimits', () => ({
   getInboundWebhookLimits: boundary.limits,
-}));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: boundary.enabled,
 }));
 vi.mock('@/server/services/resourcePermission', () => ({
   assertCanEditResource: boundary.canEdit,
@@ -118,7 +114,6 @@ const callWith = (id: string, key?: string) =>
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  boundary.enabled.mockResolvedValue(true);
   boundary.canEdit.mockResolvedValue(undefined);
   boundary.limits.mockResolvedValue(null);
   await db.delete(users);
@@ -246,10 +241,7 @@ describe('generic webhook management', () => {
     expect(await caller().list({ kind: 'mcp_events' })).toEqual([]);
   });
 
-  it('refuses to create while the feature is off, or for an agent the caller cannot edit', async () => {
-    boundary.enabled.mockResolvedValueOnce(false);
-    await expect(caller().create({ agentId })).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
+  it('refuses to create for an agent the caller cannot edit', async () => {
     boundary.canEdit.mockRejectedValueOnce(new TRPCError({ code: 'FORBIDDEN' }));
     await expect(inWorkspace(colleague).create({ agentId: `${agentId}-ws` })).rejects.toMatchObject(
       { code: 'FORBIDDEN' },

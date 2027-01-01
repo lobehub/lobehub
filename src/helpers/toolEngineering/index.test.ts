@@ -221,7 +221,6 @@ let mockServerConfig: { toolNameMaxLength?: number } = {};
 let mockFeatureFlags: {
   enableArtboard?: boolean;
   enableDashboard?: boolean;
-  enableWebhook?: boolean;
 } = {};
 
 vi.mock('@/store/serverConfig', () => ({
@@ -352,7 +351,7 @@ describe('toolEngineering', () => {
       [ArtboardManifest.identifier, true],
       [WebhookManifest.identifier, false],
     ])('lets a run the browser executes activate %s: %s', (toolId, offered) => {
-      mockFeatureFlags = { enableArtboard: true, enableWebhook: true };
+      mockFeatureFlags = { enableArtboard: true };
       const engine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
       expect(engine.getAllPluginManifests().has(toolId)).toBe(offered);
     });

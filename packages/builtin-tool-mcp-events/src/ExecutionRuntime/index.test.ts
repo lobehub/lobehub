@@ -220,19 +220,13 @@ describe('MCP Events execution: the whole agent', () => {
     });
   });
 
-  it('passes the manager codes through, reading its disabled as feature_disabled', async () => {
+  it('passes the manager codes through', async () => {
     const { manager, runtime } = createRuntime();
     manager.check.mockRejectedValue(
       Object.assign(new Error('Wait 30 seconds before checking again.'), { code: 'rate_limited' }),
     );
     expect((await runtime.checkSubscription({ subscriptionId: ID })).state.error.code).toBe(
       'rate_limited',
-    );
-    manager.list.mockRejectedValue(
-      Object.assign(new Error('Webhooks are not enabled.'), { code: 'disabled' }),
-    );
-    expect((await runtime.listSubscriptions({ scope: 'agent' })).state.error.code).toBe(
-      'feature_disabled',
     );
   });
 });

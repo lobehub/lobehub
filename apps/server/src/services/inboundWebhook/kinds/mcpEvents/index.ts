@@ -7,7 +7,6 @@ import { connectorSessionOwner } from '@/server/services/connector/sessionOwner'
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
 import { mcpService } from '@/server/services/mcp';
 
-import { isWebhookEnabled } from '../../featureGate';
 import { verifyInboundWebhook } from '../../verification';
 import type { InboundWebhookKindHandler } from '../types';
 import { handleMcpEventDelivery, isVerificationEnvelope } from './delivery';
@@ -25,7 +24,6 @@ export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
   expiresAt: (row) => row.state.refreshBefore ?? null,
   /** All events of a subscription run in its one Topic. */
   groupKey: () => 'events',
-  isEnabled: isWebhookEnabled,
   maintain: maintainMcpSubscription,
   async onPersisted({ model, row }, event) {
     if (event.cursor !== undefined)
@@ -68,7 +66,7 @@ export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
       if (name === 'NotFound' || name === 'Unsupported') {
         if (!(await ctx.ownsClaim())) return { outcome: 'deferred' };
         try {
-          const kindCtx = { db, featureEnabled: true, model, row };
+          const kindCtx = { db, model, row };
           const { fresh } = await connectorAsSubscriber(kindCtx);
           const available = await mcpService.listEvents(buildConnectorMcpParams(fresh), {
             owner: connectorSessionOwner(fresh, row),

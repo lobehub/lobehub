@@ -31,7 +31,6 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveConnectorAccount } from '@/server/services/connector/links';
 import { connectorSessionOwner } from '@/server/services/connector/sessionOwner';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
-import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
 import { isPublicHttpsUrl } from '@/server/utils/publicHttpsUrl';
 
@@ -58,8 +57,6 @@ export class McpEventsService {
     topicId?: string,
     channelOrigin?: { operationId?: string },
   ) {
-    if (!(await isWebhookEnabled(this.userId)))
-      throw new McpEventsServiceError('feature_disabled', 'MCP Events is disabled.');
     if (!(await new AgentModel(this.db, this.userId, this.workspaceId).existsById(agentId)))
       throw new McpEventsServiceError('forbidden', 'This agent is not available.');
     let channel: { channelId: string; threadId: string | null } | undefined;

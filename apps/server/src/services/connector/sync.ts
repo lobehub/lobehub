@@ -30,7 +30,6 @@ import { createMCPError } from '@/libs/mcp/types';
 import { inferCrudType } from '@/libs/mcp/utils';
 import { resolveConnectorToolPermission } from '@/server/routers/lambda/_helpers/connectorToolPermission';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
 import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
@@ -277,7 +276,7 @@ export interface ConnectorToolListingAccount {
 
 export interface ConnectorToolListing extends ConnectorToolListingAccount {
   /**
-   * Whether the server offers MCP Events webhooks, when asked (the `webhook` flag is on). A
+   * Whether the server offers MCP Events webhooks, when asked. A
    * connector listed through a device never offers them: webhooks need a server the cloud reaches.
    */
   events?: { supported: boolean };
@@ -332,7 +331,6 @@ export const listConnectorToolSyncInputs = async (
   const { link } = account;
   connector = account.connector;
 
-  const mcpEvents = await isWebhookEnabled(ctx.userId);
   let events: ConnectorToolListing['events'];
   const listAccount = async (resolved: typeof account) => {
     const mcpParams = buildConnectorMcpParams(resolved.connector);
@@ -342,16 +340,16 @@ export const listConnectorToolSyncInputs = async (
         deviceTools ??
         (await mcpService.listRawTools(mcpParams, {
           mcpApps: true,
-          mcpEvents,
+          mcpEvents: true,
           owner: connectorSessionOwner(resolved.connector, ctx),
           ...(options.refreshCatalog && { refreshCatalog: true }),
         }));
-      if (mcpEvents && !events) {
+      if (!events) {
         events = deviceTools
           ? { supported: false }
           : await mcpService.getEventsCapability(mcpParams, {
               mcpApps: true,
-              mcpEvents,
+              mcpEvents: true,
               owner: connectorSessionOwner(resolved.connector, ctx),
             });
       }

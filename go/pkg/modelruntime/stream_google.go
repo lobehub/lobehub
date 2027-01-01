@@ -238,6 +238,10 @@ func (s *modelStream) googleStreamError(e *ModelError, seen bool) *js.Object {
 			"message", e.Message, "name", "AbortError", "type", "StreamChunkError")
 	}
 	parsed, kind := parseGoogleError(e.Message)
+	// An ApiError is what the vendor reported, whatever its text says of a connection.
+	if kind == "ProviderBizError" && e.Name != "ApiError" && e.upstreamDisconnect() {
+		kind = "ProviderStreamInterrupted"
+	}
 	body := js.Obj()
 	if list, ok := js.AsArray(parsed); ok {
 		for i, item := range list {

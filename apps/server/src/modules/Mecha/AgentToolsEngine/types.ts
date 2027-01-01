@@ -122,7 +122,7 @@ export interface ServerCreateAgentToolsEngineParams {
   globalMemoryEnabled?: boolean;
   /** Whether agent has enabled knowledge bases */
   hasEnabledKnowledgeBases?: boolean;
-  /** An available enabled HTTP connector supports events and the webhook flag is on. */
+  /** An available enabled HTTP connector supports events. */
   hasEventConnector?: boolean;
   /**
    * Whether the executing agent owns an identity account (e.g. a mail

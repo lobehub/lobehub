@@ -25,7 +25,9 @@ import {
 } from './marketplaceInstall';
 import { syncConnectorToolsById } from './sync';
 
-vi.mock('@/server/services/mcp', () => ({ mcpService: { listRawTools: vi.fn() } }));
+vi.mock('@/server/services/mcp', () => ({
+  mcpService: { getEventsCapability: vi.fn(), listRawTools: vi.fn() },
+}));
 const gateway = vi.hoisted(() => ({ isConfigured: false }));
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: gateway }));
 vi.mock('@/server/services/mcp/deviceTunnel', () => ({ listMcpToolsOnDevice: vi.fn() }));

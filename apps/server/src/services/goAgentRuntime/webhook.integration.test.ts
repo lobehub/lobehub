@@ -58,9 +58,6 @@ vi.mock('@/server/services/inboundWebhook/assertRouteDelivery', async (original)
   const { assertRouteDelivery } = await original<typeof RouteDelivery>();
   return { assertRouteDelivery: vi.fn(assertRouteDelivery) };
 });
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: async () => true,
-}));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => vault },
 }));
