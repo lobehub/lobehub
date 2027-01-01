@@ -410,28 +410,11 @@ export const openaiChatModels: AIChatModelCard[] = [
     isOfficial: true,
     knowledgeCutoff: '2026-02',
     maxOutput: 128_000,
+    /** @see https://developers.openai.com/api/docs/pricing */
     pricing: {
       units: [
         {
           name: 'textInput',
-          strategy: 'tiered',
-          tiers: [
-            { rate: 4, upTo: 272_000 },
-            { rate: 8, upTo: 'infinity' },
-          ],
-          unit: 'millionTokens',
-        },
-        {
-          name: 'textInput_cacheRead',
-          strategy: 'tiered',
-          tiers: [
-            { rate: 0.4, upTo: 272_000 },
-            { rate: 0.8, upTo: 'infinity' },
-          ],
-          unit: 'millionTokens',
-        },
-        {
-          name: 'textInput_cacheWrite',
           strategy: 'tiered',
           tiers: [
             { rate: 5, upTo: 272_000 },
@@ -440,11 +423,29 @@ export const openaiChatModels: AIChatModelCard[] = [
           unit: 'millionTokens',
         },
         {
+          name: 'textInput_cacheRead',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 0.5, upTo: 272_000 },
+            { rate: 1, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'textInput_cacheWrite',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 6.25, upTo: 272_000 },
+            { rate: 12.5, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
           name: 'textOutput',
           strategy: 'tiered',
           tiers: [
-            { rate: 20, upTo: 272_000 },
-            { rate: 30, upTo: 'infinity' },
+            { rate: 30, upTo: 272_000 },
+            { rate: 45, upTo: 'infinity' },
           ],
           unit: 'millionTokens',
         },
