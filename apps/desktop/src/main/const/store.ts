@@ -50,6 +50,7 @@ export const STORE_DEFAULTS: ElectronMainStore = {
   skillAutoSyncAccounts: [],
   skillSyncRecords: {},
   storagePath: appStorageDir,
+  streamingPeerIdentities: {},
   streamingUnattendedViewers: {},
   streamingViewerCredentials: {},
   themeMode: 'system',
