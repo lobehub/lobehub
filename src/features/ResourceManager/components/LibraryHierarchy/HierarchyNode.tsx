@@ -1,7 +1,8 @@
 'use client';
 
 import { DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
-import { Block, cx, Flexbox, Icon, Input, stopPropagation, toast, Tooltip } from '@lobehub/ui';
+import { Block, Flexbox, Icon, Input, stopPropagation, toast, Tooltip } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { FileText, FolderIcon, FolderOpenIcon, LockIcon } from 'lucide-react';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +34,7 @@ import { useFileItemDropdown } from '../Explorer/ItemDropdown/useFileItemDropdow
 import FolderAddButton from './FolderAddButton';
 import HierarchyNodeMenuButton from './HierarchyNodeMenuButton';
 import HierarchyNodeToggle from './HierarchyNodeToggle';
+import { treeItemMarker } from './markers.stylex';
 import { isRowOwnClick, resolveFolderRowClick } from './rowClick';
 import { isHierarchyNodeActive, resolveDeletedFolderRedirect } from './selection';
 import { styles } from './styles';
@@ -329,13 +331,16 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
             height={metrics.rowHeight}
             paddingInline={metrics.paddingInline}
             variant={isActive ? 'filled' : 'borderless'}
-            className={cx(
-              styles.treeItem,
-              dropPosition === 'inside' && styles.fileItemDragOver,
-              dropPosition === 'before' && styles.dropBefore,
-              dropPosition === 'after' && styles.dropAfter,
-              isDragging && styles.dragging,
-            )}
+            className={
+              stylex.props(
+                styles.treeItem,
+                treeItemMarker,
+                dropPosition === 'inside' && styles.fileItemDragOver,
+                dropPosition === 'before' && styles.dropBefore,
+                dropPosition === 'after' && styles.dropAfter,
+                isDragging && styles.dragging,
+              ).className
+            }
             style={{
               ...(metrics.radius === undefined ? undefined : { borderRadius: metrics.radius }),
               paddingInlineStart: level * 12 + metrics.paddingInline,
@@ -433,13 +438,16 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
           height={metrics.rowHeight}
           paddingInline={metrics.paddingInline}
           variant={isActive ? 'filled' : 'borderless'}
-          className={cx(
-            styles.treeItem,
-            isDragging && styles.dragging,
-            dropPosition === 'inside' && styles.fileItemDragOver,
-            dropPosition === 'before' && styles.dropBefore,
-            dropPosition === 'after' && styles.dropAfter,
-          )}
+          className={
+            stylex.props(
+              styles.treeItem,
+              treeItemMarker,
+              isDragging && styles.dragging,
+              dropPosition === 'inside' && styles.fileItemDragOver,
+              dropPosition === 'before' && styles.dropBefore,
+              dropPosition === 'after' && styles.dropAfter,
+            ).className
+          }
           style={{
             ...(metrics.radius === undefined ? undefined : { borderRadius: metrics.radius }),
             paddingInlineStart: level * 12 + metrics.paddingInline,
