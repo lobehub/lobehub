@@ -18,11 +18,6 @@ vi.mock('@lobechat/electron-client-ipc', () => ({
   useWatchBroadcast: (event: string, handler: () => void) => mocks.handlers.set(event, handler),
 }));
 
-vi.mock('@lobehub/ui', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  createStaticStyles: () => ({ clock: 'clock', root: 'root' }),
-}));
-
 vi.mock('@/features/NavPanel/ToggleLeftPanelButton', () => ({ default: () => null }));
 vi.mock('@/features/NavPanel/useShowLeftPanel', () => ({
   useIsFullscreenRoute: () => mocks.isFullscreenRoute,
@@ -95,7 +90,7 @@ describe('NavigationBar tray broadcasts', () => {
 
   it('keeps titlebar navigation width animatable when the sidebar is collapsed', () => {
     const { container, unmount } = render(<NavigationBar />);
-    const navigationBar = container.querySelector('.root') as HTMLElement;
+    const navigationBar = container.querySelector('[data-width]') as HTMLElement;
 
     expect(navigationBar).toHaveStyle({ width: '150px' });
     unmount();
@@ -104,7 +99,7 @@ describe('NavigationBar tray broadcasts', () => {
     mocks.leftPanelWidth = 280;
     const expanded = render(<NavigationBar />);
 
-    expect(expanded.container.querySelector('.root')).toHaveStyle({ width: '268px' });
+    expect(expanded.container.querySelector('[data-width]')).toHaveStyle({ width: '268px' });
   });
 
   it('collapses with the hidden sidebar on a full screen route', () => {
@@ -113,7 +108,7 @@ describe('NavigationBar tray broadcasts', () => {
     mocks.isFullscreenRoute = true;
     const { container } = render(<NavigationBar />);
 
-    expect(container.querySelector('.root')).toHaveStyle({ width: '150px' });
+    expect(container.querySelector('[data-width]')).toHaveStyle({ width: '150px' });
   });
 
   it('follows the sidebar width without a transition while it is being resized', () => {
@@ -121,13 +116,13 @@ describe('NavigationBar tray broadcasts', () => {
     mocks.leftPanelWidth = 280;
     const idle = render(<NavigationBar />);
 
-    expect(idle.container.querySelector('.root')).not.toHaveAttribute('data-resizing');
+    expect(idle.container.querySelector('[data-width]')).not.toHaveAttribute('data-resizing');
     idle.unmount();
 
     mocks.navPanelResizing = true;
     const resizing = render(<NavigationBar />);
 
-    expect(resizing.container.querySelector('.root')).toHaveAttribute('data-resizing');
+    expect(resizing.container.querySelector('[data-width]')).toHaveAttribute('data-resizing');
   });
 
   it('reserves the traffic light inset on macOS when the sidebar is collapsed', async () => {
@@ -137,6 +132,6 @@ describe('NavigationBar tray broadcasts', () => {
 
     const { container } = render(<MacNavigationBar />);
 
-    expect(container.querySelector('.root')).toHaveStyle({ width: '184px' });
+    expect(container.querySelector('[data-width]')).toHaveStyle({ width: '184px' });
   });
 });
