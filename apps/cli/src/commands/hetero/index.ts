@@ -749,9 +749,9 @@ const exec = async (options: ExecOptions): Promise<void> => {
       dumpAttempt?.writeStderr(chunk);
     });
     handle.stderr.pipe(process.stderr);
-    let exited = false;
+    let drained = false;
     const terminalErrorStop = createTerminalErrorStopGuard({
-      isDone: () => exited || interrupted,
+      isDone: () => drained || interrupted,
       onSignal: (sig, graceMs) => {
         if (sig === 'SIGTERM') {
           log.info(`Agent did not exit within ${graceMs}ms after terminal error; sending SIGTERM`);
@@ -769,10 +769,6 @@ const exec = async (options: ExecOptions): Promise<void> => {
         stderrContent += `${stderrContent ? '\n' : ''}${message}`;
       }
       return { code: 1, signal: null as NodeJS.Signals | null };
-    });
-    void exit.finally(() => {
-      exited = true;
-      terminalErrorStop.clear();
     });
 
     // Stream events (steering Claude Code, native Codex or Antigravity, see withHeteroSteer); each is optionally written as JSONL
@@ -869,6 +865,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
           // best-effort
         }
       }
+      drained = true;
       terminalErrorStop.clear();
       await dumpAttempt?.close();
       try {
@@ -880,8 +877,9 @@ const exec = async (options: ExecOptions): Promise<void> => {
     }
 
     const { code, signal } = await exit;
-    terminalErrorStop.clear();
     await stderrEnded;
+    drained = true;
+    terminalErrorStop.clear();
     await dumpAttempt?.close();
     try {
       await drainCancellation();

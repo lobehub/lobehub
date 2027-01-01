@@ -184,6 +184,52 @@ describe('hetero exec wind-down after a terminal error event', () => {
     expect(exitCode).toBe('__exit__1');
   });
 
+  it('keeps SIGKILL escalation armed when leader exits on SIGTERM but a descendant still holds stdio open', async () => {
+    let resolveExit!: (v: { code: number | null; signal: NodeJS.Signals | null }) => void;
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolve) => {
+        resolveExit = resolve;
+      },
+    );
+    let releaseDescendant!: () => void;
+    const descendantDone = new Promise<void>((resolve) => {
+      releaseDescendant = resolve;
+    });
+    const stderr = new PassThrough();
+    const signals: Array<NodeJS.Signals | undefined> = [];
+    const kill = vi.fn((signal?: NodeJS.Signals) => {
+      signals.push(signal);
+      if (signal === 'SIGTERM') {
+        // Leader exits on SIGTERM, but a descendant keeps stdout/stderr open.
+        resolveExit({ code: null, signal: 'SIGTERM' });
+      } else if (signal === 'SIGKILL') {
+        stderr.end();
+        releaseDescendant();
+      }
+    });
+
+    mockSpawnAgent.mockResolvedValue({
+      events: {
+        async *[Symbol.asyncIterator]() {
+          yield rateLimitEvent;
+          await descendantDone;
+        },
+      },
+      exit: exited,
+      kill,
+      pid: 23_459,
+      stderr,
+    });
+
+    const exitCode = await runExec();
+
+    expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(mockHeteroFinishMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ result: 'error' }),
+    );
+    expect(exitCode).toBe('__exit__1');
+  });
+
   it('does not signal the child when it exits before the grace window', async () => {
     const stderr = new PassThrough();
     stderr.end();

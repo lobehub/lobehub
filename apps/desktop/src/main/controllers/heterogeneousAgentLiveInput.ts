@@ -88,8 +88,12 @@ export const createLiveCliTerminalErrorGuard = ({
   sessionId: string;
 }): TerminalErrorStopGuard => {
   let exited = false;
+  let stdoutDone = !proc.stdout || proc.stdout.readableEnded || proc.stdout.destroyed;
+  let stderrDone = !proc.stderr || proc.stderr.readableEnded || proc.stderr.destroyed;
+  const isDrained = () => exited && stdoutDone && stderrDone;
+
   const guard = createTerminalErrorStopGuard({
-    isDone: () => exited || isCancelled(),
+    isDone: () => isDrained() || isCancelled(),
     onSignal: (signal, graceMs) => {
       if (signal === 'SIGTERM') {
         logger.info('Agent did not exit after terminal error; sending SIGTERM:', {
@@ -104,22 +108,38 @@ export const createLiveCliTerminalErrorGuard = ({
       }
     },
     signal: (sig) => {
-      if (sig === 'SIGTERM') {
-        killProcessTree(proc, 'SIGTERM');
-      } else if (proc.pid) {
+      if (sig === 'SIGKILL' && proc.pid) {
         killProcessTreeByPid(proc.pid, 'SIGKILL');
-      } else {
-        try {
-          proc.kill('SIGKILL');
-        } catch {
-          // already exited
-        }
+        return;
       }
+      killProcessTree(proc, sig);
     },
   });
+
+  const clearIfDrained = () => {
+    if (isDrained()) guard.clear();
+  };
+  const markStdoutDone = () => {
+    stdoutDone = true;
+    clearIfDrained();
+  };
+  const markStderrDone = () => {
+    stderrDone = true;
+    clearIfDrained();
+  };
+
+  // Keep escalation armed until both the leader exits and stdio drains, so a
+  // descendant still holding inherited stdout/stderr after SIGTERM gets SIGKILL.
   proc.once('exit', () => {
     exited = true;
-    guard.clear();
+    clearIfDrained();
   });
+  proc.stdout?.once('end', markStdoutDone);
+  proc.stdout?.once('close', markStdoutDone);
+  proc.stdout?.once('error', markStdoutDone);
+  proc.stderr?.once('end', markStderrDone);
+  proc.stderr?.once('close', markStderrDone);
+  proc.stderr?.once('error', markStderrDone);
+
   return guard;
 };
