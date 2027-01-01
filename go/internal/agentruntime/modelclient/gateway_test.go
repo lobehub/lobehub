@@ -268,6 +268,78 @@ func TestGatewayMovesThroughEveryChannel(t *testing.T) {
 	}
 }
 
+// Every channel refuses the address of the image, and then the image itself.
+func TestGatewayAsksEveryChannelForTheImages(t *testing.T) {
+	const channels = 9
+	for name, test := range map[string]struct{ ids, sameBody, works bool }{
+		"only the last one works":     {true, false, true},
+		"none works":                  {true, false, false},
+		"one body for all":            {true, true, false},
+		"no ids":                      {false, false, false},
+		"no ids and one body for all": {false, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			route := func(at int) *agentruntimev1.ModelRoute {
+				out := paid("openai", "m", fmt.Sprint("v", at))
+				if test.sameBody {
+					out.Revision = "v"
+				}
+				out.ChannelId = ""
+				if test.ids {
+					out.ChannelId = fmt.Sprint("c-", at)
+				}
+				out.OptionsJson = fmt.Sprintf(`{"baseURL":"https://relay-%d.test/v1"}`, at)
+				return out
+			}
+			at, asked := 1, 0
+			u, w := gated(t, nil)
+			w.answers = func(out http.ResponseWriter, r *http.Request) {
+				if r.URL.Host == "files" {
+					sendsPicture(out)
+					return
+				}
+				asked++
+				body, _ := io.ReadAll(r.Body)
+				inline := strings.Contains(string(body), "base64")
+				switch {
+				case at == channels && inline && test.works:
+					greet(out)
+					return
+				case at == channels && inline:
+					out.Header().Set(channelHeader, route(at).ChannelId)
+					out.Header().Set(errorBodyHeader, marked)
+					out.WriteHeader(400)
+					_, _ = io.WriteString(out, `{"error":{"message":"the last one cannot read it"}}`+string(errorBody)+`{"traceId":"log"}`)
+					return
+				case inline:
+					at++
+				}
+				next, _ := protojson.Marshal(route(at))
+				out.Header().Set(gatewayHeader, "route")
+				out.WriteHeader(409)
+				_, _ = fmt.Fprintf(out, `{"route":%s,"inlineImages":%t}`, next, !inline)
+			}
+			completion, err := u.Call(t.Context(), pictured(route(1)), none)
+			if asked != 2*channels {
+				t.Errorf("%d requests, last error %v", asked, err)
+			}
+			if test.works {
+				if err != nil || completion.Content != "hello" {
+					t.Fatal(completion, err)
+				}
+				return
+			}
+			failure := failureOf(t, err)
+			if !strings.Contains(fmt.Sprint(failure), "the last one cannot read it") {
+				t.Error(failure)
+			}
+			if got := string(js.Stringify(failure.Detail.Get("_responseBody"))); got != `{"traceId":"log"}` {
+				t.Error(got)
+			}
+		})
+	}
+}
+
 func TestGatewayThatNeverAgrees(t *testing.T) {
 	for body, requests := range map[string]int{
 		`{"route":{"provider":"lobehub","model":"m","apiType":"openai","billed":true}}`: 2 + returns, `{"route":{"somethingNew":1}}`: 1, `{}`: 1,

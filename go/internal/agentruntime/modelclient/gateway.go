@@ -160,13 +160,14 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 	}
 }
 
-// channelOf tells the channels of one call apart. One without an id is known by what
-// its requests need: the gateway goes on by itself between those that need the same.
+// channelOf tells the channels of one call apart. One without an id is known by its
+// address and by what its requests need. The address counts as well: after a channel
+// refused an image, the gateway names the next one even when that needs the same.
 func channelOf(route *agentruntimev1.ModelRoute) string {
 	if id := route.GetChannelId(); id != "" {
 		return "id\x00" + route.GetRouterId() + "\x00" + id
 	}
-	return "revision\x00" + route.GetRouterId() + "\x00" + route.GetRevision()
+	return "revision\x00" + route.GetRouterId() + "\x00" + route.GetRevision() + "\x00" + route.GetOptionsJson()
 }
 
 // routed is the error of an answer that a vendor began, as the router of the
