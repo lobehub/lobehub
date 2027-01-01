@@ -231,6 +231,7 @@ export async function inboundWebhookItems(
                 channelId: route.channelId,
                 channelTitle: routeChannel ? routeChannel.title : null,
                 enabled: route.enabled !== false,
+                ...(route.fallback && { fallback: true }),
                 id: route.id,
                 instructions: route.instructions ?? '',
                 ...(routeChannel?.isDirect ? { isDirect: true } : {}),

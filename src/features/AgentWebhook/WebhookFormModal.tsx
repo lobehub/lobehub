@@ -86,6 +86,7 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
         ? draftRoutes.map((draft) => ({
             channelId: draft.channelId,
             enabled: draft.enabled,
+            ...(draft.fallback && { fallback: true }),
             ...(draft.instructions.trim() && { instructions: draft.instructions.trim() }),
             ...(draft.threadId && { threadId: draft.threadId }),
           }))

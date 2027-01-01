@@ -9,11 +9,15 @@ import {
   isInboundWebhookOfKind,
   normalizeGenericWebhookRoutes,
   RequestTrigger,
+  webhookRouteMode,
 } from '@lobechat/types';
+import { and, eq, exists, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
 
 import { deliverWebhookRouteToChannel } from '@/business/server/channel/runDelivery';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
+import { signalDecisions, signals } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   webhookOperationGrantSchema,
@@ -44,7 +48,8 @@ const errorResult = (code: string, message: string): BuiltinServerRuntimeOutput 
  * 1. The waker granted this running operation its routes, not a message or trigger label.
  * 2. Operation, caller, grant, and current webhook must agree on the actor, agent and workspace.
  * 3. Only routes that are still active and unchanged since this wake may be used.
- * 4. Idempotent per `(operationId, toolCallId)` via `requestKey`.
+ * 4. An event can take multiple matching routes or the fallback routes, never both.
+ * 5. Idempotent per event and route for fallback runs, otherwise per tool call.
  */
 export class WebhookDeliveryServerRuntime {
   constructor(private readonly ctx: WebhookDeliveryContext) {}
@@ -85,16 +90,78 @@ export class WebhookDeliveryServerRuntime {
     )
       return errorResult('forbidden', 'Webhook does not belong to this operation.');
 
-    const route = activeWebhookRoutes({
+    const routes = activeWebhookRoutes({
       routes: normalizeGenericWebhookRoutes(row.config),
-    }).find((r) => r.id === routeId);
+    });
+    const route = routes.find((r) => r.id === routeId);
     if (!route || !grant.routeDigests.includes(webhookRouteDigest(route)))
       return errorResult(
         'route_not_allowed',
         `Route "${routeId}" was not granted to this run or has since changed.`,
       );
 
-    const requestKey = `inbound-webhook-route:${operationId}:${toolCallId || route.id}`;
+    // A fallback depends on the other rules too. Never act on an obsolete set of conditions.
+    if (
+      route.fallback &&
+      (!grant.hasFallback ||
+        routes.length !== grant.routeDigests.length ||
+        routes.some((entry) => !grant.routeDigests.includes(webhookRouteDigest(entry))))
+    )
+      return errorResult(
+        'route_not_allowed',
+        'Webhook routes changed since this event was evaluated.',
+      );
+
+    const eventId = grant.hasFallback ? z.uuid().safeParse(params.eventId).data : undefined;
+    if (grant.hasFallback) {
+      if (!eventId) return errorResult('bad_request', 'Pass the id of the <event> as eventId.');
+      const mode = webhookRouteMode(route);
+      // Decide before posting. Concurrent calls compete on the same event row; a failed post
+      // cannot turn a match into a miss. Always routes neither set nor depend on this choice.
+      const branch = sql`${signals.metadata} #>> '{extra,webhookBranch}'`;
+      const [accepted] = await db
+        .update(signals)
+        .set({
+          metadata:
+            mode === 'always'
+              ? signals.metadata
+              : sql`jsonb_set(${signals.metadata}, '{extra,webhookBranch}', to_jsonb(${mode}::text))`,
+        })
+        .where(
+          and(
+            eq(signals.id, eventId),
+            eq(signals.userId, userId),
+            eq(signals.agentId, agentId),
+            eq(signals.source, 'webhook'),
+            eq(signals.scopeKey, `inbound-webhook:${row.id}`),
+            mode === 'always' ? undefined : sql`(${branch} is null or ${branch} = ${mode})`,
+            // A follow-up can reach the running agent before its wake decision is settled.
+            or(
+              sql`${signals.metadata} #>> '{extra,inboundWebhookWake,steer,operationId}' = ${operationId}`,
+              exists(
+                db
+                  .select({ id: signalDecisions.id })
+                  .from(signalDecisions)
+                  .where(
+                    and(
+                      eq(signalDecisions.signalId, signals.id),
+                      eq(signalDecisions.operationId, operationId),
+                      eq(signalDecisions.outcome, 'wake'),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+        )
+        .returning({ id: signals.id });
+      if (!accepted)
+        return errorResult(
+          'route_not_allowed',
+          'This event is outside the run or already took the other branch.',
+        );
+    }
+
+    const requestKey = `inbound-webhook-route:${operationId}:${eventId ? `${eventId}:${route.id}` : toolCallId || route.id}`;
     const outcome = await deliverWebhookRouteToChannel(db, {
       agentId: row.agentId,
       content: params.content ?? '',
@@ -116,12 +183,23 @@ export class WebhookDeliveryServerRuntime {
       threadId: route.threadId ?? null,
     };
 
-    if (outcome.result === 'posted')
+    if (outcome.result === 'posted') {
+      if (eventId && outcome.messageId) {
+        // Different events in this run can reach different Channels. Keep their receipts apart.
+        await db
+          .update(signals)
+          .set({
+            metadata: sql`jsonb_set(${signals.metadata}, '{extra,webhookPostIds}', coalesce(${signals.metadata} #> '{extra,webhookPostIds}', '[]'::jsonb) || jsonb_build_array(${outcome.messageId}::text))`,
+          })
+          .where(and(eq(signals.id, eventId), eq(signals.userId, userId)))
+          .catch((error) => console.error('[webhookDelivery] Recording post failed', error));
+      }
       return {
         content: `Delivered to route ${route.id} (Channel ${route.channelId}${route.threadId ? `, Thread ${route.threadId}` : ''}).`,
         state,
         success: true,
       };
+    }
 
     if (outcome.result === 'silent')
       return {

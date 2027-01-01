@@ -1127,8 +1127,10 @@ export default {
   'webhook.columns.name': 'Webhook',
   'webhook.columns.status': 'Status',
   'webhook.columns.target': 'Agent & delivery',
+  'webhook.details.defaultTask': 'Report what arrived',
   'webhook.details.instructions': 'Task',
   'webhook.details.routes': 'Delivery routes',
+  'webhook.details.trigger': 'On each webhook request',
   'webhook.endpoint.copied': 'URL copied',
   'webhook.actions.deliveries': 'Recent calls',
   'webhook.actions.edit': 'Edit',
@@ -1157,12 +1159,6 @@ export default {
     'Required tools run automatically. Tools that always need approval are skipped.',
   'webhook.delivery.autoApproveOff':
     'Runs follow your tool approval settings and skip calls that still need approval.',
-  'webhook.routes.active': 'Active route',
-  'webhook.routes.inactive': 'Disabled route',
-  'webhook.routes.remove': 'Remove route',
-  'webhook.routes.removeContent':
-    'If no active routes remain, the webhook uses any configured fallback destination without route filtering.',
-  'webhook.routes.removeTitle': 'Remove this delivery route?',
   'webhook.create': 'Create webhook',
   'webhook.created.done': 'Done',
   'webhook.created.title': 'Webhook created',
@@ -1175,6 +1171,7 @@ export default {
   'webhook.delete.failed': "Couldn't delete the webhook. Try again",
   'webhook.delete.ok': 'Delete',
   'webhook.delete.title': 'Delete this webhook?',
+  'webhook.deliveries.checkLater': 'Refresh later to check delivery',
   'webhook.deliveries.columns.deliveredTo': 'Delivered to',
   'webhook.deliveries.columns.receivedAt': 'Received',
   'webhook.deliveries.columns.request': 'Request',
@@ -1184,6 +1181,7 @@ export default {
   'webhook.deliveries.loadMore': 'Load more',
   'webhook.deliveries.outcome.silent': 'No rule matched',
   'webhook.deliveries.outcome.topicOnly': 'Topic only',
+  'webhook.deliveries.path': 'Delivery path',
   'webhook.deliveries.purged': 'Content expired',
   'webhook.deliveries.reason.agent_start_failed': "The agent couldn't start. It will be retried",
   'webhook.deliveries.reason.feature_disabled': 'Webhooks are turned off for this account',
@@ -1203,6 +1201,7 @@ export default {
   'webhook.deliveries.thread': 'Thread: {{thread}}',
   'webhook.deliveries.title': 'Recent calls',
   'webhook.deliveries.untitledTopic': 'Untitled topic',
+  'webhook.deliveries.waiting': 'Waiting for delivery',
   'webhook.desc':
     'Give this agent a URL. When any system sends a request to it, the agent runs with what was sent: alerts, CI results, form submissions, anything.',
   'webhook.empty.desc':
@@ -1265,7 +1264,6 @@ export default {
   'webhook.route.add': 'Add Channel route',
   'webhook.route.allPausedHint':
     'All Channels are paused. Calls stay in background topics only until you turn one back on.',
-  'webhook.route.alwaysHint': 'Posts on every call',
   'webhook.route.delete.content':
     "Calls to this webhook will no longer be posted to {{target}}. The route's instructions are deleted with it.",
   'webhook.route.delete.done': 'Route deleted',
@@ -1295,12 +1293,7 @@ export default {
   'webhook.route.form.channel.unifiedHint':
     'Choose your direct Channel with this agent or any group Channel it is a member of.',
   'webhook.route.form.editTitle': 'Edit Channel route',
-  'webhook.route.form.instructions.hint':
-    'On each call the agent reads every route and posts only where the call matches. Say what belongs here and how to write it.',
   'webhook.route.form.instructions.label': 'What should be posted here?',
-  'webhook.route.form.instructions.optionalHint':
-    "Leave blank to post on every call using the webhook's task. Fill this in to filter what gets posted here and how it's written.",
-  'webhook.route.form.instructions.optionalLabel': 'Delivery rule (optional)',
   'webhook.route.form.instructions.placeholder':
     'e.g. Post only failed production deploys. Start with the service name and link the run.',
   'webhook.route.form.instructions.required': 'Say what should be posted here',
@@ -1310,6 +1303,12 @@ export default {
   'webhook.route.form.thread.hint':
     'This route posts to the thread "{{thread}}". If you choose another Channel, it posts to that Channel itself.',
   'webhook.route.limit': 'Limit of {{count}} routes reached',
+  'webhook.route.mode.always': 'Every time',
+  'webhook.route.mode.conditional': 'If matched',
+  'webhook.route.mode.fallback': 'Otherwise',
+  'webhook.route.mode.fallbackHint':
+    'Send here only if no enabled condition matches. “Every time” routes are independent.',
+  'webhook.route.mode.label': 'When to send',
   'webhook.route.paused': 'Route paused',
   'webhook.route.pausedTag': 'Paused',
   'webhook.route.resumed': 'Route resumed',

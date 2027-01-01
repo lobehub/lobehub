@@ -84,15 +84,17 @@ export const LEGACY_DELIVERY_ROUTE_ID = 'rt_delivery' as const;
 /**
  * Channel delivery target on a generic webhook. One webhook may hold many targets (its Agent's
  * direct Channel, group Channels, or Threads), each optionally with its own screening and
- * formatting instructions. Blank instructions deliver on every call using the webhook's main task.
+ * formatting instructions. Blank instructions deliver on every call unless this is a fallback.
  */
 export interface InboundWebhookChannelRoute {
   channelId: string;
   /** Active by default (`undefined` or `true`); `false` pauses this route alone. */
   enabled?: boolean;
+  /** Deliver only when no enabled conditional route matches the event. */
+  fallback?: boolean;
   /** Stable route id (`rt_…`), unique within the webhook; used as the delivery whitelist key. */
   id: string;
-  /** Optional screening criteria and formatting instructions; absent or blank posts on every call. */
+  /** Screening criteria and formatting instructions for a conditional route. */
   instructions?: string;
   threadId?: string;
 }
@@ -102,9 +104,10 @@ export interface InboundWebhookChannelRouteInput {
   /** Real Channel id (`chn_…`), or `'direct'` to open/target the Agent's direct Channel. */
   channelId: string;
   enabled?: boolean;
+  fallback?: boolean;
   /** Existing route id to update; omitted upserts by `(channelId, threadId)`. */
   id?: string;
-  /** Optional screening criteria and formatting instructions; omit or blank for every call. */
+  /** Omit both rule fields to keep the existing rule. Explicit blank restores every call. */
   instructions?: string;
   threadId?: string;
 }
@@ -118,8 +121,9 @@ export interface InboundWebhookRouteItem {
   channelId: string;
   channelTitle: string | null;
   enabled: boolean;
+  fallback?: boolean;
   id: string;
-  /** Empty string when unconditional (posts on every call). */
+  /** Empty for both always and fallback routes. */
   instructions: string;
   /** True when the target is the caller's 1-on-1 direct Channel with this Agent. */
   isDirect?: boolean;
@@ -127,6 +131,11 @@ export interface InboundWebhookRouteItem {
   threadId: string | null;
   threadTitle: string | null;
 }
+
+export const webhookRouteMode = (
+  route: Pick<InboundWebhookChannelRoute, 'fallback' | 'instructions'>,
+): 'always' | 'conditional' | 'fallback' =>
+  route.fallback ? 'fallback' : route.instructions?.trim() ? 'conditional' : 'always';
 
 /** Active Channel routes on a webhook config (enabled !== false). */
 export const activeWebhookRoutes = (config: {
@@ -185,6 +194,7 @@ export const INBOUND_WEBHOOK_DELIVERY_PLAN_SNAPSHOTS = [
   'direct',
   'routes_always',
   'routes_conditional',
+  'routes_fallback',
 ] as const;
 export type InboundWebhookDeliveryPlanSnapshot =
   (typeof INBOUND_WEBHOOK_DELIVERY_PLAN_SNAPSHOTS)[number];
@@ -194,6 +204,7 @@ export const snapshotWebhookDeliveryPlan = (
 ): InboundWebhookDeliveryPlanSnapshot => {
   if (plan.kind === 'topic') return 'topic';
   if (plan.kind === 'direct') return 'direct';
+  if (plan.routes.some((route) => route.fallback)) return 'routes_fallback';
   return plan.routes.some((route) => !!route.instructions?.trim())
     ? 'routes_conditional'
     : 'routes_always';
@@ -217,7 +228,8 @@ export const resolveWebhookDeliveryPlan = (
       ? { delivery: row.config.delivery, kind: 'direct' }
       : { kind: 'topic' };
   }
-  if (active.length === 1 && !active[0].instructions?.trim()) {
+  // A lone fallback has no enabled conditions to compete with, so it gets every event.
+  if (active.length === 1 && webhookRouteMode(active[0]) !== 'conditional') {
     const [only] = active;
     return {
       delivery: {
@@ -466,21 +478,25 @@ export const InboundWebhookChannelRouteSchema = z
   .object({
     channelId: z.string().min(1),
     enabled: z.boolean().optional(),
+    fallback: z.boolean().optional(),
     id: z.string().min(1).max(64),
     instructions: z.string().max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX).optional(),
     threadId: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine((route) => !route.fallback || !route.instructions?.trim());
 
 export const InboundWebhookChannelRouteInputSchema = z
   .object({
     channelId: z.string().min(1),
     enabled: z.boolean().optional(),
+    fallback: z.boolean().optional(),
     id: z.string().min(1).max(64).optional(),
     instructions: z.string().trim().max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX).optional(),
     threadId: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine((route) => !route.fallback || !route.instructions);
 
 /** Validation stays beside domain types so the standalone database layer owns no protocol logic. */
 export const McpEventsWebhookConfigSchema = z
@@ -617,6 +633,8 @@ export interface InboundWebhookDeliveryItem {
   deliveredTo?: InboundWebhookDeliveredChannel[];
   /** Delivery outcome for a processed run; null while pending, ignored, or failed. */
   deliveryOutcome?: InboundWebhookDeliveryOutcome | null;
+  /** The Agent may still post more messages, even after the first receipt. */
+  deliveryPending?: boolean;
   id: string;
   /** Payload is blanked by signal retention; the row and its outcome remain. */
   payloadPurged: boolean;

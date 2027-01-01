@@ -69,6 +69,13 @@ const USAGE_NOTES = [
   'A sender that can only take a URL (such as Zoho Mail) can add ?key=<key> to it instead of the header. When both are sent, only the header counts.',
 ];
 
+const routeRule = (route: InboundWebhookRouteItem, width: number) =>
+  route.fallback
+    ? pc.dim('(otherwise)')
+    : route.instructions.trim()
+      ? truncate(route.instructions, width)
+      : pc.dim('(every call)');
+
 /** `source` is the item's own, already narrowed to a custom webhook by `requireGeneric`. */
 export function printWebhookDetails(item: InboundWebhookItem, source: GenericWebhookSource) {
   console.log(pc.bold(titleOf(item)));
@@ -94,10 +101,7 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
         ? `${channelLabel} · ${route.threadTitle || route.threadId}`
         : channelLabel;
       const state = route.enabled ? pc.green('active') : pc.yellow('paused');
-      const rule = route.instructions.trim()
-        ? truncate(route.instructions, 60)
-        : pc.dim('(every call)');
-      line('', `${route.id} [${state}] → ${target}: ${rule}`);
+      line('', `${route.id} [${state}] → ${target}: ${routeRule(route, 60)}`);
     }
     if (hiddenRoutes) line('', hiddenRoutes);
   } else if (delivery) {
@@ -138,7 +142,7 @@ export function printRouteTable(routes: InboundWebhookRouteItem[]) {
       route.enabled ? pc.green('active') : pc.yellow('paused'),
       truncate(route.isDirect ? 'Direct channel' : route.channelTitle || route.channelId, 28),
       truncate(route.threadId ? route.threadTitle || route.threadId : '(main)', 24),
-      route.instructions.trim() ? truncate(route.instructions, 56) : pc.dim('(every call)'),
+      routeRule(route, 56),
     ]),
     ['ROUTE ID', 'STATE', 'CHANNEL', 'THREAD', 'INSTRUCTIONS'],
   );

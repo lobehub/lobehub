@@ -107,6 +107,7 @@ export const upsertDraftRoute = (
     channelId: input.channelId,
     channelTitle: meta.channelTitle,
     enabled: input.enabled ?? true,
+    ...(input.fallback && { fallback: true }),
     id: input.id ?? createId(),
     instructions: input.instructions?.trim() ?? '',
     ...(meta.isDirect ? { isDirect: true } : {}),

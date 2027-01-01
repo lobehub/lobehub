@@ -5,14 +5,23 @@ import type {
   InboundWebhookDeliveredChannel,
   InboundWebhookDeliveryItem,
   InboundWebhookDeliveryPage,
+  InboundWebhookItem,
 } from '@lobechat/types';
 import { ActionIcon, Button, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
-import { HashIcon, MessageCircleIcon, RotateCwIcon, SendIcon } from 'lucide-react';
-import { memo, useState } from 'react';
+import {
+  CheckIcon,
+  HashIcon,
+  MessageCircleIcon,
+  RotateCwIcon,
+  SendIcon,
+  SplitIcon,
+  XIcon,
+} from 'lucide-react';
+import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
@@ -20,14 +29,16 @@ import LiteTable, { type LiteTableColumn } from '@/components/LiteTable';
 import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
+import { waitForChange } from '@/libs/realtime';
 import { useClientDataSWR } from '@/libs/swr';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
 import { type OlderDeliveryPages, visibleDeliveries } from './deliveryPages';
+import RouteGraph from './RouteGraph';
 
 dayjs.extend(relativeTime);
 
-export const WEBHOOK_DELIVERIES_SWR_KEY = 'agent-webhook-deliveries';
+const WEBHOOK_DELIVERIES_SWR_KEY = 'agent-webhook-deliveries';
 
 const styles = stylex.create({
   channelLink: {
@@ -43,7 +54,9 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  check: { flex: 'none', color: cssVar.colorSuccess },
   muted: { fontSize: '12px', color: cssVar.colorTextTertiary },
+  path: { paddingBlockEnd: '12px' },
   preview: {
     overflow: 'hidden',
     minInlineSize: 0,
@@ -89,8 +102,9 @@ interface DeliveryLogProps {
   canSendTest?: boolean;
   onSendTest?: () => Promise<void>;
   sendingTest?: boolean;
+  testDeliveryId?: string;
   testDisabled?: boolean;
-  webhookId: string;
+  webhook: InboundWebhookItem;
 }
 
 /**
@@ -99,17 +113,50 @@ interface DeliveryLogProps {
  * one request each only when asked.
  */
 const DeliveryLog = memo<DeliveryLogProps>(
-  ({ agentId, canSendTest, onSendTest, sendingTest, testDisabled, webhookId }) => {
+  ({ agentId, canSendTest, onSendTest, sendingTest, testDeliveryId, testDisabled, webhook }) => {
     const { t } = useTranslation('agent');
     const channelsEnabled = useChannelsEnabled();
+    const webhookId = webhook.id;
+    const showPaths = channelsEnabled && webhook.source.kind === 'generic';
     const first = useClientDataSWR<InboundWebhookDeliveryPage>(
       [WEBHOOK_DELIVERIES_SWR_KEY, webhookId],
       () => inboundWebhookService.listDeliveries(webhookId),
+      { revalidateOnMount: true },
     );
     // Older pages, appended by "Load more"; dropped when the first page moves (see visibleDeliveries).
     const [older, setOlder] = useState<OlderDeliveryPages>();
     const [loadingMore, setLoadingMore] = useState(false);
     const { items, nextCursor, older: current } = visibleDeliveries(first.data, older);
+    const [selectedId, setSelectedId] = useState(testDeliveryId);
+    const selected = showPaths ? items.find((item) => item.id === selectedId) : undefined;
+    const followingTest =
+      !!selected &&
+      selected.id === testDeliveryId &&
+      (selected.status === 'pending' || !!selected.deliveryPending);
+    const [timedOut, setTimedOut] = useState(false);
+    const refresh = first.mutate;
+
+    // Follow just the call returned by Send test. A different call can arrive first, and the
+    // first Channel receipt is not necessarily the last one for a running Agent.
+    useEffect(() => {
+      if (!followingTest || timedOut) return;
+      const controller = new AbortController();
+      void waitForChange({
+        check: async () => {
+          const page = await refresh();
+          const call = page?.items.find((entry) => entry.id === testDeliveryId);
+          return call?.status === 'pending' || call?.deliveryPending ? undefined : true;
+        },
+        fallbackMs: 3000,
+        liveMs: 10_000,
+        signal: controller.signal,
+        timeoutMs: 60_000,
+        topics: [{ kind: 'operation' }],
+      }).catch(() => {
+        if (!controller.signal.aborted) setTimedOut(true);
+      });
+      return () => controller.abort();
+    }, [followingTest, refresh, testDeliveryId, timedOut]);
 
     const loadMore = async () => {
       if (!nextCursor) return;
@@ -129,13 +176,8 @@ const DeliveryLog = memo<DeliveryLogProps>(
     };
     const reload = () => {
       setOlder(undefined);
+      setTimedOut(false);
       void first.mutate();
-    };
-
-    const handleSendTest = async () => {
-      if (!onSendTest) return;
-      await onSendTest();
-      reload();
     };
 
     const renderDeliveredChannel = (post: InboundWebhookDeliveredChannel) => {
@@ -173,9 +215,22 @@ const DeliveryLog = memo<DeliveryLogProps>(
         key: 'receivedAt',
         listSlot: 'title',
         render: (item) => (
-          <span title={dayjs(item.receivedAt).format('YYYY-MM-DD HH:mm:ss')}>
-            {dayjs(item.receivedAt).fromNow()}
-          </span>
+          <Flexbox horizontal align={'center'} gap={4}>
+            <span title={dayjs(item.receivedAt).format('YYYY-MM-DD HH:mm:ss')}>
+              {dayjs(item.receivedAt).fromNow()}
+            </span>
+            {showPaths && !!item.deliveredTo?.length && (
+              <ActionIcon
+                active={item.id === selectedId}
+                aria-expanded={item.id === selectedId}
+                aria-label={t('webhook.deliveries.path')}
+                icon={SplitIcon}
+                size={'small'}
+                title={t('webhook.deliveries.path')}
+                onClick={() => setSelectedId(item.id === selectedId ? undefined : item.id)}
+              />
+            )}
+          </Flexbox>
         ),
         title: t('webhook.deliveries.columns.receivedAt'),
         width: 112,
@@ -284,7 +339,7 @@ const DeliveryLog = memo<DeliveryLogProps>(
                 loading={sendingTest}
                 size={'small'}
                 variant={'outline'}
-                onClick={() => void handleSendTest()}
+                onClick={() => void onSendTest()}
               >
                 {t('webhook.actions.test')}
               </Button>
@@ -312,6 +367,58 @@ const DeliveryLog = memo<DeliveryLogProps>(
           }
           onRetry={reload}
         >
+          {selected && (followingTest || !!selected.deliveredTo?.length) && (
+            <Flexbox gap={12} {...stylex.props(styles.path)}>
+              <Flexbox horizontal align={'center'} gap={8}>
+                <Text weight={500}>{t('webhook.deliveries.path')}</Text>
+                {selected.test && <Tag>{t('webhook.deliveries.test')}</Tag>}
+                <span {...stylex.props(styles.muted)}>
+                  {dayjs(selected.receivedAt).format('YYYY-MM-DD HH:mm:ss')}
+                </span>
+                <ActionIcon
+                  icon={XIcon}
+                  size={'small'}
+                  title={t('close', { ns: 'common' })}
+                  onClick={() => setSelectedId(undefined)}
+                />
+              </Flexbox>
+              <RouteGraph
+                agent={webhook.agent}
+                delivered={!!selected.deliveredTo?.length}
+                pending={followingTest && !timedOut}
+                branches={
+                  selected.deliveredTo?.length
+                    ? selected.deliveredTo.map((post) => ({
+                        content: (
+                          <Flexbox horizontal align={'center'} gap={8}>
+                            <Icon
+                              className={stylex.props(styles.check).className}
+                              icon={CheckIcon}
+                              size={ICON_SIZE.sm}
+                            />
+                            {renderDeliveredChannel(post)}
+                          </Flexbox>
+                        ),
+                        id: post.messageId,
+                      }))
+                    : [
+                        {
+                          content: (
+                            <Text type={'secondary'}>
+                              {t(
+                                timedOut
+                                  ? 'webhook.deliveries.checkLater'
+                                  : 'webhook.deliveries.waiting',
+                              )}
+                            </Text>
+                          ),
+                          id: selected.id,
+                        },
+                      ]
+                }
+              />
+            </Flexbox>
+          )}
           <LiteTable
             columns={columns}
             dataSource={items}
