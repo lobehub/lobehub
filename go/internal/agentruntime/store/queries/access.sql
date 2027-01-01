@@ -5,9 +5,10 @@ SELECT
     SELECT 1 FROM topics t JOIN agents a ON a.id = @agent_id
     WHERE t.id = @topic_id
       AND t.is_deleted IS NOT TRUE AND a.is_deleted IS NOT TRUE
-      -- A sub-agent works in the topic of another agent, and a group has several.
-      -- An agent that was mentioned in the topic answers in a thread of its own.
-      AND (@child::boolean OR t.agent_id = a.id OR t.group_id IS NOT NULL OR EXISTS (
+      -- The agents of one owner may work in the topics of each other. A visitor only came
+      -- for the one that is shared: with a sub-agent of it, a group, or an agent that was
+      -- mentioned and answers in a thread of its own.
+      AND (sqlc.narg(visitor_id)::text IS NULL OR @child::boolean OR t.agent_id = a.id OR t.group_id IS NOT NULL OR EXISTS (
         SELECT 1 FROM threads h WHERE h.id = sqlc.narg(thread_id) AND h.topic_id = t.id AND h.agent_id = a.id))
       AND (sqlc.narg(visitor_id)::text IS NULL OR t.sender_id = sqlc.narg(visitor_id))
       AND CASE WHEN sqlc.narg(workspace_id)::text IS NULL
