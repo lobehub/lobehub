@@ -74,6 +74,16 @@ class ElectronStreamingService {
     return this.ipc.streaming.restartApp();
   }
 
+  /** Whether this desktop build ships LobeHub Remote, the native app of this account's computers (macOS). */
+  getRemoteAppStatus(): Promise<{ available: boolean }> {
+    return this.ipc.streaming.getRemoteAppStatus();
+  }
+
+  /** Opens LobeHub Remote; false where this build does not ship it. */
+  openRemoteApp(): Promise<boolean> {
+    return this.ipc.streaming.openRemoteApp();
+  }
+
   openLocalNetworkSettings() {
     return this.ipc.streaming.openLocalNetworkSettings();
   }

@@ -25,7 +25,6 @@ import {
   LaptopIcon,
   type LucideIcon,
   MonitorDownIcon,
-  MonitorUpIcon,
   RefreshCwIcon,
   SearchXIcon,
   ServerIcon,
@@ -53,10 +52,13 @@ import { useElectronStore } from '@/store/electron';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { densityTokens } from '@/styles/density.stylex';
 
-import DeviceCard from './DeviceCard';
-import DeviceGrid from './DeviceGrid';
+import AddDeviceMenu from './AddDeviceMenu';
+import { pinCurrentDevice, shouldOfferRemoteApp } from './deviceCardMeta';
+import { DeviceList, DevicePresenceSections } from './DeviceList';
 import { getDeviceListBoundary } from './deviceListBoundary';
-import { DeviceGridSkeleton } from './Skeleton';
+import DeviceRow from './DeviceRow';
+import RemoteAppButton from './RemoteAppButton';
+import { DeviceListSkeleton } from './Skeleton';
 import {
   type DeviceTab,
   resolveDeviceTabs,
@@ -64,6 +66,7 @@ import {
   useDeviceListFilter,
 } from './useDeviceListFilter';
 import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
+import { useRemoteAppAvailable } from './useRemoteAppAvailable';
 
 const styles = stylex.create({
   // ─── Onboarding empty state ───
@@ -378,6 +381,13 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const gatewayDeviceInfo = useElectronStore((s) => s.gatewayDeviceInfo);
   useFetchDeviceInfo();
   const currentDeviceId = !isWorkspace && isDesktop ? gatewayDeviceInfo?.deviceId : undefined;
+  const remoteAppAvailable = useRemoteAppAvailable();
+  const offerRemoteApp = shouldOfferRemoteApp({
+    available: remoteAppAvailable,
+    currentDeviceId,
+    devices,
+    scope,
+  });
 
   // ─── Empty state: onboarding hero + connect options + capabilities ───
   // Now gated by AsyncBoundary so a *failed* device fetch renders a failure +
@@ -544,17 +554,11 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const showOwn = activeTab === 'own' && ownDevices.length > 0;
   const showPrivate = activeTab === 'private' && privateDevices.length > 0;
 
-  const hasCloudTab = availableTabs.includes('cloud');
-  const hasOwnTab = availableTabs.includes('own') || availableTabs.includes('private');
-  const showCloudCreateAction =
-    showManagedDeviceCreate &&
-    (!isManagedFeatured || devices.length > 0) &&
-    (!hasTabs || activeTab === 'cloud' || (!hasCloudTab && !isUsageTab));
-  const showConnectAction =
-    !hasTabs || activeTab === 'own' || activeTab === 'private' || (!hasOwnTab && !isUsageTab);
+  // LobeHub Remote opens the person's own computers, so it sits with them: on the self-hosted tab,
+  // or on the only list when there are no tabs.
+  const showRemoteApp = offerRemoteApp && (!hasTabs || activeTab === 'own');
 
-  // Workspace machines are headless, so that pool enrolls through the CLI
-  // only; the personal wizard also offers the desktop app.
+  // One way to add a device, whichever tab is open; the usage tab adds nothing.
   const renderActions = (size?: 'small') => (
     <Flexbox
       horizontal
@@ -564,34 +568,10 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       style={{ flex: 'none', maxWidth: '100%' }}
       wrap={'wrap'}
     >
-      {showCloudCreateAction && (
-        <ManagedDeviceCreateEntry
-          placement={'toolbar'}
-          scope={scope}
-          size={size}
-          visibility={createVisibility}
-        />
+      {showRemoteApp && <RemoteAppButton />}
+      {!isUsageTab && (
+        <AddDeviceMenu scope={scope} visibility={connectVisibility} onConnect={onConnect} />
       )}
-      {showConnectAction &&
-        (isWorkspace ? (
-          <Button
-            icon={<Icon icon={TerminalIcon} />}
-            size={size}
-            variant={showCloudCreateAction && isManagedFeatured ? 'outline' : 'primary'}
-            onClick={() => onConnect('cli', connectVisibility)}
-          >
-            {t('devices.empty.methodCli.title')}
-          </Button>
-        ) : (
-          <Button
-            icon={<Icon icon={MonitorUpIcon} />}
-            size={size}
-            variant={showCloudCreateAction && isManagedFeatured ? 'outline' : 'primary'}
-            onClick={() => onConnect()}
-          >
-            {t('devices.connectWizard.button')}
-          </Button>
-        ))}
       {/* Last, as on the subscription accounts page: refreshing is secondary to
           adding a device. */}
       <ActionIcon
@@ -799,7 +779,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const renderDevice = (device: DeviceListItem) => {
     const adminGovernance = adminCloudDevices.governanceByDeviceId.get(device.deviceId);
     return (
-      <DeviceCard
+      <DeviceRow
         adminGovernance={adminGovernance}
         device={device}
         idFragment={idFragments.get(device.deviceId)}
@@ -809,13 +789,9 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       />
     );
   };
-  const companionCard = isManagedFeatured && !isSearching && (
-    <ManagedDeviceCreateEntry
-      key={managedCount}
-      placement={'card'}
-      scope={scope}
-      visibility={createVisibility}
-    />
+  // With no cloud machine yet, the offer sits under the person's own devices.
+  const cloudOffer = isManagedFeatured && !isSearching && managedCount === 0 && (
+    <ManagedDeviceCreateEntry placement={'banner'} scope={scope} visibility={createVisibility} />
   );
 
   const usagePanel = (
@@ -835,7 +811,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       errorVariant={'block'}
       isEmpty={devices.length === 0}
       isLoading={boundary.isLoading}
-      loading={<DeviceGridSkeleton />}
+      loading={<DeviceListSkeleton />}
       onRetry={() => mutate()}
     >
       {showCloud || showCodingPlan || showOwn || showPrivate ? (
@@ -859,10 +835,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   )}
                 </Flexbox>
               )}
-              <DeviceGrid>
-                {managedDevices.map(renderDevice)}
-                {companionCard}
-              </DeviceGrid>
+              <DeviceList devices={managedDevices} renderDevice={renderDevice} />
             </Flexbox>
           )}
 
@@ -873,23 +846,22 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   {t('devices.sections.codingPlanHint')}
                 </Text>
               )}
-              <DeviceGrid>{codingPlanDevices.map(renderDevice)}</DeviceGrid>
+              <DeviceList devices={codingPlanDevices} renderDevice={renderDevice} />
             </Flexbox>
           )}
 
           {showOwn && (
-            <DeviceGrid>
-              {ownDevices.map(renderDevice)}
-              {managedCount === 0 && companionCard}
-            </DeviceGrid>
+            <DevicePresenceSections
+              devices={pinCurrentDevice(ownDevices, currentDeviceId)}
+              renderDevice={renderDevice}
+            />
           )}
 
           {showPrivate && (
-            <DeviceGrid>
-              {privateDevices.map(renderDevice)}
-              {managedCount === 0 && companionCard}
-            </DeviceGrid>
+            <DevicePresenceSections devices={privateDevices} renderDevice={renderDevice} />
           )}
+
+          {(showOwn || showPrivate) && cloudOffer}
         </Flexbox>
       ) : isSearching ? (
         // A search miss offers the way back, not the onboarding "no devices".
