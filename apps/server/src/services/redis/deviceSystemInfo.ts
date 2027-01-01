@@ -7,7 +7,10 @@ import { getRedisServiceClient } from './client';
 /** How long an answer stays at hand for when the device is slow to give a new one. */
 const KEPT_MS = 24 * 60 * 60 * 1000;
 
-/** How long to wait for a device that was asked before. Most answer within this. */
+/**
+ * How long to wait for a device that was asked before. About half of them answer
+ * within this; the others start with the last answer, which can be `KEPT_MS` old.
+ */
 const WAIT_MS = 500;
 
 interface KeptAnswer {
