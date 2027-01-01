@@ -13,6 +13,7 @@ import type {
 } from '../../types';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
 import type { CreateImagePayload, CreateImageResponse } from '../../types/image';
+import type { CloneVoiceOptions, CloneVoicePayload, CloneVoiceResponse } from '../../types/tts';
 import type {
   CreateVideoPayload,
   CreateVideoResult,
@@ -62,6 +63,13 @@ export type CreateVideoOptions = Omit<ClientOptions, 'apiKey' | 'provider'> &
     apiKey: string;
     provider: string;
   };
+
+export interface OpenAICompatibleCloneVoiceOptions
+  extends CloneVoiceOptions, ModelIdMappingOptions {
+  apiKey: string;
+  baseURL: string;
+  provider: string;
+}
 
 export interface CustomClientOptions<T extends Record<string, any> = any> {
   createChatCompletionStream?: (
@@ -154,6 +162,10 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
      */
     useResponseModels?: Array<string | RegExp>;
   };
+  cloneVoice?: (
+    payload: CloneVoicePayload,
+    options: OpenAICompatibleCloneVoiceOptions,
+  ) => Promise<CloneVoiceResponse>;
   constructorOptions?: ConstructorOptions<T>;
   createImage?: (
     payload: CreateImagePayload,

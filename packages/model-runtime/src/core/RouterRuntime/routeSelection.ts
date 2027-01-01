@@ -45,6 +45,7 @@ export const CLONE_VOICE_API_TYPES = new Set<ApiType>([
   'fal',
   'fishaudio',
   'minimax',
+  'qwen',
 ]);
 
 const hasRawAudioInput = (payload: ChatStreamPayload) =>
