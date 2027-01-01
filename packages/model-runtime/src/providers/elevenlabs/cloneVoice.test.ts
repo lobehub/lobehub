@@ -13,9 +13,11 @@ describe('ElevenLabs cloneVoice', () => {
   });
 
   it('posts multipart/form-data to /v1/voices/add with xi-api-key', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ voice_id: '21m00Tcm4TlvDq8ikWAM' }), { status: 200 }),
-    );
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ voice_id: '21m00Tcm4TlvDq8ikWAM' }), { status: 200 }),
+      );
 
     const runtime = new LobeElevenLabsAI({
       apiKey: 'el-key',
@@ -27,6 +29,7 @@ describe('ElevenLabs cloneVoice', () => {
       fileName: 'narrator.mp3',
       mimeType: 'audio/mpeg',
       name: 'Narrator',
+      removeBackgroundNoise: true,
     });
 
     expect(res).toEqual({
@@ -41,6 +44,7 @@ describe('ElevenLabs cloneVoice', () => {
     const form = init?.body as FormData;
     expect(form.get('name')).toBe('Narrator');
     expect(form.get('description')).toBe('Warm narrator');
+    expect(form.get('remove_background_noise')).toBe('true');
     expect((form.get('files') as File).name).toBe('narrator.mp3');
   });
 

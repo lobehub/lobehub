@@ -57,6 +57,8 @@ describe('MiniMax cloneVoice', () => {
         fileName: 'hero.mp3',
         mimeType: 'audio/mpeg',
         name: 'Hero Voice',
+        normalizeVolume: true,
+        removeBackgroundNoise: true,
         text: '你好世界',
         voiceId: 'HeroVoice01',
       },
@@ -91,6 +93,8 @@ describe('MiniMax cloneVoice', () => {
     expect(JSON.parse(String(cloneInit?.body))).toEqual({
       file_id: 987654321,
       model: MINIMAX_DEFAULT_CLONE_MODEL,
+      need_noise_reduction: true,
+      need_volume_normalization: true,
       text: '你好世界',
       voice_id: 'HeroVoice01',
     });

@@ -2,11 +2,7 @@ import { AgentRuntimeErrorType } from '@lobechat/types';
 import createDebug from 'debug';
 
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
-import type {
-  CloneVoiceOptions,
-  CloneVoicePayload,
-  CloneVoiceResponse,
-} from '../../types/tts';
+import type { CloneVoiceOptions, CloneVoicePayload, CloneVoiceResponse } from '../../types/tts';
 import { toCloneVoiceAudioBlob } from '../../types/tts';
 import type { ChatCompletionErrorPayload } from '../../types/type';
 import { AgentRuntimeError } from '../../utils/createError';
@@ -122,6 +118,9 @@ export async function cloneElevenLabsVoice(
 
     const description = payload.description?.trim();
     if (description) form.append('description', description);
+    if (payload.removeBackgroundNoise !== undefined) {
+      form.append('remove_background_noise', String(payload.removeBackgroundNoise));
+    }
 
     log('creating ElevenLabs voice clone: name=%s fileName=%s bytes=%d', name, fileName, blob.size);
 
