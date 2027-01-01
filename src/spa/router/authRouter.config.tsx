@@ -6,8 +6,6 @@ import { Outlet, useRouteError } from 'react-router';
 
 import Loading from '@/components/Loading/BrandTextLoading';
 import AuthShell from '@/features/AuthShell';
-import SignIn from '@/routes/auth/signin';
-import SignUp from '@/routes/auth/signup';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
 
 // Local helper on purpose: @/utils/router's dynamicElement would pull SPAGlobalProvider/global store into the auth bundle
@@ -15,6 +13,45 @@ const lazyElement = (importFn: () => Promise<{ default: ComponentType }>): React
   const LazyComponent = lazy(importFn);
 
   return <LazyComponent />;
+};
+
+/**
+ * Keeps heavy route dependencies (FormKit, better-auth) out of the auth SPA's
+ * static entry chunk while allowing `entry.auth.tsx` to resolve the active
+ * `/signin` or `/signup` module before the first paint (zero fallback CLS).
+ */
+const createPreloadableElement = (importFn: () => Promise<{ default: ComponentType }>) => {
+  let Resolved: ComponentType | undefined;
+  let promise: Promise<{ default: ComponentType }> | undefined;
+
+  const preload = () => {
+    promise ??= importFn()
+      .then((mod) => {
+        Resolved = mod.default;
+        return mod;
+      })
+      .catch((error) => {
+        promise = undefined;
+        throw error;
+      });
+    return promise;
+  };
+
+  const LazyComponent = lazy(preload);
+  const PreloadableRoute = () => (Resolved ? <Resolved /> : <LazyComponent />);
+
+  return { element: <PreloadableRoute />, preload };
+};
+
+const signInRoute = createPreloadableElement(() => import('@/routes/auth/signin'));
+const signUpRoute = createPreloadableElement(() => import('@/routes/auth/signup'));
+
+export const preloadInitialAuthRoute = (): Promise<unknown> | undefined => {
+  if (typeof window === 'undefined') return undefined;
+  const { pathname } = window.location;
+  if (pathname === '/signin') return signInRoute.preload();
+  if (pathname === '/signup') return signUpRoute.preload();
+  return undefined;
 };
 
 const buttonStyle: CSSProperties = {
@@ -77,10 +114,7 @@ export const authRoutes: RouteObject[] = [
   {
     children: [
       {
-        // Eagerly bundle the two primary auth entry routes into the auth SPA so
-        // `/signin` and `/signup` paint on the first render with zero lazy-chunk
-        // waterfall and zero fallback-to-form layout shift (CLS).
-        element: <SignIn />,
+        element: signInRoute.element,
         path: 'signin',
       },
       {
@@ -88,7 +122,7 @@ export const authRoutes: RouteObject[] = [
         path: 'signin/:app',
       },
       {
-        element: <SignUp />,
+        element: signUpRoute.element,
         path: 'signup',
       },
       {
