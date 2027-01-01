@@ -10,6 +10,7 @@ import ConversationSkeleton from './Conversation';
 import CreditsSkeleton from './Credits';
 import CredsSkeleton from './Creds';
 import DevicesSkeleton from './Devices';
+import EnhancedSecuritySkeleton from './EnhancedSecurity';
 import EnvironmentsSkeleton from './Environments';
 import HotkeySkeleton from './Hotkey';
 import InvoicesSkeleton from './Invoices';
@@ -48,6 +49,7 @@ export const SETTINGS_TAB_SKELETONS: Partial<Record<SettingsTabs, SettingsTabSke
   [SettingsTabs.Conversation]: ConversationSkeleton,
   [SettingsTabs.Credits]: CreditsSkeleton,
   [SettingsTabs.Creds]: CredsSkeleton,
+  [SettingsTabs.EnhancedSecurity]: EnhancedSecuritySkeleton,
   [SettingsTabs.Devices]: DevicesSkeleton,
   [SettingsTabs.Environments]: EnvironmentsSkeleton,
   [SettingsTabs.Hotkey]: HotkeySkeleton,

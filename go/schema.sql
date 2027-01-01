@@ -1720,6 +1720,27 @@ CREATE TABLE "device_exec_grants" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE "device_key_challenges" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" text NOT NULL,
+	"challenge" text NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "device_keys" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" text NOT NULL,
+	"algorithm" varchar(20) NOT NULL,
+	"public_key" text NOT NULL,
+	"name" text NOT NULL,
+	"platform" varchar(20) NOT NULL,
+	"level" varchar(20) NOT NULL,
+	"degraded_reason" varchar(64),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "device_workspace_bindings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"device_uuid" uuid NOT NULL,
@@ -5430,6 +5451,10 @@ ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_job_id_chann
 
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 
+ALTER TABLE "device_key_challenges" ADD CONSTRAINT "device_key_challenges_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_keys" ADD CONSTRAINT "device_keys_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
 ALTER TABLE "device_workspace_bindings" ADD CONSTRAINT "device_workspace_bindings_device_uuid_devices_id_fk" FOREIGN KEY ("device_uuid") REFERENCES "public"."devices"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "device_workspace_bindings" ADD CONSTRAINT "device_workspace_bindings_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
@@ -7411,6 +7436,12 @@ CREATE INDEX "device_exec_grants_agent_id_idx" ON "device_exec_grants" USING btr
 CREATE INDEX "device_exec_grants_channel_id_idx" ON "device_exec_grants" USING btree ("channel_id") WHERE "device_exec_grants"."channel_id" is not null;
 
 CREATE INDEX "device_exec_grants_job_id_idx" ON "device_exec_grants" USING btree ("job_id") WHERE "device_exec_grants"."job_id" is not null;
+
+CREATE UNIQUE INDEX "device_key_challenges_challenge_unique" ON "device_key_challenges" USING btree ("challenge");
+
+CREATE INDEX "device_key_challenges_user_id_idx" ON "device_key_challenges" USING btree ("user_id");
+
+CREATE UNIQUE INDEX "device_keys_user_id_public_key_unique" ON "device_keys" USING btree ("user_id","public_key");
 
 CREATE UNIQUE INDEX "device_ws_bindings_active_unique" ON "device_workspace_bindings" USING btree ("device_uuid","workspace_id") WHERE "device_workspace_bindings"."revoked_at" is null;
 

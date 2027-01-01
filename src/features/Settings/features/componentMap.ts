@@ -55,6 +55,9 @@ export const componentMap = {
   [SettingsTabs.Devices]: dynamic(() => import('../devices'), {
     loading: loading('Settings > Devices'),
   }),
+  [SettingsTabs.EnhancedSecurity]: dynamic(() => import('../enhanced-security'), {
+    loading: loading('Settings > Enhanced Security'),
+  }),
   [SettingsTabs.Environments]: dynamic(() => import('../environments'), {
     loading: loading('Settings > Environments'),
   }),

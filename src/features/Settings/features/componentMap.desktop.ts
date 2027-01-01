@@ -15,6 +15,7 @@ import Automations from '../automations';
 import Conversation from '../conversation';
 import Creds from '../creds';
 import Devices from '../devices';
+import EnhancedSecurity from '../enhanced-security';
 import Environments from '../environments';
 import Hotkey from '../hotkey';
 import Labels from '../labels';
@@ -50,6 +51,7 @@ export const componentMap = {
   [SettingsTabs.SystemTools]: SystemTools,
   [SettingsTabs.Storage]: Storage,
   [SettingsTabs.Trash]: Trash,
+  [SettingsTabs.EnhancedSecurity]: EnhancedSecurity,
   [SettingsTabs.Devices]: Devices,
   [SettingsTabs.Environments]: Environments,
   [SettingsTabs.SubscriptionAccounts]: SubscriptionAccounts,

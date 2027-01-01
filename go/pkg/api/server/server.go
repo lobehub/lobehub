@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/gen/lobehub/api/v1/apiv1connect"
+	"github.com/lobehub/lobehub/go/pkg/api/devicekey"
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
 	"github.com/lobehub/lobehub/go/pkg/api/stats"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
@@ -114,6 +115,7 @@ func New(pool *pgxpool.Pool, who *identity.Interceptor, measured *Metrics, now f
 		connect.WithInterceptors(measured, hideErrors(), who),
 	}
 	services := http.NewServeMux()
+	services.Handle(apiv1connect.NewDeviceKeyServiceHandler(devicekey.New(pool), options...))
 	services.Handle(apiv1connect.NewStatsServiceHandler(stats.New(pool, now), options...))
 
 	mux := http.NewServeMux()

@@ -340,6 +340,9 @@ const getLlmRelayHeaders = (op: { context: Record<string, unknown> }) =>
 export const withLlmRelay = (relay?: { headers: Record<string, string> }) =>
   relay ? { context: { [LLM_RELAY_HEADERS_CONTEXT_KEY]: relay.headers } } : undefined;
 
+/** For the methods of the API service in Go that stand for no procedure, see `goApi/client.ts`. */
+export const { fetch: lambdaFetch, headers: getLambdaHeaders } = linkOptions;
+
 // 3. splitLink to conditionally disable batching
 const buildBatchedHttpLinks = (options: typeof linkOptions) =>
   splitLink({

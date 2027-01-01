@@ -2421,6 +2421,36 @@ table device_exec_grants {
   }
 }
 
+table device_key_challenges {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id text [not null]
+  challenge text [not null]
+  expires_at "timestamp with time zone" [not null]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    challenge [name: 'device_key_challenges_challenge_unique', unique]
+    user_id [name: 'device_key_challenges_user_id_idx']
+  }
+}
+
+table device_keys {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id text [not null]
+  algorithm varchar(20) [not null]
+  public_key text [not null]
+  name text [not null]
+  platform varchar(20) [not null]
+  level varchar(20) [not null]
+  degraded_reason varchar(64)
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (user_id, public_key) [name: 'device_keys_user_id_public_key_unique', unique]
+  }
+}
+
 table device_workspace_bindings {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   device_uuid uuid [not null]
