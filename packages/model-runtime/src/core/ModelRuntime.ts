@@ -11,6 +11,8 @@ import type {
   ChatCompletionErrorPayload,
   ChatMethodOptions,
   ChatStreamPayload,
+  CloneVoiceOptions,
+  CloneVoicePayload,
   DecisionOptions,
   DecisionPayload,
   DecisionQuestions,
@@ -710,6 +712,10 @@ export class ModelRuntime {
       throw error;
     }
   }
+  async cloneVoice(payload: CloneVoicePayload, options?: CloneVoiceOptions) {
+    return this._runtime.cloneVoice?.(payload, options);
+  }
+
   async textToSpeech(payload: TextToSpeechPayload, options?: TextToSpeechOptions) {
     try {
       const hookOptions = this._hooks?.beforeTextToSpeech && !options ? {} : options;

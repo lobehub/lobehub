@@ -493,12 +493,13 @@ export const params: CreateRouterRuntimeOptions = {
   id: ModelProvider.Minimax,
   models: fetchMiniMaxModelsWithOpenAI,
   routers: (options, context) => {
-    // Match the upstream id too, so an alias mapped onto `speech-*` still reaches t2a_v2.
+    // Match voice cloning and speech-* models (including mapped aliases) onto the native speech runtime.
     if (
-      context?.model &&
-      MINIMAX_SPEECH_MODEL_PATTERN.test(
-        resolveMappedModelId(context.model, { modelIdMapping: options.modelIdMapping }),
-      )
+      context?.method === 'cloneVoice' ||
+      (context?.model &&
+        MINIMAX_SPEECH_MODEL_PATTERN.test(
+          resolveMappedModelId(context.model, { modelIdMapping: options.modelIdMapping }),
+        ))
     ) {
       return [createSpeechRouter(options.baseURL)];
     }
