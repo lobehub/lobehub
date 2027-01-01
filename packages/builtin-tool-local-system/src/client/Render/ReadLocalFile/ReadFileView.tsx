@@ -5,6 +5,7 @@ import {
   ToolResultSection,
 } from '@lobechat/shared-tool-ui/tool-result';
 import type { ReadFileState } from '@lobechat/tool-runtime';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- shiki's highlighted pre / code / .line spans take no className
 import { ActionIcon, createStaticStyles, Flexbox, Markdown, SyntaxHighlighter } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';

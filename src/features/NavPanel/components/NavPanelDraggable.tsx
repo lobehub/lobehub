@@ -1,5 +1,6 @@
 'use client';
 
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the toggle, user chevron and back button are rendered by descendant features and reached only by id
 import { createStaticStyles, cssVar, DraggablePanel } from '@lobehub/ui';
 import { cssVar as stylexCssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';

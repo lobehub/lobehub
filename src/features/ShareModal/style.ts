@@ -1,3 +1,4 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the footer actions are caller-provided children and the toolbar's scrollbar pseudo-elements have no slot
 import { createStaticStyles, responsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { media } from '@lobehub/ui/stylex/media.stylex';

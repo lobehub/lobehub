@@ -1,3 +1,4 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the rendered Markdown paragraphs take no className
 import { createStaticStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';

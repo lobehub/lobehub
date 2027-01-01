@@ -1,6 +1,7 @@
 import {
   Accordion,
   Button,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the rendered Markdown article content takes no className
   createStaticStyles,
   Flexbox,
   ScrollArea,
