@@ -17,7 +17,7 @@ extension RemoteWindow {
   func showCompareCode() {
     guard let code = peerIdentity?.pairingCode else { return }
     let card = Self.compareCard(code: code, name: window.title)
-    stage.show(.card(title: card.title, detail: T("streaming.access.consent.expires"), steps: card.steps, actions: [], code: card.code))
+    stage.show(.card(title: card.title, detail: T("streaming.access.consent.expires"), steps: card.steps, actions: [], digits: card.code))
   }
 
   /// The ended card's action when the Mac signs with another key than this device remembers.
