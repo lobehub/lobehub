@@ -1732,7 +1732,6 @@
   "heteroAgent.codexQuota.resetConfirmTitle": "Reset Codex limits?",
   "heteroAgent.codexQuota.resetCreditDetailsUnavailable": "Details unavailable",
   "heteroAgent.codexQuota.resetCreditTitle": "Codex usage reset",
-  "heteroAgent.codexQuota.resetCreditsUnavailable": "Reset credits unavailable",
   "heteroAgent.codexQuota.resetCredits_one": "1 rate-limit reset available",
   "heteroAgent.codexQuota.resetCredits_other": "{{count}} rate-limit resets available",
   "heteroAgent.codexQuota.resetCredits_zero": "No rate-limit resets available",
