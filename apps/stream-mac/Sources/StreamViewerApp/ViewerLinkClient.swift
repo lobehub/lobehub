@@ -27,6 +27,8 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public var onStats: ((ViewerLinkMessage) -> Void)?
   /// Whether the helper took the system shortcuts for this app, else what is missing.
   public var onSystemKeys: ((Bool, String?) -> Void)?
+  /// A Dock swipe the helper took from this Mac while the window is in full screen.
+  public var onDockGesture: ((InputMessage.Gesture) -> Void)?
   public var onClose: (() -> Void)?
   /// The home page's list of computers (subscribeHome); nil devices with reason "unavailable" when unread.
   public var onDevices: ((_ devices: [HomeDevice]?, _ signedIn: Bool, _ reason: String?) -> Void)?
@@ -80,8 +82,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
 
   public func requestKeyframe() { socket.send(ViewerLinkMessage(type: "keyframe").frame()) }
   /// The window in front wants (or gives back) the system shortcuts; they arrive as this process's keys.
-  public func wantSystemKeys(_ want: Bool) {
-    socket.send(ViewerLinkMessage(type: "system-keys", taken: want, pid: want ? ProcessInfo.processInfo.processIdentifier : nil).frame())
+  /// With `gestures` (in full screen), the Dock's swipes too: they arrive at onDockGesture.
+  public func wantSystemKeys(_ want: Bool, gestures: Bool = false) {
+    socket.send(ViewerLinkMessage(type: "system-keys", taken: want, pid: want ? ProcessInfo.processInfo.processIdentifier : nil,
+                                  gestures: want && gestures ? true : nil).frame())
   }
   /// "Allow" on the notice: the helper has LobeHub guide to `missing`, or restart.
   public func allowSystemKeys(_ missing: String) { socket.send(ViewerLinkMessage(type: "allow-system-keys", missing: missing).frame()) }
@@ -104,6 +108,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
       case "stats": onStats?(message)
       case "devices": onDevices?(message.devices, message.signedIn ?? true, message.reason)
       case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
+      case "dock-gesture":
+        if let data = message.message?.data, let gesture = try? JSONDecoder().decode(InputMessage.Gesture.self, from: data) {
+          onDockGesture?(gesture)
+        }
       case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }
       default: break
       }

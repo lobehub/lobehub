@@ -165,6 +165,9 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var taken: Bool?
   public var pid: Int32?
   public var missing: String?
+  /// system-keys (app → helper): the Dock's swipes too (the window is in full screen); they come back
+  /// as dock-gesture, the input gesture in `message`.
+  public var gestures: Bool?
   /// devices (helper → home page): the person's other computers; signedIn false when LobeHub is
   /// signed out. reason "unavailable": the list could not be read and none was shown yet.
   public var devices: [HomeDevice]?
@@ -176,13 +179,14 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
               reason: String? = nil, link: String? = nil, message: JSONObject? = nil, windowId: Int? = nil,
               bundleId: String? = nil, appName: String? = nil, name: String? = nil, taken: Bool? = nil, pid: Int32? = nil,
               missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil, sessionId: String? = nil,
-              devices: [HomeDevice]? = nil, signedIn: Bool? = nil, rdp: Bool? = nil) {
+              devices: [HomeDevice]? = nil, signedIn: Bool? = nil, rdp: Bool? = nil, gestures: Bool? = nil) {
     self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
     self.reason = reason; self.link = link; self.message = message
     self.windowId = windowId; self.bundleId = bundleId; self.appName = appName; self.name = name
     self.taken = taken; self.pid = pid; self.missing = missing; self.x = x; self.y = y; self.rttMs = rttMs
     self.sessionId = sessionId
     self.devices = devices; self.signedIn = signedIn; self.rdp = rdp
+    self.gestures = gestures
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

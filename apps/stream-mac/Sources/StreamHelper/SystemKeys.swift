@@ -13,8 +13,9 @@ public enum KeyTapStart: Equatable, Sendable {
 /// hand-over logic is tested without taking anyone's keyboard.
 public protocol KeyTap: AnyObject {
   /// Takes every key down and up from the system while `target` is the frontmost app and hands it
-  /// to `target`.
-  func start(target: pid_t) -> KeyTapStart
+  /// to `target`; with `gestures`, the Dock's swipes too (DockSwipeReader), told to onGesture.
+  func start(target: pid_t, gestures: Bool) -> KeyTapStart
+  var onGesture: ((InputMessage.Gesture) -> Void)? { get set }
   func stop()
   /// Asks macOS for whichever permission is missing; this also lists LobeHub in System Settings.
   func requestAccess()
@@ -33,32 +34,38 @@ public final class SystemKeys {
 
   /// A later answer for a window still waiting (the permission was allowed, or another is missing).
   public var onChange: ((AnyHashable, Answer) -> Void)?
+  /// A Dock swipe taken for the window holding the keys (in full screen).
+  public var onGesture: ((AnyHashable, InputMessage.Gesture) -> Void)?
 
   private let tap: KeyTap
   private let retryEvery: TimeInterval
   private let after: (TimeInterval, @escaping () -> Void) -> Void
   private var holder: AnyHashable?
-  private var waiting: (owner: AnyHashable, pid: pid_t, missing: String)?
+  private var waiting: (owner: AnyHashable, pid: pid_t, gestures: Bool, missing: String)?
   private var asked = false
   private var generation = 0
 
   public init(tap: KeyTap, retryEvery: TimeInterval = 2,
               after: @escaping (TimeInterval, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }) {
     self.tap = tap; self.retryEvery = retryEvery; self.after = after
+    tap.onGesture = { [weak self] gesture in
+      guard let self, let holder = self.holder else { return }
+      self.onGesture?(holder, gesture)
+    }
   }
 
-  /// A live viewer window came to the front and wants the keys.
-  public func want(owner: AnyHashable, pid: pid_t) -> Answer {
+  /// A live viewer window came to the front and wants the keys; in full screen, the Dock's swipes too.
+  public func want(owner: AnyHashable, pid: pid_t, gestures: Bool = false) -> Answer {
     if holder != nil { tap.stop(); holder = nil }
     waiting = nil
     generation += 1
-    switch tap.start(target: pid) {
+    switch tap.start(target: pid, gestures: gestures) {
     case .started:
       holder = owner
       return .taken
     case let .refused(missing):
       if !asked { asked = true; tap.requestAccess() }
-      waiting = (owner, pid, missing)
+      waiting = (owner, pid, gestures, missing)
       scheduleRetry()
       return .refused(missing: missing)
     }
@@ -76,7 +83,7 @@ public final class SystemKeys {
     let current = generation
     after(retryEvery) { [weak self] in
       guard let self, current == self.generation, let waiting = self.waiting else { return }
-      switch self.tap.start(target: waiting.pid) {
+      switch self.tap.start(target: waiting.pid, gestures: waiting.gestures) {
       case .started:
         self.waiting = nil
         self.holder = waiting.owner
@@ -96,18 +103,21 @@ public final class SystemKeys {
 /// permissions as they are now, where this long-running helper would keep its first answer.
 public final class ChildKeyTap: KeyTap, @unchecked Sendable {
   private let executable: URL
+  private let queue: DispatchQueue
   private var child: Process?
   private var input: Pipe?
+  public var onGesture: ((InputMessage.Gesture) -> Void)?
 
-  public init(executable: URL) { self.executable = executable }
+  /// `queue`: where onGesture is called.
+  public init(executable: URL, queue: DispatchQueue = .main) { self.executable = executable; self.queue = queue }
 
-  public func start(target: pid_t) -> KeyTapStart {
+  public func start(target: pid_t, gestures: Bool) -> KeyTapStart {
     stop()
     let process = Process()
     let output = Pipe()
     let input = Pipe()
     process.executableURL = executable
-    process.arguments = ["--key-tap", String(target)]
+    process.arguments = ["--key-tap", String(target)] + (gestures ? ["--gestures"] : [])
     process.standardOutput = output
     process.standardInput = input
     do { try process.run() } catch { return .refused(missing: "accessibility") }
@@ -120,6 +130,19 @@ public final class ChildKeyTap: KeyTap, @unchecked Sendable {
     }
     child = process
     self.input = input
+    // After "ok" each line is a swipe the child took: "gesture " and the gesture as JSON.
+    let reader = output.fileHandleForReading
+    Thread.detachNewThread { [weak self, queue] in
+      while let line = reader.nextLine() {
+        guard let text = String(data: line, encoding: .utf8) else { continue }
+        guard text.hasPrefix("gesture "),
+              let gesture = try? JSONDecoder().decode(InputMessage.Gesture.self, from: Data(text.dropFirst(8).utf8)) else { continue }
+        queue.async { [weak self] in
+          guard let self, self.child === process else { return }
+          self.onGesture?(gesture)
+        }
+      }
+    }
     return .started
   }
 
@@ -138,13 +161,20 @@ public final class ChildKeyTap: KeyTap, @unchecked Sendable {
     try? process.run()
   }
 
-  /// The child's side: answers on stdout, then keeps the keys until its stdin closes.
-  public static func runChild(target: pid_t) -> Never {
+  /// The child's side: answers on stdout, then keeps the keys until its stdin closes. With
+  /// `gestures` it takes the Dock's swipes too and writes each as a line.
+  public static func runChild(target: pid_t, gestures: Bool = false) -> Never {
     let out = FileHandle.standardOutput
     guard CGPreflightListenEventAccess() else { out.write(Data("missing inputMonitoring\n".utf8)); exit(1) }
     guard CGPreflightPostEventAccess() else { out.write(Data("missing accessibility\n".utf8)); exit(1) }
     let tap = SessionKeyTap()
-    guard tap.start(target: target) else { out.write(Data("missing accessibility\n".utf8)); exit(1) }
+    if gestures {
+      tap.onGesture = { gesture in
+        guard let json = try? JSONEncoder().encode(gesture) else { return }
+        out.write(Data("gesture ".utf8) + json + Data("\n".utf8))
+      }
+    }
+    guard tap.start(target: target, gestures: gestures) else { out.write(Data("missing accessibility\n".utf8)); exit(1) }
     out.write(Data("ok\n".utf8))
     // The helper gone or done: stdin closes.
     _ = FileHandle.standardInput.readDataToEndOfFile()
@@ -160,6 +190,17 @@ public final class ChildKeyTap: KeyTap, @unchecked Sendable {
 }
 
 extension FileHandle {
+  /// The next line, waiting as long as it takes; nil once the other end has closed.
+  func nextLine() -> Data? {
+    var data = Data()
+    var byte: UInt8 = 0
+    while Darwin.read(fileDescriptor, &byte, 1) == 1 {
+      if byte == 10 { return data }
+      data.append(byte)
+    }
+    return nil
+  }
+
   /// The first line written, or what came before `timeout` seconds passed.
   func availableLine(timeout: TimeInterval) -> Data {
     var data = Data()
@@ -186,16 +227,22 @@ public final class SessionKeyTap: @unchecked Sendable {
   private var tap: CFMachPort?
   private var loop: CFRunLoop?
   private var thread: Thread?
+  /// The tap's thread only.
+  private var swipes = DockSwipeReader()
+  /// A Dock swipe taken (start's `gestures`); called on the tap's thread.
+  public var onGesture: ((InputMessage.Gesture) -> Void)?
 
   public init() {}
 
-  public func start(target: pid_t) -> Bool {
+  public func start(target: pid_t, gestures: Bool = false) -> Bool {
     stop()
     lock.withLock { self.target = target }
     let ready = DispatchSemaphore(value: 0)
     var made = false
     let thread = Thread { [self] in
-      let mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
+      var mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
+      // The Dock's own event types (CGS 29 and 30), which CGEventType has no names for.
+      if gestures { mask |= CGEventMask(1) << DockSwipeEvent.gesture | CGEventMask(1) << DockSwipeEvent.dockControl }
       guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                          eventsOfInterest: mask, callback: sessionKeyTapCallback,
                                          userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
@@ -235,6 +282,15 @@ public final class SessionKeyTap: @unchecked Sendable {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
       if let port = lock.withLock({ tap }) { CGEvent.tapEnable(tap: port, enable: true) }
       return Unmanaged.passUnretained(event)
+    }
+    if Int64(type.rawValue) == DockSwipeEvent.gesture || Int64(type.rawValue) == DockSwipeEvent.dockControl {
+      let target = lock.withLock { self.target }
+      guard target != 0, NSWorkspace.shared.frontmostApplication?.processIdentifier == target else {
+        return Unmanaged.passUnretained(event)
+      }
+      let (verdict, gesture) = swipes.handle(event)
+      if let gesture { onGesture?(gesture) }
+      return verdict
     }
     let source = event.getIntegerValueField(.eventSourceUserData)
     guard type == .keyDown || type == .keyUp, source != RepostedKey.mark, source != RepostedKey.repeatMark else {

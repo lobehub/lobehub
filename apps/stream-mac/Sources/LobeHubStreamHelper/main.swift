@@ -27,7 +27,9 @@ func log(_ line: String) {
 
 // This executable also runs as the system shortcuts' tap for a viewer window (see ChildKeyTap):
 // a new process is what reads a permission allowed since the helper started.
-if let target = argument("--key-tap").flatMap(Int32.init) { ChildKeyTap.runChild(target: target) }
+if let target = argument("--key-tap").flatMap(Int32.init) {
+  ChildKeyTap.runChild(target: target, gestures: CommandLine.arguments.contains("--gestures"))
+}
 if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
 if CommandLine.arguments.contains("--check-screen") { ScreenGrantWatcher.answerCheck() }
 if CommandLine.arguments.contains("--check-permissions") { HostPermissions.answerCheck() }

@@ -64,9 +64,11 @@ public final class HelperViewers: @unchecked Sendable {
 
   public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard) {
     self.send = send; self.timing = timing
-    systemKeys = SystemKeys(tap: ChildKeyTap(executable: Bundle.main.executableURL!), after: { [queue] delay, work in
+    systemKeys = SystemKeys(tap: ChildKeyTap(executable: Bundle.main.executableURL!, queue: queue), after: { [queue] delay, work in
       queue.asyncAfter(deadline: .now() + delay, execute: work)
     })
+    // didSet does not run for an assignment in the initializer.
+    wireSystemKeys()
   }
 
   /// A window still waiting hears when the permission arrives.
@@ -77,6 +79,11 @@ public final class HelperViewers: @unchecked Sendable {
       case .taken: link.send(ViewerLinkMessage(type: "system-keys", taken: true).frame())
       case let .refused(missing): link.send(ViewerLinkMessage(type: "system-keys", taken: false, missing: missing).frame())
       }
+    }
+    systemKeys.onGesture = { [weak self] owner, gesture in
+      guard let self, let key = owner as? ObjectIdentifier, let link = self.links[key] else { return }
+      guard let data = try? JSONEncoder().encode(gesture) else { return }
+      link.send(ViewerLinkMessage(type: "dock-gesture", message: JSONObject(data)).frame())
     }
   }
 
@@ -530,7 +537,7 @@ public final class HelperViewers: @unchecked Sendable {
       systemKeys.release(owner: key)
       return
     }
-    switch systemKeys.want(owner: key, pid: pid) {
+    switch systemKeys.want(owner: key, pid: pid, gestures: message.gestures ?? false) {
     case .taken: link.send(ViewerLinkMessage(type: "system-keys", taken: true).frame())
     case let .refused(missing): link.send(ViewerLinkMessage(type: "system-keys", taken: false, missing: missing).frame())
     }

@@ -33,11 +33,15 @@ public final class SystemInput: PointerKeyboard, @unchecked Sendable {
     input.wheel(dx: dx, dy: dy, x: x, y: y, phase: Self.phase(phase), momentum: Self.momentum(momentum))
   }
   public func gesture(_ gesture: InputMessage.Gesture, x: Double, y: Double) {
-    let kind: LHGestureKind = switch gesture.kind {
-    case .magnify: .magnify
-    case .rotate: .rotate
-    case .smartMagnify: .smartMagnify
-    case .swipe: .swipe
+    let kind: LHGestureKind
+    switch gesture.kind {
+    case .magnify: kind = .magnify
+    case .rotate: kind = .rotate
+    case .smartMagnify: kind = .smartMagnify
+    case .swipe: kind = .swipe
+    case .spaceSwipe, .spaceLeft, .spaceRight, .missionControl, .appExpose:
+      DockActions.perform(gesture)
+      return
     }
     let phase: LHInputPhase = switch gesture.phase {
     case .began: .began

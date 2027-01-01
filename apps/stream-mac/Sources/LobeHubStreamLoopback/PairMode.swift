@@ -54,7 +54,11 @@ func runPair(viewer dir: String?) -> Never {
   }
   let sessions = HelperSessions(send: { out($0) }, makeOptions: {
     DesktopPublisherOptions(requestConsent: { (_: String, _: String?) in ConsentAnswer(granted: true) },
-                            openInput: { (global: Bool) in RecordingInput(global: global) })
+                            openInput: { (global: Bool) -> PointerKeyboard in
+                              // LOBEHUB_LOOPBACK_INPUT=system: the viewer drives this Mac, as LobeHub Stream lets it.
+                              ProcessInfo.processInfo.environment["LOBEHUB_LOOPBACK_INPUT"] == "system"
+                                ? SystemInput(globalPoints: global) : RecordingInput(global: global)
+                            })
   })
   sessions.requestConsent = { (_: String, _: String, _: String?) in ConsentResult(granted: true, credential: nil) }
   sessions.bindAddress = bind

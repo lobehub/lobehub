@@ -35,7 +35,9 @@ if let index = CommandLine.arguments.firstIndex(of: "--keys") { runKeys(Array(Co
 if let index = CommandLine.arguments.firstIndex(of: "--pop-out") { runPopOut(Array(CommandLine.arguments[(index + 1)...])) }
 // The helper code run by --pair-viewer starts this executable again for these, as LobeHub Stream does.
 if let index = CommandLine.arguments.firstIndex(of: "--key-tap"), index + 1 < CommandLine.arguments.count,
-   let target = Int32(CommandLine.arguments[index + 1]) { ChildKeyTap.runChild(target: target) }
+   let target = Int32(CommandLine.arguments[index + 1]) {
+  ChildKeyTap.runChild(target: target, gestures: CommandLine.arguments.contains("--gestures"))
+}
 if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
 if CommandLine.arguments.contains("--check-screen") { ScreenGrantWatcher.answerCheck() }
 if CommandLine.arguments.contains("--check-permissions") { HostPermissions.answerCheck() }

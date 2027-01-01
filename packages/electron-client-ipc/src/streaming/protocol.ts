@@ -394,13 +394,33 @@ const inputSchema = z.discriminatedUnion('t', [
     /** swipe: -1, 0 or 1 on each axis, as NSEvent's deltaX and deltaY. */
     dx: z.number().min(-1).max(1).optional(),
     dy: z.number().min(-1).max(1).optional(),
-    kind: z.enum(['magnify', 'rotate', 'smartMagnify', 'swipe']),
-    /** magnify and rotate; smartMagnify and swipe are single events. */
+    /**
+     * The Dock's swipes (three or four fingers) the viewer's Mac takes in full screen: spaceSwipe
+     * follows the fingers between spaces (phases, value, velocity); missionControl and appExpose are
+     * what up and down open. spaceLeft and spaceRight are the View menu's, one whole swipe each.
+     */
+    kind: z.enum([
+      'magnify',
+      'rotate',
+      'smartMagnify',
+      'swipe',
+      'spaceSwipe',
+      'spaceLeft',
+      'spaceRight',
+      'missionControl',
+      'appExpose',
+    ]),
+    /** magnify, rotate and spaceSwipe; the others are single events. */
     phase: z.enum(['began', 'changed', 'ended', 'cancelled']).optional(),
     s: z.number().int(),
     t: z.literal('gesture'),
-    /** magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise. */
+    /**
+     * magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise;
+     * spaceSwipe: how far the fingers have gone, in spaces, toward the space on the right.
+     */
     value: z.number().finite().optional(),
+    /** spaceSwipe ended: how fast they were going, spaces a second toward the right. */
+    velocity: z.number().finite().optional(),
     windowId: windowId.optional(),
     x: unit,
     y: unit,

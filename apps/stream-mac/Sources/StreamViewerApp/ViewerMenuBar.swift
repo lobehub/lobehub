@@ -1,4 +1,5 @@
 import AppKit
+import StreamProtocol
 
 /// The viewer's own menu bar: what every Mac app has (About, Hide, Quit, Minimize, Full Screen) and
 /// the toolbar's actions with their shortcuts, in LobeHub's language. A shortcut reaches it while the
@@ -11,6 +12,8 @@ final class ViewerMenuBar: NSObject, NSMenuDelegate {
     var clipboardSync: Bool?
     var pinned: Bool
     var live: Bool
+    var fullScreen = false
+    var toolbarShown = true
   }
 
   struct Hooks {
@@ -22,6 +25,9 @@ final class ViewerMenuBar: NSObject, NSMenuDelegate {
     var fetchClipboard: () -> Void
     var toggleSync: () -> Void
     var togglePin: () -> Void
+    var toggleToolbar: () -> Void = {}
+    /// The other Mac's spaces and Mission Control (FullScreenKeys.remote).
+    var remoteGesture: (InputMessage.Gesture.Kind) -> Void = { _ in }
   }
 
   let menu = NSMenu()
@@ -89,7 +95,24 @@ final class ViewerMenuBar: NSObject, NSMenuDelegate {
       menu.addItem(action(T(state.sound ? "streaming.sound.on" : "streaming.sound.off"), hooks.toggleSound, enabled: state.live))
       menu.addItem(action(T(state.statsShown ? "streaming.stats.hide" : "streaming.stats.show"), hooks.toggleStats))
       menu.addItem(.separator())
+      if state.fullScreen {
+        // In full screen the toolbar stays away until asked for; the keys stay on this Mac (FullScreenKeys).
+        let toolbar = action(T(state.toolbarShown ? "streaming.menu.hideToolbar" : "streaming.menu.showToolbar"), hooks.toggleToolbar,
+                             key: FullScreenKeys.toolbar)
+        toolbar.keyEquivalentModifierMask = [.control, .command]
+        menu.addItem(toolbar)
+      }
       menu.addItem(Self.plain(T("streaming.menu.fullScreen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.control, .command]))
+      // What a Dock swipe does on the other Mac, for when the swipe is not taken (in a window, or
+      // without the permission).
+      if state.live {
+        menu.addItem(.separator())
+        for (title, gesture, key) in FullScreenKeys.remote {
+          let item = action(T(title), { [hooks] in hooks.remoteGesture(gesture) }, key: key)
+          item.keyEquivalentModifierMask = [.control, .option]
+          menu.addItem(item)
+        }
+      }
     } else if menu === windowMenu, let pin = menu.items.first(where: { $0 is ClosureMenuItem }) {
       pin.title = T(state.pinned ? "streaming.menu.unpin" : "streaming.menu.pin")
     }
