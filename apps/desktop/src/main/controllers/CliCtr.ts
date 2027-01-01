@@ -15,18 +15,22 @@ function normalizeServerUrl(url: string): string {
   return url.replace(/\/$/, '');
 }
 
+export interface BuildCliEnvOptions {
+  injectAppSignIn?: boolean;
+}
+
 export default class CliCtr extends ControllerModule {
   static override readonly groupName = 'cli';
 
   /**
-   * Environment for running the embedded CLI: the caller's own variables, the
-   * wrapper directory first on `PATH` (so `lh` / `lobe` / `lobehub` resolve to
-   * the bundled CLI rather than whatever else is installed), and — when the
-   * app is signed in — the credentials the CLI authenticates with.
-   *
-   * Returned as overrides layered on top of `process.env` by the runner.
+   * Build env overrides layered over `process.env` for running the embedded CLI:
+   * prepends the bundled wrapper directory to `PATH` and injects Desktop sign-in
+   * unless `options.injectAppSignIn` is `false` or `baseEnv` already sets `LOBEHUB_JWT`.
    */
-  async buildCliEnv(baseEnv: Record<string, string> = {}): Promise<Record<string, string>> {
+  async buildCliEnv(
+    baseEnv: Record<string, string> = {},
+    options?: BuildCliEnvOptions,
+  ): Promise<Record<string, string>> {
     const env: Record<string, string> = { ...baseEnv };
 
     // Windows spells it `Path`, and a second, differently-cased key next to it
@@ -40,21 +44,31 @@ export default class CliCtr extends ControllerModule {
       ? `${getCliWrapperDir()}${path.delimiter}${currentPath}`
       : getCliWrapperDir();
 
-    const remoteCtr = this.app.getController(RemoteServerConfigCtr);
-    if (remoteCtr) {
-      const [token, serverUrl] = await Promise.all([
-        remoteCtr.getAccessToken(),
-        remoteCtr.getRemoteServerUrl(),
-      ]);
+    const allowAppSignIn = options?.injectAppSignIn !== false;
+    const hasCallerJwt = Object.hasOwn(baseEnv, 'LOBEHUB_JWT') && baseEnv.LOBEHUB_JWT !== undefined;
+    const hasCallerJwtFile =
+      Object.hasOwn(baseEnv, 'LOBEHUB_JWT_FILE') && baseEnv.LOBEHUB_JWT_FILE !== undefined;
 
-      if (token && serverUrl) {
-        env.LOBEHUB_JWT = token;
-        // Callers layer this over process.env, so blank (not delete) an inherited
-        // agent-run JWT file pointer: the CLI would prefer it over this token.
-        env.LOBEHUB_JWT_FILE = '';
-        env.LOBEHUB_SERVER = normalizeServerUrl(serverUrl);
-        logger.debug('Injected LOBEHUB_JWT / LOBEHUB_SERVER for CLI command');
+    let injectedAppSignIn = false;
+    if (allowAppSignIn && !hasCallerJwt) {
+      const remoteCtr = this.app.getController(RemoteServerConfigCtr);
+      if (remoteCtr) {
+        const [token, serverUrl] = await Promise.all([
+          remoteCtr.getAccessToken(),
+          remoteCtr.getRemoteServerUrl(),
+        ]);
+
+        if (token && serverUrl) {
+          env.LOBEHUB_JWT = token;
+          env.LOBEHUB_SERVER = normalizeServerUrl(serverUrl);
+          injectedAppSignIn = true;
+          logger.debug('Injected LOBEHUB_JWT / LOBEHUB_SERVER for CLI command');
+        }
       }
+    }
+
+    if (!hasCallerJwtFile && (injectedAppSignIn || hasCallerJwt || !allowAppSignIn)) {
+      env.LOBEHUB_JWT_FILE = '';
     }
 
     return env;

@@ -84,6 +84,61 @@ describe('CliCtr.buildCliEnv', () => {
     expect(env).not.toHaveProperty('LOBEHUB_JWT');
     expect(env).not.toHaveProperty('LOBEHUB_SERVER');
   });
+
+  it('preserves caller-provided LOBEHUB_JWT and LOBEHUB_SERVER without fetching app sign-in', async () => {
+    vi.stubEnv('LOBEHUB_JWT_FILE', '/tmp/ancestor/jwt');
+
+    const env = await ctr.buildCliEnv({
+      LOBEHUB_JWT: 'run-scoped-jwt',
+      LOBEHUB_SERVER: 'https://run-server.example.com',
+    });
+
+    expect(env).toMatchObject({
+      LOBEHUB_JWT: 'run-scoped-jwt',
+      LOBEHUB_JWT_FILE: '',
+      LOBEHUB_SERVER: 'https://run-server.example.com',
+    });
+    expect(env.PATH).toContain('/app/userData/bin');
+    expect(mockRemoteCtr.getAccessToken).not.toHaveBeenCalled();
+    expect(mockRemoteCtr.getRemoteServerUrl).not.toHaveBeenCalled();
+  });
+
+  it('respects an explicit empty LOBEHUB_JWT opt-out without falling back to app sign-in', async () => {
+    const env = await ctr.buildCliEnv({ LOBEHUB_JWT: '' });
+
+    expect(env.LOBEHUB_JWT).toBe('');
+    expect(env.LOBEHUB_JWT_FILE).toBe('');
+    expect(env).not.toHaveProperty('LOBEHUB_SERVER');
+    expect(mockRemoteCtr.getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('skips app sign-in when injectAppSignIn is false while still prepending PATH and blanking LOBEHUB_JWT_FILE', async () => {
+    vi.stubEnv('LOBEHUB_JWT_FILE', '/tmp/ancestor/jwt');
+
+    const env = await ctr.buildCliEnv(
+      { LOBEHUB_OPERATION_ID: 'op-share-1' },
+      { injectAppSignIn: false },
+    );
+
+    expect(env).toMatchObject({
+      LOBEHUB_JWT_FILE: '',
+      LOBEHUB_OPERATION_ID: 'op-share-1',
+    });
+    expect(env).not.toHaveProperty('LOBEHUB_JWT');
+    expect(env).not.toHaveProperty('LOBEHUB_SERVER');
+    expect(env.PATH).toContain('/app/userData/bin');
+    expect(mockRemoteCtr.getAccessToken).not.toHaveBeenCalled();
+    expect(mockRemoteCtr.getRemoteServerUrl).not.toHaveBeenCalled();
+  });
+
+  it('preserves an explicit caller LOBEHUB_JWT_FILE when provided', async () => {
+    const env = await ctr.buildCliEnv(
+      { LOBEHUB_JWT_FILE: '/tmp/explicit/jwt' },
+      { injectAppSignIn: false },
+    );
+
+    expect(env.LOBEHUB_JWT_FILE).toBe('/tmp/explicit/jwt');
+  });
 });
 
 describe('CliCtr.runCliCommand', () => {
