@@ -113,7 +113,10 @@ export function buildUpdateInput(
     delivery = deliveryOf(options.channel, options.thread);
   } else if (options.thread) {
     const soleUnconditionalGroupRoute =
-      routes?.length === 1 && !routes[0].isDirect && !routes[0].instructions.trim()
+      routes?.length === 1 &&
+      !routes[0].isDirect &&
+      !routes[0].fallback &&
+      !routes[0].instructions.trim()
         ? routes[0]
         : undefined;
     const currentChannelId = current.delivery?.channelId ?? soleUnconditionalGroupRoute?.channelId;

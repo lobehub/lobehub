@@ -331,6 +331,7 @@ export class InboundWebhookManager {
         channelId: route.channelId,
         channelTitle: null,
         enabled: route.enabled !== false,
+        ...(route.fallback && { fallback: true }),
         id: route.id,
         instructions: route.instructions ?? '',
         projectId: null,

@@ -161,7 +161,13 @@ describe('draft route helpers', () => {
       threadTitle: null,
     });
 
-    const paused = setDraftRouteEnabled(editedToTimeline, 'draft_1', false);
+    const fallback = upsertDraftRoute(
+      editedToTimeline,
+      { channelId: 'ch_1', fallback: true, id: 'draft_1' },
+      { channelTitle: 'Support', threadTitle: null },
+    );
+    const paused = setDraftRouteEnabled(fallback, 'draft_1', false);
+    expect(paused[0]).toMatchObject({ fallback: true, instructions: '' });
     expect(paused[0].enabled).toBe(false);
 
     expect(removeDraftRoute(paused, 'draft_1')).toEqual([]);

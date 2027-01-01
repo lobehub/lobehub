@@ -231,6 +231,23 @@ describe('Layer 2 webhook routes schema and helpers', () => {
     ).toEqual({ kind: 'topic' });
   });
 
+  it('delivers a lone fallback directly when the only condition is paused', () => {
+    const fallback = { channelId: 'chn_dm', fallback: true, id: 'rt_dm' };
+    const condition = { channelId: 'chn_paid', id: 'rt_paid', instructions: 'Paid users' };
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: { routes: [fallback, { ...condition, enabled: false }] },
+        kind: 'generic',
+      }),
+    ).toEqual({ delivery: { channelId: 'chn_dm' }, kind: 'direct' });
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: { routes: [{ ...fallback, enabled: false }, condition] },
+        kind: 'generic',
+      }),
+    ).toEqual({ kind: 'routes', routes: [condition] });
+  });
+
   it('snapshots delivery plans for immutable historical delivery outcomes', () => {
     expect(snapshotWebhookDeliveryPlan({ kind: 'topic' })).toBe('topic');
     expect(
