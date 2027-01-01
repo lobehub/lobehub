@@ -692,6 +692,7 @@
   "plans.btn.noAction": "Plan locked",
   "plans.btn.payment": "Purchase",
   "plans.btn.paymentDesc": "Supports credit card / Alipay / WeChat Pay",
+  "plans.btn.paymentDescCard": "Supports credit card",
   "plans.btn.soon": "Coming soon",
   "plans.cancelDowngrade": "Cancel scheduled downgrade",
   "plans.cancelDowngradeSuccess": "Scheduled downgrade has been cancelled",

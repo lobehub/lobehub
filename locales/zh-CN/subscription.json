@@ -692,6 +692,7 @@
   "plans.btn.noAction": "套餐已锁定",
   "plans.btn.payment": "立即购买",
   "plans.btn.paymentDesc": "支持信用卡 / 支付宝 / 微信支付",
+  "plans.btn.paymentDescCard": "支持信用卡",
   "plans.btn.soon": "即将上线",
   "plans.cancelDowngrade": "取消降级预约",
   "plans.cancelDowngradeSuccess": "降级预约已取消",
