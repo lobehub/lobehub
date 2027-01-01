@@ -507,15 +507,17 @@ export class MessageService {
 
     const updateStartedAt = Date.now();
     const modelTiming = createModelTiming(options, 'lambda.message.update.dbUpdate');
-    if (modelTiming) {
-      await this.messageModel.update(id, value as any, modelTiming);
-    } else {
-      await this.messageModel.update(id, value as any);
-    }
+    const result = modelTiming
+      ? await this.messageModel.update(id, value as any, modelTiming)
+      : await this.messageModel.update(id, value as any);
     logMessageTiming(options, 'lambda.message.update.dbUpdate:done', {
       stageMs: getDurationMs(updateStartedAt),
       valueKeys: Object.keys(value ?? {}),
     });
+
+    if (result?.success === false) {
+      return { success: false };
+    }
 
     return this.queryWithSuccess(options);
   }
