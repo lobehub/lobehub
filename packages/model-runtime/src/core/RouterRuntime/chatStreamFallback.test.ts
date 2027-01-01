@@ -8,6 +8,7 @@ const interruptedResult: RouteAttemptFinished = {
   attemptId: 'attempt-0',
   channelId: 'openrouter',
   completedAt: 2000,
+  diagnostics: {},
   durationMs: 1000,
   error: new Error('stream interrupted'),
   model: 'deepseek-flash',
