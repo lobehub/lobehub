@@ -1,6 +1,6 @@
 import type { EnvironmentConfiguration, EnvironmentVisibility } from '@lobechat/types';
 import { DEFAULT_REGENERABLE_PATHS, layoutRepositorySources } from '@lobechat/types';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import type { EnvironmentItem, NewEnvironment } from '../schemas';
 import { environments, users } from '../schemas';
@@ -142,7 +142,8 @@ export class EnvironmentModel {
           eq(environments.enabled, true),
           isNull(environments.projectId),
         ),
-      );
+      )
+      .orderBy(desc(environments.updatedAt), desc(environments.id));
   }
 
   /** Enabled, workspace-visible lookup used when linking projects or binding directories. */
@@ -341,7 +342,7 @@ export class EnvironmentModel {
       .leftJoin(users, eq(environments.userId, users.id))
       // Standalone ones only: a project's environment is edited on the project.
       .where(and(this.visible(), this.pool(visibility), isNull(environments.projectId)))
-      .orderBy(asc(environments.createdAt));
+      .orderBy(desc(environments.updatedAt), desc(environments.id));
 
     return rows.map(({ creatorAvatar, creatorFullName, creatorId, creatorUsername, ...row }) => ({
       ...row,

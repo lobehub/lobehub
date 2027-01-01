@@ -12,8 +12,10 @@ import { setNamespace } from '@/utils/storeDebug';
 import { initialState, type SandboxState } from './initialState';
 import { type InstanceListEdit, SandboxPrivateAction } from './privateAction';
 import {
+  compareEnvironmentsByUpdatedDesc,
   SANDBOX_SCOPE_ENTRY,
   type SandboxEnvironment,
+  type SandboxEnvironmentPool,
   type SandboxPickerInstanceList,
   toEnvironmentPool,
 } from './projection';
@@ -104,15 +106,27 @@ export class SandboxActionImpl {
     id: string;
     name?: string;
   }): Promise<void> => {
-    await environmentService.updateEnvironment(params);
+    const updated = await environmentService.updateEnvironment(params);
     const { description, id, name } = params;
+    const updatedAt = updated?.updatedAt
+      ? new Date(updated.updatedAt).toISOString()
+      : new Date().toISOString();
+    const slice = this.#private.environments;
     // The facts a row shows land at once, in every pool and in storage; the
     // configuration comes back with the refresh, the way it is stored.
-    this.#private.environments.updateEntity<SandboxEnvironment>(id, (environment) => ({
+    slice.updateEntity<SandboxEnvironment>(id, (environment) => ({
       ...environment,
       ...(name === undefined ? {} : { name }),
       ...(description === undefined ? {} : { description }),
+      updatedAt,
     }));
+    for (const pool of ['all', 'private', 'public'] as const satisfies SandboxEnvironmentPool[]) {
+      slice.update(pool, (list) =>
+        list?.some((environment) => environment.id === id)
+          ? [...list].sort(compareEnvironmentsByUpdatedDesc)
+          : list,
+      );
+    }
     await this.refreshEnvironments();
   };
 
@@ -137,7 +151,7 @@ export class SandboxActionImpl {
     id: string;
     visibility: EnvironmentVisibility;
   }): Promise<void> => {
-    await environmentService.setEnvironmentVisibility({ id, visibility });
+    const updated = await environmentService.setEnvironmentVisibility({ id, visibility });
     const slice = this.#private.environments;
     const left: EnvironmentVisibility = visibility === 'public' ? 'private' : 'public';
     const pools = this.#get().sandboxEnvironmentsMap;
@@ -145,14 +159,24 @@ export class SandboxActionImpl {
       .flatMap((list) => list ?? [])
       .find((environment) => environment.id === id);
 
-    slice.updateEntity<SandboxEnvironment>(id, (environment) => ({ ...environment, visibility }));
+    const updatedAt = updated?.updatedAt
+      ? new Date(updated.updatedAt).toISOString()
+      : new Date().toISOString();
+    slice.updateEntity<SandboxEnvironment>(id, (environment) => ({
+      ...environment,
+      updatedAt,
+      visibility,
+    }));
+    slice.update('all', (list) =>
+      list?.some((environment) => environment.id === id)
+        ? [...list].sort(compareEnvironmentsByUpdatedDesc)
+        : list,
+    );
     slice.update(left, (list) => list?.filter((environment) => environment.id !== id));
     if (current)
       slice.update(visibility, (list) =>
         list && !list.some((environment) => environment.id === id)
-          ? [...list, { ...current, visibility }].sort((a, b) =>
-              a.createdAt.localeCompare(b.createdAt),
-            )
+          ? [...list, { ...current, updatedAt, visibility }].sort(compareEnvironmentsByUpdatedDesc)
           : list,
       );
     await this.refreshEnvironments();

@@ -93,10 +93,28 @@ export interface SandboxEnvironment {
   kind: EnvironmentKind;
   name: string;
   repository?: string;
+  updatedAt: string;
   userId: string;
   visibility: RawEnvironment['visibility'];
   workspaceId: string | null;
 }
+
+const timestampOf = (value?: string): number => {
+  if (!value) return 0;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? 0 : ms;
+};
+
+/** Newest update first, ties broken by `id` descending — matches `EnvironmentModel.query`. */
+export const compareEnvironmentsByUpdatedDesc = (
+  a: Pick<SandboxEnvironment, 'createdAt' | 'id' | 'updatedAt'>,
+  b: Pick<SandboxEnvironment, 'createdAt' | 'id' | 'updatedAt'>,
+): number => {
+  const timeDiff =
+    timestampOf(b.updatedAt || b.createdAt) - timestampOf(a.updatedAt || a.createdAt);
+  if (timeDiff !== 0) return timeDiff;
+  return a.id === b.id ? 0 : a.id < b.id ? 1 : -1;
+};
 
 export const toSandboxEnvironment = (environment: RawEnvironment): SandboxEnvironment => ({
   configuration: environment.configuration,
@@ -114,6 +132,7 @@ export const toSandboxEnvironment = (environment: RawEnvironment): SandboxEnviro
   kind: 'code',
   name: environment.name,
   repository: githubRepository(environment.configuration),
+  updatedAt: new Date(environment.updatedAt).toISOString(),
   userId: environment.userId,
   visibility: environment.visibility,
   workspaceId: environment.workspaceId ?? null,
@@ -225,7 +244,7 @@ export const sandboxEnvironmentsResource = defineReplica<
   key: (pool) => pool,
   name: 'sandboxEnvironments',
   storage: 'indexedDB',
-  version: 1,
+  version: 2,
 });
 
 /**

@@ -64,6 +64,28 @@ describe('EnvironmentModel', () => {
     await expect(other.save({ id: env.id, name: 'Denied' })).rejects.toThrow('access denied');
   });
 
+  it('orders query() and list() by updatedAt descending, breaking ties by id descending', async () => {
+    const oldest = await model.create({ name: 'Oldest' });
+    const tiedA = await model.create({ name: 'Tied A' });
+    const tiedB = await model.create({ name: 'Tied B' });
+    const t1 = new Date('2026-01-01T00:00:00.000Z');
+    const t2 = new Date('2026-01-02T00:00:00.000Z');
+    const t3 = new Date('2026-01-03T00:00:00.000Z');
+
+    await db.update(environments).set({ updatedAt: t1 }).where(eq(environments.id, oldest.id));
+    await db.update(environments).set({ updatedAt: t2 }).where(eq(environments.id, tiedA.id));
+    await db.update(environments).set({ updatedAt: t2 }).where(eq(environments.id, tiedB.id));
+
+    const [higherTie, lowerTie] = [tiedA.id, tiedB.id].sort().reverse();
+    expect((await model.query()).map((row) => row.id)).toEqual([higherTie, lowerTie, oldest.id]);
+    expect((await model.list()).map((row) => row.id)).toEqual([higherTie, lowerTie, oldest.id]);
+
+    // Updating the oldest environment moves it to the top.
+    await db.update(environments).set({ updatedAt: t3 }).where(eq(environments.id, oldest.id));
+    expect((await model.query()).map((row) => row.id)).toEqual([oldest.id, higherTie, lowerTie]);
+    expect((await model.list()).map((row) => row.id)).toEqual([oldest.id, higherTie, lowerTie]);
+  });
+
   describe('ensureForRepository', () => {
     it('reuses the caller’s environment for the same repository', async () => {
       const created = await model.ensureForRepository({

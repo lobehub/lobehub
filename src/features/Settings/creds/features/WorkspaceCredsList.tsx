@@ -117,21 +117,22 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
 
   /**
    * Who a row belongs to: a shared personal credential names its owner; a
-   * workspace credential is attributed only when the viewer created it —
-   * Market returns no profile for other creators.
+   * workspace credential names its creator (omitted for legacy rows created
+   * before creators were recorded).
    */
   const authorOf = (cred: UserCredSummary): { avatar?: string; name: string } | undefined => {
     if (cred.ownerType === 'user') {
-      return isOwnCredRow(cred, myAccountId)
-        ? { avatar: myAvatar, name: myName }
-        : cred.ownerDisplayName
-          ? { name: cred.ownerDisplayName }
-          : undefined;
+      if (isOwnCredRow(cred, myAccountId)) {
+        return { avatar: myAvatar || cred.ownerAvatar, name: myName };
+      }
+      const name = cred.ownerDisplayName || cred.ownerNamespace;
+      return name ? { avatar: cred.ownerAvatar, name } : undefined;
     }
     if (myAccountId !== undefined && cred.createdByAccountId === myAccountId) {
-      return { avatar: myAvatar, name: myName };
+      return { avatar: myAvatar || cred.createdByAvatar, name: myName };
     }
-    return undefined;
+    const creatorName = cred.createdByDisplayName || cred.createdByNamespace;
+    return creatorName ? { avatar: cred.createdByAvatar, name: creatorName } : undefined;
   };
 
   const visibilityLabel = (cred: UserCredSummary) =>
