@@ -320,7 +320,9 @@ const RouteList = (props: RouteListProps) => {
   const anyDeliverableActive =
     (isPersisted && Boolean(props.item.hiddenRouteCount)) ||
     branches.some(
-      (b) => (pending[b.id] ?? b.enabled) && (b.targets.length > 0 || Boolean(b.hiddenTargetCount)),
+      (b) =>
+        (pending[b.id] ?? b.enabled) &&
+        (b.targets.some((t) => t.enabled !== false) || Boolean(b.hiddenTargetCount)),
     );
   const allPaused =
     branches.some((b) => b.targets.length > 0 || Boolean(b.hiddenTargetCount)) &&
@@ -355,6 +357,7 @@ const RouteList = (props: RouteListProps) => {
         id: branch.id,
         targets: branch.targets.map((target) => ({
           channelId: target.channelId,
+          ...(target.enabled === false ? { enabled: false } : {}),
           id: target.id,
           ...(target.instructions.trim() ? { instructions: target.instructions.trim() } : {}),
           ...(target.threadId ? { threadId: target.threadId } : {}),
@@ -466,7 +469,8 @@ const RouteList = (props: RouteListProps) => {
     return items;
   };
 
-  const renderTargetPill = (target: InboundWebhookBranchTargetItem, enabled: boolean) => {
+  const renderTargetPill = (target: InboundWebhookBranchTargetItem, branchEnabled: boolean) => {
+    const enabled = branchEnabled && target.enabled !== false;
     const label = targetLabel(target);
     const hasCustom = Boolean(target.instructions.trim());
     const canLink =
@@ -507,6 +511,9 @@ const RouteList = (props: RouteListProps) => {
           >
             {label}
           </WorkspaceLink>
+        )}
+        {branchEnabled && target.enabled === false && (
+          <span {...stylex.props(styles.muted)}>({t('webhook.route.pausedTag')})</span>
         )}
         {hasCustom && (
           <Icon

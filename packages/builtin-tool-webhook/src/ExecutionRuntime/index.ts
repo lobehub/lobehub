@@ -3,13 +3,12 @@ import type {
   GenericWebhookTopicMode,
   InboundWebhookBranchInput,
   InboundWebhookBranchItem,
+  InboundWebhookBranchTargetInput,
   InboundWebhookBranchTargetItem,
-  InboundWebhookChannelRouteInput,
   InboundWebhookDeliveryPage,
   InboundWebhookDeliverySelection,
   InboundWebhookItem,
   InboundWebhookKind,
-  InboundWebhookRouteItem,
 } from '@lobechat/types';
 
 import type {
@@ -57,23 +56,16 @@ export interface WebhookManageService {
     id: string,
     cursor?: { createdAt: string; id: string },
   ) => Promise<InboundWebhookDeliveryPage>;
-  removeRoute: (
-    id: string,
-    selector: { channelId?: string; routeId?: string; threadId?: string },
-  ) => Promise<InboundWebhookItem>;
+  removeBranch: (id: string, branchId: string) => Promise<InboundWebhookItem>;
   sendTest: (id: string) => Promise<{ accepted: boolean; error?: string; status: number }>;
   update: (
     id: string,
     input: WebhookSettings & { delivery?: InboundWebhookDeliverySelection; paused?: boolean },
   ) => Promise<InboundWebhookItem>;
-  upsertBranch?: (
+  upsertBranch: (
     id: string,
     input: InboundWebhookBranchInput & { autoApprove?: boolean },
   ) => Promise<{ branch: InboundWebhookBranchItem; item: InboundWebhookItem }>;
-  upsertRoute: (
-    id: string,
-    input: InboundWebhookChannelRouteInput & { autoApprove?: boolean },
-  ) => Promise<{ item: InboundWebhookItem; route: InboundWebhookRouteItem }>;
 }
 
 /** Where a Channel run is answering: its Channel, and the Thread when it is in one. */
@@ -134,38 +126,25 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
         }
       : null;
 
-  const routes = item.routes?.length
-    ? item.routes.map((route) => ({
-        channelId: route.channelId,
-        channelTitle: route.channelTitle,
-        enabled: route.enabled,
-        ...(route.fallback && { fallback: true }),
-        id: route.id,
-        instructions: route.instructions,
-        ...(route.isDirect ? { isDirect: true } : {}),
-        threadId: route.threadId,
-        threadTitle: route.threadTitle,
-      }))
-    : undefined;
+  const toBranchSummary = (branch: InboundWebhookBranchItem) => ({
+    condition: branch.condition,
+    enabled: branch.enabled,
+    ...(branch.fallback ? { fallback: true } : {}),
+    ...(branch.hiddenTargetCount ? { hiddenTargetCount: branch.hiddenTargetCount } : {}),
+    id: branch.id,
+    targets: branch.targets.map((target) => ({
+      channelId: target.channelId,
+      channelTitle: target.channelTitle,
+      ...(target.enabled === false ? { enabled: false } : {}),
+      id: target.id,
+      instructions: target.instructions,
+      ...(target.isDirect ? { isDirect: true } : {}),
+      threadId: target.threadId,
+      threadTitle: target.threadTitle,
+    })),
+  });
 
-  const branches = item.branches?.length
-    ? item.branches.map((branch) => ({
-        condition: branch.condition,
-        enabled: branch.enabled,
-        ...(branch.fallback ? { fallback: true } : {}),
-        ...(branch.hiddenTargetCount ? { hiddenTargetCount: branch.hiddenTargetCount } : {}),
-        id: branch.id,
-        targets: branch.targets.map((target) => ({
-          channelId: target.channelId,
-          channelTitle: target.channelTitle,
-          id: target.id,
-          instructions: target.instructions,
-          ...(target.isDirect ? { isDirect: true } : {}),
-          threadId: target.threadId,
-          threadTitle: target.threadTitle,
-        })),
-      }))
-    : undefined;
+  const branches = item.branches?.length ? item.branches.map(toBranchSummary) : undefined;
 
   return {
     agentId: item.agent?.id ?? null,
@@ -183,7 +162,6 @@ export const toWebhookSummary = (item: GenericWebhookItem): WebhookSummary => {
     lastDeliveryAt: item.lastDeliveryAt,
     lastError: item.lastError,
     name: item.name,
-    ...(routes && { routes }),
     status: item.status,
     topicMode: item.source.topicMode,
   };
@@ -282,7 +260,7 @@ export class WebhookExecutionRuntime {
     if (!origin)
       throw new WebhookToolError(
         'not_in_channel',
-        'Channel routes can only be attached from inside a Channel conversation, or with the `lh webhook route` CLI.',
+        'Channel routes can only be attached from inside a Channel conversation, or with the `lh webhook branch` CLI.',
       );
     if (target === 'thread') {
       if (!origin.threadId)
@@ -354,112 +332,101 @@ export class WebhookExecutionRuntime {
       const branchId = args.branchId?.trim();
       const target = await this.resolveRouteTarget(args.target);
       const enabled = args.enabled ?? true;
+      const branches = current.branches ?? [];
+      const sameDest = (t: { channelId: string; threadId: string | null }) =>
+        t.channelId === target.channelId && (t.threadId ?? undefined) === target.threadId;
+      const toTargetInput = (
+        t: InboundWebhookBranchTargetItem,
+      ): InboundWebhookBranchTargetInput => ({
+        channelId: t.channelId,
+        ...(t.enabled === false ? { enabled: false } : {}),
+        id: t.id,
+        ...(t.instructions ? { instructions: t.instructions } : {}),
+        ...(t.threadId ? { threadId: t.threadId } : {}),
+      });
 
-      if (this.service.upsertBranch && (branchId || condition || args.fallback !== undefined)) {
-        const existingBranch = branchId
-          ? current.branches?.find((b) => b.id === branchId)
-          : args.fallback
-            ? current.branches?.find((b) => b.fallback)
+      const isElse = !branchId && (Boolean(args.fallback) || (!condition && !instructions));
+      const existingBranch = branchId
+        ? branches.find((b) => b.id === branchId)
+        : isElse
+          ? branches.find((b) => b.fallback)
+          : branches.find((b) => !b.fallback && b.targets.length === 1 && sameDest(b.targets[0]));
+      if (branchId && !existingBranch)
+        throw new WebhookToolError('not_found', `No branch "${branchId}" on this webhook.`);
+
+      const isFallback = isElse || Boolean(existingBranch?.fallback);
+      const resolvedCondition = isFallback
+        ? undefined
+        : condition ||
+          (branchId
+            ? existingBranch?.condition || instructions
+            : instructions || existingBranch?.condition);
+      if (!isFallback && !resolvedCondition)
+        throw new WebhookToolError(
+          'bad_request',
+          'Pass condition for a conditional branch, or set fallback: true.',
+        );
+
+      const prevTargets = existingBranch?.targets ?? [];
+      const matchedIdx = prevTargets.findIndex(sameDest);
+      const hasSiblings = prevTargets.some((_, idx) => idx !== matchedIdx);
+      const nextBranchEnabled = hasSiblings
+        ? (existingBranch?.enabled ?? true) || enabled
+        : enabled;
+      const toSiblingTargetInput = (
+        t: InboundWebhookBranchTargetItem,
+      ): InboundWebhookBranchTargetInput => ({
+        ...toTargetInput(t),
+        ...(existingBranch?.enabled === false && nextBranchEnabled ? { enabled: false } : {}),
+      });
+      const nextTargetInstructions =
+        instructions !== undefined
+          ? condition || isFallback || Boolean(branchId)
+            ? instructions || undefined
+            : undefined
+          : matchedIdx >= 0 && prevTargets[matchedIdx].instructions
+            ? prevTargets[matchedIdx].instructions
             : undefined;
-        if (branchId && !existingBranch)
-          throw new WebhookToolError('not_found', `No branch "${branchId}" on this webhook.`);
-        const isFallback = Boolean(args.fallback) || Boolean(existingBranch?.fallback);
-        const resolvedCondition = isFallback
-          ? undefined
-          : condition || existingBranch?.condition || instructions;
-        if (!isFallback && !resolvedCondition)
-          throw new WebhookToolError(
-            'bad_request',
-            'Pass condition for a conditional branch, or set fallback: true.',
-          );
-        const prevTargets = existingBranch?.targets ?? [];
-        const sameDest = (t: { channelId: string; threadId: string | null }) =>
-          t.channelId === target.channelId && (t.threadId ?? undefined) === target.threadId;
-        const matchedIdx = prevTargets.findIndex(sameDest);
-        const nextTarget = {
-          channelId: target.channelId,
-          ...(matchedIdx >= 0 ? { id: prevTargets[matchedIdx].id } : {}),
-          ...(instructions !== undefined
-            ? condition || isFallback || existingBranch
-              ? { instructions }
-              : {}
-            : matchedIdx >= 0 && prevTargets[matchedIdx].instructions
-              ? { instructions: prevTargets[matchedIdx].instructions }
-              : {}),
-          ...(target.threadId ? { threadId: target.threadId } : {}),
-        };
-        const nextTargets =
-          matchedIdx >= 0
-            ? prevTargets.map((t, i) =>
-                i === matchedIdx
-                  ? nextTarget
-                  : {
-                      channelId: t.channelId,
-                      id: t.id,
-                      ...(t.instructions ? { instructions: t.instructions } : {}),
-                      ...(t.threadId ? { threadId: t.threadId } : {}),
-                    },
-              )
-            : [
-                ...prevTargets.map((t) => ({
-                  channelId: t.channelId,
-                  id: t.id,
-                  ...(t.instructions ? { instructions: t.instructions } : {}),
-                  ...(t.threadId ? { threadId: t.threadId } : {}),
-                })),
-                nextTarget,
-              ];
-        const { branch, item } = await this.service.upsertBranch(current.id, {
-          ...(resolvedCondition ? { condition: resolvedCondition } : {}),
-          enabled,
-          ...(isFallback ? { fallback: true } : {}),
-          ...(existingBranch ? { id: existingBranch.id } : {}),
-          targets: nextTargets,
-        });
-        const savedTarget: InboundWebhookBranchTargetItem = branch.targets.find(sameDest) ??
-          branch.targets.at(-1) ?? {
-            channelId: target.channelId,
-            channelTitle: null,
-            id: branch.id,
-            instructions: instructions ?? '',
-            projectId: null,
-            threadId: target.threadId ?? null,
-            threadTitle: null,
-          };
-        return {
-          route: {
-            channelId: savedTarget.channelId,
-            channelTitle: savedTarget.channelTitle,
-            enabled: branch.enabled,
-            ...(branch.fallback ? { fallback: true } : {}),
-            id: branch.id,
-            instructions: savedTarget.instructions || branch.condition,
-            ...(savedTarget.isDirect ? { isDirect: true } : {}),
-            threadId: savedTarget.threadId,
-            threadTitle: savedTarget.threadTitle,
-          },
-          webhook: this.summary(item),
-        };
-      }
-
-      const { item, route } = await this.service.upsertRoute(current.id, {
+      const nextTarget: InboundWebhookBranchTargetInput = {
         channelId: target.channelId,
-        enabled,
-        ...(args.fallback ? { fallback: true } : {}),
-        ...(instructions !== undefined && { instructions }),
+        ...(hasSiblings && !enabled
+          ? { enabled: false }
+          : matchedIdx >= 0 && prevTargets[matchedIdx].enabled === false
+            ? { enabled: true }
+            : {}),
+        ...(matchedIdx >= 0 ? { id: prevTargets[matchedIdx].id } : {}),
+        ...(nextTargetInstructions ? { instructions: nextTargetInstructions } : {}),
         ...(target.threadId ? { threadId: target.threadId } : {}),
+      };
+      const nextTargets =
+        matchedIdx >= 0
+          ? prevTargets.map((t, idx) => (idx === matchedIdx ? nextTarget : toSiblingTargetInput(t)))
+          : [...prevTargets.map(toSiblingTargetInput), nextTarget];
+
+      const { branch, item } = await this.service.upsertBranch(current.id, {
+        ...(resolvedCondition ? { condition: resolvedCondition } : {}),
+        enabled: nextBranchEnabled,
+        ...(isFallback ? { fallback: true } : {}),
+        ...(existingBranch ? { id: existingBranch.id } : {}),
+        targets: nextTargets,
       });
       return {
-        route: {
-          channelId: route.channelId,
-          channelTitle: route.channelTitle,
-          enabled: route.enabled,
-          ...(route.fallback && { fallback: true }),
-          id: route.id,
-          instructions: route.instructions,
-          ...(route.isDirect ? { isDirect: true } : {}),
-          threadId: route.threadId,
-          threadTitle: route.threadTitle,
+        branch: {
+          condition: branch.condition,
+          enabled: branch.enabled,
+          ...(branch.fallback ? { fallback: true } : {}),
+          ...(branch.hiddenTargetCount ? { hiddenTargetCount: branch.hiddenTargetCount } : {}),
+          id: branch.id,
+          targets: branch.targets.map((t) => ({
+            channelId: t.channelId,
+            channelTitle: t.channelTitle,
+            ...(t.enabled === false ? { enabled: false } : {}),
+            id: t.id,
+            instructions: t.instructions,
+            ...(t.isDirect ? { isDirect: true } : {}),
+            threadId: t.threadId,
+            threadTitle: t.threadTitle,
+          })),
         },
         webhook: this.summary(item),
       };
@@ -468,10 +435,63 @@ export class WebhookExecutionRuntime {
   removeWebhookRoute = (args: RemoveWebhookRouteArgs) =>
     this.result(async (): Promise<WebhookState> => {
       const current = await this.own(args.webhookId);
-      const routeId = args.routeId?.trim();
-      const selector = routeId ? { routeId } : await this.resolveRouteTarget(args.target);
-      const updated = await this.service.removeRoute(current.id, selector);
-      return { webhook: this.summary(updated) };
+      const id = args.branchId?.trim() || args.routeId?.trim();
+      const branches = current.branches ?? [];
+      const toTargetInput = (
+        t: InboundWebhookBranchTargetItem,
+      ): InboundWebhookBranchTargetInput => ({
+        channelId: t.channelId,
+        ...(t.enabled === false ? { enabled: false } : {}),
+        id: t.id,
+        ...(t.instructions ? { instructions: t.instructions } : {}),
+        ...(t.threadId ? { threadId: t.threadId } : {}),
+      });
+
+      if (id) {
+        const byTarget = branches.find((b) => b.targets.some((t) => t.id === id));
+        if (byTarget && (byTarget.fallback || byTarget.targets.length > 1)) {
+          const { item } = await this.service.upsertBranch(current.id, {
+            ...(!byTarget.fallback ? { condition: byTarget.condition } : {}),
+            enabled: byTarget.enabled,
+            ...(byTarget.fallback ? { fallback: true } : {}),
+            id: byTarget.id,
+            targets: byTarget.targets.filter((t) => t.id !== id).map(toTargetInput),
+          });
+          return { webhook: this.summary(item) };
+        }
+        const branchIdToRemove = byTarget ? byTarget.id : id;
+        const updated = await this.service.removeBranch(current.id, branchIdToRemove);
+        return { webhook: this.summary(updated) };
+      }
+
+      const dest = await this.resolveRouteTarget(args.target);
+      const sameDest = (t: { channelId: string; threadId: string | null }) =>
+        t.channelId === dest.channelId && (t.threadId ?? undefined) === dest.threadId;
+      const matching = branches.filter((b) => b.targets.some(sameDest));
+      if (matching.length === 0)
+        throw new WebhookToolError(
+          'not_found',
+          'No delivery branch on this webhook targets this Channel or Thread.',
+        );
+
+      let latest: InboundWebhookItem = current;
+      for (const branch of matching) {
+        const remaining = branch.targets.filter((t) => !sameDest(t));
+        if (!branch.fallback && remaining.length === 0) {
+          latest = await this.service.removeBranch(current.id, branch.id);
+        } else {
+          latest = (
+            await this.service.upsertBranch(current.id, {
+              ...(!branch.fallback ? { condition: branch.condition } : {}),
+              enabled: branch.enabled,
+              ...(branch.fallback ? { fallback: true } : {}),
+              id: branch.id,
+              targets: remaining.map(toTargetInput),
+            })
+          ).item;
+        }
+      }
+      return { webhook: this.summary(latest) };
     });
 
   sendTestWebhook = (args: WebhookIdArgs) =>

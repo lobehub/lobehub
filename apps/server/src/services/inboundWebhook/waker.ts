@@ -3,14 +3,9 @@ import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/bui
 import type {
   InboundWebhookBranch,
   InboundWebhookBranchTarget,
-  InboundWebhookChannelRoute,
   InboundWebhookDeliveryPlanSnapshot,
 } from '@lobechat/types';
-import {
-  normalizeGenericWebhookBranches,
-  resolveWebhookDeliveryPlan,
-  snapshotWebhookDeliveryPlan,
-} from '@lobechat/types';
+import { resolveWebhookDeliveryPlan, snapshotWebhookDeliveryPlan } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { and, eq, inArray, lt, or } from 'drizzle-orm';
 
@@ -250,25 +245,6 @@ export function buildWebhookBranchesInstruction(
   }
   lines.push('</webhookBranches>');
   return lines.join('\n');
-}
-
-/** Compat wrapper converting flat routes into piecewise branches and rendering `<webhookBranches>`. */
-export function buildWebhookRoutesInstruction(
-  routes: ReadonlyArray<InboundWebhookChannelRoute & { channelTitle?: string | null }>,
-): string {
-  const titleMap = new Map(routes.map((route) => [route.channelId, route.channelTitle]));
-  const branches = normalizeGenericWebhookBranches({ routes: [...routes] });
-  return buildWebhookBranchesInstruction(
-    branches
-      .filter((branch) => branch.enabled !== false)
-      .map((branch) => ({
-        ...branch,
-        targets: branch.targets.map((target) => ({
-          ...target,
-          channelTitle: titleMap.get(target.channelId) ?? null,
-        })),
-      })),
-  );
 }
 
 /** Durable, renewable claims serialize a batch without holding a database lock during network I/O. */

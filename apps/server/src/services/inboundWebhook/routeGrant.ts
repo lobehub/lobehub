@@ -47,12 +47,14 @@ export const webhookBranchDigest = (branch: InboundWebhookBranch): string =>
         !!branch.fallback,
         branch.condition?.trim() ?? '',
         branch.enabled !== false,
-        branch.targets.map((target) => [
-          target.id,
-          target.channelId,
-          target.threadId ?? null,
-          target.instructions?.trim() ?? '',
-        ]),
+        branch.targets
+          .filter((target) => target.enabled !== false)
+          .map((target) => [
+            target.id,
+            target.channelId,
+            target.threadId ?? null,
+            target.instructions?.trim() ?? '',
+          ]),
       ]),
     )
     .digest('hex');

@@ -1,7 +1,6 @@
 import type {
   GenericWebhookTopicMode,
   InboundWebhookBranchInput,
-  InboundWebhookChannelRouteInput,
   InboundWebhookDeliverySelection,
   InboundWebhookKind,
 } from '@lobechat/types';
@@ -15,8 +14,6 @@ export interface GenericWebhookSettings {
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
-  /** Legacy initial Channel targets when creating a webhook. */
-  routes?: InboundWebhookChannelRouteInput[];
   /** `reuse` only: an existing topic of the agent to continue; null clears it. */
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;
@@ -85,14 +82,6 @@ class InboundWebhookService {
   /** Reorder the conditional `if / else-if` branches on a webhook. */
   reorderBranches = async (id: string, branchIds: string[]) =>
     lambdaClient.inboundWebhook.reorderBranches.mutate({ branchIds, id });
-
-  /** Add a Channel route to a webhook, or change one (`route.id`). */
-  upsertRoute = async (id: string, route: InboundWebhookChannelRouteInput) =>
-    lambdaClient.inboundWebhook.upsertRoute.mutate({ id, route });
-
-  /** Remove one Channel route; returns the webhook without it. */
-  removeRoute = async (id: string, routeId: string) =>
-    lambdaClient.inboundWebhook.removeRoute.mutate({ id, routeId });
 }
 
 export const inboundWebhookService = new InboundWebhookService();

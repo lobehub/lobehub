@@ -14,11 +14,12 @@ const { mockTrpcClient } = vi.hoisted(() => ({
       get: { query: vi.fn() },
       list: { query: vi.fn() },
       listDeliveries: { query: vi.fn() },
-      removeRoute: { mutate: vi.fn() },
+      removeBranch: { mutate: vi.fn() },
+      reorderBranches: { mutate: vi.fn() },
       rotateToken: { mutate: vi.fn() },
       sendTest: { mutate: vi.fn() },
       update: { mutate: vi.fn() },
-      upsertRoute: { mutate: vi.fn() },
+      upsertBranch: { mutate: vi.fn() },
     },
   },
 }));
@@ -155,19 +156,26 @@ describe('webhook command', () => {
     });
 
     it('says a webhook posts to Channels the caller is not in', async () => {
-      const visible = {
-        channelId: 'chn_1',
-        channelTitle: 'Eng',
+      const visibleBranch = {
+        condition: '',
         enabled: true,
-        id: 'rt_1',
-        instructions: '',
-        projectId: null,
-        threadId: null,
-        threadTitle: null,
+        fallback: true,
+        id: 'br_else',
+        targets: [
+          {
+            channelId: 'chn_1',
+            channelTitle: 'Eng',
+            id: 'tg_1',
+            instructions: '',
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+        ],
       };
       mockTrpcClient.inboundWebhook.list.query.mockResolvedValue([
         generic({ canConfigure: false, hiddenRouteCount: 1, name: 'one hidden' }),
-        generic({ hiddenRouteCount: 2, name: 'mixed', routes: [visible] }),
+        generic({ branches: [visibleBranch], hiddenRouteCount: 2, name: 'mixed' }),
       ]);
 
       await run('list');
@@ -223,30 +231,43 @@ describe('webhook command', () => {
       expect(text).toContain(`lh webhook rotate-key ${ID}`);
     });
 
-    it('lists unified Channel routes including direct Channel and unconditional rules without a Fallback line', async () => {
+    it('lists ordered delivery branches including direct Channel and conditional rules', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
         generic({
-          routes: [
+          branches: [
             {
-              channelId: 'chn_direct',
-              channelTitle: 'Ops Bot',
-              enabled: true,
-              id: 'rt_direct',
-              instructions: '',
-              isDirect: true,
-              projectId: null,
-              threadId: null,
-              threadTitle: null,
+              condition: 'Failures only',
+              enabled: false,
+              id: 'br_alerts',
+              targets: [
+                {
+                  channelId: 'chn_alerts',
+                  channelTitle: 'Alerts',
+                  id: 'tg_alerts',
+                  instructions: '',
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
             },
             {
-              channelId: 'chn_alerts',
-              channelTitle: 'Alerts',
-              enabled: false,
-              id: 'rt_alerts',
-              instructions: 'Failures only',
-              projectId: null,
-              threadId: null,
-              threadTitle: null,
+              condition: '',
+              enabled: true,
+              fallback: true,
+              id: 'br_else',
+              targets: [
+                {
+                  channelId: 'chn_direct',
+                  channelTitle: 'Ops Bot',
+                  id: 'tg_direct',
+                  instructions: '',
+                  isDirect: true,
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
             },
           ],
           source: {
@@ -258,9 +279,8 @@ describe('webhook command', () => {
       );
       await run('view', ID);
       const text = output();
-      expect(text).not.toMatch(/Fallback/);
-      expect(text).toContain('Direct channel: (every call)');
-      expect(text).toContain('Alerts: Failures only');
+      expect(text).toContain('if: Failures only → Alerts');
+      expect(text).toContain('(else: otherwise) → Direct channel');
     });
 
     it('counts the active routes whose Channels the caller cannot see', async () => {
@@ -505,19 +525,26 @@ describe('webhook command', () => {
       });
     });
 
-    it('keeps the current Channel from unified routes when only --thread is given', async () => {
+    it('keeps the current Channel from the sole unconditional branch when only --thread is given', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
         generic({
-          routes: [
+          branches: [
             {
-              channelId: 'chn_1',
-              channelTitle: 'Eng',
+              condition: '',
               enabled: true,
-              id: 'rt_1',
-              instructions: '',
-              projectId: null,
-              threadId: null,
-              threadTitle: null,
+              fallback: true,
+              id: 'br_else',
+              targets: [
+                {
+                  channelId: 'chn_1',
+                  channelTitle: 'Eng',
+                  id: 'tg_1',
+                  instructions: '',
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
             },
           ],
           source: {
@@ -536,19 +563,32 @@ describe('webhook command', () => {
       });
     });
 
-    it('refuses --thread alone when the single route has screening instructions', async () => {
+    it('refuses --thread alone when the webhook has conditional branches', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
         generic({
-          routes: [
+          branches: [
             {
-              channelId: 'chn_1',
-              channelTitle: 'Eng',
+              condition: 'Failures only',
               enabled: true,
-              id: 'rt_1',
-              instructions: 'Failures only',
-              projectId: null,
-              threadId: null,
-              threadTitle: null,
+              id: 'br_1',
+              targets: [
+                {
+                  channelId: 'chn_1',
+                  channelTitle: 'Eng',
+                  id: 'tg_1',
+                  instructions: '',
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
+            },
+            {
+              condition: '',
+              enabled: true,
+              fallback: true,
+              id: 'br_else',
+              targets: [],
             },
           ],
           source: {
@@ -560,7 +600,7 @@ describe('webhook command', () => {
       );
 
       await expect(run('edit', ID, '--thread', 'cht_5')).rejects.toThrow('exit:1');
-      expect(errors()).toContain('lh webhook route set');
+      expect(errors()).toContain('lh webhook branch set');
       expect(mockTrpcClient.inboundWebhook.update.mutate).not.toHaveBeenCalled();
     });
 
@@ -933,54 +973,97 @@ describe('webhook command', () => {
     });
   });
 
-  describe('route', () => {
-    it('adds a direct Channel route without instructions to post on every call', async () => {
+  describe('branch', () => {
+    it('attaches a direct Channel target onto the trailing otherwise branch by default', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
-      mockTrpcClient.inboundWebhook.upsertRoute.mutate.mockResolvedValue({
-        item: generic(),
-        route: {
-          channelId: 'chn_direct',
-          channelTitle: 'Ops Bot',
+      mockTrpcClient.inboundWebhook.upsertBranch.mutate.mockResolvedValue({
+        branch: {
+          condition: '',
           enabled: true,
-          id: 'rt_direct',
-          instructions: '',
-          isDirect: true,
-          projectId: null,
-          threadId: null,
-          threadTitle: null,
+          fallback: true,
+          id: 'br_else',
+          targets: [
+            {
+              channelId: 'chn_direct',
+              channelTitle: 'Ops Bot',
+              id: 'tg_direct',
+              instructions: '',
+              isDirect: true,
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
         },
+        item: generic(),
       });
 
-      await run('route', 'set', ID, '--channel', 'direct');
+      await run('branch', 'set', ID, '--channel', 'direct');
 
-      expect(mockTrpcClient.inboundWebhook.upsertRoute.mutate).toHaveBeenCalledWith({
+      expect(mockTrpcClient.inboundWebhook.upsertBranch.mutate).toHaveBeenCalledWith({
+        branch: {
+          fallback: true,
+          targets: [{ channelId: 'direct', enabled: true }],
+        },
         id: ID,
-        route: { channelId: 'direct' },
       });
-      expect(output()).toContain('Direct channel');
+      expect(output()).toContain('br_else');
     });
 
-    it('clears route instructions with --no-instructions', async () => {
+    it('creates a conditional branch and supports removing or reordering branches', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
-      mockTrpcClient.inboundWebhook.upsertRoute.mutate.mockResolvedValue({
-        item: generic(),
-        route: {
-          channelId: 'chn_1',
-          channelTitle: 'Alerts',
+      mockTrpcClient.inboundWebhook.upsertBranch.mutate.mockResolvedValue({
+        branch: {
+          condition: 'Urgent P0 alerts',
           enabled: true,
-          id: 'rt_1',
-          instructions: '',
-          projectId: null,
-          threadId: null,
-          threadTitle: null,
+          id: 'br_p0',
+          targets: [
+            {
+              channelId: 'chn_1',
+              channelTitle: 'Alerts',
+              id: 'tg_1',
+              instructions: 'One-line card',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
         },
+        item: generic(),
       });
 
-      await run('route', 'set', ID, '--channel', 'chn_1', '--no-instructions');
+      await run(
+        'branch',
+        'set',
+        ID,
+        '--condition',
+        'Urgent P0 alerts',
+        '--channel',
+        'chn_1',
+        '--format',
+        'One-line card',
+      );
 
-      expect(mockTrpcClient.inboundWebhook.upsertRoute.mutate).toHaveBeenCalledWith({
+      expect(mockTrpcClient.inboundWebhook.upsertBranch.mutate).toHaveBeenCalledWith({
+        branch: {
+          condition: 'Urgent P0 alerts',
+          targets: [{ channelId: 'chn_1', enabled: true, instructions: 'One-line card' }],
+        },
         id: ID,
-        route: { channelId: 'chn_1', instructions: '' },
+      });
+
+      mockTrpcClient.inboundWebhook.reorderBranches.mutate.mockResolvedValue(generic());
+      await run('branch', 'reorder', ID, 'br_2', 'br_1');
+      expect(mockTrpcClient.inboundWebhook.reorderBranches.mutate).toHaveBeenCalledWith({
+        branchIds: ['br_2', 'br_1'],
+        id: ID,
+      });
+
+      mockTrpcClient.inboundWebhook.removeBranch.mutate.mockResolvedValue(generic());
+      await run('branch', 'remove', ID, '--branch', 'br_p0');
+      expect(mockTrpcClient.inboundWebhook.removeBranch.mutate).toHaveBeenCalledWith({
+        branchId: 'br_p0',
+        id: ID,
       });
     });
   });

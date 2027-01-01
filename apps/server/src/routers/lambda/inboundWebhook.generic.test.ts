@@ -309,11 +309,18 @@ describe('generic webhook management', () => {
     expect(JSON.stringify(seen)).not.toContain(route.instructions);
     const [own] = await inWorkspace(creator).list();
     expect(own).toMatchObject({
+      branches: [
+        {
+          condition: 'Only flag raises',
+          id: 'rt_payroll',
+          targets: [{ channelId: 'chn_payroll', id: 'rt_payroll' }],
+        },
+        { fallback: true, targets: [] },
+      ],
       endpoint: created.item.endpoint,
       instructions: 'Read the payroll sheet',
-      routes: [route],
     });
-    expect(own.source).not.toHaveProperty('routes');
+    expect(own.source).not.toHaveProperty('branches');
     // Making the agent public does not make the destination Channel public.
     await db
       .update(agents)
@@ -324,7 +331,14 @@ describe('generic webhook management', () => {
     expect(JSON.stringify(shared)).not.toContain(route.instructions);
     channelAccess.mockResolvedValueOnce(visible);
     const member = await inWorkspace(colleague).get({ id: created.item.id });
-    expect(member.routes).toMatchObject([{ ...route, channelTitle: 'Payroll' }]);
+    expect(member.branches).toMatchObject([
+      {
+        condition: 'Only flag raises',
+        id: 'rt_payroll',
+        targets: [{ channelId: 'chn_payroll', channelTitle: 'Payroll', id: 'rt_payroll' }],
+      },
+      { fallback: true, targets: [] },
+    ]);
   });
 
   describe('active routes in Channels the viewer is not in', () => {
@@ -350,7 +364,7 @@ describe('generic webhook management', () => {
       const id = await withRoutes([secret, pausedSecret]);
       for (const role of ['member', 'admin', 'owner']) {
         const seen = await inWorkspace(colleague, role).get({ id });
-        expect(seen.routes).toBeUndefined();
+        expect(seen.branches).toBeUndefined();
         expect(seen.hiddenRouteCount).toBe(1);
         const text = JSON.stringify(seen);
         for (const detail of [...Object.values(secret), ...Object.values(pausedSecret)])
@@ -364,14 +378,17 @@ describe('generic webhook management', () => {
         new Map([openChannel]),
       );
       const seen = await inWorkspace(colleague).get({ id });
-      expect(seen.routes?.map((route) => route.id)).toEqual([open.id]);
+      expect(seen.branches?.flatMap((b) => b.targets.map((t) => t.id))).toEqual([open.id]);
       expect(seen.hiddenRouteCount).toBe(1);
     });
 
-    it('leaves the count out for the creator, who gets every route', async () => {
+    it('leaves the count out for the creator, who gets every target (including paused legacy targets)', async () => {
       const id = await withRoutes([secret, pausedSecret]);
       const own = await inWorkspace(creator).get({ id });
-      expect(own.routes?.map((route) => route.id)).toEqual([secret.id, pausedSecret.id]);
+      expect(own.branches?.flatMap((b) => b.targets.map((t) => t.id))).toEqual([
+        secret.id,
+        pausedSecret.id,
+      ]);
       expect(own).not.toHaveProperty('hiddenRouteCount');
     });
 
@@ -637,59 +654,37 @@ describe('Channel delivery without channels', () => {
     });
   });
 
-  it('defaults new webhooks to the direct Channel route and honors explicit opt-out', async () => {
+  it('defaults new webhooks to the direct Channel else branch and honors explicit opt-out', async () => {
     const resolver = vi
       .spyOn(deliveryTargets, 'resolveDefaultChannelDelivery')
       .mockResolvedValue({ channelId: 'chn_direct' });
     const { item } = await caller().create({ agentId });
     expect(item.source).toMatchObject({ autoApprove: false });
-    expect(item.routes).toMatchObject([
-      { channelId: 'chn_direct', enabled: true, instructions: '' },
+    expect(item.branches).toMatchObject([
+      {
+        enabled: true,
+        fallback: true,
+        targets: [{ channelId: 'chn_direct', instructions: '' }],
+      },
     ]);
     const optOut = await caller().create({ agentId, delivery: null });
-    expect(optOut.item.routes).toBeUndefined();
-    const emptyRoutes = await caller().create({ agentId, routes: [] });
-    expect(emptyRoutes.item.routes).toBeUndefined();
+    expect(optOut.item.branches).toBeUndefined();
+    const emptyBranches = await caller().create({ agentId, branches: [] });
+    expect(emptyBranches.item.branches).toBeUndefined();
     expect(resolver).toHaveBeenCalledTimes(1);
 
     const edited = await caller().update({ id: optOut.item.id, autoApprove: false });
-    expect(edited.routes).toBeUndefined();
+    expect(edited.branches).toBeUndefined();
     expect(resolver).toHaveBeenCalledTimes(1);
 
     const direct = await caller().update({ id: edited.id, delivery: 'direct' });
-    expect(direct.routes).toMatchObject([
-      { channelId: 'chn_direct', enabled: true, instructions: '' },
+    expect(direct.branches).toMatchObject([
+      {
+        enabled: true,
+        fallback: true,
+        targets: [{ channelId: 'chn_direct', instructions: '' }],
+      },
     ]);
-  });
-
-  it('keeps fallback distinct from an unconditional direct route across edits and toggles', async () => {
-    vi.spyOn(deliveryTargets, 'resolveDefaultChannelDelivery').mockResolvedValue({
-      channelId: 'chn_dm',
-    });
-    const { item } = await caller().create({
-      agentId,
-      routes: [{ channelId: 'direct', fallback: true }],
-    });
-    expect(item.routes).toMatchObject([{ channelId: 'chn_dm', fallback: true, instructions: '' }]);
-    const route = { channelId: 'direct', id: item.routes![0].id };
-    const update = (changes: { enabled?: boolean; fallback?: boolean; instructions?: string }) =>
-      caller().upsertRoute({ id: item.id, route: { ...route, ...changes } });
-    expect((await update({ enabled: false })).route).toMatchObject({
-      enabled: false,
-      fallback: true,
-    });
-    expect((await update({ enabled: true })).route.fallback).toBe(true);
-    expect((await update({ instructions: 'Only paid users' })).route.fallback).toBeFalsy();
-    await expect(update({ fallback: true, instructions: 'Only paid users' })).rejects.toMatchObject(
-      { code: 'BAD_REQUEST' },
-    );
-    expect((await update({ fallback: true })).route).toMatchObject({
-      fallback: true,
-      instructions: '',
-    });
-    const always = (await update({ instructions: '' })).route;
-    expect(always.fallback).toBeFalsy();
-    expect(always.instructions).toBe('');
   });
 
   it('manages piecewise branches via tRPC and redacts private Channel targets per branch', async () => {

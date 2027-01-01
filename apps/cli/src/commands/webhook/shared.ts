@@ -175,19 +175,12 @@ export const targetOf = (item: InboundWebhookItem) => {
     for (const branch of item.branches) {
       if (!branch.enabled) continue;
       for (const target of branch.targets) {
+        if (target.enabled === false) continue;
         const key = target.threadId ? `${target.channelId}:${target.threadId}` : target.channelId;
         if (seen.has(key)) continue;
         seen.add(key);
         active.push(target);
       }
-    }
-  } else {
-    for (const route of item.routes ?? []) {
-      if (!route.enabled) continue;
-      const key = route.threadId ? `${route.channelId}:${route.threadId}` : route.channelId;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      active.push(route);
     }
   }
   const total = active.length + (item.hiddenRouteCount ?? 0);

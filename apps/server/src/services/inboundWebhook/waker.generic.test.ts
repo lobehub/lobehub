@@ -26,12 +26,7 @@ import {
   webhookRouteGrantKey,
 } from './routeGrant';
 import type { WebhookWakeDeps } from './waker';
-import {
-  buildWebhookBranchesInstruction,
-  buildWebhookRoutesInstruction,
-  MAX_RUNS_PER_WAKE,
-  wakeInboundWebhook,
-} from './waker';
+import { buildWebhookBranchesInstruction, MAX_RUNS_PER_WAKE, wakeInboundWebhook } from './waker';
 
 const boundary = vi.hoisted(() => ({
   canUse: vi.fn(),
@@ -812,18 +807,7 @@ describe('generic webhook wakes', () => {
     },
   );
 
-  it('escapes XML special characters in buildWebhookBranchesInstruction and compat wrapper', () => {
-    const text = buildWebhookRoutesInstruction([
-      {
-        channelId: 'chn_1',
-        channelTitle: 'A & "B"',
-        id: 'rt_1',
-        instructions: 'Filter <script> & refund',
-      },
-    ]);
-    expect(text).toContain('channel="A &amp; &quot;B&quot;"');
-    expect(text).toContain('condition="Filter &lt;script&gt; &amp; refund"');
-
+  it('escapes XML special characters in buildWebhookBranchesInstruction', () => {
     const branchXml = buildWebhookBranchesInstruction([
       {
         condition: 'Tier == "Pro" & <urgent>',

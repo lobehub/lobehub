@@ -143,19 +143,19 @@ export const WebhookManifest: BuiltinToolManifest = {
       name: WebhookApiName.removeWebhookRoute,
       humanIntervention: 'required',
       description:
-        'Remove a Channel delivery target from a custom webhook, stopping deliveries to that Channel without affecting other Channels or the webhook itself.',
+        'Remove a delivery branch or detach the current Channel/Thread target from a custom webhook without affecting other Channels or the webhook itself.',
       parameters: {
         type: 'object',
         required: ['webhookId'],
         properties: {
-          routeId: {
+          branchId: {
             description:
-              'Specific route id (rt_…) from listWebhooks (webhooks[].routes[].id). Omit to remove the route for the current Channel or Thread.',
+              'Specific branch id (br_…) or target id (tg_…) from listWebhooks (webhooks[].branches[]). Omit to detach the current Channel or Thread.',
             type: 'string',
           },
           target: {
             description:
-              "When routeId is omitted: 'channel' (default) removes the route for this Channel's main timeline; 'thread' removes the route for this Thread.",
+              "When branchId is omitted: 'channel' (default) detaches this Channel's main timeline; 'thread' detaches this Thread.",
             enum: ['channel', 'thread'],
             type: 'string',
           },

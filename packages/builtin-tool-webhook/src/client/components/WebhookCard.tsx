@@ -105,20 +105,13 @@ const WebhookCard = ({ fold, keyAction, webhook }: WebhookCardProps) => {
       for (const branch of webhook.branches) {
         if (!branch.enabled) continue;
         for (const target of branch.targets) {
+          if (target.enabled === false) continue;
           const key = target.threadId ? `${target.channelId}:${target.threadId}` : target.channelId;
           if (seen.has(key)) continue;
           seen.add(key);
           list.push(target);
         }
       }
-      return list;
-    }
-    for (const route of webhook.routes ?? []) {
-      if (!route.enabled) continue;
-      const key = route.threadId ? `${route.channelId}:${route.threadId}` : route.channelId;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      list.push(route);
     }
     return list;
   })();
@@ -137,7 +130,7 @@ const WebhookCard = ({ fold, keyAction, webhook }: WebhookCardProps) => {
             })
         : activeRouteCount === 1
           ? tAgent('webhook.route.target.hidden')
-          : !webhook.branches?.length && !webhook.routes?.length
+          : !webhook.branches?.length
             ? deliveryLabel(webhook.deliversTo)
             : undefined;
 

@@ -1,9 +1,12 @@
 import type {
+  InboundWebhookBranchInput,
+  InboundWebhookBranchItem,
+  InboundWebhookBranchTargetInput,
+  InboundWebhookBranchTargetItem,
   InboundWebhookDeliveryItem,
   InboundWebhookDeliveryPage,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
-  InboundWebhookRouteItem,
 } from '@lobechat/types';
 import type { Command } from 'commander';
 import pc from 'picocolors';
@@ -13,8 +16,8 @@ import { getTrpcClient } from '../api/client';
 import { confirm, outputJson } from '../utils/format';
 import {
   curlUsage,
+  printBranchTable,
   printDeliveryTable,
-  printRouteTable,
   printWebhookDetails,
   printWebhookTable,
   titleOf,
@@ -137,7 +140,12 @@ export function registerWebhookCommand(program: Command) {
           `${pc.dim('Identifier'.padEnd(12))}${item.identifier} ${pc.dim('(how the agent knows it; fixed)')}`,
         );
         printKey(item, secret);
-        if (item.routes?.some((route) => route.enabled) || item.source.delivery)
+        if (
+          item.branches?.some(
+            (branch) => branch.enabled && branch.targets.some((t) => t.enabled !== false),
+          ) ||
+          item.source.delivery
+        )
           console.log(`Each run's answer is posted to ${targetOf(item)}.`);
         if (item.endpoint) {
           console.log();
@@ -166,7 +174,7 @@ export function registerWebhookCommand(program: Command) {
       guarded(async (id: string, options: WebhookSettingsOptions & JsonOption) => {
         const client = await getTrpcClient();
         const { item: current, source } = await getWebhook(client, id, 'edit');
-        const changes = buildUpdateInput(source, options, current.routes);
+        const changes = buildUpdateInput(source, options, current.branches);
         const item: InboundWebhookItem = await client.inboundWebhook.update.mutate({
           id,
           ...changes,
@@ -337,49 +345,58 @@ export function registerWebhookCommand(program: Command) {
       }),
     );
 
-  // ── route (Channel delivery targets) ──────────────────
+  // ── branch (if / else-if / else delivery branches) ────
 
-  const route = webhook
-    .command('route')
-    .alias('routes')
+  const branchCmd = webhook
+    .command('branch')
+    .alias('branches')
     .description(
-      'Manage Channel delivery targets on a custom webhook (direct Channel, group Channels, or Threads)',
+      'Manage ordered if / else-if / else delivery branches and parallel Channel targets on a custom webhook',
     );
 
-  route
+  branchCmd
     .command('list <webhookId>')
-    .description('List Channel targets configured on a custom webhook')
+    .description('List ordered delivery branches configured on a custom webhook')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
       guarded(async (webhookId: string, options: JsonOption) => {
         const { item } = await getWebhook(await getTrpcClient(), webhookId, 'view');
-        const routes = item.routes ?? [];
-        if (options.json !== undefined) return outputJson(routes, jsonFields(options));
-        if (routes.length === 0) {
-          console.log('No Channel routes configured on this webhook.');
+        const branches = item.branches ?? [];
+        if (options.json !== undefined) return outputJson(branches, jsonFields(options));
+        if (branches.length === 0) {
+          console.log('No delivery branches configured on this webhook.');
           return;
         }
-        printRouteTable(routes);
+        printBranchTable(branches);
       }),
     );
 
-  route
+  const toTargetInput = (t: InboundWebhookBranchTargetItem): InboundWebhookBranchTargetInput => ({
+    channelId: t.channelId,
+    ...(t.enabled === false ? { enabled: false } : {}),
+    id: t.id,
+    ...(t.instructions ? { instructions: t.instructions } : {}),
+    ...(t.threadId ? { threadId: t.threadId } : {}),
+  });
+
+  branchCmd
     .command('set <webhookId>')
     .description(
-      'Add or update a Channel delivery target on a custom webhook (upserts by Channel/Thread unless --route is given)',
+      'Create or update an if / else-if / else delivery branch (and optionally attach or update a parallel Channel target)',
     )
-    .requiredOption(
+    .option('--branch <branchId>', 'Existing branch id (br_...) to update or attach a Channel onto')
+    .option('--condition <text>', 'Matching condition for an if / else-if branch')
+    .option('--otherwise', 'Target the trailing else ("otherwise") branch')
+    .option('--silent', 'Configure the branch with zero Channel targets (silent ignore)')
+    .option(
       '--channel <channelId>',
       'Target Channel (chn_..., or "direct" for the agent\'s direct Channel)',
     )
     .option('--thread <threadId>', 'Optional target Thread (cht_...) inside the Channel')
-    .option(
-      '--instructions <text>',
-      'Optional screening criteria and formatting instructions; omit to post on every call',
-    )
-    .option('--no-instructions', 'Clear route instructions so it posts on every call')
-    .option('--route <routeId>', 'Update an existing route by id (rt_...)')
-    .option('--disabled', 'Save the route in paused state')
+    .option('--format <text>', 'Optional Channel-specific formatting instructions for --channel')
+    .option('--no-format', 'Clear Channel-specific formatting instructions for --channel')
+    .option('--disabled', 'Save the branch in paused state')
+    .option('--enabled', 'Re-enable a paused branch (or re-enable --channel target)')
     .option('--auto-approve', 'Enable auto-approve on the webhook if not already enabled')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
@@ -388,69 +405,219 @@ export function registerWebhookCommand(program: Command) {
           webhookId: string,
           options: JsonOption & {
             autoApprove?: boolean;
-            channel: string;
+            branch?: string;
+            channel?: string;
+            condition?: string;
             disabled?: boolean;
-            instructions?: string | false;
-            route?: string;
+            enabled?: boolean;
+            format?: string | false;
+            otherwise?: boolean;
+            silent?: boolean;
             thread?: string;
           },
         ) => {
+          if (options.disabled && options.enabled)
+            throw new Error('Cannot combine --disabled and --enabled.');
+          if (options.silent && options.channel)
+            throw new Error('Cannot combine --silent and --channel.');
+          if (options.thread && !options.channel)
+            throw new Error('--thread needs --channel <chn_id>.');
+          if (options.otherwise && options.condition)
+            throw new Error('The --otherwise branch cannot carry a --condition.');
+
           const client = await getTrpcClient();
-          await getWebhook(client, webhookId, 'edit');
-          const instructions =
-            options.instructions === false ? '' : options.instructions?.trim() || undefined;
-          const result: { item: InboundWebhookItem; route: InboundWebhookRouteItem } =
-            await client.inboundWebhook.upsertRoute.mutate({
-              ...(options.autoApprove && { autoApprove: true }),
-              id: webhookId,
-              route: {
-                channelId: options.channel,
-                ...(options.disabled && { enabled: false }),
-                ...(options.route && { id: options.route }),
-                ...(instructions !== undefined && { instructions }),
-                ...(options.thread && { threadId: options.thread }),
-              },
+          const { item: current } = await getWebhook(client, webhookId, 'edit');
+          const branches = current.branches ?? [];
+          const isDefaultElse =
+            !options.branch &&
+            (Boolean(options.otherwise) || (!options.condition && !options.silent));
+          const existing = options.branch
+            ? branches.find((b) => b.id === options.branch)
+            : isDefaultElse
+              ? branches.find((b) => b.fallback)
+              : undefined;
+          if (options.branch && !existing)
+            throw new Error(`Branch "${options.branch}" not found on this webhook.`);
+
+          const isFallback = isDefaultElse || Boolean(existing?.fallback);
+          const condition = isFallback
+            ? undefined
+            : options.condition?.trim() || existing?.condition;
+          if (!isFallback && !condition)
+            throw new Error('Pass --condition <text> for a conditional branch, or --otherwise.');
+          if (!existing && !options.channel && !options.silent)
+            throw new Error('Pass --channel <chn_...|direct> or --silent.');
+
+          let targets: InboundWebhookBranchTargetInput[];
+          let hasSiblings = false;
+          if (options.silent) {
+            targets = [];
+          } else if (options.channel) {
+            const prevTargets = existing?.targets ?? [];
+            const sameDest = (t: InboundWebhookBranchTargetItem) =>
+              (options.channel === 'direct'
+                ? Boolean(t.isDirect) || t.channelId === 'direct'
+                : t.channelId === options.channel) && (t.threadId ?? undefined) === options.thread;
+            const matchedIdx = prevTargets.findIndex(sameDest);
+            hasSiblings = prevTargets.some((_, idx) => idx !== matchedIdx);
+            const wakingPausedBranchWithSiblings =
+              hasSiblings && existing?.enabled === false && !options.disabled;
+            const toSiblingInput = (
+              t: InboundWebhookBranchTargetItem,
+            ): InboundWebhookBranchTargetInput => ({
+              ...toTargetInput(t),
+              ...(wakingPausedBranchWithSiblings ? { enabled: false } : {}),
             });
-          if (options.json !== undefined) return outputJson(result.route, jsonFields(options));
-          const channelLabel = result.route.isDirect
-            ? 'Direct channel'
-            : result.route.channelTitle || result.route.channelId;
-          const target = result.route.threadId
-            ? `${channelLabel} · ${result.route.threadTitle || result.route.threadId}`
-            : channelLabel;
+            const formatText =
+              options.format === false
+                ? undefined
+                : options.format !== undefined
+                  ? options.format.trim() || undefined
+                  : matchedIdx >= 0
+                    ? prevTargets[matchedIdx].instructions || undefined
+                    : undefined;
+            const targetPaused =
+              hasSiblings && options.disabled
+                ? true
+                : options.enabled
+                  ? false
+                  : matchedIdx >= 0 && prevTargets[matchedIdx].enabled === false;
+            const nextTarget: InboundWebhookBranchTargetInput = {
+              channelId: options.channel,
+              ...(targetPaused ? { enabled: false } : { enabled: true }),
+              ...(matchedIdx >= 0 ? { id: prevTargets[matchedIdx].id } : {}),
+              ...(formatText ? { instructions: formatText } : {}),
+              ...(options.thread ? { threadId: options.thread } : {}),
+            };
+            targets =
+              matchedIdx >= 0
+                ? prevTargets.map((t, idx) => (idx === matchedIdx ? nextTarget : toSiblingInput(t)))
+                : [...prevTargets.map(toSiblingInput), nextTarget];
+          } else {
+            targets = (existing?.targets ?? []).map(toTargetInput);
+          }
+
+          const branchInput: InboundWebhookBranchInput = {
+            ...(condition ? { condition } : {}),
+            ...(hasSiblings && options.channel
+              ? { enabled: (existing?.enabled ?? true) || !options.disabled }
+              : options.disabled
+                ? { enabled: false }
+                : options.enabled
+                  ? { enabled: true }
+                  : existing
+                    ? { enabled: existing.enabled }
+                    : {}),
+            ...(isFallback ? { fallback: true } : {}),
+            ...(existing ? { id: existing.id } : {}),
+            targets,
+          };
+
+          const result: { branch: InboundWebhookBranchItem; item: InboundWebhookItem } =
+            await client.inboundWebhook.upsertBranch.mutate({
+              ...(options.autoApprove && { autoApprove: true }),
+              branch: branchInput,
+              id: webhookId,
+            });
+          if (options.json !== undefined) return outputJson(result.branch, jsonFields(options));
           console.log(
-            `${pc.green('✓')} Saved route ${pc.bold(result.route.id)} on ${pc.bold(titleOf(result.item))} → ${target}`,
+            `${pc.green('✓')} Saved branch ${pc.bold(result.branch.id)} on ${pc.bold(titleOf(result.item))}`,
           );
         },
       ),
     );
 
-  route
+  branchCmd
     .command('remove <webhookId>')
-    .description('Remove a Channel delivery target from a custom webhook')
-    .option('--route <routeId>', 'Route id (rt_...) to remove')
-    .option('--channel <channelId>', 'Remove the target for this Channel (chn_..., or "direct")')
-    .option('--thread <threadId>', 'With --channel: remove the route targeting this Thread')
+    .description(
+      'Remove a conditional branch (or clear the otherwise branch), or detach a Channel target',
+    )
+    .option('--branch <branchId>', 'Branch id (br_...) to remove (or detach --channel from)')
+    .option('--channel <channelId>', 'Detach this Channel (chn_..., or "direct")')
+    .option('--thread <threadId>', 'With --channel: detach only this Thread')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
       guarded(
         async (
           webhookId: string,
-          options: JsonOption & { channel?: string; route?: string; thread?: string },
+          options: JsonOption & { branch?: string; channel?: string; thread?: string },
         ) => {
-          if (!options.route && !options.channel)
-            throw new Error('Pass --route <rt_...> or --channel <chn_...>.');
+          if (!options.branch && !options.channel)
+            throw new Error('Pass --branch <br_...> or --channel <chn_...>.');
+          if (options.thread && !options.channel)
+            throw new Error('--thread needs --channel <chn_...>.');
+
           const client = await getTrpcClient();
-          await getWebhook(client, webhookId, 'edit');
-          const item: InboundWebhookItem = await client.inboundWebhook.removeRoute.mutate({
-            ...(options.channel && { channelId: options.channel }),
-            id: webhookId,
-            ...(options.route && { routeId: options.route }),
-            ...(options.thread && { threadId: options.thread }),
-          });
-          if (options.json !== undefined) return outputJson(item, jsonFields(options));
-          console.log(`${pc.green('✓')} Removed route from ${pc.bold(titleOf(item))}`);
+          const { item: current } = await getWebhook(client, webhookId, 'edit');
+
+          if (options.branch && !options.channel) {
+            const item: InboundWebhookItem = await client.inboundWebhook.removeBranch.mutate({
+              branchId: options.branch,
+              id: webhookId,
+            });
+            if (options.json !== undefined) return outputJson(item, jsonFields(options));
+            console.log(`${pc.green('✓')} Removed branch from ${pc.bold(titleOf(item))}`);
+            return;
+          }
+
+          const branches = current.branches ?? [];
+          const candidates = options.branch
+            ? branches.filter((b) => b.id === options.branch)
+            : branches;
+          if (options.branch && candidates.length === 0)
+            throw new Error(`Branch "${options.branch}" not found on this webhook.`);
+
+          const matchesDest = (t: InboundWebhookBranchTargetItem) =>
+            (options.channel === 'direct'
+              ? Boolean(t.isDirect)
+              : t.channelId === options.channel) && (t.threadId ?? undefined) === options.thread;
+          const matching = candidates.filter((b) => b.targets.some(matchesDest));
+          if (matching.length === 0)
+            throw new Error('No matching Channel target found on this webhook.');
+
+          let latest = current;
+          for (const entry of matching) {
+            const remaining = entry.targets.filter((t) => !matchesDest(t));
+            if (!entry.fallback && remaining.length === 0) {
+              latest = await client.inboundWebhook.removeBranch.mutate({
+                branchId: entry.id,
+                id: webhookId,
+              });
+            } else {
+              latest = (
+                await client.inboundWebhook.upsertBranch.mutate({
+                  branch: {
+                    ...(!entry.fallback ? { condition: entry.condition } : {}),
+                    enabled: entry.enabled,
+                    ...(entry.fallback ? { fallback: true } : {}),
+                    id: entry.id,
+                    targets: remaining.map(toTargetInput),
+                  },
+                  id: webhookId,
+                })
+              ).item;
+            }
+          }
+          if (options.json !== undefined) return outputJson(latest, jsonFields(options));
+          console.log(`${pc.green('✓')} Removed target from ${pc.bold(titleOf(latest))}`);
         },
       ),
+    );
+
+  branchCmd
+    .command('reorder <webhookId> <branchIds...>')
+    .description('Reorder the conditional (if / else-if) branches on a custom webhook')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      guarded(async (webhookId: string, branchIds: string[], options: JsonOption) => {
+        const client = await getTrpcClient();
+        await getWebhook(client, webhookId, 'edit');
+        const item: InboundWebhookItem = await client.inboundWebhook.reorderBranches.mutate({
+          branchIds,
+          id: webhookId,
+        });
+        if (options.json !== undefined) return outputJson(item, jsonFields(options));
+        console.log(`${pc.green('✓')} Reordered branches on ${pc.bold(titleOf(item))}`);
+      }),
     );
 }

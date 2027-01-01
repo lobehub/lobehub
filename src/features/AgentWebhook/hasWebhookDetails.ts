@@ -13,7 +13,6 @@ export const hasWebhookDetails = (
     item.canManage ||
     (channelsEnabled &&
       ((item.branches?.length ?? 0) > 0 ||
-        (item.routes?.length ?? 0) > 0 ||
         (item.source.kind === 'generic' && item.canConfigure && hasAgent)))
   );
 };

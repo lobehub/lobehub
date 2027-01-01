@@ -4,10 +4,8 @@ import {
   type InboundWebhookBranchInput,
   type InboundWebhookBranchItem,
   type InboundWebhookBranchTargetItem,
-  type InboundWebhookChannelRouteInput,
   type InboundWebhookDeliveryTargets,
   type InboundWebhookItem,
-  type InboundWebhookRouteItem,
 } from '@lobechat/types';
 
 export type DeliveryTargetChannel = InboundWebhookDeliveryTargets['channels'][number];
@@ -65,15 +63,6 @@ export const takenBranchTargets = (
   return taken;
 };
 
-/**
- * Targets (`channelId` or `channelId:threadId`) already claimed by another route of this webhook.
- * `editing` is the route being changed, which may keep its own target.
- */
-export const takenRouteTargets = (
-  item: Pick<InboundWebhookItem, 'routes'>,
-  editing?: Pick<InboundWebhookRouteItem, 'id'>,
-): Set<string> => takenBranchTargets(item.routes ?? [], editing?.id);
-
 /** Whether the Channel timeline and every listed Thread of it are already claimed. */
 export const isChannelFullyTaken = (
   channel: DeliveryTargetChannel,
@@ -99,9 +88,9 @@ export const firstAvailableThreadId = (
   )?.threadId;
 };
 
-/** Deduplicated active Channel/Thread targets across all enabled branches (or legacy routes). */
+/** Deduplicated active Channel/Thread targets across all enabled branches. */
 export const uniqueActiveWebhookTargets = (
-  item: Pick<InboundWebhookItem, 'branches' | 'routes'>,
+  item: Pick<InboundWebhookItem, 'branches'>,
 ): Array<{
   channelId: string;
   channelTitle: string | null;
@@ -119,24 +108,15 @@ export const uniqueActiveWebhookTargets = (
     threadId: string | null;
     threadTitle: string | null;
   }> = [];
-  if (item.branches?.length) {
-    for (const branch of item.branches) {
-      if (!branch.enabled) continue;
-      for (const target of branch.targets) {
-        const key = routeTargetKey(target.channelId, target.threadId);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push(target);
-      }
+  for (const branch of item.branches ?? []) {
+    if (!branch.enabled) continue;
+    for (const target of branch.targets) {
+      if (target.enabled === false) continue;
+      const key = routeTargetKey(target.channelId, target.threadId);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(target);
     }
-    return out;
-  }
-  for (const route of item.routes ?? []) {
-    if (!route.enabled) continue;
-    const key = routeTargetKey(route.channelId, route.threadId);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(route);
   }
   return out;
 };
@@ -159,60 +139,11 @@ export const ensureTrailingElseBranch = (
   return [...conditionals, elseBranch];
 };
 
-/** Project legacy `item.routes` onto `InboundWebhookBranchItem[]` when `item.branches` is absent. */
+/** Canonical ordered `if / else-if / else` branches of a webhook item. */
 export const branchesOfWebhookItem = (
-  item: Pick<InboundWebhookItem, 'branches' | 'routes'>,
-): InboundWebhookBranchItem[] => {
-  if (item.branches?.length) return ensureTrailingElseBranch(item.branches);
-  const routes = item.routes ?? [];
-  if (!routes.length) return [];
-  const conditionals: InboundWebhookBranchItem[] = [];
-  const elseRoutes: InboundWebhookRouteItem[] = [];
-  for (const route of routes) {
-    if (!route.fallback && route.instructions.trim()) {
-      conditionals.push({
-        condition: route.instructions.trim(),
-        enabled: route.enabled,
-        id: route.id,
-        targets: [
-          {
-            channelId: route.channelId,
-            channelTitle: route.channelTitle,
-            id: route.id,
-            instructions: '',
-            ...(route.isDirect ? { isDirect: true } : {}),
-            projectId: route.projectId,
-            threadId: route.threadId,
-            threadTitle: route.threadTitle,
-          },
-        ],
-      });
-    } else {
-      elseRoutes.push(route);
-    }
-  }
-  const anyElseEnabled = elseRoutes.some((r) => r.enabled);
-  const chosenElse = anyElseEnabled ? elseRoutes.filter((r) => r.enabled) : elseRoutes;
-  return ensureTrailingElseBranch([
-    ...conditionals,
-    {
-      condition: '',
-      enabled: elseRoutes.length === 0 ? true : anyElseEnabled,
-      fallback: true,
-      id: chosenElse.length === 1 ? chosenElse[0].id : DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
-      targets: chosenElse.map((r) => ({
-        channelId: r.channelId,
-        channelTitle: r.channelTitle,
-        id: r.id,
-        instructions: '',
-        ...(r.isDirect ? { isDirect: true } : {}),
-        projectId: r.projectId,
-        threadId: r.threadId,
-        threadTitle: r.threadTitle,
-      })),
-    },
-  ]);
-};
+  item: Pick<InboundWebhookItem, 'branches'>,
+): InboundWebhookBranchItem[] =>
+  item.branches?.length ? ensureTrailingElseBranch(item.branches) : [];
 
 /** Initial draft branches when creating a new webhook: direct Channel in default branch when available. */
 export const defaultDraftBranches = (
@@ -276,6 +207,7 @@ export const upsertDraftBranch = (
     return {
       channelId: target.channelId,
       channelTitle: meta.channelTitle,
+      ...(target.enabled === false ? { enabled: false } : {}),
       id: target.id ?? createId(),
       instructions: target.instructions?.trim() ?? '',
       ...(meta.isDirect ? { isDirect: true } : {}),
@@ -333,72 +265,3 @@ export const reorderDraftBranches = (
     .filter((b): b is InboundWebhookBranchItem => !!b);
   return ensureTrailingElseBranch([...ordered, ...(elseBranch ? [elseBranch] : [])]);
 };
-
-/** Initial draft routes when creating a new webhook: direct Channel (every call) when available. */
-export const defaultDraftRoutes = (
-  targets: InboundWebhookDeliveryTargets | undefined,
-  createId: () => string = () => crypto.randomUUID(),
-): InboundWebhookRouteItem[] => {
-  if (!targets?.available || !targets.directChannel) return [];
-  return [
-    {
-      channelId: directChannelTargetId(targets.directChannel),
-      channelTitle: targets.directChannel.title,
-      enabled: true,
-      id: createId(),
-      instructions: '',
-      isDirect: true,
-      projectId: null,
-      threadId: null,
-      threadTitle: null,
-    },
-  ];
-};
-
-/** Add or update an unsaved draft route on a webhook that has not been created yet. */
-export const upsertDraftRoute = (
-  routes: InboundWebhookRouteItem[],
-  input: InboundWebhookChannelRouteInput,
-  meta: DraftRouteMeta,
-  createId: () => string = () => crypto.randomUUID(),
-): InboundWebhookRouteItem[] => {
-  const nextItem: InboundWebhookRouteItem = {
-    channelId: input.channelId,
-    channelTitle: meta.channelTitle,
-    enabled: input.enabled ?? true,
-    ...(input.fallback && { fallback: true }),
-    id: input.id ?? createId(),
-    instructions: input.instructions?.trim() ?? '',
-    ...(meta.isDirect ? { isDirect: true } : {}),
-    projectId: null,
-    threadId: input.threadId ?? null,
-    threadTitle: input.threadId ? meta.threadTitle : null,
-  };
-  if (input.id) {
-    return routes.map((entry) => (entry.id === input.id ? nextItem : entry));
-  }
-  const targetKey = routeTargetKey(nextItem.channelId, nextItem.threadId);
-  const existingIndex = routes.findIndex(
-    (entry) =>
-      routeTargetKey(entry.channelId, entry.threadId) === targetKey ||
-      (!!meta.isDirect && !!entry.isDirect && !entry.threadId && !nextItem.threadId),
-  );
-  if (existingIndex >= 0) {
-    return routes.map((entry, index) =>
-      index === existingIndex ? { ...nextItem, id: entry.id } : entry,
-    );
-  }
-  return [...routes, nextItem];
-};
-
-export const setDraftRouteEnabled = (
-  routes: InboundWebhookRouteItem[],
-  routeId: string,
-  enabled: boolean,
-): InboundWebhookRouteItem[] =>
-  routes.map((entry) => (entry.id === routeId ? { ...entry, enabled } : entry));
-
-export const removeDraftRoute = (
-  routes: InboundWebhookRouteItem[],
-  routeId: string,
-): InboundWebhookRouteItem[] => routes.filter((entry) => entry.id !== routeId);

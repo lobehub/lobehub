@@ -17,6 +17,7 @@ import {
   Icon,
   type ModalInstance,
   Select,
+  Switch,
   Text,
   TextArea,
   toast,
@@ -79,6 +80,7 @@ const styles = stylex.create({
 
 interface TargetDraftRow {
   channel?: RouteChannelOption;
+  enabled: boolean;
   formatOpen: boolean;
   instructions: string;
   rowId: string;
@@ -110,6 +112,7 @@ export type BranchFormProps = PersistedBranchFormProps | DraftBranchFormProps;
 
 let nextDraftRowSeq = 1;
 const makeEmptyRow = (): TargetDraftRow => ({
+  enabled: true,
   formatOpen: false,
   instructions: '',
   rowId: `draft_row_${nextDraftRowSeq++}`,
@@ -127,6 +130,7 @@ const initialRowsOf = (
       isDirect: target.isDirect || target.channelId === INBOUND_WEBHOOK_DIRECT_CHANNEL,
       title: target.channelTitle,
     },
+    enabled: target.enabled !== false,
     formatOpen: Boolean(target.instructions.trim()),
     instructions: target.instructions,
     rowId: target.id,
@@ -148,6 +152,9 @@ const BranchForm = (props: BranchFormProps) => {
   const isFallback = Boolean(branch?.fallback);
   const [condition, setCondition] = useState(branch?.condition ?? '');
   const [rows, setRows] = useState<TargetDraftRow[]>(() => initialRowsOf(branch, defaultAddTarget));
+  const [showTargetSwitch] = useState(() =>
+    Boolean(branch?.targets.some((target) => target.enabled === false)),
+  );
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<InlineErrorState | null>(null);
@@ -212,6 +219,7 @@ const BranchForm = (props: BranchFormProps) => {
         ...(branch ? { id: branch.id } : {}),
         targets: rows.map((row) => ({
           channelId: row.channel!.id,
+          enabled: row.enabled,
           ...(row.targetId ? { id: row.targetId } : {}),
           ...(row.instructions.trim() ? { instructions: row.instructions.trim() } : {}),
           ...(row.threadId ? { threadId: row.threadId } : {}),
@@ -342,6 +350,23 @@ const BranchForm = (props: BranchFormProps) => {
                         }}
                       />
                     </div>
+                    {showTargetSwitch && (
+                      <Switch
+                        checked={row.enabled}
+                        size={'small'}
+                        aria-label={t(
+                          row.enabled
+                            ? 'webhook.route.actions.pause'
+                            : 'webhook.route.actions.resume',
+                        )}
+                        title={t(
+                          row.enabled
+                            ? 'webhook.route.actions.pause'
+                            : 'webhook.route.actions.resume',
+                        )}
+                        onChange={(enabled) => updateRow(row.rowId, { enabled })}
+                      />
+                    )}
                     <Button
                       icon={SlidersHorizontalIcon}
                       size={'small'}

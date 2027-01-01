@@ -24,6 +24,7 @@ export type WebhookRouteTarget = 'channel' | 'thread';
 export interface WebhookBranchTargetSummary {
   channelId: string;
   channelTitle: string | null;
+  enabled?: boolean;
   id: string;
   instructions: string;
   isDirect?: boolean;
@@ -39,19 +40,6 @@ export interface WebhookBranchSummary {
   hiddenTargetCount?: number;
   id: string;
   targets: WebhookBranchTargetSummary[];
-}
-
-/** One Channel delivery target summary shown to the model and result card. */
-export interface WebhookRouteSummary {
-  channelId: string;
-  channelTitle: string | null;
-  enabled: boolean;
-  fallback?: boolean;
-  id: string;
-  instructions: string;
-  isDirect?: boolean;
-  threadId: string | null;
-  threadTitle: string | null;
 }
 
 /**
@@ -87,7 +75,7 @@ export interface WebhookSummary {
   } | null;
   /** The fixed URL callers POST to (the key travels in a header, never here). */
   endpoint: string | null;
-  /** Active routes left out of `routes` because the current user is not in their Channel. */
+  /** Active Channel targets left out of `branches` because the current user is not in their Channel. */
   hiddenRouteCount?: number;
   id: string;
   /**
@@ -100,8 +88,6 @@ export interface WebhookSummary {
   lastError: InboundWebhookError | null;
   /** What people call it; free to rename. */
   name: string | null;
-  /** Layer 2 Channel delivery routes on this webhook (fan-out to multiple Channels). */
-  routes?: WebhookRouteSummary[];
   status: 'active' | 'error' | 'paused' | 'terminated';
   /** `new` = a new Topic per call, `reuse` = one shared Topic. */
   topicMode: GenericWebhookTopicMode;
@@ -152,13 +138,14 @@ export interface SetWebhookRouteArgs {
 }
 
 export interface RemoveWebhookRouteArgs {
+  branchId?: string;
   routeId?: string;
   target?: WebhookRouteTarget;
   webhookId: string;
 }
 
 export interface WebhookRouteState {
-  route: WebhookRouteSummary;
+  branch: WebhookBranchSummary;
   webhook: WebhookSummary;
 }
 

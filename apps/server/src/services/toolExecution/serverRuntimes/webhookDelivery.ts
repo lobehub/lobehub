@@ -12,9 +12,7 @@ import type {
 } from '@lobechat/types';
 import {
   activeWebhookRoutes,
-  flattenWebhookBranchesToRoutes,
   isInboundWebhookOfKind,
-  normalizeGenericWebhookBranches,
   normalizeGenericWebhookRoutes,
   RequestTrigger,
   resolveWebhookDeliveryPlan,
@@ -430,9 +428,7 @@ export class WebhookDeliveryServerRuntime {
     const { grant, routeId, row, topicId } = input;
     const routes =
       row.config.branches !== undefined
-        ? flattenWebhookBranchesToRoutes(normalizeGenericWebhookBranches(row.config)).filter(
-            (r) => r.enabled !== false,
-          )
+        ? []
         : activeWebhookRoutes({
             routes: normalizeGenericWebhookRoutes(row.config),
           });

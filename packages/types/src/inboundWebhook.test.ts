@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   activeWebhookRoutes,
   DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
-  flattenWebhookBranchesToRoutes,
   GENERIC_WEBHOOK_IDENTIFIER_PATTERN,
   GenericWebhookConfigSchema,
   genericWebhookIdentifierFromName,
@@ -194,7 +193,7 @@ describe('Layer 2 webhook routes schema and helpers', () => {
           id: 'rt_1',
           targets: [
             { channelId: 'chn_1', id: 'rt_1' },
-            { channelId: 'chn_direct', id: 'rt_2' },
+            { channelId: 'chn_direct', id: 'rt_1_rt_2' },
           ],
         },
         {
@@ -409,13 +408,97 @@ describe('Layer 2 webhook routes schema and helpers', () => {
         targets: [],
       },
     ]);
-    expect(flattenWebhookBranchesToRoutes(normalized)).toEqual([
+  });
+
+  it('preserves paused legacy destinations with unique target IDs during read-only branch migration', () => {
+    const normalizedUnconditional = normalizeGenericWebhookBranches({
+      routes: [
+        { channelId: 'chn_a', id: 'rt_a' },
+        { channelId: 'chn_b', enabled: false, fallback: true, id: 'rt_b' },
+      ],
+    });
+    expect(normalizedUnconditional).toEqual([
       {
-        channelId: 'chn_support',
-        id: 'br_1',
-        instructions: 'Paid user issue\nTicket',
+        fallback: true,
+        id: DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+        targets: [
+          { channelId: 'chn_a', id: 'rt_a' },
+          { channelId: 'chn_b', enabled: false, id: 'rt_b' },
+        ],
       },
     ]);
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: {
+          routes: [
+            { channelId: 'chn_a', id: 'rt_a' },
+            { channelId: 'chn_b', enabled: false, fallback: true, id: 'rt_b' },
+          ],
+        },
+        kind: 'generic',
+      }),
+    ).toEqual({
+      delivery: { channelId: 'chn_a' },
+      kind: 'direct',
+    });
+
+    const normalizedMixed = normalizeGenericWebhookBranches({
+      routes: [
+        { channelId: 'chn_c', id: 'rt_c', instructions: 'Urgent alerts' },
+        { channelId: 'chn_a', id: 'rt_a' },
+        { channelId: 'chn_b', enabled: false, id: 'rt_b' },
+      ],
+    });
+    expect(normalizedMixed).toEqual([
+      {
+        condition: 'Urgent alerts',
+        id: 'rt_c',
+        targets: [
+          { channelId: 'chn_c', id: 'rt_c' },
+          { channelId: 'chn_a', id: 'rt_c_rt_a' },
+        ],
+      },
+      {
+        fallback: true,
+        id: DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+        targets: [
+          { channelId: 'chn_a', id: 'rt_a' },
+          { channelId: 'chn_b', enabled: false, id: 'rt_b' },
+        ],
+      },
+    ]);
+    const allTargetIds = normalizedMixed.flatMap((b) => b.targets.map((t) => t.id));
+    expect(new Set(allTargetIds).size).toBe(allTargetIds.length);
+
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: {
+          routes: [
+            { channelId: 'chn_c', id: 'rt_c', instructions: 'Urgent alerts' },
+            { channelId: 'chn_a', id: 'rt_a' },
+            { channelId: 'chn_b', enabled: false, id: 'rt_b' },
+          ],
+        },
+        kind: 'generic',
+      }),
+    ).toEqual({
+      branches: [
+        {
+          condition: 'Urgent alerts',
+          id: 'rt_c',
+          targets: [
+            { channelId: 'chn_c', id: 'rt_c' },
+            { channelId: 'chn_a', id: 'rt_c_rt_a' },
+          ],
+        },
+        {
+          fallback: true,
+          id: DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+          targets: [{ channelId: 'chn_a', id: 'rt_a' }],
+        },
+      ],
+      kind: 'branches',
+    });
   });
 
   it('keeps scanning for the trailing fallback branch when 20 conditional branches reach the limit', () => {
