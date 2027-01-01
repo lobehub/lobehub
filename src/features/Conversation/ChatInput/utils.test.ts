@@ -132,6 +132,38 @@ describe('doesFollowUpWaitForRunEnd', () => {
       doesFollowUpWaitForRunEnd({ ...base, hasDraftAttachments: true, isLocalHeteroRun: false }),
     ).toBe(false);
   });
+
+  it('allows attachments to restart an unsteerable local CLI run when restartUnsteerableRun is enabled', () => {
+    const restartableLocal = {
+      ...base,
+      followUpBehavior: 'queue' as const,
+      isLocalHeteroRun: true,
+      restartUnsteerableRun: true,
+      steerUnsupported: true,
+    };
+
+    expect(doesFollowUpWaitForRunEnd({ ...restartableLocal, hasDraftAttachments: true })).toBe(
+      false,
+    );
+    expect(
+      doesFollowUpWaitForRunEnd({
+        ...restartableLocal,
+        followUpBehavior: 'steer',
+        queuedMessages: [
+          { content: 'a', createdAt: 1, files: ['f1'], id: 'q1', interruptMode: 'soft' },
+        ],
+      }),
+    ).toBe(false);
+    // An explicit Queue-mode item ahead still holds following messages in order.
+    expect(
+      doesFollowUpWaitForRunEnd({
+        ...restartableLocal,
+        queuedMessages: [
+          { content: 'a', createdAt: 1, files: ['f1'], id: 'q1', interruptMode: 'soft' },
+        ],
+      }),
+    ).toBe(true);
+  });
 });
 
 describe('toChatInputMessages', () => {

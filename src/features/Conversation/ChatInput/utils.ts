@@ -99,10 +99,14 @@ export const isLocalHeteroRunInContext =
  * ends, so the Send button shows the queue icon and disables Cmd/Ctrl swapping.
  *
  * Only a run *confirmed* unable to steer (`steerUnsupported && !restartUnsteerableRun`),
- * a queued message waiting ahead, or an attachment/selection on a local CLI run
- * forces run-end queuing. While a runtime-dependent agent's capability is still
- * unknown (e.g. a deferred Codex/Devin first turn before `stream_start`), return
- * `false` so Send follows the user's setting instead of prematurely showing Queue.
+ * a queued message waiting ahead, or an attachment/selection on a live-steerable
+ * local CLI run (whose steer pump only accepts plain text) forces run-end queuing.
+ * When a local run is `steerUnsupported` and `restartUnsteerableRun` is enabled,
+ * `createSteerRestart` stops and restarts the run with attachments too, so do not
+ * block Cmd/Ctrl swapping or force Queue there. While a runtime-dependent agent's
+ * capability is still unknown (e.g. a deferred Codex/Devin first turn before
+ * `stream_start`), return `false` so Send follows the user's setting instead of
+ * prematurely showing Queue.
  */
 export const doesFollowUpWaitForRunEnd = ({
   followUpBehavior,
@@ -118,14 +122,22 @@ export const doesFollowUpWaitForRunEnd = ({
   queuedMessages: QueuedMessage[];
   restartUnsteerableRun: boolean;
   steerUnsupported: boolean;
-}): boolean =>
-  (isLocalHeteroRun && hasDraftAttachments) ||
-  queueWaitsForRunEnd(
-    queuedMessages,
-    followUpBehavior,
-    isLocalHeteroRun ? canSteerClientRun : undefined,
-  ) ||
-  (steerUnsupported && !restartUnsteerableRun);
+}): boolean => {
+  // Only a live-steerable local CLI run rejects attachments mid-run; an
+  // unsteerable local run either waits via `steerUnsupported && !restartUnsteerableRun`
+  // or delivers attachments through stop-and-restart (`createSteerRestart`).
+  const localSteerRejectsAttachments = isLocalHeteroRun && !steerUnsupported;
+
+  return (
+    (localSteerRejectsAttachments && hasDraftAttachments) ||
+    queueWaitsForRunEnd(
+      queuedMessages,
+      followUpBehavior,
+      localSteerRejectsAttachments ? canSteerClientRun : undefined,
+    ) ||
+    (steerUnsupported && !restartUnsteerableRun)
+  );
+};
 
 const isSupportedChatInputMessage = (
   message: UIChatMessage,
