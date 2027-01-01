@@ -18,7 +18,10 @@ const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
 const RUNS_SUBDIR = 'runs';
+const STAGING_SUBDIR = '.staging';
 const LEASE_FILE = '.lease.json';
+/** Grace period before an unpublished `.staging/` directory is treated as abandoned. */
+const STAGING_GRACE_MS = 60_000;
 
 /** Default lease window for a long-lived run; short commands pass a tighter TTL. */
 export const DEFAULT_VAULT_FILE_LEASE_TTL_MS = 4 * 60 * 60 * 1000;
@@ -211,22 +214,30 @@ const ensureSafeDir = async (dirPath: string): Promise<void> => {
   const kind = await assertNoSymlink(dirPath);
   if (kind === 'file') throw new Error('Vault staging path is not a directory');
   if (kind === 'missing') {
-    await mkdir(dirPath, { mode: DIR_MODE });
+    try {
+      await mkdir(dirPath, { mode: DIR_MODE });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
   }
-  if (isPosix) await chmod(dirPath, DIR_MODE);
-  // Re-verify after creation in case of a concurrent symlink race.
+  // Verify before and after chmod in case of a concurrent symlink race.
   const after = await assertNoSymlink(dirPath);
   if (after !== 'dir') throw new Error('Vault staging path is not a directory');
+  if (isPosix) await chmod(dirPath, DIR_MODE);
 };
 
-/** Ensure every component inside `rootDir` (and `rootDir` itself) is a real 0700 directory. */
-const ensureVaultRootTree = async (rootDir: string): Promise<string> => {
+/** Ensure `rootDir`, `runs/` and `.staging/` are real 0700 directories. */
+const ensureVaultRootTree = async (
+  rootDir: string,
+): Promise<{ runsDir: string; stagingDir: string }> => {
   const parent = path.dirname(rootDir);
   await mkdir(parent, { recursive: true });
   await ensureSafeDir(rootDir);
   const runsDir = path.join(rootDir, RUNS_SUBDIR);
+  const stagingDir = path.join(rootDir, STAGING_SUBDIR);
   await ensureSafeDir(runsDir);
-  return runsDir;
+  await ensureSafeDir(stagingDir);
+  return { runsDir, stagingDir };
 };
 
 const writeFileAtomicOwnerOnly = async (targetPath: string, data: Uint8Array): Promise<void> => {
@@ -352,6 +363,33 @@ export const sweepStaleVaultFiles = async (
     }
   }
 
+  // Sweep abandoned `.staging/` directories only after the staging grace window
+  // so an overlapping `stageVaultFiles` call is never raced before rename().
+  const stagingDir = path.join(rootDir, STAGING_SUBDIR);
+  try {
+    if ((await assertNoSymlink(stagingDir)) === 'dir') {
+      const stagingEntries = await readdir(stagingDir, { withFileTypes: true });
+      for (const entry of stagingEntries) {
+        const entryPath = path.join(stagingDir, entry.name);
+        try {
+          const stats = await lstat(entryPath);
+          if (stats.isSymbolicLink() || stats.mtimeMs + STAGING_GRACE_MS <= currentNow) {
+            if (stats.isDirectory() && !stats.isSymbolicLink()) {
+              await zeroAndRemoveTree(entryPath);
+            } else {
+              await rm(entryPath, { force: true });
+            }
+            removed += 1;
+          }
+        } catch {
+          // Ignore races with concurrent staging finishing rename().
+        }
+      }
+    }
+  } catch {
+    // Missing or unreadable staging dir is non-fatal.
+  }
+
   return { removed };
 };
 
@@ -406,10 +444,11 @@ export const stageVaultFiles = async (
   // Sweep stale crashed runs first; never fail staging if an unrelated entry fails to sweep.
   await sweepStaleVaultFiles(rootDir, { isPidAlive, now }).catch(() => {});
 
-  const runsDir = await ensureVaultRootTree(rootDir);
+  const { runsDir, stagingDir } = await ensureVaultRootTree(rootDir);
   const runDirName = `${safeRunId.slice(0, 64)}-${randomBytes(8).toString('hex')}`;
+  const stagingRunDir = path.join(stagingDir, runDirName);
   const runDir = path.join(runsDir, runDirName);
-  await ensureSafeDir(runDir);
+  await ensureSafeDir(stagingRunDir);
 
   const createdAt = now();
   const lease: VaultLeaseRecord = {
@@ -424,7 +463,7 @@ export const stageVaultFiles = async (
 
   try {
     await writeFileAtomicOwnerOnly(
-      path.join(runDir, LEASE_FILE),
+      path.join(stagingRunDir, LEASE_FILE),
       Buffer.from(JSON.stringify(lease), 'utf8'),
     );
 
@@ -440,25 +479,31 @@ export const stageVaultFiles = async (
         throw new Error(`Vault file exceeds ${MAX_VAULT_FILE_BYTES} bytes`);
       }
 
-      const keyDir = path.join(runDir, safeKey);
+      const keyDir = path.join(stagingRunDir, safeKey);
       await ensureSafeDir(keyDir);
 
-      const filePath = path.join(keyDir, safeFileName);
-      const rel = path.relative(runDir, filePath);
+      const stagedFilePath = path.join(keyDir, safeFileName);
+      const rel = path.relative(stagingRunDir, stagedFilePath);
       if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
         throw new Error('Vault file path escaped run directory');
       }
-      if (seenTargets.has(filePath)) {
+      if (seenTargets.has(rel)) {
         throw new Error('Duplicate vault file target in run');
       }
-      seenTargets.add(filePath);
+      seenTargets.add(rel);
 
-      await writeFileAtomicOwnerOnly(filePath, data);
+      await writeFileAtomicOwnerOnly(stagedFilePath, data);
+      const finalFilePath = path.join(runDir, rel);
       const envName = deriveVaultFileEnvName(safeKey, item.envName);
-      env[envName] = filePath;
-      staged.push({ envName, fileName: safeFileName, key: safeKey, path: filePath });
+      env[envName] = finalFilePath;
+      staged.push({ envName, fileName: safeFileName, key: safeKey, path: finalFilePath });
     }
+
+    // Publish atomically into `runs/` only once `.lease.json` and every file
+    // are on disk, so concurrent sweeps never see a lease-less run directory.
+    await rename(stagingRunDir, runDir);
   } catch (error) {
+    await zeroAndRemoveTree(stagingRunDir).catch(() => {});
     await zeroAndRemoveTree(runDir).catch(() => {});
     throw error;
   }

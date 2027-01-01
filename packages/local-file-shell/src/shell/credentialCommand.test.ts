@@ -98,6 +98,29 @@ describe('own self-connected device credential command', () => {
       }),
     ).toMatchObject({ success: false });
   });
+
+  it('scrubs extra redactValues and reclaims background descendants on normal exit', async () => {
+    const dir = await directory();
+    const marker = path.join(dir, 'leaked-descendant');
+    const result = await runOwnCredentialCommand({
+      command:
+        process.platform === 'win32'
+          ? 'echo secret-file-line-xyz'
+          : `(sleep 0.3; touch ${JSON.stringify(marker)}) >/dev/null 2>&1 & printf 'line:secret-file-line-xyz'`,
+      env: { EXAMPLE_TOKEN: 'fixture-token-999' },
+      redactValues: ['secret-file-line-xyz'],
+      sandbox: false,
+      sandboxNetwork: false,
+    });
+    expect(result).toMatchObject({ exitCode: 0, success: true });
+    expect(result.stdout).toContain('[redacted]');
+    expect(result.stdout).not.toContain('secret-file-line-xyz');
+
+    if (process.platform !== 'win32') {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      expect(existsSync(marker)).toBe(false);
+    }
+  });
 });
 
 it.runIf(process.platform === 'linux' && !hostSupportsJobs)(

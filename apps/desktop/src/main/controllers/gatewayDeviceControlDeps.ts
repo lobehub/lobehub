@@ -27,6 +27,7 @@ import LocalFileCtr from './LocalFileCtr';
 import McpCtr from './McpCtr';
 
 const logger = createLogger('controllers:GatewayConnectionCtr');
+const sweptVaultRoots = new Set<string>();
 
 /**
  * Desktop handlers for the shared `@lobechat/device-control` dispatcher, the
@@ -53,8 +54,12 @@ export const createDesktopDeviceControlDeps = (
     };
   };
 
-  // Sweep any staged vault files left behind by a prior crash on startup.
-  void sweepStaleVaultFiles(credentialStore().vaultFilesRootDir).catch(() => {});
+  // Sweep any staged vault files left behind by a prior crash once per root.
+  const vaultRoot = credentialStore().vaultFilesRootDir;
+  if (!sweptVaultRoots.has(vaultRoot)) {
+    sweptVaultRoots.add(vaultRoot);
+    void sweepStaleVaultFiles(vaultRoot).catch(() => {});
+  }
 
   return {
     approveProjectRoot: async (root) => {

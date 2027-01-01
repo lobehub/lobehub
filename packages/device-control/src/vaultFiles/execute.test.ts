@@ -24,14 +24,14 @@ describe('executeOwnCredentialCommand', () => {
     await rm(tmpDir, { force: true, recursive: true });
   });
 
-  it('stages a file credential into the protected root, lets the command use it, and deletes it afterwards', async () => {
+  it('stages a file credential into the protected root, lets the command use it, redacts its content, and deletes it afterwards', async () => {
     const secretContent = 'private-key-material-xyz';
     const result = await executeOwnCredentialCommand(
       {
         command:
           process.platform === 'win32'
             ? 'echo %GOOGLE_APPLICATION_CREDENTIALS%'
-            : 'printf "%s|%s" "$GOOGLE_APPLICATION_CREDENTIALS" "$(cat "$GOOGLE_APPLICATION_CREDENTIALS")"',
+            : 'grep -q "private-key-material-xyz" "$GOOGLE_APPLICATION_CREDENTIALS" && printf "%s|verified|%s" "$GOOGLE_APPLICATION_CREDENTIALS" "$(cat "$GOOGLE_APPLICATION_CREDENTIALS")"',
         env: {},
         files: [
           {
@@ -50,10 +50,12 @@ describe('executeOwnCredentialCommand', () => {
 
     expect(result.success).toBe(true);
     expect(result.exitCode).toBe(0);
-    const [stagedPath, content] = (result.stdout ?? '').split('|');
+    const [stagedPath, marker, echoed] = (result.stdout ?? '').split('|');
     expect(stagedPath.startsWith(vaultRoot)).toBe(true);
     if (process.platform !== 'win32') {
-      expect(content).toBe(secretContent);
+      expect(marker).toBe('verified');
+      expect(echoed).toBe('[redacted]');
+      expect(result.stdout).not.toContain(secretContent);
     }
 
     // The staged file must have been removed immediately after the command finished.

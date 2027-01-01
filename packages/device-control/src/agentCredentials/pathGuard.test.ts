@@ -88,6 +88,28 @@ describe('protected credential root pathGuard', () => {
       ),
     ).rejects.toThrow(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
 
+    // Effective search root via `cwd` alone must also be blocked.
+    await expect(
+      assertOutsideProtectedRoots(
+        localSystemToolGuardedPaths('grepContent', { cwd: vaultFilesRoot, pattern: 'key' }),
+        roots,
+      ),
+    ).rejects.toThrow(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
+
+    await expect(
+      assertOutsideProtectedRoots(
+        localSystemToolGuardedPaths('globLocalFiles', { cwd: vaultFilesRoot, pattern: '*' }),
+        roots,
+      ),
+    ).rejects.toThrow(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
+
+    await expect(
+      assertOutsideProtectedRoots(
+        localSystemToolGuardedPaths('searchLocalFiles', { cwd: vaultFilesRoot, keywords: 'sa' }),
+        roots,
+      ),
+    ).rejects.toThrow(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
+
     await expect(
       assertOutsideProtectedRoots(
         localSystemToolGuardedPaths('editLocalFile', {

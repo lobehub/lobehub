@@ -215,4 +215,28 @@ describe('vaultFiles store', () => {
     expect(result.removed).toBe(1);
     await expect(access(badDir)).rejects.toThrow();
   });
+
+  it('keeps concurrent staging calls intact while sweeping in parallel', async () => {
+    const handles = await Promise.all([
+      stageVaultFiles({
+        files: [{ content: 'secret-a', fileName: 'a.pem', key: 'key-a' }],
+        rootDir,
+        runId: 'op_concurrent_a',
+      }),
+      sweepStaleVaultFiles(rootDir),
+      stageVaultFiles({
+        files: [{ content: 'secret-b', fileName: 'b.pem', key: 'key-b' }],
+        rootDir,
+        runId: 'op_concurrent_b',
+      }),
+      sweepStaleVaultFiles(rootDir),
+    ]);
+
+    const stagedA = handles[0];
+    const stagedB = handles[2];
+    expect(await readFile(stagedA.files[0].path, 'utf8')).toBe('secret-a');
+    expect(await readFile(stagedB.files[0].path, 'utf8')).toBe('secret-b');
+
+    await Promise.all([stagedA.release(), stagedB.release()]);
+  });
 });

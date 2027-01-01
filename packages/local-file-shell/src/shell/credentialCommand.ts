@@ -13,6 +13,8 @@ export interface CredentialCommand {
   env: Record<string, string>;
   /** Safe env vars mapping to staged protected file paths (e.g. `VAULT_FILE_*`). */
   fileEnv?: Record<string, string>;
+  /** Additional secret values (such as staged file contents) to scrub from output. */
+  redactValues?: readonly string[];
   sandbox: boolean;
   sandboxNetwork: boolean;
 }
@@ -115,6 +117,15 @@ const redactOutput = (raw: Buffer, secretValues: readonly string[]): string => {
 
 const killProcessTree = (pid: number | undefined) => {
   if (!pid) return;
+  if (process.platform !== 'win32') {
+    try {
+      // Child is spawned detached in its own process group, so `-pid` reaps
+      // detached/background descendants retaining credential env vars too.
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // Process group may already have exited.
+    }
+  }
   try {
     treeKill(pid, 'SIGKILL', () => {});
   } catch {
@@ -259,6 +270,11 @@ export async function runOwnCredentialCommand(
   const run = async (): Promise<CredentialCommandResult> => {
     let launch = { ...command, env: baseEnv };
     if (input.sandbox) {
+      // On Windows, srt-win starts the child with a clean profile env and only
+      // forwards variables passed as `--env` argv entries (visible in process
+      // listings). Fail closed rather than running without credentials or
+      // leaking secrets onto the broker command line.
+      if (process.platform === 'win32') return failed('isolation');
       const { createLocalSandboxPolicy, createSandboxLaunchPlan } =
         await import('@lobechat/device-sandbox');
       const plan = await createSandboxLaunchPlan({
@@ -295,6 +311,7 @@ export async function runOwnCredentialCommand(
       try {
         child = spawn(launch.cmd, launch.args, {
           cwd: input.cwd,
+          detached: process.platform !== 'win32',
           env: childEnv as NodeJS.ProcessEnv,
           stdio: ['ignore', 'pipe', 'pipe'],
         });
@@ -326,14 +343,23 @@ export async function runOwnCredentialCommand(
 
       child.stdout?.on('data', onChunk(stdoutChunks));
       child.stderr?.on('data', onChunk(stderrChunks));
-      child.on('error', () => done(failed('start')));
+      child.on('error', () => {
+        killProcessTree(child.pid);
+        done(failed('start'));
+      });
+      // Reclaim background descendants immediately when the foreground leader
+      // exits, before waiting for stdio pipes held open by detached children.
+      child.on('exit', () => {
+        killProcessTree(child.pid);
+      });
       child.on('close', (code) => {
+        killProcessTree(child.pid);
         if (settled) return;
         if (code === null || code < 0) {
           done(failed());
           return;
         }
-        const secrets = Object.values(input.env);
+        const secrets = [...Object.values(input.env), ...(input.redactValues ?? [])];
         const stdout = redactOutput(Buffer.concat(stdoutChunks), secrets);
         const stderr = redactOutput(Buffer.concat(stderrChunks), secrets);
         if (Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > outputLimitBytes) {
