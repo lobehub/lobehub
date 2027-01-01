@@ -355,7 +355,8 @@ describe('DeviceGateway', () => {
         expect.any(String),
         { px: 86_400_000 },
       );
-      expect(JSON.parse(cacheRedis.set.mock.calls[0][1]).info).toEqual(systemInfo);
+      const [[, kept]] = cacheRedis.set.mock.calls as unknown as [[string, string]];
+      expect(JSON.parse(kept).info).toEqual(systemInfo);
     });
   });
 
