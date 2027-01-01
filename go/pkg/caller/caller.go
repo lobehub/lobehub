@@ -77,6 +77,9 @@ func Of(name, token string) Credentials {
 // clients. Its credential has this name.
 const MainService = "lobehub"
 
+// APIService is the caller that answers browsers and apps below /rpc.
+const APIService = "api"
+
 func (c Credentials) identify(token string) (string, bool) {
 	digest := sha256.Sum256([]byte(token))
 	name, found := "", false

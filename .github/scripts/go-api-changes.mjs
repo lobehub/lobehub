@@ -20,14 +20,14 @@ const { GO_API_FIELD } = createRequire(import.meta.url)('./pr-admission-check.cj
 
 /**
  * What answers the same, in both languages. One entry for each service of `proto/lobehub/api`, and
- * one for whose tokens are good; the
- * skill has the same places by method, in `.agents/skills/go-api/references/map.md`.
+ * one for who sent a request; the skill has the same places by method, in
+ * `.agents/skills/go-api/references/map.md`.
  */
 export const PAIRS = [
   {
     go: ['go/pkg/api/identity/', 'go/pkg/api/store/queries/identity.sql'],
-    name: 'Whether an account is still active',
-    typescript: ['src/libs/oidc-provider/access-control.ts'],
+    name: 'Who sent a request',
+    typescript: ['packages/trpc/src/lambda/context.ts', 'src/libs/oidc-provider/access-control.ts'],
   },
   {
     go: ['go/pkg/api/stats/', 'go/pkg/api/store/queries/stats.sql'],

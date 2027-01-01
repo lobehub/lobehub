@@ -75,6 +75,7 @@ bun run go:generate
 | `OIDC_DATABASE_URL`, else `DATABASE_URL`   | LobeHub's database. Use an account with the rights in [`grants.sql`](pkg/oidc/store/grants.sql)                                                                                                                 |
 | `OIDC_HOST_URL`, `OIDC_HOST_TOKEN`         | Required. The address of the main server's port for internal calls, and the credential for it, which is the one named `oidc` in `INTERNAL_RPC_TOKENS` there                                                     |
 | `APP_URL`, `JWKS_KEY`, `KEY_VAULTS_SECRET` | Required. The same values as in the main server, as with every other variable it reads for OIDC: `KEY_VAULTS_FALLBACK_SECRET`, `MARKET_BASE_URL`, `OIDC_ENABLE_*`, `OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL` |
+| `AUTH_SECRET`, `AUTH_COOKIE_PREFIX`        | As in the main server. Needed for browsers to use the [API service](#api-service), which asks here whose session a cookie is. Without the secret only that is refused                                           |
 | `OIDC_PUBLIC_ADDR`, `OIDC_PUBLIC_URL`      | The port and the address of the service's own domain. Leave both out when it has none                                                                                                                           |
 | `OIDC_INTERNAL_ADDR`                       | Where the internal port listens, `127.0.0.1:3311` by default. Do not expose it                                                                                                                                  |
 | `OIDC_METRICS_ADDR`                        | Where Prometheus reads `/metrics`, such as `:9090`, and the platform `/healthz` and `/readyz`. It asks for no credential, so do not expose it. Off when empty                                                   |
@@ -129,9 +130,9 @@ Each method has two addresses on the same port:
 
 On the main server, set `GO_API_URL`, such as `http://api:3314`. It then passes on every request below `/rpc`. A gateway in front of both can send `/rpc` here directly; it must not remove the prefix. Keep `GO_API_URL` even then, because it also makes Labs offer the service.
 
-The service checks who sent a request by itself, with the public keys of the OIDC service. It takes the access tokens of LobeHub's own apps, and tickets of five minutes that the main server hands to a page whose user has signed in with a cookie. The account and the workspace are looked up in the database on every request. API keys are not accepted.
+The service checks by itself who sent a request, and takes what tRPC takes from LobeHub's apps: the access token of a login, and in a browser the cookie of the website's session. It checks tokens with the public keys of the OIDC service, and asks the same service whose session a cookie is. For that, the OIDC service needs `AUTH_SECRET`. The account and the workspace are looked up in the database on every request. API keys are not accepted.
 
-It keeps the keys in memory, so it goes on answering while the OIDC service is down. A process that never got them returns `unavailable`, which signs nobody out. The main server and the OIDC service need the same `JWKS_KEY`, unless the main server has `OIDC_SERVICE_URL` and lets that one sign.
+It keeps the keys in memory, so it goes on answering apps with a token while the OIDC service is down. Browsers then get `unavailable`, which signs nobody out. So does everyone from a process that never got the keys. The main server and the OIDC service need the same `JWKS_KEY`, unless the main server has `OIDC_SERVICE_URL` and lets that one sign.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the port of `API_ADDR`, outside of `/rpc`, so clients do not reach them through a gateway, and on that of `API_METRICS_ADDR`, which stays open until the process ends.
 

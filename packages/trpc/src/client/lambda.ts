@@ -270,8 +270,6 @@ const slowProcedures = new Set([
 // its own request instead of the shared queue.
 const latencyCriticalProcedures = new Set([
   'aiAgent.refreshGatewayToken',
-  // A call to the API service in Go waits for it.
-  'goApi.getTicket',
   // The rows of the drive, a library and the Docs home: the page is a skeleton
   // until they answer, so no sidebar or badge read may hold them.
   'file.getKnowledgeItems',

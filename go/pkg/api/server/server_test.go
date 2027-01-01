@@ -16,24 +16,23 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
 	"github.com/lobehub/lobehub/go/pkg/api/internal/testoidc"
 	"github.com/lobehub/lobehub/go/pkg/testdb"
-	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 func serve(t *testing.T, pool *pgxpool.Pool) (*testoidc.Service, string) {
 	t.Helper()
-	oidc := testoidc.New(t)
+	oidc := testoidc.New(t, nil)
 	s := httptest.NewUnstartedServer(nil)
-	s.Config = newServer(New(pool, identity.New(oidc.Client(testoidc.Token), pool), newMetrics(pool), time.Now), defaultTimeouts)
+	s.Config = newServer(New(pool, identity.New(http.DefaultClient, oidc.URL, testoidc.Token, pool), newMetrics(pool), time.Now), defaultTimeouts)
 	s.Start()
 	t.Cleanup(s.Close)
 	return oidc, s.URL
 }
 
-func ticket(t *testing.T, oidc *testoidc.Service, user string) string {
+func login(t *testing.T, oidc *testoidc.Service, user string) string {
 	t.Helper()
 	now := time.Now().Unix()
 	return oidc.Sign(t, map[string]any{
-		"iss": verify.APITicket.Issuer, "aud": verify.APITicket.Audience, "purpose": verify.APITicket.Purpose,
+		"iss": testoidc.Issuer, "aud": "urn:lobehub:chat", "client_id": "lobehub-desktop",
 		"sub": user, "iat": now, "exp": now + 60,
 	})
 }
@@ -73,7 +72,7 @@ const rankModels = apiv1connect.StatsServiceRankModelsProcedure
 
 func TestWhoIsRefused(t *testing.T) {
 	oidc, url := serve(t, unused(t))
-	token := ticket(t, oidc, "ada")
+	token := login(t, oidc, "ada")
 	refused := func(name, token string, status int, code string) {
 		t.Helper()
 		answer, body := post(t, url+Prefix+rankModels, token)
@@ -93,13 +92,13 @@ func TestWhoIsRefused(t *testing.T) {
 	refused("no token", "", http.StatusUnauthorized, "unauthenticated")
 
 	oidc, url = serve(t, unused(t))
-	refused("no database", ticket(t, oidc, "ada"), http.StatusInternalServerError, "internal")
+	refused("no database", login(t, oidc, "ada"), http.StatusInternalServerError, "internal")
 }
 
 func TestPathsThatAreNoMethod(t *testing.T) {
 	oidc, url := serve(t, unused(t))
 	for _, path := range []string{"/", Prefix, Prefix + "/", Prefix + Prefix + rankModels, Prefix + "/lobehub.api.v1.StatsService/Nothing"} {
-		if answer, body := post(t, url+path, ticket(t, oidc, "ada")); answer.StatusCode != http.StatusNotFound {
+		if answer, body := post(t, url+path, login(t, oidc, "ada")); answer.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: got %d %s", path, answer.StatusCode, body)
 		}
 	}
@@ -124,7 +123,7 @@ func TestProtocols(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, call := connect.NewClientContext(t.Context())
-			call.RequestHeader().Set("Authorization", "Bearer "+ticket(t, oidc, "ada"))
+			call.RequestHeader().Set("Oidc-Auth", login(t, oidc, "ada"))
 			answer, err := client.GetTokenHeatmap(ctx, &apiv1.GetTokenHeatmapRequest{})
 			if err != nil {
 				t.Fatal(err)

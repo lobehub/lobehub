@@ -59,7 +59,7 @@ func (l *Logins) Verify(ctx context.Context, token string, expect Expect) (Claim
 	if _, err := l.verifier.keys(ctx, parsed.Signatures[0].Protected.KeyID); err != nil {
 		return nil, err
 	}
-	expect.Issuer = UnverifiedIssuer(token)
+	expect.Issuer = unverifiedIssuer(token)
 	set, known := (*l.issuers.Load())[expect.Issuer]
 	if !known || expect.Issuer == "" {
 		return nil, invalid("iss is another one")
@@ -67,9 +67,8 @@ func (l *Logins) Verify(ctx context.Context, token string, expect Expect) (Claim
 	return Token(set, token, l.verifier.now(), expect)
 }
 
-// UnverifiedIssuer is what the token says about itself, to choose how to check
-// it. It is empty when the token says nothing.
-func UnverifiedIssuer(token string) string {
+// unverifiedIssuer is what the token says about itself, to choose the keys. It is empty when the token says nothing.
+func unverifiedIssuer(token string) string {
 	parsed, err := jose.ParseSignedCompact(token, algorithms)
 	if err != nil {
 		return ""

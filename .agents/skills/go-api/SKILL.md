@@ -13,23 +13,26 @@ The service is optional. Without `GO_API_URL` on the main server the choice is n
 
 1. `goApiLink` (`packages/trpc/src/goApi/link.ts`) sends the procedures in `GO_API_METHODS` to `/rpc/<service>/<method>`, in the JSON of Connect, when the user has chosen Go. An error is shown and never retried with tRPC, or nobody would notice that Go is broken.
 2. A gateway sends `/rpc` to the service, or the main server passes it on (`apps/server/src/services/goApi/forward.ts`). Both keep the path.
-3. The service checks by itself who sent the request (`go/pkg/api/identity`), and never asks the main server. It has the public keys of the OIDC service, and reads in the database whether the account is still active and in the workspace. See [who may call it](#who-may-call-it).
+3. The service checks by itself who sent the request (`go/pkg/api/identity`), and never asks the main server. It asks the OIDC service, and reads in the database whether the account is still active and in the workspace. See [who may call it](#who-may-call-it).
 4. The method reads the database with the rights in `go/pkg/api/store/grants.sql`.
 
 Other services can call the same methods with gRPC, at the same port without the prefix.
 
 ## Who may call it
 
-A caller shows one of two tokens, in `Oidc-Auth` or as `Authorization: Bearer`:
+Whoever may call tRPC, with the same credential and in the same order as in `createLambdaContext` (`packages/trpc/src/lambda/context.ts`). There is no credential of its own, so a client sends here what it sends to tRPC.
 
-- **The access token of one of LobeHub's own apps**: desktop, mobile or CLI. They got it from the OIDC service when the user signed in.
-- **An `api-ticket`**, for a page in the browser. It only has the cookie of a session, which the OIDC service cannot read. So `packages/trpc/src/goApi/ticket.ts` asks the tRPC procedure `goApi.getTicket` for a ticket, which the OIDC service signs. It names the user, is good for five minutes here and nowhere else, and is used for every call until then.
+1. **`X-API-Key`** is refused with `permission_denied`, whatever else the request has. API keys go on using tRPC: they are limited to scopes, which no method here knows yet, and those of a workspace depend on its plan.
+2. **`Oidc-Auth`**, the access token of a login in the desktop app, the mobile app or the CLI. Go checks it with the public keys of the OIDC service, which it keeps. A token for some scopes only, for an app instead of a user, or of a running agent is not a login.
+3. **The cookie of a session**, which a browser sends by itself. Go passes it on to `SessionService.CheckSession` of the OIDC service. That one has the secret of the cookie (`AUTH_SECRET`), and looks into the database every time, so signing out counts at once. `go/pkg/oidc/internal/website/session.go` reads the cookie of Better Auth; `src/libs/better-auth/bothLanguages/session.json` has the cases that both are tested with.
 
-Cookies, API keys, tokens of other OAuth apps and those of running agents are refused. They can be limited to scopes, which no method here knows yet, and go on using tRPC.
+As with tRPC, a token that is not valid is ignored when there is a good session, and one of a user who is banned or has signed out everywhere is not.
 
-Then Go looks into the database, on every call: no ban, no "sign out everywhere" after the token was made, and a membership for the workspace in `X-Workspace-Id`. Somebody who is not a member sees their own data, as with tRPC.
+The secret stays with the OIDC service, which can sign any login anyway. Do not give it to the API service: whoever has it can make a session for anybody.
 
-`unauthenticated` signs the user out of the desktop app, so Go only says it about a token or an account. Without the keys it says `unavailable`.
+Then Go looks into the database, on every call: no ban, no "sign out everywhere" after a token was made, and a membership for the workspace in `X-Workspace-Id`. Somebody who is not a member sees their own data, as with tRPC.
+
+`unauthenticated` signs the user out of the desktop app, so Go only says it about a credential or an account. When the OIDC service does not answer it says `unavailable`. Tokens work on then, and sessions do not.
 
 ## Changing what both answer
 
@@ -73,7 +76,7 @@ Deploy Go before the main server when a method is new: the main server tells the
 
 ## Running it
 
-`go/README.md` has the settings. Locally, next to an OIDC service that has `api=<token>` in `OIDC_SERVICE_TOKENS` and the `JWKS_KEY` of the main server:
+`go/README.md` has the settings. Locally, next to an OIDC service that has `api=<token>` in `OIDC_SERVICE_TOKENS`, and the `JWKS_KEY` and `AUTH_SECRET` of the main server:
 
 ```bash
 cd go && API_DATABASE_URL=$DATABASE_URL OIDC_SERVICE_URL=http://127.0.0.1:3311 OIDC_SERVICE_TOKEN=<token> go run ./cmd/api

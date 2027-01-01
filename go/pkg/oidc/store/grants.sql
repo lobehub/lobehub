@@ -14,3 +14,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
 TO lobehub_oidc;
 
 GRANT SELECT, DELETE ON oidc_consents TO lobehub_oidc;
+
+-- Who has signed in to the website. Nothing here can begin, prolong or end that.
+GRANT SELECT (token, user_id, expires_at) ON auth_sessions TO lobehub_oidc;

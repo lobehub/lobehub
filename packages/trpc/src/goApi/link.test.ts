@@ -4,14 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkspaceLambdaClient, lambdaClient } from '../client/lambda';
 
 const openLogin = vi.hoisted(() => vi.fn());
-const state = vi.hoisted(() => ({ desktop: false, lab: true, server: true }));
-const user = { isSignedIn: false, logout: vi.fn(), openLogin: vi.fn(), user: { id: '' } };
+const state = vi.hoisted(() => ({ lab: true, server: true }));
+const user = { isSignedIn: false, logout: vi.fn(), openLogin: vi.fn() };
 
-vi.mock('@/const/version', () => ({
-  get isDesktop() {
-    return state.desktop;
-  },
-}));
+vi.mock('@/const/version', () => ({ isDesktop: false }));
 vi.mock('@/services/_auth', () => ({ createHeaderWithAuth: async () => ({ 'X-Client': 'app' }) }));
 vi.mock('@/business/client/trpc-headers', () => ({ getBusinessTrpcHeaders: async () => ({}) }));
 vi.mock('@/services/workTypeOptIn', () => ({ workTypeOptInHeaders: () => ({}) }));
@@ -34,24 +30,13 @@ const json = (body: unknown, init?: ResponseInit) =>
     ...init,
   });
 const fromTRPC = (data: unknown) => json({ result: { data: { json: data } } });
-const TICKET = '/trpc/lambda/goApi.getTicket';
-const unauthenticated = () =>
-  json({ code: 'unauthenticated', message: 'sign in' }, { status: 401 });
-
-const fetchMock = vi.fn<typeof fetch>();
+const answer = vi.fn<typeof fetch>();
 const pathOf = (url: unknown) => new URL(String(url), 'http://localhost').pathname;
-const allSent = () =>
-  fetchMock.mock.calls.map(([url, init]) => ({
+const sent = () =>
+  answer.mock.calls.map(([url, init]) => ({
     headers: new Headers(init?.headers),
     path: pathOf(url),
   }));
-/** Without the requests for a ticket. */
-const sent = () => allSent().filter(({ path }) => path !== TICKET);
-const ticketsAsked = () => allSent().length - sent().length;
-
-/** Each ticket has its number. */
-const issue = vi.fn<() => Response>();
-const answer = vi.fn<typeof fetch>();
 const failureOf = async (call: Promise<unknown>) => {
   const error = await call.then(
     () => undefined,
@@ -61,21 +46,11 @@ const failureOf = async (call: Promise<unknown>) => {
   return error as TRPCClientError<any>;
 };
 
-let users = 0;
-
 describe('goApiLink', () => {
   beforeEach(() => {
-    state.desktop = false;
-    // Somebody else, who has no ticket yet.
-    user.user.id = `user_${++users}`;
-    let issued = 0;
-    issue.mockImplementation(() => fromTRPC({ expiresIn: 300, token: `ticket-${++issued}` }));
-    fetchMock.mockImplementation(async (url, init) =>
-      pathOf(url) === TICKET ? issue() : answer(url, init),
-    );
     state.lab = true;
     state.server = true;
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', answer);
     vi.stubGlobal('location', new URL('http://localhost/settings/stats'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -83,8 +58,6 @@ describe('goApiLink', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    vi.useRealTimers();
-    fetchMock.mockReset();
     answer.mockReset();
     openLogin.mockReset();
   });
@@ -112,10 +85,10 @@ describe('goApiLink', () => {
       '/rpc/lobehub.api.v1.StatsService/GetMessageHeatmap',
       '/rpc/lobehub.api.v1.StatsService/GetTokenHeatmap',
     ]);
-    expect(sent().map(({ headers }) => headers.get('oidc-auth'))).toEqual(
-      Array.from({ length: 3 }, () => 'ticket-1'),
+    // With the cookie of the session, which is all that says who asks.
+    expect(answer.mock.calls.map(([, init]) => init?.credentials)).toEqual(
+      Array.from({ length: 3 }, () => 'include'),
     );
-    expect(ticketsAsked()).toBe(1);
   });
 
   it('keeps the workspace a client is made for', async () => {
@@ -134,7 +107,7 @@ describe('goApiLink', () => {
     answer.mockResolvedValue(json([{ result: { data: { json: [] } } }]));
     await lambdaClient.message.rankModels.query();
 
-    expect(allSent().map(({ path }) => path)).toEqual(['/trpc/lambda/message.rankModels']);
+    expect(sent().map(({ path }) => path)).toEqual(['/trpc/lambda/message.rankModels']);
   });
 
   it('leaves every other procedure to tRPC', async () => {
@@ -158,81 +131,15 @@ describe('goApiLink', () => {
     expect(openLogin).not.toHaveBeenCalled();
   });
 
-  it('shares one ticket among calls that start together', async () => {
-    answer.mockImplementation(async () => json({}));
-    await Promise.all([
-      lambdaClient.message.rankModels.query(),
-      lambdaClient.message.getHeatmaps.query(),
-    ]);
-
-    expect(sent()).toHaveLength(2);
-    expect(ticketsAsked()).toBe(1);
-  });
-
-  it('asks for a new ticket before the old one expires, and for another user', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    answer.mockImplementation(async () => json({}));
-    await lambdaClient.message.rankModels.query();
-    vi.advanceTimersByTime(239_000);
-    await lambdaClient.message.rankModels.query();
-    expect(ticketsAsked()).toBe(1);
-    vi.advanceTimersByTime(1000);
-    await lambdaClient.message.rankModels.query();
-    expect(ticketsAsked()).toBe(2);
-
-    user.user.id = 'somebody-else';
-    await lambdaClient.message.rankModels.query();
-    expect(sent().map(({ headers }) => headers.get('oidc-auth'))).toEqual([
-      'ticket-1',
-      'ticket-1',
-      'ticket-2',
-      'ticket-3',
-    ]);
-  });
-
-  it('tries once more with a new ticket when Go refuses the one it has', async () => {
-    answer.mockResolvedValueOnce(unauthenticated()).mockResolvedValueOnce(json({}));
-    await expect(lambdaClient.message.rankModels.query()).resolves.toEqual([]);
-
-    expect(sent().map(({ headers }) => headers.get('oidc-auth'))).toEqual(['ticket-1', 'ticket-2']);
-    expect(openLogin).not.toHaveBeenCalled();
-  });
-
-  it('asks to sign in again when tRPC gives out no ticket', async () => {
-    issue.mockImplementation(() =>
-      json(
-        {
-          error: {
-            json: { code: -32_001, data: { code: 'UNAUTHORIZED', httpStatus: 401 }, message: '' },
-          },
-        },
-        { status: 401 },
-      ),
+  it('asks to sign in again when Go does not know the user', async () => {
+    answer.mockResolvedValue(
+      json({ code: 'unauthenticated', message: 'sign in' }, { status: 401 }),
     );
     const error = await failureOf(lambdaClient.message.rankModels.query());
 
     expect(error.data).toMatchObject({ code: 'UNAUTHORIZED', httpStatus: 401 });
-    expect(ticketsAsked()).toBe(1);
-    expect(sent()).toHaveLength(0);
+    expect(answer).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(openLogin).toHaveBeenCalled());
-
-    // The next call is not stuck with the failure.
-    issue.mockImplementation(() => fromTRPC({ expiresIn: 300, token: 'later' }));
-    answer.mockResolvedValueOnce(json({}));
-    await expect(lambdaClient.message.rankModels.query()).resolves.toEqual([]);
-  });
-
-  it('shows Go the login of the desktop app, which needs no ticket', async () => {
-    state.desktop = true;
-    answer.mockResolvedValueOnce(unauthenticated());
-    const error = await failureOf(lambdaClient.message.rankModels.query());
-
-    expect(error.data).toMatchObject({ code: 'UNAUTHORIZED', httpStatus: 401 });
-    expect(allSent().map(({ path }) => path)).toEqual([
-      '/rpc/lobehub.api.v1.StatsService/RankModels',
-    ]);
-    // The main process sets it.
-    expect(sent()[0].headers.has('oidc-auth')).toBe(false);
   });
 
   it('stops the request when nobody waits for it any more', async () => {

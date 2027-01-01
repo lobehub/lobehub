@@ -77,13 +77,6 @@ export const TOKEN_TYPES = {
     issuer: 'urn:lobehub:internal',
     purpose: 'agent-runtime-terminal-rpc',
   },
-  // What a page shows the API service in Go (`APITicket` in `go/pkg/verify/tickets.go`).
-  'api-ticket': {
-    audience: 'urn:lobehub:api',
-    id: true,
-    issuer: 'urn:lobehub:internal',
-    purpose: 'api-ticket',
-  },
   'managed-device': { purpose: MANAGED_DEVICE_JWT_PURPOSE },
   'mcp-device-callback': {
     audience: 'urn:lobehub:mcp-device-callback',

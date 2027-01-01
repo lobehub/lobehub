@@ -27,14 +27,6 @@ var (
 	FileVersionTicket = ticket("file-version", "file-version", 30*time.Second, nil, "device_id", "body_digest")
 )
 
-// APITicket lets a page ask the API service as its subject. Somebody who has signed
-// in with a cookie has no access token; the main server gives the page this one
-// instead. It is good for nothing else, and the main server does not take it.
-var APITicket = Expect{
-	Issuer: InternalIssuer, Audience: "urn:lobehub:api", Purpose: "api-ticket",
-	Subject: true, MaxTTL: 5 * time.Minute, Skew: TicketSkew,
-}
-
 // TicketSkew is how far the clock of the issuer may be ahead of the gateway's.
 const TicketSkew = 10 * time.Second
 

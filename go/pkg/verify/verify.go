@@ -73,14 +73,17 @@ func InternalKeys(service oidcv1connect.TokenServiceClient) Fetch {
 
 // Client asks the OIDC service with the credential of the caller.
 func Client(http connect.HTTPClient, address, token string) oidcv1connect.TokenServiceClient {
-	return oidcv1connect.NewTokenServiceClient(http, address, connect.WithInterceptors(
-		connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-			return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
-				r.Header().Set("Authorization", "Bearer "+token)
-				return next(ctx, r)
-			}
-		}),
-	))
+	return oidcv1connect.NewTokenServiceClient(http, address, Credential(token))
+}
+
+// Credential shows the OIDC service who the caller is.
+func Credential(token string) connect.ClientOption {
+	return connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
+			r.Header().Set("Authorization", "Bearer "+token)
+			return next(ctx, r)
+		}
+	}))
 }
 
 const (

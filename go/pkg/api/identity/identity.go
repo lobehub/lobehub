@@ -1,6 +1,7 @@
-// Package identity finds out who sent a request. It checks the token with the
-// public keys of the OIDC service, and the account and the workspace in the
-// database. The main server has no part in it.
+// Package identity finds out who sent a request, by what LobeHub's apps show tRPC
+// too: the access token of a login, or the cookie of the website. The OIDC service
+// has the keys of the one and knows the sessions of the other. The account and the
+// workspace are in the database. The main server has no part in it.
 package identity
 
 import (
@@ -9,11 +10,13 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
 	"github.com/lobehub/lobehub/go/pkg/api/store/db"
 	"github.com/lobehub/lobehub/go/pkg/verify"
@@ -51,25 +54,24 @@ func Of(ctx context.Context) Identity {
 	return who
 }
 
-// maxToken is far more than any token of the OIDC service.
-const maxToken = 8 << 10
+// maxCredential is far more than any token or cookie of a session has.
+const maxCredential = 8 << 10
 
-// login is an access token of one of LobeHub's own apps, for all of its API. What
-// other apps get is for the public API, which knows their scopes.
+// login is an access token for all of LobeHub's API, which is what tRPC takes. One
+// that is limited to some scopes is for the public API, which knows them.
 var login = verify.Expect{
 	Audience: "urn:lobehub:chat",
 	Subject:  true,
 	Claims:   []string{"client_id", "iat"},
 	Check: func(claims verify.Claims) error {
-		switch claims.String("client_id") {
-		case "lobehub-cli", "lobehub-desktop", "lobehub-mobile":
-		default:
-			return errors.New("the app is not one of LobeHub's")
-		}
-		// The scopes of the API, such as "chat:read". A token with any is limited to
-		// them, and no method here says yet which one it needs.
-		if strings.Contains(claims.String("scope"), ":") {
+		client := claims.String("client_id")
+		// "chat:read" is a scope of the API, and "openid" none. An app that has
+		// registered itself is limited even without any.
+		if strings.Contains(claims.String("scope"), ":") || strings.HasPrefix(client, "lcd_") {
 			return errors.New("it is limited to some scopes")
+		}
+		if claims["lobehub_owner"] != nil || claims.String("sub") == client {
+			return errors.New("it is for an app and not for a user")
 		}
 		// It is bound to a key, and nobody here checks the proof.
 		if claims["cnf"] != nil {
@@ -81,41 +83,24 @@ var login = verify.Expect{
 
 // Interceptor refuses every request whose sender is not known.
 type Interceptor struct {
-	tickets *verify.Verifier
-	logins  *verify.Logins
-	queries *db.Queries
+	logins   *verify.Logins
+	sessions oidcv1connect.SessionServiceClient
+	queries  *db.Queries
 }
 
-// New checks tokens with the keys of this OIDC service.
-func New(service oidcv1connect.TokenServiceClient, pool *pgxpool.Pool) *Interceptor {
+// New asks the OIDC service at this address, with the credential of the API
+// service.
+func New(http connect.HTTPClient, address, credential string, pool *pgxpool.Pool) *Interceptor {
 	return &Interceptor{
-		tickets: verify.New(verify.InternalKeys(service)),
-		logins:  verify.NewLogins(service),
-		queries: db.New(pool),
+		logins:   verify.NewLogins(verify.Client(http, address, credential)),
+		sessions: oidcv1connect.NewSessionServiceClient(http, address, verify.Credential(credential)),
+		queries:  db.New(pool),
 	}
 }
 
 // Ready tells whether tokens can be checked. Once they can, it stays so while the
 // OIDC service does not answer.
-func (i *Interceptor) Ready(ctx context.Context) error {
-	return errors.Join(i.tickets.Load(ctx), i.logins.Load(ctx))
-}
-
-// tokenOf reads the token where clients of any API put it, or where LobeHub's
-// apps do.
-func tokenOf(headers http.Header) string {
-	if scheme, token, _ := strings.Cut(headers.Get("Authorization"), " "); strings.EqualFold(scheme, "Bearer") {
-		return strings.TrimSpace(token)
-	}
-	return strings.TrimSpace(headers.Get("Oidc-Auth"))
-}
-
-func (i *Interceptor) claims(ctx context.Context, token string) (verify.Claims, error) {
-	if verify.UnverifiedIssuer(token) == verify.InternalIssuer {
-		return i.tickets.Verify(ctx, token, verify.APITicket)
-	}
-	return i.logins.Verify(ctx, token, login)
-}
+func (i *Interceptor) Ready(ctx context.Context) error { return i.logins.Load(ctx) }
 
 // signIn tells the client to. The desktop app asks the user again only when it
 // sees the header.
@@ -125,39 +110,86 @@ func signIn(reason string) error {
 	return refused
 }
 
-func (i *Interceptor) authenticate(ctx context.Context, headers http.Header) (context.Context, error) {
-	token := tokenOf(headers)
-	if token == "" || len(token) > maxToken {
-		return nil, signIn("sign in to use this")
+// unknown is for when the OIDC service does not answer. It is never
+// "unauthenticated", which would sign the user out.
+func unknown(ctx context.Context, err error) error {
+	if ctx.Err() == nil {
+		slog.ErrorContext(ctx, "the OIDC service does not say who sent a request", "error", err)
 	}
-	claims, err := i.claims(ctx, token)
-	if errors.Is(err, verify.ErrInvalid) {
-		return nil, signIn(err.Error())
-	}
-	if err != nil {
-		if ctx.Err() == nil {
-			slog.ErrorContext(ctx, "the OIDC service does not say which keys are valid", "error", err)
-		}
-		// Never "unauthenticated", which would sign the user out.
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("cannot check who you are right now, try again"))
-	}
+	return connect.NewError(connect.CodeUnavailable, errors.New("cannot check who you are right now, try again"))
+}
 
-	who := Identity{UserID: claims.String("sub"), WorkspaceID: strings.TrimSpace(headers.Get("X-Workspace-Id"))}
-	if who.UserID == "" {
-		return nil, signIn("the token names no user")
+// sender is who the credential names. A session has no time of issue: signing out
+// everywhere deletes it.
+type sender struct {
+	user   string
+	issued *time.Time
+}
+
+// find reads the credentials in the order of createLambdaContext in
+// packages/trpc/src/lambda/context.ts.
+func (i *Interceptor) find(ctx context.Context, headers http.Header) (sender, error) {
+	// Like there, whoever shows a key is not taken for somebody else.
+	if strings.TrimSpace(headers.Get("X-API-Key")) != "" {
+		return sender{}, connect.NewError(connect.CodePermissionDenied, errors.New("API keys are not accepted here, use them with the other APIs of LobeHub"))
 	}
-	sender, err := i.queries.GetSender(ctx, db.GetSenderParams{UserID: who.UserID, WorkspaceID: who.WorkspaceID})
+	reason := "sign in to use this"
+	if token := strings.TrimSpace(headers.Get("Oidc-Auth")); token != "" && len(token) <= maxCredential {
+		claims, err := i.logins.Verify(ctx, token, login)
+		if err == nil {
+			seconds, _ := claims["iat"].(float64)
+			issued := time.Unix(int64(seconds), 0)
+			return sender{claims.String("sub"), &issued}, nil
+		}
+		if !errors.Is(err, verify.ErrInvalid) {
+			return sender{}, unknown(ctx, err)
+		}
+		reason = err.Error()
+	}
+	if cookie := sessionCookie(headers); cookie != "" {
+		answer, err := i.sessions.CheckSession(ctx, &oidcv1.CheckSessionRequest{Cookie: cookie})
+		if err != nil {
+			return sender{}, unknown(ctx, err)
+		}
+		if user := answer.GetUserId(); user != "" {
+			return sender{user: user}, nil
+		}
+	}
+	return sender{}, signIn(reason)
+}
+
+// sessionCookie leaves out every cookie that is about something else. The OIDC
+// service knows the full name.
+func sessionCookie(headers http.Header) string {
+	var found []string
+	for _, it := range (&http.Request{Header: headers}).Cookies() {
+		if strings.HasSuffix(it.Name, ".session_token") {
+			found = append(found, it.Name+"="+it.Value)
+		}
+	}
+	if cookie := strings.Join(found, "; "); len(cookie) <= maxCredential {
+		return cookie
+	}
+	return ""
+}
+
+func (i *Interceptor) authenticate(ctx context.Context, headers http.Header) (context.Context, error) {
+	from, err := i.find(ctx, headers)
+	if err != nil {
+		return nil, err
+	}
+	who := Identity{UserID: from.user, WorkspaceID: strings.TrimSpace(headers.Get("X-Workspace-Id"))}
+	account, err := i.queries.GetSender(ctx, db.GetSenderParams{UserID: who.UserID, WorkspaceID: who.WorkspaceID})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	issued, _ := claims["iat"].(float64)
-	revoked := sender.SessionsRevokedAt
+	revoked := account.SessionsRevokedAt
 	// A token has no fraction of a second, so one of the same second still counts.
-	if err != nil || sender.Banned || revoked != nil && int64(issued) < revoked.Unix() {
+	if err != nil || account.Banned || from.issued != nil && revoked != nil && from.issued.Unix() < revoked.Unix() {
 		return nil, signIn("the user is no longer signed in")
 	}
 	// As tRPC does: an app can still have a workspace open that the user has left.
-	if !sender.IsMember {
+	if !account.IsMember {
 		who.WorkspaceID = ""
 	}
 	return With(ctx, who), nil

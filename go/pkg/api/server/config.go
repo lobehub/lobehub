@@ -18,7 +18,7 @@ type Config struct {
 	MetricsAddr string
 	DatabaseURL string
 	// OIDCURL and OIDCToken reach the internal port of the OIDC service, which
-	// has the keys that tokens are checked with.
+	// has the keys that tokens are checked with, and knows the website's sessions.
 	OIDCURL   string
 	OIDCToken string
 	// KeepAlive is how long a connection may wait for its next request.

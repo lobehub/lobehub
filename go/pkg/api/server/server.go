@@ -17,7 +17,6 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
 	"github.com/lobehub/lobehub/go/pkg/api/stats"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
-	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // Prefix is where clients find the services. The gateway sends what is below it
@@ -69,7 +68,7 @@ func run(stop *shutdown.Stop) error {
 
 	measured := newMetrics(pool)
 	transport := shutdown.Transport()
-	who := identity.New(verify.Client(&http.Client{Transport: transport, Timeout: 10 * time.Second}, config.OIDCURL, config.OIDCToken), pool)
+	who := identity.New(&http.Client{Transport: transport, Timeout: 10 * time.Second}, config.OIDCURL, config.OIDCToken, pool)
 	health := untilTold(stop, map[string]check{"the database": pool.Ping, "the OIDC service": who.Ready})
 	if config.MetricsAddr != "" {
 		listener, err := net.Listen("tcp", config.MetricsAddr)
