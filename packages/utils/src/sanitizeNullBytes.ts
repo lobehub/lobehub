@@ -14,15 +14,34 @@ const CORRUPTED_ESCAPE = new RegExp(`${NUL}([0-9a-f]{2})`, 'gi');
  */
 const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
 
+const stripString = (value: string): string =>
+  (value.includes(NUL) ? value.replaceAll(NUL, '') : value).replaceAll(LONE_SURROGATE, '\uFFFD');
+
 const sanitizeString = (value: string): string =>
-  (value.includes(NUL)
-    ? value
-        .replaceAll(CORRUPTED_ESCAPE, (_match, hex: string) =>
+  stripString(
+    value.includes(NUL)
+      ? value.replaceAll(CORRUPTED_ESCAPE, (_match, hex: string) =>
           String.fromCharCode(Number.parseInt(hex, 16)),
         )
-        .replaceAll(NUL, '')
-    : value
-  ).replaceAll(LONE_SURROGATE, '\uFFFD');
+      : value,
+  );
+
+/** Rewrites every string in the value, keys included. Dates stay dates. */
+const mapStrings = <T>(val: T, rewrite: (value: string) => string): T => {
+  if (val == null || val instanceof Date) return val;
+
+  if (typeof val === 'string') return rewrite(val) as T;
+
+  if (Array.isArray(val)) return val.map((item) => mapStrings(item, rewrite)) as T;
+
+  if (typeof val === 'object') {
+    return Object.fromEntries(
+      Object.entries(val).map(([key, value]) => [rewrite(key), mapStrings(value, rewrite)]),
+    ) as T;
+  }
+
+  return val;
+};
 
 /**
  * Make values safe for PostgreSQL insertion: U+0000 cannot be stored in
@@ -48,18 +67,11 @@ const sanitizeString = (value: string): string =>
  * Mirrors `stripNulDeep` in `@lobechat/heterogeneous-agents`, plus the
  * corrupted-Unicode recovery above.
  */
-export const sanitizeNullBytes = <T>(val: T): T => {
-  if (val == null) return val;
+export const sanitizeNullBytes = <T>(val: T): T => mapStrings(val, sanitizeString);
 
-  if (typeof val === 'string') return sanitizeString(val) as T;
-
-  if (Array.isArray(val)) return val.map((item) => sanitizeNullBytes(item)) as T;
-
-  if (typeof val === 'object') {
-    return Object.fromEntries(
-      Object.entries(val).map(([key, value]) => [sanitizeString(key), sanitizeNullBytes(value)]),
-    ) as T;
-  }
-
-  return val;
-};
+/**
+ * The same for text that was read from a file, where a NUL is padding or the end
+ * of a string and never a broken escape: what follows it is kept as it is, so
+ * `Studio\u00002027` becomes `Studio2027`.
+ */
+export const stripNullBytes = <T>(val: T): T => mapStrings(val, stripString);

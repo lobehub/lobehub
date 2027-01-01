@@ -373,6 +373,35 @@ describe('MessageModel Create Tests', () => {
       expect(pluginResult[0].arguments).not.toContain('\u0000');
     });
 
+    it('stores a message whose editor state holds a NUL, when it is sent and when it is edited', async () => {
+      const editorData = { root: { text: 'pasted\u0000 bytes' } };
+      const { id } = await messageModel.create({
+        content: 'pasted',
+        editorData,
+        reasoning: { content: 'a\u0000b' },
+        role: 'user',
+        sessionId: '1',
+      });
+      const read = async () =>
+        (await serverDB.select().from(messages).where(eq(messages.id, id)))[0];
+      expect(await read()).toMatchObject({
+        editorData: { root: { text: 'pasted bytes' } },
+        reasoning: { content: 'ab' },
+      });
+
+      const updated = await messageModel.update(id, {
+        content: 'edited\u0000',
+        editorData: { root: { text: 'edited\u0000' } },
+        metadata: { note: 'x\u0000' } as any,
+      });
+      expect(updated).toEqual({ success: true });
+      expect(await read()).toMatchObject({
+        content: 'edited',
+        editorData: { root: { text: 'edited' } },
+        metadata: { note: 'x' },
+      });
+    });
+
     it('should create user and assistant messages with one topic touch', async () => {
       await serverDB.insert(topics).values({
         id: 'topic-pair',

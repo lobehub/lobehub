@@ -180,7 +180,10 @@ export class MessageWriteMutations extends MessageScope {
     queuedEntryIds?: string[],
   ) => {
     // Ensure group message does not populate sessionId
-    const normalizedMessage = message.groupId ? { ...message, sessionId: null } : message;
+    // and strip the null bytes that PostgreSQL rejects in every text and jsonb column
+    const normalizedMessage = sanitizeNullBytes(
+      message.groupId ? { ...message, sessionId: null } : message,
+    );
     const { usage: legacyUsage, ...metadata } = withoutTurnFields(
       (normalizedMessage.metadata as Record<string, any> | undefined) || {},
     );
@@ -192,8 +195,6 @@ export class MessageWriteMutations extends MessageScope {
       { userId: this.userId, workspaceId: this.workspaceId },
       {
         ...normalizedMessage,
-        // Sanitize content to strip null bytes that PostgreSQL rejects
-        content: sanitizeNullBytes(normalizedMessage.content),
         // TODO: remove this when the client is updated
         createdAt: createdAt ? new Date(createdAt) : undefined,
         id,
@@ -481,9 +482,10 @@ export class MessageWriteMutations extends MessageScope {
 
   update = async (
     id: string,
-    { imageList, metadata, usage, ...message }: Partial<UpdateMessageParams>,
+    params: Partial<UpdateMessageParams>,
     timing?: ModelTimingContext,
   ): Promise<{ success: boolean }> => {
+    const { imageList, metadata, usage, ...message } = sanitizeNullBytes(params);
     // Accept legacy callers that still send `metadata.usage`, but persist usage
     // exclusively in the dedicated top-level column.
     const { usage: legacyUsage, ...metadataPatch } = withoutTurnFields(

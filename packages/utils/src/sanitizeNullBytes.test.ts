@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sanitizeNullBytes } from './sanitizeNullBytes';
+import { sanitizeNullBytes, stripNullBytes } from './sanitizeNullBytes';
 
 describe('sanitizeNullBytes', () => {
   it('should return null/undefined as-is', () => {
@@ -113,5 +113,14 @@ describe('sanitizeNullBytes', () => {
     const state = { items: [cut, `${'😀'.slice(1)}b`], ok: '😀👨‍👩‍👧' };
 
     expect(sanitizeNullBytes(state)).toEqual({ items: ['好\uFFFD', '\uFFFDb'], ok: '😀👨‍👩‍👧' });
+  });
+});
+
+describe('stripNullBytes', () => {
+  it('keeps what follows a NUL, also when it looks like the rest of an escape', () => {
+    const at = new Date(0);
+    expect(
+      stripNullBytes({ 'Author\u0000': ['Studio\u00002027'], at, 'cut': 'a\uD83D', 'size': 1 }),
+    ).toEqual({ Author: ['Studio2027'], at, cut: 'a\uFFFD', size: 1 });
   });
 });
