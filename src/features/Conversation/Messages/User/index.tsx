@@ -15,13 +15,13 @@ import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
 import { useChatStore } from '@/store/chat';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
-import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { useDoubleClickEdit } from '../../hooks/useDoubleClickEdit';
+import { useSteerStopFeedback } from '../../hooks/useSteerStopFeedback';
 import {
   contextSelectors,
   dataSelectors,
@@ -95,10 +95,10 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const uploadKind = useChatStore((s) => s.voiceMessageUploadMap[id]?.kind);
   const isUploadPending = uploadKind === 'attachments';
   // Taken out of the queue by "Send now", shown here until the run it interrupts has stopped.
-  const conversationKey = useConversationStore((s) => messageMapKey(contextSelectors.context(s)));
-  const isSendingNow = useChatStore((s) => !!s.sendingNow[conversationKey]);
-  const isStoppingRun =
-    isSendingNow && !!metadata?.steer && !uploadKind && isLocalOnlyMessage(item);
+  const conversationKey = useConversationStore(contextSelectors.composerKey);
+  const feedback = useSteerStopFeedback(
+    metadata?.steer && !uploadKind && isLocalOnlyMessage(item) ? conversationKey : undefined,
+  );
   const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
   // In workspaces every user bubble shows its sender avatar so ownership is
@@ -176,19 +176,22 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       id={id}
       message={content}
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
-      messageLeading={metadata?.steer ? <SteerMarker /> : undefined}
+      messageLeading={metadata?.steer ? <SteerMarker feedback={feedback} /> : undefined}
       placement={'right'}
       ref={metadata?.steer ? animateSteerBubble : undefined}
       showAvatar={showSender}
       showTitle={showSender && !scmSource && !mcpSource}
       time={createdAt}
       actionAddon={
-        isStoppingRun ? (
-          <PendingSteerActions state={'stopping'} />
-        ) : isUploadPending ? (
+        isUploadPending ? (
           <PendingUploadActions imageList={item.imageList} messageId={id} />
         ) : commentCount > 0 && commentTopicId ? (
           <MessageCommentBadge count={commentCount} messageId={id} topicId={commentTopicId} />
+        ) : metadata?.steer ? (
+          <PendingSteerActions
+            showStopHint={feedback === 'slow'}
+            state={feedback ? 'stopping' : 'landing'}
+          />
         ) : undefined
       }
       belowMessage={
