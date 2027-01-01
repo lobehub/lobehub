@@ -73,6 +73,28 @@ describe('GatewayHttpClient', () => {
     },
   );
 
+  it('sends only the calls with a deadline through the given fetch', async () => {
+    const patient = vi.fn().mockResolvedValue(createSuccessfulToolResponse());
+    client = new GatewayHttpClient({
+      fetch: patient,
+      gatewayUrl: 'https://gateway.test.com',
+      serviceToken: 'test-service-token',
+    });
+    mockFetch({ json: vi.fn().mockResolvedValue({ success: true }), ok: true });
+
+    await client.executeToolCall(
+      { timeout: 600_000, userId: 'user-1' },
+      { apiName: 'runCommand', arguments: '{}', identifier: 'lobe-local-system' },
+    );
+    expect(patient).toHaveBeenCalledOnce();
+    expect(patient.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    expect(fetch).not.toHaveBeenCalled();
+
+    await client.dispatchAgentRun(createAgentRunInput());
+    expect(patient).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   describe('queryDeviceStatus', () => {
     it('should return device status on success', async () => {
       mockFetch({
