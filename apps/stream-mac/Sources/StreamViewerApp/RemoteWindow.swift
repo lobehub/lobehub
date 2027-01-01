@@ -27,8 +27,12 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   var bytesThisSecond = 0
   var unitsReceived = 0
   var codecShown: String?
+  var network: ViewerLinkMessage.Network?
   var rttMs: Double?
   var statsTimer: Timer?
+  var lastStatsTime = ProcessInfo.processInfo.systemUptime
+  var statsGeneration = 0
+  var previousPlayback: StreamStats.Playback?
   var encoder: ControlMessage.EncoderReport?
   /// The system shortcuts: whether this window has asked the helper for them, what it still lacks,
   /// and whether the person dismissed the notice for this window.
@@ -217,7 +221,13 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     link.onControl = { control in deliver { $0.control(control) } }
     link.onVideo = { unit in deliver { $0.showVideo(unit) } }
     link.onClose = { deliver { $0.stateChanged("ended", "helper_gone") } }
-    link.onRtt = { rtt in deliver { $0.rttMs = rtt } }
+    link.onStats = { message in
+      deliver {
+        $0.rttMs = message.rttMs
+        $0.network = message.network
+        if let route = message.link { $0.route = route }
+      }
+    }
     link.onLink = { route in deliver { $0.route = route } }
     link.onSystemKeys = { taken, missing in deliver { $0.systemKeysAnswered(taken, missing) } }
     view.onPointerInside = { [weak self] _ in self?.updateSystemKeys() }
@@ -310,6 +320,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       selectedOnce = true
       send(["type": "select", "source": Self.json(first)])
     case let .selected(selected):
+      statsGeneration += 1
+      previousPlayback = nil
+      encoder = nil
       bar.source = selected.source
       if selected.width > 0, selected.height > 0 {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
@@ -524,6 +537,11 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     switch next {
     case "connecting": if framesShown == 0 { setStatus(T("streaming.status.connecting", ["name": window.title])) }
     case "ended":
+      statsLabel.stringValue = ""
+      network = nil
+      encoder = nil
+      previousPlayback = nil
+      statsGeneration += 1
       endRdp()
       bar.rdpAvailable = false
       rdpUdpOpen = false

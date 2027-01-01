@@ -3,6 +3,7 @@
 #import <CoreMedia/CoreMedia.h>
 
 #include <atomic>
+#include <memory>
 #include <vector>
 
 #import "FrameSource.h"
@@ -69,8 +70,16 @@ class DisplaySource : public FrameSource {
   PcmHandler onAudio_;
   // Only touched on audioQueue_.
   std::vector<float> interleaved_;
+  // Encodes the last picture again a few times once it stops changing (on queue_).
+  void ScheduleSettle();
   // Only touched on queue_.
   CVPixelBufferRef last_ = nullptr;
+  // Shared with the settle frames still waiting on queue_, so one that fires after Stop() does nothing.
+  struct Settle {
+    uint64_t generation = 0;
+    bool live = true;
+  };
+  std::shared_ptr<Settle> settle_ = std::make_shared<Settle>();
   // Written on queue_, also read on audioQueue_.
   std::atomic<bool> running_{false};
 };

@@ -50,6 +50,7 @@ static constexpr int kAudioBitrate = 64'000;
 
 @implementation LHVideoStream {
   std::unique_ptr<FrameSource> _source;
+  std::atomic<int> _inputs;
   std::unique_ptr<VideoEncoder> _encoder;
   // Declared after _source: the source is stopped (no more PCM) before the encoder goes.
   std::unique_ptr<OpusEncoder> _audioEncoder;
@@ -101,7 +102,8 @@ static constexpr int kAudioBitrate = 64'000;
   }
   VideoEncoder *encoder = _encoder.get();
   bool started = _source->Start(
-      [encoder, split](CVPixelBufferRef pixels, double captureUs) {
+      [encoder, split, inputs = &_inputs](CVPixelBufferRef pixels, double captureUs) {
+        inputs->fetch_add(1, std::memory_order_relaxed);
         // ScreenCaptureKit owns pixels and Refresh may reuse it. Never unpremultiply in place.
         CVPixelBufferRef opaque = nullptr;
         if (split) {
@@ -146,7 +148,10 @@ static constexpr int kAudioBitrate = 64'000;
   });
   VideoEncoder *encoder = _encoder.get();
   bool started = _source->Start(
-      [encoder](CVPixelBufferRef pixels, double captureUs) { encoder->Encode(pixels, captureUs); },
+      [encoder, inputs = &_inputs](CVPixelBufferRef pixels, double captureUs) {
+        inputs->fetch_add(1, std::memory_order_relaxed);
+        encoder->Encode(pixels, captureUs);
+      },
       [eventHandler](NSDictionary *event) { eventHandler(event); }, &message);
   if (!started) {
     [self close];
@@ -173,10 +178,18 @@ static constexpr int kAudioBitrate = 64'000;
   _source->Refresh();
 }
 
+- (void)refreshEncoder {
+  if (_closed) return;
+  _encoder->RequestRestart();
+  _source->Refresh();
+}
+
 - (void)setBitrate:(NSInteger)bitsPerSecond {
   if (!_closed) _encoder->SetBitrate((int)bitsPerSecond);
 }
 
+- (NSInteger)encoderInputs { return _inputs.load(std::memory_order_relaxed); }
+- (NSInteger)encoderOutputErrors { return _encoder ? _encoder->outputErrors() : 0; }
 - (NSInteger)encoderDropped { return _encoder ? _encoder->droppedFrames() : 0; }
 - (NSInteger)audioPackets { return _audioEncoder ? _audioEncoder->packets() : 0; }
 

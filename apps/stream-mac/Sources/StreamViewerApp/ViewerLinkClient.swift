@@ -24,7 +24,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
   public var onLink: ((String) -> Void)?
   /// The stream's round trip, about once a second.
-  public var onRtt: ((Double) -> Void)?
+  public var onStats: ((ViewerLinkMessage) -> Void)?
   /// Whether the helper took the system shortcuts for this app, else what is missing.
   public var onSystemKeys: ((Bool, String?) -> Void)?
   public var onClose: (() -> Void)?
@@ -101,7 +101,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
         onState?(message.state ?? "", message.reason)
       case "control-open": onControlOpen?()
       case "link": if let link = message.link { onLink?(link) }
-      case "stats": if let rtt = message.rttMs { onRtt?(rtt) }
+      case "stats": onStats?(message)
       case "devices": onDevices?(message.devices, message.signedIn ?? true, message.reason)
       case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
       case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }

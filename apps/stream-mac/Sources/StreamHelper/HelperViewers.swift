@@ -304,14 +304,16 @@ public final class HelperViewers: @unchecked Sendable {
     let relayOnly = session.relayOnly
     log?("stream viewer \(session.id): \(servers.count) ICE server(s)\(message.relayUnavailable == true ? ", no relay" : "")")
     let id = session.id, peer = session.peer
+    let interfaces = StreamInterfaces()
     // Relay only: neither end learns a direct address of the other, so the two can meet only via TURN.
     viewer.onLocalDescription = { [send] sdp, type in
-      let sdp = relayOnly ? RelayOnly.strip(sdp: sdp) : sdp
+      let sdp = relayOnly ? RelayOnly.strip(sdp: sdp) : interfaces.preferEthernet(sdp: sdp)
       send(StreamSignal(kind: type == "offer" ? "offer" : "answer", payload: .object(["sdp": .string(sdp), "type": .string(type)]),
                         sessionId: id, targetDeviceId: peer))
     }
     viewer.onLocalCandidate = { [send] candidate, mid in
       if relayOnly, !RelayOnly.allows(candidate: candidate) { return }
+      let candidate = interfaces.preferEthernet(candidate: candidate)
       send(StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]), sessionId: id, targetDeviceId: peer))
     }
     viewer.onState = { [weak self] state in self?.queue.async { self?.stateChanged(id, state) } }
@@ -358,7 +360,24 @@ public final class HelperViewers: @unchecked Sendable {
       self?.queue.async { self?.forwardWindow(id, ssrc: ssrc, video) }
     }
     viewer.onControlOpen = { [weak self] in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "control-open").frame()) } }
-    viewer.onRtt = { [weak self] rtt in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "stats", rttMs: rtt).frame()) } }
+    viewer.onRtt = { [weak self, weak viewer] rtt in
+      guard let viewer else { return }
+      let pair = viewer.selectedPair
+      let rx = viewer.takeReception()
+      var network = ViewerLinkMessage.Network()
+      network.local = pair?.local
+      if let pair { network.networkType = interfaces[pair.local] }
+      network.remote = pair?.remote
+      network.packets = rx.packets
+      network.gaps = rx.gaps
+      network.nacks = rx.nacks
+      network.dropped = rx.dropped
+      network.peakRiseMs = rx.peakRiseMs
+      var message = ViewerLinkMessage(type: "stats", link: pair?.link.rawValue, rttMs: rtt)
+      message.network = network
+      let frame = message.frame()
+      self?.queue.async { self?.forward(id, frame) }
+    }
     viewer.onClipboard = { [weak self] data, binary in self?.queue.async { self?.forward(id, .clipboard(binary: binary, data: data)) } }
     viewer.onRdpAvailable = { [weak self] available in
       self?.queue.async { [weak self] in

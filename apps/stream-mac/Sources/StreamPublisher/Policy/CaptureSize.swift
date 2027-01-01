@@ -66,15 +66,20 @@ public enum LinkClass {
     return false
   }
 
-  /// Classifies the selected pair from its candidate lines ("a=candidate:… <address> <port> typ <type>").
   public static func classify(local: String, remote: String) -> StreamLink? {
+    selectedPair(local: local, remote: remote)?.link
+  }
+
+  /// Only the selected ICE endpoints, never the related addresses or the rest of the SDP.
+  public static func selectedPair(local: String, remote: String) -> (link: StreamLink, local: String, remote: String)? {
     func end(_ line: String) -> (address: String, type: String)? {
       let parts = line.split(separator: " ").map(String.init)
       guard let typ = parts.firstIndex(of: "typ"), typ >= 2, typ + 1 < parts.count else { return nil }
       return (parts[typ - 2], parts[typ + 1])
     }
     guard let l = end(local), let r = end(remote) else { return nil }
-    if l.type.lowercased().contains("relay") || r.type.lowercased().contains("relay") { return .relay }
-    return isPrivate(l.address) && isPrivate(r.address) ? .lan : .direct
+    let relay = l.type.lowercased().contains("relay") || r.type.lowercased().contains("relay")
+    let link: StreamLink = relay ? .relay : (isPrivate(l.address) && isPrivate(r.address) ? .lan : .direct)
+    return (link, l.address, r.address)
   }
 }
