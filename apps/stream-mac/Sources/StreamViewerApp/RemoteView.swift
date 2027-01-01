@@ -209,7 +209,24 @@ public final class RemoteView: NSView {
   }
 
   public override func mouseEntered(with event: NSEvent) { pointerMoved(inside: true) }
-  public override func mouseExited(with event: NSEvent) { pointerMoved(inside: false) }
+  public override func mouseExited(with event: NSEvent) {
+    pointerMoved(inside: false)
+    left(at: convert(event.locationInWindow, from: nil))
+  }
+
+  /// The pointer left at `point`. A quick move's last event here can be well short of the edge, and
+  /// nothing past it arrives: the other pointer goes on to where this one crossed the edge, which is
+  /// what brings out a Dock, taskbar or menu bar that hides there.
+  private func left(at point: CGPoint) {
+    guard windowId == nil, !touchMode, !draggingOut, !remoteLeftHeld, window.map(\.isKeyWindow) ?? true,
+          let from = lastInView, let edge = EdgeExit.crossing(from: from, to: point, bounds: bounds),
+          let p = mapper.normalized(edge) else { return }
+    lastInView = nil
+    lastOnPicture = p
+    emit(.mouseMove(.init(x: p.x, y: p.y)))
+  }
+  /// Where the pointer last moved in this view.
+  private var lastInView: CGPoint?
 
   private func pointerMoved(inside: Bool) {
     guard inside != pointerInside else { return }
@@ -352,6 +369,7 @@ public final class RemoteView: NSView {
     }
     guard let p = point(event) else { return }
     lastOnPicture = p
+    lastInView = convert(event.locationInWindow, from: nil)
     emit(.mouseMove(.init(x: p.x, y: p.y)))
   }
 

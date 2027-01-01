@@ -14,6 +14,8 @@ final class ViewerMenuBar: NSObject, NSMenuDelegate {
     var live: Bool
     var fullScreen = false
     var toolbarShown = true
+    /// The other Mac's Dock stays shown; nil where it cannot be asked to.
+    var keepDock: Bool?
   }
 
   struct Hooks {
@@ -28,6 +30,7 @@ final class ViewerMenuBar: NSObject, NSMenuDelegate {
     var toggleToolbar: () -> Void = {}
     /// The other Mac's spaces and Mission Control (FullScreenKeys.remote).
     var remoteGesture: (InputMessage.Gesture.Kind) -> Void = { _ in }
+    var toggleDock: () -> Void = {}
   }
 
   let menu = NSMenu()
@@ -110,6 +113,11 @@ final class ViewerMenuBar: NSObject, NSMenuDelegate {
         for (title, gesture, key) in FullScreenKeys.remote {
           let item = action(T(title), { [hooks] in hooks.remoteGesture(gesture) }, key: key)
           item.keyEquivalentModifierMask = [.control, .option]
+          menu.addItem(item)
+        }
+        if let keepDock = state.keepDock {
+          let item = action(T("streaming.menu.keepDock"), hooks.toggleDock)
+          item.state = keepDock ? .on : .off
           menu.addItem(item)
         }
       }

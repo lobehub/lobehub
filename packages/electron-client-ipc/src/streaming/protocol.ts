@@ -267,6 +267,8 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bye') }),
   // viewer → publisher: how far a foldable Simulator is opened, 0 closed and 180 flat
   z.object({ angle: z.number().min(0).max(180), type: z.literal('hinge') }),
+  // viewer → publisher: keep the Mac's Dock shown while this viewer has the desktop, auto-hide or not
+  z.object({ enabled: z.boolean(), type: z.literal('show-dock') }),
   // viewer → publisher
   z.object({ password: z.string().min(1).max(512), type: z.literal('unlock') }),
   // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim
@@ -278,6 +280,8 @@ const controlSchema = z.discriminatedUnion('type', [
     android: z.array(androidEntry).max(64).optional(),
     androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    /** Follows `show-dock`; absent from publishers that predate it and from PCs. */
+    dock: z.boolean().optional(),
     /**
      * False: dropped files are not taken (a Windows PC whose publisher predates them). True from a
      * Windows PC that takes them; absent from Macs, which all do.

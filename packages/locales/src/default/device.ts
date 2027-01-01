@@ -353,6 +353,7 @@ export default {
   'streaming.menu.hide': 'Hide {{name}}',
   'streaming.menu.hideOthers': 'Hide Others',
   'streaming.menu.hideToolbar': 'Hide Toolbar',
+  'streaming.menu.keepDock': 'Keep Dock Shown',
   'streaming.menu.minimize': 'Minimize',
   'streaming.menu.missionControl': 'Mission Control',
   'streaming.menu.nextSpace': 'Next Space',
