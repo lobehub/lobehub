@@ -8,10 +8,11 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `cmd/agent-runtime-worker`   | Runs agents: the engine in Go, next to the one in TypeScript                         | `AGENT_RUNTIME_WORKER_URL` and what it needs | [README](internal/agentruntime/README.md) |
 | `cmd/agent-runtime-gateway`  | Carries the events of a run to clients, and calls to devices                         | The same                                     | [README](internal/agentgateway/README.md) |
 | `cmd/agent-runtime-watchdog` | Finds turns that no worker continues, and puts them back into the queue or ends them | Nothing calls it                             | [README](internal/agentruntime/README.md) |
+| `cmd/api`                    | Answers some of what the app asks, next to tRPC                                      | `GO_API_URL`                                 | [Below](#api-service)                     |
 
-The [Dockerfile](Dockerfile) builds one image with the worker, the gateway and the watchdog. The OIDC service has none here; build it with `go build ./cmd/oidc`. `cmd/render-request` and `cmd/replay-turn` are no services: they [compare the two engines](internal/parity/README.md).
+The [Dockerfile](Dockerfile) builds one image with the worker, the gateway and the watchdog. The OIDC service and the API service have none here; build them with `go build ./cmd/oidc ./cmd/api`. `cmd/render-request` and `cmd/replay-turn` are no services: they [compare the two engines](internal/parity/README.md).
 
-Both engines have to behave the same. Before changing one, read the [`go-agent-engine`](../.agents/skills/go-agent-engine/SKILL.md) skill.
+Both engines have to behave the same. Before changing one, read the [`go-agent-engine`](../.agents/skills/go-agent-engine/SKILL.md) skill. The same goes for the API service and the tRPC procedures it has too: read [`go-api`](../.agents/skills/go-api/SKILL.md).
 
 ## Packages
 
@@ -32,6 +33,11 @@ Both engines have to behave the same. Before changing one, read the [`go-agent-e
 | `pkg/oidc/clients`, `pkg/oidc/keys`                                                                                        | Client metadata; signing keys, cookie signatures and stored secrets                                                      |
 | `pkg/oidc/connector`                                                                                                       | LobeHub's own metadata as a client of other services                                                                     |
 | `pkg/oidc/internal`                                                                                                        | The OAuth apps that users create, the internal API, the calls back to the main server, metrics                           |
+| **API service**                                                                                                            |                                                                                                                          |
+| `pkg/api/server`                                                                                                           | Configuration, start and stop, where the methods are, health checks, metrics                                             |
+| `pkg/api/identity`                                                                                                         | Asks the main server who sent a request                                                                                  |
+| `pkg/api/stats`                                                                                                            | `StatsService`: the numbers of the Stats page                                                                            |
+| `pkg/api/store`                                                                                                            | Queries, the generated code for them, and `grants.sql`                                                                   |
 | **Agent Runtime**                                                                                                          |                                                                                                                          |
 | `internal/agentruntime`                                                                                                    | The worker and the watchdog: the engine, its state in Redis and its rows in PostgreSQL                                   |
 | `internal/agentgateway`, `internal/devicegateway`                                                                          | The gateway: events for clients; where devices are connected, and their calls                                            |
@@ -104,6 +110,29 @@ func main() {
 }
 ```
 
+## API service
+
+Answers some of the tRPC procedures of the main server with [ConnectRPC](https://connectrpc.com). The definitions are in [`proto/lobehub/api`](../proto/lobehub/api/v1). The app asks it once the main server has `GO_API_URL` and the user has chosen it in Labs.
+
+Each method has two addresses on the same port:
+
+- `/rpc/<service>/<method>` for clients. Connect and gRPC-Web work with any proxy for HTTP.
+- `/<service>/<method>` for other services, which can use gRPC too, without TLS (h2c). gRPC has no place for a prefix in its addresses.
+
+| Variable                                | Meaning                                                                                                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_ADDR`                              | Where it listens, `127.0.0.1:3314` by default                                                                                                              |
+| `API_DATABASE_URL`, else `DATABASE_URL` | LobeHub's database. Use an account with the rights in [`grants.sql`](pkg/api/store/grants.sql)                                                             |
+| `API_HOST_URL`, `API_HOST_TOKEN`        | Required. The address of the main server's port for internal calls, and the credential for it, which is the one named `api` in `INTERNAL_RPC_TOKENS` there |
+| `API_METRICS_ADDR`                      | Where Prometheus reads `/metrics`. It asks for no credential, so do not expose it. Off when empty                                                          |
+| `KEEP_ALIVE_TIMEOUT`                    | As for the OIDC service                                                                                                                                    |
+
+On the main server, set `GO_API_URL`, such as `http://api:3314`, and `INTERNAL_RPC_PORT` and `INTERNAL_RPC_TOKENS` as described above. It then passes on every request below `/rpc`. A gateway in front of both can send `/rpc` here directly; it must not remove the prefix. Keep `GO_API_URL` even then, because it also makes Labs offer the service.
+
+The service does not know how people sign in. For every request it asks the main server, which decides as it does for tRPC. When the main server does not answer, this service returns `unavailable` and nobody is signed out.
+
+`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the port of `API_ADDR`, outside of `/rpc`, so clients do not reach them through a gateway, and on that of `API_METRICS_ADDR`, which stays open until the process ends.
+
 ## How a service stops
 
 All programs here stop in the same way, with [`pkg/shutdown`](pkg/shutdown/shutdown.go). SIGTERM and an interrupt mean the same.
@@ -115,6 +144,7 @@ All programs here stop in the same way, with [`pkg/shutdown`](pkg/shutdown/shutd
 | Service  | New connections | Then finishes                                       | Ends after | The platform waits at least |
 | -------- | --------------- | --------------------------------------------------- | ---------- | --------------------------- |
 | OIDC     | 15 s            | requests, 35 s                                      | 55 s       | 60 s                        |
+| API      | 15 s            | requests, 65 s                                      | 85 s       | 90 s                        |
 | Gateway  | 15 s            | streams and device calls, 25 s, then requests, 10 s | 55 s       | 60 s                        |
 | Worker   | 15 s            | its turns; it takes none after the signal           | 59 min     | 1 h                         |
 | Watchdog | none come       | the checks that have begun                          | 25 s       | 30 s                        |
@@ -129,7 +159,7 @@ A client keeps an idle connection to these services for only 4 seconds. A server
 
 ## Certificates instead of tokens
 
-Internal services can prove who they are with certificates. The main server, the worker of the agent engine and its gateway take them; the OIDC service still uses tokens. See [their settings](internal/agentruntime/README.md#certificates).
+Internal services can prove who they are with certificates. The main server, the worker of the agent engine and its gateway take them; the OIDC service and the API service still use tokens. See [their settings](internal/agentruntime/README.md#certificates).
 
 | Variable            | Meaning                                                                                                                                   |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

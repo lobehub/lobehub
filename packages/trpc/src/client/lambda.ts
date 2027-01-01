@@ -18,6 +18,7 @@ import superjson from 'superjson';
 import { isDesktop } from '@/const/version';
 import { type LambdaRouter } from '@/server/routers/lambda';
 
+import { goApiLink } from '../goApi/link';
 import {
   detectUnreadableServerResponse,
   findUnreadableServerResponseError,
@@ -386,7 +387,7 @@ const customSplitLink = splitLink({
 });
 
 // 4. assembly links
-const links = [errorHandlingLink, customSplitLink];
+const links = [errorHandlingLink, goApiLink(linkOptions), customSplitLink];
 
 export const lambdaClient = createTRPCClient<LambdaRouter>({
   links,
@@ -418,6 +419,7 @@ export const createWorkspaceLambdaClient = (workspaceId: string | null) => {
   return createTRPCClient<LambdaRouter>({
     links: [
       errorHandlingLink,
+      goApiLink(scopedLinkOptions),
       splitLink({
         condition: (op) => op.type === 'subscription',
         false: buildHttpLinks(scopedLinkOptions),

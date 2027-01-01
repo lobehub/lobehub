@@ -19,6 +19,7 @@ export const accessTable: AccessTable = {
   // Answers with this table.
   'lobehub.internal.v1.AccessService/GetAccessTable': [ANY_SERVICE],
   ...agentRuntimeAccessTable,
+  'lobehub.api.v1.HostService/Authenticate': ['api'],
   'lobehub.oidc.v1.HostService/AuthorizeResource': ['oidc'],
   'lobehub.oidc.v1.HostService/CheckClientAccess': ['oidc'],
   'lobehub.oidc.v1.HostService/ResolveAccount': ['oidc'],

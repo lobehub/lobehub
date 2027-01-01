@@ -13,6 +13,7 @@ export const labPreferSelectors = {
     s.preference.lab?.enableDeviceStreaming ?? false,
   enableDesktopSplitView: (s: UserState): boolean =>
     s.preference.lab?.enableDesktopSplitView ?? false,
+  enableGoApi: (s: UserState): boolean => s.preference.lab?.enableGoApi ?? false,
   enableImessage: (s: UserState): boolean => s.preference.lab?.enableImessage ?? false,
   /** On by default: only an explicit `false` turns nightly review off (see the server gate). */
   enableNightlyReview: (s: UserState): boolean => s.preference.lab?.enableNightlyReview ?? true,

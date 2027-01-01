@@ -4853,6 +4853,7 @@ export type UserPreference = {
         enableCodexAppServer?: boolean;
         enableDesktopSplitView?: boolean;
         enableHeteroSessionImport?: boolean;
+        enableGoApi?: boolean;
         enableGroupChat?: boolean;
         enableImessage?: boolean;
         enableInputMarkdown?: boolean;
@@ -30199,6 +30200,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableCodexAppServer?: boolean;
                 enableDesktopSplitView?: boolean;
                 enableHeteroSessionImport?: boolean;
+                enableGoApi?: boolean;
                 enableGroupChat?: boolean;
                 enableImessage?: boolean;
                 enableInputMarkdown?: boolean;

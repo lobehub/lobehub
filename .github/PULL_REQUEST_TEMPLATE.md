@@ -68,6 +68,12 @@ Only when this changes the agent engine in TypeScript without the one in Go (AGE
 
 - Go engine: ...
 
+<!--
+Only when this changes one side alone of what tRPC and the API service in Go both answer (AGENTS.md → APIs in Go): replace `...` with why the other side needs no change. Otherwise delete this line.
+-->
+
+- Go API: ...
+
 #### 🔗 Related Issue
 
 <!-- Link to the issue that is fixed by this PR -->

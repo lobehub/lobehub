@@ -15063,6 +15063,8 @@ components:
               type: boolean
             enableHeteroSessionImport:
               type: boolean
+            enableGoApi:
+              type: boolean
             enableGroupChat:
               type: boolean
             enableImessage:
@@ -80577,6 +80579,8 @@ paths:
                         enableDesktopSplitView:
                           type: boolean
                         enableHeteroSessionImport:
+                          type: boolean
+                        enableGoApi:
                           type: boolean
                         enableGroupChat:
                           type: boolean
