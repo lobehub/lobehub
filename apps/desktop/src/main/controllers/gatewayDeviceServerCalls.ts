@@ -10,7 +10,7 @@ import { setDesktopUserAgentHeader } from '@/utils/user-agent';
  * behalf, over the desktop's own OIDC token (the device has no tRPC client).
  */
 
-interface ServerAuth {
+export interface ServerAuth {
   serverUrl: string;
   token: string;
 }
