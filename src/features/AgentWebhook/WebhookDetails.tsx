@@ -263,6 +263,28 @@ const WebhookDetails = ({
   };
 
   const isPaused = item.status === 'paused';
+  const taskEditorNode = canConfigureGeneric ? (
+    <FormField
+      label={t('webhook.form.instructions.label')}
+      hint={t(
+        showGraph ? 'webhook.form.instructions.hint' : 'webhook.form.instructions.unifiedHint',
+      )}
+    >
+      <TextArea
+        autoFocus={showGraph}
+        autoSize={{ maxRows: 8, minRows: 3 }}
+        maxLength={4000}
+        placeholder={t('webhook.form.instructions.placeholder')}
+        value={instructions}
+        onChange={(event) => setInstructions(event.target.value)}
+      />
+    </FormField>
+  ) : item.instructions ? (
+    <Section label={t('webhook.details.instructions')}>
+      <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
+    </Section>
+  ) : undefined;
+
   const routes = channelsEnabled && (
     <RouteList
       showEmpty
@@ -271,6 +293,7 @@ const WebhookDetails = ({
       item={item}
       task={{
         canEdit: canConfigureGeneric,
+        editor: taskEditorNode,
         expanded: taskExpanded,
         instructions,
         onToggle: () => setTaskExpanded((open) => !open),
@@ -395,32 +418,7 @@ const WebhookDetails = ({
 
           {showGraph && routes}
 
-          {(!showGraph || taskExpanded) &&
-            (canConfigureGeneric ? (
-              <FormField
-                label={t('webhook.form.instructions.label')}
-                hint={t(
-                  showGraph
-                    ? 'webhook.form.instructions.hint'
-                    : 'webhook.form.instructions.unifiedHint',
-                )}
-              >
-                <TextArea
-                  autoFocus={showGraph}
-                  autoSize={{ maxRows: 8, minRows: 3 }}
-                  maxLength={4000}
-                  placeholder={t('webhook.form.instructions.placeholder')}
-                  value={instructions}
-                  onChange={(event) => setInstructions(event.target.value)}
-                />
-              </FormField>
-            ) : (
-              item.instructions && (
-                <Section label={t('webhook.details.instructions')}>
-                  <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
-                </Section>
-              )
-            ))}
+          {!showGraph && taskEditorNode}
 
           {!showGraph && routes}
 

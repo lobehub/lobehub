@@ -26,11 +26,11 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   ArrowDownIcon,
+  ArrowRightIcon,
   ArrowUpIcon,
   BanIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  CornerDownRightIcon,
   FileTextIcon,
   HashIcon,
   MessageCircleIcon,
@@ -62,16 +62,29 @@ import {
 const COLLAPSED_COUNT = 5;
 
 const styles = stylex.create({
+  actionHint: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    flex: 'none',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  actionHintActive: {
+    color: cssVar.colorTextSecondary,
+  },
   condition: {
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
-    gap: '4px',
+    gap: '6px',
     minInlineSize: 0,
     padding: 0,
     borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
     borderRadius: cssVar.borderRadiusSM,
-    fontFamily: 'inherit',
+    font: 'inherit',
     fontSize: '13px',
     lineHeight: 1.6,
     color: { 'default': cssVar.colorText, ':hover': cssVar.colorLink },
@@ -92,6 +105,7 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: '8px',
     marginBlockStart: '8px',
+    paddingInlineStart: '28px',
     fontSize: '13px',
     lineHeight: 1.6,
     color: cssVar.colorTextSecondary,
@@ -99,12 +113,24 @@ const styles = stylex.create({
     overflowWrap: 'anywhere',
   },
   draftText: { display: 'flex', flexDirection: 'column', gap: '4px' },
+  fallbackBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    flex: 'none',
+    paddingBlock: '1px',
+    paddingInline: '6px',
+    borderRadius: cssVar.borderRadiusSM,
+    fontSize: '12px',
+    lineHeight: 1.4,
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillSecondary,
+  },
   formatMark: { flex: 'none', color: cssVar.colorTextSecondary },
   graphText: {
     display: 'grid',
     gridTemplateColumns: {
-      'default': 'minmax(0, 1fr) fit-content(54%)',
-      '@container (max-width: 700px)': 'minmax(0, 1fr)',
+      'default': 'minmax(0, 1fr) fit-content(58%)',
+      '@container (max-width: 680px)': 'minmax(0, 1fr)',
     },
     alignItems: 'center',
     gap: '8px',
@@ -140,6 +166,24 @@ const styles = stylex.create({
     fontSize: '12px',
     color: cssVar.colorTextTertiary,
   },
+  stepBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    inlineSize: '20px',
+    blockSize: '20px',
+    borderRadius: '999px',
+    fontSize: '12px',
+    fontWeight: 600,
+    lineHeight: 1,
+    color: cssVar.colorText,
+    backgroundColor: cssVar.colorFillSecondary,
+  },
+  stepBadgePaused: {
+    color: cssVar.colorTextTertiary,
+    backgroundColor: cssVar.colorFillTertiary,
+  },
   target: {
     maxInlineSize: '100%',
     paddingBlock: '2px',
@@ -149,9 +193,13 @@ const styles = stylex.create({
     borderColor: cssVar.colorFillSecondary,
     borderRadius: cssVar.borderRadiusLG,
     fontSize: '12px',
+    backgroundColor: cssVar.colorFillQuaternary,
   },
   targetsWrap: {
-    justifySelf: 'start',
+    justifySelf: {
+      'default': 'end',
+      '@container (max-width: 680px)': 'start',
+    },
     minInlineSize: 0,
     maxInlineSize: '100%',
   },
@@ -180,9 +228,9 @@ interface DraftRouteListProps extends BaseRouteListProps {
 type RouteListProps = PersistedRouteListProps | DraftRouteListProps;
 
 /**
- * Piecewise `if / else-if / else` delivery branches of a custom webhook: incoming events evaluate
- * enabled branches top-to-bottom, enter the first matching branch, and deliver in parallel to all
- * Channel targets on that branch (each optionally carrying its own formatting instructions).
+ * Sequential top-to-bottom decision flowchart of a custom webhook: incoming events pass through
+ * each numbered rule from top to bottom (`不满足，继续看下一条 ↓`), and as soon as one matches,
+ * deliver horizontally (`命中同时发 →`) to all Channel targets attached to that step.
  */
 const RouteList = (props: RouteListProps) => {
   const { agentId, canAdd, showEmpty } = props;
@@ -269,6 +317,7 @@ const RouteList = (props: RouteListProps) => {
     ...visibleConditionals,
     ...(expanded ? fallbacks : fallbacks.slice(0, COLLAPSED_COUNT - visibleConditionals.length)),
   ];
+  const hasFoldedBranches = branches.length > COLLAPSED_COUNT;
   const atLimit = branches.length >= MAX_INBOUND_WEBHOOK_BRANCHES;
   const anyDeliverableActive =
     (isPersisted && Boolean(props.item.hiddenRouteCount)) ||
@@ -432,7 +481,7 @@ const RouteList = (props: RouteListProps) => {
         horizontal
         align={'center'}
         className={stylex.props(graph && styles.target).className}
-        gap={5}
+        gap={4}
         key={target.id}
         style={{ minWidth: 0 }}
       >
@@ -482,9 +531,25 @@ const RouteList = (props: RouteListProps) => {
     const pausedTag = !enabled && <Tag>{t('webhook.route.pausedTag')}</Tag>;
     const switchLabel = t(enabled ? 'webhook.route.actions.pause' : 'webhook.route.actions.resume');
     const showSwitch = !branch.fallback || branch.targets.length > 0;
-    const branchBadge = !branch.fallback ? (
-      <Tag size={'small'}>{t(condIndex === 0 ? 'webhook.branch.if' : 'webhook.branch.elseIf')}</Tag>
+    const targetTotal = branch.targets.length + (branch.hiddenTargetCount ?? 0);
+
+    const stepBadge = !branch.fallback ? (
+      <span {...stylex.props(styles.stepBadge, !enabled && styles.stepBadgePaused)}>
+        {condIndex + 1}
+      </span>
+    ) : hasConditionalBranches ? (
+      <span {...stylex.props(styles.fallbackBadge)}>{t('webhook.branch.fallbackBadge')}</span>
     ) : null;
+
+    const hitArrowLabel = branch.fallback
+      ? targetTotal > 1
+        ? t('webhook.branch.deliverParallel')
+        : t('webhook.branch.deliverTo')
+      : targetTotal === 0
+        ? t('webhook.branch.whenMatched')
+        : targetTotal > 1
+          ? t('webhook.branch.matchedParallel')
+          : t('webhook.branch.matchedTo');
 
     const renderConditionSummary = () => {
       if (!branch.fallback) {
@@ -495,15 +560,15 @@ const RouteList = (props: RouteListProps) => {
             {...stylex.props(styles.condition, !enabled && styles.linkPaused)}
             onClick={() => setOpenBranchId(isOpen ? undefined : branch.id)}
           >
+            {stepBadge}
+            <span {...stylex.props(styles.preview)}>
+              {branch.condition.trim().split('\n', 1)[0]}
+            </span>
             <Icon
               className={stylex.props(styles.icon).className}
               icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
               size={ICON_SIZE.xs}
             />
-            {branchBadge}
-            <span {...stylex.props(styles.preview)}>
-              {branch.condition.trim().split('\n', 1)[0]}
-            </span>
           </button>
         );
       }
@@ -518,33 +583,33 @@ const RouteList = (props: RouteListProps) => {
             {...stylex.props(styles.condition, !enabled && styles.linkPaused)}
             onClick={() => setOpenBranchId(isOpen ? undefined : branch.id)}
           >
+            {stepBadge}
+            <span {...stylex.props(!enabled && styles.linkPaused)}>{fallbackLabel}</span>
             <Icon
               className={stylex.props(styles.icon).className}
               icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
               size={ICON_SIZE.xs}
             />
-            {hasConditionalBranches && (
-              <Icon
-                className={stylex.props(styles.icon).className}
-                icon={CornerDownRightIcon}
-                size={ICON_SIZE.xs}
-              />
-            )}
-            <span {...stylex.props(!enabled && styles.linkPaused)}>{fallbackLabel}</span>
           </button>
         );
       }
-      return hasConditionalBranches ? (
-        <Flexbox horizontal align={'center'} gap={4} title={t('webhook.route.mode.fallbackHint')}>
-          <Icon
-            className={stylex.props(styles.icon).className}
-            icon={CornerDownRightIcon}
-            size={ICON_SIZE.xs}
-          />
-          <span {...stylex.props(!enabled && styles.linkPaused)}>{fallbackLabel}</span>
+      return (
+        <Flexbox
+          horizontal
+          align={'center'}
+          gap={6}
+          title={hasConditionalBranches ? t('webhook.route.mode.fallbackHint') : undefined}
+        >
+          {stepBadge}
+          <span
+            {...stylex.props(
+              hasConditionalBranches ? undefined : styles.hint,
+              !enabled && styles.linkPaused,
+            )}
+          >
+            {fallbackLabel}
+          </span>
         </Flexbox>
-      ) : (
-        <span {...stylex.props(styles.hint)}>{fallbackLabel}</span>
       );
     };
 
@@ -556,6 +621,17 @@ const RouteList = (props: RouteListProps) => {
         gap={6}
         wrap={'wrap'}
       >
+        {graph && (
+          <span
+            {...stylex.props(
+              styles.actionHint,
+              enabled && targetTotal > 0 && styles.actionHintActive,
+            )}
+          >
+            <span>{hitArrowLabel}</span>
+            <Icon icon={ArrowRightIcon} size={ICON_SIZE.xs} />
+          </span>
+        )}
         {branch.targets.map((target) => renderTargetPill(target, enabled))}
         {branch.hiddenTargetCount ? (
           <span {...stylex.props(styles.silentTarget)}>
@@ -587,7 +663,7 @@ const RouteList = (props: RouteListProps) => {
             ) : (
               <>
                 <Flexbox horizontal align={'center'} gap={6} wrap={'wrap'}>
-                  {branchBadge}
+                  {stepBadge}
                   {targetsNode}
                 </Flexbox>
                 {!branch.fallback ? (
@@ -646,6 +722,34 @@ const RouteList = (props: RouteListProps) => {
     );
   };
 
+  const connectorLabelOf = (branch: InboundWebhookBranchItem, index: number): string => {
+    if (index === 0) {
+      return t(
+        hasConditionalBranches
+          ? 'webhook.branch.connector.start'
+          : 'webhook.branch.connector.deliver',
+      );
+    }
+    const prev = shown[index - 1];
+    const prevEnabled = prev ? (pending[prev.id] ?? prev.enabled) : true;
+    if (!prevEnabled) return t('webhook.branch.connector.skipped');
+    if (branch.fallback) return t('webhook.branch.connector.otherwise');
+    return t('webhook.branch.connector.next');
+  };
+
+  const foldButton = hasFoldedBranches ? (
+    <Button
+      aria-expanded={expanded}
+      size={'small'}
+      variant={'ghost'}
+      onClick={() => setExpanded((current) => !current)}
+    >
+      {expanded
+        ? t('webhook.route.showLess')
+        : t('webhook.route.showAll', { count: branches.length })}
+    </Button>
+  ) : undefined;
+
   return (
     <Flexbox gap={graph ? 12 : 4}>
       <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
@@ -663,32 +767,35 @@ const RouteList = (props: RouteListProps) => {
       </Flexbox>
       {graph ? (
         <RouteGraph
-          task={props.task}
-          branches={shown.map((branch) => ({
-            content: renderBranch(branch),
-            id: branch.id,
-            paused:
-              !(pending[branch.id] ?? branch.enabled) ||
-              (branch.targets.length === 0 && !branch.hiddenTargetCount),
-            separated: visibleConditionals.length > 0 && branch === fallbacks[0],
-          }))}
+          branches={shown.map((branch, index) => {
+            const prev = index > 0 ? shown[index - 1] : undefined;
+            const prevEnabled = prev ? (pending[prev.id] ?? prev.enabled) : true;
+            return {
+              connectorLabel: connectorLabelOf(branch, index),
+              connectorPaused: !prevEnabled,
+              content: renderBranch(branch),
+              foldControl: hasFoldedBranches && branch === fallbacks[0] ? foldButton : undefined,
+              id: branch.id,
+              paused:
+                !(pending[branch.id] ?? branch.enabled) ||
+                (branch.targets.length === 0 && !branch.hiddenTargetCount),
+              separated: visibleConditionals.length > 0 && branch === fallbacks[0],
+            };
+          })}
+          task={{
+            ...props.task,
+            flowHint: hasConditionalBranches ? t('webhook.branch.flowOrderHint') : undefined,
+          }}
         />
       ) : (
-        <Flexbox>{shown.map(renderBranch)}</Flexbox>
-      )}
-      {branches.length > COLLAPSED_COUNT && (
-        <Flexbox horizontal {...stylex.props(styles.row)}>
-          <Button
-            aria-expanded={expanded}
-            size={'small'}
-            variant={'ghost'}
-            onClick={() => setExpanded((current) => !current)}
-          >
-            {expanded
-              ? t('webhook.route.showLess')
-              : t('webhook.route.showAll', { count: branches.length })}
-          </Button>
-        </Flexbox>
+        <>
+          <Flexbox>{shown.map(renderBranch)}</Flexbox>
+          {foldButton && (
+            <Flexbox horizontal {...stylex.props(styles.row)}>
+              {foldButton}
+            </Flexbox>
+          )}
+        </>
       )}
       {allPaused && (
         <Flexbox {...stylex.props(styles.row)}>

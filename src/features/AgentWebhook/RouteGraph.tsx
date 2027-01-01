@@ -1,10 +1,16 @@
 'use client';
 
 import { agentDisplayName, type InboundWebhookItem } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
+import { Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { BotIcon, ChevronDownIcon, ChevronRightIcon, PencilIcon } from 'lucide-react';
+import {
+  ArrowDownIcon,
+  BotIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  PencilIcon,
+} from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -27,14 +33,40 @@ const styles = stylex.create({
     paddingInline: '12px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: cssVar.colorFill,
+    borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
   },
   branches: {
     display: 'grid',
     gap: '8px',
     minInlineSize: 0,
     marginInlineStart: { default: 0, [NARROW]: '32px' },
+  },
+  connector: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    paddingBlock: '4px',
+    paddingInlineStart: '20px',
+    fontSize: '12px',
+    lineHeight: 1.4,
+    color: cssVar.colorTextTertiary,
+  },
+  connectorIcon: {
+    flex: 'none',
+    color: cssVar.colorTextQuaternary,
+  },
+  connectorLine: {
+    inlineSize: '1px',
+    blockSize: '14px',
+    backgroundColor: cssVar.colorBorder,
+  },
+  connectorLinePaused: {
+    backgroundColor: 'transparent',
+    borderInlineStartWidth: '1px',
+    borderInlineStartStyle: 'dashed',
+    borderInlineStartColor: cssVar.colorBorder,
   },
   container: { containerType: 'inline-size', minInlineSize: 0 },
   delivered: { stroke: cssVar.colorSuccess },
@@ -48,9 +80,47 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: { default: '48px', [NARROW]: '16px' },
   },
-  editable: {
+  flowColumn: {
+    display: 'flex',
+    flexDirection: 'column',
+    minInlineSize: 0,
+  },
+  flowEntry: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+    minInlineSize: 0,
+    paddingBlock: '12px',
+    paddingInline: '16px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorder,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+  },
+  flowEntryButton: {
     cursor: 'pointer',
-    backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillQuaternary },
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '12px',
+    inlineSize: '100%',
+    minInlineSize: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    font: 'inherit',
+    color: { 'default': cssVar.colorText, ':hover': cssVar.colorLink },
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+  },
+  flowEntryStatic: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '12px',
+    minInlineSize: 0,
   },
   flowing: {
     strokeDasharray: '4 4',
@@ -65,6 +135,11 @@ const styles = stylex.create({
     whiteSpace: 'nowrap',
   },
   muted: { fontSize: '12px', color: cssVar.colorTextSecondary },
+  mutedHint: {
+    flex: 'none',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
   node: {
     display: 'flex',
     flexDirection: 'column',
@@ -83,14 +158,17 @@ const styles = stylex.create({
     color: cssVar.colorText,
     textAlign: 'start',
   },
-  paused: { borderStyle: 'dashed' },
+  paused: {
+    borderStyle: 'dashed',
+    backgroundColor: cssVar.colorFillQuaternary,
+  },
   separated: { marginBlockStart: '8px' },
   task: {
     display: 'flex',
     alignItems: 'center',
     gap: '6px',
     maxInlineSize: '100%',
-    fontSize: '15px',
+    fontSize: '14px',
     fontWeight: 600,
   },
   taskLabel: {
@@ -113,25 +191,53 @@ const styles = stylex.create({
   },
 });
 
-interface RouteGraphProps {
-  agent?: InboundWebhookItem['agent'];
-  branches: { content: ReactNode; id: string; paused?: boolean; separated?: boolean }[];
-  delivered?: boolean;
-  pending?: boolean;
-  task?: { canEdit: boolean; expanded: boolean; instructions: string; onToggle: () => void };
+export interface RouteGraphBranchNode {
+  /** Label shown on the downward flow connector leading into this step (flowchart mode). */
+  connectorLabel?: string;
+  /** Render the incoming connector dashed (e.g. when the previous step is paused/skipped). */
+  connectorPaused?: boolean;
+  content: ReactNode;
+  /** Optional fold/expand control rendered along the spine right before this step. */
+  foldControl?: ReactNode;
+  id: string;
+  paused?: boolean;
+  separated?: boolean;
 }
 
-/** The grid owns layout. Wires follow the actual node centers as rules expand or wrap. */
+interface RouteGraphProps {
+  agent?: InboundWebhookItem['agent'];
+  branches: RouteGraphBranchNode[];
+  delivered?: boolean;
+  pending?: boolean;
+  task?: {
+    canEdit: boolean;
+    editor?: ReactNode;
+    expanded: boolean;
+    flowHint?: string;
+    instructions: string;
+    onToggle: () => void;
+  };
+}
+
+/**
+ * - With `task` (Webhook configuration): renders a top-to-bottom sequential decision flowchart
+ *   where requests start at the trigger card, step down through each rule when unmatched (`↓`),
+ *   and deliver horizontally (`→`) when matched.
+ * - Without `task` (Delivery log call path): renders the agent-to-channels parallel receipt wires.
+ */
 const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphProps) => {
   const { t } = useTranslation('agent');
   const graph = useRef<HTMLDivElement>(null);
   const agentName = agentDisplayName(agent, t('webhook.untitledAgent'));
   const instructions = task?.instructions.trim();
-  const canExpand = task && (task.canEdit || !!instructions);
+  const canExpand = Boolean(task && (task.canEdit || instructions));
 
   useLayoutEffect(() => {
-    const root = graph.current!;
-    const svg = root.querySelector('svg[data-wires]')!;
+    if (task) return;
+    const root = graph.current;
+    if (!root) return;
+    const svg = root.querySelector('svg[data-wires]');
+    if (!svg) return;
     const paths = svg.querySelectorAll('path');
     const nodes = root.querySelectorAll('[data-node]');
     const draw = () => {
@@ -149,18 +255,18 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
           y: y + rect.height / 2,
         };
       });
+      if (!hub) return;
       const rtl = getComputedStyle(root).direction === 'rtl';
       for (const [index, target] of targets.entries()) {
         const start = rtl ? hub.left : hub.right;
         const end = rtl ? target.right : target.left;
         const mid = (start + end) / 2;
-        // On narrow screens the branches share a rail below the task card.
         const stacked = rtl ? end > start : end < start;
         const rail = end + (rtl ? 16 : -16);
         const d = stacked
           ? `M${rail} ${hub.bottom} V${target.y - 12} Q${rail} ${target.y} ${end} ${target.y}`
           : `M${start} ${hub.y} C${mid} ${hub.y} ${mid} ${target.y} ${end} ${target.y}`;
-        paths[index].setAttribute('d', d);
+        paths[index]?.setAttribute('d', d);
       }
     };
     draw();
@@ -168,42 +274,85 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
     observer.observe(root);
     nodes.forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [branches]);
+  }, [branches, task]);
 
-  const content = task ? (
-    <>
-      <span {...stylex.props(styles.muted)}>{t('webhook.details.trigger')}</span>
-      <span {...stylex.props(styles.task)}>
-        <span {...stylex.props(styles.taskLabel)}>
-          {instructions || t('webhook.details.defaultTask')}
-        </span>
-        {canExpand && (
-          <Icon
-            className={stylex.props(styles.muted).className}
-            icon={task.expanded ? ChevronDownIcon : task.canEdit ? PencilIcon : ChevronRightIcon}
-            size={ICON_SIZE.xs}
-          />
-        )}
-      </span>
-    </>
-  ) : (
-    <span {...stylex.props(styles.agent)}>
-      {agent ? (
-        <AgentAvatar
-          agentId={agent.id}
-          avatar={agent.avatar}
-          background={agent.backgroundColor ?? undefined}
-          name={agentName}
-          size={24}
-        />
-      ) : (
-        <Icon icon={BotIcon} />
-      )}
-      <span title={agentName} {...stylex.props(styles.label)}>
-        {agentName}
-      </span>
-    </span>
-  );
+  if (task) {
+    const entryHeader = (
+      <>
+        <Flexbox gap={4} style={{ minWidth: 0 }}>
+          <span {...stylex.props(styles.muted)}>{t('webhook.details.trigger')}</span>
+          <span {...stylex.props(styles.task)}>
+            <span {...stylex.props(styles.taskLabel)}>
+              {instructions || t('webhook.details.defaultTask')}
+            </span>
+            {canExpand && (
+              <Icon
+                className={stylex.props(styles.muted).className}
+                size={ICON_SIZE.xs}
+                icon={
+                  task.expanded ? ChevronDownIcon : task.canEdit ? PencilIcon : ChevronRightIcon
+                }
+              />
+            )}
+          </span>
+        </Flexbox>
+        {task.flowHint && <span {...stylex.props(styles.mutedHint)}>{task.flowHint}</span>}
+      </>
+    );
+
+    return (
+      <div {...stylex.props(styles.container)}>
+        <div {...stylex.props(styles.flowColumn)}>
+          <div {...stylex.props(styles.flowEntry)}>
+            {canExpand ? (
+              <button
+                aria-expanded={task.expanded}
+                type={'button'}
+                title={t(
+                  task.canEdit ? 'webhook.form.instructions.label' : 'webhook.details.instructions',
+                )}
+                {...stylex.props(styles.flowEntryButton)}
+                onClick={task.onToggle}
+              >
+                {entryHeader}
+              </button>
+            ) : (
+              <div {...stylex.props(styles.flowEntryStatic)}>{entryHeader}</div>
+            )}
+            {task.expanded && task.editor}
+          </div>
+
+          {branches.map(({ connectorLabel, connectorPaused, content, foldControl, id, paused }) => (
+            <div key={id} {...stylex.props(styles.flowColumn)}>
+              {foldControl && (
+                <div {...stylex.props(styles.connector)}>
+                  <span {...stylex.props(styles.connectorLine, styles.connectorLinePaused)} />
+                  {foldControl}
+                </div>
+              )}
+              {connectorLabel && (
+                <div {...stylex.props(styles.connector)}>
+                  <span
+                    {...stylex.props(
+                      styles.connectorLine,
+                      connectorPaused && styles.connectorLinePaused,
+                    )}
+                  />
+                  <Icon
+                    className={stylex.props(styles.connectorIcon).className}
+                    icon={ArrowDownIcon}
+                    size={ICON_SIZE.xs}
+                  />
+                  <span>{connectorLabel}</span>
+                </div>
+              )}
+              <div {...stylex.props(styles.branch, paused && styles.paused)}>{content}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div {...stylex.props(styles.container)}>
@@ -221,24 +370,24 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
             />
           ))}
         </svg>
-        {canExpand ? (
-          <button
-            data-node
-            aria-expanded={task.expanded}
-            type={'button'}
-            title={t(
-              task.canEdit ? 'webhook.form.instructions.label' : 'webhook.details.instructions',
+        <div data-node {...stylex.props(styles.node)}>
+          <span {...stylex.props(styles.agent)}>
+            {agent ? (
+              <AgentAvatar
+                agentId={agent.id}
+                avatar={agent.avatar}
+                background={agent.backgroundColor ?? undefined}
+                name={agentName}
+                size={24}
+              />
+            ) : (
+              <Icon icon={BotIcon} />
             )}
-            {...stylex.props(styles.node, styles.editable)}
-            onClick={task.onToggle}
-          >
-            {content}
-          </button>
-        ) : (
-          <div data-node {...stylex.props(styles.node)}>
-            {content}
-          </div>
-        )}
+            <span title={agentName} {...stylex.props(styles.label)}>
+              {agentName}
+            </span>
+          </span>
+        </div>
         <div {...stylex.props(styles.branches)}>
           {branches.map(({ content, id, paused, separated }) => (
             <div
