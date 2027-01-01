@@ -547,10 +547,14 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
       heterogeneousProvider: { type: 'codex' },
     });
 
-    await service.execAgent({ agentId: 'agent-1', prompt: 'ordinary device turn' });
+    const execResult = await service.execAgent({
+      agentId: 'agent-1',
+      prompt: 'ordinary device turn',
+    });
 
     /** @example The older CLI that receives the run keeps codex exec. */
     expect(mockDispatchAgentRun).toHaveBeenCalledWith(expect.objectContaining({ args: undefined }));
+    expect(execResult.liveSteer).toBe(false);
   });
 
   /** @example A Desktop-only device runs natively, pinned to the Desktop connection. */
@@ -567,10 +571,14 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
       heterogeneousProvider: { type: 'codex' },
     });
 
-    await service.execAgent({ agentId: 'agent-1', prompt: 'ordinary device turn' });
+    const nativeResult = await service.execAgent({
+      agentId: 'agent-1',
+      prompt: 'ordinary device turn',
+    });
 
     expect(mockDispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ args: ['--codex-app-server'], clientKinds: ['desktop'] }),
     );
+    expect(nativeResult.liveSteer).toBe(true);
   });
 });

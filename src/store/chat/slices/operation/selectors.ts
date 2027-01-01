@@ -357,6 +357,7 @@ const isQueueDrainedAtRunEnd =
     const hasQueuedMessages = getQueuedMessages(context)(s).length > 0;
     const isCliRun = (op: Operation) => {
       if (op.metadata.liveSteer) return false;
+      if (op.metadata.steerUnsupported) return true;
       if (op.type === 'execHeterogeneousAgent') return true;
       if (op.type !== 'execServerAgentRuntime') return false;
 

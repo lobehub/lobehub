@@ -62,6 +62,7 @@ export {
   getHeterogeneousAgentConfig,
   getHeterogeneousAgentConfigOrThrow,
   getHeterogeneousAgentRemoteInstall,
+  getHeterogeneousAgentSteerCapability,
   getHeterogeneousAgentUpdate,
   GROK_BUILD_CLI_INSTALL_COMMANDS,
   GROK_BUILD_CLI_INSTALL_DOCS_URL,

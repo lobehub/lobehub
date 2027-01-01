@@ -257,15 +257,16 @@ const QueueRows = ({ deletions, onRelease, onRetain, queuedMessages }: QueueRows
   const firstQueued = waiting.findIndex((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
   const steering = new Set(firstQueued === -1 ? waiting : waiting.slice(0, firstQueued));
   const modeOf = (msg: QueuedMessage): FollowUpBehavior => (steering.has(msg) ? 'steer' : 'queue');
-  const hintTextOf = (mode: FollowUpBehavior) =>
-    t(
-      getQueuedHintKey({
-        count: mode === 'steer' ? steering.size : waiting.length - steering.size,
-        mode,
-        restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
-        waitsForRunEnd,
-      }),
-    );
+  const hintTextOf = (mode: FollowUpBehavior) => {
+    const key = getQueuedHintKey({
+      count: mode === 'steer' ? steering.size : waiting.length - steering.size,
+      mode,
+      restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
+      steerUnsupported,
+      waitsForRunEnd,
+    });
+    return key ? t(key) : undefined;
+  };
 
   return (
     <Flexbox {...stylex.props(styles.tray)} gap={0}>
@@ -304,18 +305,21 @@ const QueueRows = ({ deletions, onRelease, onRetain, queuedMessages }: QueueRows
             {/* The send timing is this message's own caption, so it rides the
                 message row right after the content instead of taking a line.
                 Several queued messages are merged into a single send on drain,
-                so the wording changes with the queue size. */}
-            <span {...stylex.props(styles.hint)}>
-              {/* Collapsed form. It is display:none while the sentence fits, so
-                  it adds no tab stop there; when it shows it is a real
-                  focusable control carrying the wording as its name. */}
-              <Tooltip title={rowHint}>
-                <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
-                  <Icon icon={Info} size={ICON_SIZE.xs} />
-                </button>
-              </Tooltip>
-              <span {...stylex.props(styles.hintText)}>{rowHint}</span>
-            </span>
+                so the wording changes with the queue size. Omitted while a
+                runtime-dependent agent's steer capability is still unknown. */}
+            {rowHint && (
+              <span {...stylex.props(styles.hint)}>
+                {/* Collapsed form. It is display:none while the sentence fits, so
+                    it adds no tab stop there; when it shows it is a real
+                    focusable control carrying the wording as its name. */}
+                <Tooltip title={rowHint}>
+                  <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
+                    <Icon icon={Info} size={ICON_SIZE.xs} />
+                  </button>
+                </Tooltip>
+                <span {...stylex.props(styles.hintText)}>{rowHint}</span>
+              </span>
+            )}
             <div {...stylex.props(styles.spacer)} />
             <ActionIcon
               aria-label={t('inputQueue.edit')}

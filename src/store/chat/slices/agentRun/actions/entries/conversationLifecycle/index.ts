@@ -74,6 +74,11 @@ import {
   resolveUserInterventionConfig,
 } from '@/store/chat/slices/agentRun/actions/transports/gateway/execRequest';
 import {
+  resolveLocalHeteroSteerMetadata,
+  resolveSendSteerMetadata,
+  watchRunIfSteerUnsupported,
+} from '@/store/chat/slices/agentRun/actions/transports/gateway/runSteerInit';
+import {
   canQueueOnServer,
   findServerHeldQueueKey,
   handOffQueuedMessage,
@@ -749,9 +754,14 @@ export class ConversationLifecycleActionImpl {
       context: { ...operationContext, messageId: tempId },
       label: 'Send Message',
       metadata: {
-        // Mark this as thread operation if threadId exists
         inThread: !!operationContext.threadId,
         inputEditorTempState: jsonState,
+        ...resolveSendSteerMetadata(
+          operationContext,
+          operationContext.topicId
+            ? topicSelectors.getTopicById(operationContext.topicId)(this.#get())?.metadata
+            : undefined,
+        ),
         ...(steeredTurnStartTime === undefined ? {} : { turnStartTime: steeredTurnStartTime }),
       },
     });
@@ -1395,13 +1405,22 @@ export class ConversationLifecycleActionImpl {
       // and bucketed by resolveStatusBucket) plus the running
       // execHeterogeneousAgent operation below (operations-driven overlay).
 
-      // Start heterogeneous agent execution
+      const localSteerMetadata = resolveLocalHeteroSteerMetadata(heterogeneousProvider.type);
       const { operationId: heteroOpId } = this.#get().startOperation({
         context: heteroExecutionContext,
         label: 'Heterogeneous Agent Execution',
-        metadata: { heteroAutoRetryAvailable: true, heterogeneousType: heterogeneousProvider.type },
+        metadata: {
+          heteroAutoRetryAvailable: true,
+          heterogeneousType: heterogeneousProvider.type,
+          ...localSteerMetadata,
+        },
         parentOperationId: operationId,
         type: 'execHeterogeneousAgent',
+      });
+      watchRunIfSteerUnsupported(localSteerMetadata, {
+        context: heteroExecutionContext,
+        get: this.#get,
+        operationId: heteroOpId,
       });
 
       this.#get().associateMessageWithOperation(heteroData.assistantMessageId, heteroOpId);

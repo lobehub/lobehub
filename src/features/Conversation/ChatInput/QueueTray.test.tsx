@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueuedMessage } from '@/store/chat/slices/operation/types';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useUserStore } from '@/store/user';
 
 import { VLIST_CLASS_NAME } from '../ChatList/constants';
 import { animateSteerBubble } from '../utils/steerTransition';
@@ -201,5 +202,44 @@ describe('QueueTray', () => {
 
     expect(screen.queryByText('inputQueue.steerHint')).toBeNull();
     expect(screen.getAllByText('inputQueue.queuedOneByOneHint')).toHaveLength(2);
+  });
+
+  it('omits the unsupported hint while a runtime-dependent run has not reported steer capability yet', () => {
+    useChatStore.getState().startOperation({
+      context,
+      metadata: { heteroType: 'codex' },
+      type: 'execServerAgentRuntime',
+    });
+    setQueue([serverQueued()]);
+    render(<QueueTray />);
+
+    expect(screen.queryByText('inputQueue.steerUnsupportedHint')).toBeNull();
+    expect(screen.queryByText('inputQueue.steerRestartHint')).toBeNull();
+  });
+
+  it('shows the restart hint for an unsteerable run when restartUnsteerableRun is enabled', () => {
+    useUserStore.setState((state) => ({
+      settings: {
+        ...state.settings,
+        general: { ...state.settings.general, restartUnsteerableRun: true },
+      },
+    }));
+    useChatStore.getState().startOperation({
+      context,
+      metadata: { heteroType: 'opencode', steerUnsupported: true },
+      type: 'execServerAgentRuntime',
+    });
+    setQueue([serverQueued()]);
+    render(<QueueTray />);
+
+    expect(screen.getAllByText('inputQueue.steerRestartHint').length).toBeGreaterThan(0);
+    expect(screen.queryByText('inputQueue.steerUnsupportedHint')).toBeNull();
+
+    useUserStore.setState((state) => ({
+      settings: {
+        ...state.settings,
+        general: { ...state.settings.general, restartUnsteerableRun: false },
+      },
+    }));
   });
 });

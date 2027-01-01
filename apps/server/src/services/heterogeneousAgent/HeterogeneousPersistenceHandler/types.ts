@@ -15,6 +15,10 @@ export interface OperationState {
   agentId: string | null;
   /** Native turn boundary shared by the user prompt and every assistant/tool step. */
   codexTurnId?: string;
+  /** Execution device recorded on the running marker (null for cloud sandbox). */
+  deviceId?: string | null;
+  /** Last liveSteer capability reported by this run's `stream_start` events. */
+  heteroLiveSteer?: boolean;
   /**
    * CC-native session id this run is producing, captured off the stream_start
    * event stream and stamped on every persisted message's

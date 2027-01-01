@@ -789,5 +789,19 @@ describe('HeterogeneousPersistenceHandler', () => {
       const toolMessages = [...h.messages.values()].filter((m) => m.role === 'tool');
       expect(toolMessages).toHaveLength(1);
     });
+
+    it('persists liveSteer reported on stream_start to topic metadata for reuse on later turns', async () => {
+      const h = createHarness(conversationAnchor());
+
+      await h.handler.ingest({
+        events: [buildEvent('stream_start', 0, { liveSteer: true })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.topicModel.updateMetadata).toHaveBeenCalledWith('topic-1', {
+        heteroLiveSteer: { deviceId: null, liveSteer: true },
+      });
+    });
   });
 });

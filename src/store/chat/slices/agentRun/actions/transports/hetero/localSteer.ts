@@ -11,27 +11,14 @@ import { getFollowUpMode } from '../../lifecycle/followUpMode';
 import { leadingSteerCount } from '../../lifecycle/queuedFollowUpMode';
 import { watchSteerRestart } from '../../lifecycle/steerRestart';
 import { canSteerClientRun } from '../client/clientSteer';
+import { supportsLocalSteer } from '../gateway/steerCapability';
+
+export { supportsLocalSteer } from '../gateway/steerCapability';
 
 const log = debug('lobe-store:local-steer');
 
 /** How often a message waiting for the runtime to come up checks again. */
 const STARTUP_RETRY_MS = 500;
-
-/**
- * Whether a local heterogeneous run can take a message mid-run: Claude Code
- * (SDK input stream, or a CLI whose input stays open), Codex over app-server
- * (`turn/steer`), Pi (`steer`), and Antigravity or Devin over ACP. Other ACP agents, one-shot CLIs,
- * Codex `exec` — send it once the run ends.
- */
-export const supportsLocalSteer = (
-  agentType: HeterogeneousAgentType | string,
-  options: { codexAppServer?: boolean },
-): boolean =>
-  agentType === 'antigravity' ||
-  agentType === 'claude-code' ||
-  agentType === 'devin' ||
-  agentType === 'pi' ||
-  (agentType === 'codex' && !!options.codexAppServer);
 
 /** A `step_complete { phase: 'user_message' }` event: the agent read a user message. */
 export interface SteerConfirmation {

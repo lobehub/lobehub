@@ -58,6 +58,17 @@ export interface DeviceFixedAgentBindingItem extends DeviceBoundAgentItem {
   creator: AgentCreatorInfo;
 }
 
+/**
+ * Whether an agent can accept follow-up messages mid-run:
+ * - `'supported'`: accepts live steer right away.
+ * - `'unsupported'`: takes no input mid-run; follow-ups wait for the run end
+ *   (or restart the run when `restartUnsteerableRun` is enabled).
+ * - `'runtime'`: depends on the runtime chosen or negotiated when a turn starts
+ *   (for example Codex `app-server` vs `codex exec`, or Devin ACP capabilities);
+ *   confirmed on execution start and reused by subsequent turns.
+ */
+export type AgentSteerCapability = 'runtime' | 'supported' | 'unsupported';
+
 export interface LobeAgentConfig {
   /**
    * Agency configuration: device binding, heterogeneous agent provider, etc.
@@ -125,6 +136,13 @@ export interface LobeAgentConfig {
    *  Model provider
    */
   provider?: string;
+
+  /**
+   * Server-resolved live-steer capability of this agent, populated when the
+   * agent config is loaded so the client knows before the first stream event
+   * whether follow-ups join the running turn or wait in the tray.
+   */
+  steerCapability?: AgentSteerCapability;
 
   /**
    * System role
@@ -227,6 +245,8 @@ export interface AgentItem {
    * filtered by it.
    */
   societyId?: string | null;
+  /** Server-resolved live-steer capability populated on agent load. */
+  steerCapability?: AgentSteerCapability;
   systemRole?: string | null;
   tags?: string[];
   title?: string | null;

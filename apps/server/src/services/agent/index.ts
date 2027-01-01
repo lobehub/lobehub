@@ -3,6 +3,7 @@ import { BUILTIN_AGENTS } from '@lobechat/builtin-agents';
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL, isHeterogeneousAgentModelId } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
+import { getHeterogeneousAgentSteerCapability } from '@lobechat/heterogeneous-agents';
 import {
   type AgentItem,
   type CreateAgentConfig,
@@ -240,9 +241,13 @@ export class AgentService {
   private applyBuiltinIdentity<T extends LobeAgentConfig>(config: T, fallbackSlug?: string): T {
     const slug = (config as { slug?: string | null }).slug ?? fallbackSlug;
     const identity = { slug };
+    const steerCapability = getHeterogeneousAgentSteerCapability(
+      config.agencyConfig?.heterogeneousProvider?.type,
+    );
     const normalizedConfig = {
       ...config,
       avatar: normalizeInboxAgentAvatar(config.avatar, identity),
+      steerCapability,
       title: normalizeInboxAgentTitle(config.title, identity),
     };
 
