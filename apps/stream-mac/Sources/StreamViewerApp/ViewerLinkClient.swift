@@ -23,6 +23,9 @@ public final class ViewerLinkClient: @unchecked Sendable {
   func sendRdpUdp(_ data: Data) { socket.send(.rdpUdp(data)) }
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
   public var onLink: ((String) -> Void)?
+  /// What the helper found of the Mac's identity: verified, unsigned or changed, and the six digits
+  /// both screens show once both ends signed.
+  public var onIdentity: ((_ state: String, _ pairingCode: String?) -> Void)?
   /// The stream's round trip, about once a second.
   public var onRtt: ((Double) -> Void)?
   /// Whether the helper took the system shortcuts for this app, else what is missing.
@@ -64,9 +67,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
 
   /// `main` false: this app shows windows only and gets no frames of the selected source.
   /// `bundleId`: the remote app this proxy stands for; it gets that app's sound.
-  public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true, bundleId: String? = nil) {
+  /// `retrust`: trust the Mac's changed identity key again once both screens showed the same digits.
+  public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true, bundleId: String? = nil, retrust: Bool = false) {
     socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil, main: main ? nil : false,
-                                  bundleId: bundleId).frame())
+                                  bundleId: bundleId, retrust: retrust ? true : nil).frame())
   }
 
   public func send(_ control: ControlMessage) {
@@ -101,6 +105,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
         onState?(message.state ?? "", message.reason)
       case "control-open": onControlOpen?()
       case "link": if let link = message.link { onLink?(link) }
+      case "identity": onIdentity?(message.state ?? "", message.pairingCode)
       case "stats": if let rtt = message.rttMs { onRtt?(rtt) }
       case "devices": onDevices?(message.devices, message.signedIn ?? true, message.reason)
       case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
