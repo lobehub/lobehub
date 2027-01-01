@@ -103,7 +103,13 @@ public final class DesktopPublisher: @unchecked Sendable {
   private var audioChoice: Bool?
   private let audioGate = AudioGate()
   private lazy var cursor = CursorWatch(queue: queue) { [weak self] message in self?.session.sendControl(message) }
-  private lazy var screenLock = ScreenLockGuard(queue: queue) { [weak self] message in self?.session.sendControl(message) }
+  private lazy var screenLock: ScreenLockGuard = {
+    let guardian = ScreenLockGuard(queue: queue) { [weak self] message in self?.session.sendControl(message) }
+    guardian.onUnlocked = { [weak self] in self?.resumeAfterLock() }
+    return guardian
+  }()
+  /// The display whose capture the lock stopped, opened again at unlock.
+  private var stoppedByLock: StreamSource?
   /// What the clipboard and files queues may know of the control queue's state.
   private let access = Access()
   private let clipboardQueue = DispatchQueue(label: "lobehub.stream.clipboard")
@@ -299,6 +305,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   private func select(_ source: StreamSource) {
+    stoppedByLock = nil
     generation += 1
     let current = generation
     if case let .simulator(udid) = source {
@@ -500,7 +507,23 @@ public final class DesktopPublisher: @unchecked Sendable {
     }
     // Input goes with the picture: nothing reaches a Mac the viewer cannot see.
     closeActive()
-    sendError("source_stopped", message)
+    // macOS 27 stops a display's capture when the Mac locks. The viewer hears about the lock (and can
+    // unlock it); the picture comes back at the unlock instead of ending here.
+    let current = generation
+    screenLock.lockedSoon { [weak self] locked in
+      guard let self, !self.closed, current == self.generation, self.active == nil else { return }
+      if locked, source.kind == .display {
+        self.stoppedByLock = source
+        self.screenLock.checkNow()
+      } else {
+        self.sendError("source_stopped", message)
+      }
+    }
+  }
+
+  private func resumeAfterLock() {
+    guard let source = stoppedByLock, !closed, active == nil else { return }
+    select(source)
   }
 
   private func announce(_ source: StreamSource) {

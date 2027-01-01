@@ -37,6 +37,8 @@ final class ScreenLockGuard: @unchecked Sendable {
   private var locked: Bool?
   private var unlocking = false
   private var unlockedHere = false
+  /// The Mac was unlocked, here or from the viewer. Called on `queue`.
+  var onUnlocked: (() -> Void)?
 
   init(queue: DispatchQueue, system: ScreenLockSystem = MacScreenLock(), send: @escaping (ControlMessage) -> Void) {
     self.queue = queue; self.system = system; self.send = send
@@ -97,6 +99,21 @@ final class ScreenLockGuard: @unchecked Sendable {
     }
   }
 
+  /// Whether the Mac is locked now or locks within `withinMs`: macOS stops a display's capture at the
+  /// lock, a moment before or after the session says it is locked. `then` runs on `queue`.
+  func lockedSoon(withinMs: Int = 2000, _ then: @escaping (Bool) -> Void) {
+    if system.isLocked { return then(true) }
+    guard withinMs > 0 else { return then(false) }
+    let step = min(100, withinMs)
+    queue.asyncAfter(deadline: .now() + .milliseconds(step)) { [weak self] in
+      guard let self else { return }
+      self.lockedSoon(withinMs: withinMs - step, then)
+    }
+  }
+
+  /// Reads the lock now, rather than at the next poll.
+  func checkNow() { check() }
+
   func close() {
     timer?.cancel()
     timer = nil
@@ -107,11 +124,13 @@ final class ScreenLockGuard: @unchecked Sendable {
   private func check() {
     let now = system.isLocked
     guard now != locked else { return }
+    let wasLocked = locked == true
     locked = now
     if now {
       unlockedHere = false
       system.declareUserActivity()
     }
     send(.screenLock(.init(locked: now)))
+    if wasLocked && !now { onUnlocked?() }
   }
 }

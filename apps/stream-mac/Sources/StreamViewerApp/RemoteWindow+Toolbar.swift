@@ -105,7 +105,8 @@ extension RemoteWindow {
       state: { [weak self] in
         guard let self else { return .init(statsShown: false, sound: false, clipboardSync: nil, pinned: false, live: false) }
         return .init(statsShown: self.bar.statsShown, sound: self.bar.sound, clipboardSync: self.bar.syncOffered ? self.bar.clipboardSync : nil,
-                     pinned: self.toolbar.pinned, live: self.bar.live && !self.bar.windowsHost && self.rdp == nil)
+                     pinned: self.toolbar.pinned, live: self.bar.live && !self.bar.windowsHost && self.rdp == nil,
+                     fullScreen: self.inFullScreen, toolbarShown: self.toolbarShown)
       },
       fit: { [weak self] in self?.perform(.fit) },
       toggleStats: { [weak self] in self?.perform(.stats) },
@@ -116,7 +117,9 @@ extension RemoteWindow {
         guard let self else { return }
         self.toolbar.onClipboardSync?(!self.clipboardSyncOn)
       },
-      togglePin: { [weak self] in self?.toolbar.togglePin() }))
+      togglePin: { [weak self] in self?.toolbar.togglePin() },
+      toggleToolbar: { [weak self] in self?.toggleToolbar() },
+      remoteGesture: { [weak self] in self?.remoteGesture($0) }))
     menuBar.install()
     self.menuBar = menuBar
   }
