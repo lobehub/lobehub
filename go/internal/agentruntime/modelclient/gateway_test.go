@@ -217,9 +217,60 @@ func TestGatewayAnswers(t *testing.T) {
 	}
 }
 
+// A model may have any number of channels. The engine asks all of them, as the
+// gateway does by itself when their bodies are the same.
+func TestGatewayMovesThroughEveryChannel(t *testing.T) {
+	const channels = 9
+	for name, test := range map[string]struct {
+		works bool
+		id    func(at int) string
+	}{
+		"only the last one works":      {true, func(at int) string { return fmt.Sprint("c-", at) }},
+		"none works":                   {false, func(at int) string { return fmt.Sprint("c-", at) }},
+		"channels that have no id":     {true, func(int) string { return "" }},
+		"none works, and none has ids": {false, func(int) string { return "" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			route := func(at int) *agentruntimev1.ModelRoute {
+				out := paid("openai", "m", fmt.Sprint("v", at))
+				out.ChannelId = test.id(at)
+				return out
+			}
+			u, w := gated(t, func(out http.ResponseWriter, r *http.Request) {
+				var at int
+				_, _ = fmt.Sscanf(r.Header.Get("Agent-Runtime-Route-Revision"), "v%d", &at)
+				if at < channels {
+					next, _ := protojson.Marshal(route(at + 1))
+					out.Header().Set("Agent-Runtime-Gateway", "route")
+					out.WriteHeader(409)
+					_, _ = fmt.Fprintf(out, `{"route":%s}`, next)
+					return
+				}
+				out.Header().Set("Agent-Runtime-Channel-Id", test.id(at))
+				if test.works {
+					greet(out)
+				} else {
+					refuse(out, 503, "the last one is busy")
+				}
+			})
+			completion, err := u.Call(t.Context(), ask(route(1)), none)
+			if len(w.said) != channels {
+				t.Errorf("%d requests, last error %v", len(w.said), err)
+			}
+			if test.works {
+				if err != nil || completion.Content != "hello" {
+					t.Fatal(completion, err)
+				}
+			} else if failure := failureOf(t, err); failure.Status != 503 || !strings.Contains(fmt.Sprint(failure), "the last one is busy") {
+				t.Errorf("%+v", failure)
+			}
+		})
+	}
+}
+
 func TestGatewayThatNeverAgrees(t *testing.T) {
 	for body, requests := range map[string]int{
-		`{"route":{"provider":"lobehub","model":"m","apiType":"openai","billed":true}}`: moves, `{"route":{"somethingNew":1}}`: 1, `{}`: 1,
+		`{"route":{"provider":"lobehub","model":"m","apiType":"openai","billed":true}}`: 2 + returns, `{"route":{"somethingNew":1}}`: 1, `{}`: 1,
 	} {
 		u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) {
 			out.Header().Set("Agent-Runtime-Gateway", "route")
@@ -229,6 +280,23 @@ func TestGatewayThatNeverAgrees(t *testing.T) {
 		_, err := u.Call(t.Context(), ask(paid("openai", "m", "v1")), none)
 		if refusalOf(t, err); len(w.said) != requests {
 			t.Errorf("%s: %d requests", body, len(w.said))
+		}
+	}
+	// Two instances with different channels, and one whose revisions never repeat.
+	for name, channels := range map[string]int{"two in turn": 2, "ever new revisions": 1} {
+		answers := 0
+		u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) {
+			answers++
+			route := paid("openai", "m", fmt.Sprint("v", answers))
+			route.ChannelId = fmt.Sprint("c-", answers%channels)
+			next, _ := protojson.Marshal(route)
+			out.Header().Set("Agent-Runtime-Gateway", "route")
+			out.WriteHeader(409)
+			_, _ = fmt.Fprintf(out, `{"route":%s}`, next)
+		})
+		_, err := u.Call(t.Context(), ask(paid("openai", "m", "v0")), none)
+		if refusalOf(t, err); len(w.said) != 1+channels+returns {
+			t.Errorf("%s: %d requests", name, len(w.said))
 		}
 	}
 	u, _, _ := lonely(t, nil, nil)

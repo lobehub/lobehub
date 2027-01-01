@@ -72,7 +72,8 @@
 //   - 409 with "Agent-Runtime-Gateway: route" and {"route": ModelRoute}, in protobuf's
 //     JSON form, when the body has to be built for another channel. The request
 //     comes again with the same Agent-Runtime-Llm-Call-Id, and the rest of the turn uses
-//     that route. Nothing may have been charged. With {"inlineImages": true}
+//     that route. Nothing may have been charged. There may be one such answer for
+//     every channel of the model. With {"inlineImages": true}
 //     beside the route the vendor could not download an image: the body is built
 //     again for that route with the images in it, and the turn keeps the route
 //     it had.
