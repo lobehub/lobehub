@@ -30,7 +30,7 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
 @Test func onALockedMacTheWindowsSaySoAndTakeNoInput() {
   var state = ProxyState()
   #expect(state.takesInput && state.notice == nil)
-  state.busy = true
+  state.limited = true
   #expect(state.takesInput && state.notice != nil)
   state.locked = true
   // Typing would go into the lock screen's password field.
@@ -97,7 +97,7 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   let fusion = FusionWindow(windowId: 0x4242, title: "Calculator")
   defer { fusion.window.close() }
   fusion.follow(WindowFrame(x: 100, y: 100, width: 323, height: 534))
-  fusion.setNotice("Someone is using that Mac: its windows are not brought forward for you")
+  fusion.setNotice("No virtual display there: pointing may reach the window in front")
   fusion.window.layoutIfNeeded()
   fusion.follow(WindowFrame(x: 120, y: 100, width: 323, height: 534))
   fusion.window.layoutIfNeeded()

@@ -254,7 +254,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     return pill
   }()
 
-  /// A line about the other Mac over the picture (someone is using it; no virtual display there);
+  /// A line about the other Mac over the picture (it is locked; no virtual display there);
   /// nil hides it. It never takes the pointer: clicks under it reach the window.
   public func setNotice(_ text: String?) {
     // A child (a menu, a panel) is too small to carry it; its window does.

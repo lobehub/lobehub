@@ -173,9 +173,6 @@ public final class ProxyAppController: NSObject {
     case let .windowPlacement(placement):
       state.limited = placement.mode == .inPlace
       for window in fusion.values { window.setNotice(notice) }
-    case let .peerActivity(activity):
-      state.busy = activity.active
-      for window in fusion.values { window.setNotice(notice) }
     case let .screenLock(lock):
       state.locked = lock.locked
       for window in fusion.values { window.setNotice(notice) }
@@ -278,8 +275,6 @@ public final class ProxyAppController: NSObject {
 struct ProxyState {
   /// The other Mac has no virtual display for the windows.
   var limited = false
-  /// Someone is using the other Mac.
-  var busy = false
   /// The other Mac is locked: its windows are not shown and typing would reach its password field.
   var locked = false
 
@@ -287,7 +282,6 @@ struct ProxyState {
 
   var notice: String? {
     if locked { return String(localized: "That Mac is locked: unlock it from its own viewer to use its windows") }
-    if busy { return String(localized: "Someone is using that Mac: its windows are not brought forward for you") }
     if limited { return String(localized: "No virtual display there: pointing may reach the window in front") }
     return nil
   }

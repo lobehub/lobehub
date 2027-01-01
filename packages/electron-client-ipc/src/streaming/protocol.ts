@@ -166,8 +166,6 @@ const windowingSchemas = [
     ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
     type: z.literal('app-audio'),
   }),
-  /** Someone is using the streamed Mac: its windows are not raised for the viewer meanwhile. */
-  z.object({ active: z.boolean(), type: z.literal('peer-activity') }),
 ] as const;
 
 const deviceScreenSchema = z.object({
