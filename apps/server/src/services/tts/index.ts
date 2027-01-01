@@ -28,6 +28,15 @@ export const INLINE_TTS_AUDIO_FORMATS = ['mp3', 'opus', 'aac'] as const;
  */
 export const INLINE_TTS_MAX_INPUT_CHARACTERS = 4096;
 
+/** Upper bound for reference audio uploaded for voice cloning (matches MiniMax's 20 MB cap). */
+export const MAX_VOICE_CLONE_AUDIO_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Inline base64 cap for tRPC voice cloning: base64 expands bytes by ~4/3, so 3 MB of audio
+ * stays well inside the ~4.5 MB serverless request body limit.
+ */
+export const MAX_INLINE_VOICE_CLONE_AUDIO_BYTES = 3 * 1024 * 1024;
+
 const INLINE_INPUT_CAPPED_PROVIDERS = new Set<string>([
   ModelProvider.DoubaoSpeech,
   ModelProvider.ElevenLabs,
@@ -60,6 +69,26 @@ export interface TTSSynthesizeResult {
   format: TTSAudioFormat;
   mimeType: string;
   usage?: ModelUsage;
+}
+
+export interface TTSCloneVoiceRequest {
+  audio: ArrayBuffer | Uint8Array;
+  description?: string;
+  fileName?: string;
+  mimeType?: string;
+  model?: string;
+  name: string;
+  provider: string;
+  text?: string;
+  voiceId?: string;
+}
+
+export interface TTSCloneVoiceResult {
+  demoAudio?: string;
+  model?: string;
+  name: string;
+  provider: string;
+  voiceId: string;
 }
 
 /** The request itself is invalid: a bad parameter, or a provider without TTS. */
@@ -182,6 +211,23 @@ export const resolveTTSModelRef = (
 };
 
 /**
+ * Resolve the target provider and optional model for voice cloning. An explicit provider wins;
+ * otherwise `model` splits `provider/model` or resolves via its built-in card, defaulting to MiniMax.
+ */
+export const resolveVoiceCloneTarget = (
+  provider?: string,
+  model?: string,
+): { model?: string; provider: string } => {
+  const cleanProvider = provider?.trim();
+  const cleanModel = model?.trim();
+
+  if (cleanProvider) return { ...(cleanModel ? { model: cleanModel } : {}), provider: cleanProvider };
+  if (cleanModel) return resolveTTSModelRef(cleanModel);
+
+  return { provider: ModelProvider.Minimax };
+};
+
+/**
  * Text-to-speech shared by the tRPC router and the public OpenAPI route: validates the
  * params against the model card, then synthesizes through the user's model runtime, whose
  * hooks reserve, settle and release the spend.
@@ -275,6 +321,67 @@ export class TTSService {
       format: result.format,
       mimeType: TTS_AUDIO_MIME_TYPES[result.format],
       usage: result.usage,
+    };
+  }
+
+  async cloneVoice(request: TTSCloneVoiceRequest): Promise<TTSCloneVoiceResult> {
+    const provider = request.provider.trim();
+    const name = request.name.trim();
+    if (!name) {
+      throw new TTSRequestError('Voice name is required.', 'invalid_params');
+    }
+
+    const byteLength = request.audio.byteLength;
+    if (byteLength === 0) {
+      throw new TTSRequestError('Reference audio is empty.', 'invalid_params');
+    }
+    if (byteLength > MAX_VOICE_CLONE_AUDIO_BYTES) {
+      throw new TTSRequestError(
+        `Reference audio is limited to ${MAX_VOICE_CLONE_AUDIO_BYTES / 1024 / 1024} MB.`,
+        'invalid_params',
+      );
+    }
+
+    let runtime: ModelRuntime;
+    try {
+      runtime = await initModelRuntimeFromDB(this.db, this.userId, provider, this.workspaceId);
+    } catch (error) {
+      if (isRecord(error) && typeof error.errorType === 'string' && !(error instanceof Error)) {
+        throw toProviderError(error, provider);
+      }
+      throw error;
+    }
+
+    let result: Awaited<ReturnType<typeof runtime.cloneVoice>>;
+    try {
+      result = await runtime.cloneVoice(
+        {
+          audio: request.audio,
+          description: request.description,
+          fileName: request.fileName,
+          mimeType: request.mimeType,
+          model: request.model,
+          name,
+          text: request.text,
+          voiceId: request.voiceId,
+        },
+        { metadata: { trigger: RequestTrigger.Tts }, user: this.userId },
+      );
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TRPCError') throw error;
+      throw toProviderError(error, provider);
+    }
+
+    if (!result) {
+      throw new TTSRequestError(
+        `Provider "${provider}" does not support voice cloning.`,
+        'unsupported_provider',
+      );
+    }
+
+    return {
+      ...result,
+      provider,
     };
   }
 

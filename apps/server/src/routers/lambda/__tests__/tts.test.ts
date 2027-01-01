@@ -11,9 +11,13 @@ vi.mock('@/database/core/db-adaptor', () => ({
   }),
 }));
 
+const cloneVoiceMock = vi.fn();
 const textToSpeechMock = vi.fn();
 vi.mock('@/server/modules/ModelRuntime', () => ({
-  initModelRuntimeFromDB: vi.fn(async () => ({ textToSpeech: textToSpeechMock })),
+  initModelRuntimeFromDB: vi.fn(async () => ({
+    cloneVoice: cloneVoiceMock,
+    textToSpeech: textToSpeechMock,
+  })),
 }));
 
 const findByIdAndProviderMock = vi.fn();
@@ -28,6 +32,11 @@ const caller = ttsRouter.createCaller({ jwtPayload: { userId: 'u1' }, userId: 'u
 const usage = { cost: 0.000_075, inputCharacters: 5 };
 
 beforeEach(() => {
+  cloneVoiceMock.mockResolvedValue({
+    model: 'speech-2.8-turbo',
+    name: 'My Character',
+    voiceId: 'lobe0_1234567890abcdef',
+  });
   textToSpeechMock.mockResolvedValue({
     audio: new Uint8Array([1, 2, 3]).buffer,
     format: 'opus',
@@ -444,5 +453,113 @@ describe('ttsRouter.synthesize provider resolution', () => {
       'openai',
       undefined,
     );
+  });
+});
+
+describe('ttsRouter.cloneVoice', () => {
+  const sampleBase64 = Buffer.from([1, 2, 3, 4]).toString('base64');
+
+  it('decodes audioBase64 and forwards payload to the resolved runtime', async () => {
+    const res = await caller.cloneVoice({
+      audioBase64: sampleBase64,
+      fileName: 'clip.mp3',
+      mimeType: 'audio/mpeg',
+      name: 'My Character',
+      provider: 'minimax',
+      text: '试听一句',
+    });
+
+    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+      'minimax',
+      undefined,
+    );
+    expect(cloneVoiceMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileName: 'clip.mp3',
+        mimeType: 'audio/mpeg',
+        name: 'My Character',
+        text: '试听一句',
+      }),
+      { metadata: { trigger: 'tts' }, user: 'u1' },
+    );
+    expect(res).toEqual({
+      model: 'speech-2.8-turbo',
+      name: 'My Character',
+      provider: 'minimax',
+      voiceId: 'lobe0_1234567890abcdef',
+    });
+  });
+
+  it('infers provider from a provider-prefixed model reference', async () => {
+    await caller.cloneVoice({
+      audioBase64: sampleBase64,
+      model: 'fishaudio/s2.1-pro',
+      name: 'Fish Clone',
+    });
+
+    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+      'fishaudio',
+      undefined,
+    );
+    expect(cloneVoiceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 's2.1-pro', name: 'Fish Clone' }),
+      expect.anything(),
+    );
+  });
+
+  it('defaults to minimax when neither provider nor model is specified', async () => {
+    await caller.cloneVoice({
+      audioBase64: sampleBase64,
+      name: 'Default Clone',
+    });
+
+    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+      'minimax',
+      undefined,
+    );
+  });
+
+  it('rejects malformed base64 with BAD_REQUEST', async () => {
+    await expect(
+      caller.cloneVoice({
+        audioBase64: 'not-valid-base64!!!',
+        name: 'Bad Audio',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(cloneVoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('returns NOT_IMPLEMENTED when the provider runtime does not implement cloneVoice', async () => {
+    cloneVoiceMock.mockResolvedValueOnce(undefined);
+
+    await expect(
+      caller.cloneVoice({
+        audioBase64: sampleBase64,
+        name: 'Unsupported',
+        provider: 'openai',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+  });
+
+  it('maps rate limit provider errors to TOO_MANY_REQUESTS', async () => {
+    cloneVoiceMock.mockRejectedValueOnce({
+      error: { message: 'too many requests' },
+      errorType: 'RateLimitExceeded',
+      provider: 'minimax',
+    });
+
+    await expect(
+      caller.cloneVoice({
+        audioBase64: sampleBase64,
+        name: 'Rate Limited',
+        provider: 'minimax',
+      }),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
   });
 });

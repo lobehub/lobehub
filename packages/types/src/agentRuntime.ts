@@ -14,6 +14,8 @@ export interface RouterRuntimeRequestContext {
    * derive per-request channel options such as a sticky-session header.
    */
   metadata?: Record<string, unknown>;
+  /** Runtime method being invoked (e.g. `chat`, `textToSpeech`, `cloneVoice`). */
+  method?: string;
   model?: string;
   pricingContext?: ModelPricingContext;
 }

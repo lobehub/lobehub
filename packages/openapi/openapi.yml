@@ -28922,6 +28922,204 @@ paths:
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"
+  /api/v1/audio/voices/clone:
+    post:
+      operationId: audio.cloneVoice
+      description: >-
+        Clone a custom voice from a reference audio sample
+        (`multipart/form-data`). Upload the clean speech clip as `file` (up to
+        20 MB) with `name` and optional `provider` (`minimax`, `fishaudio`,
+        `elevenlabs`), `model`, `text`, `description`, or `voice_id`. Returns `{
+        voiceId, name, provider, model?, demoAudio? }`; pass `voiceId` as
+        `voice` to `/api/v1/audio/speech`.
+
+
+        **API key scopes:** `generation:write`.
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              properties:
+                description:
+                  description: Optional description of the voice.
+                  type: string
+                file:
+                  description: Reference audio clip (mp3, wav, m4a, ogg).
+                  format: binary
+                  type: string
+                model:
+                  description: Optional target TTS model, e.g. `speech-2.8-turbo`.
+                  type: string
+                name:
+                  description: Display name for the cloned voice.
+                  type: string
+                provider:
+                  description: TTS provider id, e.g. `minimax`, `fishaudio`, `elevenlabs`.
+                  type: string
+                text:
+                  description: Optional transcript or preview text.
+                  type: string
+                voice_id:
+                  description: Optional custom voice id (for providers that accept one).
+                  type: string
+              required:
+                - file
+                - name
+              type: object
+        required: true
+      summary: Clone a voice from reference audio
+      tags:
+        - audio
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  demoAudio:
+                    type: string
+                  model:
+                    type: string
+                  name:
+                    type: string
+                  provider:
+                    type: string
+                  voiceId:
+                    type: string
+                required:
+                  - name
+                  - provider
+                  - voiceId
+              example:
+                model: speech-2.8-turbo
+                name: Character Voice
+                provider: minimax
+                voiceId: lobe0_1a2b3c4d5e6f7a8b
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Authentication required
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Insufficient permission
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Payload too large
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Rate limit exceeded
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Internal server error
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Not available on this deployment
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+      x-required-scopes:
+        - generation:write
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/chat:
     post:
       operationId: chat.create

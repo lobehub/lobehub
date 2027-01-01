@@ -7,6 +7,8 @@ import type {
   ASRPayload,
   ChatMethodOptions,
   ChatStreamPayload,
+  CloneVoiceOptions,
+  CloneVoicePayload,
   CreateImageMethodOptions,
   CreateImagePayload,
   CreateMusicOptions,
@@ -708,6 +710,19 @@ export const createRouterRuntime = ({
           metadata: options?.metadata,
           method: 'embeddings',
           pricingContext: options?.pricingContext,
+          user: options?.user,
+        },
+        options?.signal,
+      );
+    }
+
+    async cloneVoice(payload: CloneVoicePayload, options?: CloneVoiceOptions) {
+      return this.runWithFallback(
+        payload.model ?? '',
+        (runtime) => runtime.cloneVoice!(payload, options),
+        {
+          metadata: options?.metadata,
+          method: 'cloneVoice',
           user: options?.user,
         },
         options?.signal,
