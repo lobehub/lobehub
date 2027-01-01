@@ -110,6 +110,17 @@ describe('protected credential root pathGuard', () => {
       ),
     ).rejects.toThrow(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
 
+    // Recursive grep on parent directory `~/.lobehub` must also be blocked.
+    await expect(
+      assertOutsideProtectedRoots(
+        localSystemToolGuardedPaths('grepContent', {
+          path: path.join(tmpDir, '.lobehub'),
+          pattern: 'secret',
+        }),
+        roots,
+      ),
+    ).rejects.toThrow(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
+
     await expect(
       assertOutsideProtectedRoots(
         localSystemToolGuardedPaths('editLocalFile', {

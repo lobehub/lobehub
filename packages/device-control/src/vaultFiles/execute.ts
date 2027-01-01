@@ -18,10 +18,43 @@ export interface ExecuteOwnCredentialCommandOptions {
   vaultFilesRootDir?: string;
 }
 
+const collectJsonStrings = (value: unknown, out: Set<string>, budget: { left: number }): void => {
+  if (budget.left <= 0 || value === null || value === undefined) return;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length >= MIN_FILE_REDACTION_LENGTH) {
+      out.add(trimmed);
+      budget.left -= 1;
+    }
+    for (const line of value.split(/\r?\n/)) {
+      if (budget.left <= 0) break;
+      const candidate = line.trim();
+      if (candidate.length >= MIN_FILE_REDACTION_LENGTH) {
+        out.add(candidate);
+        budget.left -= 1;
+      }
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (budget.left <= 0) break;
+      collectJsonStrings(item, out, budget);
+    }
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const v of Object.values(value as Record<string, unknown>)) {
+      if (budget.left <= 0) break;
+      collectJsonStrings(v, out, budget);
+    }
+  }
+};
+
 /**
- * Extract full text and non-trivial lines from staged credential files so
- * stdout/stderr redaction scrubs leaked file secrets (e.g. `cat "$FILE"` or
- * `jq -r .private_key "$FILE"`).
+ * Extract full text, non-trivial lines, KV values, and JSON string fields from
+ * staged credential files so stdout/stderr redaction scrubs leaked file secrets
+ * even when a command extracts a single field (e.g. `jq -r .private_key "$FILE"`).
  */
 const extractFileRedactionValues = (files: readonly VaultFileInput[]): string[] => {
   const values = new Set<string>();
@@ -35,8 +68,20 @@ const extractFileRedactionValues = (files: readonly VaultFileInput[]): string[] 
       const candidate = line.trim();
       if (candidate.length >= MIN_FILE_REDACTION_LENGTH) {
         values.add(candidate);
+        // Also extract RHS of `KEY=VALUE` / `key: value` lines.
+        const kv = /^[^=:#\s]+\s*[:=]\s*["']?(.+?)["']?$/.exec(candidate);
+        if (kv?.[1] && kv[1].trim().length >= MIN_FILE_REDACTION_LENGTH) {
+          values.add(kv[1].trim());
+        }
         lineCount += 1;
         if (lineCount >= MAX_REDACTION_LINES_PER_FILE) break;
+      }
+    }
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        collectJsonStrings(JSON.parse(trimmed), values, { left: MAX_REDACTION_LINES_PER_FILE });
+      } catch {
+        // Not valid JSON; line-based extraction above still applies.
       }
     }
   }

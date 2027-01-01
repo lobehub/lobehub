@@ -70,6 +70,40 @@ describe('executeOwnCredentialCommand', () => {
     ).rejects.toThrow(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
   });
 
+  it('redacts individual JSON string fields extracted from a single-line JSON credential file', async () => {
+    const jsonFile = JSON.stringify({
+      client_email: 'bot@example.iam.gserviceaccount.com',
+      private_key: 'super-secret-json-private-key-999',
+    });
+    const result = await executeOwnCredentialCommand(
+      {
+        command:
+          process.platform === 'win32'
+            ? 'echo %GOOGLE_APPLICATION_CREDENTIALS%'
+            : "node -e \"const d=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); process.stdout.write(d.private_key)\"",
+        env: {},
+        files: [
+          {
+            contentBase64: Buffer.from(jsonFile, 'utf8').toString('base64'),
+            envName: 'GOOGLE_APPLICATION_CREDENTIALS',
+            fileName: 'sa.json',
+            key: 'gcp-json',
+          },
+        ],
+        operationId: 'op_json_1',
+        sandbox: false,
+        sandboxNetwork: false,
+      },
+      { vaultFilesRootDir: vaultRoot },
+    );
+
+    expect(result.success).toBe(true);
+    if (process.platform !== 'win32') {
+      expect(result.stdout).toBe('[redacted]');
+      expect(result.stdout).not.toContain('super-secret-json-private-key-999');
+    }
+  });
+
   it('cleans up staged files even when the command fails with non-zero exit code', async () => {
     const result = await executeOwnCredentialCommand(
       {

@@ -216,14 +216,24 @@ export const localSystemToolGuardedPaths = (apiName: string, args: unknown): Gua
     }
     case 'searchFiles':
     case 'searchLocalFiles': {
-      const explicit = [...at(p.directory, cwd), ...at(p.scope, cwd), ...at(p.path, cwd)];
-      return explicit.length > 0 ? explicit : at(cwd);
+      const explicit = [
+        ...at(p.directory, cwd, true),
+        ...at(p.scope, cwd, true),
+        ...at(p.path, cwd, true),
+      ];
+      return explicit.length > 0 ? explicit : at(cwd, undefined, true);
     }
     case 'globFiles':
     case 'globLocalFiles':
     case 'grepContent': {
-      const explicit = [...at(p.path, cwd), ...at(p.scope, cwd), ...at(p.directory, cwd)];
-      return explicit.length > 0 ? [...explicit, ...at(cwd)] : at(cwd);
+      const explicit = [
+        ...at(p.path, cwd, true),
+        ...at(p.scope, cwd, true),
+        ...at(p.directory, cwd, true),
+      ];
+      return explicit.length > 0
+        ? [...explicit, ...at(cwd, undefined, true)]
+        : at(cwd, undefined, true);
     }
     default: {
       return [];
