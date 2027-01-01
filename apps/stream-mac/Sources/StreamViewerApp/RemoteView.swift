@@ -108,7 +108,7 @@ public final class RemoteView: NSView {
     CATransaction.commit()
   }
 
-  private let display = AVSampleBufferDisplayLayer()
+  let display = AVSampleBufferDisplayLayer()
   /// The last picture, blurred and stretched to fill, over the stream while the window takes a new
   /// source's shape: no black bars while it resizes, whatever the new stream sends first.
   private let cover = CALayer()
@@ -179,6 +179,7 @@ public final class RemoteView: NSView {
       display.masksToBounds = false
       display.videoGravity = windowId == nil ? .resizeAspect : .resize
     }
+    display.mask?.frame = display.bounds
     CATransaction.commit()
   }
 

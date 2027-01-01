@@ -228,6 +228,8 @@ const cases: {
   name: string;
   /** Why it never starts on the Go engine. */
   reason?: NewTopicOutcome;
+  /** What a share brings, where that is not what an agent that is set to the Go engine starts on. */
+  shared?: 'legacy';
   start: () => Promise<Started>;
 }[] = [
   { engine: 'go-v1', name: 'web and desktop', start: () => composer({}, capable) },
@@ -251,6 +253,8 @@ const cases: {
       const run = await new RunRestService(db, userId).createRun({ agentId, input: prompt });
       return { operationId: run.id ?? undefined, topicId: run.topicId };
     },
+    // Its caller cannot follow a run of the Go engine yet, and did not ask for one.
+    shared: 'legacy',
   },
   {
     // Its caller starts the run and answers its tools.
@@ -411,16 +415,19 @@ describe('an agent nobody chose an engine for', () => {
     expect(counted).toEqual([]);
   });
 
-  it.each(cases)('$name → $engine, with a share of all', async ({ engine, start }) => {
-    gate.rollout['new-topics'] = 100;
-    expect(await startedOn(start)).toBe(engine);
-    expect(counted).toEqual(engine === 'go-v1' ? ['rollout'] : []);
-    expect((await newTopic())!.metadata?.harnessUpgrade).toEqual(
-      engine === 'go-v1'
-        ? { at: expect.any(String), by: 'new-topics', source: 'rollout', to: 'go-v1' }
-        : undefined,
-    );
-  });
+  it.each(cases.map(({ shared, ...entry }) => ({ ...entry, engine: shared ?? entry.engine })))(
+    '$name → $engine, with a share of all',
+    async ({ engine, start }) => {
+      gate.rollout['new-topics'] = 100;
+      expect(await startedOn(start)).toBe(engine);
+      expect(counted).toEqual(engine === 'go-v1' ? ['rollout'] : []);
+      expect((await newTopic())!.metadata?.harnessUpgrade).toEqual(
+        engine === 'go-v1'
+          ? { at: expect.any(String), by: 'new-topics', source: 'rollout', to: 'go-v1' }
+          : undefined,
+      );
+    },
+  );
 });
 
 describe('while no new topic may start there', () => {

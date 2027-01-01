@@ -82,3 +82,14 @@ LobeHub 使用 Redis 作为高性能缓存和会话存储服务。配置 Redis �
 每个 Edge Config 配置项单独存为一个字符串键 `edge-config:<配置项名>`（例如 `edge-config:assistant_whitelist`），值是该配置项的 JSON。键不存在表示该配置项未设置。无法读取（连不上、超时或认证失败）时，读取会失败，各功能按 Edge Config 读取出错时的方式降级，之后几秒内不再访问该 Redis。某个配置项的值不是合法 JSON 时，只把该项按未设置处理。两种情况都会记录警告。
 
 请指向非集群模式的地址或单分片的存储；客户端不会在集群分片之间路由键。
+
+## Agent Runtime Redis
+
+### `AGENT_RUNTIME_REDIS_URL`
+
+- 类型：可选
+- 描述：Go 版 Agent 引擎存放进行中运行的 Redis 的连接 URL，只能从内网访问。服务端把 Webhook 调用和 MCP 事件的合并窗口存在这里，也可以把该引擎进行中运行的相关数据存在这里。`REDIS_*` 选项和 `REDIS_PREFIX` 键前缀都不作用于它，因此认证信息要写在 URL 里，需要 TLS 时使用 `rediss://`。这个 URL 里的账号可以和引擎用的不同，它需要能读写 `inbound-webhook:*` 和 `agent:*` 键，并能使用发布订阅频道。
+- 默认值：合并窗口存放在 `REDIS_URL`；没有配置 `REDIS_URL` 时存放在每个服务进程的内存里
+- 示例：`rediss://lobehub:password@agent-runtime-redis.example.com:6379`
+
+只有在运行 Go 版 Agent 引擎、并且想让两者共用一个 Redis 时才需要配置。集群模式的存储需要由同一个地址提供全部槽位，例如 Amazon ElastiCache Serverless。

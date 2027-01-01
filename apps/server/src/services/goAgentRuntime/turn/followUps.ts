@@ -71,8 +71,8 @@ export class TurnFollowUps {
   private async give(operation: HostOperation, entry: QueuedFollowUp, queued = 0): Promise<Given> {
     const { db, signal, stores } = this.services;
     const store = stores.storeOf(operation);
-    const { agentSender, request } = entry;
-    if (agentSender) {
+    const { agentSender, externalOrigin, request } = entry;
+    if (agentSender || externalOrigin) {
       // From here on the turn does not only answer what its user typed.
       const model = new AgentOperationModel(
         db,
@@ -98,6 +98,7 @@ export class TurnFollowUps {
           metadataJson: JSON.stringify({
             ...buildUserTurnMetadata({
               agentSender,
+              externalOrigin,
               steer: true,
               trigger: request.trigger ?? RequestTrigger.Chat,
             }),
@@ -146,7 +147,7 @@ export class TurnFollowUps {
     const marked = await newestTurn(
       // What a turn was given is not kept any longer. It saves reading all of a long topic.
       gte(agentOperations.createdAt, new Date(Date.now() - 2 * steerKeptMs)),
-      sql`${agentOperations.metadata} #> '{turn,hostStore}' is not null`,
+      sql`COALESCE(${agentOperations.metadata} #>> '{turn,hostStore}', '') <> ''`,
     );
     return [...new Set([stores.main, ...(marked ? [stores.storeOf(marked)] : [])])];
   }
@@ -257,6 +258,11 @@ export class TurnFollowUps {
         }),
       );
     return 'queued';
+  }
+
+  /** Whether this turn could take the message in, by the settings it started with. */
+  async couldJoin(turnId: string, entry: QueuedFollowUp) {
+    return this.joins(await findTurn(this.services.db, turnId), entry);
   }
 
   private joins = async (operation: HostOperation, entry: QueuedFollowUp) =>

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { InboundWebhookDeliveryPlanSnapshot, SignalItem } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
-import { and, asc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, not, or, sql } from 'drizzle-orm';
 
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
@@ -15,9 +15,21 @@ import { getInboundWebhookKind } from './kinds';
 export const WEBHOOK_WAKE_LEASE_MS = 5 * 60_000;
 export const WEBHOOK_WAKE_RENEW_MS = 30_000;
 
+/** The live run a claimed batch was handed to, until it is known whether the run took it in. */
+export interface WebhookSteer {
+  /** When it was handed over (ms). */
+  at: number;
+  /** Where its results go, for the delivery log. */
+  deliveryPlan?: InboundWebhookDeliveryPlanSnapshot;
+  operationId: string;
+  topicId: string;
+}
+
 export interface WebhookSignalClaim {
   batch: SignalItem[];
   row: InboundWebhookView;
+  /** Set once the batch goes to a live run instead of starting one. */
+  steer?: WebhookSteer;
   token: string;
   truncated: boolean;
 }
@@ -25,7 +37,14 @@ export interface WebhookSignalClaim {
 const tokenOf = sql<string>`${signals.metadata} #>> '{extra,inboundWebhookWake,token}'`;
 const leaseUntil = sql<number>`coalesce((${signals.metadata} #>> '{extra,inboundWebhookWake,leaseUntil}')::bigint, 0)`;
 const withoutClaim = sql`jsonb_set(${signals.metadata}, '{extra}', coalesce(${signals.metadata}->'extra', '{}'::jsonb) - 'inboundWebhookWake')`;
-const claimMetadata = (claim: { leaseUntil: number; token: string; truncated: boolean }) =>
+/** Not handed to a live run that may still take it in (see `steer.ts`). */
+export const notSteered = sql`${signals.metadata} #> '{extra,inboundWebhookWake,steer}' is null`;
+const claimMetadata = (claim: {
+  leaseUntil: number;
+  steer?: WebhookSteer;
+  token: string;
+  truncated: boolean;
+}) =>
   sql`jsonb_set(${signals.metadata}, '{extra}', coalesce(${signals.metadata}->'extra', '{}'::jsonb) || jsonb_build_object('inboundWebhookWake', ${JSON.stringify(claim)}::jsonb))`;
 
 export interface ClaimWebhookSignalsOptions {
@@ -73,7 +92,7 @@ export async function claimWebhookSignals(
     const candidates = await tx
       .select()
       .from(signals)
-      .where(and(waiting, sql`${leaseUntil} <= ${now}`))
+      .where(and(waiting, notSteered, sql`${leaseUntil} <= ${now}`))
       .orderBy(asc(signals.occurredAt), asc(signals.createdAt))
       .limit(10_000)
       .for('update', { skipLocked: true });
@@ -127,14 +146,16 @@ export async function claimWebhookSignals(
 export async function renewWebhookSignalClaim(
   db: LobeChatDatabase,
   claim: WebhookSignalClaim,
+  leaseMs = WEBHOOK_WAKE_LEASE_MS,
 ): Promise<boolean> {
   const rows = await db
     .update(signals)
     .set({
       metadata: claimMetadata({
+        ...(claim.steer && { steer: claim.steer }),
         token: claim.token,
         truncated: claim.truncated,
-        leaseUntil: Date.now() + WEBHOOK_WAKE_LEASE_MS,
+        leaseUntil: Date.now() + leaseMs,
       }),
     })
     .where(
@@ -152,6 +173,44 @@ export async function renewWebhookSignalClaim(
   return rows.length === claim.batch.length;
 }
 
+/** The batches of a webhook that live runs were given and nobody has settled yet, oldest first. */
+export async function readSteeredClaims(
+  db: LobeChatDatabase,
+  row: InboundWebhookView,
+): Promise<WebhookSignalClaim[]> {
+  const rows = await db
+    .select()
+    .from(signals)
+    .where(
+      and(
+        eq(signals.userId, row.userId),
+        eq(signals.scopeKey, `inbound-webhook:${row.id}`),
+        inArray(signals.status, ['pending', 'failed']),
+        not(notSteered),
+        // Its wake is still handing it over.
+        sql`${leaseUntil} <= ${Date.now()}`,
+      ),
+    )
+    .orderBy(asc(signals.occurredAt), asc(signals.createdAt));
+  const claims = new Map<string, WebhookSignalClaim>();
+  for (const signal of rows) {
+    const wake = signal.metadata.extra?.inboundWebhookWake as
+      { steer: WebhookSteer; token: string; truncated?: boolean } | undefined;
+    if (!wake) continue;
+    const claim = claims.get(wake.token);
+    if (claim) claim.batch.push(signal);
+    else
+      claims.set(wake.token, {
+        batch: [signal],
+        row,
+        steer: wake.steer,
+        token: wake.token,
+        truncated: !!wake.truncated,
+      });
+  }
+  return [...claims.values()];
+}
+
 /** Short, database-only settlement; an obsolete worker cannot change a reclaimed signal. */
 export async function settleWebhookSignals(
   db: LobeChatDatabase,
@@ -164,6 +223,8 @@ export async function settleWebhookSignals(
     deliveryPlan?: InboundWebhookDeliveryPlanSnapshot;
     operationId?: string;
     requireLiveClaim?: boolean;
+    /** A live run took the batch in; kept apart from an earlier `defer` like an accepted wake. */
+    steered?: boolean;
     topicId?: string;
   } = {},
 ) {
@@ -224,7 +285,7 @@ export async function settleWebhookSignals(
               : 'skip',
         // A deferred wake spends no attempt. Keep the later successful
         // admission distinct from its existing defer decision.
-        pipelineVersion: `inbound-webhook@1:attempt-${signal.attempts}${run.requireLiveClaim ? ':wake' : ''}`,
+        pipelineVersion: `inbound-webhook@1:attempt-${signal.attempts}${run.requireLiveClaim ? ':wake' : run.steered ? ':steer' : ''}`,
         scopeKey: `inbound-webhook:${claim.row.id}`,
         signalId: signal.id,
         topicId: topicId ?? null,

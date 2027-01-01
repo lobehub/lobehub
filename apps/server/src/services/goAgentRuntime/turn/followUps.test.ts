@@ -166,6 +166,24 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     });
   });
 
+  it("hands an outside event over with its source, and not as the user's own", async () => {
+    const externalOrigin = { kind: 'generic', provider: 'webhook', resourceId: 'w' } as never;
+    const event = entry('event-1', { externalOrigin, joinOnly: true });
+    const followUps = new TurnFollowUps(services);
+    expect(await followUps.couldJoin(turnId, event)).toBe(true);
+    expect(await followUps.couldJoin(turnId, withFile('event-2'))).toBe(false);
+    expect(await appendBoundFollowUp(ctx, turnId, { entry: event, scope })).toBe('queued');
+    const [signal] = signals(services);
+    expect(JSON.parse(signal.metadataJson)).toMatchObject({ externalOrigin, steer: true });
+    expect(inTurn()).toEqual(['event-1']);
+    expect(await listed()).toEqual([]);
+    const [operation] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId));
+    expect(operation.metadata).toMatchObject({ channelRun: { requesterAuthored: false } });
+  });
+
   it('keeps the messages of two conversations apart, whatever their clients call them', async () => {
     const [topicId, otherTurn] = ['host-topic-2', turnId.replace(/.$/, 'e')];
     await db.insert(topics).values({ agentId: ids.agent, id: topicId, userId: ids.user });

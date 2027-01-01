@@ -1,5 +1,5 @@
 import type { Steer } from '@lobechat/proto/agent-runtime/signal';
-import type { AgentSenderMetadata } from '@lobechat/types';
+import type { AgentSenderMetadata, ExternalOriginMetadata } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { redisService } from '@/server/services/redis';
@@ -51,13 +51,15 @@ export const steersReturned = async (store: HostStore, turnId: string) =>
 
 /** A steer is only given to a turn with the same settings, so this is what was sent. */
 export function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowUp {
-  const { agentSender } = JSON.parse(steer.metadataJson || '{}') as {
+  const { agentSender, externalOrigin } = JSON.parse(steer.metadataJson || '{}') as {
     agentSender?: AgentSenderMetadata;
+    externalOrigin?: ExternalOriginMetadata;
   };
   const { groupId, scope } = operation.appContext ?? {};
   return {
     agentSender,
     createdAt: Number(steer.sentAtMs),
+    ...(externalOrigin && { externalOrigin }),
     followUpMode: 'steer',
     id: steer.id,
     ...(steer.joinOnly && { joinOnly: true as const }),

@@ -154,6 +154,30 @@ describe('webhook command', () => {
       expect(text).toContain('never');
     });
 
+    it('says a webhook posts to Channels the caller is not in', async () => {
+      const visible = {
+        channelId: 'chn_1',
+        channelTitle: 'Eng',
+        enabled: true,
+        id: 'rt_1',
+        instructions: '',
+        projectId: null,
+        threadId: null,
+        threadTitle: null,
+      };
+      mockTrpcClient.inboundWebhook.list.query.mockResolvedValue([
+        generic({ canConfigure: false, hiddenRouteCount: 1, name: 'one hidden' }),
+        generic({ hiddenRouteCount: 2, name: 'mixed', routes: [visible] }),
+      ]);
+
+      await run('list');
+
+      const lines = output().split('\n');
+      expect(lines.find((line) => line.includes('one hidden'))).toContain('(hidden channel)');
+      expect(lines.find((line) => line.includes('mixed'))).toContain('3 active Channel routes');
+      expect(output()).not.toContain('New topic per call');
+    });
+
     it('asks the server for one agent', async () => {
       mockTrpcClient.inboundWebhook.list.query.mockResolvedValue([generic()]);
 
@@ -237,6 +261,14 @@ describe('webhook command', () => {
       expect(text).not.toMatch(/Fallback/);
       expect(text).toContain('Direct channel: (every call)');
       expect(text).toContain('Alerts: Failures only');
+    });
+
+    it('counts the active routes whose Channels the caller cannot see', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({ canConfigure: false, hiddenRouteCount: 2 }),
+      );
+      await run('view', ID);
+      expect(output()).toMatch(/Channels\s+2 active in Channels you cannot see/);
     });
 
     it('shows the fixed identifier next to the name, and the identifier when unnamed', async () => {

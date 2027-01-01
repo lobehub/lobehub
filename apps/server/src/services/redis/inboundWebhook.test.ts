@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { inboundWebhook } from './inboundWebhook';
 
-const getRedisServiceClient = vi.hoisted(() => vi.fn());
-vi.mock('./client', () => ({ getRedisServiceClient }));
+const { getEngineRedisClient, getRedisServiceClient } = vi.hoisted(() => ({
+  getEngineRedisClient: vi.fn(),
+  getRedisServiceClient: vi.fn(),
+}));
+vi.mock('./client', () => ({ getEngineRedisClient, getRedisServiceClient }));
 
 let domain: typeof inboundWebhook;
 const store = new Map<string, number>();
@@ -125,5 +128,60 @@ describe('inbound webhook delivery counter', () => {
   it('does not count without Redis, leaving the limit unenforced', async () => {
     getRedisServiceClient.mockResolvedValue(undefined);
     expect(await domain.countDelivery('webhook')).toBeUndefined();
+  });
+});
+
+describe('merge windows of a webhook group', () => {
+  const enter = (group = 'group') => domain.enterWakeWindow('webhook', group);
+
+  it('answers the first delivery at once and merges later ones per 10 seconds', async () => {
+    getRedisServiceClient.mockResolvedValue(null);
+    expect(await enter()).toBe(0);
+    vi.advanceTimersByTime(4000);
+    // Asks for the wake at the end of the window; the others go along with it.
+    expect(await enter()).toBe(6000);
+    vi.advanceTimersByTime(3000);
+    expect(await enter()).toBeUndefined();
+    expect(await enter('other')).toBe(0);
+    // That wake opened the next window.
+    vi.advanceTimersByTime(5000);
+    expect(await enter()).toBe(8000);
+    expect(await enter()).toBeUndefined();
+    // Nothing came in for a whole window.
+    vi.advanceTimersByTime(18_000);
+    expect(await enter()).toBe(0);
+  });
+
+  it('asks for a wake again after one could not be queued', async () => {
+    getRedisServiceClient.mockResolvedValue(null);
+    expect(await enter()).toBe(0);
+    await domain.leaveWakeWindow('webhook', 'group');
+    expect(await enter()).toBe(0);
+  });
+
+  it('keeps them in the Agent Runtime Redis, and in the main one only without it', async () => {
+    const agentRuntime = { del: vi.fn(), eval: vi.fn(async () => 2500) };
+    const main = { del: vi.fn(), eval: vi.fn(async () => -1) };
+    getRedisServiceClient.mockResolvedValue(main);
+    getEngineRedisClient.mockResolvedValue(agentRuntime);
+    expect(await enter()).toBe(2500);
+    expect(agentRuntime.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      'inbound-webhook:wake_window:v1:webhook:group',
+      10_000,
+    );
+    expect(main.eval).not.toHaveBeenCalled();
+
+    getEngineRedisClient.mockResolvedValue(null);
+    expect(await enter()).toBeUndefined();
+    expect(main.eval).toHaveBeenCalledOnce();
+  });
+
+  it('still wakes while the Agent Runtime Redis is down', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    getEngineRedisClient.mockRejectedValue(new Error('connection is reconnecting'));
+    expect(await enter()).toBe(0);
+    expect(await enter()).toBe(10_000);
   });
 });

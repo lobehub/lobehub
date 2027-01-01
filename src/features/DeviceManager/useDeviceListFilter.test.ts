@@ -32,6 +32,14 @@ const cloudPublic = device('cloud-pub', 'Shared Cloud', 'cloud-01', 'public', {
 const cloudPrivate = device('cloud-priv', 'My Cloud', 'cloud-02', 'private', {
   identitySource: 'managed-cloud-device',
 });
+const codingPlanPublic = device('cp-pub', 'Coding Plan Shared', 'cp-01', 'public', {
+  identitySource: 'managed-cloud-device',
+  metadata: { source: 'coding-plan' },
+});
+const codingPlanPrivate = device('cp-priv', 'Coding Plan Private', 'cp-02', 'private', {
+  identitySource: 'managed-cloud-device',
+  metadata: { source: 'coding-plan' },
+});
 const ownPublic = device('a', 'Build Server', 'ci-runner-01', 'public');
 const ownPrivate1 = device('b', 'Design Mac', 'design-mbp', 'private');
 const ownPrivate2 = device('c', 'GPU Box', 'ci-runner-02', 'private');
@@ -117,6 +125,32 @@ describe('useDeviceListFilter', () => {
     act(() => result.current.setVisibilityFilter('private'));
     expect(names(result.current.managedDevices)).toEqual(['Personal Cloud']);
     expect(names(result.current.ownDevices)).toEqual(['Workstation', 'Home Server']);
+  });
+
+  it('separates coding-plan cloud devices from subscription cloud machines and filters them cleanly', () => {
+    const { result } = renderHook(() =>
+      useDeviceListFilter([...workspaceDevices, codingPlanPublic, codingPlanPrivate], {
+        scope: 'workspace',
+      }),
+    );
+
+    expect(result.current.managedCount).toBe(2);
+    expect(result.current.codingPlanCount).toBe(2);
+    expect(names(result.current.managedDevices)).toEqual(['Shared Cloud', 'My Cloud']);
+    expect(names(result.current.codingPlanDevices)).toEqual([
+      'Coding Plan Shared',
+      'Coding Plan Private',
+    ]);
+
+    act(() => result.current.setVisibilityFilter('private'));
+    expect(names(result.current.managedDevices)).toEqual(['My Cloud']);
+    expect(names(result.current.codingPlanDevices)).toEqual(['Coding Plan Private']);
+
+    act(() => result.current.setVisibilityFilter('all'));
+    act(() => result.current.setKeyword('cp-01'));
+    expect(result.current.codingPlanCount).toBe(2);
+    expect(names(result.current.codingPlanDevices)).toEqual(['Coding Plan Shared']);
+    expect(names(result.current.managedDevices)).toEqual([]);
   });
 
   it('reports a search miss as the search empty state, not the filter one', () => {
@@ -292,6 +326,106 @@ describe('resolveDeviceTabs', () => {
     ).toEqual({
       activeTab: 'usage',
       availableTabs: ['cloud', 'usage'],
+      hasTabs: true,
+    });
+  });
+
+  it('shows a dedicated Coding Plan tab only when coding-plan devices exist', () => {
+    // Workspace with cloud, coding-plan, own, private, and usage tabs.
+    expect(
+      resolveDeviceTabs({
+        codingPlanCount: 2,
+        managedCount: 13,
+        ownCount: 10,
+        privateCount: 1,
+        scope: 'workspace',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'cloud',
+      availableTabs: ['cloud', 'codingPlan', 'own', 'private', 'usage'],
+      hasTabs: true,
+    });
+
+    // Workspace with coding-plan devices and no regular cloud machines.
+    expect(
+      resolveDeviceTabs({
+        codingPlanCount: 2,
+        managedCount: 0,
+        ownCount: 0,
+        privateCount: 0,
+        scope: 'workspace',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'codingPlan',
+      availableTabs: ['codingPlan', 'usage'],
+      hasTabs: true,
+    });
+
+    // Workspace with both cloud and coding-plan devices and no own/usage tabs.
+    expect(
+      resolveDeviceTabs({
+        codingPlanCount: 1,
+        managedCount: 2,
+        ownCount: 0,
+        privateCount: 0,
+        scope: 'workspace',
+        showUsageTab: false,
+      }),
+    ).toEqual({
+      activeTab: 'cloud',
+      availableTabs: ['cloud', 'codingPlan'],
+      hasTabs: true,
+    });
+
+    // Personal scope with coding-plan + own + usage.
+    expect(
+      resolveDeviceTabs({
+        codingPlanCount: 1,
+        managedCount: 0,
+        ownCount: 2,
+        privateCount: 0,
+        scope: 'personal',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'codingPlan',
+      availableTabs: ['codingPlan', 'own', 'usage'],
+      hasTabs: true,
+    });
+
+    // Personal scope with only coding-plan devices and no usage tab hides the tab bar
+    // while keeping codingPlan active so the cards render.
+    expect(
+      resolveDeviceTabs({
+        codingPlanCount: 1,
+        managedCount: 0,
+        ownCount: 0,
+        privateCount: 0,
+        scope: 'personal',
+        showUsageTab: false,
+      }),
+    ).toEqual({
+      activeTab: 'codingPlan',
+      availableTabs: [],
+      hasTabs: false,
+    });
+
+    // When the last coding-plan device disappears while selected, fall back cleanly.
+    expect(
+      resolveDeviceTabs({
+        codingPlanCount: 0,
+        managedCount: 2,
+        ownCount: 1,
+        pickedTab: 'codingPlan',
+        privateCount: 0,
+        scope: 'workspace',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'cloud',
+      availableTabs: ['cloud', 'own', 'private', 'usage'],
       hasTabs: true,
     });
   });

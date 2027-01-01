@@ -133,7 +133,10 @@ const RouteList = (props: RouteListProps) => {
 
   const shown = expanded ? routes : routes.slice(0, COLLAPSED_COUNT);
   const atLimit = routes.length >= MAX_INBOUND_WEBHOOK_ROUTES;
-  const allPaused = routes.every((route) => !(pending[route.id] ?? route.enabled));
+  // Active routes the viewer cannot see still post, so the visible ones alone do not settle it.
+  const allPaused =
+    !(isPersisted && props.item.hiddenRouteCount) &&
+    routes.every((route) => !(pending[route.id] ?? route.enabled));
 
   const channelName = (route: InboundWebhookRouteItem) => {
     if (route.isDirect) return t('webhook.route.target.direct');

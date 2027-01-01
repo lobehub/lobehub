@@ -1,10 +1,10 @@
 'use client';
 
 import { displayPlanTier, type QuotaAccountIdentity } from '@lobechat/heterogeneous-agents/quota';
-import { ActionIcon, Button, Flexbox, Icon, Text, usePopoverContext } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Text, usePopoverContext } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { CalendarDaysIcon, UserRoundIcon } from 'lucide-react';
+import { CalendarDaysIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,19 +15,6 @@ import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { openQuotaAccountManagerModal } from './QuotaAccountManagerModal';
 
 const styles = stylex.create({
-  avatar: {
-    flex: 'none',
-    display: 'grid',
-    placeItems: 'center',
-    width: '28px',
-    height: '28px',
-    borderRadius: '50%',
-    fontSize: '12px',
-    fontWeight: 600,
-    color: cssVar.colorTextSecondary,
-    backgroundColor: cssVar.colorFillSecondary,
-    backgroundImage: 'none',
-  },
   name: { minWidth: 0, fontSize: '13px', fontWeight: 600, lineHeight: '18px' },
   plan: {
     flex: 'none',
@@ -46,7 +33,7 @@ interface QuotaAccountProps {
 }
 
 /**
- * Who the quota belongs to, as the panel's title: avatar, name and plan, with the
+ * Who the quota belongs to, as the panel's title: name and plan, with the
  * panel's own meta line (provider · updated · refresh) underneath.
  */
 export const QuotaAccountIdentityHeader = memo<QuotaAccountProps & { meta: ReactNode }>(
@@ -54,24 +41,18 @@ export const QuotaAccountIdentityHeader = memo<QuotaAccountProps & { meta: React
     const { t } = useTranslation('chat');
     const identity = snapshot.identity;
     const name = identity?.displayName || identity?.email;
-    const initial = name?.trim().charAt(0).toUpperCase();
 
     return (
-      <Flexbox horizontal align={'center'} flex={1} gap={10} style={{ minWidth: 0 }}>
-        <span aria-hidden {...stylex.props(styles.avatar)}>
-          {initial || <Icon icon={UserRoundIcon} />}
-        </span>
-        <Flexbox gap={1} style={{ minWidth: 0 }}>
-          <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-            <Text ellipsis className={stylex.props(styles.name).className}>
-              {name || t('heteroAgent.claudeQuota.accounts')}
-            </Text>
-            {identity?.planTier && (
-              <span {...stylex.props(styles.plan)}>{displayPlanTier(identity)}</span>
-            )}
-          </Flexbox>
-          {meta}
+      <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
+        <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+          <Text ellipsis className={stylex.props(styles.name).className}>
+            {name || t('heteroAgent.claudeQuota.accounts')}
+          </Text>
+          {identity?.planTier && (
+            <span {...stylex.props(styles.plan)}>{displayPlanTier(identity)}</span>
+          )}
         </Flexbox>
+        {meta}
       </Flexbox>
     );
   },

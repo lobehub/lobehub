@@ -99,3 +99,27 @@ export const pickPaceNote = (
 
   return runsOut ?? lasts?.note ?? null;
 };
+
+/** Stands in for the duration so a translated sentence can be split around a rolling slot. */
+const DURATION_SLOT = '\uE000';
+
+export interface RunsOutSentence {
+  after: string;
+  before: string;
+  /** What the slot shows on its way out: time left until the reset. */
+  from: string;
+  /** What the slot settles on, and what the sentence is laid out with from the first frame. */
+  to: string;
+}
+
+/**
+ * The "runs out" sentence split around its duration, so the duration can swap once inside a slot
+ * sized for the final value instead of re-wrapping the sentence while it counts down.
+ */
+export const splitRunsOutSentence = (
+  render: (duration: string) => string,
+  durations: { from: string; to: string },
+): RunsOutSentence => {
+  const [before, after = ''] = render(DURATION_SLOT).split(DURATION_SLOT);
+  return { after, before, ...durations };
+};

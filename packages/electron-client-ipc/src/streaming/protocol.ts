@@ -94,7 +94,7 @@ const menuItem: z.ZodType<StreamMenuItem> = z.lazy(() =>
 const windowingSchemas = [
   // viewer → publisher: stream this window too (answered with `window-stream`), stop streaming it,
   // bring it to the front, give it this size, press one of its title bar buttons.
-  z.object({ type: z.literal('open-window'), windowId }),
+  z.object({ alpha: z.boolean().optional(), type: z.literal('open-window'), windowId }),
   z.object({ type: z.literal('close-window'), windowId }),
   z.object({ type: z.literal('focus-window'), windowId }),
   z.object({ height: windowSize, type: z.literal('resize-window'), width: windowSize, windowId }),
@@ -120,6 +120,8 @@ const windowingSchemas = [
     type: z.literal('menu-action'),
   }),
   z.object({
+    /** LZFSE-compressed 8-bit popup alpha, base64 encoded. Missing means opaque. */
+    alpha: z.string().max(32_768).optional(),
     codec: z.enum(['h264', 'hevc']),
     height: z.number().int().positive(),
     ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),

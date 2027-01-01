@@ -423,7 +423,7 @@ $ bun run dev:spa       # 仅 SPA 前端（端口 9876）
 
 </details>
 
-Copyright © 2025 [LobeHub][profile-link]. <br />
+Copyright © 2027 [LobeHub][profile-link]. <br />
 This project is [LobeHub Community License](./LICENSE) licensed.
 
 <!-- LINK GROUP -->

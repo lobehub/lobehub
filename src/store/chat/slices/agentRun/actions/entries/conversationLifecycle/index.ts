@@ -123,7 +123,7 @@ import {
   processCommands,
 } from '../commandBus';
 import { preparePageConversation } from '../pageConversation';
-import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
+import { resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
 import { resolveComposerRuntime } from './composerRuntime';
@@ -1289,15 +1289,14 @@ export class ConversationLifecycleActionImpl {
           heteroMessageKey,
         );
       this.#get().moveVoiceMessages(operationContext, heteroContext);
-      const heteroMessages = heteroResponseMeta.__isPartialMessages
-        ? mergePartialPersistedMessages(
-            this.#get().messagesMap[heteroMessageKey] || [],
-            heteroData.messages,
-            [tempId, tempAssistantId],
-          )
-        : heteroData.messages;
-
-      // Replace optimistic messages with persisted ones
+      const heteroMessages = resolveSendResponseMessages({
+        currentMessages: this.#get().dbMessagesMap[heteroMessageKey] ?? [],
+        isPartial: !!heteroResponseMeta.__isPartialMessages,
+        messages: heteroData.messages,
+        replacedMessageIds: [tempId, tempAssistantId],
+        userMessageId: heteroData.userMessageId,
+        userMessageMetadata,
+      });
       this.#get().replaceMessages(heteroMessages, {
         action: 'sendMessage/serverResponse',
         context: heteroContext,
@@ -1842,7 +1841,7 @@ export class ConversationLifecycleActionImpl {
       data = {
         ...data,
         messages: resolveSendResponseMessages({
-          currentMessages: this.#get().messagesMap[finalMessageKey] || [],
+          currentMessages: this.#get().dbMessagesMap[finalMessageKey] ?? [],
           isPartial: !!responseMeta.__isPartialMessages,
           messages: data.messages,
           replacedMessageIds: [tempId, tempAssistantId],

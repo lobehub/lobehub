@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreVideo
 import Foundation
 import MacMediaFacade
 
@@ -44,7 +45,8 @@ public final class ScreenCapture: VideoSource, @unchecked Sendable {
               onFrame: @escaping @Sendable (Frame) -> Void,
               onStopped: @escaping @Sendable (String) -> Void,
               onAudio: (@Sendable (_ opusPacket: Data, _ captureUs: Int64) -> Void)? = nil,
-              onPanel: (@Sendable (_ screenId: UInt32, _ sideways: Bool) -> Void)? = nil) throws {
+              onPanel: (@Sendable (_ screenId: UInt32, _ sideways: Bool) -> Void)? = nil,
+              onWindowPixels: (@Sendable (CVPixelBuffer, CVPixelBuffer, Double) -> Bool)? = nil) throws {
     self.codec = codec
     let windowId: UInt32 = if case let .window(id) = target { id } else { 0 }
     let deliver: (LHEncodedFrame) -> Void = { frame in
@@ -81,13 +83,18 @@ public final class ScreenCapture: VideoSource, @unchecked Sendable {
         onEvent: { event in
           if event["type"] as? String == "stopped" { onStopped(event["message"] as? String ?? "capture stopped") }
         },
-        onAudio: onAudio.map { handler in { packet, captureUs in handler(packet, Int64(captureUs)) } })
+        onAudio: onAudio.map { handler in { packet, captureUs in handler(packet, Int64(captureUs)) } },
+        onWindowPixels: onWindowPixels)
     } catch {
       throw Failure(description: error.localizedDescription)
     }
   }
 
   deinit { stream.close() }
+
+  func resizeWindow(_ size: CaptureSize.Size, completion: @escaping @Sendable (Bool) -> Void) {
+    stream.resizeWindow(width: size.width, height: size.height, completion: completion)
+  }
 
   public func requestKeyframe() { stream.requestKeyframe() }
   public func setBitrate(_ bitsPerSecond: Int) { stream.setBitrate(bitsPerSecond) }

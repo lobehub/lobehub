@@ -82,6 +82,8 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
     line('Shared topic', item.topic?.title || source.topicId || '(made on the first call)');
   line('Auto-approve', source.autoApprove ? 'on: tools run without waiting for approval' : 'off');
   const delivery = singleChannelTargetOf(item);
+  const hiddenRoutes =
+    item.hiddenRouteCount && pc.dim(`${item.hiddenRouteCount} active in Channels you cannot see`);
   if (item.routes?.length) {
     line('Channels', `${item.routes.length} Channel target(s)`);
     for (const route of item.routes) {
@@ -97,9 +99,12 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
         : pc.dim('(every call)');
       line('', `${route.id} [${state}] → ${target}: ${rule}`);
     }
+    if (hiddenRoutes) line('', hiddenRoutes);
   } else if (delivery) {
     line('Posts to', delivery);
     if (!item.channel) line('', pc.dim('(you cannot see this Channel)'));
+  } else if (hiddenRoutes) {
+    line('Channels', hiddenRoutes);
   }
   if (item.instructions) line('Instructions', item.instructions);
   line('Last call', item.lastDeliveryAt ? formatTimestamp(item.lastDeliveryAt) : 'never');

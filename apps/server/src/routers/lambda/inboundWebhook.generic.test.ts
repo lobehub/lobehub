@@ -75,6 +75,7 @@ vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
 }));
 vi.mock('@/server/services/inboundWebhook/sweep', () => ({ scheduleInboundWebhookSweep: vi.fn() }));
 vi.mock('@/server/services/inboundWebhook/scheduler', () => ({
+  scheduleInboundWebhookGroupWake: vi.fn(async () => {}),
   scheduleInboundWebhookWake: vi.fn(async () => {}),
 }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: () => {} }));
@@ -323,6 +324,71 @@ describe('generic webhook management', () => {
     channelAccess.mockResolvedValueOnce(visible);
     const member = await inWorkspace(colleague).get({ id: created.item.id });
     expect(member.routes).toMatchObject([{ ...route, channelTitle: 'Payroll' }]);
+  });
+
+  describe('active routes in Channels the viewer is not in', () => {
+    const open = { channelId: 'chn_open', id: 'rt_open', instructions: 'Builds' };
+    const secret = {
+      channelId: 'chn_secret',
+      id: 'rt_secret',
+      instructions: 'Only flag raises',
+      threadId: 'cht_secret',
+    };
+    const pausedSecret = { channelId: 'chn_off', enabled: false, id: 'rt_off' };
+    const openChannel = [open.channelId, { projectId: null, title: 'Open' }] as const;
+
+    const withRoutes = async (routes: { channelId: string; enabled?: boolean; id: string }[]) => {
+      const { item } = await inWorkspace(creator).create({ agentId: `${agentId}-ws` });
+      await new InboundWebhookModel(db, creator, workspaceId).update(item.id, {
+        config: { autoApprove: false, routes, topicMode: 'new' },
+      });
+      return item.id;
+    };
+
+    it('counts them for another member, without saying which Channels they are', async () => {
+      const id = await withRoutes([secret, pausedSecret]);
+      for (const role of ['member', 'admin', 'owner']) {
+        const seen = await inWorkspace(colleague, role).get({ id });
+        expect(seen.routes).toBeUndefined();
+        expect(seen.hiddenRouteCount).toBe(1);
+        const text = JSON.stringify(seen);
+        for (const detail of [...Object.values(secret), ...Object.values(pausedSecret)])
+          if (typeof detail === 'string') expect(text).not.toContain(detail);
+      }
+    });
+
+    it('counts only the ones left out when the member sees some of the Channels', async () => {
+      const id = await withRoutes([open, secret, pausedSecret]);
+      vi.spyOn(channelLookup, 'visibleDeliveryChannels').mockResolvedValueOnce(
+        new Map([openChannel]),
+      );
+      const seen = await inWorkspace(colleague).get({ id });
+      expect(seen.routes?.map((route) => route.id)).toEqual([open.id]);
+      expect(seen.hiddenRouteCount).toBe(1);
+    });
+
+    it('leaves the count out for the creator, who gets every route', async () => {
+      const id = await withRoutes([secret, pausedSecret]);
+      const own = await inWorkspace(creator).get({ id });
+      expect(own.routes?.map((route) => route.id)).toEqual([secret.id, pausedSecret.id]);
+      expect(own).not.toHaveProperty('hiddenRouteCount');
+    });
+
+    it('leaves the count out when every route is paused', async () => {
+      const id = await withRoutes([{ ...secret, enabled: false }, pausedSecret]);
+      expect(await inWorkspace(colleague).get({ id })).not.toHaveProperty('hiddenRouteCount');
+    });
+
+    it('says nothing about the routes of an agent the member cannot see', async () => {
+      const id = await withRoutes([secret]);
+      await db
+        .update(agents)
+        .set({ visibility: 'private' })
+        .where(eq(agents.id, `${agentId}-ws`));
+      const seen = await inWorkspace(colleague, 'admin').list();
+      expect(seen).toMatchObject([{ agent: null, id }]);
+      expect(seen[0]).not.toHaveProperty('hiddenRouteCount');
+    });
   });
 
   it("lets an admin pause a private agent's webhook, but not change, test or read it", async () => {

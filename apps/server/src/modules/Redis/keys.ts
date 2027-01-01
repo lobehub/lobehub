@@ -109,6 +109,8 @@ export const RedisKeyNamespace = {
 export const RedisKeys = {
   inboundWebhook: {
     wake: (id: string) => `wake:v1:${id}`,
+    /** Merge window of one group (thread) of a webhook; its remaining life is its state. */
+    wakeWindow: (id: string, group: string) => `wake_window:v1:${id}:${group}`,
     check: (id: string) => `check:v1:${id}`,
     maintenance: (id: string) => `maintenance:v1:${id}`,
     sweep: () => 'sweep:v1:slot',

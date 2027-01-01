@@ -90,6 +90,8 @@ MCP Events needs more than Agent webhooks:
 
 Ask the Agent to subscribe in a conversation and approve it. Open Settings → Automations and confirm the subscription is active. Trigger an upstream event and confirm an event message and Agent reply appear in the original Topic. No-expiry subscriptions have no scheduled health check; use **Check** in Automations to restore interrupted delivery.
 
+Events follow the same rules as calls to an Agent webhook: the first one wakes the Agent right away, later ones are handled together every 10 seconds, up to 20 at a time, and they join a run that is already going in the Topic.
+
 Turning the flag off hides the tools and Automations entry, and stops event-triggered Agent runs and subscription renewals for affected users. Incoming events are still verified and stored, but are skipped without using credits. Subscription records remain; finite subscriptions may expire while the flag is off.
 
 Re-enabling the flag restores event runs for valid subscriptions and lets scheduled renewals attempt to recover expired subscriptions from the saved cursor. You can delete unwanted subscriptions before or after disabling the flag.

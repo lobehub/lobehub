@@ -427,6 +427,12 @@ export interface InboundWebhookItem {
   endpoint: string | null;
   /** mcp_events：server 授予的到期时间；null = 永不过期 */
   expiresAt: string | null;
+  /**
+   * How many active routes are missing from `routes` because the current user is not in their
+   * Channel. Only the number is told, never which Channels. Absent when there are none, or when
+   * the user cannot see the agent.
+   */
+  hiddenRouteCount?: number;
   id: string;
   /**
    * How the Agent knows it, fixed for the row's life: a custom webhook's identifier, or an MCP

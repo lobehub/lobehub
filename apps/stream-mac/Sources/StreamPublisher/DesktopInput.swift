@@ -102,6 +102,12 @@ enum InputBridge {
     }
   }
 
+  /// The watcher's last frame may predate a resize or a move onto the virtual display.
+  static func windowPoint(id: UInt32, _ x: Double, _ y: Double) -> (x: Double, y: Double)? {
+    var frame = CGRect.zero
+    return LHWindows.frameOfWindow(id, frame: &frame, title: nil) ? windowPoint(frame, x, y) : nil
+  }
+
   /// host/windowInput.ts: 0..1 of a window's picture onto the global point where the window is now;
   /// the far edge minus one point, since the edge belongs to whatever is next to the window.
   static func windowPoint(_ frame: CGRect, _ x: Double, _ y: Double) -> (x: Double, y: Double) {

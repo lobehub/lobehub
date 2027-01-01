@@ -977,6 +977,8 @@
   "devices.sections.cloud": "Cloud machines",
   "devices.sections.cloudHint": "Persistent files · sleeps when idle at no cost",
   "devices.sections.cloudQuotaFullHint": "Cloud machine limit reached for your current plan",
+  "devices.sections.codingPlan": "Coding Plan",
+  "devices.sections.codingPlanHint": "Cloud machines included with your Coding Plan — not counted toward your plan's cloud machine limit",
   "devices.sections.own": "Self-hosted servers",
   "devices.sections.usage": "Usage",
   "devices.share.alreadyShared": "Shared",
