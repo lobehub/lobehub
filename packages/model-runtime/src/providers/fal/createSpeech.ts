@@ -24,6 +24,7 @@ import { AgentRuntimeError } from '../../utils/createError';
 import { getModelPricing } from '../../utils/getModelPricing';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
+import { fetchResponseAddress } from '../../utils/responseAddress';
 import { decodeMiniMaxHexAudio } from '../minimax/createSpeech';
 import { getFalMusicErrorMessage, toFalMusicErrorType } from './createMusic';
 import { resolveFalEndpointId } from './endpoint';
@@ -218,7 +219,7 @@ const toFalSpeechRuntimeError = (
 };
 
 const fetchAudioBytes = async (url: string, signal?: AbortSignal): Promise<ArrayBuffer> => {
-  const response = await fetch(url, { signal });
+  const response = await fetchResponseAddress(url, { signal });
   if (!response.ok) {
     throw new FalSpeechError(
       `Failed to download fal audio (${response.status}): ${response.statusText}`,

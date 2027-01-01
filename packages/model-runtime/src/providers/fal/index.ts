@@ -34,6 +34,7 @@ import type {
 import { AgentRuntimeError } from '../../utils/createError';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
+import { fetchResponseAddress } from '../../utils/responseAddress';
 import { getFalInputSchema, listFalGenerationModels } from './catalog';
 import { FalMusicClient } from './createMusic';
 import { cloneFalVoice, createFalSpeech } from './createSpeech';
@@ -111,6 +112,22 @@ const loadBuiltinFalEndpoints = async () => {
   );
 };
 
+/** fal's own fixed API hosts; any other host came from a provider response (e.g. upload_url). */
+const FAL_OWN_HOSTS = new Set(['api.fal.ai', 'fal.run', 'queue.fal.run', 'rest.fal.ai']);
+
+const falClientFetch: typeof fetch = (input, init) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  try {
+    if (!FAL_OWN_HOSTS.has(new URL(url).hostname.toLowerCase())) {
+      return fetchResponseAddress(url, init);
+    }
+  } catch {
+    // Let fetch surface malformed URLs directly.
+  }
+
+  return fetch(input, init);
+};
+
 // https://docs.fal.ai/model-apis/errors/
 const toFalRuntimeError = (error: unknown) => {
   if (error instanceof Error && 'status' in error && error.status === 401) {
@@ -164,7 +181,7 @@ export class LobeFalAI implements LobeRuntimeAI {
     });
     this.apiKey = apiKey;
     this.id = id || 'fal';
-    this.client = createFalClient({ credentials: apiKey });
+    this.client = createFalClient({ credentials: apiKey, fetch: falClientFetch });
     this.modelIdMappingOptions = { modelIdMapping };
     this.music = new FalMusicClient(apiKey, (endpoint) => getFalInputSchema(apiKey, endpoint));
     log('FalAI initialized with apiKey: %s', apiKey ? '*****' : 'Not set');

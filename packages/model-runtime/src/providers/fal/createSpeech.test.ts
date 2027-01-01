@@ -148,9 +148,10 @@ describe('createFalSpeech', () => {
         voice_setting: { voice_id: 'cloned_voice_1' },
       },
     });
-    expect(fetchMock).toHaveBeenCalledWith('https://v3b.fal.media/files/out.mp3', {
-      signal: undefined,
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://v3b.fal.media/files/out.mp3',
+      expect.objectContaining({ signal: undefined }),
+    );
     expect(new Uint8Array(res.audio)).toEqual(sampleAudio);
     expect(res.format).toBe('mp3');
     // 2 Han chars (2*2) + 2 ASCII chars = 6 MiniMax billed characters
