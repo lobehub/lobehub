@@ -29,6 +29,7 @@ import {
 } from '@/database/schemas';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { createMarkdownEditorSnapshot } from '@/server/services/agentDocuments/headlessEditor';
 import type { QueuedFollowUp } from '@/server/services/aiAgent/steerQueue';
 import { canJoinTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -406,8 +407,11 @@ describe('what a call changes', () => {
   /** The turn as the engine has it after a patch. */
   const after = (
     turn: Awaited<ReturnType<typeof begin>>,
-    patch: { toolRun: string } | undefined,
-  ) => ({ ...turn, materials: { ...turn.materials, ...(patch && { toolRun: patch.toolRun }) } });
+    patch: Record<string, any> | undefined,
+  ) => ({
+    ...turn,
+    materials: { ...turn.materials, ...(patch?.toolRun && { toolRun: patch.toolRun }) },
+  });
 
   it('is nothing when nothing changed', async () => {
     const turn = await begin({}, { enableAgentMode: true });
@@ -619,15 +623,91 @@ describe('what a call changes', () => {
 
       await documents.create(agentId, 'new.md', 'New', { policyLoad: PolicyLoad.PROGRESSIVE });
       expect(await finished(turn, {})).toBeUndefined();
+      await documents.update(shown.id, { content: 'Be long.' });
       // Without the list of the start, a new one would change the prompt's beginning.
       vi.spyOn(redisService.agentDocumentIndex, 'get').mockResolvedValueOnce(undefined);
       expect(await finished(turn, {})).toBeUndefined();
-      await documents.update(shown.id, { content: 'Be long.' });
       const patch = await finished(turn, {});
       expect(JSON.stringify(patch!.input.agentDocuments)).toContain('Be long.');
       expect(names(patch!.input.agentDocuments)).not.toContain('new.md');
     },
   );
+
+  describe('a document that is always shown', () => {
+    const body = (markdown: string) => createMarkdownEditorSnapshot(markdown);
+
+    const opened = async () => {
+      const documents = new AgentDocumentModel(db, userId);
+      const { id } = await documents.create(agentId, 'rules.md', 'Be brief.', {
+        editorData: (await body('Be brief.')).editorData,
+        policyLoad: PolicyLoad.ALWAYS,
+      });
+      await documents.create(agentId, 'known.md', 'Known', { policyLoad: PolicyLoad.PROGRESSIVE });
+      const turn = await begin({}, { enableAgentMode: true });
+      const rows = [{ contentCharCount: 5, filename: 'known.md', id: 'known' }];
+      const index = vi
+        .spyOn(redisService.agentDocumentIndex, 'get')
+        .mockResolvedValue({ notes: [], rows, takenAt: new Date().toISOString() });
+      const made = vi.spyOn(AgentDocumentsService.prototype, 'projectContextRows');
+      const write = async (markdown: string) => documents.update(id, await body(markdown));
+      return { index, made, turn, write };
+    };
+    const look = (turn: Parameters<typeof lookedAt>[0]) =>
+      lookedAt(turn, { enabledToolIds: [], facts: ['agentDocuments'] });
+    const call = (turn: Parameters<typeof finished>[0]) => finished(turn, {});
+
+    it.each([
+      ['a call', call],
+      ['a look', look],
+    ])('is not made again by %s while nobody changes it', async (_name, ask) => {
+      const { index, made, turn } = await opened();
+      const patch = await ask(turn);
+      // Only what this server knows of it is new.
+      expect(Object.keys(patch!)).toEqual(['toolRun']);
+      expect(made).toHaveBeenCalledTimes(1);
+      const next = after(turn, patch);
+      expect(await call(next)).toBeUndefined();
+      expect(await look(next)).toBeUndefined();
+      expect(made).toHaveBeenCalledTimes(1);
+      expect(index).not.toHaveBeenCalled();
+    });
+
+    it('is told each time somebody changed it, also back to what it was', async () => {
+      const { turn, write } = await opened();
+      let now = after(turn, await call(turn));
+      for (const text of ['Be long.', 'Be brief.', 'Be kind.']) {
+        await write(text);
+        const patch = await (text === 'Be kind.' ? look(now) : call(now));
+        const [rules, known] = patch!.input.agentDocuments;
+        expect(rules).toMatchObject({ content: expect.stringContaining(text) });
+        expect(known).toMatchObject({ filename: 'known.md', policyLoad: 'progressive' });
+        now = after(now, patch);
+        expect(await call(now)).toBeUndefined();
+      }
+    });
+
+    it('is told with what calls side by side changed, as it is by then', async () => {
+      const { turn, write } = await opened();
+      await write('Be long.');
+      const first = await call(turn);
+      const second = await finished(
+        turn,
+        { apiName: 'activateTools', identifier: 'lobe-activator' },
+        { state: { activatedTools: [{ identifier: 'lobe-creds' }] } },
+      );
+      await write('Be brief.');
+      const patch = await merged(turn, [first!, second!], { activatedToolIds: ['lobe-creds'] });
+      expect(patch.input.agentDocuments[0].content).toContain('Be brief.');
+    });
+
+    it('is told with the late answer of another agent', async () => {
+      const { turn } = await opened();
+      const known = after(turn, await call(turn));
+      const agent = { apiName: 'callSubAgent', identifier: 'lobe-agent' };
+      const patch = await finished(known, agent, {}, {}, true);
+      expect(patch!.input.agentDocuments).toHaveLength(2);
+    });
+  });
 
   it('is the device that the model picks', async () => {
     vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);

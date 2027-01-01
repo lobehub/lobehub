@@ -10,6 +10,11 @@ import {
   GroupAgentBuilderIdentifier,
 } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  type AgentContextDocument,
+  agentDocumentsFromSnapshot,
+  reusablePinnedAgentDocumentIndex,
+} from '@lobechat/context-engine/agent-document';
 import { type ContextFactProviders, gatherContextFacts } from '@lobechat/mecha';
 import type { UIChatMessage } from '@lobechat/types';
 import { pick } from 'es-toolkit/compat';
@@ -96,6 +101,20 @@ type Shown = keyof typeof lookups;
 
 export const digest = (value: unknown) => sha256(JSON.stringify(value ?? null)).slice(0, 16);
 
+/**
+ * The digest of one of the live facts. Of the documents only those count that a
+ * prompt always shows. The rest is a list, which a turn keeps as it started
+ * with it, and which can have tens of thousands of rows.
+ */
+export const digestOf = (name: string, value: unknown) =>
+  digest(
+    name === 'agentDocuments'
+      ? ((value ?? []) as AgentContextDocument[]).filter(
+          ({ id, policyLoad }) => !id || (policyLoad ?? 'progressive') !== 'progressive',
+        )
+      : value,
+  );
+
 /** What a later look at the live facts needs to find out what is new. */
 export function liveFacts(
   { state, tooling }: CollectedRun,
@@ -120,7 +139,7 @@ export function liveFacts(
       ...Object.fromEntries(
         ([...live, 'documentReferences', 'hiddenFiles', 'topicReferences'] as const).map((name) => [
           name,
-          digest(input[name]),
+          digestOf(name, input[name]),
         ]),
       ),
       policy: digest(policy),
@@ -129,10 +148,13 @@ export function liveFacts(
   };
 }
 
-/** A snapshot is only used again while no newer summary replaced the history. */
-const pinnedTurn = (snapshot: unknown) => {
+/** The list of documents a turn started with, whatever summary came since. */
+const keptIndex = (snapshot: unknown) => {
   const id = (snapshot as { compressionId?: string } | undefined)?.compressionId;
-  return { cacheTtlMs: 0, messages: id ? [{ id, role: 'compressedGroup' }] : [] };
+  return reusablePinnedAgentDocumentIndex({
+    messages: id ? [{ id, role: 'compressedGroup' }] : [],
+    pinned: snapshot,
+  });
 };
 
 /** What the rules of the context look for in a finished call. */
@@ -221,6 +243,8 @@ export function promptContext(db: LobeChatDatabase, { operation, run }: Turn) {
 }
 
 interface LiveQuestion {
+  /** The documents are told whether they changed or not. */
+  allDocuments?: boolean;
   /** Set when the engine asks because a request shows these. */
   asked?: ContextLook;
   /** The one that just ended. The engine has not written its row yet. */
@@ -243,13 +267,19 @@ const readBefore = ({ agentId, documentId }: { agentId?: string; documentId: str
   role: 'tool',
 });
 
+interface LiveAnswer {
+  found: LiveInput & Partial<Pick<Input, Shown>>;
+  /** See `LiveFacts`. Unset when there is nothing new to know of it. */
+  shownDocuments?: string;
+}
+
 /** Reads the live facts again, the way the next step of the previous engine would. */
 async function readLive(
   db: LobeChatDatabase,
   turn: Turn,
   facts: LiveFacts,
-  { asked, call, documents, plans }: LiveQuestion,
-): Promise<LiveInput & Partial<Pick<Input, Shown>>> {
+  { allDocuments, asked, call, documents, plans }: LiveQuestion,
+): Promise<LiveAnswer> {
   const { operation, run, step } = turn;
   const state = stateAfter(turn, facts, call);
   const ctx = promptContext(db, turn);
@@ -273,6 +303,7 @@ async function readLive(
 
   const providers = timeFunctions(createServerContextFactProviders({ ctx, state }));
   let listed = false as boolean;
+  let shownDocuments: string | undefined;
   const wanted = await timePart('factRequest', () =>
     contextFactRequest({
       activeDeviceId: resolveRunActiveDeviceId(state),
@@ -306,27 +337,31 @@ async function readLive(
       known.listAgentDocuments &&
       (async (agentId) => {
         const { threadId, topicId } = operation;
-        const agentDocumentIndex =
-          topicId &&
-          (await timePart('agentDocumentIndex', () =>
+        if (!topicId) return;
+        const shown = await providers.readShownDocuments!(agentId);
+        const made = digest(shown.rows);
+        if (made === facts.shownDocuments && !allDocuments) return;
+        const current = await timePart('shownDocuments', () => shown.documents());
+        if (digestOf('agentDocuments', current) === facts.sent.agentDocuments && !allDocuments) {
+          // Without text to convert, the next look is as quick as it would be with this.
+          if (shown.rows.some(({ editorData }) => editorData)) shownDocuments = made;
+          return;
+        }
+        const index = keptIndex(
+          await timePart('agentDocumentIndex', () =>
             redisService.agentDocumentIndex.get({
               agentId,
               threadId: threadId ?? undefined,
               topicId,
             }),
-          ));
+          ),
+        );
         // Without the list the turn started with, a new one would change the
         // beginning of the prompt.
-        if (!agentDocumentIndex) return;
-        const documents = await timeFunctions(
-          createServerContextFactProviders({
-            ctx,
-            documentIndexTurn: pinnedTurn(agentDocumentIndex),
-            state: { ...state, binding: { ...state.binding, agentDocumentIndex } as never },
-          }),
-        ).listAgentDocuments?.(agentId);
+        if (!index) return;
         listed = true;
-        return documents;
+        shownDocuments = made;
+        return agentDocumentsFromSnapshot(current, index);
       }),
     ...(!plans && { getPlanDocument: undefined }),
     // The engine asks for these before the request, whatever happened until then.
@@ -351,16 +386,22 @@ async function readLive(
     // The entry of the credentials in the list of tools goes with them.
     if (names.includes('additionalVariables') && !facts.credentials)
       names.push('toolDiscoveryNotes');
-    return Object.fromEntries(names.map((name) => [name, found[name as Shown]]));
+    return {
+      found: Object.fromEntries(names.map((name) => [name, found[name as Shown]])),
+      shownDocuments,
+    };
   }
   const { agentDocuments, planTodo, revokedDocumentReads, ...others } = Object.fromEntries(
     live.map((name) => [name, input[name]]),
   ) as LiveInput;
   return {
-    ...others,
-    ...(listed && { agentDocuments }),
-    ...(plans && { planTodo }),
-    ...(documents && { revokedDocumentReads }),
+    found: {
+      ...others,
+      ...(listed && { agentDocuments }),
+      ...(plans && { planTodo }),
+      ...(documents && { revokedDocumentReads }),
+    },
+    shownDocuments,
   };
 }
 
@@ -398,7 +439,7 @@ export async function shownFacts(db: LobeChatDatabase, turn: Turn, asked: Contex
   const { operation, run } = turn;
   if (!run.live || !asked.facts?.length) return;
   const { attachedFiles, sent } = run.live;
-  const [found, contexts, hiddenFiles] = await Promise.all([
+  const [{ found, shownDocuments }, contexts, hiddenFiles] = await Promise.all([
     readLive(db, turn, run.live, { asked, documents: false, plans: true }),
     // Without a replacement those of the start stay.
     asked.facts.includes('additionalContexts')
@@ -420,13 +461,16 @@ export async function shownFacts(db: LobeChatDatabase, turn: Turn, asked: Contex
     ...(contexts && { additionalContexts: contexts }),
     ...(hiddenFiles && { hiddenFiles }),
   });
-  const changed = now.filter(([name, value]) => digest(value) !== sent[name]);
-  if (changed.length === 0) return;
+  const changed = now.filter(([name, value]) => digestOf(name, value) !== sent[name]);
+  if (changed.length === 0 && !shownDocuments) return;
   return {
     input: Object.fromEntries(changed.map(([name, value]) => [name, value ?? null])),
-    sent: {
-      ...sent,
-      ...Object.fromEntries(changed.map(([name, value]) => [name, digest(value)])),
+    live: {
+      sent: {
+        ...sent,
+        ...Object.fromEntries(changed.map(([name, value]) => [name, digestOf(name, value)])),
+      },
+      ...(shownDocuments && { shownDocuments }),
     },
   };
 }
@@ -460,15 +504,17 @@ const readAfter =
       // From here on the list is read where it is kept.
       ...(stepChangedCredentials({ payload: { toolCall: request } }) && { credentials: undefined }),
     };
-    const [input, policy] = await Promise.all([
+    const [{ found: input, shownDocuments }, policy] = await Promise.all([
       request.source === 'builtin'
         ? readLive(db, onDevice(call, device), facts, {
+            // Another call may have told others meanwhile.
+            allDocuments: late,
             call,
             documents: request.identifier === AgentDocumentsIdentifier,
             // A child does not touch them, and others may have by the time it ends.
             plans: !late && (request.identifier === LobeAgentIdentifier || !!result.state?.todos),
           })
-        : ({} as LiveInput),
+        : ({ found: {} } as LiveAnswer),
       timePart('policy', () => readPolicy(db, call, facts)),
     ]);
 
@@ -476,14 +522,20 @@ const readAfter =
     const sent = late ? {} : { ...facts.sent };
     const isNew = (name: string, value: unknown) => {
       const known = sent[name];
-      sent[name] = digest(value);
+      sent[name] = digestOf(name, value);
       return sent[name] !== known;
     };
     const changed = Object.entries(input).flatMap(([name, value]) =>
       isNew(name, value) ? [[name, value ?? null] as const] : [],
     );
     const newPolicy = policy && isNew('policy', policy) ? policy : undefined;
-    if (changed.length === 0 && !newPolicy && !device && facts.credentials === run.live.credentials)
+    if (
+      changed.length === 0 &&
+      !newPolicy &&
+      !device &&
+      !shownDocuments &&
+      facts.credentials === run.live.credentials
+    )
       return;
 
     const next: ToolRunFacts = {
@@ -491,6 +543,7 @@ const readAfter =
       live: {
         ...facts,
         sent,
+        ...(shownDocuments && { shownDocuments }),
         ...(newPolicy && { widgetVersions: newPolicy.widgets.map(({ version }) => version) }),
       },
     };
@@ -528,8 +581,9 @@ export const materialsMerger =
       credentials: lives.every(({ credentials }) => credentials) ? run.live.credentials : undefined,
       widgetVersions: [...new Set(lives.flatMap(({ widgetVersions }) => widgetVersions))],
     };
-    const [found, newPolicy] = await Promise.all([
+    const [{ found, shownDocuments }, newPolicy] = await Promise.all([
       readLive(db, onDevice(turn, device), facts, {
+        allDocuments: 'agentDocuments' in told,
         documents: 'revokedDocumentReads' in told,
         plans: 'planTodo' in told,
       }),
@@ -537,7 +591,7 @@ export const materialsMerger =
     ]);
     const input = Object.fromEntries(
       Object.entries({ ...told, ...found })
-        .filter(([name, value]) => name in told || digest(value) !== facts.sent[name])
+        .filter(([name, value]) => name in told || digestOf(name, value) !== facts.sent[name])
         .map(([name, value]) => [name, value ?? null]),
     );
     const next: ToolRunFacts = {
@@ -547,10 +601,11 @@ export const materialsMerger =
         sent: {
           ...facts.sent,
           ...Object.fromEntries(
-            Object.entries(input).map(([name, value]) => [name, digest(value)]),
+            Object.entries(input).map(([name, value]) => [name, digestOf(name, value)]),
           ),
           ...(newPolicy && { policy: digest(newPolicy) }),
         },
+        ...(shownDocuments && { shownDocuments }),
       },
     };
     return {
