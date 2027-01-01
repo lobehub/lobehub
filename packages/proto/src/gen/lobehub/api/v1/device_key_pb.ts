@@ -239,7 +239,7 @@ export const DeviceKeySchema: GenMessage<DeviceKey> = /*@__PURE__*/
 export const DeviceKeyService: GenService<{
   /**
    * Returns what a device has to sign to register its key. It is valid once, for
-   * this user, and only for a few minutes.
+   * this user, only for a few minutes, and only until the user asks for another.
    *
    * @generated from rpc lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge
    */

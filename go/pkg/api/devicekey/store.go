@@ -14,7 +14,7 @@ import (
 // that they are not registered, and offer to do it again with the key they have.
 const (
 	prefix = "device-keys:"
-	// A string for each challenge, which Redis drops by itself.
+	// A string for each user, with the latest challenge. Redis drops it by itself.
 	challenges = prefix + "challenge:"
 	// A hash for each user: from the public key to its registration.
 	registered = prefix + "registered:"
@@ -33,17 +33,26 @@ type registration struct {
 	RegisteredAt   time.Time `json:"registeredAt"`
 }
 
-// The challenge comes first, because it has no colon and always the same length.
-func challengeKey(user, challenge string) string { return challenges + challenge + ":" + user }
+// Scripts, because what they check must not change before they write: otherwise
+// many requests at once get past the limits.
+var (
+	take = redis.NewScript(`
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])`)
+	put = redis.NewScript(`
+if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0 and redis.call('HLEN', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+return 1`)
+)
 
-func (s store) addChallenge(ctx context.Context, user, challenge string) error {
-	return s.redis.Set(ctx, challengeKey(user, challenge), 1, validity).Err()
+// setChallenge replaces the one before, so that an account cannot pile them up.
+func (s store) setChallenge(ctx context.Context, user, challenge string) error {
+	return s.redis.Set(ctx, challenges+user, challenge, validity).Err()
 }
 
-// takeChallenge tells whether the user has the challenge. Nobody has it afterwards.
+// takeChallenge tells whether it is the user's challenge. Nobody has it afterwards.
 func (s store) takeChallenge(ctx context.Context, user, challenge string) (bool, error) {
-	deleted, err := s.redis.Del(ctx, challengeKey(user, challenge)).Result()
-	return deleted == 1, err
+	return take.Run(ctx, s.redis, []string{challenges + user}, challenge).Bool()
 }
 
 func (s store) keys(ctx context.Context, user string) (map[string]registration, error) {
@@ -62,12 +71,13 @@ func (s store) keys(ctx context.Context, user string) (map[string]registration, 
 	return keys, nil
 }
 
-func (s store) put(ctx context.Context, user, publicKey string, it registration) error {
+// put adds or updates the key. It returns false when the user has maxKeys others.
+func (s store) put(ctx context.Context, user, publicKey string, it registration) (bool, error) {
 	value, err := json.Marshal(it)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return s.redis.HSet(ctx, registered+user, publicKey, value).Err()
+	return put.Run(ctx, s.redis, []string{registered + user}, publicKey, value, maxKeys).Bool()
 }
 
 func (s store) remove(ctx context.Context, user, publicKey string) error {

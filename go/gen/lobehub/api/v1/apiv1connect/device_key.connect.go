@@ -50,7 +50,7 @@ const (
 // DeviceKeyServiceClient is a client for the lobehub.api.v1.DeviceKeyService service.
 type DeviceKeyServiceClient interface {
 	// Returns what a device has to sign to register its key. It is valid once, for
-	// this user, and only for a few minutes.
+	// this user, only for a few minutes, and only until the user asks for another.
 	CreateDeviceKeyChallenge(context.Context, *v1.CreateDeviceKeyChallengeRequest) (*v1.CreateDeviceKeyChallengeResponse, error)
 	// Adds the key, or updates what the device says about it. Fails with
 	// invalid_argument when the signature is not of this key, and with
@@ -147,7 +147,7 @@ func (c *deviceKeyServiceClient) RemoveDeviceKey(ctx context.Context, req *v1.Re
 // DeviceKeyServiceHandler is an implementation of the lobehub.api.v1.DeviceKeyService service.
 type DeviceKeyServiceHandler interface {
 	// Returns what a device has to sign to register its key. It is valid once, for
-	// this user, and only for a few minutes.
+	// this user, only for a few minutes, and only until the user asks for another.
 	CreateDeviceKeyChallenge(context.Context, *v1.CreateDeviceKeyChallengeRequest) (*v1.CreateDeviceKeyChallengeResponse, error)
 	// Adds the key, or updates what the device says about it. Fails with
 	// invalid_argument when the signature is not of this key, and with

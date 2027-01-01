@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,6 +204,28 @@ func TestTooManyKeys(t *testing.T) {
 	}
 }
 
+func TestTooManyKeysAtOnce(t *testing.T) {
+	s, server := open(t)
+	for i := range maxKeys - 1 {
+		server.HSet(registered+"ada", fmt.Sprint(i), "{}")
+	}
+	var wait sync.WaitGroup
+	var kept atomic.Int32
+	for i := range 50 {
+		wait.Go(func() {
+			if ok, err := s.store.put(t.Context(), "ada", fmt.Sprint("new", i), registration{}); err != nil {
+				t.Error(err)
+			} else if ok {
+				kept.Add(1)
+			}
+		})
+	}
+	wait.Wait()
+	if keys, err := s.store.keys(t.Context(), "ada"); err != nil || len(keys) != maxKeys || kept.Load() != 1 {
+		t.Errorf("%d keys, %d of them new, %v", len(keys), kept.Load(), err)
+	}
+}
+
 func TestWithoutRedis(t *testing.T) {
 	_, err := New(nil, time.Now).ListDeviceKeys(as(t, "ada"), nil)
 	refused(t, "none", err, connect.CodeUnimplemented)
@@ -224,6 +248,14 @@ func TestChallengeIsForOneUseOfOneUser(t *testing.T) {
 	}
 	_, err := s.RegisterDeviceKey(as(t, "ada"), used)
 	refused(t, "used", err, connect.CodeFailedPrecondition)
+
+	replaced := it.request(t, challengeFor(t, s, "ada"))
+	latest := it.request(t, challengeFor(t, s, "ada"))
+	_, err = s.RegisterDeviceKey(as(t, "ada"), replaced)
+	refused(t, "replaced", err, connect.CodeFailedPrecondition)
+	if _, err := s.RegisterDeviceKey(as(t, "ada"), latest); err != nil {
+		t.Errorf("a wrong one used up the latest: %v", err)
+	}
 
 	_, err = s.RegisterDeviceKey(as(t, "bob"), it.request(t, challengeFor(t, s, "ada")))
 	refused(t, "of another user", err, connect.CodeFailedPrecondition)

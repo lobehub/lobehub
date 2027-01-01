@@ -65,7 +65,7 @@ func (s *Service) CreateDeviceKeyChallenge(ctx context.Context, _ *apiv1.CreateD
 	random := make([]byte, challengeBytes)
 	_, _ = rand.Read(random) // never fails
 	challenge := encoding.EncodeToString(random)
-	if err := s.store.addChallenge(ctx, identity.Of(ctx).UserID, challenge); err != nil {
+	if err := s.store.setChallenge(ctx, identity.Of(ctx).UserID, challenge); err != nil {
 		return nil, err
 	}
 	return &apiv1.CreateDeviceKeyChallengeResponse{Challenge: challenge}, nil
@@ -104,11 +104,13 @@ func (s *Service) RegisterDeviceKey(ctx context.Context, r *apiv1.RegisterDevice
 	}
 	if before, again := keys[r.PublicKey]; again {
 		it.RegisteredAt = before.RegisteredAt
-	} else if len(keys) >= maxKeys {
-		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("the account has too many device keys, remove one first"))
 	}
-	if err := s.store.put(ctx, user, r.PublicKey, it); err != nil {
+	kept, err := s.store.put(ctx, user, r.PublicKey, it)
+	if err != nil {
 		return nil, err
+	}
+	if !kept {
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("the account has too many device keys, remove one first"))
 	}
 	return &apiv1.RegisterDeviceKeyResponse{Key: it.key(r.PublicKey)}, nil
 }
