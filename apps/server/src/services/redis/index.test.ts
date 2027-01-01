@@ -76,7 +76,22 @@ describe('Redis domain service', () => {
     it('is not replaced by a device that does not answer', async () => {
       known(dayMs / 2, { arch: 'old' });
       expect(await ask(device(20_000))).toEqual({ info: { arch: 'old' }, waitedMs: 500 });
-      expect(set).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledWith(key, JSON.stringify({ at: now + 20_000 }), {
+        nx: true,
+        px: dayMs,
+      });
+    });
+
+    it('is not replaced either when another run got it meanwhile', async () => {
+      let stored: string | null = null;
+      get.mockImplementation(async () => stored);
+      set.mockImplementation(async (_key, value, { nx }) => {
+        if (!nx || !stored) stored = value;
+      });
+      const other = ask(device(20_000));
+      await ask(device(8000, { arch: 'arm64' }));
+      await other;
+      expect(JSON.parse(stored!)).toMatchObject({ info: { arch: 'arm64' } });
     });
 
     it('is nothing when the device says so in time', async () => {

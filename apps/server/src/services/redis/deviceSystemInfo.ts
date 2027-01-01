@@ -42,11 +42,11 @@ export const deviceSystemInfo = {
     const askedAt = Date.now();
     const asked = fetch().then((info) => {
       const at = Date.now();
-      // That a device did not answer never replaces what it said before.
-      if (info || (!kept?.info && at - askedAt > WAIT_MS))
-        void redis
-          .set(key, JSON.stringify({ at, info } satisfies KeptAnswer), { px: KEPT_MS })
-          .catch(() => undefined);
+      const keep = (answer: KeptAnswer, nx?: boolean) =>
+        void redis.set(key, JSON.stringify(answer), { nx, px: KEPT_MS }).catch(() => undefined);
+      if (info) keep({ at, info });
+      // Never in the place of an answer, also not of one that another run got meanwhile.
+      else if (at - askedAt > WAIT_MS) keep({ at }, true);
       return info;
     });
     if (!kept) return asked;
