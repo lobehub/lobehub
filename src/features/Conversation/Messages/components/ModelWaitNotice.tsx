@@ -1,3 +1,4 @@
+import { textStyles } from '@lobehub/ui';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -5,6 +6,7 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import type { ModelWaitNotice as Notice } from '@/store/chat/slices/operation/types';
 import { shinyTextStyles } from '@/styles/loading';
+import { sx } from '@/styles/sx';
 
 const MINUTE = 60_000;
 
@@ -23,7 +25,7 @@ const NoticeText = memo<Pick<Notice, 'stage' | 'startedAt'>>(({ stage, startedAt
   const count = useMinutesSince(startedAt);
   return (
     <div role={'status'}>
-      <span className={shinyTextStyles.shinyText}>
+      <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
         {t(`operation.modelWait.${stage}`, { count })}
       </span>
     </div>

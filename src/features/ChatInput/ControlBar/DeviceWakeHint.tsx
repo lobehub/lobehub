@@ -1,8 +1,10 @@
+import { textStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useTranslation } from 'react-i18next';
 
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 const styles = stylex.create({
   hint: {
@@ -25,7 +27,7 @@ const DeviceWakeHint = ({ label }: DeviceWakeHintProps) => {
 
   return (
     <span {...stylex.props(styles.hint)}>
-      <span className={shinyTextStyles.shinyText}>
+      <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
         {label || t('platformAgent.deviceGuard.waking.title')}
       </span>
     </span>

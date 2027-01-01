@@ -10,6 +10,7 @@ import {
   Spin,
   Text,
   TextArea,
+  textStyles,
   toast,
   useModalContext,
 } from '@lobehub/ui';
@@ -25,6 +26,7 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 import { expertiseService, type RuleGroup } from '@/services/expertise';
 import { shinyTextStyles } from '@/styles';
 import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 export const composeStyles = stylex.create({
   body: {
@@ -240,7 +242,9 @@ const GroupContent = ({ group, onDone }: GroupContentProps) => {
                 gap={8}
               >
                 <Spin size={'small'} variant={'network'} />
-                <span className={shinyTextStyles.shinyText}>{t('rules.group.generating')}</span>
+                <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+                  {t('rules.group.generating')}
+                </span>
               </Flexbox>
             )}
           </>

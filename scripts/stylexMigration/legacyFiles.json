@@ -10,13 +10,10 @@
   "packages/alint/fixtures/ui-no-decorative-chrome/bad-boxed-section.tsx",
   "packages/alint/fixtures/ui-restrained-color/bad-colored-type-and-link.tsx",
   "packages/alint/fixtures/ui-restrained-color/good-status-and-gray-meta.tsx",
-  "packages/shared-tool-ui/src/styles.ts",
   "src/features/Conversation/WorkingSidebar/PullRequest/ActivityTimeline.tsx",
   "src/features/Conversation/WorkingSidebar/PullRequest/Sections.tsx",
   "src/features/Conversation/components/ShareMessageModal/style.ts",
   "src/features/FloatingChatPanel/InputRow.tsx",
   "src/features/Home/RailToggle.tsx",
-  "src/features/Home/components/GroupBlock/index.tsx",
-  "src/styles/loading.ts",
-  "src/styles/text.ts"
+  "src/features/Home/components/GroupBlock/index.tsx"
 ]

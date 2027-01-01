@@ -11,6 +11,7 @@ import {
   Spin,
   Text,
   TextArea,
+  textStyles,
   toast,
 } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -477,7 +478,11 @@ const CreateDomainPage = memo(() => {
                               {generatingMessages.map((message, index) => (
                                 <div
                                   key={index}
-                                  {...sx(styles.generatingTextItem, shinyTextStyles.shinyText)}
+                                  {...sx(
+                                    styles.generatingTextItem,
+                                    shinyTextStyles.shinyText,
+                                    textStyles.shiny,
+                                  )}
                                 >
                                   {message}
                                 </div>

@@ -14,6 +14,7 @@ import {
   Spin,
   Text,
   TextArea,
+  textStyles,
   toast,
   useModalContext,
 } from '@lobehub/ui';
@@ -50,6 +51,7 @@ import {
 import { useFileStore } from '@/store/file';
 import { shinyTextStyles } from '@/styles';
 import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { composeStyles } from './GroupModal';
 import { useRecentPages, useTopics } from './useDistillSources';
@@ -498,7 +500,9 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
               <Text weight={500}>{source?.name}</Text>
               <Flexbox horizontal align={'center'} gap={8}>
                 <Spin size={'small'} variant={'network'} />
-                <span className={shinyTextStyles.shinyText}>{t('rules.distill.reading')}</span>
+                <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+                  {t('rules.distill.reading')}
+                </span>
               </Flexbox>
             </Flexbox>
           </GeneratingBorder>
