@@ -49,7 +49,7 @@ import {
 import { closeAllLocalCredentialProxies } from '../../device/localCredentialProxy';
 import { createLoginReporters } from '../../device/loginReporters';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
-import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
+import { createConnectCredentialCommandDeps } from '../../device/managedCredentialCommand';
 import { interruptManagedRun } from '../../device/managedInterruptRun';
 import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanups';
 import { disposeDeviceMcp } from '../../device/mcp';
@@ -655,7 +655,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // Provider credentials the server installs for this device's agent runs;
     // `spawnHeteroAgentRun` applies them.
     ...createAgentCredentialDeps(),
-    ...(managed && createManagedCommandDeps(managed.config.serverUrl, () => auth.token)),
+    ...createConnectCredentialCommandDeps(() => auth, managed?.config.serverUrl),
     checkCliUpdate: maintenance.check,
     ...createTerminalDeps(terminals),
     getCliUpdateState: maintenance.getState,

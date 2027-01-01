@@ -32,6 +32,7 @@ import {
 import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
+import { app as electronApp } from 'electron';
 
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
 import type { AuvRunCommandParams } from '@/services/auvSrv';
@@ -388,7 +389,11 @@ export default class GatewayConnectionCtr extends ControllerModule {
   private getLocalSystemRuntime(): LocalSystemExecutionRuntime {
     if (!this.localSystemRuntime) {
       this.localSystemRuntime = new LocalSystemExecutionRuntime(
-        createGatewayLocalSystemService(this.localFileCtr, this.shellCommandCtr),
+        createGatewayLocalSystemService(
+          this.localFileCtr,
+          this.shellCommandCtr,
+          electronApp.getPath('home'),
+        ),
       );
     }
     return this.localSystemRuntime;
@@ -396,7 +401,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   /** Desktop handlers for the shared `@lobechat/device-control` dispatcher. */
   private get deviceControlDeps(): DeviceControlDeps {
-    return createDesktopDeviceControlDeps(this.app);
+    return createDesktopDeviceControlDeps(this.app, () => this.getServerAuth());
   }
 
   /**

@@ -23,6 +23,7 @@
     "./run-credentials": "./src/runCredentials.ts",
     "./skill-directory": "./src/skillDirectory.ts",
     "./terminal": "./src/terminal.ts",
+    "./vault-files": "./src/vaultFiles/index.ts",
     "./workspace": "./src/workspace.ts"
   },
   "main": "./src/index.ts",

@@ -25,6 +25,7 @@ import {
   managedCredentialCommand,
   managedCredentialRun,
   managedHandExecEnv,
+  ownCredentialCommand,
   ownCredentialRun,
   ownHandExecEnv,
 } from './managedCredentialCommand';
@@ -75,6 +76,7 @@ export const redisService = {
   mcpDeviceRelay,
   modelWait,
   openapi,
+  ownCredentialCommand,
   ownCredentialRun,
   ownHandExecEnv,
   pageCollab,
