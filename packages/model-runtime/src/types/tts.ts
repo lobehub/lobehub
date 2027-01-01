@@ -77,6 +77,16 @@ export interface CloneVoiceOptions {
   headers?: Record<string, any>;
   /** Metadata passed to router/hooks, e.g. `trigger`. */
   metadata?: Record<string, unknown>;
+  /**
+   * Receives the USD charge the upstream provider reported for this call, when available.
+   * Server-side only; matches `TextToSpeechOptions.onProviderReportedCost`.
+   */
+  onProviderReportedCost?: (cost: number) => void | Promise<void>;
+  /**
+   * Receives the clone usage (e.g. preview synthesis characters) after a successful request.
+   */
+  onUsage?: OnUsageCallback;
+  pricingContext?: ModelPricingContext;
   signal?: AbortSignal;
   /** userId for the request */
   user?: string;
@@ -89,6 +99,8 @@ export interface CloneVoiceResponse {
   model?: string;
   /** Human-readable name of the cloned voice. */
   name: string;
+  /** Same value reported through `options.onUsage`; undefined when unknown. */
+  usage?: ModelUsage;
   /** Provider voice id usable directly in `textToSpeech({ voice })`. */
   voiceId: string;
 }
@@ -133,7 +145,9 @@ export const toCloneVoiceAudioBlob = (
 
   const normalizedMime = mimeType?.split(';')[0]?.trim().toLowerCase();
   const cleanName = fileName?.trim().replaceAll(/[/\\]/g, '_');
-  const existingExt = cleanName?.includes('.') ? cleanName.split('.').pop()?.toLowerCase() : undefined;
+  const existingExt = cleanName?.includes('.')
+    ? cleanName.split('.').pop()?.toLowerCase()
+    : undefined;
 
   const resolvedMime =
     (normalizedMime && MIME_TO_AUDIO_EXT[normalizedMime] ? normalizedMime : undefined) ||
@@ -141,7 +155,8 @@ export const toCloneVoiceAudioBlob = (
     normalizedMime ||
     'audio/mpeg';
 
-  const ext = (existingExt && EXT_TO_AUDIO_MIME[existingExt] ? existingExt : undefined) ||
+  const ext =
+    (existingExt && EXT_TO_AUDIO_MIME[existingExt] ? existingExt : undefined) ||
     MIME_TO_AUDIO_EXT[resolvedMime] ||
     'mp3';
 

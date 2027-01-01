@@ -71,6 +71,10 @@ describe('MiniMax cloneVoice', () => {
       demoAudio: 'https://cdn.example.com/demo.mp3',
       model: MINIMAX_DEFAULT_CLONE_MODEL,
       name: 'Hero Voice',
+      usage: {
+        cost: 0.000_48,
+        inputCharacters: 8,
+      },
       voiceId: 'HeroVoice01',
     });
 
