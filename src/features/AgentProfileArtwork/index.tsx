@@ -1,20 +1,9 @@
 'use client';
 
 import type { AgentArtworkStyle } from '@lobechat/prompts';
-import {
-  ActionIcon,
-  Button,
-  Center,
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Icon,
-  Spin,
-  Text,
-  toast,
-  Tooltip,
-} from '@lobehub/ui';
+import { ActionIcon, Button, Center, Flexbox, Icon, Spin, Text, toast, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ImageIcon, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
 import { memo, type ReactElement, useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,10 +24,12 @@ import { agentArtworkSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/selectors';
 import { useFileStore } from '@/store/file';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { type CoverCharacter, CoverGenerator, type CoverRequest } from './CoverGenerator';
 import { CHARACTER_STYLE } from './coverStyles';
+import { artworkAvatarMarker, artworkBackgroundMarker } from './markers.stylex';
 import { avatarRemountKey, openFilePicker, resolveAgentBackground } from './utils';
 
 const MAX_ARTWORK_SIZE = 1024 * 1024;
@@ -47,195 +38,199 @@ const RESTORE_DURATION = 15_000;
 /** For an agent with neither a picture nor a preset to follow. */
 const FALLBACK_COVER_STYLE: AgentArtworkStyle = 'anime';
 
-const styles = createStaticStyles(({ css }) => ({
-  avatar: css`
-    position: absolute;
-    z-index: 4;
-    inset-block-end: 0;
-    inset-inline-start: 24px;
+const styles = stylex.create({
+  avatar: {
+    position: 'absolute',
+    zIndex: 4,
+    insetBlockEnd: 0,
+    insetInlineStart: '24px',
 
-    border: 4px solid ${cssVar.colorBgContainer};
-    border-radius: calc(${cssVar.borderRadiusLG} + 4px);
+    borderWidth: '4px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBgContainer,
+    borderRadius: `calc(${cssVar.borderRadiusLG} + 4px)`,
 
-    background: ${cssVar.colorBgContainer};
-  `,
-  avatarGenerating: css`
-    pointer-events: none;
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  avatarGenerating: {
+    pointerEvents: 'none',
 
-    position: absolute;
-    z-index: 3;
-    inset: 4px;
+    position: 'absolute',
+    zIndex: 3,
+    inset: '4px',
 
-    border-radius: ${cssVar.borderRadiusLG};
+    borderRadius: cssVar.borderRadiusLG,
 
-    background: color-mix(in srgb, ${cssVar.colorBgContainer} 82%, transparent);
-    backdrop-filter: blur(8px);
-  `,
-  background: css`
-    position: relative;
+    backgroundColor: `color-mix(in srgb, ${cssVar.colorBgContainer} 82%, transparent)`,
+    backgroundImage: 'none',
+    backdropFilter: 'blur(8px)',
+  },
+  background: {
+    position: 'relative',
 
-    overflow: hidden;
+    overflow: 'hidden',
 
     /* The cover bleeds flush to the pane edges, so rounded corners would leave
        bare notches in the two narrow strips where it meets them. */
-    width: calc(100% + 32px);
-    height: 160px;
-    margin-inline: -16px;
+    width: 'calc(100% + 32px)',
+    height: '160px',
+    marginInline: '-16px',
 
-    background: transparent;
-    background-position: center;
-    background-size: cover;
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    backgroundPosition: 'center',
+    backgroundSize: 'cover',
 
-    transition: height ${cssVar.motionDurationMid};
-  `,
+    transition: `height ${cssVar.motionDurationMid}`,
+  },
   /* Full width at the top of a printed card, whose text column may be narrower than it. */
-  cardBackground: css`
-    width: 100%;
-    height: 200px;
-    margin-inline: 0;
-  `,
-  cardEmptyBackground: css`
-    height: 120px;
-    background-color: rgb(34 38 42 / 5%);
-  `,
+  cardBackground: {
+    width: '100%',
+    height: '200px',
+    marginInline: 0,
+  },
+  cardEmptyBackground: {
+    height: '120px',
+    backgroundColor: 'rgb(34 38 42 / 5%)',
+  },
   /* The page's own buttons lie over the top of the cover. */
-  cardBackgroundActions: css`
-    inset-block: auto 12px;
-  `,
+  cardBackgroundActions: {
+    insetBlockStart: 'auto',
+    insetBlockEnd: '12px',
+  },
   /* The paper is pale in every theme. */
-  cardEmptyActions: css`
-    --lobe-color-bg-container: rgb(255 255 255 / 60%);
-    --lobe-color-border: rgb(34 38 42 / 18%);
-    --lobe-color-text: #22262a;
-    --lobe-color-text-secondary: #4d5a5c;
+  cardEmptyActions: {
+    '--lobe-color-bg-container': 'rgb(255 255 255 / 60%)',
+    '--lobe-color-border': 'rgb(34 38 42 / 18%)',
+    '--lobe-color-text': '#22262a',
+    '--lobe-color-text-secondary': '#4d5a5c',
 
-    opacity: 1;
-  `,
-  cardScrim: css`
-    background: linear-gradient(to bottom, rgb(0 0 0 / 32%), transparent 40%);
-  `,
-  backgroundActions: css`
-    position: absolute;
-    z-index: 2;
-    inset-block-start: 12px;
-    inset-inline-end: 12px;
+    'opacity': 1,
+  },
+  cardScrim: {
+    backgroundImage: 'linear-gradient(to bottom, rgb(0 0 0 / 32%), transparent 40%)',
+  },
+  backgroundActions: {
+    position: 'absolute',
+    zIndex: 2,
+    insetBlockStart: '12px',
+    insetInlineEnd: '12px',
 
-    padding: 2px;
-    border-radius: ${cssVar.borderRadius};
+    padding: '2px',
+    borderRadius: cssVar.borderRadius,
 
     /* Any picture may lie behind them. */
-    opacity: 0;
-    background: ${cssVar.colorBgElevated};
+    opacity: {
+      'default': 0,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', artworkBackgroundMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', artworkBackgroundMarker)]: 1,
+      /* Shown while the cover generator it opened is open. */
+      ':is([data-open="true"])': 1,
+    },
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
 
-    transition: opacity ${cssVar.motionDurationFast};
+    transition: `opacity ${cssVar.motionDurationFast}`,
+  },
+  compactBackground: {
+    height: '80px',
+  },
+  emptyBackgroundActions: {
+    position: 'absolute',
+    inset: 0,
+    opacity: {
+      'default': 0,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', artworkBackgroundMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', artworkBackgroundMarker)]: 1,
+      /* Shown while the cover generator it opened is open. */
+      ':is([data-open="true"])': 1,
+    },
+    transition: `opacity ${cssVar.motionDurationFast}`,
+  },
+  emptyBackgroundHint: {
+    color: cssVar.colorTextSecondary,
+  },
+  generationFeedback: {
+    position: 'absolute',
+    zIndex: 3,
+    inset: 0,
 
-    .agent-background:hover &,
-    .agent-background:focus-within &,
-    &[data-open='true'] {
-      opacity: 1;
-    }
+    padding: densityTokens['--lobe-density-card-padding'],
 
-    @media (hover: none) {
-      opacity: 1;
-    }
-  `,
-  compactBackground: css`
-    height: 80px;
-  `,
-  emptyBackgroundActions: css`
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    transition: opacity ${cssVar.motionDurationFast};
+    color: cssVar.colorText,
 
-    .agent-background:hover &,
-    .agent-background:focus-within &,
-    &[data-open='true'] {
-      opacity: 1;
-    }
+    backgroundColor: `color-mix(in srgb, ${cssVar.colorBgContainer} 88%, transparent)`,
+    backgroundImage: 'none',
+    backdropFilter: 'blur(12px)',
+  },
+  generationHint: {
+    fontSize: '13px',
+    color: cssVar.colorTextSecondary,
+    textAlign: 'center',
+  },
+  generationActions: {
+    marginBlockStart: '4px',
+  },
+  generationTitle: {
+    fontWeight: 500,
+  },
+  generatedPreview: {
+    position: 'relative',
 
-    @media (hover: none) {
-      opacity: 1;
-    }
-  `,
-  emptyBackgroundHint: css`
-    color: ${cssVar.colorTextSecondary};
-  `,
-  generationFeedback: css`
-    position: absolute;
-    z-index: 3;
-    inset: 0;
+    overflow: 'hidden',
 
-    padding: ${densityVars.cardPadding};
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
 
-    color: ${cssVar.colorText};
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  studioBadge: {
+    position: 'absolute',
+    zIndex: 5,
+    insetBlockEnd: '-6px',
+    insetInlineEnd: '-6px',
 
-    background: color-mix(in srgb, ${cssVar.colorBgContainer} 88%, transparent);
-    backdrop-filter: blur(12px);
-  `,
-  generationHint: css`
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
-    text-align: center;
-  `,
-  generationActions: css`
-    margin-block-start: 4px;
-  `,
-  generationTitle: css`
-    font-weight: 500;
-  `,
-  generatedPreview: css`
-    position: relative;
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
 
-    overflow: hidden;
+    opacity: {
+      'default': 0,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', artworkAvatarMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', artworkAvatarMarker)]: 1,
+    },
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    boxShadow: cssVar.boxShadowTertiary,
 
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
+    transition: `opacity ${cssVar.motionDurationFast}`,
+  },
+  visuallyHiddenInput: {
+    pointerEvents: 'none',
 
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  studioBadge: css`
-    position: absolute;
-    z-index: 5;
-    inset-block-end: -6px;
-    inset-inline-end: -6px;
+    position: 'fixed',
 
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
+    overflow: 'hidden',
 
-    opacity: 0;
-    background: ${cssVar.colorBgElevated};
-    box-shadow: ${cssVar.boxShadowTertiary};
+    width: '1px',
+    height: '1px',
 
-    transition: opacity ${cssVar.motionDurationFast};
-
-    .agent-avatar-entry:hover &,
-    .agent-avatar-entry:focus-within & {
-      opacity: 1;
-    }
-
-    @media (hover: none) {
-      opacity: 1;
-    }
-  `,
-  visuallyHiddenInput: css`
-    pointer-events: none;
-
-    position: fixed;
-
-    overflow: hidden;
-
-    width: 1px;
-    height: 1px;
-
-    opacity: 0;
-  `,
-  scrim: css`
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 16%));
-  `,
-}));
+    opacity: 0,
+  },
+  scrim: {
+    position: 'absolute',
+    inset: 0,
+    backgroundImage: 'linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 16%))',
+  },
+});
 
 interface AgentProfileArtworkProps {
   agentId: string;
@@ -408,30 +403,28 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     return (
       <div style={{ paddingBlockEnd: 36, position: 'relative' }}>
         <div
-          style={{ backgroundImage: backgroundUrl ? `url(${backgroundUrl})` : undefined }}
-          className={cx(
-            'agent-background',
+          {...sx(
+            artworkBackgroundMarker,
             styles.background,
             cardColor && styles.cardBackground,
             isEmpty && (cardColor ? styles.cardEmptyBackground : styles.compactBackground),
+            { backgroundImage: backgroundUrl ? `url(${backgroundUrl})` : undefined },
           )}
         >
-          {backgroundUrl ? (
-            <div className={cx(styles.scrim, cardColor && styles.cardScrim)} />
-          ) : null}
+          {backgroundUrl ? <div {...sx(styles.scrim, cardColor && styles.cardScrim)} /> : null}
           {generating === 'background' ? (
-            <Center className={styles.generationFeedback}>
+            <Center className={stylex.props(styles.generationFeedback).className}>
               <Flexbox align={'center'} gap={10}>
                 <Spin size="large" variant="network" />
                 <Flexbox align={'center'} gap={4}>
-                  <Text className={styles.generationTitle}>
+                  <Text className={stylex.props(styles.generationTitle).className}>
                     {t('settingAgent.artwork.background.generating')}
                   </Text>
-                  <Text className={styles.generationHint}>
+                  <Text className={stylex.props(styles.generationHint).className}>
                     {t('settingAgent.artwork.generatingHint')}
                   </Text>
                   <Button
-                    className={styles.generationActions}
+                    className={stylex.props(styles.generationActions).className}
                     size={'small'}
                     variant={'secondary'}
                     onClick={() => void cancelAgentArtworkGeneration(agentId)}
@@ -442,7 +435,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
               </Flexbox>
             </Center>
           ) : generationError === 'background' ? (
-            <Center className={styles.generationFeedback}>
+            <Center className={stylex.props(styles.generationFeedback).className}>
               <Flexbox align={'center'} gap={10}>
                 <Text>{t('settingAgent.artwork.generateFailed')}</Text>
                 <Flexbox horizontal gap={8}>
@@ -471,11 +464,13 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           ) : null}
           {isEmpty && canEdit ? (
             <Center
-              className={cx(styles.emptyBackgroundActions, cardColor && styles.cardEmptyActions)}
               data-open={generatorOpen}
+              className={
+                sx(styles.emptyBackgroundActions, cardColor && styles.cardEmptyActions).className
+              }
             >
               <Flexbox align={'center'} gap={8}>
-                <Text className={styles.emptyBackgroundHint}>
+                <Text className={stylex.props(styles.emptyBackgroundHint).className}>
                   {t('settingAgent.artwork.background.emptyHint')}
                 </Text>
                 <Flexbox horizontal gap={8}>
@@ -502,10 +497,11 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             <Flexbox
               horizontal
               align={'center'}
-              className={cx(styles.backgroundActions, cardColor && styles.cardBackgroundActions)}
               data-open={generatorOpen}
               gap={2}
-              style={{ display: backgroundUrl ? undefined : 'none' }}
+              {...sx(styles.backgroundActions, cardColor && styles.cardBackgroundActions, {
+                display: backgroundUrl ? undefined : 'none',
+              })}
             >
               {canGenerate
                 ? renderCoverGenerator(
@@ -533,8 +529,11 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           ) : null}
         </div>
         <div
-          className={cx('agent-avatar-entry', styles.avatar)}
-          style={{ background: cardColor, borderColor: cardColor, insetInlineStart: inset }}
+          {...sx(artworkAvatarMarker, styles.avatar, {
+            background: cardColor,
+            borderColor: cardColor,
+            insetInlineStart: inset,
+          })}
         >
           {/* Uploading an image lives in the studio, so the picker keeps the
               character tab (first, and where it opens), emoji and the studio
@@ -574,7 +573,10 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                 ),
                 render: () => (
                   <Flexbox gap={16} padding={20} width={348}>
-                    <Center className={styles.generatedPreview} height={156}>
+                    <Center
+                      className={stylex.props(styles.generatedPreview).className}
+                      height={156}
+                    >
                       <AgentAvatar
                         agentId={agentId}
                         avatar={avatar}
@@ -599,7 +601,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             onDelete={() => onAvatarChange(null)}
           />
           {generating === 'avatar' ? (
-            <Center className={styles.avatarGenerating}>
+            <Center className={stylex.props(styles.avatarGenerating).className}>
               <Spin size="middle" variant="network" />
             </Center>
           ) : null}
@@ -607,7 +609,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           {canEdit ? (
             <Tooltip title={t('settingAgent.artwork.studio.open')}>
               <ActionIcon
-                className={styles.studioBadge}
+                className={stylex.props(styles.studioBadge).className}
                 icon={WandSparkles}
                 size={'small'}
                 onClick={() => openAgentArtworkStudio(agentId)}
@@ -618,7 +620,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
         <input
           accept="image/*"
           aria-label={t('settingAgent.artwork.background.upload')}
-          className={styles.visuallyHiddenInput}
+          {...stylex.props(styles.visuallyHiddenInput)}
           id={backgroundInputId}
           ref={backgroundInputRef}
           tabIndex={-1}
