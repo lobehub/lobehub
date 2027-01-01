@@ -240,6 +240,7 @@ describe('ClaudeCodeQuotaMenu', () => {
 
     expect(closePopoverMock).toHaveBeenCalledTimes(1);
     expect(openQuotaCalendarModal).toHaveBeenCalledWith({
+      agentId: 'agent-1',
       externalAccountId: 'ext-1',
       provider: 'claude-code',
     });

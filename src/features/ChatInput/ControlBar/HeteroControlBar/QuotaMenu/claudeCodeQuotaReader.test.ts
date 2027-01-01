@@ -22,10 +22,11 @@ const { mockLambdaClaudeQuota } = vi.hoisted(() => ({
 
 const mockQuotaService = vi.hoisted(() => ({
   getDeviceAccount: vi.fn(async (): Promise<{ accountId: string | null }> => ({ accountId: null })),
-  getLatestReadings: vi.fn(async (_accountId?: string): Promise<unknown[]> => []),
+  getLatestReadings: vi.fn(async (_accountId?: string, _scope?: unknown): Promise<unknown[]> => []),
   ingestClaudeSnapshot: vi.fn(async () => undefined),
   listAccounts: vi.fn(async (): Promise<unknown[]> => []),
   listBindings: vi.fn(async (): Promise<unknown[]> => []),
+  resolveReadableAccount: vi.fn(async (): Promise<unknown> => null),
 }));
 
 vi.mock('@lobechat/const', async (importOriginal) => ({
@@ -57,6 +58,7 @@ beforeEach(() => {
   mockQuotaService.listAccounts.mockClear().mockResolvedValue([]);
   mockQuotaService.listBindings.mockClear().mockResolvedValue([]);
   mockQuotaService.getDeviceAccount.mockClear().mockResolvedValue({ accountId: null });
+  mockQuotaService.resolveReadableAccount.mockClear().mockResolvedValue(null);
 });
 
 describe('createClaudeCodeQuotaReader', () => {
@@ -189,5 +191,46 @@ describe('createClaudeCodeQuotaReader', () => {
     expect(onInterim).not.toHaveBeenCalled();
     expect(result.identity?.displayName).toBe('Remote');
     expect(result.session?.usedPercent).toBe(15);
+  });
+
+  it('reads persisted server readings via device/agent scope when a shared device is offline and its account is private', async () => {
+    const now = Date.now();
+    mockQuotaService.listAccounts.mockResolvedValue([]);
+    mockQuotaService.resolveReadableAccount.mockResolvedValue({
+      displayName: 'Teammate',
+      externalAccountId: 'ext-private',
+      id: 'acc-private',
+      planTier: 'max',
+      provider: 'claude-code',
+      rateLimitTier: null,
+      updatedAt: new Date(now - 60_000),
+    });
+    mockQuotaService.getLatestReadings.mockResolvedValue([
+      { ...persistedSessionReading(now - 60_000), limitType: 'weekly_all', utilization: 33 },
+    ]);
+
+    const readQuota = createClaudeCodeQuotaReader({
+      agentId: 'agent-1',
+      deviceId: 'shared-device',
+      rpcEnabled: false,
+      trustedDeviceAccounts: new Map(),
+    });
+
+    const result = await readQuota();
+
+    expect(mockLambdaClaudeQuota).not.toHaveBeenCalled();
+    expect(mockQuotaService.resolveReadableAccount).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      deviceId: 'shared-device',
+      externalAccountId: undefined,
+      provider: 'claude-code',
+    });
+    expect(mockQuotaService.getLatestReadings).toHaveBeenCalledWith('acc-private', {
+      agentId: 'agent-1',
+      deviceId: 'shared-device',
+    });
+    expect(result.status).toBe('ok');
+    expect(result.identity?.displayName).toBe('Teammate');
+    expect(result.weekly?.usedPercent).toBe(33);
   });
 });

@@ -492,7 +492,6 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
       getErrorText={getErrorText}
       getWindows={getWindows}
       hasExtraData={hasExtraData}
-      renderHeaderActions={(quota) => <QuotaAccountActions provider="codex" snapshot={quota} />}
       renderIdentity={(quota, meta) => <QuotaAccountIdentityHeader meta={meta} snapshot={quota} />}
       retainLastSnapshotOnError={false}
       sourceKey={sourceKey}
@@ -536,6 +535,9 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
           </>
         );
       }}
+      renderHeaderActions={(quota) => (
+        <QuotaAccountActions deviceId={deviceId} provider="codex" snapshot={quota} />
+      )}
     />
   );
 });

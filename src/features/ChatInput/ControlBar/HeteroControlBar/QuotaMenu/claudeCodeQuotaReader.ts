@@ -13,6 +13,8 @@ import {
   hasRenderableWindow,
   isQuotaStale,
   newestCapturedAt,
+  type QuotaAccountRow,
+  type QuotaReadingRow,
 } from './quotaViewModel';
 
 /**
@@ -200,7 +202,38 @@ export const createClaudeCodeQuotaReader =
     // limit this account has no history for) — merged per limit, newest
     // reading wins. With no account resolved at all there is nothing to
     // attribute the sample to, so the live snapshot stands on its own.
-    const merged = account ? buildClaudePanelSnapshot(account, readings, live) : null;
+    //
+    // When targeting a remote device whose login is another member's private
+    // workspace account (`listAccounts` omits it) and the live sample cannot
+    // provide windows (offline, failed, rate-limited or unavailable), fall back
+    // to read-only server history authorized by device/agent access.
+    let panelAccount: QuotaAccountRow | undefined = account;
+    let panelReadings: QuotaReadingRow[] = readings;
+    if (
+      deviceId &&
+      !panelAccount &&
+      (!allowLiveFetch || liveFailed || !live || live.status !== 'ok') &&
+      typeof agentQuotaService.resolveReadableAccount === 'function'
+    ) {
+      const readScope = { agentId, deviceId };
+      const readable = await agentQuotaService
+        .resolveReadableAccount({
+          ...readScope,
+          externalAccountId: trustedExternalAccountId,
+          provider: 'claude-code',
+        })
+        .catch(() => null);
+      if (readable) {
+        panelAccount = readable;
+        panelReadings = await agentQuotaService
+          .getLatestReadings(readable.id, readScope)
+          .catch(() => []);
+      }
+    }
+
+    const merged = panelAccount
+      ? buildClaudePanelSnapshot(panelAccount, panelReadings, live)
+      : null;
     if (merged && hasRenderableWindow(merged)) {
       return live?.status === 'unavailable' && live.reason
         ? { ...merged, refreshUnavailableReason: live.reason }
