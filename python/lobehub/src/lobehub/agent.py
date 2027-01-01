@@ -22,6 +22,8 @@ DATABASE_IMAGE = "paradedb/paradedb:latest-pg17"
 ENTRY = ("/bin/node", "/app/eval.cjs")
 SANDBOX = "lobe-cloud-sandbox"
 LOCAL_SYSTEM = "lobe-local-system"
+TOOL_MODES = ("agent", "chat", "custom")
+SEARCH_MODES = ("auto", "off", "on")
 # LobeHub's variables of a provider start with its id, except for these.
 PROVIDER_VARIABLES = {
     "bedrock": ("AWS_", "ENABLED_AWS_BEDROCK"),
@@ -62,8 +64,11 @@ class Agent(BaseAgent):
       account_path        a JSON file with what the user has before the question, relative to the task's folder
       image               the LobeHub image
       max_steps           steps the agent may take: a model answer is one, and the tools it calls are another
-      system_prompt_path  a file with the agent's system prompt, relative to the task's folder
+      search_mode         built-in web search mode (``off``, ``auto``, or ``on``); omitted keeps LobeHub's default
+      system_prompt       inline system prompt text; appended to ``system_prompt_path`` when both are given
+      system_prompt_path  a file with the agent's system prompt (absolute path or relative to the task's folder)
       title               the agent's name, which it is told
+      tool_mode           tool-resolution mode (``agent``, ``chat``, or ``custom``); ``custom`` loads only ``tools``
       tools               LobeHub's built-in tools to switch on, as a JSON list
     """
 
@@ -75,17 +80,27 @@ class Agent(BaseAgent):
         account_path: str | None = None,
         image: str | None = None,
         max_steps: int | None = None,
+        search_mode: str | None = None,
+        system_prompt: str | None = None,
         system_prompt_path: str | None = None,
         title: str | None = None,
+        tool_mode: str | None = None,
         tools: list[str] | None = None,
         **kwargs: Any,
     ):
         super().__init__(*args, **kwargs)
+        if tool_mode is not None and tool_mode not in TOOL_MODES:
+            raise ValueError(f"tool_mode must be one of {', '.join(TOOL_MODES)}, got {tool_mode!r}")
+        if search_mode is not None and search_mode not in SEARCH_MODES:
+            raise ValueError(f"search_mode must be one of {', '.join(SEARCH_MODES)}, got {search_mode!r}")
         self.account_path = account_path
         self.max_steps = max_steps
         self.image = image or os.environ.get("LOBEHUB_IMAGE") or IMAGE
+        self.search_mode = search_mode
+        self.system_prompt = system_prompt
         self.system_prompt_path = system_prompt_path
         self.title = title
+        self.tool_mode = tool_mode
         self.tools = [SANDBOX] if tools is None else tools
         if {SANDBOX, LOCAL_SYSTEM} <= set(self.tools):
             raise ValueError(f"LobeHub works either in {SANDBOX} or with {LOCAL_SYSTEM}")
@@ -178,6 +193,13 @@ class Agent(BaseAgent):
             await self.stop()
             raise
 
+    def resolve_system_prompt(self, environment: BaseEnvironment) -> str:
+        file_prompt = self.task_file(environment, self.system_prompt_path)
+        inline_prompt = self.system_prompt or ""
+        if file_prompt and inline_prompt:
+            return f"{file_prompt.rstrip()}\n\n{inline_prompt.lstrip()}"
+        return file_prompt or inline_prompt
+
     def request(self, instruction: str, environment: BaseEnvironment) -> dict[str, Any]:
         """What ``eval.cjs run`` is asked. An option that was not given is left out: LobeHub takes no null for it."""
         account = self.task_file(environment, self.account_path)
@@ -188,8 +210,10 @@ class Agent(BaseAgent):
             "mcpServers": [{"name": server.name, "url": server.url} for server in self.mcp_servers],
             "model": self.model,
             "provider": self.provider,
-            "systemPrompt": self.task_file(environment, self.system_prompt_path),
+            "searchMode": self.search_mode,
+            "systemPrompt": self.resolve_system_prompt(environment),
             "title": self.title,
+            "toolMode": self.tool_mode,
             "tools": self.tools,
         }
         return {key: value for key, value in request.items() if value is not None}
@@ -246,7 +270,12 @@ class Agent(BaseAgent):
 
     @staticmethod
     def task_file(environment: BaseEnvironment, path: str | None) -> str:
-        return (Path(environment.environment_dir).parent / path).read_text() if path else ""
+        if not path:
+            return ""
+        target = Path(path).expanduser()
+        if not target.is_absolute():
+            target = Path(environment.environment_dir).parent / target
+        return target.read_text()
 
     @staticmethod
     def compose_project(environment: BaseEnvironment) -> str:
