@@ -2,7 +2,8 @@ import Darwin
 import Foundation
 
 /// The Dock's "Automatically hide and show the Dock". CoreDock is private, and what System Settings
-/// calls: the Dock slides in or out at once, without a restart or a permission to ask for.
+/// calls: the Dock slides in or out at once, without a restart or a permission to ask for. While a
+/// full screen app is in front it ignores `set` and reports no error, so read back what was set.
 public struct DockAutoHide: Sendable {
   public var get: @Sendable () -> Bool
   public var set: @Sendable (Bool) -> Void
@@ -44,15 +45,25 @@ public final class DockLoan {
     guard owed || dock.get() else { return false }
     // Written down first: dying between the two leaves a note too many, never a changed setting.
     guard owed || (pwrite(file, "1", 1, 0) == 1 && fsync(file) == 0) else { return false }
-    dock.set(false)
+    show()
     return true
   }
 
-  /// The Dock hides by itself again; nothing when no loan is owed.
-  public func end() {
-    guard owed else { return }
-    if !dock.get() { dock.set(true) }
+  /// False while the Dock does not listen (a full screen app is in front): to be tried again.
+  @discardableResult public func show() -> Bool { apply(hides: false) }
+
+  /// The Dock hides by itself again; nothing when no loan is owed. False while the Dock does not
+  /// listen: the loan stays owed, to be ended later.
+  @discardableResult public func end() -> Bool {
+    guard owed else { return true }
+    guard apply(hides: true) else { return false }
     ftruncate(file, 0)
+    return true
+  }
+
+  private func apply(hides: Bool) -> Bool {
+    if dock.get() != hides { dock.set(hides) }
+    return dock.get() == hides
   }
 }
 
@@ -100,10 +111,20 @@ public final class DockKeeper: @unchecked Sendable {
     }
   }
 
-  /// Ends a loan left behind, if any and if nobody holds it now.
+  /// How often a Dock that does not listen is asked again.
+  private static let retry: TimeInterval = 0.5
+
+  /// Ends a loan left behind, if any and if nobody holds it now; later, if the Dock does not listen.
   public static func settle(file: String) {
-    guard let dock = DockAutoHide.system, access(file, F_OK) == 0 else { return }
-    DockLoan(file: file, dock: dock, wait: false)?.end()
+    guard let dock = DockAutoHide.system, !settled(file: file, dock: dock) else { return }
+    DispatchQueue.global().asyncAfter(deadline: .now() + retry) { settle(file: file) }
+  }
+
+  /// True too when somebody else holds the loan: it is theirs to end. The lock is let go on return,
+  /// so a viewer that comes back between two tries takes the loan over.
+  private static func settled(file: String, dock: DockAutoHide) -> Bool {
+    guard access(file, F_OK) == 0, let loan = DockLoan(file: file, dock: dock, wait: false) else { return true }
+    return loan.end()
   }
 
   /// The child's side.
@@ -114,13 +135,20 @@ public final class DockKeeper: @unchecked Sendable {
     let asked = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
     asked.setEventHandler { over.signal() }
     asked.resume()
-    guard let dock = DockAutoHide.system, let loan = DockLoan(file: file, dock: dock, wait: true), loan.begin() else { exit(0) }
+    guard let dock = DockAutoHide.system else { exit(0) }
+    var loan = DockLoan(file: file, dock: dock, wait: true)
+    guard loan?.begin() == true else { exit(0) }
     Thread.detachNewThread {
       _ = FileHandle.standardInput.readDataToEndOfFile()
       over.signal()
     }
-    over.wait()
-    loan.end()
+    // Until the Dock listened once: after that, the person may change the setting as they like.
+    var ended = false
+    while !ended, loan?.show() == false { ended = over.wait(timeout: .now() + retry) == .success }
+    if !ended { over.wait() }
+    loan?.end()
+    loan = nil
+    while !settled(file: file, dock: dock) { Thread.sleep(forTimeInterval: retry) }
     exit(0)
   }
 }

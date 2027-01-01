@@ -9,11 +9,16 @@ private final class FakeDock: @unchecked Sendable {
   private let lock = NSLock()
   private var _hides: Bool
   private var _sets: [Bool] = []
+  private var _fullScreen = false
   init(hides: Bool) { _hides = hides }
   var hides: Bool { lock.withLock { _hides } }
   var sets: [Bool] { lock.withLock { _sets } }
+  /// A full screen app is in front: the real Dock ignores the call then, and answers as if it had not.
+  var fullScreen: Bool { get { lock.withLock { _fullScreen } } set { lock.withLock { _fullScreen = newValue } } }
   var calls: DockAutoHide {
-    DockAutoHide(get: { self.hides }, set: { on in self.lock.withLock { self._hides = on; self._sets.append(on) } })
+    DockAutoHide(get: { self.hides }, set: { on in
+      self.lock.withLock { if !self._fullScreen { self._hides = on; self._sets.append(on) } }
+    })
   }
 }
 
@@ -71,6 +76,32 @@ private func file() -> String { NSTemporaryDirectory() + "dock-" + UUID().uuidSt
   dock.calls.set(true)
   loan.end()
   #expect(dock.sets == [false, true])
+}
+
+@Test func aLoanEndingBehindAFullScreenAppIsOwedUntilTheDockListens() throws {
+  let dock = FakeDock(hides: true), path = file()
+  let loan = try #require(DockLoan(file: path, dock: dock.calls, wait: false))
+  #expect(loan.begin())
+  dock.fullScreen = true
+  #expect(!loan.end())
+  #expect(!dock.hides)
+  dock.fullScreen = false
+  #expect(loan.end())
+  #expect(dock.hides)
+  #expect(try Data(contentsOf: URL(fileURLWithPath: path)).isEmpty)
+}
+
+@Test func aLoanBegunBehindAFullScreenAppShowsTheDockOnceItListens() throws {
+  let dock = FakeDock(hides: true)
+  dock.fullScreen = true
+  let loan = try #require(DockLoan(file: file(), dock: dock.calls, wait: false))
+  #expect(loan.begin())
+  #expect(!loan.show())
+  dock.fullScreen = false
+  #expect(loan.show())
+  #expect(!dock.hides)
+  #expect(loan.end())
+  #expect(dock.hides)
 }
 
 @Test func theDockStaysShownUntilTheLastViewerLeaves() {
