@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/bits"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -321,7 +322,30 @@ func Stringify(value any) []byte {
 	if IsUndefined(value) {
 		return nil
 	}
-	return appendValue(nil, value)
+	return appendValue(make([]byte, 0, roomFor(value)), value)
+}
+
+// roomFor is about how long the text of a value gets, so that a long one is not
+// copied each time it outgrows its buffer.
+func roomFor(value any) int {
+	switch v := value.(type) {
+	case string:
+		// Some of it is escaped.
+		return len(v) + len(v)/16 + 8
+	case []any:
+		n := 2
+		for _, item := range v {
+			n += roomFor(item) + 1
+		}
+		return n
+	case *Object:
+		n := 2
+		for key, item := range v.All() {
+			n += len(key) + 4 + roomFor(item)
+		}
+		return n
+	}
+	return 8
 }
 
 func appendValue(out []byte, value any) []byte {
@@ -381,13 +405,41 @@ func surrogateAt(s string, i int) (rune, bool) {
 	return 0, false
 }
 
+// wordAt is the eight bytes of a text from i on, which the compiler reads at once.
+func wordAt(s string, i int) uint64 {
+	b := s[i : i+8]
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+}
+
+// escapable has the high bit set of each byte in a word that JSON may not write
+// as it is: one beyond ASCII, a control character, a quote or a backslash. Bytes
+// after the first of them can be marked by mistake, those before it never are.
+func escapable(word uint64) uint64 {
+	const ones, highs = 0x0101010101010101, 0x8080808080808080
+	return (word | (word - ones*' ') | ((word ^ ones*'"') - ones) | ((word ^ ones*'\\') - ones)) & highs
+}
+
 func appendString(out []byte, s string) []byte {
 	out = append(out, '"')
 	start := 0
 	for i := 0; i < len(s); {
+		// Images are megabytes of ASCII without an escape.
+		if i+8 <= len(s) {
+			marks := escapable(wordAt(s, i))
+			if marks == 0 {
+				i += 8
+				continue
+			}
+			i += bits.TrailingZeros64(marks) / 8
+		}
 		c := s[i]
 		if c >= 0x20 && c != '"' && c != '\\' && c != 0xED {
 			i++
+			// What is beyond ASCII seldom comes alone.
+			for i < len(s) && s[i] >= utf8.RuneSelf && s[i] != 0xED {
+				i++
+			}
 			continue
 		}
 		if c == 0xED {

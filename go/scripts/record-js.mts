@@ -115,3 +115,10 @@ const REFERENCES: [string, string, string][] = [
 ];
 for (const [source, flags, against] of REFERENCES)
   emit('regexp', [source, against, against], { estimate: testLoadRuleRegexp(source, against), flags, matches: [...against.matchAll(new RegExp(source, `g${flags}`))].map((m) => [m.index, ...m.map((group) => group ?? '')]) });
+
+// Go reads eight bytes at a time here, so each of these is put at every place among them.
+const AROUND = ['"', '\\', '\n', '\b', '\u0000', '\u001f', ' ', '~', '\u007f', 'é', '中', '한', '\ud7ff', '\ue000', '\u2028', '😀', '\ud83d', '\ude00', '\ude00\ud83d', '"中\\😀\n'];
+for (const special of AROUND) {
+  const texts = Array.from({ length: 18 }, (_, at) => 'a'.repeat(at) + special + '/'.repeat(17 - at));
+  emit('json', texts, JSON.stringify(texts));
+}
