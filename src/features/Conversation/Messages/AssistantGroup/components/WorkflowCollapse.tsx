@@ -1,5 +1,5 @@
 import { type ChatToolPayloadWithResult } from '@lobechat/types';
-import { Accordion, ActionIcon, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { Accordion, ActionIcon, cssVar, Flexbox, Icon, Spin, Text, textStyles } from '@lobehub/ui';
 import { Check, HandIcon, Maximize2, Minimize2, X } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as motion from 'motion/react-m';
@@ -11,6 +11,7 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { shinyTextStyles } from '@/styles';
 import { useDensity } from '@/styles/density';
+import { sx } from '@/styles/sx';
 
 import StepStatusBox from '../../../components/StepStatusBox';
 import { STEP_ACTION_ICON_SIZE, STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
@@ -531,7 +532,11 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
                   }}
                 >
                   <span
-                    className={pendingInterventionPresent ? undefined : shinyTextStyles.shinyText}
+                    className={
+                      pendingInterventionPresent
+                        ? undefined
+                        : sx(shinyTextStyles.shinyText, textStyles.shiny).className
+                    }
                     style={{
                       color: pendingInterventionPresent ? cssVar.colorInfo : undefined,
                       overflow: 'hidden',

@@ -1,7 +1,7 @@
 'use client';
 
 import type { GoalNodeStatus } from '@lobechat/types';
-import { Flexbox, Icon, Tooltip } from '@lobehub/ui';
+import { Flexbox, Icon, textStyles, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Handle, type NodeProps, Position } from '@xyflow/react';
@@ -492,7 +492,7 @@ export const GhostNodeView = memo(() => {
             <Icon icon={KIND_ICON.task} size={ICON_SIZE.md} />
           </div>
           <Flexbox gap={7} style={{ flex: 1, minWidth: 0, paddingBlockStart: 1 }}>
-            <span {...sx(styles.title, shinyTextStyles.shinyText)}>
+            <span {...sx(styles.title, shinyTextStyles.shinyText, textStyles.shiny)}>
               {t('goalProcess.node.generating')}
             </span>
             <span {...sx(styles.ghostBar, { width: '84%' })} />

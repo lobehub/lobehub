@@ -1,7 +1,7 @@
 'use client';
 
 import { agentDisplayName, type WaitingRunSlotRun } from '@lobechat/types';
-import { Button, toast } from '@lobehub/ui';
+import { Button, textStyles, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect, useState } from 'react';
@@ -17,6 +17,7 @@ import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey, type MessageMapKeyInput } from '@/store/chat/utils/messageMapKey';
 import { useFileStore } from '@/store/file';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import { useAgentMeta } from '../hooks/useAgentMeta';
 import {
@@ -385,10 +386,10 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
             {...stylex.props(styles.label)}
           >
             <span {...stylex.props(styles.labelFull)}>
-              <span className={shinyTextStyles.shinyText}>{fullLabel}</span>
+              <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>{fullLabel}</span>
             </span>
             <span aria-hidden {...stylex.props(styles.labelCompact)}>
-              <span className={shinyTextStyles.shinyText}>{compactLabel}</span>
+              <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>{compactLabel}</span>
             </span>
           </span>
         </span>

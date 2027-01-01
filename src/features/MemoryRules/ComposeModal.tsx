@@ -15,6 +15,7 @@ import {
   Spin,
   Text,
   TextArea,
+  textStyles,
   toast,
   Tooltip,
   useModalContext,
@@ -274,7 +275,7 @@ const ComposeContent = ({
                 gap={8}
               >
                 <Spin size={'small'} variant={'network'} />
-                <span className={shinyTextStyles.shinyText}>
+                <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
                   {generating[tick % generating.length]}
                 </span>
               </Flexbox>

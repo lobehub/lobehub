@@ -16,6 +16,7 @@ import {
   InputNumber,
   Spin,
   Text,
+  textStyles,
   toast,
   useModalContext,
 } from '@lobehub/ui';
@@ -631,7 +632,11 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                       <div aria-hidden {...stylex.props(styles.generatingTextTrack)}>
                         {generatingMessages.map((message, index) => (
                           <div
-                            {...sx(styles.generatingTextItem, shinyTextStyles.shinyText)}
+                            {...sx(
+                              styles.generatingTextItem,
+                              shinyTextStyles.shinyText,
+                              textStyles.shiny,
+                            )}
                             key={index}
                           >
                             {message}

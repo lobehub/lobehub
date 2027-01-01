@@ -1,6 +1,16 @@
 'use client';
 
-import { Button, Flexbox, Icon, Markdown, Skeleton, Spin, Text, Tooltip } from '@lobehub/ui';
+import {
+  Button,
+  Flexbox,
+  Icon,
+  Markdown,
+  Skeleton,
+  Spin,
+  Text,
+  textStyles,
+  Tooltip,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -548,7 +558,7 @@ const TrailPending = () => {
     <Flexbox gap={16}>
       <Flexbox horizontal align={'center'} gap={8} role={'status'}>
         <Spin size={'small'} variant={'network'} />
-        <Text className={shinyTextStyles.shinyText} weight={500}>
+        <Text className={sx(shinyTextStyles.shinyText, textStyles.shiny).className} weight={500}>
           {t('goalProcess.result.story.pending')}
         </Text>
       </Flexbox>

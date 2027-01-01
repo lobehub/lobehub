@@ -1,7 +1,7 @@
 'use client';
 
 import type { GoalGraphDecision } from '@lobechat/types';
-import { Flexbox, Spin, Text, toast } from '@lobehub/ui';
+import { Flexbox, Spin, Text, textStyles, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { usePermission } from '@/hooks/usePermission';
 import { useGoalStore } from '@/store/goal';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import GoalDecisionCase from '../GoalDecision';
 import type { GoalGraphView } from './goalGraphViewModel';
@@ -113,7 +114,7 @@ const GoalResultHeader = ({ data, graph }: GoalResultHeaderProps) => {
         <Flexbox horizontal align={'center'} gap={8} role={'status'}>
           <Spin size={'small'} variant={'network'} />
           <Text
-            className={shinyTextStyles.shinyText}
+            className={sx(shinyTextStyles.shinyText, textStyles.shiny).className}
             fontSize={20}
             style={{ lineHeight: 1.4 }}
             weight={600}

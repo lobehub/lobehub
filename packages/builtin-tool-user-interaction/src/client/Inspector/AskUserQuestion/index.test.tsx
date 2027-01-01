@@ -12,13 +12,9 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-vi.mock('@lobechat/shared-tool-ui/styles', () => ({
-  inspectorTextStyles: { root: 'inspector-root' },
-  shinyTextStyles: { shinyText: 'shiny-text' },
-}));
-
 vi.mock('@lobehub/ui', () => ({
   cx: (...names: unknown[]) => names.filter(Boolean).join(' '),
+  textStyles: { shiny: 'shiny-text' },
 }));
 
 describe('AskUserQuestionInspector', () => {
