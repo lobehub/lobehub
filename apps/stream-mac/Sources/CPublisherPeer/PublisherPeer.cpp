@@ -255,6 +255,8 @@ struct lsp_publisher {
   std::map<uint32_t, std::shared_ptr<rtc::RtpPacketizationConfig>> windowConfigs;
   // Spreads a large IDR over a few milliseconds instead of one burst a congested hop would drop.
   double pacingBitsPerSecond = 60'000'000;
+  // The pacer last replaced, kept until the next change so the packets it still holds go out.
+  std::shared_ptr<rtc::MediaHandler> retiredPacer;
   std::mutex mutex;
   /** The rdp-udp track once lsp_add_rdp_udp added it, and the next sequence number on it. */
   std::shared_ptr<rtc::Track> rdpUdp;
@@ -425,7 +427,10 @@ void lsp_set_pacing(lsp_publisher *publisher, double bitsPerSecond) {
   std::lock_guard lock(publisher->mutex);
   if (bitsPerSecond == publisher->pacingBitsPerSecond) return;
   publisher->pacingBitsPerSecond = bitsPerSecond;
-  guarded([&] { publisher->router->setNext(std::make_shared<rtc::PacingHandler>(bitsPerSecond, kPacingInterval)); });
+  guarded([&] {
+    publisher->retiredPacer = publisher->router->next();
+    publisher->router->setNext(std::make_shared<rtc::PacingHandler>(bitsPerSecond, kPacingInterval));
+  });
 }
 
 bool lsp_send_video(lsp_publisher *publisher, lsp_codec codec, const uint8_t *data, size_t size, int64_t captureUs) {

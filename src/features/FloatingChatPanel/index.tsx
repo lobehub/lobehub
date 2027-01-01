@@ -1,11 +1,8 @@
 'use client';
 
-import {
-  ActionIcon,
-  createStaticStyles,
-  FloatingSheet,
-  type FloatingSheetProps,
-} from '@lobehub/ui';
+import { ActionIcon, FloatingSheet, type FloatingSheetProps } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
@@ -36,41 +33,49 @@ const SNAP_POINTS = [320, 800] as const;
 const MID_SNAP_POINT = SNAP_POINTS[0];
 const MAX_SNAP_POINT = SNAP_POINTS.at(-1)!;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  panel: css`
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    align-self: stretch;
-
-    width: 100%;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    background: ${cssVar.colorBgContainer};
-
+const styles = stylex.create({
+  panel: {
+    display: 'flex',
+    flexDirection: 'column',
+    flexShrink: 0,
+    alignSelf: 'stretch',
+    width: '100%',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: {
+      'default': cssVar.colorBorderSecondary,
+      ':is([data-collapsed="true"])': 'transparent',
+    },
+    backgroundColor: {
+      'default': cssVar.colorBgContainer,
+      ':is([data-collapsed="true"])': 'transparent',
+    },
+    backgroundImage: 'none',
     transition:
-      border-block-start-color 240ms cubic-bezier(0.32, 0.72, 0, 1),
-      background 240ms cubic-bezier(0.32, 0.72, 0, 1);
-
-    &[data-collapsed='true'] {
-      border-block-start-color: transparent;
-      background: transparent;
-    }
-  `,
-  panelEmbedded: css`
-    flex: 1;
-    min-height: 0;
-    border-block-start: none;
-  `,
-  sheetSeamless: css`
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-  `,
-  titleSpacer: css`
-    flex: 1;
-  `,
-}));
+      'border-block-start-color 240ms cubic-bezier(0.32, 0.72, 0, 1), background 240ms cubic-bezier(0.32, 0.72, 0, 1)',
+  },
+  // `flex: 1` written out: the panel's own `flex-shrink: 0` is a longhand,
+  // which a StyleX `flex` shorthand cannot override.
+  panelEmbedded: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '0%',
+    minHeight: 0,
+    borderBlockStartWidth: 0,
+    borderBlockStartStyle: 'none',
+    borderBlockStartColor: 'currentcolor',
+  },
+  sheetSeamless: {
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: 0,
+    boxShadow: 'none',
+  },
+  titleSpacer: {
+    flex: '1',
+  },
+});
 
 export interface FloatingChatPanelProps {
   /**
@@ -238,7 +243,7 @@ const FloatingChatPanel = memo<FloatingChatPanelProps>(
 
     const sheetProps: FloatingSheetProps = {
       activeSnapPoint,
-      className: styles.sheetSeamless,
+      className: stylex.props(styles.sheetSeamless).className,
       closeThreshold: 0.5,
       defaultOpen: false,
       dismissible: true,
@@ -259,7 +264,7 @@ const FloatingChatPanel = memo<FloatingChatPanelProps>(
       // Always render a title slot — `space-between` on the header pulls the
       // single child (headerActions) to the start otherwise, putting the
       // collapse button on the left.
-      title: title ?? <span className={styles.titleSpacer} />,
+      title: title ?? <span {...stylex.props(styles.titleSpacer)} />,
       variant: 'elevated',
       width,
     };
@@ -272,7 +277,7 @@ const FloatingChatPanel = memo<FloatingChatPanelProps>(
         operationState={operationState}
       >
         <div
-          className={`${styles.panel} ${isEmbedded ? styles.panelEmbedded : ''}`}
+          {...stylex.props(styles.panel, isEmbedded && styles.panelEmbedded)}
           data-collapsed={isEmbedded ? false : isCollapsed}
           data-mode={mode}
           data-testid="floating-chat-panel"

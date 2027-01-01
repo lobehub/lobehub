@@ -883,6 +883,47 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     });
   });
 
+  // A task reports to the agent that created it, in the conversation it was created in.
+  it('wakes an agent in the conversation of another', { timeout: 180_000 }, async () => {
+    const guest = 'agt_flow_guest';
+    const callback = 'task-cb-flow';
+    const { stored } = await compare(() => ({
+      prepare: async (db) => {
+        await db.insert(agents).values({
+          chatConfig: { enableAgentMode: true },
+          id: guest,
+          model: 'gpt-4o',
+          plugins: [],
+          provider: 'openai',
+          systemRole: 'You look after tasks.',
+          title: 'Guest',
+          userId,
+        });
+        await db.insert(messages).values({
+          agentId: guest,
+          content: 'The task is done.',
+          createdAt: now,
+          id: callback,
+          role: 'taskCallback',
+          topicId,
+          userId,
+        });
+      },
+      replies: [{ calls: [look('call_1')] }, { text: 'It is done.' }],
+      send: {
+        agentId: guest,
+        clientIds: undefined,
+        parentMessageId: callback,
+        prompt: 'Process 1 completed task result',
+        suppressUserMessage: true,
+        trigger: 'task_callback',
+        turnSource: { kind: 'callback', sourceId: callback },
+      },
+    }));
+    expect(stored.at(-1)).toMatchObject({ runs: [{ status: 'done', toolCalls: 1 }] });
+    expect((await rowsOf(db)).at(-1)).toMatchObject({ agentId: guest, content: 'It is done.' });
+  });
+
   it('asks two members of a group at once', { timeout: 180_000 }, async () => {
     const members = ['agt_flow_one', 'agt_flow_two'];
     const groupId = 'cg_flow';

@@ -74,7 +74,7 @@ const AgentCredentialList = memo(() => {
               toolDisabled && agentId ? (
                 <Button
                   size={'small'}
-                  variant={'ghost'}
+                  variant={'text'}
                   onClick={() => navigate(buildAgentProfileTabPath(agentId, 'tools'))}
                 >
                   {t('settingAgent.toolsPage.title')}

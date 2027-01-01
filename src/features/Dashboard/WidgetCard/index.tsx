@@ -1,17 +1,10 @@
 'use client';
 
 import type { WidgetView } from '@lobechat/types';
-import {
-  Center,
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Icon,
-  Spin,
-  Text,
-  Tooltip,
-} from '@lobehub/ui';
+import { Center, Flexbox, Icon, Spin, Text, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import type { StyleXStyles } from '@stylexjs/stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { CircleDashedIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
@@ -19,92 +12,82 @@ import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import type { DashboardTrendSeries, DashboardWidgetItem } from '@/services/dashboard';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { ErrorLine } from '../ErrorLine';
 import { getWidgetCardBody, getWidgetHealth, getWidgetUpdatedAt } from '../utils/widgetHealth';
 import HealthDot from './HealthDot';
+import { widgetCardMarker } from './markers.stylex';
 import StatusBadges from './StatusBadges';
 import WidgetOutputView from './views';
 import { createLayoutScope, resolveSurface, WIDGET_SURFACE_STYLES } from './views/LayoutView';
 
-const styles = createStaticStyles(({ css }) => ({
-  actions: css`
-    flex: none;
-    opacity: 0;
-    transition: opacity ${cssVar.motionDurationMid};
-
-    &:focus-within {
-      opacity: 1;
-    }
-
-    @media (hover: none) {
-      opacity: 1;
-    }
-  `,
-  body: css`
+const styles = stylex.create({
+  actions: {
+    flex: 'none',
+    opacity: {
+      'default': 0,
+      ':focus-within': 1,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', widgetCardMarker)]: 1,
+      // A run in flight keeps the actions (the spinning refresh) visible.
+      [stylex.when.ancestor('[data-widget-running="true"]', widgetCardMarker)]: 1,
+    },
+    transition: `opacity ${cssVar.motionDurationMid}`,
+  },
+  body: {
     /* Views size their headline to the card (cqi / cqh) and drop details when it is short. */
-    container-type: size;
-    overflow: hidden;
-    flex: 1;
-    min-height: 0;
-  `,
-  bodyScrollable: css`
+    containerType: 'size',
+    overflow: 'hidden',
+    flex: '1',
+    minHeight: 0,
+  },
+  bodyScrollable: {
     /* Rows past the card height scroll inside the card instead of being clipped. */
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  `,
-  card: css`
-    overflow: hidden;
-
-    height: 100%;
-    padding-block: 14px 12px;
-    padding-inline: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-
-    transition:
-      border-color ${cssVar.motionDurationMid},
-      box-shadow ${cssVar.motionDurationMid};
-
-    &:hover {
-      border-color: ${cssVar.colorBorder};
-      box-shadow: ${cssVar.boxShadowTertiary};
-    }
-
-    &:hover [data-widget-actions],
-    &[data-widget-running='true'] [data-widget-actions] {
-      opacity: 1;
-    }
-  `,
-  clickable: css`
-    cursor: pointer;
-  `,
-  failedOutput: css`
-    opacity: 0.6;
-  `,
-  footer: css`
-    flex: none;
-    min-width: 0;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  header: css`
-    flex: none;
-    min-height: 24px;
-  `,
-  title: css`
-    flex: 1;
-    min-width: 0;
-  `,
-}));
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+  },
+  card: {
+    overflow: 'hidden',
+    height: '100%',
+    paddingBlockStart: '14px',
+    paddingBlockEnd: '12px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+    boxShadow: { 'default': null, ':hover': cssVar.boxShadowTertiary },
+    transition: `border-color ${cssVar.motionDurationMid}, box-shadow ${cssVar.motionDurationMid}`,
+  },
+  clickable: {
+    cursor: 'pointer',
+  },
+  failedOutput: {
+    opacity: 0.6,
+  },
+  footer: {
+    flex: 'none',
+    minWidth: 0,
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  header: {
+    flex: 'none',
+    minHeight: '24px',
+  },
+  title: {
+    flex: '1',
+    minWidth: 0,
+  },
+});
 
 export interface WidgetCardProps {
   /** Header actions (refresh, menu) — a slot so read-only hosts mount none. */
   actions?: ReactNode;
-  className?: string;
   /** Leading header node, e.g. a drag handle while editing a board layout. */
   handle?: ReactNode;
   /** Open the drill-down. The card is not clickable without it. */
@@ -117,6 +100,8 @@ export interface WidgetCardProps {
   trend?: DashboardTrendSeries[];
   view?: WidgetView | null;
   widget: DashboardWidgetItem;
+  /** Restyles the card's root, merged last. */
+  xstyle?: StyleXStyles;
 }
 
 /**
@@ -128,7 +113,7 @@ export interface WidgetCardProps {
  * the card says so instead of rendering an empty value.
  */
 const WidgetCard = memo<WidgetCardProps>(
-  ({ widget, trend, view, actions, handle, onOpen, runningLocally, className, title }) => {
+  ({ widget, trend, view, actions, handle, onOpen, runningLocally, title, xstyle }) => {
     const { t } = useTranslation('dashboard');
     const health = getWidgetHealth(widget, { runningLocally });
     const updatedAt = getWidgetUpdatedAt(widget);
@@ -152,7 +137,7 @@ const WidgetCard = memo<WidgetCardProps>(
     let body: ReactNode;
     if (bodyState === 'output' && output) {
       body = (
-        <div className={cx(health.failed && styles.failedOutput)} style={{ height: '100%' }}>
+        <div {...sx(health.failed && styles.failedOutput, { height: '100%' })}>
           <WidgetOutputView output={output} trend={trend} view={view} />
         </div>
       );
@@ -184,20 +169,24 @@ const WidgetCard = memo<WidgetCardProps>(
 
     return (
       <Flexbox
-        className={cx(styles.card, onOpen && styles.clickable, className)}
         data-widget-id={widget.id}
         data-widget-running={health.running}
         data-widget-surface={surface ? 'custom' : undefined}
         gap={10}
-        style={surface}
         onClick={onOpen}
+        {...sx(styles.card, widgetCardMarker, onOpen && styles.clickable, xstyle, surface)}
       >
-        <Flexbox horizontal align={'center'} className={styles.header} gap={6}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.header).className}
+          gap={6}
+        >
           {handle}
           {title ?? (
             <Text
               ellipsis
-              className={styles.title}
+              className={stylex.props(styles.title).className}
               style={surface && { color: 'inherit' }}
               title={widget.title}
               weight={500}
@@ -211,7 +200,7 @@ const WidgetCard = memo<WidgetCardProps>(
             <Flexbox
               data-widget-actions
               horizontal
-              className={styles.actions}
+              className={stylex.props(styles.actions).className}
               gap={2}
               onClick={(event) => event.stopPropagation()}
             >
@@ -219,12 +208,12 @@ const WidgetCard = memo<WidgetCardProps>(
             </Flexbox>
           )}
         </Flexbox>
-        <div className={cx(styles.body, scrollable && styles.bodyScrollable)}>{body}</div>
+        <div {...stylex.props(styles.body, scrollable && styles.bodyScrollable)}>{body}</div>
         {updatedAt && (
           <Flexbox
             horizontal
             align={'center'}
-            className={styles.footer}
+            className={stylex.props(styles.footer).className}
             gap={6}
             style={surface && { color: 'inherit', opacity: 0.72 }}
           >

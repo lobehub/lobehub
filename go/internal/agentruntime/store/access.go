@@ -16,6 +16,8 @@ import (
 
 // Denied says why a turn may not go on.
 type Denied struct {
+	// Reason says what is missing. Where Gone is set only the log has it: people read
+	// what the previous engine said.
 	Reason string
 	// Gone is set when the agent or the conversation was deleted. Nobody lost a right
 	// then, and the previous engine did not find the message to go on from.
@@ -53,8 +55,12 @@ func (s *Store) refusal(ctx context.Context, scope *agentruntimev1.TurnScope) (*
 	switch {
 	case err != nil:
 		return nil, err
-	case !access.Conversation:
-		return &Denied{Reason: "The agent or the conversation is no longer available", Gone: true}, nil
+	case !access.Topic:
+		return &Denied{Reason: "The topic is no longer available", Gone: true}, nil
+	case !access.Agent:
+		return &Denied{Reason: "The agent is no longer available", Gone: true}, nil
+	case !access.Paired:
+		return &Denied{Reason: "The topic is not one of the agent that is shared", Gone: true}, nil
 	case !access.Thread:
 		return &Denied{Reason: "The thread is no longer available", Gone: true}, nil
 	}

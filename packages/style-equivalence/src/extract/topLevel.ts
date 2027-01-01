@@ -48,6 +48,14 @@ const importedFactory = (
   return undefined;
 };
 
+/** Every name a declaration binds, through object and array destructuring. */
+const boundNames = (name: ts.BindingName): string[] =>
+  ts.isIdentifier(name)
+    ? [name.text]
+    : name.elements.flatMap((element) =>
+        ts.isOmittedExpression(element) ? [] : boundNames(element.name),
+      );
+
 export const collectTopLevel = (
   ast: ts.SourceFile,
   adapters: StyleAdapter[],
@@ -125,7 +133,11 @@ export const collectTopLevel = (
     }
     if (ts.isVariableStatement(statement))
       for (const declaration of statement.declarationList.declarations) {
-        if (!ts.isIdentifier(declaration.name)) continue;
+        if (!ts.isIdentifier(declaration.name)) {
+          // `const { compact, loose } = METRICS`: styles may read any bound name.
+          for (const name of boundNames(declaration.name)) declarations.set(name, statement);
+          continue;
+        }
         declarations.set(declaration.name.text, statement);
         const initializer = declaration.initializer;
         if (

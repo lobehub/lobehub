@@ -1,3 +1,4 @@
+export * from './formatListResults';
 export * from './formatSearchResults';
 
 /**

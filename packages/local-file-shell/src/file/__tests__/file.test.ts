@@ -123,6 +123,25 @@ describe('file operations', () => {
       expect(result.modifiedTime).toBeInstanceOf(Date);
     });
 
+    it('should read source files of a type it does not know', async () => {
+      for (const name of ['ars.R', 'gc.ml', 'eval.scm', 'model.stan', 'notes.unheard-of']) {
+        const filePath = path.join(tmpDir, name);
+        await writeFile(filePath, 'x <- rnorm(10)\ny <- 2\n');
+
+        const result = await readLocalFile({ path: filePath });
+        expect(result.content).toBe('x <- rnorm(10)\ny <- 2\n');
+      }
+    });
+
+    it('should reject binary content of a type it does not know', async () => {
+      const filePath = path.join(tmpDir, 'model.rds');
+      await writeFile(filePath, Buffer.from([0x58, 0x0a, 0x00, 0x00, 0x00, 0x03]));
+
+      const result = await readLocalFile({ path: filePath });
+      expect(result.content).toContain('appears to be binary');
+      expect(result.charCount).toBe(0);
+    });
+
     it('should reject unsupported binary file extensions', async () => {
       const filePath = path.join(tmpDir, 'cm.bundle.b64');
       await writeFile(filePath, 'A'.repeat(20_000));

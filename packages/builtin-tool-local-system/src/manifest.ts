@@ -238,6 +238,39 @@ export const LocalSystemManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 60_000,
       description:
+        "Run a short Python (default) or JavaScript snippet on this computer and return what it prints. Use it for calculations, parsing and data work that is clearer as code than as a shell pipeline; for anything that belongs in the project, write a file and run it with runCommand. Each call is a fresh process on the user's own machine, NOT a sandbox and NOT a notebook session: nothing carries over between calls, so repeat the imports and recompute the values each time, and write results to a file if a later call needs them. Only what the code prints comes back. The interpreter has to be installed already — if it is not, the result says so and running the same code again will not change that.",
+      humanIntervention: 'required',
+      name: LocalSystemApiName.executeCode,
+      parameters: {
+        properties: {
+          code: {
+            description:
+              'The code to run, up to 16000 characters (about 8000 on Windows). Print what you need to see: the return value of the last expression is not reported.',
+            type: 'string',
+          },
+          description: {
+            description:
+              'Clear description of what this code does (5-10 words, in active voice). Use the same language as the user input.',
+            type: 'string',
+          },
+          language: {
+            description: 'python (default) or javascript. JavaScript runs on Node.',
+            enum: ['python', 'javascript'],
+            type: 'string',
+          },
+          timeout: {
+            description:
+              'How long to wait for the code, in milliseconds (default 60000, max 600000).',
+            type: 'number',
+          },
+        },
+        required: ['description', 'code'],
+        type: 'object',
+      },
+    },
+    {
+      defaultTimeoutMs: 60_000,
+      description:
         'Start a terminal session to execute a shell command and return console output collected during the wait window (60 seconds by default, up to 600000ms via `timeout`). If the command is still running after the wait window, the result includes `shell_id` for later observation or termination. The command gets no keyboard input: start a login, REPL or TUI with `lh term new --name <name> -- <command>` instead, so you can read its screen and answer it.',
       humanIntervention: 'required',
       name: LocalSystemApiName.runCommand,

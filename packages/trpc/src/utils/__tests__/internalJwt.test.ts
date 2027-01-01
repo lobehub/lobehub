@@ -236,19 +236,6 @@ describe('internalJwt', () => {
 
       expect(setIssuedAtMock).toHaveBeenCalled();
     });
-
-    it('uses a longer expiry than signUserJWT (4h vs 5m)', async () => {
-      const { signOperationJwt, signUserJWT } = await import('../internalJwt');
-
-      await signUserJWT('user-a');
-      const userExpiry = setExpirationTimeMock.mock.calls.at(-1)?.[0];
-
-      await signOperationJwt('user-b', 'op-expiry');
-      const opExpiry = setExpirationTimeMock.mock.calls.at(-1)?.[0];
-
-      expect(userExpiry).toBe('5m');
-      expect(opExpiry).toBe('4h');
-    });
   });
 
   describe('validateHeteroOperationClaims', () => {

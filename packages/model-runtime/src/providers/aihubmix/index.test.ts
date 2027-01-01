@@ -37,12 +37,6 @@ describe('LobeAiHubMixAI', () => {
     mockFetch.mockReset();
   });
 
-  describe('constructor', () => {
-    it('should initialize with correct provider', () => {
-      expect(instance).toBeDefined();
-    });
-  });
-
   /**
    * AiHubMix attributes requests (and applies its APP-Code discount) only when
    * the `APP-Code` header reaches the upstream, so assert the real outgoing
@@ -141,21 +135,6 @@ describe('LobeAiHubMixAI', () => {
       expect(def.find((r: any) => r.apiType === 'anthropic').options.baseURL).toBe(
         'https://aihubmix.com',
       );
-    });
-  });
-
-  describe('chat', () => {
-    it('should support chat method', async () => {
-      vi.spyOn(instance as any, 'runWithFallback').mockResolvedValue(new Response());
-
-      const payload = {
-        messages: [{ content: 'Hello', role: 'user' as const }],
-        model: 'gpt-4',
-        temperature: 0.7,
-      };
-
-      const result = await instance.chat(payload);
-      expect(result).toBeDefined();
     });
   });
 

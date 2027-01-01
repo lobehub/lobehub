@@ -12,6 +12,7 @@ import {
   grepContent,
   type ImageUploader,
   listLocalFiles,
+  moveLocalFiles,
   readLocalFile,
   writeLocalFile,
 } from './file';
@@ -32,8 +33,8 @@ export interface LocalSystemToolOutput {
 
 /**
  * Stub for `ILocalSystemService` methods the CLI does not expose (batch read,
- * move, rename). These are never routed by {@link runLocalSystemTool}; the
- * interface just requires them, so we fail loudly if one is ever reached.
+ * rename). The model is not offered them; the interface just requires them, so
+ * we fail loudly if one is ever reached.
  */
 const unsupported = (method: string) => (): Promise<never> =>
   Promise.reject(new Error(`${method} is not supported by the ${CLI_DISPLAY_NAME}`));
@@ -64,7 +65,7 @@ const localSystemService: ILocalSystemService = {
   grepContent,
   killCommand,
   listLocalFiles,
-  moveLocalFiles: unsupported('moveLocalFiles'),
+  moveLocalFiles,
   readLocalFile,
   readLocalFiles: unsupported('readLocalFiles'),
   renameLocalFile: unsupported('renameLocalFile'),

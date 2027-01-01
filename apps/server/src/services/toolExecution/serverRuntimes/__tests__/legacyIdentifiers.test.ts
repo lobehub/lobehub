@@ -1,5 +1,6 @@
 import { DashboardIdentifier, LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
+import { LegacyMemoryIdentifier, MemoryIdentifier } from '@lobechat/builtin-tool-memory';
 import { LegacySkillsIdentifier, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import { describe, expect, it } from 'vitest';
 
@@ -11,6 +12,7 @@ describe('renamed builtin tools', () => {
     [GoalIdentifier, LegacyGoalIdentifier],
     [DashboardIdentifier, LegacyDashboardIdentifier],
     [SkillsIdentifier, LegacySkillsIdentifier],
+    [MemoryIdentifier, LegacyMemoryIdentifier],
     ['builtin-acceptance-evidence', 'lobe-acceptance-evidence'],
     ['builtin-attachments', 'lobe-attachments'],
     ['builtin-brief', 'lobe-brief'],

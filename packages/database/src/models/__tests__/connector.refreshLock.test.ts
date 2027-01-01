@@ -6,7 +6,6 @@ import { getTestDB } from '../../core/getTestDB';
 import { userConnectors, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { ConnectorModel } from '../connector';
-import { ConnectorLinkModel } from '../connectorLink';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -33,12 +32,6 @@ afterEach(async () => {
 });
 
 describe('ConnectorModel refresh lock', () => {
-  it('hands out a link model for the same identity', () => {
-    const model = new ConnectorModel(serverDB, userId);
-
-    expect(model.getLinkModel()).toBeInstanceOf(ConnectorLinkModel);
-  });
-
   it('runs the action under a row lock on the personal connector', async () => {
     const model = new ConnectorModel(serverDB, userId);
     const created = await model.create({ ...base, identifier: 'refresh-1' });

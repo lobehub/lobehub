@@ -11,6 +11,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import type { SidebarAgentItem } from '@lobechat/types';
 import { ActionIcon, cssVar, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, PlusIcon } from 'lucide-react';
 import { memo, type MouseEvent, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -151,11 +152,15 @@ const RecommendedAgentsSection = memo<RecommendedAgentsSectionProps>(
     const cardProps = { isListed, onToggleSidebar };
 
     return (
-      <Flexbox className={agentSectionStyles.container} data-testid={'recommended-agents'} gap={12}>
+      <Flexbox
+        className={stylex.props(agentSectionStyles.container).className}
+        data-testid={'recommended-agents'}
+        gap={12}
+      >
         <Flexbox
           horizontal
           align={'center'}
-          className={agentSectionStyles.header}
+          className={stylex.props(agentSectionStyles.header).className}
           gap={8}
           justify={'space-between'}
           onClick={toggleCollapsed}
@@ -191,7 +196,7 @@ const RecommendedAgentsSection = memo<RecommendedAgentsSectionProps>(
             onDragEnd={handleDragEnd}
           >
             <SortableContext items={ids} strategy={rectSortingStrategy}>
-              <div className={agentSectionStyles.grid}>
+              <div {...stylex.props(agentSectionStyles.grid)}>
                 {items.map((item) => (
                   <SortableCard item={item} key={item.id} {...cardProps} />
                 ))}
@@ -199,7 +204,7 @@ const RecommendedAgentsSection = memo<RecommendedAgentsSectionProps>(
             </SortableContext>
           </DndContext>
         ) : (
-          <div className={agentSectionStyles.grid}>
+          <div {...stylex.props(agentSectionStyles.grid)}>
             {items.map((item) => (
               <RecommendedCard item={item} key={item.id} {...cardProps} />
             ))}

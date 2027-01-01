@@ -33,7 +33,7 @@ vi.mock('@lobechat/builtin-tools', () => ({
     ...[
       { discoverable: false, identifier: 'agent-signal-review' },
       { identifier: 'lobe-agent' },
-      { identifier: 'lobe-user-memory' },
+      { identifier: 'builtin-user-memory' },
     ].map((tool) => ({
       ...tool,
       manifest: {
@@ -489,7 +489,7 @@ describe('HeteroToolBridge', () => {
       chatConfig: { memory: { toolPermission: 'read-only' } },
       plugins: [],
     });
-    await bridge().exec({ api: 'run', identifier: 'lobe-user-memory' });
+    await bridge().exec({ api: 'run', identifier: 'builtin-user-memory' });
     expect(mocks.executeTool).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ memoryToolPermission: 'read-only' }),
@@ -500,11 +500,11 @@ describe('HeteroToolBridge', () => {
     ['memory is off', { globalMemoryEnabled: false, uninstalledBuiltinIds: [] }],
     [
       'the tool is uninstalled',
-      { globalMemoryEnabled: true, uninstalledBuiltinIds: ['lobe-user-memory'] },
+      { globalMemoryEnabled: true, uninstalledBuiltinIds: ['builtin-user-memory'] },
     ],
   ])('refuses the memory tool when %s', async (_, settings) => {
     mocks.resolveRunSettings.mockResolvedValue(settings);
-    await expect(bridge().exec({ api: 'run', identifier: 'lobe-user-memory' })).rejects.toThrow(
+    await expect(bridge().exec({ api: 'run', identifier: 'builtin-user-memory' })).rejects.toThrow(
       'not available',
     );
     expect(mocks.executeTool).not.toHaveBeenCalled();

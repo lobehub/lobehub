@@ -6,6 +6,7 @@ import {
   type InboundWebhookItem,
   type InboundWebhookRouteItem,
   MAX_INBOUND_WEBHOOK_ROUTES,
+  webhookRouteMode,
 } from '@lobechat/types';
 import {
   ActionIcon,
@@ -23,6 +24,9 @@ import {
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CornerDownRightIcon,
   HashIcon,
   MessageCircleIcon,
   MoreHorizontalIcon,
@@ -30,7 +34,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getErrorDetail } from '@/components/InlineErrorText/errorDetail';
@@ -39,12 +43,48 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
 import { openWebhookRouteModal } from './RouteFormModal';
+import RouteGraph from './RouteGraph';
 import { removeDraftRoute, setDraftRouteEnabled, upsertDraftRoute } from './routeTarget';
 
 /** A webhook with more routes than this opens with the rest folded away. */
 const COLLAPSED_COUNT = 5;
 
 const styles = stylex.create({
+  condition: {
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '4px',
+    minInlineSize: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: cssVar.borderRadiusSM,
+    fontFamily: 'inherit',
+    fontSize: '13px',
+    lineHeight: 1.6,
+    color: { 'default': cssVar.colorText, ':hover': cssVar.colorLink },
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+  },
+  detail: {
+    marginBlockStart: '8px',
+    fontSize: '13px',
+    lineHeight: 1.6,
+    color: cssVar.colorTextSecondary,
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  draftText: { display: 'flex', flexDirection: 'column', gap: '2px' },
+  graphText: {
+    display: 'grid',
+    gridTemplateColumns: {
+      'default': 'minmax(0, 1fr) fit-content(48%)',
+      '@container (max-width: 700px)': 'minmax(0, 1fr)',
+    },
+    alignItems: 'center',
+    gap: '6px',
+    fontSize: '13px',
+  },
   hint: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
   icon: { flex: 'none', color: cssVar.colorTextTertiary },
   link: {
@@ -56,12 +96,24 @@ const styles = stylex.create({
   // A paused route posts nothing: its name steps back, and the tag beside it says why.
   linkPaused: { color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorLink } },
   muted: { fontSize: '12px', color: cssVar.colorTextTertiary },
+  preview: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   // Rows are told apart by a hairline, not by boxes: the modal is already the container.
   row: {
     paddingBlock: '8px',
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  target: {
+    justifySelf: 'start',
+    maxInlineSize: '100%',
+    paddingBlock: '2px',
+    paddingInline: '8px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorFillSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    fontSize: '12px',
   },
   text: { flex: '1', minInlineSize: 0 },
 });
@@ -77,6 +129,7 @@ interface BaseRouteListProps {
 interface PersistedRouteListProps extends BaseRouteListProps {
   item: InboundWebhookItem;
   onChange: (item: InboundWebhookItem) => void;
+  task: NonNullable<ComponentProps<typeof RouteGraph>['task']>;
 }
 
 interface DraftRouteListProps extends BaseRouteListProps {
@@ -95,9 +148,11 @@ const RouteList = (props: RouteListProps) => {
   const { agentId, canAdd, showEmpty } = props;
   const { t } = useTranslation('agent');
   const [expanded, setExpanded] = useState(false);
+  const [openRule, setOpenRule] = useState<string>();
   /** Routes whose switch is being saved, with the state it is moving to. */
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const isPersisted = 'item' in props;
+  const graph = isPersisted && props.item.source.kind === 'generic';
   const routes = isPersisted ? (props.item.routes ?? []) : props.draftRoutes;
   const canEdit = isPersisted ? props.item.canConfigure : true;
 
@@ -131,7 +186,16 @@ const RouteList = (props: RouteListProps) => {
     );
   }
 
-  const shown = expanded ? routes : routes.slice(0, COLLAPSED_COUNT);
+  // Keep the otherwise branch visible at the bottom even when the list is folded.
+  const regular = routes.filter((route) => !route.fallback);
+  const fallbacks = routes.filter((route) => route.fallback);
+  const visible = expanded
+    ? regular
+    : regular.slice(0, COLLAPSED_COUNT - (fallbacks.length ? 1 : 0));
+  const shown = [
+    ...visible,
+    ...(expanded ? fallbacks : fallbacks.slice(0, COLLAPSED_COUNT - visible.length)),
+  ];
   const atLimit = routes.length >= MAX_INBOUND_WEBHOOK_ROUTES;
   // Active routes the viewer cannot see still post, so the visible ones alone do not settle it.
   const allPaused =
@@ -163,7 +227,6 @@ const RouteList = (props: RouteListProps) => {
         channelId: route.channelId,
         enabled,
         id: route.id,
-        instructions: route.instructions,
         ...(route.threadId && { threadId: route.threadId }),
       });
       props.onChange(result.item);
@@ -220,10 +283,138 @@ const RouteList = (props: RouteListProps) => {
     },
   ];
 
+  const renderRoute = (route: InboundWebhookRouteItem) => {
+    const enabled = pending[route.id] ?? route.enabled;
+    const label = targetLabel(route);
+    const mode = webhookRouteMode(route);
+    const hasInstructions = mode === 'conditional';
+    const isOpen = hasInstructions && openRule === route.id;
+    const pausedTag = !enabled && <Tag>{t('webhook.route.pausedTag')}</Tag>;
+    const canLink =
+      isPersisted &&
+      route.channelId !== INBOUND_WEBHOOK_DIRECT_CHANNEL &&
+      (route.isDirect || route.channelTitle !== null);
+    const switchLabel = t(enabled ? 'webhook.route.actions.pause' : 'webhook.route.actions.resume');
+    return (
+      <div key={route.id} {...stylex.props(!graph && styles.row)}>
+        <Flexbox horizontal align={'center'} gap={8}>
+          <div {...stylex.props(styles.text, graph ? styles.graphText : styles.draftText)}>
+            {graph && (
+              <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+                {hasInstructions ? (
+                  <button
+                    aria-expanded={isOpen}
+                    type={'button'}
+                    {...stylex.props(styles.condition, !enabled && styles.linkPaused)}
+                    onClick={() => setOpenRule(isOpen ? undefined : route.id)}
+                  >
+                    <Icon
+                      className={stylex.props(styles.icon).className}
+                      icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
+                      size={ICON_SIZE.xs}
+                    />
+                    <span {...stylex.props(styles.preview)}>
+                      {isOpen
+                        ? t('webhook.route.form.instructions.label')
+                        : route.instructions.trim().split('\n', 1)[0]}
+                    </span>
+                  </button>
+                ) : route.fallback ? (
+                  <Flexbox
+                    horizontal
+                    align={'center'}
+                    gap={4}
+                    title={t('webhook.route.mode.fallbackHint')}
+                  >
+                    <Icon
+                      className={stylex.props(styles.icon).className}
+                      icon={CornerDownRightIcon}
+                      size={ICON_SIZE.xs}
+                    />
+                    <span {...stylex.props(!enabled && styles.linkPaused)}>
+                      {t('webhook.route.mode.fallback')}
+                    </span>
+                  </Flexbox>
+                ) : (
+                  <span {...stylex.props(styles.hint)}>{t('webhook.route.mode.always')}</span>
+                )}
+                {pausedTag}
+              </Flexbox>
+            )}
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(graph && styles.target).className}
+              gap={6}
+              style={{ minWidth: 0 }}
+            >
+              <Icon
+                className={stylex.props(styles.icon).className}
+                icon={route.isDirect ? MessageCircleIcon : HashIcon}
+                size={ICON_SIZE.sm}
+              />
+              {!canLink ? (
+                <Text
+                  ellipsis
+                  type={
+                    !enabled || (!route.isDirect && route.channelTitle === null)
+                      ? 'secondary'
+                      : undefined
+                  }
+                >
+                  {label}
+                </Text>
+              ) : (
+                <WorkspaceLink
+                  title={label}
+                  to={CHANNEL_URL(route.channelId, route.threadId, route.projectId)}
+                  {...stylex.props(styles.link, !enabled && styles.linkPaused)}
+                >
+                  {label}
+                </WorkspaceLink>
+              )}
+              {/* In words as well: an off switch alone is easy to miss, and readers have none. */}
+              {!graph && pausedTag}
+            </Flexbox>
+            {!graph &&
+              (hasInstructions ? (
+                <Text ellipsis={{ rows: 2 }} style={{ fontSize: 12 }} type={'secondary'}>
+                  {route.instructions}
+                </Text>
+              ) : (
+                <span {...stylex.props(styles.muted)}>{t(`webhook.route.mode.${mode}`)}</span>
+              ))}
+          </div>
+          {canEdit && (
+            <>
+              <Switch
+                aria-label={switchLabel}
+                checked={enabled}
+                loading={route.id in pending}
+                size={'small'}
+                title={switchLabel}
+                onChange={(next) => void setEnabled(route, next)}
+              />
+              <DropdownMenu items={menuOf(route)} placement={'bottomRight'}>
+                <ActionIcon
+                  aria-label={t('webhook.actions.more')}
+                  icon={MoreHorizontalIcon}
+                  size={'small'}
+                  title={t('webhook.actions.more')}
+                />
+              </DropdownMenu>
+            </>
+          )}
+        </Flexbox>
+        {graph && isOpen && <div {...stylex.props(styles.detail)}>{route.instructions}</div>}
+      </div>
+    );
+  };
+
   return (
-    <Flexbox gap={4}>
+    <Flexbox gap={graph ? 12 : 4}>
       <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-        <Text weight={500}>{t('webhook.route.title')}</Text>
+        <Text weight={500}>{t(graph ? 'webhook.details.routes' : 'webhook.route.title')}</Text>
         {canAdd &&
           (atLimit ? (
             <span {...stylex.props(styles.muted)}>
@@ -235,108 +426,38 @@ const RouteList = (props: RouteListProps) => {
             </Button>
           ))}
       </Flexbox>
-      <Flexbox>
-        {shown.map((route) => {
-          const enabled = pending[route.id] ?? route.enabled;
-          const label = targetLabel(route);
-          const hasInstructions = !!route.instructions.trim();
-          const canLink =
-            isPersisted &&
-            route.channelId !== INBOUND_WEBHOOK_DIRECT_CHANNEL &&
-            (route.isDirect || route.channelTitle !== null);
-          const switchLabel = t(
-            enabled ? 'webhook.route.actions.pause' : 'webhook.route.actions.resume',
-          );
-          return (
-            <Flexbox
-              horizontal
-              align={'center'}
-              gap={8}
-              key={route.id}
-              {...stylex.props(styles.row)}
-            >
-              <Flexbox gap={2} {...stylex.props(styles.text)}>
-                <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-                  <Icon
-                    className={stylex.props(styles.icon).className}
-                    icon={route.isDirect ? MessageCircleIcon : HashIcon}
-                    size={ICON_SIZE.sm}
-                  />
-                  {!canLink ? (
-                    <Text
-                      ellipsis
-                      type={
-                        !enabled || (!route.isDirect && route.channelTitle === null)
-                          ? 'secondary'
-                          : undefined
-                      }
-                    >
-                      {label}
-                    </Text>
-                  ) : (
-                    <WorkspaceLink
-                      title={label}
-                      to={CHANNEL_URL(route.channelId, route.threadId, route.projectId)}
-                      {...stylex.props(styles.link, !enabled && styles.linkPaused)}
-                    >
-                      {label}
-                    </WorkspaceLink>
-                  )}
-                  {/* In words as well: an off switch alone is easy to miss, and readers have none. */}
-                  {!enabled && <Tag>{t('webhook.route.pausedTag')}</Tag>}
-                </Flexbox>
-                {/* Two lines, like the webhook's own task: touch has no hover to read a cut. */}
-                {hasInstructions ? (
-                  <Text ellipsis={{ rows: 2 }} style={{ fontSize: 12 }} type={'secondary'}>
-                    {route.instructions}
-                  </Text>
-                ) : (
-                  <span {...stylex.props(styles.muted)}>{t('webhook.route.alwaysHint')}</span>
-                )}
-              </Flexbox>
-              {canEdit && (
-                <>
-                  <Switch
-                    aria-label={switchLabel}
-                    checked={enabled}
-                    loading={route.id in pending}
-                    size={'small'}
-                    title={switchLabel}
-                    onChange={(next) => void setEnabled(route, next)}
-                  />
-                  <DropdownMenu items={menuOf(route)} placement={'bottomRight'}>
-                    <ActionIcon
-                      aria-label={t('webhook.actions.more')}
-                      icon={MoreHorizontalIcon}
-                      size={'small'}
-                      title={t('webhook.actions.more')}
-                    />
-                  </DropdownMenu>
-                </>
-              )}
-            </Flexbox>
-          );
-        })}
-        {routes.length > COLLAPSED_COUNT && (
-          <Flexbox horizontal {...stylex.props(styles.row)}>
-            <Button
-              aria-expanded={expanded}
-              size={'small'}
-              variant={'ghost'}
-              onClick={() => setExpanded((current) => !current)}
-            >
-              {expanded
-                ? t('webhook.route.showLess')
-                : t('webhook.route.showAll', { count: routes.length })}
-            </Button>
-          </Flexbox>
-        )}
-        {allPaused && (
-          <Flexbox {...stylex.props(styles.row)}>
-            <span {...stylex.props(styles.hint)}>{t('webhook.route.allPausedHint')}</span>
-          </Flexbox>
-        )}
-      </Flexbox>
+      {graph ? (
+        <RouteGraph
+          task={props.task}
+          branches={shown.map((route) => ({
+            content: renderRoute(route),
+            id: route.id,
+            paused: !(pending[route.id] ?? route.enabled),
+            separated: visible.length > 0 && route === fallbacks[0],
+          }))}
+        />
+      ) : (
+        <Flexbox>{shown.map(renderRoute)}</Flexbox>
+      )}
+      {routes.length > COLLAPSED_COUNT && (
+        <Flexbox horizontal {...stylex.props(styles.row)}>
+          <Button
+            aria-expanded={expanded}
+            size={'small'}
+            variant={'text'}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            {expanded
+              ? t('webhook.route.showLess')
+              : t('webhook.route.showAll', { count: routes.length })}
+          </Button>
+        </Flexbox>
+      )}
+      {allPaused && (
+        <Flexbox {...stylex.props(styles.row)}>
+          <span {...stylex.props(styles.hint)}>{t('webhook.route.allPausedHint')}</span>
+        </Flexbox>
+      )}
     </Flexbox>
   );
 };

@@ -7,14 +7,14 @@ import {
   ActionIcon,
   Avatar,
   ContextMenuTrigger,
-  createStaticStyles,
-  cssVar,
-  cx,
+  cssVar as cssVarValue,
   type DropdownItem,
   Flexbox,
   Text,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { EyeIcon, EyeOffIcon } from 'lucide-react';
 import { memo, type MouseEvent, useCallback, useRef, useState } from 'react';
@@ -23,10 +23,11 @@ import { useTranslation } from 'react-i18next';
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import ItemActions from './ItemActions';
 import LabelTags from './LabelTags';
+import { identityMarker } from './markers.stylex';
 import SidebarItemAvatar from './SidebarItemAvatar';
 
 /** Fixed action-column width (sidebar-eye toggle + "…" menu) so rows stay aligned. */
@@ -39,94 +40,89 @@ const AUTHOR_COL_WIDTH = 20;
 export const NAME_COL_WIDTH = 240;
 export const ROLE_COL_WIDTH = 200;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
+const NARROW_ROW = '@container agent-row (width < 600px)';
+
+const styles = stylex.create({
   /**
    * Fills the rest of the identity link and truncates to one line. Its minimum
    * makes the name and role columns give up width first on mid-size screens;
    * only a row too narrow for all three drops it.
    */
-  description: css`
-    flex: 1 1 0;
-    min-width: 180px;
-    color: ${cssVar.colorTextTertiary};
-
-    @container agent-row (width < 600px) {
-      display: none;
-    }
-  `,
+  description: {
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: '0',
+    minWidth: 180,
+    color: cssVar.colorTextTertiary,
+    display: { default: null, [NARROW_ROW]: 'none' },
+  },
   // The link spans the identity columns (name, role, description) but not the
   // whole row — a management list is for scanning and acting, and a full-row
   // link turns clicks on the author / timestamp / action columns into a
   // navigation.
-  identity: css`
-    cursor: pointer;
+  identity: {
+    cursor: 'pointer',
 
-    display: flex;
-    flex: 1;
-    gap: ${densityVars.contentGap};
-    align-items: center;
+    display: 'flex',
+    flex: '1',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
 
-    min-width: 0;
+    minWidth: 0,
 
-    color: inherit;
-
-    &:hover .agent-row-title {
-      text-decoration: underline;
-    }
-  `,
-  name: css`
-    flex: 0 1 ${NAME_COL_WIDTH}px;
-    min-width: 0;
-
-    /* Without the description, name and role share the space 3:2. */
-    @container agent-row (width < 600px) {
-      flex: 3 1 0;
-    }
-  `,
+    color: 'inherit',
+  },
+  name: {
+    // Without the description, name and role share the space 3:2.
+    flex: { default: `0 1 ${NAME_COL_WIDTH}px`, [NARROW_ROW]: '3 1 0' },
+    minWidth: 0,
+  },
   /** Reserved even when empty so every row's description starts at the same x. */
-  role: css`
-    flex: 0 1 ${ROLE_COL_WIDTH}px;
-    min-width: 0;
-    color: ${cssVar.colorTextSecondary};
+  role: {
+    flex: { default: `0 1 ${ROLE_COL_WIDTH}px`, [NARROW_ROW]: '2 1 0' },
+    minWidth: 0,
+    color: cssVar.colorTextSecondary,
+  },
+  row: {
+    container: 'agent-row / inline-size',
 
-    @container agent-row (width < 600px) {
-      flex: 2 1 0;
-    }
-  `,
-  row: css`
-    container: agent-row / inline-size;
+    paddingBlock: 8,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: cssVar.borderRadiusLG,
 
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    border-radius: ${cssVar.borderRadiusLG};
+    color: 'inherit',
 
-    color: inherit;
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
   /** Compact density: 6px block padding + 24px avatar → 36px rows, 13px text. */
-  rowCompact: css`
-    padding-block: 6px;
-    font-size: 13px;
-  `,
+  rowCompact: {
+    paddingBlock: 6,
+    fontSize: 13,
+  },
+  // Hovering the identity link underlines the title.
+  title: {
+    textDecoration: {
+      default: null,
+      [stylex.when.ancestor(':hover', identityMarker)]: 'underline',
+    },
+  },
   /**
    * Reserved width, right-aligned: "3 天前" and "2026-07-22" differ by ~30px,
    * and a content-sized column puts the author avatar and the label pills at a
    * different x on every row. `min-width` (not `width`) so an unusually long
    * relative string — en's "a few seconds ago" — grows instead of truncating.
    */
-  updatedAt: css`
-    flex: none;
+  updatedAt: {
+    flex: 'none',
 
-    min-width: 88px;
+    minWidth: 88,
 
-    color: ${cssVar.colorTextQuaternary};
-    text-align: end;
-    white-space: nowrap;
-  `,
-}));
+    color: cssVar.colorTextQuaternary,
+    textAlign: 'end',
+    whiteSpace: 'nowrap',
+  },
+});
 
 /** < 7 days → relative time; older → plain date (mirrors TopicSelector). */
 export const formatUpdatedAt = (updatedAt: Date | number | string) =>
@@ -192,30 +188,39 @@ const AgentRow = memo<AgentRowProps>(
         <Flexbox
           horizontal
           align={'center'}
-          className={cx(styles.row, compact && styles.rowCompact)}
+          className={stylex.props(styles.row, compact && styles.rowCompact).className}
           gap={12}
           ref={setAnchor}
           onPointerEnter={activateMenu}
         >
           <WorkspaceLink
             aria-label={displayTitle}
-            className={styles.identity}
+            className={stylex.props(identityMarker, styles.identity).className}
             to={type === 'group' ? GROUP_CHAT_URL(id) : AGENT_CHAT_URL(id, false)}
           >
             <SidebarItemAvatar item={item} size={tokens.headerAvatarSize} />
             {/* Three single-line columns: who the agent is, the role it plays,
               and what it is responsible for. */}
-            <Flexbox horizontal align={'center'} className={styles.name} gap={6}>
-              <Text ellipsis className={'agent-row-title'} weight={500}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.name).className}
+              gap={6}
+            >
+              <Text ellipsis className={stylex.props(styles.title).className} weight={500}>
                 {displayTitle}
               </Text>
               {/* Outside the ellipsis so a long name can't push it out of view. */}
               {showLock && <PrivateLockIcon />}
             </Flexbox>
-            <Text ellipsis className={styles.role} title={role}>
+            <Text ellipsis className={stylex.props(styles.role).className} title={role}>
               {role}
             </Text>
-            <Text ellipsis className={styles.description} title={description ?? undefined}>
+            <Text
+              ellipsis
+              className={stylex.props(styles.description).className}
+              title={description ?? undefined}
+            >
               {description}
             </Text>
           </WorkspaceLink>
@@ -245,7 +250,7 @@ const AgentRow = memo<AgentRowProps>(
               </Flexbox>
             )}
             <Text
-              className={styles.updatedAt}
+              className={stylex.props(styles.updatedAt).className}
               fontSize={12}
               title={updatedAt ? dayjs(updatedAt).format('YYYY-MM-DD HH:mm') : undefined}
             >
@@ -261,7 +266,7 @@ const AgentRow = memo<AgentRowProps>(
           >
             {onToggleSidebar && (
               <ActionIcon
-                color={cssVar.colorTextSecondary}
+                color={cssVarValue.colorTextSecondary}
                 icon={sidebarHidden ? EyeOffIcon : EyeIcon}
                 size={'small'}
                 // Hidden agents read as faded, mirroring the customize-sidebar

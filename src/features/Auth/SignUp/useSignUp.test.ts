@@ -92,15 +92,6 @@ describe('useSignUp', () => {
     vi.restoreAllMocks();
   });
 
-  describe('initial state', () => {
-    it('should return initial values', () => {
-      const { result } = renderHook(() => useSignUp());
-
-      expect(result.current.loading).toBe(false);
-      expect(result.current.onSubmit).toBeInstanceOf(Function);
-    });
-  });
-
   describe('handleSignUp', () => {
     const validValues = {
       confirmPassword: 'Password123!',

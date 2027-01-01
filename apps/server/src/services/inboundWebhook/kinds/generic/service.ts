@@ -18,6 +18,7 @@ import {
   MAX_INBOUND_WEBHOOK_ROUTES,
   normalizeGenericWebhookRoutes,
   uniqueGenericWebhookIdentifier,
+  webhookRouteMode,
 } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
@@ -85,13 +86,14 @@ const newRouteId = () => `rt_${randomBytes(6).toString('hex')}`;
 
 const makeRoute = (
   target: InboundWebhookChannelDelivery,
-  options: { enabled?: boolean; id?: string; instructions?: string } = {},
+  options: Omit<InboundWebhookChannelRouteInput, 'channelId' | 'threadId'> = {},
 ): InboundWebhookChannelRoute => {
   const instructions = options.instructions?.trim();
   const id = options.id && options.id !== LEGACY_DELIVERY_ROUTE_ID ? options.id : newRouteId();
   return {
     channelId: target.channelId,
     ...(options.enabled === false ? { enabled: false } : {}),
+    ...(options.fallback && { fallback: true }),
     id,
     ...(instructions ? { instructions } : {}),
     ...(target.threadId ? { threadId: target.threadId } : {}),
@@ -198,6 +200,7 @@ const buildInitialRoutes = async (
       built.push(
         makeRoute(checked, {
           enabled: entry.enabled,
+          fallback: entry.fallback,
           instructions: entry.instructions,
         }),
       );
@@ -337,7 +340,7 @@ export async function updateGenericWebhook(
           throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
         const isSingleUnconditional =
           normalized.length === 0 ||
-          (normalized.length === 1 && !normalized[0].instructions?.trim());
+          (normalized.length === 1 && webhookRouteMode(normalized[0]) === 'always');
         if (isSingleUnconditional) {
           routes = [makeRoute(resolved, { id: normalized[0]?.id })];
         } else {
@@ -345,9 +348,8 @@ export async function updateGenericWebhook(
           const existingIndex = next.findIndex((route) => sameTarget(route, resolved));
           if (existingIndex >= 0) {
             next[existingIndex] = makeRoute(resolved, {
+              ...next[existingIndex],
               enabled: true,
-              id: next[existingIndex].id,
-              instructions: next[existingIndex].instructions,
             });
           } else {
             if (next.length >= MAX_INBOUND_WEBHOOK_ROUTES)
@@ -387,7 +389,7 @@ export async function updateGenericWebhook(
 /**
  * Add or update a Channel delivery route on a generic webhook. Matches by `input.id` when given,
  * otherwise upserts by `(channelId, threadId)` so re-stating a rule in the same Channel updates
- * it in place instead of creating duplicates. Blank `instructions` deliver on every call.
+ * it in place instead of creating duplicates. Omit both rule fields to preserve the current rule.
  * Materializes any legacy `config.delivery` into `config.routes` on write.
  */
 export async function upsertGenericWebhookRoute(
@@ -414,18 +416,14 @@ export async function upsertGenericWebhookRoute(
       `Route ${existing[targetIndex].id} already targets this Channel or Thread. Edit that route or choose a different target.`,
     );
 
-  // Omitting `instructions` on an existing route preserves its current rule; explicit blank clears it.
-  const instructions =
-    input.instructions === undefined
-      ? index >= 0
-        ? existing[index].instructions
-        : undefined
-      : input.instructions.trim() || undefined;
-
+  // A toggle keeps the existing rule. Explicit instructions (including blank) replace it.
+  const previous = existing[index];
+  const rule = input.instructions === undefined && input.fallback === undefined ? previous : input;
   const nextRoute = makeRoute(checked, {
     enabled,
-    id: index >= 0 ? existing[index].id : undefined,
-    instructions,
+    fallback: rule?.fallback,
+    id: previous?.id,
+    instructions: rule?.instructions,
   });
 
   const nextRoutes = existing.map((route, i) =>
@@ -531,6 +529,7 @@ export async function sendGenericWebhookTest(
   });
   return {
     accepted: result.status === 200 || result.status === 202,
+    deliveryId: typeof result.body.id === 'string' ? result.body.id : undefined,
     error: typeof result.body.error === 'string' ? result.body.error : undefined,
     status: result.status,
   };

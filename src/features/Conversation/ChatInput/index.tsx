@@ -31,7 +31,6 @@ import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
-import { queueWaitsForRunEnd } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUpMode';
 import { selectCurrentTurnTodosFromMessages } from '@/store/chat/slices/message/selectors/dbMessage';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
@@ -69,8 +68,10 @@ import { useThreadRun } from './useThreadRun';
 import { useTurnContextCommand } from './useTurnContextCommand';
 import {
   createSendPreflightGate,
+  doesFollowUpWaitForRunEnd,
   getContextWindow,
   getConversationSendButtonProps,
+  isLocalHeteroRunInContext,
   toChatInputMessages,
 } from './utils';
 import {
@@ -321,16 +322,24 @@ const ChatInput = memo<ChatInputProps>(
     // of showing a seam, and the send area can drop its duplicate running spinner.
     const hasOpStatus = useChatStore(isOpStatusVisible(context));
 
-    // A run that takes no message mid-run keeps every follow-up in the tray until
+    // A run known to take no message mid-run keeps every follow-up in the tray until
     // it ends, unless "restart agents that can't steer" stops it for the message.
+    // While a runtime-dependent run's capability is still unknown, follow the user's
+    // setting instead of assuming it can't steer.
     const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
-    // So does a message ahead of it that waits: the tray keeps its order.
+    // So does a message ahead of it that waits, or an attachment/selection on a
+    // local CLI run whose live-steer pump only takes plain text.
     const followUpBehavior = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
-    const followUpWaitsForRunEnd = useChatStore(
-      (s) =>
-        queueWaitsForRunEnd(operationSelectors.getQueuedMessages(context)(s), followUpBehavior) ||
-        (operationSelectors.isQueueDrainedAtRunEnd(context)(s) &&
-          !(restartUnsteerableRun && operationSelectors.isRunSteerUnsupported(context)(s))),
+    const hasDraftAttachments = fileList.length > 0 || contextList.length > 0;
+    const followUpWaitsForRunEnd = useChatStore((s) =>
+      doesFollowUpWaitForRunEnd({
+        followUpBehavior,
+        hasDraftAttachments,
+        isLocalHeteroRun: isLocalHeteroRunInContext(context)(s),
+        queuedMessages: operationSelectors.getQueuedMessages(context)(s),
+        restartUnsteerableRun,
+        steerUnsupported: operationSelectors.isRunSteerUnsupported(context)(s),
+      }),
     );
 
     // Computed state

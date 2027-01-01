@@ -1,6 +1,8 @@
 'use client';
 
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the virtua list ChatList renders, and its -webkit-scrollbar parts, have no prop
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, Suspense, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -55,7 +57,7 @@ import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 const FLOATING_HEADER_SPACE = 44;
 const HEADER_CONTENT_GAP = 16;
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   // When the chat column is wide enough for the header to float above the
   // full-bleed list (see Conversation/Header), this in-list spacer keeps the
   // first message clear of it while still letting content scroll underneath.
@@ -63,13 +65,15 @@ const styles = createStaticStyles(({ css }) => ({
   // offset math. Height matches the 44px NavHeader plus a small gap so the
   // first message never hugs the header; when the header sits in flow (narrow
   // column) the spacer still leaves that gap under the header's bottom border.
-  floatingHeaderSpacer: css`
-    height: ${HEADER_CONTENT_GAP}px;
+  floatingHeaderSpacer: {
+    height: {
+      'default': `${HEADER_CONTENT_GAP}px`,
+      '@container agent-chat-layout (min-width: 1200px)': `${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px`,
+    },
+  },
+});
 
-    @container agent-chat-layout (min-width: 1200px) {
-      height: ${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px;
-    }
-  `,
+const fallback = createStaticStyles(({ css }) => ({
   // The standard scrollbar-width / scrollbar-color have no track inset, so the
   // floating list opts back into the -webkit- scrollbar to start its track at
   // the first message instead of under the floating header.
@@ -238,7 +242,7 @@ const Conversation = memo(() => {
     >
       <SplitDropZone>
         <Flexbox
-          className={styles.messageViewport}
+          className={fallback.messageViewport}
           flex={1}
           ref={messageViewportRef}
           width={'100%'}
@@ -259,7 +263,7 @@ const Conversation = memo(() => {
                 enableTopicFind
                 printable
                 disableActionsBar={!!guestRun}
-                headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
+                headerSlot={<div aria-hidden {...stylex.props(styles.floatingHeaderSpacer)} />}
                 itemContent={guestRun ? renderReadOnlyMessage : undefined}
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}

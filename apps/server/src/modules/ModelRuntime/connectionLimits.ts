@@ -30,3 +30,10 @@ export const createLimitAwareFetch = (baseFetch: typeof fetch): typeof fetch =>
           } as RequestInit)
         : init,
     )) as typeof fetch;
+
+/**
+ * A `fetch` that waits through any silence, for a tool that answers once it is done. Only for
+ * a request with a deadline of its own in `signal`: nothing else ends it.
+ */
+export const patientFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, dispatcher: liftLimits(getGlobalDispatcher()) } as RequestInit);

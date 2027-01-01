@@ -1,50 +1,51 @@
-import { ActionIcon, createStaticStyles } from '@lobehub/ui';
+import { ActionIcon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { X } from 'lucide-react';
 import type { MouseEvent, MouseEventHandler, ReactNode } from 'react';
 import { useCallback } from 'react';
 
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  banner: css`
-    position: relative;
-    z-index: 0;
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-    justify-content: space-between;
+const styles = stylex.create({
+  banner: {
+    position: 'relative',
+    zIndex: 0,
 
-    min-width: 0;
-    margin-block: -44px -6px;
-    padding-block: 42px 10px;
-    padding-inline: ${densityVars.cardPadding} 12px;
-    border: 1px solid ${cssVar.colorFillSecondary};
-    border-radius: 20px;
+    // The queue shows only its first banner.
+    display: {
+      'default': 'flex',
+      ':is([data-home-input-banner-queue] > [data-home-input-banner] ~ *)': 'none',
+    },
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    justifyContent: 'space-between',
 
-    html[data-density='compact'] & {
-      margin-block: -36px -6px;
-      padding-block: 34px 6px;
-      padding-inline: ${densityVars.cardPadding} 8px;
-      border-radius: 16px;
-    }
+    minWidth: 0,
+    marginBlockStart: { default: '-44px', [COMPACT]: '-36px' },
+    marginBlockEnd: '-6px',
+    paddingBlockStart: { default: '42px', [COMPACT]: '34px' },
+    paddingBlockEnd: { default: '10px', [COMPACT]: '6px' },
+    paddingInlineStart: densityTokens['--lobe-density-card-padding'],
+    paddingInlineEnd: { default: '12px', [COMPACT]: '8px' },
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorFillSecondary,
+    borderRadius: { default: '20px', [COMPACT]: '16px' },
 
-    background: color-mix(in srgb, ${cssVar.colorFillQuaternary} 50%, ${cssVar.colorBgContainer});
+    backgroundColor: `color-mix(in srgb, ${cssVar.colorFillQuaternary} 50%, ${cssVar.colorBgContainer})`,
+    backgroundImage: 'none',
 
-    &[data-clickable='true'] {
-      cursor: pointer;
-    }
-  `,
-  queue: css`
-    display: contents;
-
-    & > [data-home-input-banner] ~ [data-home-input-banner] {
-      display: none;
-    }
-  `,
-}));
+    cursor: { 'default': null, ':is([data-clickable="true"])': 'pointer' },
+  },
+  queue: {
+    display: 'contents',
+  },
+});
 
 interface InputBannerProps {
   children: ReactNode;
@@ -76,10 +77,10 @@ export const InputBanner = ({
   return (
     <div
       data-home-input-banner
-      className={styles.banner}
       data-clickable={Boolean(onClick)}
       data-testid={testId}
       onClick={onClick}
+      {...stylex.props(styles.banner)}
     >
       {children}
       <ActionIcon icon={X} size={'small'} title={dismissTitle} onClick={handleDismiss} />
@@ -98,5 +99,7 @@ export const InputBannerSegment = ({ children, dismissId }: InputBannerSegmentPr
 };
 
 export const InputBannerQueue = ({ children }: { children: ReactNode }) => (
-  <div className={styles.queue}>{children}</div>
+  <div data-home-input-banner-queue {...stylex.props(styles.queue)}>
+    {children}
+  </div>
 );

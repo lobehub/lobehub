@@ -16,7 +16,9 @@ import (
 )
 
 // The cases were recorded from the check of the TypeScript server, which does not
-// exist any more. ACCESS_CASES replaces them with a larger set.
+// exist any more. ACCESS_CASES replaces them with a larger set. It refused an agent in
+// the topic of another one, which the previous engine never did: three cases say so now,
+// see TestAnAgentMayWorkInTheTopicOfAnother.
 func TestAccessMatchesLobeHub(t *testing.T) {
 	s := open(t)
 	cases, n, passed := recorded(t, "ACCESS_CASES", "testdata/access.jsonl.gz"), 0, 0
@@ -188,23 +190,70 @@ func TestARunMayAnswerSomeoneElse(t *testing.T) {
 	}
 }
 
-// Mentioning another agent runs it in a thread of the topic it was mentioned in.
-func TestAMentionedAgentWorksInItsOwnThread(t *testing.T) {
+// The agents of a user may work in the topics of each other. One that was mentioned
+// does so in a thread of its own, and one that is told how its task went, in the
+// conversation itself.
+func TestAnAgentMayWorkInTheTopicOfAnother(t *testing.T) {
 	s := open(t)
-	s.exec(t, `INSERT INTO users (id) VALUES ('me')`)
-	s.exec(t, `INSERT INTO agents (id, user_id) VALUES ('host', 'me'), ('guest', 'me'), ('other', 'me')`)
-	s.exec(t, `INSERT INTO topics (id, user_id, agent_id) VALUES ('t', 'me', 'host')`)
+	s.exec(t, `INSERT INTO users (id) VALUES ('me'), ('peer'), ('visitor')`)
+	s.exec(t, `INSERT INTO workspaces (id, name, slug, primary_owner_id) VALUES ('w', 'w', 'w', 'peer')`)
+	s.exec(t, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ('w', 'me', 'member')`)
+	s.exec(t, `INSERT INTO agents (id, user_id, workspace_id, visibility) VALUES ('host', 'me', NULL, 'private'), ('guest', 'me', NULL, 'private'),
+		('other', 'me', NULL, 'private'), ('theirs', 'peer', NULL, 'private'),
+		('whost', 'peer', 'w', 'public'), ('wguest', 'peer', 'w', 'public'), ('whidden', 'peer', 'w', 'private')`)
+	s.exec(t, `INSERT INTO topics (id, user_id, workspace_id, agent_id, sender_id) VALUES ('t', 'me', NULL, 'host', NULL), ('old', 'me', NULL, NULL, NULL),
+		('their topic', 'peer', NULL, 'theirs', NULL), ('visited', 'me', NULL, 'host', 'visitor'),
+		('wt', 'me', 'w', 'whost', NULL), ('wold', 'me', 'w', NULL, NULL), ('wh', 'me', 'w', 'whidden', NULL)`)
 	s.exec(t, `INSERT INTO threads (id, user_id, topic_id, agent_id, type) VALUES ('th', 'me', 't', 'guest', 'isolation')`)
-	for _, c := range []struct {
-		agent, thread string
-		allowed       bool
-	}{{"host", "", true}, {"guest", "th", true}, {"guest", "", false}, {"other", "th", false}} {
-		scope := &agentruntimev1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: "t", UserId: "me"}
-		reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
-		check(t, err)
-		if (reason == nil) != c.allowed {
-			t.Errorf("%s in thread %q: %v", c.agent, c.thread, reason)
-		}
+	s.exec(t, `INSERT INTO agent_shares (id, agent_id, visibility) VALUES ('00000000-0000-4000-8000-000000000001', 'host', 'link'),
+		('00000000-0000-4000-8000-000000000002', 'guest', 'link')`)
+	const (
+		noTopic, noAgent = "gone: The topic is no longer available", "gone: The agent is no longer available"
+		lost             = "lost: The agent may no longer be used in this workspace"
+		unshared         = "quiet: The topic is not one of the agent that is shared"
+	)
+	for name, c := range map[string]struct {
+		agent, topic, thread, share string
+		refused                     string
+	}{
+		"its own topic":                       {agent: "host", topic: "t"},
+		"a thread of its own":                 {agent: "guest", topic: "t", thread: "th"},
+		"the thread of another":               {agent: "other", topic: "t", thread: "th"},
+		"the topic of another":                {agent: "guest", topic: "t"},
+		"a topic that names no agent":         {agent: "guest", topic: "old"},
+		"the topic of somebody else":          {agent: "guest", topic: "their topic", refused: noTopic},
+		"the agent of somebody else":          {agent: "theirs", topic: "t", refused: noAgent},
+		"a visitor":                           {agent: "host", topic: "visited", share: "1"},
+		"a visitor of another agent":          {agent: "guest", topic: "visited", share: "2", refused: unshared},
+		"in a workspace":                      {agent: "wguest", topic: "wt"},
+		"no agent in a workspace":             {agent: "wguest", topic: "wold"},
+		"of an agent that is hidden from one": {agent: "wguest", topic: "wh", refused: lost},
+		"across a workspace":                  {agent: "guest", topic: "wt", refused: noTopic},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scope := &agentruntimev1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: c.topic, UserId: "me"}
+			if strings.HasPrefix(c.agent, "w") {
+				scope.WorkspaceId = given("w")
+			}
+			if c.share != "" {
+				scope.Visitor = &agentruntimev1.Visitor{UserId: "visitor", ShareId: "00000000-0000-4000-8000-00000000000" + c.share}
+			}
+			denied, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
+			check(t, err)
+			got := ""
+			switch {
+			case denied == nil:
+			case denied.Quiet:
+				got = "quiet: " + denied.Reason
+			case denied.Gone:
+				got = "gone: " + denied.Reason
+			default:
+				got = "lost: " + denied.Reason
+			}
+			if got != c.refused {
+				t.Errorf("refused as %q, want %q", got, c.refused)
+			}
+		})
 	}
 }
 

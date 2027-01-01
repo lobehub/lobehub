@@ -59,6 +59,7 @@ import { SystemAgentService } from '@/server/services/systemAgent';
 import { postTaskRunToChannel } from '@/server/services/task/channelDelivery';
 import { TaskResultBridgeService } from '@/server/services/taskResultBridge';
 import { createTaskSchedulerModule } from '@/server/services/taskScheduler';
+import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
 import { cancelOnOwnRunEnd, hasRequest } from './ownRunRequests';
 import { resolveAutomationPauseCause } from './pauseCause';
@@ -972,9 +973,8 @@ export class TaskLifecycleService {
         title?: string;
       };
 
-      // Update topic title
       if (handoff.title) {
-        await this.topicModel.update(topicId, { title: handoff.title });
+        await this.topicModel.update(topicId, { title: sanitizeNullBytes(handoff.title) });
       }
 
       // Store handoff in task_topics dedicated fields. `handoff.content` (the raw

@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  createStaticStyles,
   Flexbox,
   Icon,
   Segmented,
@@ -9,13 +8,14 @@ import {
   Select,
   type SelectProps,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ImageIcon, Music, Video } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 type GenerationMediaMode = 'image' | 'music' | 'video';
 
@@ -31,31 +31,22 @@ export interface GenerationMediaModeSegmentProps {
   mode: GenerationMediaMode;
 }
 
-const styles = createStaticStyles(({ css }) => ({
-  heroSelect: css`
-    width: auto;
-    font-size: inherit;
-    line-height: 1.2;
-  `,
-  heroText: css`
-    font-size: ${densityVars.headingFontSize};
-    font-weight: 600;
-    line-height: 1.2;
-  `,
-  toolbarItem: css`
-    width: 30px;
-    height: 30px;
-    padding-inline: 0;
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    html[data-density='compact'] & {
-      width: 26px;
-      height: 26px;
-    }
-  `,
-  toolbarLabel: css`
-    display: none;
-  `,
-}));
+const styles = stylex.create({
+  heroSelect: { width: 'auto', fontSize: 'inherit', lineHeight: 1.2 },
+  heroText: {
+    fontSize: densityTokens['--lobe-density-heading-font-size'],
+    fontWeight: 600,
+    lineHeight: 1.2,
+  },
+  toolbarItem: {
+    width: { default: '30px', [COMPACT]: '26px' },
+    height: { default: '30px', [COMPACT]: '26px' },
+    paddingInline: 0,
+  },
+  toolbarLabel: { display: 'none' },
+});
 
 const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
   ({ mode, layout = 'toolbar' }) => {
@@ -68,7 +59,7 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
         {
           label: (
             <Flexbox horizontal align="center" gap={8}>
-              <span className={styles.heroText}>{t('tab.image')}</span>
+              <span {...stylex.props(styles.heroText)}>{t('tab.image')}</span>
             </Flexbox>
           ),
           value: 'image',
@@ -76,7 +67,7 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
         {
           label: (
             <Flexbox horizontal align="center" gap={8}>
-              <span className={styles.heroText}>{t('tab.video')}</span>
+              <span {...stylex.props(styles.heroText)}>{t('tab.video')}</span>
             </Flexbox>
           ),
           value: 'video',
@@ -84,7 +75,7 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
         {
           label: (
             <Flexbox horizontal align="center" gap={8}>
-              <span className={styles.heroText}>{t('tab.music')}</span>
+              <span {...stylex.props(styles.heroText)}>{t('tab.music')}</span>
             </Flexbox>
           ),
           value: 'music',
@@ -148,17 +139,20 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
     if (!isHero)
       return (
         <Segmented<GenerationMediaMode>
-          classNames={{ item: styles.toolbarItem, itemLabel: styles.toolbarLabel }}
           options={toolbarOptions}
           size={'small'}
           value={mode}
+          classNames={{
+            item: stylex.props(styles.toolbarItem).className,
+            itemLabel: stylex.props(styles.toolbarLabel).className,
+          }}
           onChange={handleChange}
         />
       );
 
     return (
       <Select
-        className={styles.heroSelect}
+        className={stylex.props(styles.heroSelect).className}
         labelRender={labelRender}
         options={heroOptions}
         popupMatchSelectWidth={false}

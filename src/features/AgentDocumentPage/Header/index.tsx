@@ -1,7 +1,8 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import { ActionIcon, cssVar, cx, DropdownMenu, Flexbox, Text } from '@lobehub/ui';
+import { ActionIcon, cssVar, DropdownMenu, Flexbox, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { MoreHorizontal } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -91,7 +92,7 @@ const Header = memo<HeaderProps>(
             </Flexbox>
             <Text style={{ color: cssVar.colorTextQuaternary, flexShrink: 0 }}>/</Text>
             <Text
-              className={cx(oneLineEllipsis)}
+              className={stylex.props(oneLineEllipsis).className}
               style={{ color: showTitleError ? cssVar.colorError : undefined, minWidth: 0 }}
               weight={500}
             >

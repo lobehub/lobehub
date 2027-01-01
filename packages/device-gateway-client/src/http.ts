@@ -113,6 +113,12 @@ export type GatewayDispatchTarget =
   | { kind: 'rpc'; method: string };
 
 export interface GatewayHttpClientOptions {
+  /**
+   * Sends the calls that have a deadline, `fetch` by default. The `fetch` of Node gives up on a
+   * connection after 300s of silence, which is shorter than a device may take for a call, so a
+   * server passes one that waits for the deadline.
+   */
+  fetch?: typeof fetch;
   gatewayUrl: string;
   /**
    * Extra headers for every request, e.g. one a proxy in front of the gateway looks for.
@@ -130,12 +136,14 @@ export interface GatewayHttpClientOptions {
 }
 
 export class GatewayHttpClient {
+  private fetchWithDeadline?: typeof fetch;
   private gatewayUrl: string;
   private headers: Record<string, string>;
   private resolveClientKinds?: GatewayHttpClientOptions['resolveClientKinds'];
   private serviceToken: string;
 
   constructor(options: GatewayHttpClientOptions) {
+    this.fetchWithDeadline = options.fetch;
     this.gatewayUrl = options.gatewayUrl;
     // Header names are case-insensitive: `fetch` would join a second spelling with ours.
     this.headers = Object.fromEntries(
@@ -655,7 +663,8 @@ export class GatewayHttpClient {
   }
 
   private post(path: string, body: unknown, options?: { timeout?: number }): Promise<Response> {
-    return fetch(`${this.gatewayUrl}${path}`, {
+    const send = (options?.timeout && this.fetchWithDeadline) || fetch;
+    return send(`${this.gatewayUrl}${path}`, {
       body: JSON.stringify(body),
       headers: {
         ...this.headers,

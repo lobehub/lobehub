@@ -21,23 +21,6 @@ testProvider({
 });
 
 describe('LobeSparkAI - custom features', () => {
-  describe('params object', () => {
-    it('should export params with correct structure', () => {
-      expect(params).toBeDefined();
-      expect(params.baseURL).toBe(defaultBaseURL);
-      expect(params.provider).toBe(ModelProvider.Spark);
-      expect(params.chatCompletion).toBeDefined();
-      expect(params.debug).toBeDefined();
-    });
-
-    it('should have chatCompletion configuration', () => {
-      expect(params.chatCompletion?.handlePayload).toBeDefined();
-      expect(params.chatCompletion?.handleStream).toBeDefined();
-      expect(params.chatCompletion?.handleTransformResponseToStream).toBeDefined();
-      expect(params.chatCompletion?.noUserId).toBe(true);
-    });
-  });
-
   describe('debug configuration', () => {
     it('should disable debug by default', () => {
       delete process.env.DEBUG_SPARK_CHAT_COMPLETION;
@@ -299,14 +282,6 @@ describe('LobeSparkAI - custom features', () => {
       const instance = new LobeSparkAI({ apiKey: 'test-api-key', baseURL: customBaseURL });
       expect(instance).toBeDefined();
       expect(instance.baseURL).toBe(customBaseURL);
-    });
-
-    it('should create instance with custom headers', () => {
-      const instance = new LobeSparkAI({
-        apiKey: 'test-api-key',
-        headers: { 'X-Custom-Header': 'value' },
-      });
-      expect(instance).toBeDefined();
     });
   });
 

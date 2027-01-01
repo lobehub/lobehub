@@ -268,6 +268,75 @@ describe('UserMemoryContextModel', () => {
       expect(deletedMemory).toBeUndefined();
     });
 
+    it('should delete the single-parent user memory referenced by userMemoryId', async () => {
+      const [memory] = await serverDB
+        .insert(userMemories)
+        .values({
+          id: 'single-parent-memory',
+          lastAccessedAt: new Date(),
+          title: 'Single Parent Memory',
+          userId,
+        })
+        .returning();
+
+      await serverDB.insert(userMemoriesContexts).values({
+        id: 'delete-single-parent-context',
+        title: 'Context with single parent',
+        userId,
+        userMemoryId: memory.id,
+      });
+
+      const result = await contextModel.delete('delete-single-parent-context');
+
+      expect(result.success).toBe(true);
+
+      const deletedContext = await contextModel.findById('delete-single-parent-context');
+      expect(deletedContext).toBeUndefined();
+
+      const deletedMemory = await serverDB.query.userMemories.findFirst({
+        where: (m, { eq }) => eq(m.id, memory.id),
+      });
+      expect(deletedMemory).toBeUndefined();
+    });
+
+    it('should delete both userMemoryId and legacy userMemoryIds parents', async () => {
+      await serverDB.insert(userMemories).values([
+        {
+          id: 'primary-parent-memory',
+          lastAccessedAt: new Date(),
+          title: 'Primary Parent',
+          userId,
+        },
+        {
+          id: 'legacy-parent-memory',
+          lastAccessedAt: new Date(),
+          title: 'Legacy Parent',
+          userId,
+        },
+      ]);
+
+      await serverDB.insert(userMemoriesContexts).values({
+        id: 'delete-both-parents-context',
+        title: 'Context with both parent fields',
+        userId,
+        userMemoryId: 'primary-parent-memory',
+        userMemoryIds: ['legacy-parent-memory'],
+      });
+
+      const result = await contextModel.delete('delete-both-parents-context');
+
+      expect(result.success).toBe(true);
+
+      const remainingPrimary = await serverDB.query.userMemories.findFirst({
+        where: (m, { eq }) => eq(m.id, 'primary-parent-memory'),
+      });
+      const remainingLegacy = await serverDB.query.userMemories.findFirst({
+        where: (m, { eq }) => eq(m.id, 'legacy-parent-memory'),
+      });
+      expect(remainingPrimary).toBeUndefined();
+      expect(remainingLegacy).toBeUndefined();
+    });
+
     it('should return success: false for non-existent context', async () => {
       const result = await contextModel.delete('non-existent');
 

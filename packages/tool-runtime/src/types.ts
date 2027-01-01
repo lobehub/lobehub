@@ -98,6 +98,7 @@ export interface GlobFilesParams {
 }
 
 export interface RunCommandParams {
+  agentId?: string;
   background?: boolean;
   command: string;
   /**
@@ -107,7 +108,57 @@ export interface RunCommandParams {
   cwd?: string;
   description?: string;
   env?: Record<string, string>;
+  /**
+   * Whether the device confines this command to {@link sandboxRoot}.
+   *
+   * Host-owned, like the fields below: the server runtime and the client
+   * executor set them from the run's resolved execution context, and the
+   * manifest exposes none of them — a model must not be able to switch its own
+   * fence on or off.
+   */
+  sandbox?: boolean;
+  /** Whether a confined command may reach the network. */
+  sandboxNetwork?: boolean;
+  /** The directory a confined command is fenced to. */
+  sandboxRoot?: string;
   timeout?: number;
+  /** With `agentId`, the conversation the process belongs to. */
+  topicId?: string;
+}
+
+/** Languages `executeCode` can run on a local machine. */
+export type ExecuteCodeLanguage = 'javascript' | 'python';
+
+/**
+ * A snippet is started through the shell `runCommand` uses, so it takes all that
+ * the host attaches to a command: the sandbox above all, without which a fenced
+ * run would execute unconfined code.
+ */
+export interface ExecuteCodeParams extends Omit<RunCommandParams, 'background' | 'command'> {
+  code: string;
+  /** @default 'python' */
+  language?: ExecuteCodeLanguage;
+}
+
+export interface ExecuteCodeState {
+  /**
+   * The shell session the interpreter runs in, when the snippet outlived its
+   * observation window. `getCommandOutput` and `killCommand` take it as
+   * `shell_id`; without it a snippet that is still running can be neither read
+   * nor stopped.
+   */
+  commandId?: string;
+  exitCode?: number;
+  /** The interpreter the code actually ran with, e.g. `python3`. */
+  interpreter?: string;
+  language: ExecuteCodeLanguage;
+  /** Whether the interpreter was still running when the window closed. */
+  running?: boolean;
+  /** Whether the device sandbox actually confined the interpreter. */
+  sandboxed?: boolean;
+  stderr?: string;
+  stdout?: string;
+  success: boolean;
 }
 
 export interface GetCommandOutputParams {

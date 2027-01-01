@@ -27,8 +27,11 @@ func log(_ line: String) {
 
 // This executable also runs as the system shortcuts' tap for a viewer window (see ChildKeyTap):
 // a new process is what reads a permission allowed since the helper started.
-if let target = argument("--key-tap").flatMap(Int32.init) { ChildKeyTap.runChild(target: target) }
+if let target = argument("--key-tap").flatMap(Int32.init) {
+  ChildKeyTap.runChild(target: target, gestures: CommandLine.arguments.contains("--gestures"))
+}
 if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
+if let file = argument("--keep-dock") { DockKeeper.runChild(file: file) }
 if CommandLine.arguments.contains("--check-screen") { ScreenGrantWatcher.answerCheck() }
 if CommandLine.arguments.contains("--check-permissions") { HostPermissions.answerCheck() }
 
@@ -45,6 +48,9 @@ final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
 let box = RuntimeBox()
 // A Screen Recording grant reaches only a new process: once a fresh one has it, this helper makes way.
 let screenGrant = ScreenGrantWatcher(check: { ScreenGrantWatcher.freshCheck(executable: Bundle.main.executableURL!) })
+// A viewer may ask for this Mac's Dock to stay shown; the file remembers it until the Dock hides again.
+let dockFile = (socket as NSString).deletingLastPathComponent + "/dock-shown"
+let dockKeeper = DockAutoHide.system == nil ? nil : DockKeeper(hold: DockKeeper.child(executable: Bundle.main.executableURL!, file: dockFile))
 let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, makeOptions: {
   var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
                                         onPermissionNeeded: { permission in
@@ -53,6 +59,7 @@ let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSigna
                                         })
   // Files a viewer lets go on a window or the desktop land there, as dragging them would.
   if let drop = DropHelper.bundled { options.place = { files, point in await DropHelper.place(with: drop, files: files, at: point) } }
+  options.showDock = dockKeeper?.viewer()
   return options
 })
 sessions.log = { log($0) }
@@ -215,6 +222,8 @@ viewers.onPopOut = { request in
 let viewerServer: FrameServer
 do {
   try runtime.start()
+  // Killed together with the process keeping the Dock shown, the last helper left it that way.
+  DockKeeper.settle(file: dockFile)
   let peers = PeerCheck.forThisProcess()
   viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0, cdhashes: proxies.cdhashes) }) { viewers.attach($0) }
   // LobeHub Remote (the template in LobeHub.app) finds this helper's viewer socket here.

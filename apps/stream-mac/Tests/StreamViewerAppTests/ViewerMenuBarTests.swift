@@ -40,3 +40,23 @@ import Testing
   if let fit { _ = fit.target?.perform(fit.action, with: fit) }
   #expect(fitted == 1)
 }
+
+@MainActor @Test func theViewMenuKeepsTheOtherMacsDockShownWhereThatMacCan() {
+  var state = ViewerMenuBar.State(statsShown: false, sound: true, clipboardSync: nil, pinned: false, live: true)
+  var toggled = 0
+  let bar = ViewerMenuBar(appName: "Mac Studio", hooks: .init(
+    state: { state }, fit: {}, toggleStats: {}, toggleSound: {}, sendClipboard: {}, fetchClipboard: {},
+    toggleSync: {}, togglePin: {}, toggleDock: { toggled += 1 }))
+  let view = bar.menu.items[2].submenu!
+  bar.menuNeedsUpdate(view)
+  #expect(find(view, T("streaming.menu.keepDock")) == nil)
+  state.keepDock = false
+  bar.menuNeedsUpdate(view)
+  let item = find(view, T("streaming.menu.keepDock"))
+  #expect(item?.state == .off)
+  if let item { _ = item.target?.perform(item.action, with: item) }
+  #expect(toggled == 1)
+  state.keepDock = true
+  bar.menuNeedsUpdate(view)
+  #expect(find(view, T("streaming.menu.keepDock"))?.state == .on)
+}

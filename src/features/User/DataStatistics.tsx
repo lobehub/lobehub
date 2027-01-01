@@ -1,7 +1,9 @@
 'use client';
 
 import { type FlexboxProps } from '@lobehub/ui';
-import { Badge, createStaticStyles, cssVar, Flexbox, Tooltip } from '@lobehub/ui';
+import { Badge, Flexbox, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { isUndefined } from 'es-toolkit/compat';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,34 +11,28 @@ import { useTranslation } from 'react-i18next';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { statsActions, statsSelectors, useStatsStore } from '@/store/stats';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { formatShortenNumber } from '@/utils/format';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  card: css`
-    padding-block: 6px;
-    padding-inline: 8px;
-    border-radius: ${cssVar.borderRadius};
-    background: ${cssVar.colorFillTertiary};
-
-    &:hover {
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  count: css`
-    font-size: ${densityVars.pageTitleFontSize};
-    font-weight: bold;
-    line-height: 1.2;
-  `,
-  title: css`
-    font-size: 12px;
-    line-height: 1.2;
-    color: ${cssVar.colorTextDescription};
-  `,
-  today: css`
-    font-size: 12px;
-  `,
-}));
+const styles = stylex.create({
+  card: {
+    paddingBlock: '6px',
+    paddingInline: '8px',
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillSecondary },
+    backgroundImage: 'none',
+  },
+  count: {
+    fontSize: densityTokens['--lobe-density-page-title-font-size'],
+    fontWeight: 'bold',
+    lineHeight: 1.2,
+  },
+  title: {
+    fontSize: '12px',
+    lineHeight: 1.2,
+    color: cssVar.colorTextDescription,
+  },
+});
 
 const DataStatistics = memo<Omit<FlexboxProps, 'children'>>(({ style, ...rest }) => {
   const mobile = useServerConfigStore((s) => s.isMobile);
@@ -88,15 +84,15 @@ const DataStatistics = memo<Omit<FlexboxProps, 'children'>>(({ style, ...rest })
             <Flexbox
               horizontal
               align={'center'}
-              className={styles.card}
+              className={stylex.props(styles.card).className}
               flex={showBadge && !mobile ? 2 : 1}
               gap={4}
               justify={'space-between'}
               key={item.key}
             >
               <Flexbox gap={2}>
-                <div className={styles.count}>{formatShortenNumber(item.count)}</div>
-                <div className={styles.title}>{item.title}</div>
+                <div {...stylex.props(styles.count)}>{formatShortenNumber(item.count)}</div>
+                <div {...stylex.props(styles.title)}>{item.title}</div>
               </Flexbox>
               {showBadge && (
                 <Tooltip title={t('dataStatistics.today')}>
@@ -115,11 +111,11 @@ const DataStatistics = memo<Omit<FlexboxProps, 'children'>>(({ style, ...rest })
         }
 
         return (
-          <Flexbox className={styles.card} flex={1} gap={2} key={item.key}>
+          <Flexbox className={stylex.props(styles.card).className} flex={1} gap={2} key={item.key}>
             <Flexbox horizontal>
-              <div className={styles.count}>{formatShortenNumber(item.count)}</div>
+              <div {...stylex.props(styles.count)}>{formatShortenNumber(item.count)}</div>
             </Flexbox>
-            <div className={styles.title}>{item.title}</div>
+            <div {...stylex.props(styles.title)}>{item.title}</div>
           </Flexbox>
         );
       })}

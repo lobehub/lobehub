@@ -1,45 +1,34 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  innerContainerDark: css`
-    position: relative;
+const phone = '@media (max-width: 575px)';
 
-    overflow: hidden;
+export const styles = stylex.create({
+  innerContainerDark: {
+    position: 'relative',
+    overflow: 'hidden',
+    borderWidth: { default: '1px', [phone]: 0 },
+    borderStyle: { default: 'solid', [phone]: 'none' },
+    borderColor: { default: cssVar.colorBorderSecondary, [phone]: 'currentcolor' },
+    borderRadius: { default: cssVar.borderRadius, [phone]: 0 },
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
 
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-
-    background: ${cssVar.colorBgContainer};
-
-    @media (max-width: 575px) {
-      border: none;
-      border-radius: 0;
-    }
-  `,
-
-  innerContainerLight: css`
-    position: relative;
-
-    overflow: hidden;
-
-    border: 1px solid ${cssVar.colorBorder};
-    border-radius: ${cssVar.borderRadius};
-
-    background: ${cssVar.colorBgContainer};
-
-    @media (max-width: 575px) {
-      border: none;
-      border-radius: 0;
-    }
-  `,
+  innerContainerLight: {
+    position: 'relative',
+    overflow: 'hidden',
+    borderWidth: { default: '1px', [phone]: 0 },
+    borderStyle: { default: 'solid', [phone]: 'none' },
+    borderColor: { default: cssVar.colorBorder, [phone]: 'currentcolor' },
+    borderRadius: { default: cssVar.borderRadius, [phone]: 0 },
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
 
   /* The frame around the card is for a desktop window; a phone shows the card edge to edge. */
-  outerContainer: css`
-    position: relative;
-    padding: 8px;
-
-    @media (max-width: 575px) {
-      padding: 0;
-    }
-  `,
-}));
+  outerContainer: {
+    position: 'relative',
+    padding: { default: '8px', [phone]: 0 },
+  },
+});

@@ -25,6 +25,7 @@ export interface WebhookRouteSummary {
   channelId: string;
   channelTitle: string | null;
   enabled: boolean;
+  fallback?: boolean;
   id: string;
   instructions: string;
   isDirect?: boolean;

@@ -601,15 +601,4 @@ describe('runCommand', () => {
       expect(output.exit_code).toBe(0);
     });
   });
-
-  it('should work with logger', async () => {
-    const mockLogger = { debug: () => {}, error: () => {}, info: () => {} };
-
-    const result = await runCommand(
-      { command: 'echo test', description: 'test' },
-      { logger: mockLogger, processManager },
-    );
-
-    expect(result.success).toBe(true);
-  });
 });

@@ -478,7 +478,7 @@ describe('Agent channel permission gates', () => {
     expect(screen.getByRole('switch')).toBeDisabled();
   });
 
-  it('renders the paid-feature alert with the platform name and top spacing', () => {
+  it('renders the paid-feature alert with the platform name', () => {
     render(<PlatformDetail agentId="agent-id" platformDef={paidWechatNoticeDefinition()} />, {
       wrapper: MemoryRouter,
     });
@@ -486,7 +486,6 @@ describe('Agent channel permission gates', () => {
     const alert = screen.getByTestId('channel-paid-alert');
     expect(alert).toHaveTextContent('channel.paidFeature.notice.title:WeChat');
     expect(alert).toHaveTextContent('channel.paidFeature.notice.desc.personal:WeChat');
-    expect(alert).toHaveStyle({ marginBlockStart: '16px' });
   });
 
   it('renders personal upgrade guidance and navigates to personal plans', async () => {

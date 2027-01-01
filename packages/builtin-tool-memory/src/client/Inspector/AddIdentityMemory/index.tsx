@@ -18,7 +18,7 @@ export const AddIdentityMemoryInspector = memo<
     <InspectorRow
       active={isArgumentsStreaming || isLoading}
       subject={title}
-      title={t('builtins.lobe-user-memory.apiName.addIdentityMemory')}
+      title={t('builtins.builtin-user-memory.apiName.addIdentityMemory')}
     />
   );
 });

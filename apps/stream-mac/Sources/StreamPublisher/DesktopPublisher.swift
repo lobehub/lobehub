@@ -51,12 +51,14 @@ public struct DesktopPublisherOptions: Sendable {
   /// Drops saved files at a global point, as dragging them there would; nil keeps them in Downloads.
   public var place: (@Sendable (_ files: [URL], _ point: CGPoint) async -> DropOutcome)?
   public var reveal: @Sendable (URL) -> Void = { file in NSWorkspaceReveal(file) }
+  /// Shows this Mac's Dock although it hides by itself, or puts that back; nil where it cannot.
+  public var showDock: (@Sendable (Bool) -> Void)?
   /// The plan's file limit while the session goes through the relay.
   public var relayFileBytes: Int?
   /// The titles of the windows streamed on their own, whenever they change (the menu bar lists them).
   public var onWindows: (@Sendable (_ titles: [String]) -> Void)?
-  /// Whether someone is using this Mac; the hardware input check outside tests.
-  public var localActive: (@Sendable () -> Bool)?
+  /// Brings a window in front for the viewer; a recorder in tests.
+  public var focusWindow: @Sendable (UInt32) -> Void = { _ = LHWindows.focusWindow($0) }
 
   public init(requestConsent: @escaping @Sendable (String, String?) async -> ConsentAnswer,
               openInput: @escaping @Sendable (Bool) -> PointerKeyboard? = { global in
@@ -114,13 +116,27 @@ public final class DesktopPublisher: @unchecked Sendable {
   var sentPhones: [AndroidEntry]?
   var aimd = AimdController(Bitrate.profile(.display, link: nil))
   var link: StreamLink?
+  /// The ceiling the usual pacing is taken from, the rate last given to the pacer, and the
+  /// viewer's keyframe requests held back while an IDR still leaves it.
+  private var pacingCeiling = 0
+  private var pacing: Double?
+  private let keyframes = KeyframeGate()
   private var lastEncoderReportMs = -Double.infinity
   var closed = false
   /// The viewer's sound switch, once it has used it; until then the desktop has sound.
   private var audioChoice: Bool?
   private let audioGate = AudioGate()
   private lazy var cursor = CursorWatch(queue: queue) { [weak self] message in self?.session.sendControl(message) }
-  private lazy var screenLock = ScreenLockGuard(queue: queue) { [weak self] message in self?.session.sendControl(message) }
+  private lazy var screenLock: ScreenLockGuard = {
+    let guardian = ScreenLockGuard(queue: queue) { [weak self] message in self?.session.sendControl(message) }
+    guardian.onUnlocked = { [weak self] in self?.resumeAfterLock() }
+    return guardian
+  }()
+  /// The viewer's switch for the Dock, and what the option was last told.
+  private var dockWanted = false
+  private var dockShown = false
+  /// The display whose capture the lock stopped, opened again at unlock.
+  private var stoppedByLock: StreamSource?
   /// What the clipboard and files queues may know of the control queue's state.
   private let access = Access()
   private let clipboardQueue = DispatchQueue(label: "lobehub.stream.clipboard")
@@ -132,11 +148,6 @@ public final class DesktopPublisher: @unchecked Sendable {
   /// Input for windows streamed on their own, when no window or desktop is selected.
   private var windowInput: PointerKeyboard?
   private var raisedWindow: UInt32?
-  private let activity = LocalActivity()
-  private var peerActive = false
-  private var activityTimer: DispatchSourceTimer?
-  /// Someone is at this Mac: windows are not raised or focused for the viewer.
-  private var localActive: Bool { options.localActive?() ?? activity.active }
 
   public init(session: PublisherSession, options: DesktopPublisherOptions) {
     self.session = session
@@ -144,7 +155,12 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.onControl = { [weak self] message in self?.queue.async { self?.onControl(message) } }
     session.onInput = { [weak self] message in self?.queue.async { self?.applyInput(message) } }
     session.onStats = { [weak self] report in self?.queue.async { self?.onStats(report) } }
-    session.onKeyframeRequest = { [weak self] in self?.queue.async { self?.active?.capture.requestKeyframe() } }
+    session.onKeyframeRequest = { [weak self] in
+      self?.queue.async {
+        guard let self, self.keyframes.admits(nowMs: DispatchTime.now().uptimeNanoseconds.ms) else { return }
+        self.active?.capture.requestKeyframe()
+      }
+    }
     windowStreams = WindowStreams(session: session, queue: queue)
     windowStreams.onMainShare = { [weak self] bitrate in self?.active?.capture.setBitrate(bitrate) }
     windowStreams.onWindowsChanged = { [weak self] titles in
@@ -202,7 +218,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       consentAsks = []
       generation += 1
       closeActive()
-      activityTimer?.cancel()
+      updateDock()
     phoneWatch?.cancel()
       menuWatch?.stop()
       windowStreams.closeAll()
@@ -227,12 +243,14 @@ public final class DesktopPublisher: @unchecked Sendable {
       pair()
     case let .hello(next):
       hello = next
-      watchActivity()
       options.onPublishing?(next.viewerName, nil)
       sendSources()
     case let .select(selection): select(selection.source)
     case .listWindows: sendWindows()
     case let .hinge(hinge): active?.device?.hinge(hinge.angle)
+    case let .showDock(choice):
+      dockWanted = choice.enabled
+      updateDock()
     case let .quality(next): setQuality(next)
     case let .audio(choice):
       audioChoice = choice.enabled
@@ -243,7 +261,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .closeWindow(ref): windowStreams.close(UInt32(ref.windowId), notify: false)
     case let .focusWindow(ref):
       guard desktopAllowed, windowStreams.frame(of: UInt32(ref.windowId)) != nil else { return }
-      if !localActive { _ = LHWindows.focusWindow(UInt32(ref.windowId)) }
+      options.focusWindow(UInt32(ref.windowId))
       windowStreams.focus(UInt32(ref.windowId))
     case let .resizeWindow(request):
       guard desktopAllowed, windowStreams.frame(of: UInt32(request.windowId)) != nil else { return }
@@ -340,6 +358,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   private func select(_ source: StreamSource) {
+    stoppedByLock = nil
     generation += 1
     let current = generation
     if case let .simulator(udid) = source {
@@ -414,6 +433,7 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   func openNow(_ source: StreamSource) {
     closeActive()
+    defer { updateDock() }
     do {
       activate(try open(source))
     } catch let failure as SourceFailure {
@@ -442,6 +462,16 @@ public final class DesktopPublisher: @unchecked Sendable {
     access.deviceClipboard = next.clipboard
     announce(next.source)
     activateExtras(next.source)
+    updateDock()
+  }
+
+  /// Only for a viewer that controls the whole desktop: one window, a Simulator or a phone has no
+  /// Dock to reach. Between two sources (closeActive) it stays as it is, so it does not slide twice.
+  private func updateDock() {
+    let show = dockWanted && !closed && desktopAllowed && active?.source.kind == .display && active?.input != nil
+    guard show != dockShown else { return }
+    dockShown = show
+    options.showDock?(show)
   }
 
   private struct SourceFailure: Error { var code: String; var message: String }
@@ -492,8 +522,9 @@ public final class DesktopPublisher: @unchecked Sendable {
     let selected = SelectedOnce(session: session, codec: codec, source: source)
     let capture = try ScreenCapture(
       target: target, width: size.width, height: size.height, codec: codec, bitrate: aimd.current,
-      onFrame: { [session] frame in
+      onFrame: { [session, keyframes] frame in
         selected.announce(width: frame.width, height: frame.height)
+        if frame.key { keyframes.sent(keyframeBytes: frame.data.count, nowMs: DispatchTime.now().uptimeNanoseconds.ms) }
         session.sendVideo(frame.data, codec: codec, paramSets: frame.key ? frame.paramSets : [], captureUs: frame.captureUs)
       },
       onStopped: { [weak self] message in self?.queue.async { self?.captureStopped(source, message) } },
@@ -505,7 +536,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     var input: PointerKeyboard?
     var watcher: DispatchSourceTimer?
     if case let .window(windowId) = source {
-      _ = LHWindows.focusWindow(UInt32(windowId))
+      options.focusWindow(UInt32(windowId))
       watcher = watch(windowId: UInt32(windowId), frame: windowFrame)
     }
     input = options.openInput(source.kind == .window)
@@ -549,9 +580,26 @@ public final class DesktopPublisher: @unchecked Sendable {
       select(.display)
       return
     }
-    // Input goes with the picture: nothing reaches a Mac the viewer cannot see.
+    // Input goes with the picture: nothing reaches a Mac the viewer cannot see. So does the Dock.
     closeActive()
-    sendError("source_stopped", message)
+    updateDock()
+    // macOS 27 stops a display's capture when the Mac locks. The viewer hears about the lock (and can
+    // unlock it); the picture comes back at the unlock instead of ending here.
+    let current = generation
+    screenLock.lockedSoon { [weak self] locked in
+      guard let self, !self.closed, current == self.generation, self.active == nil else { return }
+      if locked, source.kind == .display {
+        self.stoppedByLock = source
+        self.screenLock.checkNow()
+      } else {
+        self.sendError("source_stopped", message)
+      }
+    }
+  }
+
+  private func resumeAfterLock() {
+    guard let source = stoppedByLock, !closed, active == nil else { return }
+    select(source)
   }
 
   private func announce(_ source: StreamSource) {
@@ -671,19 +719,39 @@ public final class DesktopPublisher: @unchecked Sendable {
     let limits = Bitrate.limit(Bitrate.profile(.display, link: link),
                                to: Bitrate.relayedCeiling(link: link, maxBitrate: quality.maxBitrate,
                                                           relayMbps: options.relayBitrateMbps))
-    session.setPacing(bitsPerSecond: Bitrate.pacing(link: link, maxBitrate: limits.max))
+    pacingCeiling = limits.max
+    pace(Bitrate.pacing(link: link, maxBitrate: limits.max))
     return limits
+  }
+
+  private func pace(_ bitsPerSecond: Double) {
+    guard Bitrate.repace(applied: pacing, to: bitsPerSecond) else { return }
+    pacing = bitsPerSecond
+    session.setPacing(bitsPerSecond: bitsPerSecond)
+    keyframes.setPacing(bitsPerSecond)
   }
 
   private func onStats(_ report: StatsReport) {
     guard active != nil || !windowStreams.isEmpty else { return }
     let now = DispatchTime.now().uptimeNanoseconds.ms
-    let bitrate = aimd.update(CongestionSignal(report), nowMs: now)
-    // With windows streamed beside it, the budget is shared by focus.
-    if windowStreams.isEmpty { active?.capture.setBitrate(bitrate) } else { windowStreams.setTotal(bitrate) }
+    let capture = active?.capture as? ScreenCapture
+    // The feedback covers every SSRC. Only compare it with one encoder when it is the sole source.
+    let desktop = active?.source.kind == .display || active?.source.kind == .window
+    let bytes = link == .lan && desktop && windowStreams.isEmpty ? capture?.takeFeedbackBytes() : nil
+    let action = aimd.update(report, lanDesktopBytes: bytes, nowMs: now)
+    pace(Bitrate.pacing(link: link, maxBitrate: pacingCeiling, lossBitrate: aimd.lossBitrate(nowMs: now)))
+    if windowStreams.isEmpty {
+      active?.capture.setBitrate(action.bitrate)
+      if action.refresh { capture?.refreshEncoder() }
+    } else {
+      windowStreams.setTotal(action.bitrate)
+    }
     guard now - lastEncoderReportMs >= Self.encoderReportMs else { return }
     lastEncoderReportMs = now
-    session.sendControl(.encoder(.init(bitrate: aimd.current, link: link)))
+    var report = aimd.report(link: link, nowMs: now)
+    if let pair = session.selectedPair { report.networkType = session.interfaces[pair.local] }
+    report.video = capture?.takeVideoStats()
+    session.sendControl(.encoder(report))
   }
 
   private func applyInput(_ message: InputMessage) {
@@ -691,15 +759,13 @@ public final class DesktopPublisher: @unchecked Sendable {
     if case let .mouse(mouse) = message, mouse.button == .left { dragOut.pressed(mouse.phase == .down) }
     if let windowId = message.windowId.map(UInt32.init) {
       guard desktopAllowed, let input = windowInput ?? active?.input, windowStreams.frame(of: windowId) != nil else { return }
-      let someoneHere = localActive
       // Without a virtual display windows overlap: the one the input is for goes in front first.
-      if windowStreams.inPlace, raisedWindow != windowId, !someoneHere {
+      if windowStreams.inPlace, raisedWindow != windowId {
         raisedWindow = windowId
-        _ = LHWindows.focusWindow(windowId)
+        options.focusWindow(windowId)
       }
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: windowId, $0, $1) },
-                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(windowId) } })
+                        onPress: { options.focusWindow(windowId) })
       return
     }
     if let device = active?.device {
@@ -710,30 +776,11 @@ public final class DesktopPublisher: @unchecked Sendable {
     switch current.source {
     case let .window(windowId):
       let id = UInt32(windowId)
-      let someoneHere = localActive
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: id, $0, $1) },
-                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(id) } })
+                        onPress: { options.focusWindow(id) })
     default:
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { ($0, $1) })
     }
-  }
-
-  /// Every half second: whether someone is using this Mac changed; the viewer is told.
-  private func watchActivity() {
-    guard activityTimer == nil else { return }
-    let timer = DispatchSource.makeTimerSource(queue: queue)
-    timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
-    timer.setEventHandler { [weak self] in
-      guard let self, !self.closed else { return }
-      let now = self.localActive
-      guard now != self.peerActive else { return }
-      self.peerActive = now
-      self.session.sendControl(.peerActivity(.init(active: now)))
-    }
-    activityTimer = timer
-    timer.resume()
   }
 
   /// Where files let go at a point (0..1) of the picture would land: the window on top there, or the

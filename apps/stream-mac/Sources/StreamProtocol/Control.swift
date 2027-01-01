@@ -96,6 +96,11 @@ public enum ControlMessage: Equatable, Sendable {
     public init(enabled: Bool) { self.enabled = enabled }
   }
   public struct Hinge: Codable, Equatable, Sendable { public var angle: Double }
+  /// The viewer wants the streamed Mac's Dock shown while it has the desktop, auto-hide or not.
+  public struct ShowDock: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public init(enabled: Bool) { self.enabled = enabled }
+  }
   public struct Unlock: Codable, Equatable, Sendable { public var password: String }
   public struct Ping: Codable, Equatable, Sendable { public var t: Double
     public init(t: Double) { self.t = t } }
@@ -108,6 +113,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var android: [AndroidEntry]?
     public var androidUnavailableReason: String?
     public var display: Display
+    /// Follows `show-dock`; absent from publishers that predate it and from PCs.
+    public var dock: Bool?
     /// True: files dragged out of the picture come to the viewer (pull on the files channel,
     /// DragOut.swift). Absent from publishers that cannot.
     public var dragOut: Bool?
@@ -164,6 +171,29 @@ public enum ControlMessage: Equatable, Sendable {
   public struct EncoderReport: Codable, Equatable, Sendable {
     public var bitrate: Int
     public var link: StreamLink?
+    /// Optional for older peers. The budget is session-wide, the video sample is the main source.
+    public var ceiling: Int?
+    public var networkType: String?
+    public var lastCut: Cut?
+    public var recoverySecondsAgo: Int?
+    public var video: Video?
+    public struct Cut: Codable, Equatable, Sendable {
+      public var secondsAgo: Int
+      public var gapPercent, riseMs: Double?
+      public init(secondsAgo: Int, gapPercent: Double?, riseMs: Double?) {
+        self.secondsAgo = secondsAgo; self.gapPercent = gapPercent; self.riseMs = riseMs
+      }
+    }
+    public struct Video: Codable, Equatable, Sendable {
+      public var inputFps, outputFps, outputBps, skipped, errors, keyframes: Int
+      public var captureToOutputMs: Double?
+      public init(inputFps: Int, outputFps: Int, outputBps: Int, skipped: Int, errors: Int, keyframes: Int,
+                  captureToOutputMs: Double?) {
+        self.inputFps = inputFps; self.outputFps = outputFps; self.outputBps = outputBps
+        self.skipped = skipped; self.errors = errors; self.keyframes = keyframes
+        self.captureToOutputMs = captureToOutputMs
+      }
+    }
     public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
   }
   public struct Consent: Codable, Equatable, Sendable {
@@ -223,6 +253,7 @@ public enum ControlMessage: Equatable, Sendable {
   case quality(StreamQuality)
   case bye
   case hinge(Hinge)
+  case showDock(ShowDock)
   case unlock(Unlock)
   case ping(Ping)
   case pong(Ping)
@@ -256,7 +287,6 @@ public enum ControlMessage: Equatable, Sendable {
   case windowClosed(WindowRef)
   case windowFrame(WindowFrameChanged)
   case windowPlacement(WindowPlacement)
-  case peerActivity(PeerActivity)
   case appAudio(AppAudio)
 }
 
@@ -279,6 +309,7 @@ extension ControlMessage: Codable {
     case "quality": self = .quality(try .init(from: decoder))
     case "bye": self = .bye
     case "hinge": self = .hinge(try .init(from: decoder))
+    case "show-dock": self = .showDock(try .init(from: decoder))
     case "unlock": self = .unlock(try .init(from: decoder))
     case "ping": self = .ping(try .init(from: decoder))
     case "pong": self = .pong(try .init(from: decoder))
@@ -312,7 +343,6 @@ extension ControlMessage: Codable {
     case "window-closed": self = .windowClosed(try .init(from: decoder))
     case "window-frame": self = .windowFrame(try .init(from: decoder))
     case "window-placement": self = .windowPlacement(try .init(from: decoder))
-    case "peer-activity": self = .peerActivity(try .init(from: decoder))
     case "app-audio": self = .appAudio(try .init(from: decoder))
     default:
       throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown control type \(type)"))
@@ -336,6 +366,7 @@ extension ControlMessage: Codable {
     case .quality: "quality"
     case .bye: "bye"
     case .hinge: "hinge"
+    case .showDock: "show-dock"
     case .unlock: "unlock"
     case .ping: "ping"
     case .pong: "pong"
@@ -369,7 +400,6 @@ extension ControlMessage: Codable {
     case .windowClosed: "window-closed"
     case .windowFrame: "window-frame"
     case .windowPlacement: "window-placement"
-    case .peerActivity: "peer-activity"
     case .appAudio: "app-audio"
     }
   }
@@ -390,6 +420,7 @@ extension ControlMessage: Codable {
     case let .audio(p): p
     case let .quality(p): p
     case let .hinge(p): p
+    case let .showDock(p): p
     case let .unlock(p): p
     case let .ping(p), let .pong(p): p
     case let .sources(p): p
@@ -416,7 +447,6 @@ extension ControlMessage: Codable {
     case let .windowOpened(p): p
     case let .windowFrame(p): p
     case let .windowPlacement(p): p
-    case let .peerActivity(p): p
     case let .appAudio(p): p
     }
   }

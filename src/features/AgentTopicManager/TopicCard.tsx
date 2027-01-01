@@ -2,7 +2,9 @@
 
 import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import { formatPrice, formatTokenNumber } from '@lobechat/utils/format';
-import { Block, Checkbox, createStaticStyles, cssVar, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import { Block, Checkbox, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CircleDollarSign, FolderIcon, GitBranchIcon, MessageSquare, Pin, Zap } from 'lucide-react';
 import { memo, type MouseEvent, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +13,7 @@ import { getPlatformIcon } from '@/features/AgentChannel/const';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useDensityTokens } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import type { ChatTopic } from '@/types/topic';
 
 import StatusDot from './StatusDot';
@@ -19,89 +21,92 @@ import { useTopicsViewStore } from './store';
 import { topicPreviewText } from './topicPreview';
 import { getProjectInfo } from './utils';
 
-const styles = createStaticStyles(({ css }) => ({
-  card: css`
-    cursor: pointer;
+const CARD_HOVER_SHADOW = '0 4px 12px rgb(0 0 0 / 6%)';
 
-    position: relative;
-
-    display: flex;
-    flex-direction: column;
-
+const styles = stylex.create({
+  card: {
+    cursor: 'pointer',
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
     /* min-height keeps short cards consistent without forcing tall empty
        whitespace — preview + footer can still grow the card naturally. */
-    min-height: 140px;
-    padding: ${densityVars.spaceLg};
-
-    transition:
-      transform 0.18s,
-      box-shadow 0.18s,
-      border-color 0.18s;
-
-    &:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 4px 12px rgb(0 0 0 / 6%);
-    }
-
-    html[data-density='compact'] & {
-      min-height: 120px;
-    }
-  `,
-  cardSelected: css`
-    border-color: ${cssVar.colorPrimary};
-    box-shadow: 0 0 0 1px ${cssVar.colorPrimary};
-  `,
-  checkbox: css`
-    position: absolute;
-    z-index: 1;
-    inset-block-start: ${densityVars.spaceMd};
-    inset-inline-end: ${densityVars.spaceMd};
-  `,
-  checkboxBox: css`
-    border-color: ${cssVar.colorBorder};
-  `,
-  description: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  `,
-  footer: css`
+    minHeight: {
+      'default': '140px',
+      ':is(html[data-density="compact"] *)': '120px',
+    },
+    padding: densityTokens['--lobe-density-space-lg'],
+    transition: 'transform 0.18s, box-shadow 0.18s, border-color 0.18s',
+    transform: {
+      'default': null,
+      ':hover': 'translateY(-1px)',
+    },
+    boxShadow: {
+      'default': null,
+      ':hover': CARD_HOVER_SHADOW,
+    },
+  },
+  // The card's hover shadow still wins over the selection ring on hover.
+  cardSelected: {
+    borderColor: cssVar.colorPrimary,
+    boxShadow: {
+      'default': `0 0 0 1px ${cssVar.colorPrimary}`,
+      ':hover': CARD_HOVER_SHADOW,
+    },
+  },
+  checkbox: {
+    position: 'absolute',
+    zIndex: 1,
+    insetBlockStart: densityTokens['--lobe-density-space-md'],
+    insetInlineEnd: densityTokens['--lobe-density-space-md'],
+  },
+  checkboxBox: {
+    borderColor: cssVar.colorBorder,
+  },
+  description: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '2',
+  },
+  footer: {
     /* push to bottom so cards with short content keep the stats row anchored */
-    margin-block-start: auto;
-    padding-block-start: ${densityVars.spaceMd};
-    border-block-start: 1px solid ${cssVar.colorSplit};
-  `,
-  projectLabel: css`
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
+    marginBlockStart: 'auto',
+    paddingBlockStart: densityTokens['--lobe-density-space-md'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorSplit,
+  },
+  projectLabel: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   /* Long folder / branch names must truncate inside the card instead of
      overflowing its border. */
-  projectTag: css`
-    align-self: flex-start;
-    min-width: 0;
-    max-width: 100%;
-
-    > :first-child {
-      flex-shrink: 0;
-    }
-  `,
-  title: css`
-    overflow: hidden;
-    display: -webkit-box;
-    flex: 1;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
-  `,
+  projectTag: {
+    alignSelf: 'flex-start',
+    minWidth: 0,
+    maxWidth: '100%',
+  },
+  // The tag's icon, its first child.
+  projectTagIcon: {
+    flexShrink: 0,
+  },
+  title: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    flex: '1',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '1',
+  },
   /* Reserve space for the absolutely positioned checkbox (18px + gap)
      so long titles don't run underneath it. */
-  titleRow: css`
-    padding-inline-end: 28px;
-    font-size: 14px;
-  `,
-}));
+  titleRow: {
+    paddingInlineEnd: '28px',
+    fontSize: '14px',
+  },
+});
 
 interface TopicCardProps {
   agentId: string;
@@ -160,21 +165,26 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
 
   return (
     <Block
-      className={[styles.card, selected && styles.cardSelected].filter(Boolean).join(' ')}
+      className={stylex.props(styles.card, selected && styles.cardSelected).className}
       gap={tokens.spaceSm}
       variant={'outlined'}
       onClick={handleClick}
     >
-      <div className={styles.checkbox} onClick={stopPropagation}>
+      <div {...stylex.props(styles.checkbox)} onClick={stopPropagation}>
         <Checkbox
           checked={selected}
-          classNames={{ checkbox: styles.checkboxBox }}
+          classNames={{ checkbox: stylex.props(styles.checkboxBox).className }}
           size={18}
           onChange={handleCheckboxChange}
         />
       </div>
 
-      <Flexbox horizontal align={'center'} className={styles.titleRow} gap={6}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.titleRow).className}
+        gap={6}
+      >
         {topic.favorite && (
           <Icon icon={Pin} style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }} />
         )}
@@ -186,7 +196,7 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
           />
         )}
         <Text
-          className={styles.title}
+          className={stylex.props(styles.title).className}
           fontSize={tokens.fontSize}
           lineHeight={`${tokens.lineHeight}px`}
           weight={600}
@@ -196,7 +206,11 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
       </Flexbox>
 
       {preview && (
-        <Text className={styles.description} fontSize={12} type={'secondary'}>
+        <Text
+          className={stylex.props(styles.description).className}
+          fontSize={12}
+          type={'secondary'}
+        >
           {preview}
         </Text>
       )}
@@ -204,27 +218,39 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
       {project && (
         <Flexbox gap={4}>
           <Tag
-            className={styles.projectTag}
-            icon={<Icon icon={FolderIcon} />}
+            className={stylex.props(styles.projectTag).className}
             size={'small'}
             title={project.path}
+            icon={
+              <Icon className={stylex.props(styles.projectTagIcon).className} icon={FolderIcon} />
+            }
           >
-            <span className={styles.projectLabel}>{project.path}</span>
+            <span {...stylex.props(styles.projectLabel)}>{project.path}</span>
           </Tag>
           {project.branch && (
             <Tag
-              className={styles.projectTag}
-              icon={<Icon icon={GitBranchIcon} />}
+              className={stylex.props(styles.projectTag).className}
               size={'small'}
               title={project.branch}
+              icon={
+                <Icon
+                  className={stylex.props(styles.projectTagIcon).className}
+                  icon={GitBranchIcon}
+                />
+              }
             >
-              <span className={styles.projectLabel}>{project.branch}</span>
+              <span {...stylex.props(styles.projectLabel)}>{project.branch}</span>
             </Tag>
           )}
         </Flexbox>
       )}
 
-      <Flexbox horizontal align={'center'} className={styles.footer} justify={'space-between'}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.footer).className}
+        justify={'space-between'}
+      >
         <Flexbox
           horizontal
           align={'center'}

@@ -1,9 +1,9 @@
 // @vitest-environment node
 import type { ComfyUIKeyVault } from '@lobechat/types';
-import { createBasicAuthCredentials } from '../../../utils/base64';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CreateImagePayload } from '../../../types/image';
+import { createBasicAuthCredentials } from '../../../utils/base64';
 import { LobeComfyUI } from '../index';
 
 // Mock debug
@@ -554,21 +554,6 @@ describe('LobeComfyUI Runtime', () => {
           message: 'Invalid model specified',
         },
       });
-    });
-  });
-
-  describe('runtime interface compliance', () => {
-    it('should implement LobeRuntimeAI interface', () => {
-      runtime = new LobeComfyUI();
-
-      expect(runtime).toHaveProperty('baseURL');
-      expect(typeof runtime.createImage).toBe('function');
-    });
-
-    it('should implement AuthenticatedImageRuntime interface', () => {
-      runtime = new LobeComfyUI();
-
-      expect(typeof runtime.getAuthHeaders).toBe('function');
     });
   });
 });

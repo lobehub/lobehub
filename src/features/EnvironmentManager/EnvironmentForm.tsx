@@ -5,14 +5,15 @@ import { Github } from '@lobehub/icons';
 import {
   ActionIcon,
   Button,
-  createStaticStyles,
-  cssVar,
+  cssVar as cssVarValue,
   Flexbox,
   Icon,
   Input,
   Text,
   toast,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -32,7 +33,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import InlineErrorText from '@/components/InlineErrorText';
 import { parseGithubRepository } from '@/features/Projects/CreateFromGithub/githubRepository';
 import { environmentService, type SandboxEnvironmentSpecification } from '@/services/environment';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import EnvironmentVariables from './EnvironmentVariables';
 import { describeError } from './errorMessage';
@@ -41,17 +42,19 @@ import InlineField from './InlineField';
 import PanelSection from './PanelSection';
 import type { SandboxEnvironment } from './useEnvironmentData';
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   /** One repository: a row, with its fields underneath while edited. */
-  item: css`
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-}));
+  item: {
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+});
 
 /** What the form reads of an environment: a standalone one, or a project's. */
 export type EnvironmentFormValue = Pick<SandboxEnvironment, 'configuration' | 'name'> & {
@@ -136,7 +139,7 @@ const RepositoryRow = memo<{
   ];
 
   return (
-    <div className={styles.item}>
+    <div {...stylex.props(styles.item)}>
       <Flexbox horizontal align={'center'} gap={12}>
         <Github size="1em" />
         <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 0 }}>
@@ -149,7 +152,7 @@ const RepositoryRow = memo<{
               align={'center'}
               gap={4}
               key={fact.title}
-              style={{ color: cssVar.colorTextSecondary, fontSize: 12, minWidth: 0 }}
+              style={{ color: cssVarValue.colorTextSecondary, fontSize: 12, minWidth: 0 }}
               title={fact.title}
             >
               <Icon icon={fact.icon} style={{ flex: 'none' }} />
@@ -565,7 +568,7 @@ const EnvironmentForm = memo<EnvironmentFormProps>(
                   <Input
                     aria-invalid={pastedInvalid}
                     placeholder={'https://github.com/owner/repo'}
-                    style={pastedInvalid ? { borderColor: cssVar.colorError } : undefined}
+                    style={pastedInvalid ? { borderColor: cssVarValue.colorError } : undefined}
                     value={pastedUrl}
                     onChange={(event) => setPastedUrl(event.target.value)}
                     onPressEnter={addPasted}

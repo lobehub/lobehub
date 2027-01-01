@@ -2,7 +2,7 @@ const content = `# lh webhook (alias: lh webhooks) - Custom Webhooks
 
 A custom webhook is a URL any system calls with \`Authorization: Bearer <key>\` (or \`?key=<key>\` in the URL, for a system that can only take a URL). Each call wakes its agent with what was sent. Webhooks are created, changed, tested and deleted here.
 
-MCP Events subscriptions are automations, not webhooks: manage them with \`lh automation\` (see \`references/automation\`). \`lh webhook\` refuses an automation's id and names the \`lh automation\` command to use.
+MCP Events subscriptions are automations, not webhooks: manage them with \`lh automation\` (see \`references/automation.md\`). \`lh webhook\` refuses an automation's id and names the \`lh automation\` command to use.
 
 ## Name and identifier
 

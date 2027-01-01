@@ -3,14 +3,15 @@ import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
 import {
   Button as BaseButton,
   createModal,
-  createStaticStyles,
-  cssVar,
+  cssVar as cssVarValue,
   Flexbox,
   Icon,
   Markdown,
   toast,
   useModalContext,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { t } from 'i18next';
 import { X } from 'lucide-react';
 import React, { memo, useEffect, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import { autoUpdateService } from '@/services/electron/autoUpdate';
 import { rendererOtaService } from '@/services/electron/rendererOta';
+import { sx } from '@/styles/sx';
 
 import { applyCoreUpdate } from './applyCoreUpdate';
 import { formatCoreVersion } from './coreVersion';
@@ -28,67 +30,83 @@ import { SwapText, useSwapPulse } from './VersionSwap';
 /** Stands in for {{version}} so a translated sentence can be split around the version. */
 const VERSION_SLOT = '\uE000';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  installLaterCloseButton: css`
-    all: unset;
+const styles = stylex.create({
+  installLaterCloseButton: {
+    // The UA button styles that `all: unset` used to clear, written out: StyleX drops `all`.
+    appearance: 'none',
+    boxSizing: 'content-box',
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    font: 'inherit',
+    letterSpacing: 'inherit',
+    wordSpacing: 'inherit',
+    textAlign: 'inherit',
+    textIndent: 'inherit',
+    textRendering: 'inherit',
+    textShadow: 'inherit',
+    textTransform: 'inherit',
+    scrollbarWidth: 'auto',
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
 
-    cursor: pointer;
+    cursor: 'pointer',
 
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
 
-    inline-size: 24px;
-    block-size: 24px;
-    border-radius: 6px;
+    inlineSize: '24px',
+    blockSize: '24px',
+    borderRadius: '6px',
 
-    color: ${cssVar.colorTextTertiary};
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorText },
 
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillTertiary};
-    }
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': 'none', ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '2px' },
+  },
 
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: 2px;
-    }
-  `,
+  installLaterToast: {
+    position: 'fixed',
+    zIndex: 1000,
+    insetBlockEnd: '20px',
+    insetInlineStart: '16px',
 
-  installLaterToast: css`
-    position: fixed;
-    z-index: 1000;
-    inset-block-end: 20px;
-    inset-inline-start: 16px;
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
 
-    display: flex;
-    gap: 8px;
-    align-items: center;
-
-    max-inline-size: calc(100vw - 32px);
-    padding-block: 8px;
+    maxInlineSize: 'calc(100vw - 32px)',
+    paddingBlock: '8px',
     /* Start the text past the corner arc so no glyph sits under the curve */
-    padding-inline: calc(${cssVar.borderRadiusLG} + 4px) 8px;
-    border-radius: ${cssVar.borderRadiusLG};
+    paddingInlineStart: `calc(${cssVar.borderRadiusLG} + 4px)`,
+    paddingInlineEnd: '8px',
+    borderRadius: cssVar.borderRadiusLG,
 
-    font-size: ${cssVar.fontSizeSM};
-    line-height: 1.25;
-    color: ${cssVar.colorText};
+    fontSize: cssVar.fontSizeSM,
+    lineHeight: 1.25,
+    color: cssVar.colorText,
 
-    background: ${cssVar.colorBgElevated};
-    box-shadow: ${cssVar.boxShadow};
-  `,
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    boxShadow: cssVar.boxShadow,
+  },
 
-  releaseNote: css`
-    overflow: scroll;
+  releaseNote: {
+    overflow: 'scroll',
 
-    max-height: 300px;
-    padding: 8px;
-    border-radius: 8px;
+    maxHeight: '300px',
+    padding: '8px',
+    borderRadius: '8px',
 
-    background: ${cssVar.colorFillQuaternary};
-  `,
-}));
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+});
 
 interface UpdateDetailContentProps {
   updateInfo: UpdateInfo;
@@ -101,14 +119,16 @@ const UpdateDetailContent = memo<UpdateDetailContentProps>(({ updateInfo }) => {
 
   return (
     <Flexbox gap={12} style={{ maxWidth: 480 }}>
-      <div style={{ color: cssVar.colorTextSecondary, fontSize: 12 }}>{updateInfo.version}</div>
+      <div style={{ color: cssVarValue.colorTextSecondary, fontSize: 12 }}>
+        {updateInfo.version}
+      </div>
       {updateInfo.releaseNotes &&
         (typeof updateInfo.releaseNotes === 'string' ? (
-          <div className={styles.releaseNote}>
+          <div {...stylex.props(styles.releaseNote)}>
             <Markdown>{updateInfo.releaseNotes}</Markdown>
           </div>
         ) : (
-          <div className={styles.releaseNote}>
+          <div {...stylex.props(styles.releaseNote)}>
             {updateInfo.releaseNotes.map((note) => (
               <Markdown key={note.version}>{note.note ?? ''}</Markdown>
             ))}
@@ -166,9 +186,9 @@ export const UpdateNotification: React.FC = () => {
   const receivedUpdateEvent = useRef(false);
   const pulse = useSwapPulse(updateInfo?.version);
   const toastProps = {
-    className: pulse.className
-      ? `${styles.installLaterToast} ${pulse.className}`
-      : styles.installLaterToast,
+    ...(pulse.className
+      ? sx(styles.installLaterToast, pulse.className)
+      : stylex.props(styles.installLaterToast)),
     onAnimationEnd: pulse.onAnimationEnd,
   };
   useEffect(() => {
@@ -277,7 +297,7 @@ export const UpdateNotification: React.FC = () => {
 
   if (!updateInfo)
     return appliedVersion ? (
-      <div className={styles.installLaterToast} {...appliedToastHoverHandlers}>
+      <div {...stylex.props(styles.installLaterToast)} {...appliedToastHoverHandlers}>
         <span>
           {tElectron('updater.rendererUpdated', { version: formatCoreVersion(appliedVersion) })}
         </span>
@@ -289,12 +309,12 @@ export const UpdateNotification: React.FC = () => {
 
   if (installConfirmMode === 'installLater') {
     return (
-      <div className={styles.installLaterToast}>
+      <div {...stylex.props(styles.installLaterToast)}>
         {tElectron('updater.willInstallLater')}
         <button
           aria-label="Close"
-          className={styles.installLaterCloseButton}
           type="button"
+          {...stylex.props(styles.installLaterCloseButton)}
           onClick={() => setInstallConfirmMode(null)}
         >
           <Icon icon={X} style={{ fontSize: 14 }} />

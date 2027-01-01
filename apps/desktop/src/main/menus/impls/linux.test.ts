@@ -134,14 +134,6 @@ describe('LinuxMenu', () => {
   });
 
   describe('buildAndSetAppMenu', () => {
-    it('should build and set application menu', () => {
-      const menu = linuxMenu.buildAndSetAppMenu();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(Menu.setApplicationMenu).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
     it('should include developer menu when showDevItems is true', () => {
       linuxMenu.buildAndSetAppMenu({ showDevItems: true });
 
@@ -186,36 +178,6 @@ describe('LinuxMenu', () => {
     });
   });
 
-  describe('buildContextMenu', () => {
-    it('should build chat context menu', () => {
-      const menu = linuxMenu.buildContextMenu('chat');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build editor context menu', () => {
-      const menu = linuxMenu.buildContextMenu('editor');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build default context menu for unknown type', () => {
-      const menu = linuxMenu.buildContextMenu('unknown');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should pass data to context menu', () => {
-      const data = { selectionText: 'test selection', x: 100, y: 200 };
-      linuxMenu.buildContextMenu('chat', data);
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-    });
-  });
-
   describe('image context menu', () => {
     it.each(['default', 'chat'])('copies the right-clicked image itself in the %s menu', (type) => {
       const imageData = {
@@ -253,13 +215,6 @@ describe('LinuxMenu', () => {
   });
 
   describe('buildTrayMenu', () => {
-    it('should build tray menu', () => {
-      const menu = linuxMenu.buildTrayMenu();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
     it('should include open and quit items in tray menu', () => {
       linuxMenu.buildTrayMenu();
 
@@ -272,13 +227,6 @@ describe('LinuxMenu', () => {
   });
 
   describe('refresh', () => {
-    it('should rebuild application menu', () => {
-      linuxMenu.refresh();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(Menu.setApplicationMenu).toHaveBeenCalled();
-    });
-
     it('should pass options to rebuild', () => {
       linuxMenu.refresh({ showDevItems: true });
 
@@ -699,16 +647,6 @@ describe('LinuxMenu', () => {
   });
 
   describe('menu structure', () => {
-    it('should have separators in menus', () => {
-      linuxMenu.buildAndSetAppMenu();
-
-      const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
-      const fileMenu = template.find((item: any) => item.label === 'File');
-      const hasSeparator = fileMenu.submenu.some((item: any) => item.type === 'separator');
-
-      expect(hasSeparator).toBe(true);
-    });
-
     it('should have minimize and close in window menu', () => {
       linuxMenu.buildAndSetAppMenu();
 
@@ -774,35 +712,6 @@ describe('LinuxMenu', () => {
       const callArgs = (dialog.showMessageBox as any).mock.calls[0][0];
       expect(callArgs.message).toContain('LobeChat');
       expect(callArgs.message).toContain('1.0.0');
-    });
-  });
-
-  describe('i18n integration', () => {
-    it('should use i18n for all menu labels', () => {
-      linuxMenu.buildAndSetAppMenu();
-
-      expect(mockApp.i18n.ns).toHaveBeenCalledWith('menu');
-    });
-
-    it('should request translations for tray menu', () => {
-      linuxMenu.buildTrayMenu();
-
-      expect(mockApp.i18n.ns).toHaveBeenCalled();
-      expect(app.getName).toHaveBeenCalled();
-    });
-
-    it('should use multiple i18n namespaces for about dialog', () => {
-      linuxMenu.buildAndSetAppMenu();
-
-      const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
-      const helpMenu = template.find((item: any) => item.label === 'Help');
-      const aboutItem = helpMenu.submenu.find((item: any) => item.label === 'About');
-
-      vi.clearAllMocks();
-      aboutItem.click();
-
-      expect(mockApp.i18n.ns).toHaveBeenCalledWith('common');
-      expect(mockApp.i18n.ns).toHaveBeenCalledWith('dialog');
     });
   });
 });

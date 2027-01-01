@@ -1,6 +1,7 @@
 'use client';
 
 import { Block, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import Avatar from '@/components/Avatar';
@@ -32,7 +33,7 @@ const AgentItem = memo<AgentItemProps>(
           clickable
           horizontal
           align={'center'}
-          className={styles.container}
+          className={stylex.props(styles.container).className}
           gap={12}
           paddingBlock={12}
           paddingInline={12}
@@ -47,8 +48,8 @@ const AgentItem = memo<AgentItemProps>(
             style={{ flex: 'none' }}
           />
           <Flexbox flex={1} gap={4} style={{ minWidth: 0, overflow: 'hidden' }}>
-            <span className={styles.title}>{title}</span>
-            {description && <span className={styles.description}>{description}</span>}
+            <span {...stylex.props(styles.title)}>{title}</span>
+            {description && <span {...stylex.props(styles.description)}>{description}</span>}
           </Flexbox>
         </Block>
       </a>

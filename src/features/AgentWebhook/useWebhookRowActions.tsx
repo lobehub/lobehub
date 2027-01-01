@@ -49,8 +49,15 @@ export const useWebhookRowActions = (
   const openDetails = () =>
     openWebhookDetailsModal({ agentId, defaultTab: 'config', item, onChange, title: name });
 
-  const openDeliveries = () =>
-    openWebhookDetailsModal({ agentId, defaultTab: 'calls', item, onChange, title: name });
+  const openDeliveries = (testDeliveryId?: string) =>
+    openWebhookDetailsModal({
+      agentId,
+      defaultTab: 'calls',
+      item,
+      onChange,
+      testDeliveryId,
+      title: name,
+    });
 
   const sendTest = async () => {
     setTesting(true);
@@ -58,8 +65,7 @@ export const useWebhookRowActions = (
       const result = await inboundWebhookService.sendTest(item.id);
       if (result.accepted) {
         toast.success(t('webhook.test.sent'));
-        // The call it made is the first thing to look at.
-        openDeliveries();
+        openDeliveries(result.deliveryId);
       } else toast.error(t(result.status === 409 ? 'webhook.test.paused' : 'webhook.test.failed'));
     } catch {
       toast.error(t('webhook.test.failed'));
@@ -118,7 +124,7 @@ export const useWebhookRowActions = (
   return {
     copyEndpoint,
     edit: openDetails,
-    openDeliveries,
+    openDeliveries: () => openDeliveries(),
     openDetails,
     remove,
     rotate,

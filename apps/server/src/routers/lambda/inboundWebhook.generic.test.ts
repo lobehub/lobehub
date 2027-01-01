@@ -567,12 +567,14 @@ describe('generic webhook management', () => {
 
   it('sends a test through the real receiver and lists it as a delivery', async () => {
     const created = await caller().create({ agentId });
-    expect(await caller().sendTest({ id: created.item.id })).toEqual({
+    const test = await caller().sendTest({ id: created.item.id });
+    const page = await caller().listDeliveries({ id: created.item.id });
+    expect(test).toEqual({
       accepted: true,
+      deliveryId: page.items[0].id,
       error: undefined,
       status: 202,
     });
-    const page = await caller().listDeliveries({ id: created.item.id });
     expect(page.items).toMatchObject([
       { payloadPurged: false, status: 'pending', test: true, threadKey: null, topic: null },
     ]);
@@ -659,6 +661,36 @@ describe('Channel delivery without channels', () => {
     ]);
   });
 
+  it('keeps fallback distinct from an unconditional direct route across edits and toggles', async () => {
+    vi.spyOn(deliveryTargets, 'resolveDefaultChannelDelivery').mockResolvedValue({
+      channelId: 'chn_dm',
+    });
+    const { item } = await caller().create({
+      agentId,
+      routes: [{ channelId: 'direct', fallback: true }],
+    });
+    expect(item.routes).toMatchObject([{ channelId: 'chn_dm', fallback: true, instructions: '' }]);
+    const route = { channelId: 'direct', id: item.routes![0].id };
+    const update = (changes: { enabled?: boolean; fallback?: boolean; instructions?: string }) =>
+      caller().upsertRoute({ id: item.id, route: { ...route, ...changes } });
+    expect((await update({ enabled: false })).route).toMatchObject({
+      enabled: false,
+      fallback: true,
+    });
+    expect((await update({ enabled: true })).route.fallback).toBe(true);
+    expect((await update({ instructions: 'Only paid users' })).route.fallback).toBeFalsy();
+    await expect(update({ fallback: true, instructions: 'Only paid users' })).rejects.toMatchObject(
+      { code: 'BAD_REQUEST' },
+    );
+    expect((await update({ fallback: true })).route).toMatchObject({
+      fallback: true,
+      instructions: '',
+    });
+    const always = (await update({ instructions: '' })).route;
+    expect(always.fallback).toBeFalsy();
+    expect(always.instructions).toBe('');
+  });
+
   it('attaches delivery receipts and preserves historical deliveryOutcome across config edits', async () => {
     const { item } = await caller().create({ agentId });
     const [sigPosted, sigTopicOnly, sigSilent, sigLegacy, sigIdle, sigErrored] = await db
@@ -734,7 +766,7 @@ describe('Channel delivery without channels', () => {
       .returning();
     await db.execute(
       sql`insert into agent_operations (id, agent_id, user_id, status)
-          values ('op_posted', ${agentId}, ${creator}, 'done'),
+          values ('op_posted', ${agentId}, ${creator}, 'running'),
                  ('op_topic', ${agentId}, ${creator}, 'done'),
                  ('op_silent', ${agentId}, ${creator}, 'done'),
                  ('op_legacy', ${agentId}, ${creator}, 'done'),
@@ -789,6 +821,7 @@ describe('Channel delivery without channels', () => {
       },
       {
         deliveryOutcome: null,
+        deliveryPending: true,
         id: sigIdle.id,
       },
       {
@@ -799,6 +832,9 @@ describe('Channel delivery without channels', () => {
 
     const page = await caller().listDeliveries({ id: item.id });
     expect(page.items).toMatchObject(expectedOutcomes);
+    // The first receipt can arrive while the Agent is still posting to other Channels.
+    expect(page.items[0].deliveryPending).toBe(true);
+    await db.execute(sql`update agent_operations set status = 'done' where id = 'op_posted'`);
 
     // Adding conditional routes later must not retroactively turn earlier Topic-only or unknown runs into 'silent'
     await db
@@ -814,6 +850,7 @@ describe('Channel delivery without channels', () => {
       .where(eq(inboundWebhooks.id, item.id));
     const afterAddingRoutes = await caller().listDeliveries({ id: item.id });
     expect(afterAddingRoutes.items).toMatchObject(expectedOutcomes);
+    expect(afterAddingRoutes.items[0].deliveryPending).toBeFalsy();
 
     // Removing all routes later must not retroactively turn earlier silent runs into 'topic_only'
     await db

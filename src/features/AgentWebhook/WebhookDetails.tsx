@@ -21,7 +21,6 @@ import * as stylex from '@stylexjs/stylex';
 import { KeyRoundIcon, SendIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { mutate } from 'swr';
 
 import CopyableLabel from '@/components/CopyableLabel';
 import InlineErrorText from '@/components/InlineErrorText';
@@ -32,7 +31,7 @@ import { densityTokens } from '@/styles/density.stylex';
 
 import AdvancedSettingsSection from './AdvancedSettingsSection';
 import CloseOnNavigate from './CloseOnNavigate';
-import DeliveryLog, { WEBHOOK_DELIVERIES_SWR_KEY } from './DeliveryLog';
+import DeliveryLog from './DeliveryLog';
 import FormField from './FormField';
 import { openWebhookKeyModal } from './KeyReveal';
 import RouteList from './RouteList';
@@ -102,6 +101,7 @@ interface WebhookDetailsProps {
   item: InboundWebhookItem;
   /** The webhook after any change made here, for the list to patch its row. */
   onChange: (item: InboundWebhookItem) => void;
+  testDeliveryId?: string;
 }
 
 /**
@@ -114,6 +114,7 @@ const WebhookDetails = ({
   defaultTab = 'config',
   item: initial,
   onChange,
+  testDeliveryId: initialTestId,
 }: WebhookDetailsProps) => {
   const { t } = useTranslation('agent');
   const channelsEnabled = useChannelsEnabled();
@@ -140,6 +141,9 @@ const WebhookDetails = ({
   const [saveError, setSaveError] = useState<InlineErrorState | null>(null);
   const [switching, setSwitching] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [testDeliveryId, setTestDeliveryId] = useState(initialTestId);
+  const [taskExpanded, setTaskExpanded] = useState(false);
+  const showGraph = channelsEnabled && !!source && !!item.routes?.length;
 
   const currentTopicId = source?.topicMode === 'reuse' ? (source.topicId ?? null) : null;
   const topicChanged =
@@ -218,8 +222,8 @@ const WebhookDetails = ({
       const result = await inboundWebhookService.sendTest(item.id);
       if (result.accepted) {
         toast.success(t('webhook.test.sent'));
+        setTestDeliveryId(result.deliveryId);
         setActiveTab('calls');
-        void mutate([WEBHOOK_DELIVERIES_SWR_KEY, item.id]);
       } else {
         toast.error(t(result.status === 409 ? 'webhook.test.paused' : 'webhook.test.failed'));
       }
@@ -252,6 +256,21 @@ const WebhookDetails = ({
   };
 
   const isPaused = item.status === 'paused';
+  const routes = channelsEnabled && (
+    <RouteList
+      showEmpty
+      agentId={resolvedAgentId}
+      canAdd={canAddRoute}
+      item={item}
+      task={{
+        canEdit: canConfigureGeneric,
+        expanded: taskExpanded,
+        instructions,
+        onToggle: () => setTaskExpanded((open) => !open),
+      }}
+      onChange={handleItemChange}
+    />
+  );
 
   return (
     <Flexbox gap={16}>
@@ -311,9 +330,11 @@ const WebhookDetails = ({
         <DeliveryLog
           agentId={resolvedAgentId}
           canSendTest={canConfigureGeneric}
+          key={testDeliveryId}
           sendingTest={testing}
+          testDeliveryId={testDeliveryId}
           testDisabled={isPaused}
-          webhookId={item.id}
+          webhook={item}
           onSendTest={handleSendTest}
         />
       ) : (
@@ -354,21 +375,31 @@ const WebhookDetails = ({
             </Section>
           )}
 
-          {canConfigureGeneric ? (
-            <Flexbox gap={16}>
-              <FormField label={t('webhook.form.name.label')}>
-                <Input
-                  maxLength={100}
-                  placeholder={t('webhook.form.name.placeholder')}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </FormField>
+          {canConfigureGeneric && (
+            <FormField label={t('webhook.form.name.label')}>
+              <Input
+                maxLength={100}
+                placeholder={t('webhook.form.name.placeholder')}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </FormField>
+          )}
+
+          {showGraph && routes}
+
+          {(!showGraph || taskExpanded) &&
+            (canConfigureGeneric ? (
               <FormField
-                hint={t('webhook.form.instructions.unifiedHint')}
                 label={t('webhook.form.instructions.label')}
+                hint={t(
+                  showGraph
+                    ? 'webhook.form.instructions.hint'
+                    : 'webhook.form.instructions.unifiedHint',
+                )}
               >
                 <TextArea
+                  autoFocus={showGraph}
                   autoSize={{ maxRows: 8, minRows: 3 }}
                   maxLength={4000}
                   placeholder={t('webhook.form.instructions.placeholder')}
@@ -376,24 +407,15 @@ const WebhookDetails = ({
                   onChange={(event) => setInstructions(event.target.value)}
                 />
               </FormField>
-            </Flexbox>
-          ) : (
-            item.instructions && (
-              <Section label={t('webhook.details.instructions')}>
-                <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
-              </Section>
-            )
-          )}
+            ) : (
+              item.instructions && (
+                <Section label={t('webhook.details.instructions')}>
+                  <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
+                </Section>
+              )
+            ))}
 
-          {channelsEnabled && (
-            <RouteList
-              showEmpty
-              agentId={resolvedAgentId}
-              canAdd={canAddRoute}
-              item={item}
-              onChange={handleItemChange}
-            />
-          )}
+          {!showGraph && routes}
 
           {canConfigureGeneric && (
             <AdvancedSettingsSection
@@ -440,6 +462,7 @@ export const openWebhookDetailsModal = (
           agentId={props.agentId}
           defaultTab={props.defaultTab}
           item={props.item}
+          testDeliveryId={props.testDeliveryId}
           onChange={props.onChange}
         />
       </CloseOnNavigate>

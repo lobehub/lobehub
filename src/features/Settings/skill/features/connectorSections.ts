@@ -153,14 +153,14 @@ export const getVisibleSectionItems = <T>(
 /**
  * Whether a page group's heading is its expand control (the Codex `Popular >`):
  * only a group with rows beyond its preview, or one already expanded, gets the
- * chevron. A search already shows every hit, so it has nothing to expand.
+ * chevron. A group that always shows every row has nothing to expand.
  */
 export const isSectionExpandable = ({
   expanded,
   hiddenCount,
-  searching,
+  showAll,
 }: {
   expanded: boolean;
   hiddenCount: number;
-  searching: boolean;
-}): boolean => !searching && (hiddenCount > 0 || expanded);
+  showAll: boolean;
+}): boolean => !showAll && (hiddenCount > 0 || expanded);

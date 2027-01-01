@@ -447,7 +447,7 @@ export const UsageBreakdown = memo<{
             <Button
               size={'small'}
               style={{ alignSelf: 'flex-start' }}
-              variant={'ghost'}
+              variant={'text'}
               onClick={() => setShowAllMembers((value) => !value)}
             >
               {showAllMembers

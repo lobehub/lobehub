@@ -5,7 +5,14 @@
  */
 
 export type AgentOutputSecretKind =
-  'anthropic-api-key' | 'anthropic-oauth-token' | 'anthropic-token';
+  | 'anthropic-api-key'
+  | 'anthropic-oauth-token'
+  | 'anthropic-token'
+  | 'google-oauth-access-token'
+  | 'google-oauth-refresh-token'
+  | 'openai-api-key'
+  | 'openai-codex-jwt'
+  | 'openai-codex-refresh-token';
 
 export interface AgentOutputSecret {
   /** First 16 hex characters of the SHA-256 of the secret: matches it without storing it. */

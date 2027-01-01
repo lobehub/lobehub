@@ -51,6 +51,8 @@ class VideoEncoder {
   // Returns false when the frame was dropped (encoder full or session could not be created).
   bool Encode(CVPixelBufferRef pixelBuffer, double captureUs);
   void RequestKeyframe() { forceKeyframe_.store(true); }
+  // Recreate rate control on the producer queue, even if the picture size hasn't changed.
+  void RequestRestart() { restartRequested_.store(true); }
   void SetBitrate(int bitsPerSecond);
   // Drains pending output and invalidates the session; no sink call happens after this returns.
   void Close();
@@ -79,6 +81,7 @@ class VideoEncoder {
   std::atomic<int> outputErrors_{0};
   std::atomic<int> lastErrorStatus_{0};
   std::atomic<bool> forceKeyframe_{true};
+  std::atomic<bool> restartRequested_{false};
   std::atomic<int> bitrate_;
 };
 

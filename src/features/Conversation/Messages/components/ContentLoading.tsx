@@ -1,5 +1,6 @@
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
-import { Flexbox, Spin } from '@lobehub/ui';
+import { Flexbox, Spin, textStyles } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,6 +9,7 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { type OperationType, type StreamRetryMetadata } from '@/store/chat/slices/operation/types';
 import { elapsedTimeStyles, shinyTextStyles } from '@/styles/loading';
+import { sx } from '@/styles/sx';
 
 import { resolveOperationActivity } from '../../utils/operationActivity';
 import { useShowBackgroundRunHint } from '../Contexts/BackgroundRunHintContext';
@@ -145,8 +147,8 @@ const ContentLoading = memo<ContentLoadingProps>((props) => {
   const streamRetryLabel = getStreamRetryLabel();
   const operationLabel = streamRetryLabel ?? getOperationLabel();
   const operationLabelClassName = streamRetryLabel
-    ? shinyTextStyles.errorText
-    : shinyTextStyles.shinyText;
+    ? stylex.props(shinyTextStyles.errorText).className
+    : sx(shinyTextStyles.shinyText, textStyles.shiny).className;
 
   const showElapsedTime = elapsedSeconds >= ELAPSED_TIME_THRESHOLD / 1000;
 
@@ -158,7 +160,9 @@ const ContentLoading = memo<ContentLoadingProps>((props) => {
     return (
       <Flexbox horizontal align={'center'} gap={8}>
         <Spin size="small" variant="network" />
-        <span className={shinyTextStyles.shinyText}>{t('operation.contextCompression')}</span>
+        <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+          {t('operation.contextCompression')}
+        </span>
       </Flexbox>
     );
   }
@@ -168,7 +172,7 @@ const ContentLoading = memo<ContentLoadingProps>((props) => {
       <Flexbox horizontal align={'center'} gap={4}>
         <span className={operationLabelClassName}>{operationLabel}...</span>
         {showElapsedTime && (
-          <span className={elapsedTimeStyles.elapsedTime}>({elapsedSeconds}s)</span>
+          <span {...stylex.props(elapsedTimeStyles.elapsedTime)}>({elapsedSeconds}s)</span>
         )}
       </Flexbox>
     );

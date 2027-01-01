@@ -181,8 +181,13 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     log?("stream session \(session.id): opened by \(session.peer), \(servers.count) ICE server(s)")
 
     let sessionId = session.id, peer = session.peer
-    rtc.onLocalDescription = { [queue] sdp, type in queue.async { gate.sendDescription(sdp: sdp, type: type) } }
+    let interfaces = rtc.interfaces
+    rtc.onLocalDescription = { [queue] sdp, type in
+      let sdp = interfaces.preferEthernet(sdp: sdp)
+      queue.async { gate.sendDescription(sdp: sdp, type: type) }
+    }
     rtc.onLocalCandidate = { [queue] candidate, mid in
+      let candidate = interfaces.preferEthernet(candidate: candidate)
       let signal = StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]),
                                 sessionId: sessionId, targetDeviceId: peer)
       queue.async { gate.sendCandidate(signal) }
