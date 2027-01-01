@@ -74,6 +74,7 @@
   "macOS.devTools": "LobeHub 开发者工具",
   "macOS.hide": "隐藏 {{appName}}",
   "macOS.hideOthers": "隐藏其他",
+  "macOS.openRemote": "打开 LobeHub Remote",
   "macOS.preferences": "偏好设置…",
   "macOS.services": "服务",
   "macOS.unhide": "全部显示",
