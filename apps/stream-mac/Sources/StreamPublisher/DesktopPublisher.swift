@@ -525,8 +525,9 @@ public final class DesktopPublisher: @unchecked Sendable {
       select(.display)
       return
     }
-    // Input goes with the picture: nothing reaches a Mac the viewer cannot see.
+    // Input goes with the picture: nothing reaches a Mac the viewer cannot see. So does the Dock.
     closeActive()
+    updateDock()
     // macOS 27 stops a display's capture when the Mac locks. The viewer hears about the lock (and can
     // unlock it); the picture comes back at the unlock instead of ending here.
     let current = generation
