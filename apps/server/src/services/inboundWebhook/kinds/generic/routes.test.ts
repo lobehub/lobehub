@@ -750,4 +750,146 @@ describe('Layer 2 generic webhook Channel routes', () => {
       targets: [{ channelId: 'chn_20', id: 'rt_20' }],
     });
   });
+
+  it('resolves target IDs before branch IDs when removing a route from a migrated multi-target branch', async () => {
+    const seeded = await model.create({
+      agentId,
+      config: {
+        autoApprove: true,
+        branches: [
+          {
+            condition: 'Migrated rule',
+            id: 'rt_legacy',
+            targets: [
+              { channelId: 'chn_first', id: 'rt_legacy' },
+              { channelId: 'chn_second', id: 'tg_second', instructions: 'Keep sibling format' },
+            ],
+          },
+          {
+            fallback: true,
+            id: 'br_else',
+            targets: [
+              { channelId: 'chn_fb_1', id: 'tg_fb_1' },
+              { channelId: 'chn_fb_2', id: 'tg_fb_2' },
+            ],
+          },
+        ],
+        topicMode: 'new',
+      },
+      kind: 'generic',
+      name: 'Migrated multi-target removal',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (seeded.kind !== 'generic') throw new Error('expected generic');
+
+    // Removing the projected route 'rt_legacy' removes ONLY target 'rt_legacy' and keeps sibling 'tg_second'
+    const afterTargetRemoval = await removeGenericWebhookRoute(db, seeded, {
+      routeId: 'rt_legacy',
+    });
+    expect(afterTargetRemoval.config.branches![0]).toMatchObject({
+      condition: 'Migrated rule',
+      id: 'rt_legacy',
+      targets: [{ channelId: 'chn_second', id: 'tg_second', instructions: 'Keep sibling format' }],
+    });
+
+    // Ambiguous removal by multi-target branch ID (when not matching a single target) is rejected
+    await expect(
+      removeGenericWebhookRoute(db, afterTargetRemoval, { routeId: 'br_else' }),
+    ).rejects.toThrow(/multi-Channel branch/i);
+  });
+
+  it('validates route-mode conversions before saving so failed conversions never delete existing routes', async () => {
+    const twentyConditionals = Array.from({ length: 20 }, (_, i) => ({
+      condition: `Cond ${i + 1}`,
+      id: `br_${i + 1}`,
+      targets: [{ channelId: `chn_${i + 1}`, id: `tg_${i + 1}` }],
+    }));
+    const fullCondRow = await model.create({
+      agentId,
+      config: {
+        autoApprove: true,
+        branches: [
+          ...twentyConditionals,
+          {
+            fallback: true,
+            id: 'br_else',
+            targets: [{ channelId: 'chn_fb', id: 'tg_fb' }],
+          },
+        ],
+        topicMode: 'new',
+      },
+      kind: 'generic',
+      name: 'Full conditionals conversion guard',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (fullCondRow.kind !== 'generic') throw new Error('expected generic');
+
+    await expect(
+      upsertGenericWebhookRoute(db, fullCondRow, {
+        channelId: 'chn_fb',
+        id: 'tg_fb',
+        instructions: 'Would exceed 20 conditional branches',
+      }),
+    ).rejects.toThrow(/at most 20 conditional branches/i);
+
+    const reloadedFullCond = await model.findById(fullCondRow.id);
+    if (!reloadedFullCond || reloadedFullCond.kind !== 'generic')
+      throw new Error('expected generic');
+    expect(reloadedFullCond.config.branches!.at(-1)).toMatchObject({
+      fallback: true,
+      targets: [{ channelId: 'chn_fb', id: 'tg_fb' }],
+    });
+
+    // Reverse conversion: single-target conditional -> fallback when fallback already has 20 targets
+    const twentyElseTargets = Array.from({ length: 20 }, (_, i) => ({
+      channelId: `chn_else_${i + 1}`,
+      id: `tg_else_${i + 1}`,
+    }));
+    const fullElseRow = await model.create({
+      agentId,
+      config: {
+        autoApprove: true,
+        branches: [
+          {
+            condition: 'Keep me on failure',
+            id: 'br_cond',
+            targets: [{ channelId: 'chn_cond', id: 'tg_cond' }],
+          },
+          {
+            fallback: true,
+            id: 'br_else',
+            targets: twentyElseTargets,
+          },
+        ],
+        topicMode: 'new',
+      },
+      kind: 'generic',
+      name: 'Full fallback conversion guard',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (fullElseRow.kind !== 'generic') throw new Error('expected generic');
+
+    await expect(
+      upsertGenericWebhookRoute(db, fullElseRow, {
+        channelId: 'chn_cond',
+        fallback: true,
+        id: 'br_cond',
+      }),
+    ).rejects.toThrow(/at most 20 parallel Channel targets/i);
+
+    const reloadedFullElse = await model.findById(fullElseRow.id);
+    if (!reloadedFullElse || reloadedFullElse.kind !== 'generic')
+      throw new Error('expected generic');
+    expect(reloadedFullElse.config.branches![0]).toMatchObject({
+      condition: 'Keep me on failure',
+      id: 'br_cond',
+      targets: [{ channelId: 'chn_cond', id: 'tg_cond' }],
+    });
+  });
 });
