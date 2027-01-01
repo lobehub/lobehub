@@ -6,6 +6,10 @@ import { oppositeFollowUpBehavior } from '@lobechat/types';
 
 import type { PlaceholderVariant } from '@/features/ChatInput/InputEditor/Placeholder';
 import type { ContextWindow, SendButtonProps } from '@/features/ChatInput/store/initialState';
+import type { ChatStoreState } from '@/store/chat/initialState';
+import { queueWaitsForRunEnd } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUpMode';
+import { canSteerClientRun } from '@/store/chat/slices/agentRun/actions/transports/client/clientSteer';
+import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { type QueuedMessage } from '@/store/chat/slices/operation/types';
 import type { FileStore } from '@/store/file/store';
 import type { UploadFileItem } from '@/types/files/upload';
@@ -82,6 +86,46 @@ export const getSendFollowUpMode = (
   alternate: boolean | undefined,
   setting: FollowUpBehavior,
 ): FollowUpBehavior | undefined => (alternate ? oppositeFollowUpBehavior(setting) : undefined);
+
+export const isLocalHeteroRunInContext =
+  (context: Parameters<typeof operationSelectors.getRunningQueueBlockingOperationIds>[0]) =>
+  (s: ChatStoreState): boolean =>
+    operationSelectors
+      .getRunningQueueBlockingOperationIds(context)(s)
+      .some((id) => s.operations[id]?.type === 'execHeterogeneousAgent');
+
+/**
+ * Whether a follow-up sent right now is forced to wait until the current run
+ * ends, so the Send button shows the queue icon and disables Cmd/Ctrl swapping.
+ *
+ * Only a run *confirmed* unable to steer (`steerUnsupported && !restartUnsteerableRun`),
+ * a queued message waiting ahead, or an attachment/selection on a local CLI run
+ * forces run-end queuing. While a runtime-dependent agent's capability is still
+ * unknown (e.g. a deferred Codex/Devin first turn before `stream_start`), return
+ * `false` so Send follows the user's setting instead of prematurely showing Queue.
+ */
+export const doesFollowUpWaitForRunEnd = ({
+  followUpBehavior,
+  hasDraftAttachments,
+  isLocalHeteroRun,
+  queuedMessages,
+  restartUnsteerableRun,
+  steerUnsupported,
+}: {
+  followUpBehavior: FollowUpBehavior;
+  hasDraftAttachments: boolean;
+  isLocalHeteroRun: boolean;
+  queuedMessages: QueuedMessage[];
+  restartUnsteerableRun: boolean;
+  steerUnsupported: boolean;
+}): boolean =>
+  (isLocalHeteroRun && hasDraftAttachments) ||
+  queueWaitsForRunEnd(
+    queuedMessages,
+    followUpBehavior,
+    isLocalHeteroRun ? canSteerClientRun : undefined,
+  ) ||
+  (steerUnsupported && !restartUnsteerableRun);
 
 const isSupportedChatInputMessage = (
   message: UIChatMessage,

@@ -8,6 +8,7 @@ import type { UploadFileItem } from '@/types/files/upload';
 import {
   clearSentAttachments,
   createSendPreflightGate,
+  doesFollowUpWaitForRunEnd,
   getContextWindow,
   getConversationChatInputUiState,
   getConversationSendButtonProps,
@@ -84,6 +85,52 @@ describe('getQueuedHintKey by Follow-up behavior', () => {
         waitsForRunEnd: true,
       }),
     ).toBe('inputQueue.steerRestartMergeHint');
+  });
+});
+
+describe('doesFollowUpWaitForRunEnd', () => {
+  const base = {
+    followUpBehavior: 'steer' as const,
+    hasDraftAttachments: false,
+    isLocalHeteroRun: false,
+    queuedMessages: [],
+    restartUnsteerableRun: false,
+    steerUnsupported: false,
+  };
+
+  it('does not force Queue when a runtime-dependent run has not reported steer capability yet', () => {
+    expect(doesFollowUpWaitForRunEnd(base)).toBe(false);
+    expect(doesFollowUpWaitForRunEnd({ ...base, restartUnsteerableRun: true })).toBe(false);
+  });
+
+  it('forces Queue for a confirmed unsteerable run unless restartUnsteerableRun is enabled', () => {
+    expect(doesFollowUpWaitForRunEnd({ ...base, steerUnsupported: true })).toBe(true);
+    expect(
+      doesFollowUpWaitForRunEnd({
+        ...base,
+        restartUnsteerableRun: true,
+        steerUnsupported: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('forces Queue when a local CLI run has attachments in the draft or queued ahead', () => {
+    expect(
+      doesFollowUpWaitForRunEnd({ ...base, hasDraftAttachments: true, isLocalHeteroRun: true }),
+    ).toBe(true);
+    expect(
+      doesFollowUpWaitForRunEnd({
+        ...base,
+        isLocalHeteroRun: true,
+        queuedMessages: [
+          { content: 'a', createdAt: 1, files: ['f1'], id: 'q1', interruptMode: 'soft' },
+        ],
+      }),
+    ).toBe(true);
+    // Gateway runs do not apply local-CLI attachment blocking at the Send button.
+    expect(
+      doesFollowUpWaitForRunEnd({ ...base, hasDraftAttachments: true, isLocalHeteroRun: false }),
+    ).toBe(false);
   });
 });
 

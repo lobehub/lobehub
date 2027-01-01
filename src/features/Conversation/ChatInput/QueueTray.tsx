@@ -24,7 +24,7 @@ import { useQueuedMessageActions } from '../hooks/useQueuedMessageActions';
 import { useQueueView } from '../hooks/useQueueView';
 import { useConversationStore } from '../store';
 import { dissolveQueueRow } from './dissolveQueueRow';
-import { getQueuedHintKey } from './utils';
+import { getQueuedHintKey, isLocalHeteroRunInContext } from './utils';
 
 const PREVIEW_SIZE = 28;
 
@@ -227,6 +227,7 @@ const QueueRows = ({ deletions, onRelease, onRetain, queuedMessages }: QueueRows
   const { edit, isSending, remove, sendNow, withdrawing } = useQueuedMessageActions();
 
   const waitsForRunEnd = useChatStore(operationSelectors.isQueueDrainedAtRunEnd(context));
+  const isLocalHeteroRun = useChatStore(isLocalHeteroRunInContext(context));
   const followUpMode = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
   const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
   const steerUnsupported = useChatStore(operationSelectors.isRunSteerUnsupported(context));
@@ -254,12 +255,18 @@ const QueueRows = ({ deletions, onRelease, onRetain, queuedMessages }: QueueRows
   // (Cmd/Ctrl+Enter). The queue keeps its order: rows up to the first one sent
   // to queue steer; from it on, every row waits for the run end.
   const waiting = queuedMessages.filter((msg) => !msg.localSteer);
-  const firstQueued = waiting.findIndex((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
-  const steering = new Set(firstQueued === -1 ? waiting : waiting.slice(0, firstQueued));
+  const isBlockedOnLocalRun = (msg: QueuedMessage) =>
+    isLocalHeteroRun && !waitsForRunEnd && !canSteerClientRun(msg);
+  const firstHeld = waiting.findIndex(
+    (msg) => (msg.followUpMode ?? followUpMode) === 'queue' || isBlockedOnLocalRun(msg),
+  );
+  const steering = new Set(firstHeld === -1 ? waiting : waiting.slice(0, firstHeld));
+  const held = firstHeld === -1 ? [] : waiting.slice(firstHeld);
+  const heldHasExplicitQueue = held.some((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
   const modeOf = (msg: QueuedMessage): FollowUpBehavior => (steering.has(msg) ? 'steer' : 'queue');
   const hintTextOf = (mode: FollowUpBehavior) => {
     const key = getQueuedHintKey({
-      count: mode === 'steer' ? steering.size : waiting.length - steering.size,
+      count: mode === 'steer' ? steering.size : heldHasExplicitQueue ? held.length : 1,
       mode,
       restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
       steerUnsupported,
