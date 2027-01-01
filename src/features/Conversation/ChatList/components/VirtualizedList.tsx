@@ -58,8 +58,14 @@ const styles = stylex.create({
   list: {
     minHeight: 'max(var(--conversation-pinned-height, 0px), var(--conversation-steer-height, 0px))',
   },
+  // Opaque container surfaces supply `--conversation-viewport-bg` so Chromium
+  // paints the fill in scrolling-contents space (`contents_opaque`), preventing
+  // transparent GPU raster tiles from leaving scroll/update ghosts on Windows
+  // while leaving mobile `colorBgLayout` / gradient modals transparent.
   viewport: (padding: string, pinnedHeight: string) => ({
     '--conversation-pinned-height': pinnedHeight,
+    'backgroundColor': 'var(--conversation-viewport-bg, transparent)',
+    'backgroundImage': 'none',
     'contain': 'strict',
     'display': 'block',
     'height': '100%',
