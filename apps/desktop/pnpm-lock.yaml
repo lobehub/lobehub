@@ -1116,6 +1116,9 @@ importers:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
+      undici:
+        specifier: ^7.29.0
+        version: 7.30.0
       url-join:
         specifier: ^5.0.0
         version: 5.0.0

@@ -6,7 +6,7 @@ import {
   DEVICE_LOGIN_RUN_ACCOUNT_ID,
   getWorkingDirSessionPath,
   isWorkingDirectorySelectionFixed,
-  localProxyRuntimeOf,
+  requiredLocalProxyRuntimesOf,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -576,11 +576,12 @@ export const dispatchToCliDevice = async (
   const runCredential = planCredential ?? hosted?.credential;
 
   // Fail closed when dispatching a local-proxy credential to a device whose
-  // client has not advertised `hetero-brain-local-proxy-v1`, matching
-  // `dispatchBrainHandRun`: an older client would reject the unknown secret type.
-  const localProxyRuntime = localProxyRuntimeOf(runCredential);
+  // client has not advertised every required runtime capability (including
+  // `hetero-brain-egress-proxy-v1` when `egressProxy` is set): an older client
+  // would either reject the secret type or silently ignore `egressProxy`.
+  const localProxyRuntimes = requiredLocalProxyRuntimesOf(runCredential);
   const localProxySupport =
-    !authorizationError && localProxyRuntime
+    !authorizationError && localProxyRuntimes.length > 0
       ? await traceHeteroStage('device local_proxy', () =>
           checkLocalProxySupport(
             (clientKinds) =>
@@ -590,7 +591,7 @@ export const dispatchToCliDevice = async (
                 cliDeviceWorkspaceId,
                 { clientKinds },
               ),
-            localProxyRuntime,
+            localProxyRuntimes,
           ),
         )
       : undefined;
