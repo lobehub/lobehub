@@ -560,7 +560,7 @@
               },
               "message": "terminated",
               "name": "Stream parsing error",
-              "type": "ProviderBizError"
+              "type": "ProviderStreamInterrupted"
             },
             "type": "error"
           }
@@ -774,7 +774,7 @@
               },
               "message": "terminated",
               "name": "Stream parsing error",
-              "type": "ProviderBizError"
+              "type": "ProviderStreamInterrupted"
             },
             "type": "error"
           }
@@ -1217,7 +1217,7 @@
               },
               "message": "terminated",
               "name": "Stream parsing error",
-              "type": "ProviderBizError"
+              "type": "ProviderStreamInterrupted"
             },
             "type": "error"
           }
