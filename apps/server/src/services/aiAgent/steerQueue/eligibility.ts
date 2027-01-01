@@ -21,6 +21,14 @@ const canonical = (value: unknown): string =>
       : v,
   );
 
+/** Senders differ in whether they state an empty allow list; the run reads a missing one as empty. */
+const approvalOf = (config: unknown): string =>
+  canonical(
+    config && typeof config === 'object'
+      ? { ...config, allowList: (config as { allowList?: unknown }).allowList ?? [] }
+      : config,
+  );
+
 /**
  * Whether the per-turn settings a follow-up was sent with are the ones the
  * running turn already uses. A joined follow-up only adds a message — it runs
@@ -29,7 +37,7 @@ const canonical = (value: unknown): string =>
  * way.
  */
 const matchesRunningTurnSettings = (
-  request: QueuedFollowUp['request'],
+  { externalOrigin, request }: QueuedFollowUp,
   turn: RunningTurn,
 ): boolean => {
   const runDeviceId = turn.deviceId;
@@ -39,10 +47,11 @@ const matchesRunningTurnSettings = (
   if (request.clientProtocol && request.clientProtocol !== (turn.clientProtocol ?? 1)) {
     return false;
   }
-  if (!!request.acceptsArtboardWorks !== !!turn.acceptsArtboardWorks) return false;
-  if (!!request.acceptsFileWorks !== !!turn.acceptsFileWorks) return false;
-  if (!!request.acceptsImageToolErrorCard !== !!turn.acceptsImageToolErrorCard) {
-    return false;
+  // What the client can show. An outside event was sent from no client.
+  if (!externalOrigin) {
+    if (!!request.acceptsArtboardWorks !== !!turn.acceptsArtboardWorks) return false;
+    if (!!request.acceptsFileWorks !== !!turn.acceptsFileWorks) return false;
+    if (!!request.acceptsImageToolErrorCard !== !!turn.acceptsImageToolErrorCard) return false;
   }
 
   if (request.llmExecutor) {
@@ -54,12 +63,10 @@ const matchesRunningTurnSettings = (
     if (canonical(request.llmExecutor) !== canonical(runExecutor)) return false;
   }
 
-  if (request.userInterventionConfig) {
-    const runIntervention = turn.userInterventionConfig;
-    if (canonical(request.userInterventionConfig) !== canonical(runIntervention)) return false;
-  }
-
-  return true;
+  return (
+    !request.userInterventionConfig ||
+    approvalOf(request.userInterventionConfig) === approvalOf(turn.userInterventionConfig)
+  );
 };
 
 /**
@@ -83,5 +90,5 @@ export const canJoinTurn = (entry: QueuedFollowUp, turn: RunningTurn): boolean =
   if (!request.agentId || !runAgentId || request.agentId !== runAgentId) return false;
   if (entry.subAgentSteer) return true;
 
-  return matchesRunningTurnSettings(request, turn);
+  return matchesRunningTurnSettings(entry, turn);
 };

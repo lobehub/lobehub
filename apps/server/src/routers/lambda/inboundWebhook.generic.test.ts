@@ -79,6 +79,7 @@ vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
 }));
 vi.mock('@/server/services/inboundWebhook/sweep', () => ({ scheduleInboundWebhookSweep: vi.fn() }));
 vi.mock('@/server/services/inboundWebhook/scheduler', () => ({
+  scheduleInboundWebhookGroupWake: vi.fn(async () => {}),
   scheduleInboundWebhookWake: vi.fn(async () => {}),
 }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: () => {} }));

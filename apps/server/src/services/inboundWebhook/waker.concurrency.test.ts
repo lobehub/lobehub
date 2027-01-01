@@ -45,7 +45,7 @@ vi.mock('@/server/services/redis', () => ({
       workspaceMemberCount: async (_id: string, read: () => Promise<number>) => read(),
       claimDelivery: async () => true,
       releaseDelivery: async () => {},
-      claimWakeWindow: async () => false,
+      enterWakeWindow: async () => undefined,
     },
   },
 }));

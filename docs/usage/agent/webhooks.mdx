@@ -56,10 +56,14 @@ Topics started by a webhook stay out of the main topic list. A running one shows
 
 On the webhook, **Recent calls** lists each call: when it arrived, whether the agent ran, what was sent, and the topic it ran in. **Send test** makes a sample call through the same path a real caller uses.
 
-Each run uses credits. Calls waiting together are handled in one run, up to 20 at a time (calls of different threads run separately); whatever is left runs right after. Limits:
+The first call runs the agent right away. Calls that follow within 10 seconds are collected and handled together when those 10 seconds are over, up to 20 at a time; whatever is left follows right after. Calls of different threads are handled separately.
+
+When the topic already has a run going, new calls join that run instead of waiting for it to finish: the agent reads them before its next step. If the run ends before it reads them, they start a run of their own. Calls still wait for the current run when it cannot take them, for example when it uses different approval settings or another member started it.
+
+Each run uses credits. Limits:
 
 - **Calls**: 120 a minute for each member of the workspace (one, in a personal space), across all its webhooks and event subscriptions. Calls beyond that get `429` and are not recorded.
-- **Runs**: a webhook runs the agent at most 30 times in 10 minutes; calls beyond that are recorded and skipped.
+- **Runs**: a webhook runs the agent at most 30 times in 10 minutes; calls beyond that are recorded and skipped. Calls that join a run already going do not count.
 - **Webhooks**: on LobeHub Cloud, your plan sets how many webhooks and event subscriptions your personal space, or a workspace in total, can have. Self-hosted deployments have no such limit.
 
 ## Approvals

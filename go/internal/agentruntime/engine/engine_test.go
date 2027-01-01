@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -144,6 +145,33 @@ func TestSteersThatBecomeOneAreAllAcknowledged(t *testing.T) {
 	w.engine()
 	w.finished("done", "done")
 	w.is(`["one","two"]`, `SELECT metadata #> '{turnLink,queuedEntryIds}' FROM messages WHERE role = 'user' AND id <> 'q'`)
+}
+
+// A message keeps the outside service it came from: what a person wrote, or
+// another webhook sent, never becomes one with it.
+func TestSteersOfOutsideServicesStayApart(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `read {}`), says("", `read {"n":1}`), says("", `read {"n":2}`), says("", `read {"n":3}`), says("done")}
+	var once sync.Once
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		once.Do(func() {
+			for i, from := range []string{"", "a", "a", "b", ""} {
+				id, metadata := strconv.Itoa(i), "{}"
+				if from != "" {
+					metadata = `{"externalOrigin":{"kind":"call","label":"Hook","provider":"webhook","resourceId":"` + from + `"}}`
+				}
+				w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{
+					Id: id, Text: id, SentAtMs: 1767323045000 + int64(i), MetadataJson: metadata,
+				}}})
+			}
+		})
+		return gives("x")(ctx, r, receive)
+	}
+	w.start(w.request())
+	w.engine()
+	w.finished("done", "done")
+	w.is(`[["0",null],["1\n\n2","a"],["3","b"],["4",null]]`,
+		`SELECT jsonb_agg(jsonb_build_array(content, metadata #> '{externalOrigin,resourceId}') ORDER BY content) FROM messages WHERE role = 'user' AND id <> 'q'`)
 }
 
 // The rich text of a message stays with it. Two messages that became one have
