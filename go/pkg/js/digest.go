@@ -9,34 +9,36 @@ import (
 	"golang.org/x/text/language"
 )
 
-// StableDigest is LobeHub's stableJsonDigest: the hash of a value whose keys
-// are sorted with localeCompare.
-func StableDigest(value any) string {
-	collator := collate.New(language.English)
-	var canonical func(any) any
-	canonical = func(value any) any {
-		if items, ok := AsArray(value); ok {
-			out := make([]any, len(items))
-			for i, item := range items {
-				out[i] = canonical(item)
-			}
-			return out
-		}
-		record := AsObject(value)
-		if record == nil {
-			return value
-		}
-		var keys []string
-		for key := range record.All() {
-			keys = append(keys, key)
-		}
-		slices.SortStableFunc(keys, collator.CompareString)
-		out := Obj()
-		for _, key := range keys {
-			out.Set(key, canonical(record.Get(key)))
+// SortKeys orders the keys of every object in a value with localeCompare.
+func SortKeys(value any) any { return sortKeys(value, collate.New(language.English)) }
+
+func sortKeys(value any, order *collate.Collator) any {
+	if items, ok := AsArray(value); ok {
+		out := make([]any, len(items))
+		for i, item := range items {
+			out[i] = sortKeys(item, order)
 		}
 		return out
 	}
-	digest := sha256.Sum256(Stringify(canonical(value)))
+	object := AsObject(value)
+	if object == nil {
+		return value
+	}
+	var keys []string
+	for key := range object.All() {
+		keys = append(keys, key)
+	}
+	slices.SortStableFunc(keys, order.CompareString)
+	out := Obj()
+	for _, key := range keys {
+		out.Set(key, sortKeys(object.Get(key), order))
+	}
+	return out
+}
+
+// StableDigest is LobeHub's stableJsonDigest: the hash of a value whose keys
+// are sorted with localeCompare.
+func StableDigest(value any) string {
+	digest := sha256.Sum256(Stringify(SortKeys(value)))
 	return hex.EncodeToString(digest[:])
 }

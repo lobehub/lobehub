@@ -1,5 +1,11 @@
 import type { ToolRepeatSignal } from '@lobechat/types';
 
+/*
+ * The Go engine sends Computer Use calls to the device itself, so it has a copy of this file:
+ * `go/internal/agentruntime/devicetool/repeats.go`. Change both, then record again what this
+ * one returns with `go/scripts/record-device.mts`.
+ */
+
 /**
  * Coarse spatial bucket (px) for pointer-coordinate AUV commands so slight
  * pixel jitter within the same UI target maps to one `actionKey`.

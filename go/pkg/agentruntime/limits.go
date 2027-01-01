@@ -8,9 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
-
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
@@ -423,7 +420,7 @@ func callBudget(call, manifests *js.Object) (float64, bool) {
 func signature(call *js.Object) string {
 	arguments := js.AsString(call.Get("arguments"))
 	if value, err := js.Parse(arguments); err == nil {
-		arguments = string(js.Stringify(sortKeys(value, collate.New(language.English))))
+		arguments = string(js.Stringify(js.SortKeys(value)))
 	} else {
 		arguments = js.Trim(arguments)
 	}
@@ -514,30 +511,6 @@ func hashResultContent(content any, urls []any) string {
 		source = string(js.Stringify([]any{source, urls}))
 	}
 	return shortHash(source)
-}
-
-func sortKeys(value any, order *collate.Collator) any {
-	if items, ok := js.AsArray(value); ok {
-		out := make([]any, len(items))
-		for i, item := range items {
-			out[i] = sortKeys(item, order)
-		}
-		return out
-	}
-	object := js.AsObject(value)
-	if object == nil {
-		return value
-	}
-	var keys []string
-	for key := range object.All() {
-		keys = append(keys, key)
-	}
-	slices.SortStableFunc(keys, order.CompareString)
-	out := js.Obj()
-	for _, key := range keys {
-		out.Set(key, sortKeys(object.Get(key), order))
-	}
-	return out
 }
 
 // shortHash is cyrb53 in base 36.
