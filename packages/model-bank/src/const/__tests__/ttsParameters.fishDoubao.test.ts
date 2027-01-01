@@ -54,7 +54,7 @@ describe.each([
 });
 
 describe('Fish Audio TTS model cards', () => {
-  it('lists S2.1 Pro, Drama 3 (enabled), S2 Pro and the legacy S1 at official prices', () => {
+  it('lists S3 Pro, S2.1 Pro, Drama 3 (enabled), S2 Pro and the legacy S1 at official prices', () => {
     expect(
       fishCards.map(({ enabled, id, legacy, pricing }) => ({
         enabled: !!enabled,
@@ -63,6 +63,7 @@ describe('Fish Audio TTS model cards', () => {
         rate: (pricing!.units[0] as { rate: number }).rate,
       })),
     ).toEqual([
+      { enabled: true, id: 's3-pro', legacy: false, rate: 15 },
       { enabled: true, id: 's2.1-pro', legacy: false, rate: 15 },
       { enabled: true, id: 'drama-3', legacy: false, rate: getFishAudioDrama3Rate() },
       { enabled: false, id: 's2-pro', legacy: false, rate: 15 },
