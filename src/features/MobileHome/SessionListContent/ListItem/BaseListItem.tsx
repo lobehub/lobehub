@@ -79,12 +79,12 @@ const BaseListItem = memo<ListItemProps>(
       <Flexbox
         horizontal
         align={'flex-start'}
+        className={cx(stylex.props(styles.root, active && styles.active).className, className)}
         distribution={'space-between'}
         gap={8}
         padding={12}
         ref={ref}
         style={style}
-        className={cx(stylex.props(styles.root, active && styles.active).className, className)}
         onMouseEnter={() => {
           onHoverChange?.(true);
         }}
