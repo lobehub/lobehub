@@ -136,9 +136,12 @@ describe('createWindowsRemoteControl', () => {
       }),
     locale: () => 'zh-CN',
     log: () => {},
+    onPeerIdentity: vi.fn(),
     onPublishing: vi.fn(),
+    peerIdentities: () => ({}),
     retryDelayMs: 50,
     secret: () => SECRET,
+    signStreamIdentity: () => undefined,
     viewers: () => ({}),
     ...overrides,
   });
@@ -172,6 +175,7 @@ describe('createWindowsRemoteControl', () => {
       'challenge-proof',
       'hello',
       'viewers',
+      'peer-identities',
     ]);
     expect(received[2]).toMatchObject({ appVersion: '2.4.0', locale: 'zh-CN', type: 'hello' });
     expect(received.some((m) => m.type === 'retire')).toBe(false);

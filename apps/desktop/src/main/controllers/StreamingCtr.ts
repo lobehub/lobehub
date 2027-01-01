@@ -94,6 +94,8 @@ export default class StreamingCtr extends ControllerModule {
       authorize: this.streaming.authorizeDesktop,
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
+      onPeerIdentity: (deviceId, publicKey) =>
+        this.streaming.pinPeerFromHelper(deviceId, publicKey),
       // The helper picks up a new grant in a new helper process: LobeHub need not restart.
       // Local Network has no guide: macOS lists LobeHub there already, so its pane is enough.
       onPermissionNeeded: (permission) =>
@@ -115,8 +117,10 @@ export default class StreamingCtr extends ControllerModule {
           logger.warn(message),
         );
       },
+      peerIdentities: () => this.streaming.peerIdentities.records(),
       saveViewerCredential: (deviceId, credential) =>
         this.streaming.saveViewerCredential(deviceId, credential),
+      signStreamIdentity: this.streaming.signStreamIdentity,
       userDataDir: app.getPath('userData'),
       viewerCredentials: () => this.streaming.allViewerCredentials(),
       viewers: () => this.streaming.unattendedViewers.records(),
@@ -140,8 +144,11 @@ export default class StreamingCtr extends ControllerModule {
       authorize: this.streaming.authorizeDesktop,
       locale: () => resolveUILocale(store.get('locale', 'auto') as string),
       log: (message) => logger.info(message),
+      onPeerIdentity: (deviceId, publicKey) =>
+        this.streaming.pinPeerFromHelper(deviceId, publicKey),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
       onStateChange: () => this.remoteControlHost?.changed(),
+      peerIdentities: () => this.streaming.peerIdentities.records(),
       proxy: () => {
         // What the app's own gateway connection goes through (Settings › Network proxy).
         const proxy = store.get('networkProxy');
@@ -150,6 +157,7 @@ export default class StreamingCtr extends ControllerModule {
           : undefined;
       },
       secret: () => this.remoteControlSecret(),
+      signStreamIdentity: this.streaming.signStreamIdentity,
       viewers: () => this.streaming.unattendedViewers.records(),
     });
     this.streaming.attachNative(remote);

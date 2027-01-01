@@ -1,3 +1,4 @@
+import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { DesktopConsentResult } from '../../consent/desktopConsent';
@@ -40,6 +41,8 @@ let onPermissionNeeded: Mock<
   (permission: 'accessibility' | 'inputMonitoring' | 'localNetwork' | 'screen') => void
 >;
 let onViewerCredential: Mock<(deviceId: string, credential: string) => void>;
+let onPeerIdentity: Mock<(deviceId: string, publicKey: string) => void>;
+let signStreamIdentity: Mock<(fields: StreamIdentityFields) => StreamIdentity | undefined>;
 
 const make = () =>
   new NativeHelperSupervisor({
@@ -48,10 +51,12 @@ const make = () =>
     connect,
     log: () => {},
     onLocalNetworkDenied: vi.fn(),
+    onPeerIdentity,
     onPermissionNeeded,
     onPublishing,
     onViewerCredential,
     retryDelayMs: 100,
+    signStreamIdentity,
     spawn,
     spawnTimeoutMs: 1000,
   });
@@ -68,9 +73,127 @@ beforeEach(() => {
   onPublishing = vi.fn();
   onPermissionNeeded = vi.fn();
   onViewerCredential = vi.fn();
+  onPeerIdentity = vi.fn();
+  signStreamIdentity = vi.fn(() => ({
+    publicKey: 'K'.repeat(43),
+    sig: 'S'.repeat(86),
+    v: 1 as const,
+  }));
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe('NativeHelperSupervisor stream identity', () => {
+  const attached = async () => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const supervisor = make();
+    supervisor.start();
+    await flush();
+    return { link, supervisor };
+  };
+  const signRequest = {
+    fields: {
+      fingerprint: 'sha-256 AB:CD',
+      peerDeviceId: 'air',
+      role: 'publisher' as const,
+      sessionId: 's-1',
+    },
+    requestId: 7,
+    type: 'sign-request' as const,
+  };
+
+  it('tells the helper it signs and checks stream identities', async () => {
+    const { link } = await attached();
+    expect(link.sent[0]).toMatchObject({ features: ['stream-identity'], type: 'hello' });
+  });
+
+  it('signs the fields of a session as this device, and answers the request', async () => {
+    const { link, supervisor } = await attached();
+    supervisor.setGateway(CONFIG);
+    link.say(signRequest);
+    await flush();
+    expect(signStreamIdentity).toHaveBeenCalledWith({ ...signRequest.fields, ownDeviceId: 'mac' });
+    expect(link.sent.at(-1)).toEqual({
+      identity: { publicKey: 'K'.repeat(43), sig: 'S'.repeat(86), v: 1 },
+      requestId: 7,
+      type: 'sign-result',
+    });
+  });
+
+  it('refuses to sign while signed out, or without an identity', async () => {
+    const { link, supervisor } = await attached();
+    link.say(signRequest);
+    await flush();
+    expect(link.sent.at(-1)).toEqual({ error: 'signed_out', requestId: 7, type: 'sign-result' });
+    expect(signStreamIdentity).not.toHaveBeenCalled();
+
+    supervisor.setGateway(CONFIG);
+    signStreamIdentity.mockImplementationOnce(() => undefined);
+    link.say(signRequest);
+    await flush();
+    expect(link.sent.at(-1)).toEqual({ error: 'no_identity', requestId: 7, type: 'sign-result' });
+
+    signStreamIdentity.mockImplementationOnce(() => {
+      throw new Error('keychain locked');
+    });
+    link.say(signRequest);
+    await flush();
+    expect(link.sent.at(-1)).toEqual({ error: 'no_identity', requestId: 7, type: 'sign-result' });
+  });
+
+  it('keeps the keys the helper pinned, and hands it every pinned key again on reconnect', async () => {
+    const { link, supervisor } = await attached();
+    link.say({ deviceId: 'air', publicKey: 'P'.repeat(43), type: 'peer-identity' });
+    expect(onPeerIdentity).toHaveBeenCalledWith('air', 'P'.repeat(43));
+
+    const identities = {
+      air: { pinnedAt: 1, publicKey: 'P'.repeat(43), verified: 'tofu' as const },
+    };
+    supervisor.setPeerIdentities(identities);
+    expect(link.sent.at(-1)).toEqual({ identities, type: 'peer-identities' });
+
+    const next = fakeLink();
+    connect.mockResolvedValueOnce(next);
+    link.hangUp();
+    await vi.advanceTimersByTimeAsync(100);
+    await flush();
+    expect(next.sent).toContainEqual({ identities, type: 'peer-identities' });
+  });
+
+  it('asks about the desktop with what the viewer signature showed, and tells the helper to show the digits', async () => {
+    authorize.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[4] as () => void)();
+      return { granted: true };
+    });
+    const { link } = await attached();
+    const identity = {
+      pairingCode: '503091',
+      peerKey: 'P'.repeat(43),
+      status: 'verified' as const,
+    };
+    link.say({
+      identity,
+      requestId: 3,
+      type: 'consent-request',
+      viewerDeviceId: 'laptop',
+      viewerName: 'Laptop',
+    });
+    await flush();
+    expect(authorize).toHaveBeenCalledWith(
+      'laptop',
+      'Laptop',
+      undefined,
+      identity,
+      expect.any(Function),
+    );
+    expect(link.sent).toContainEqual({
+      requestId: 3,
+      state: 'confirm-code',
+      type: 'consent-progress',
+    });
+  });
+});
 
 describe('NativeHelperSupervisor', () => {
   it('guides the person at this Mac to the permission the helper lacks', async () => {
@@ -171,7 +294,12 @@ describe('NativeHelperSupervisor', () => {
     await flush();
     expect(spawn).not.toHaveBeenCalled();
     expect(link.sent).toEqual([
-      { appVersion: 'core-2', protocol: NATIVE_HELPER_PROTOCOL, type: 'hello' },
+      {
+        appVersion: 'core-2',
+        features: ['stream-identity'],
+        protocol: NATIVE_HELPER_PROTOCOL,
+        type: 'hello',
+      },
       { config: CONFIG, type: 'gateway' },
       { type: 'viewers', viewers: {} },
     ]);
@@ -302,7 +430,13 @@ describe('NativeHelperSupervisor', () => {
       viewerName: 'Laptop',
     });
     await flush();
-    expect(authorize).toHaveBeenCalledWith('laptop', 'Laptop', undefined);
+    expect(authorize).toHaveBeenCalledWith(
+      'laptop',
+      'Laptop',
+      undefined,
+      { status: 'unsigned' },
+      expect.any(Function),
+    );
     expect(link.sent).toContainEqual({
       credential: 'c',
       granted: true,

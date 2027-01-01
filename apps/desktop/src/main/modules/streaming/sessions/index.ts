@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
 import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
+import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
 import {
   app,
   BrowserWindow,
@@ -57,7 +58,10 @@ import { openViewerWindow } from './viewerWindow';
 const logger = createLogger('streaming:sessions');
 
 /** What the runtime needs of a native publisher: the Mac helper and the Windows service share it. */
-type NativePublisher = Pick<NativeStreaming, 'follow' | 'supervisor' | 'viewersChanged'>;
+type NativePublisher = Pick<
+  NativeStreaming,
+  'follow' | 'peersChanged' | 'supervisor' | 'viewersChanged'
+>;
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -227,7 +231,10 @@ export class StreamingRuntime {
 
     this.peerIdentities = new PeerIdentities({
       read: () => store.get('streamingPeerIdentities', {}),
-      write: (value) => store.set('streamingPeerIdentities', value),
+      write: (value) => {
+        store.set('streamingPeerIdentities', value);
+        this.native?.peersChanged();
+      },
     });
     // Credentials from before they were bound to the viewer's key: every viewer is asked again.
     this.unattendedViewers.pruneLegacy();
@@ -268,7 +275,7 @@ export class StreamingRuntime {
           }
         },
         peers: this.peerIdentities,
-        sign: (fields) => deviceSecret()?.signStreamIdentity(fields),
+        sign: (fields) => this.signStreamIdentity(fields),
       },
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
@@ -354,6 +361,19 @@ export class StreamingRuntime {
     if (!missing) return 'restart';
     await this.guidePermission(missing);
     return 'guided';
+  }
+
+  /** Signs one end of a stream session with this device's identity; undefined without one. */
+  readonly signStreamIdentity = (fields: StreamIdentityFields): StreamIdentity | undefined =>
+    this.app.getService(DeviceSecretSrv)?.signStreamIdentity(fields);
+
+  /**
+   * A native helper pinned a device's key the first time it signed. A key this app already keeps
+   * for it stays: only the consent path (after both screens showed the same digits) replaces one.
+   */
+  pinPeerFromHelper(deviceId: string, publicKey: string) {
+    if (this.peerIdentities.get(deviceId)) return;
+    this.peerIdentities.pin(deviceId, publicKey);
   }
 
   /** What other Macs issued this device, for the native viewer apps' sessions. */

@@ -70,6 +70,11 @@ export class PeerIdentities {
     return true;
   }
 
+  /** Every pinned key by device id, as the native helpers are handed them. */
+  records(): Record<string, PeerIdentityRecord> {
+    return this.backend.read();
+  }
+
   list(): Array<PeerIdentityRecord & { deviceId: string }> {
     return Object.entries(this.backend.read()).map(([deviceId, record]) => ({
       deviceId,

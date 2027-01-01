@@ -1,9 +1,13 @@
-import type { DesktopConsentResult } from '../consent/desktopConsent';
+import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
+
+import type { ConsentIdentity, DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
+import type { PeerIdentityRecord } from '../identity/peerIdentities';
 import type { JsonLink } from './jsonSocket';
 import {
   type AppToHelper,
+  HELPER_FEATURES,
   type HelperGatewayConfig,
   type HelperPermission,
   type HelperToApp,
@@ -20,6 +24,9 @@ export interface NativeHelperSupervisorDeps {
     viewerDeviceId: string,
     viewerName: string,
     credential: string | undefined,
+    identity: ConsentIdentity,
+    /** Tells the helper the person here compares digits, so the viewer shows its own. */
+    onCode: () => void,
   ) => Promise<DesktopConsentResult>;
   /**
    * Whether a helper of another version is retired. The Windows service keeps its publisher up to
@@ -31,6 +38,8 @@ export interface NativeHelperSupervisorDeps {
   locale?: () => string | undefined;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
+  /** The helper met a device's identity key for the first time and pinned it. */
+  onPeerIdentity?: (deviceId: string, publicKey: string) => void;
   onPermissionNeeded: (permission: HelperPermission) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** Ready or not, detached, or found speaking another protocol. */
@@ -39,6 +48,11 @@ export interface NativeHelperSupervisorDeps {
   onViewerCredential: (deviceId: string, credential: string) => void;
   /** How long to wait between connection attempts. */
   retryDelayMs?: number;
+  /**
+   * Signs the fields of one end of a helper's stream session with this device's identity;
+   * undefined when there is none. Absent: the helper is not told this app signs for it.
+   */
+  signStreamIdentity?: (fields: StreamIdentityFields) => StreamIdentity | undefined;
   spawn: () => void;
   /** How long a spawned helper may take to listen before it is spawned again. */
   spawnTimeoutMs?: number;
@@ -64,6 +78,7 @@ export class NativeHelperSupervisor {
   private started = false;
   private viewers?: Record<string, UnattendedViewer>;
   private viewerCredentials?: Record<string, string>;
+  private peerIdentities?: Record<string, PeerIdentityRecord>;
 
   constructor(private readonly deps: NativeHelperSupervisorDeps) {}
 
@@ -98,6 +113,12 @@ export class NativeHelperSupervisor {
     this.link?.send({ type: 'viewers', viewers });
   }
 
+  /** The pinned keys of the other devices, for the helper to check descriptions with. */
+  setPeerIdentities(identities: Record<string, PeerIdentityRecord>) {
+    this.peerIdentities = identities;
+    this.link?.send({ identities, type: 'peer-identities' });
+  }
+
   /** What other Macs issued this device: the helper's viewer apps get in on them unattended. */
   setViewerCredentials(credentials: Record<string, string>) {
     this.viewerCredentials = credentials;
@@ -109,7 +130,13 @@ export class NativeHelperSupervisor {
   }
 
   /** Asks the helper to open the viewer app of another Mac; false while there is no helper to ask. */
-  openViewer(params: { deviceId: string; name: string; relayOnly?: boolean; udid?: string }) {
+  openViewer(params: {
+    deviceId: string;
+    name: string;
+    relayOnly?: boolean;
+    retrust?: boolean;
+    udid?: string;
+  }) {
     if (!this.link) return false;
     this.link.send({ ...params, type: 'open-viewer' });
     return true;
@@ -175,12 +202,16 @@ export class NativeHelperSupervisor {
     const locale = this.deps.locale?.();
     link.send({
       appVersion: this.deps.appVersion,
+      ...(this.deps.signStreamIdentity && { features: [...HELPER_FEATURES] }),
       ...(locale ? { locale } : {}),
       protocol: NATIVE_HELPER_PROTOCOL,
       type: 'hello',
     });
     if (this.config) link.send({ config: this.config, type: 'gateway' });
     if (this.viewers) link.send({ type: 'viewers', viewers: this.viewers });
+    if (this.peerIdentities) {
+      link.send({ identities: this.peerIdentities, type: 'peer-identities' });
+    }
     if (this.viewerCredentials) {
       link.send({ credentials: this.viewerCredentials, type: 'viewer-credentials' });
     }
@@ -237,8 +268,15 @@ export class NativeHelperSupervisor {
         return;
       }
       case 'consent-request': {
+        const { requestId } = message;
         void this.deps
-          .authorize(message.viewerDeviceId, message.viewerName, message.credential)
+          .authorize(
+            message.viewerDeviceId,
+            message.viewerName,
+            message.credential,
+            message.identity ?? { status: 'unsigned' },
+            () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
+          )
           .catch(() => ({ granted: false }) as DesktopConsentResult)
           .then((result) =>
             link.send({ ...result, requestId: message.requestId, type: 'consent-result' }),
@@ -259,8 +297,36 @@ export class NativeHelperSupervisor {
       }
       case 'viewer-credential': {
         this.deps.onViewerCredential(message.deviceId, message.credential);
+        return;
+      }
+      case 'sign-request': {
+        link.send({
+          ...this.sign(message.fields),
+          requestId: message.requestId,
+          type: 'sign-result',
+        });
+        return;
+      }
+      case 'peer-identity': {
+        this.deps.onPeerIdentity?.(message.deviceId, message.publicKey);
       }
     }
+  }
+
+  /**
+   * Signs as the device the helper's gateway connection is: the one this app gave it. Only the
+   * structured fields come from the helper; the message is built here.
+   */
+  private sign(fields: Extract<HelperToApp, { type: 'sign-request' }>['fields']) {
+    const ownDeviceId = this.config?.deviceId;
+    if (!ownDeviceId) return { error: 'signed_out' as const };
+    let identity: StreamIdentity | undefined;
+    try {
+      identity = this.deps.signStreamIdentity?.({ ...fields, ownDeviceId });
+    } catch (error) {
+      this.deps.log(`cannot sign a stream session: ${(error as Error).message}`);
+    }
+    return identity ? { identity } : { error: 'no_identity' as const };
   }
 
   private detach(link: HelperLink) {

@@ -1,3 +1,4 @@
+import { streamIdentitySchema } from '@lobechat/electron-client-ipc/streaming';
 import { z } from 'zod';
 
 // The local link between LobeHub's main process and the native streaming helper
@@ -9,6 +10,15 @@ import { z } from 'zod';
 
 /** Bumped whenever a message changes shape; an app and a helper that disagree do not talk. */
 export const NATIVE_HELPER_PROTOCOL = 1;
+
+/**
+ * What each side says it does on top of the protocol, in its hello and welcome. `stream-identity`:
+ * the app signs for the helper (sign-request), pushes the pinned peer keys and binds unattended
+ * viewers to them; the helper checks every description and asks before it sends one. A side that
+ * does not say it gets none of these messages.
+ */
+export const HELPER_FEATURES = ['stream-identity'] as const;
+const featuresSchema = z.array(z.string().max(64)).max(16).optional();
 
 const gatewayConfigSchema = z.object({
   deviceId: z.string().min(1),
@@ -29,6 +39,46 @@ const unattendedViewerSchema = z.object({
   grantedAt: z.number(),
   hash: z.string(),
   name: z.string(),
+  /** The identity key the viewer was allowed with: its credential works only in a session it signs. */
+  publicKey: z.string(),
+});
+
+/** One line of the message a stream identity signs: present, and no line break to forge another. */
+const identityLine = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(/^[^\n\r]*$/);
+
+/**
+ * What the helper asks the app to sign: the fields of one end of a stream session, never bytes.
+ * The app adds its own device id and builds the message itself (see streamIdentityMessage).
+ */
+const signFieldsSchema = z.object({
+  fingerprint: z.string().regex(/^sha-(256|384|512) [\dA-F]{2}(:[\dA-F]{2})+$/),
+  peerDeviceId: identityLine,
+  role: z.enum(['publisher', 'viewer']),
+  sessionId: identityLine,
+});
+export type HelperSignFields = z.infer<typeof signFieldsSchema>;
+
+const peerIdentitySchema = z.object({
+  pinnedAt: z.number(),
+  publicKey: z.string(),
+  /** Publisher side: Simulators may be streamed to this viewer without asking. */
+  simulatorAllowed: z.boolean().optional(),
+  verified: z.enum(['code', 'tofu']),
+});
+
+/** What the helper found of the viewer's identity, for the consent dialog (see ConsentIdentity). */
+const consentIdentitySchema = z.object({
+  confirmCode: z.boolean().optional(),
+  pairingCode: z
+    .string()
+    .regex(/^\d{6}$/)
+    .optional(),
+  peerKey: z.string().optional(),
+  status: z.enum(['changed', 'unsigned', 'verified']),
 });
 
 const sourceSchema = z.union([
@@ -42,6 +92,7 @@ const hex32 = z.string().regex(/^[\da-f]{64}$/);
 export const appToHelperSchema = z.discriminatedUnion('type', [
   z.object({
     appVersion: z.string(),
+    features: featuresSchema,
     /** LobeHub's language, for what the Windows publisher shows on screen (its presence pill). */
     locale: z.string().max(35).optional(),
     protocol: z.number().int(),
@@ -66,11 +117,34 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
     type: z.literal('consent-result'),
   }),
   z.object({ sessionId: z.string(), type: z.literal('end-session') }),
+  /** The person at this Mac is comparing the six digits: the viewer shows its own. */
+  z.object({
+    requestId: z.number().int(),
+    state: z.literal('confirm-code'),
+    type: z.literal('consent-progress'),
+  }),
+  /**
+   * The keys of the devices this one streamed with, pinned on first use, for the helper to check
+   * descriptions with while the app is away. Public keys: nothing secret.
+   */
+  z.object({
+    identities: z.record(z.string(), peerIdentitySchema),
+    type: z.literal('peer-identities'),
+  }),
+  /** The app's answer to a sign-request: the identity to attach, or why there is none. */
+  z.object({
+    error: z.enum(['no_identity', 'signed_out']).optional(),
+    identity: streamIdentitySchema.optional(),
+    requestId: z.number().int(),
+    type: z.literal('sign-result'),
+  }),
   /** Show another Mac: the helper makes (or refreshes) its viewer app and opens it. */
   z.object({
     deviceId: z.string().min(1),
     name: z.string(),
     relayOnly: z.boolean().optional(),
+    /** Trust the Mac's changed identity key again, once both screens showed the same digits. */
+    retrust: z.boolean().optional(),
     type: z.literal('open-viewer'),
     /** One of its Simulators to show first. */
     udid: z.string().min(1).max(64).optional(),
@@ -99,6 +173,7 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
    */
   z.object({ mac: hex32, nonce: hex32, type: z.literal('challenge-response') }),
   z.object({
+    features: featuresSchema,
     helperVersion: z.string(),
     pid: z.number().int(),
     protocol: z.number().int(),
@@ -108,10 +183,24 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
   z.object({ ready: z.boolean(), type: z.literal('gateway-status') }),
   z.object({
     credential: z.string().optional(),
+    /** Absent: the helper checks no identities, and the viewer counts as unsigned. */
+    identity: consentIdentitySchema.optional(),
     requestId: z.number().int(),
     type: z.literal('consent-request'),
     viewerDeviceId: z.string(),
     viewerName: z.string(),
+  }),
+  /** Sign this end of a stream session with the app's device identity. */
+  z.object({
+    fields: signFieldsSchema,
+    requestId: z.number().int(),
+    type: z.literal('sign-request'),
+  }),
+  /** The helper met a device's key for the first time and pinned it: keep it. */
+  z.object({
+    deviceId: z.string().min(1),
+    publicKey: z.string().regex(/^[\w-]{43}$/),
+    type: z.literal('peer-identity'),
   }),
   z.object({
     sessions: z.array(
