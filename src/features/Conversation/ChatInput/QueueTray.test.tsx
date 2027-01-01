@@ -242,4 +242,21 @@ describe('QueueTray', () => {
       },
     }));
   });
+
+  it('marks rows behind an attachment on a steerable local CLI run as waiting for run end', () => {
+    useChatStore.getState().startOperation({
+      context,
+      metadata: { heterogeneousType: 'claude-code', liveSteer: true },
+      type: 'execHeterogeneousAgent',
+    });
+    setQueue([
+      serverQueued({ files: ['f1'], id: 'q1', serverDelivery: undefined }),
+      serverQueued({ id: 'q2', serverDelivery: undefined }),
+    ]);
+    render(<QueueTray />);
+
+    expect(screen.queryByText('inputQueue.steerHint')).toBeNull();
+    expect(screen.queryByText('inputQueue.steerMergeHint')).toBeNull();
+    expect(screen.getAllByText('inputQueue.queuedRunEndHint')).toHaveLength(2);
+  });
 });

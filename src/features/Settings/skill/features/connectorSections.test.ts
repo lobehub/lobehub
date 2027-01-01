@@ -160,16 +160,16 @@ describe('getVisibleSectionItems', () => {
 
 describe('isSectionExpandable', () => {
   it('turns the heading into the toggle only when rows are hidden', () => {
-    expect(isSectionExpandable({ expanded: false, hiddenCount: 3, searching: false })).toBe(true);
-    expect(isSectionExpandable({ expanded: false, hiddenCount: 0, searching: false })).toBe(false);
+    expect(isSectionExpandable({ expanded: false, hiddenCount: 3, showAll: false })).toBe(true);
+    expect(isSectionExpandable({ expanded: false, hiddenCount: 0, showAll: false })).toBe(false);
   });
 
   it('keeps the toggle on an expanded group so it can fold back', () => {
-    expect(isSectionExpandable({ expanded: true, hiddenCount: 0, searching: false })).toBe(true);
+    expect(isSectionExpandable({ expanded: true, hiddenCount: 0, showAll: false })).toBe(true);
   });
 
-  it('drops the toggle while searching, which already lists every hit', () => {
-    expect(isSectionExpandable({ expanded: false, hiddenCount: 3, searching: true })).toBe(false);
-    expect(isSectionExpandable({ expanded: true, hiddenCount: 0, searching: true })).toBe(false);
+  it('drops the toggle on a group that always shows every row', () => {
+    expect(isSectionExpandable({ expanded: false, hiddenCount: 3, showAll: true })).toBe(false);
+    expect(isSectionExpandable({ expanded: true, hiddenCount: 0, showAll: true })).toBe(false);
   });
 });

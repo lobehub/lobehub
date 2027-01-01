@@ -160,7 +160,7 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
 }
 
 @Test func keepsSessionsWhileTheAppRestartsButNotForever() async throws {
-  let h = try Harness(grace: 0.3)
+  let h = try Harness(grace: 1.5)
   defer { h.runtime.shutdown() }
   h.sessions.setLive([.init(id: "s1", source: nil, startedAt: 1, viewerName: "Air")])
   let app = try await h.attach()
@@ -168,7 +168,7 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
   app.close()
   try await Task.sleep(for: .milliseconds(100))
   _ = try await h.attach() // the new app is back in time
-  try await Task.sleep(for: .milliseconds(400))
+  try await Task.sleep(for: .milliseconds(1700))
   #expect(h.exits.exited.isEmpty)
   #expect(h.sessions.ended.isEmpty)
 

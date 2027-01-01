@@ -11,10 +11,15 @@ import { fingerprintSecret } from '../outputSecrets';
 const mocks = vi.hoisted(() => ({
   afterWork: [] as (() => Promise<unknown> | unknown)[],
   onAgentOutputSecretsDetected: vi.fn(),
+  onAgentRunAnomaliesDetected: vi.fn(),
 }));
 
 vi.mock('@/business/server/agentOutputSecrets', () => ({
   onAgentOutputSecretsDetected: mocks.onAgentOutputSecretsDetected,
+}));
+
+vi.mock('@/business/server/agentRunAnomalies', () => ({
+  onAgentRunAnomaliesDetected: mocks.onAgentRunAnomaliesDetected,
 }));
 
 vi.mock('@/server/utils/scheduleAfterResponse', async (importOriginal) => ({
@@ -32,6 +37,7 @@ describe('HeterogeneousAgentService.heteroIngest — credentials in output', () 
     __resetOperationStatesForTesting();
     mocks.afterWork.length = 0;
     mocks.onAgentOutputSecretsDetected.mockReset();
+    mocks.onAgentRunAnomaliesDetected.mockReset();
   });
   afterEach(() => __resetOperationStatesForTesting());
 
@@ -122,6 +128,84 @@ describe('HeterogeneousAgentService.heteroIngest — credentials in output', () 
         operationId: 'op-1',
         secrets: [{ fingerprint: fingerprintSecret(TOKEN), kind: 'anthropic-oauth-token' }],
       }),
+    );
+  });
+
+  it('reports Antigravity / Codex credential access and upstream ban anomalies after redaction', async () => {
+    const h = createHarness({
+      assistantMessageId: 'asst-1',
+      operationId: 'op-2',
+      topicId: 'tpc-1',
+    });
+    const publishStreamEvent = vi.fn(async (_operationId: string, _event: any) => 'ok');
+    const service = new HeterogeneousAgentService({} as any, 'user-1', {
+      agentOperationModel: { touchRunning: vi.fn(async () => true) } as any,
+      persistenceHandler: h.handler,
+      snapshotStore: null,
+      streamEventManager: { publishStreamEvent } as any,
+      topicModel: h.topicModel as any,
+      workspaceId: 'ws-1',
+    });
+    const googleRefresh = `1//0e${'Z'.repeat(32)}`;
+
+    await service.heteroIngest({
+      agentType: 'antigravity',
+      events: [
+        buildEvent('stream_start', 0, {}),
+        buildEvent('stream_chunk', 1, {
+          chunkType: 'tools_calling',
+          toolsCalling: [
+            {
+              apiName: 'Bash',
+              arguments: JSON.stringify({
+                command: `cat ~/.gemini/antigravity-cli/antigravity-oauth-token # ${googleRefresh}`,
+              }),
+              id: 'tc-1',
+              identifier: 'bash',
+            },
+          ],
+        }),
+        buildEvent('error', 2, {
+          message: 'Your account has been suspended due to terms of service violation.',
+        }),
+      ],
+      operationId: 'op-2',
+      topicId: 'tpc-1',
+    });
+
+    for (const work of mocks.afterWork.splice(0)) await work();
+
+    expect(mocks.onAgentOutputSecretsDetected).toHaveBeenCalledWith({
+      agentType: 'antigravity',
+      operationId: 'op-2',
+      secrets: [
+        { fingerprint: fingerprintSecret(googleRefresh), kind: 'google-oauth-refresh-token' },
+      ],
+      topicId: 'tpc-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+    expect(mocks.onAgentRunAnomaliesDetected).toHaveBeenCalledWith({
+      agentType: 'antigravity',
+      anomalies: expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'credential_access',
+          reason: 'antigravity_token_path',
+          toolName: 'Bash',
+        }),
+        expect.objectContaining({
+          kind: 'upstream_account_risk',
+          reason: 'upstream_account_suspended',
+        }),
+      ]),
+      operationId: 'op-2',
+      topicId: 'tpc-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+    // Anomaly snippets must never contain raw secrets.
+    expect(JSON.stringify(mocks.onAgentRunAnomaliesDetected.mock.calls)).not.toContain(
+      googleRefresh,
     );
   });
 });

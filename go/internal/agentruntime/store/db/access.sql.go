@@ -12,67 +12,85 @@ import (
 const readAccess = `-- name: ReadAccess :one
 SELECT
   EXISTS (
-    SELECT 1 FROM topics t JOIN agents a ON a.id = $1
-    WHERE t.id = $2
-      AND t.is_deleted IS NOT TRUE AND a.is_deleted IS NOT TRUE
-      -- A sub-agent works in the topic of another agent, and a group has several.
-      -- An agent that was mentioned in the topic answers in a thread of its own.
-      AND ($3::boolean OR t.agent_id = a.id OR t.group_id IS NOT NULL OR EXISTS (
-        SELECT 1 FROM threads h WHERE h.id = $4 AND h.topic_id = t.id AND h.agent_id = a.id))
-      AND ($5::text IS NULL OR t.sender_id = $5)
-      AND CASE WHEN $6::text IS NULL
-        THEN t.workspace_id IS NULL AND a.workspace_id IS NULL AND t.user_id = $7 AND a.user_id = $7
-        ELSE t.workspace_id = $6 AND a.workspace_id = $6 END
-  ) AS conversation,
-  ($4::text IS NULL OR EXISTS (
+    SELECT 1 FROM topics t
+    WHERE t.id = $1 AND t.is_deleted IS NOT TRUE
+      AND ($2::text IS NULL OR t.sender_id = $2)
+      AND CASE WHEN $3::text IS NULL
+        THEN t.workspace_id IS NULL AND t.user_id = $4
+        ELSE t.workspace_id = $3 END
+  ) AS topic,
+  EXISTS (
+    SELECT 1 FROM agents a
+    WHERE a.id = $5 AND a.is_deleted IS NOT TRUE
+      AND CASE WHEN $3::text IS NULL
+        THEN a.workspace_id IS NULL AND a.user_id = $4
+        ELSE a.workspace_id = $3 END
+  ) AS agent,
+  -- The agents of one owner may work in the topics of each other. A visitor only came
+  -- for the one that is shared: with a sub-agent of it, a group, or an agent that was
+  -- mentioned and answers in a thread of its own.
+  ($2::text IS NULL OR $6::boolean OR EXISTS (
+    SELECT 1 FROM topics t
+    WHERE t.id = $1 AND (t.agent_id = $5 OR t.group_id IS NOT NULL OR EXISTS (
+      SELECT 1 FROM threads h WHERE h.id = $7 AND h.topic_id = t.id AND h.agent_id = $5))
+  ))::boolean AS paired,
+  ($7::text IS NULL OR EXISTS (
     SELECT 1 FROM threads h
-    WHERE h.id = $4 AND h.topic_id = $2 AND h.is_deleted IS NOT TRUE
-      AND CASE WHEN $6::text IS NULL
-        THEN h.workspace_id IS NULL AND h.user_id = $7
-        ELSE h.workspace_id = $6 END
+    WHERE h.id = $7 AND h.topic_id = $1 AND h.is_deleted IS NOT TRUE
+      AND CASE WHEN $3::text IS NULL
+        THEN h.workspace_id IS NULL AND h.user_id = $4
+        ELSE h.workspace_id = $3 END
   ))::boolean AS thread,
   -- Whom the share of this run lets in, or nothing when it is gone. Whoever made the
   -- agent may also try it as a visitor while the share is paused.
   coalesce((
-    SELECT CASE WHEN a.user_id = $5 THEN 'creator' ELSE s.visibility END
+    SELECT CASE WHEN a.user_id = $2 THEN 'creator' ELSE s.visibility END
     FROM agent_shares s JOIN agents a ON a.id = s.agent_id AND a.is_deleted IS NOT TRUE
-    WHERE s.id::text = $8 AND (s.agent_id = $1
+    WHERE s.id::text = $8 AND (s.agent_id = $5
       -- A sub-agent works for the agent that is shared.
-      OR $3::boolean AND s.agent_id = (SELECT t.agent_id FROM topics t WHERE t.id = $2))
+      OR $6::boolean AND s.agent_id = (SELECT t.agent_id FROM topics t WHERE t.id = $1))
   ), '')::text AS share
 `
 
 type ReadAccessParams struct {
-	AgentID     string
 	TopicID     string
-	Child       bool
-	ThreadID    *string
 	VisitorID   *string
 	WorkspaceID *string
 	UserID      string
+	AgentID     string
+	Child       bool
+	ThreadID    *string
 	ShareID     *string
 }
 
 type ReadAccessRow struct {
-	Conversation bool
-	Thread       bool
-	Share        string
+	Topic  bool
+	Agent  bool
+	Paired bool
+	Thread bool
+	Share  string
 }
 
 // What decides whether the people of a turn may still use it.
 func (q *Queries) ReadAccess(ctx context.Context, arg ReadAccessParams) (ReadAccessRow, error) {
 	row := q.db.QueryRow(ctx, readAccess,
-		arg.AgentID,
 		arg.TopicID,
-		arg.Child,
-		arg.ThreadID,
 		arg.VisitorID,
 		arg.WorkspaceID,
 		arg.UserID,
+		arg.AgentID,
+		arg.Child,
+		arg.ThreadID,
 		arg.ShareID,
 	)
 	var i ReadAccessRow
-	err := row.Scan(&i.Conversation, &i.Thread, &i.Share)
+	err := row.Scan(
+		&i.Topic,
+		&i.Agent,
+		&i.Paired,
+		&i.Thread,
+		&i.Share,
+	)
 	return i, err
 }
 

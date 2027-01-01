@@ -15,7 +15,7 @@ import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
-import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
+import { sanitizeCheckedNullBytes, sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
 import { bindFileRef } from '../../repositories/fileRef';
 import {
@@ -91,6 +91,31 @@ interface SplitCreateMessageParams {
   insert: CreateMessageInsertParams;
   relations: CreateMessageRelationParams;
 }
+
+/** The fields that hold what a person, a model or a tool wrote. */
+const WRITTEN_FIELDS = [
+  'content',
+  'editorData',
+  'error',
+  'metadata',
+  'reasoning',
+  'search',
+  'summary',
+  'tools',
+  'usage',
+] as const;
+
+/**
+ * Strips the null bytes that PostgreSQL rejects in text and jsonb. Only what was
+ * written is cleaned: access was checked against the ids and the field names as
+ * they came, so neither may become another one here.
+ */
+const withoutNullBytes = <T extends object>(message: T): T => {
+  const cleaned = { ...message } as Record<string, unknown>;
+  for (const field of WRITTEN_FIELDS)
+    if (field in cleaned) cleaned[field] = sanitizeCheckedNullBytes(cleaned[field]);
+  return cleaned as T;
+};
 
 export class MessageWriteMutations extends MessageScope {
   private commitConversationMode = async (trx: Transaction, message: CreateMessageParams) => {
@@ -180,7 +205,9 @@ export class MessageWriteMutations extends MessageScope {
     queuedEntryIds?: string[],
   ) => {
     // Ensure group message does not populate sessionId
-    const normalizedMessage = message.groupId ? { ...message, sessionId: null } : message;
+    const normalizedMessage = withoutNullBytes(
+      message.groupId ? { ...message, sessionId: null } : message,
+    );
     const { usage: legacyUsage, ...metadata } = withoutTurnFields(
       (normalizedMessage.metadata as Record<string, any> | undefined) || {},
     );
@@ -192,8 +219,6 @@ export class MessageWriteMutations extends MessageScope {
       { userId: this.userId, workspaceId: this.workspaceId },
       {
         ...normalizedMessage,
-        // Sanitize content to strip null bytes that PostgreSQL rejects
-        content: sanitizeNullBytes(normalizedMessage.content),
         // TODO: remove this when the client is updated
         createdAt: createdAt ? new Date(createdAt) : undefined,
         id,
@@ -481,9 +506,10 @@ export class MessageWriteMutations extends MessageScope {
 
   update = async (
     id: string,
-    { imageList, metadata, usage, ...message }: Partial<UpdateMessageParams>,
+    params: Partial<UpdateMessageParams>,
     timing?: ModelTimingContext,
   ): Promise<{ success: boolean }> => {
+    const { imageList, metadata, usage, ...message } = withoutNullBytes(params);
     // Accept legacy callers that still send `metadata.usage`, but persist usage
     // exclusively in the dedicated top-level column.
     const { usage: legacyUsage, ...metadataPatch } = withoutTurnFields(

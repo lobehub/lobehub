@@ -111,10 +111,16 @@ describe('SendButton — how a follow-up goes out', () => {
     expect(shown()).toBe('send');
   });
 
-  it('shows the queue icon when the run takes no message mid-run', () => {
+  it('shows the queue icon when the run takes no message mid-run and does not swap on Cmd', () => {
+    state.followUpBehavior = 'queue';
     state.input.sendButtonProps = { ...running, followUpWaitsForRunEnd: true };
     render(<SendButton />);
     expect(shown()).toBe('queue');
+
+    press();
+    expect(shown()).toBe('queue');
+    fireEvent.click(screen.getByLabelText('input.queue'));
+    expect(send).toHaveBeenLastCalledWith({ alternate: false });
   });
 
   it('always shows the send glyph with nothing running', () => {

@@ -29,7 +29,10 @@ export const useFollowUpSend = (): { alternate: boolean; queues: boolean } => {
 
   if (!isFollowUp) return { alternate: false, queues: false };
 
-  const alternate = held && offersAlternate && !useCmdEnterToSend;
+  // When the message waits either way (e.g. unsteerable run or queued message ahead),
+  // holding Cmd/Ctrl cannot flip the outcome, so don't swap the click behavior either.
+  const canSwap = offersAlternate && !useCmdEnterToSend && !waitsForRunEnd;
+  const alternate = held && canSwap;
   const mode = alternate ? oppositeFollowUpBehavior(setting) : setting;
   return { alternate, queues: mode === 'queue' || waitsForRunEnd };
 };

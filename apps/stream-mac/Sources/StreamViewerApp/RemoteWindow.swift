@@ -424,8 +424,6 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case let .cursor(cursor):
       lastCursor = cursor
       showCursor()
-    case let .peerActivity(activity):
-      if activity.active { showToast(String(localized: "Someone is using that computer right now.")) }
     case let .audio(audio):
       bar.sound = audio.enabled
       session.setSound(audio.enabled)
