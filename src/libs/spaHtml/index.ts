@@ -15,6 +15,19 @@ export const resolveViteDevOrigin = () =>
 const SERVER_CONFIG_PLACEHOLDER =
   /window\.__SERVER_CONFIG__\s*=\s*undefined;\s*\/\*\s*SERVER_CONFIG\s*\*\//;
 
+// Chromium can fire beforeinstallprompt before the Get App page loads the installer.
+const pwaInstallHead = `<script>
+      window.__LOBE_PWA_INSTALL__ = { installed: false, promptEvent: null };
+      window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        window.__LOBE_PWA_INSTALL__.promptEvent = event;
+      });
+      window.addEventListener('appinstalled', () => {
+        window.__LOBE_PWA_INSTALL__.installed = true;
+        window.__LOBE_PWA_INSTALL__.promptEvent = null;
+      });
+    </script>`;
+
 async function rewriteViteAssetUrls(
   html: string,
   origin = resolveViteDevOrigin(),
@@ -41,6 +54,8 @@ async function rewriteViteAssetUrls(
 
   document.querySelectorAll('link[href]').forEach((el: Element) => {
     const href = el.getAttribute('href');
+    // Hono serves the web manifest on the document origin, not on Vite.
+    if (href === '/manifest.webmanifest' && el.getAttribute('rel') === 'manifest') return;
     if (href && href.startsWith('/')) {
       el.setAttribute('href', `${origin}${href}`);
     }
@@ -146,6 +161,7 @@ export function renderSpaHtml(
      * Must resolve (to `undefined` when there is none), never reject.
      */
     bootstrap?: Promise<unknown>;
+    enablePwaInstall?: boolean;
     seoMeta: string;
     serverConfig: unknown;
   },
@@ -156,7 +172,9 @@ export function renderSpaHtml(
     () => `window.__SERVER_CONFIG__ = ${serializeForHtml(options.serverConfig)};`,
   );
 
-  html = html.replace('<!--SEO_META-->', () => options.seoMeta);
+  html = html.replace('<!--SEO_META-->', () =>
+    options.enablePwaInstall ? `${pwaInstallHead}\n    ${options.seoMeta}` : options.seoMeta,
+  );
   html = html.replace('<!--ANALYTICS_SCRIPTS-->', '');
 
   if (options.bootstrap) return streamWithBootstrap(html, options.bootstrap);

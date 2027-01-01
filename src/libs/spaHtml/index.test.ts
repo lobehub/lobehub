@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { runInNewContext } from 'node:vm';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { stylexProxiedDevCssModuleId } from '../../../plugins/vite/stylexDevCss';
@@ -21,25 +23,67 @@ describe('renderSpaHtml', () => {
 
     expect(html).toContain('window.__SERVER_CONFIG__ = {"enableOIDC":true};');
     expect(html).toContain('<title>Hi</title>');
+    expect(html).not.toContain('rel="manifest"');
+    expect(html).not.toContain('__LOBE_PWA_INSTALL__');
     expect(html).not.toContain('SEO_META');
     expect(html).not.toContain('ANALYTICS_SCRIPTS');
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(res.headers.get('Cache-Control')).toBe('no-cache');
   });
 
+  it('captures an install prompt before the app loads and clears it on install', async () => {
+    const template = [
+      '<html><head><link rel="manifest" href="/manifest.webmanifest" />',
+      '<!--SEO_META--><script type="module" src="/app.js"></script></head></html>',
+    ].join('\n');
+    const seoMeta = "<title>Price $& $' $`</title>";
+    const response = renderSpaHtml(template, {
+      enablePwaInstall: true,
+      seoMeta,
+      serverConfig: {},
+    });
+    const html = await response.text();
+    const head = html.split('<script type="module"')[0];
+    const script = head.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+
+    expect(head).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+    expect(html.match(/rel="manifest"/g)).toHaveLength(1);
+    expect(head).toContain(seoMeta);
+    expect(script).toBeDefined();
+
+    const window = new EventTarget();
+    runInNewContext(script!, { window });
+    const prompt = new Event('beforeinstallprompt', { cancelable: true });
+    window.dispatchEvent(prompt);
+
+    expect(prompt.defaultPrevented).toBe(true);
+    expect(window).toHaveProperty('__LOBE_PWA_INSTALL__.promptEvent', prompt);
+
+    window.dispatchEvent(new Event('appinstalled'));
+
+    expect(window).toHaveProperty('__LOBE_PWA_INSTALL__', { installed: true, promptEvent: null });
+  });
+
   const shellTemplate = [
     '<html><head>',
+    '<!--SEO_META-->',
     '<script>window.__SERVER_CONFIG__ = undefined; /* SERVER_CONFIG */</script>',
     '</head><body><div id="root"></div></body></html>',
   ].join('\n');
 
   it('streams the head before the user bootstrap settles', async () => {
     const { promise, resolve } = Promise.withResolvers<unknown>();
-    const res = renderSpaHtml(shellTemplate, { bootstrap: promise, seoMeta: '', serverConfig: {} });
+    const res = renderSpaHtml(shellTemplate, {
+      bootstrap: promise,
+      enablePwaInstall: true,
+      seoMeta: '',
+      serverConfig: {},
+    });
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
 
     const head = decoder.decode((await reader.read()).value);
+    expect(head).toContain("window.addEventListener('beforeinstallprompt'");
     expect(head).toContain('<div id="root"></div>');
     expect(head).not.toContain('</body>');
 
@@ -120,6 +164,16 @@ describe('renderSpaHtml', () => {
 describe('fetchViteDevTemplate', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('keeps the web app manifest on the document origin', async () => {
+    const html = '<html><head><link rel="manifest" href="/manifest.webmanifest"></head></html>';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(html)));
+
+    const result = await fetchViteDevTemplate('/', 'http://localhost:9876');
+
+    expect(result).toContain('href="/manifest.webmanifest"');
+    expect(result).not.toContain('http://localhost:9876/manifest.webmanifest');
   });
 
   it('loads StyleX dev CSS from the Vite origin', async () => {
