@@ -60,8 +60,6 @@ func runPopOut(_ arguments: [String]) -> Never {
     case let .windowOpened(opened):
       emit(["event": ["type": "window-opened", "windowId": opened.window.id, "bundleId": opened.window.bundleId ?? "",
                       "parentId": opened.parentId ?? 0]])
-    case let .peerActivity(activity):
-      emit(["event": ["type": "peer-activity", "active": activity.active]])
     case let .appAudio(audio):
       emit(["event": ["type": "app-audio", "bundleId": audio.bundleId, "ssrc": audio.ssrc]])
     default: break

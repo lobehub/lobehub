@@ -36,8 +36,6 @@ public struct DesktopPublisherOptions: Sendable {
   public var relayFileBytes: Int?
   /// The titles of the windows streamed on their own, whenever they change (the menu bar lists them).
   public var onWindows: (@Sendable (_ titles: [String]) -> Void)?
-  /// Whether someone is using this Mac; the hardware input check outside tests.
-  public var localActive: (@Sendable () -> Bool)?
 
   public init(requestConsent: @escaping @Sendable (String, String?) async -> ConsentAnswer,
               openInput: @escaping @Sendable (Bool) -> PointerKeyboard? = { global in
@@ -121,11 +119,6 @@ public final class DesktopPublisher: @unchecked Sendable {
   /// Input for windows streamed on their own, when no window or desktop is selected.
   private var windowInput: PointerKeyboard?
   private var raisedWindow: UInt32?
-  private let activity = LocalActivity()
-  private var peerActive = false
-  private var activityTimer: DispatchSourceTimer?
-  /// Someone is at this Mac: windows are not raised or focused for the viewer.
-  private var localActive: Bool { options.localActive?() ?? activity.active }
 
   public init(session: PublisherSession, options: DesktopPublisherOptions) {
     self.session = session
@@ -214,7 +207,6 @@ public final class DesktopPublisher: @unchecked Sendable {
     switch message {
     case let .hello(next):
       hello = next
-      watchActivity()
       options.onPublishing?(next.viewerName, nil)
       sendSources()
     case let .select(selection): select(selection.source)
@@ -230,7 +222,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .closeWindow(ref): windowStreams.close(UInt32(ref.windowId), notify: false)
     case let .focusWindow(ref):
       guard desktopAllowed, windowStreams.frame(of: UInt32(ref.windowId)) != nil else { return }
-      if !localActive { _ = LHWindows.focusWindow(UInt32(ref.windowId)) }
+      _ = LHWindows.focusWindow(UInt32(ref.windowId))
       windowStreams.focus(UInt32(ref.windowId))
     case let .resizeWindow(request):
       guard desktopAllowed, windowStreams.frame(of: UInt32(request.windowId)) != nil else { return }
@@ -683,15 +675,13 @@ public final class DesktopPublisher: @unchecked Sendable {
     if case let .mouse(mouse) = message, mouse.button == .left { dragOut.pressed(mouse.phase == .down) }
     if let windowId = message.windowId.map(UInt32.init) {
       guard desktopAllowed, let input = windowInput ?? active?.input, windowStreams.frame(of: windowId) != nil else { return }
-      let someoneHere = localActive
       // Without a virtual display windows overlap: the one the input is for goes in front first.
-      if windowStreams.inPlace, raisedWindow != windowId, !someoneHere {
+      if windowStreams.inPlace, raisedWindow != windowId {
         raisedWindow = windowId
         _ = LHWindows.focusWindow(windowId)
       }
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: windowId, $0, $1) },
-                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(windowId) } })
+                        onPress: { _ = LHWindows.focusWindow(windowId) })
       return
     }
     if let device = active?.device {
@@ -702,30 +692,11 @@ public final class DesktopPublisher: @unchecked Sendable {
     switch current.source {
     case let .window(windowId):
       let id = UInt32(windowId)
-      let someoneHere = localActive
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: id, $0, $1) },
-                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(id) } })
+                        onPress: { _ = LHWindows.focusWindow(id) })
     default:
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { ($0, $1) })
     }
-  }
-
-  /// Every half second: whether someone is using this Mac changed; the viewer is told.
-  private func watchActivity() {
-    guard activityTimer == nil else { return }
-    let timer = DispatchSource.makeTimerSource(queue: queue)
-    timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
-    timer.setEventHandler { [weak self] in
-      guard let self, !self.closed else { return }
-      let now = self.localActive
-      guard now != self.peerActive else { return }
-      self.peerActive = now
-      self.session.sendControl(.peerActivity(.init(active: now)))
-    }
-    activityTimer = timer
-    timer.resume()
   }
 
   /// Where files let go at a point (0..1) of the picture would land: the window on top there, or the
