@@ -187,7 +187,6 @@ public final class DesktopPublisher: @unchecked Sendable {
       closed = true
       generation += 1
       closeActive()
-      activityTimer?.cancel()
     phoneWatch?.cancel()
       menuWatch?.stop()
       windowStreams.closeAll()
