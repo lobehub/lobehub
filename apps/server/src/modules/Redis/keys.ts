@@ -492,10 +492,10 @@ export const RedisKeys = {
   sendPathCache: {
     /**
      * A routed device's system info, per principal pool.
-     * Full key: sendPathCache:device_system_info:v1:{userId}:{pool}:{deviceId}
+     * Full key: sendPathCache:device_system_info:v2:{userId}:{pool}:{deviceId}
      */
     deviceSystemInfo: (userId: string, pool: string, deviceId: string): string =>
-      `device_system_info:v1:${userId}:${pool}:${deviceId}`,
+      `device_system_info:v2:${userId}:${pool}:${deviceId}`,
     /**
      * The MCP features a device client reports for tunneled MCP calls.
      * Full key: sendPathCache:mcp_device_features:v1:{userId}:{pool}:{deviceId}:{clientKinds}
