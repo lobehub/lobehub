@@ -2,13 +2,16 @@
 
 import type { AgentEvalRunListItem } from '@lobechat/types';
 import { formatCost } from '@lobechat/utils';
-import { createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CircleDollarSign, Clock, Layers, type LucideIcon, Trophy } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import Sparkline from '../../../../features/Sparkline';
 import { formatDuration, formatDurationMinutes } from '../../../../utils';
@@ -17,42 +20,43 @@ import { topPerformersOf } from './topPerformers';
 
 const RANK_COLORS = [cssVar.colorPrimary, cssVar.colorSuccess, cssVar.colorTextQuaternary];
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  heroBand: css`
-    padding: ${densityVars.space2xl};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  heroValue: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${cssVar.fontSizeHeading1};
-    font-weight: 600;
-    line-height: 1;
-    color: ${cssVar.colorText};
-  `,
-  statCard: css`
-    flex: 1;
-
-    min-width: 0;
-    padding: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-  `,
-  statIcon: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 36px;
-    height: 36px;
-    border-radius: ${cssVar.borderRadius};
-  `,
-  statLabel: css`
-    font-size: ${cssVar.fontSizeSM};
-    font-weight: 600;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
+const styles = stylex.create({
+  heroBand: {
+    padding: densityTokens['--lobe-density-space2xl'],
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  heroValue: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: cssVar.fontSizeHeading1,
+    fontWeight: 600,
+    lineHeight: 1,
+    color: cssVar.colorText,
+  },
+  statCard: {
+    flex: '1',
+    minWidth: 0,
+    padding: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+  },
+  statIcon: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '36px',
+    height: '36px',
+    borderRadius: cssVar.borderRadius,
+  },
+  statLabel: {
+    fontSize: cssVar.fontSizeSM,
+    fontWeight: 600,
+    color: cssVar.colorTextSecondary,
+  },
+});
 
 interface BenchmarkHeaderProps {
   benchmark: any;
@@ -141,12 +145,12 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
         <Flexbox
           horizontal
           align={'center'}
-          className={styles.heroBand}
+          className={stylex.props(styles.heroBand).className}
           gap={16}
           justify={'space-between'}
         >
           <Flexbox gap={6}>
-            <span className={styles.heroValue}>
+            <span {...stylex.props(styles.heroValue)}>
               {bestPassRate !== undefined ? `${(bestPassRate * 100).toFixed(0)}%` : '—'}
             </span>
             <Text color={cssVar.colorTextSecondary} fontSize={14}>
@@ -164,13 +168,13 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
         {/* Stats Cards */}
         <Flexbox horizontal gap={12}>
           {/* Card 1: Top Agents */}
-          <div className={styles.statCard}>
+          <div {...stylex.props(styles.statCard)}>
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
-                <div className={styles.statIcon} style={{ background: cssVar.colorWarningBg }}>
+                <div {...sx(styles.statIcon, { background: cssVar.colorWarningBg })}>
                   <Trophy size={ICON_SIZE.md} style={{ color: cssVar.colorWarning }} />
                 </div>
-                <span className={styles.statLabel}>
+                <span {...stylex.props(styles.statLabel)}>
                   {topLabel ?? t('benchmark.detail.stats.topAgents')}
                 </span>
               </Flexbox>
@@ -260,13 +264,15 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
           </div>
 
           {/* Card 2: Data Scale */}
-          <div className={styles.statCard}>
+          <div {...stylex.props(styles.statCard)}>
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
-                <div className={styles.statIcon} style={{ background: cssVar.colorPrimaryBg }}>
+                <div {...sx(styles.statIcon, { background: cssVar.colorPrimaryBg })}>
                   <Layers size={ICON_SIZE.md} style={{ color: cssVar.colorPrimary }} />
                 </div>
-                <span className={styles.statLabel}>{t('benchmark.detail.stats.dataScale')}</span>
+                <span {...stylex.props(styles.statLabel)}>
+                  {t('benchmark.detail.stats.dataScale')}
+                </span>
                 {totalCases === 0 && (
                   <span
                     style={{
@@ -315,13 +321,15 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
           </div>
 
           {/* Card 3: Avg Duration */}
-          <div className={styles.statCard}>
+          <div {...stylex.props(styles.statCard)}>
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
-                <div className={styles.statIcon} style={{ background: cssVar.colorInfoBg }}>
+                <div {...sx(styles.statIcon, { background: cssVar.colorInfoBg })}>
                   <Clock size={ICON_SIZE.md} style={{ color: cssVar.colorInfo }} />
                 </div>
-                <span className={styles.statLabel}>{t('benchmark.detail.stats.avgDuration')}</span>
+                <span {...stylex.props(styles.statLabel)}>
+                  {t('benchmark.detail.stats.avgDuration')}
+                </span>
               </Flexbox>
 
               {avgDuration == null ? (
@@ -364,13 +372,15 @@ const BenchmarkHeader = memo<BenchmarkHeaderProps>(
           </div>
 
           {/* Card 4: Avg Cost */}
-          <div className={styles.statCard}>
+          <div {...stylex.props(styles.statCard)}>
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" gap={8}>
-                <div className={styles.statIcon} style={{ background: cssVar.colorSuccessBg }}>
+                <div {...sx(styles.statIcon, { background: cssVar.colorSuccessBg })}>
                   <CircleDollarSign size={ICON_SIZE.md} style={{ color: cssVar.colorSuccess }} />
                 </div>
-                <span className={styles.statLabel}>{t('benchmark.detail.stats.avgCost')}</span>
+                <span {...stylex.props(styles.statLabel)}>
+                  {t('benchmark.detail.stats.avgCost')}
+                </span>
               </Flexbox>
 
               {avgCost == null ? (
