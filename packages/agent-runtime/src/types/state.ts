@@ -804,6 +804,11 @@ export interface AgentState {
      * API: the budget is for the whole operation.
      */
     apiCalls?: Record<string, number>;
+    /**
+     * Arguments an API refused together so far, keyed like `errorStreaks`. A later
+     * call that sends such a combination is answered without running.
+     */
+    argumentConflicts?: Record<string, string[][]>;
     counts: Record<string, number>;
     /**
      * APIs whose latest call failed, keyed by tool identity without arguments:

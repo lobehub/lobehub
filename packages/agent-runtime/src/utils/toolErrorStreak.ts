@@ -1,6 +1,7 @@
 import type { ChatToolPayload } from '@lobechat/types';
 
 import type { AgentState } from '../types';
+import { rememberArgumentConflicts } from './toolArgumentConflict';
 
 /**
  * Failures in a row of one API with the same error before the model is told
@@ -84,12 +85,7 @@ export const withRepeatedToolErrorNote = <T extends ToolOutcome>(
   return { ...result, content: content ? `${content}\n\n${note}` : note };
 };
 
-/**
- * Folds one turn's results into the streaks. An API counts once per turn, and
- * not at all when any of its calls succeeded: siblings of one turn were sent
- * before the model could read each other's errors.
- */
-export const updateToolErrorStreaks = (
+const countStreaks = (
   guard: AgentState['toolCallRepeatGuard'],
   results: Array<{ outcome: ToolOutcome; tool: ToolIdentity }>,
 ): AgentState['toolCallRepeatGuard'] => {
@@ -130,6 +126,17 @@ export const updateToolErrorStreaks = (
   const { errorStreaks: _, ...rest } = guard;
   return rest;
 };
+
+/**
+ * Folds one turn's results into the streaks. An API counts once per turn, and
+ * not at all when any of its calls succeeded: siblings of one turn were sent
+ * before the model could read each other's errors. Arguments that a tool
+ * refused together are remembered too.
+ */
+export const updateToolErrorStreaks = (
+  guard: AgentState['toolCallRepeatGuard'],
+  results: Array<{ outcome: ToolOutcome; tool: ToolIdentity }>,
+) => rememberArgumentConflicts(countStreaks(guard, results), results);
 
 /**
  * The call that shows the model is stuck on one error: every call of its turn

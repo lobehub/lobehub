@@ -3579,6 +3579,7 @@
   "tool.intervention.switchToAutoRunDesc": "Approve this call and stop asking from now on. Calls that must always ask still ask.",
   "tool.intervention.toolAbort": "You canceled this tool call",
   "tool.intervention.toolEnded": "This tool call has ended",
+  "tool.intervention.toolNotRun": "Not run: calling it this way again would not help",
   "tool.intervention.toolRejected": "This tool call was rejected",
   "tool.intervention.toolSkipped": "You skipped this step",
   "tool.intervention.viewParameters": "View parameters ({{count}})",

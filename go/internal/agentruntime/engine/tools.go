@@ -74,6 +74,8 @@ type run struct {
 	// back, which says nothing about the call. Error is what else went wrong.
 	Refused bool    `json:"refused,omitempty"`
 	Error   rawText `json:"error,omitempty"`
+	// Conflict names the arguments the tool refused together.
+	Conflict []string `json:"conflict,omitempty"`
 }
 
 // rawText can end in the middle of a character, which the encoder of Go would
@@ -683,6 +685,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *agentruntimev1
 	if countsAsRun(r) {
 		if !js.Truthy(result.Get("success")) {
 			r.Error = rawText(agentruntime.ErrorOf(result))
+			r.Conflict = agentruntime.ConflictOf(result)
 		}
 		result = agentruntime.NoteFailure(t.Guard, call, result)
 	}
@@ -1052,7 +1055,7 @@ func (t *turn) finishCalls(s *step) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
 		if countsAsRun(r) {
-			outcomes = append(outcomes, agentruntime.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error)})
+			outcomes = append(outcomes, agentruntime.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error), Conflict: r.Conflict})
 		}
 		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
 		done = append(done, agentruntime.ToolDone{Call: call, Result: result})

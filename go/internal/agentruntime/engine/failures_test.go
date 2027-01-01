@@ -225,3 +225,46 @@ func TestAnErrorKeepsHalfACharacter(t *testing.T) {
 		t.Fatalf("%q, want %q (%v)", read.Error, cut, err)
 	}
 }
+
+// Other words in the rest of a call do not make a tool take arguments together
+// that it refused together.
+func TestArgumentsRefusedTogetherAreNotTriedAgain(t *testing.T) {
+	refuse := func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		args := obj(must(js.Parse(r.GetArgumentsJson())))
+		if args.Get("progress") == nil || js.Nullish(args.Get("progress")) || js.Nullish(args.Get("channelId")) {
+			return gives("posted")(ctx, r, receive)
+		}
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
+			Content: "leave progress out", ErrorJson: `{"message":"leave progress out","conflictingArguments":["progress","channelId"]}`,
+		}}})
+	}
+	const wrong = `write {"channelId":"c","progress":"update","path":"%d"}`
+
+	t.Run("a call without one of them runs", func(t *testing.T) {
+		w := newWorld(t)
+		w.replies = []reply{
+			says("", fmt.Sprintf(wrong, 1)), says("", fmt.Sprintf(wrong, 2)),
+			says("", `write {"channelId":"c","path":"3"}`), says("", `write {"progress":"update","path":"4"}`), says("done"),
+		}
+		w.tools["write"] = refuse
+		w.start(w.request())
+		w.engine()
+		w.finished("done", "done")
+		w.equal(len(w.calls), 3)
+		w.equal(strings.Contains(w.sent(2), "tool: Tool call not executed: write already refused progress and channelId together"), true)
+		w.equal(strings.Count(w.sent(4), "tool: posted"), 2)
+	})
+
+	t.Run("a model that does not listen ends the turn", func(t *testing.T) {
+		w := newWorld(t)
+		for i := range 6 {
+			w.replies = append(w.replies, says("", fmt.Sprintf(wrong, i)))
+		}
+		w.tools["write"] = refuse
+		w.start(w.request())
+		w.engine()
+		w.finished("done", "tool_call_repeat_limit")
+		w.equal(len(w.calls), 1)
+		w.equal(len(w.requests), 4)
+	})
+}

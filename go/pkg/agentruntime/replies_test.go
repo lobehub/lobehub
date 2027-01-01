@@ -43,6 +43,9 @@ func limitsOf(state *js.Object, calls []any, finishReason string) (Limits, []any
 		if over.Stale {
 			entry.Set("kind", "stale")
 		}
+		if len(over.Conflict) > 0 {
+			entry.Set("conflict", anyOf(over.Conflict))
+		}
 		refused = append(refused, entry.Set("limit", over.Limit))
 	}
 	return limits, refused
@@ -63,7 +66,7 @@ func TestReplies(t *testing.T) {
 			for _, item := range array(in.Get("results")) {
 				call, result := js.AsObject(get(item, "call")), js.AsObject(get(item, "result"))
 				noted = append(noted, NoteFailure(guard, call, result))
-				step = append(step, ToolOutcome{Call: call, Success: result.Get("success") == true, Error: ErrorOf(result)})
+				step = append(step, ToolOutcome{Call: call, Success: result.Get("success") == true, Error: ErrorOf(result), Conflict: ConflictOf(result)})
 			}
 			after := any(CountFailures(guard, step))
 			if js.AsObject(after) == nil {

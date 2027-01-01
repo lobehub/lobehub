@@ -33,6 +33,13 @@ describe('resolveRejectedCopyKey', () => {
     );
   });
 
+  // Regression: the card printed "rejected: tool_call_budget_exceeded".
+  it('says a call the engine did not run was not run', () => {
+    expect(resolveRejectedCopyKey({ reason: 'tool_call_budget_exceeded' })).toBe(
+      'tool.intervention.toolNotRun',
+    );
+  });
+
   it('states a producer timeout as its own outcome, not as a user decision', () => {
     // A timeout is nobody's choice. Falling through to the skip or rejection
     // copy would tell the user they declined a question they never saw in time.

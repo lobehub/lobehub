@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -26,15 +27,20 @@ const (
 )
 
 // OverLimit is a call that must not run: its API used up its calls for the
-// run, or, when Stale, it keeps returning nothing new.
+// run, or, when Stale, it keeps returning nothing new. With a Conflict it sends
+// arguments together that its API already refused together.
 type OverLimit struct {
-	ID    string
-	Stale bool
-	Limit float64
+	ID       string
+	Stale    bool
+	Limit    float64
+	Conflict []string
 }
 
 func (o OverLimit) explain(call *js.Object) string {
 	api, limit := js.String(call.Get("apiName")), js.String(o.Limit)
+	if len(o.Conflict) > 0 {
+		return "Tool call not executed: " + api + " already refused " + together(o.Conflict) + ", and this call sends them together again. Leave out at least one of them, as the parameter descriptions say, then call it again. Changing other arguments does not help."
+	}
 	if o.Stale {
 		return "Tool call not executed: " + api + " was already called with these same arguments " + limit + " times in a row without returning anything new, and nothing else changed in between. Its results are in the conversation above. Do not call it again with these arguments: use those results, try a different approach, or answer now with what you have."
 	}
@@ -61,7 +67,7 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 	apiCalls := js.AsObject(guard.Get("apiCalls")).Clone()
 	var refused []OverLimit
 	var refusedCalls []*js.Object
-	overBudget := map[any]bool{}
+	unwanted := map[any]bool{}
 	for _, item := range calls {
 		call := js.AsObject(item)
 		limit, ok := callBudget(call, manifests)
@@ -73,16 +79,29 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		if apiCalls.Set(key, used); used > limit {
 			refused = append(refused, OverLimit{ID: js.String(call.Get("id")), Limit: limit})
 			refusedCalls = append(refusedCalls, call)
-			overBudget[call.Get("id")] = true
+			unwanted[call.Get("id")] = true
 		}
 	}
+	conflicting := map[any]bool{}
+	for _, item := range calls {
+		call := js.AsObject(item)
+		if unwanted[call.Get("id")] {
+			continue
+		}
+		if conflict := conflictIn(guard, call); conflict != nil {
+			refused = append(refused, OverLimit{ID: js.String(call.Get("id")), Conflict: conflict})
+			refusedCalls = append(refusedCalls, call)
+			conflicting[call.Get("id")] = true
+		}
+	}
+	maps.Copy(unwanted, conflicting)
 
 	results := recordResults(guard, messages)
 	pending := []any{}
 	stale := map[any]bool{}
 	for _, item := range calls {
 		call := js.AsObject(item)
-		if overBudget[call.Get("id")] {
+		if unwanted[call.Get("id")] {
 			continue
 		}
 		if repeats, ok := results.repeats(call); ok && repeats >= repeatLimit {
@@ -92,7 +111,7 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		}
 	}
 	for _, item := range calls {
-		if id := get(item, "id"); !overBudget[id] && !stale[id] {
+		if id := get(item, "id"); !unwanted[id] && !stale[id] {
 			pending = append(pending, id)
 		}
 	}
@@ -111,6 +130,8 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		limits.Stop = fmt.Sprintf("Stopped after %d tool calls were requested in one turn (limit %d).", len(calls), burstLimit)
 	case failing != "":
 		limits.Stop = failing
+	case rounds > ignoredRefusalLimit && len(refused[0].Conflict) > 0:
+		limits.Stop = text("Stopped after ", refusedCalls[0].Get("apiName"), " kept being called with ", together(refused[0].Conflict), ", which it refuses.")
 	case rounds > ignoredRefusalLimit && refused[0].Stale:
 		limits.Stop = text("Stopped after ", refusedCalls[0].Get("apiName"), " kept being called with the same arguments although it returned the same result each time.")
 	case rounds > ignoredRefusalLimit:
@@ -123,6 +144,9 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 	next := js.Obj("counts", counts)
 	if apiCalls.Len() > 0 {
 		next.Set("apiCalls", apiCalls)
+	}
+	if conflicts := guard.Get("argumentConflicts"); js.Truthy(conflicts) {
+		next.Set("argumentConflicts", conflicts)
 	}
 	if streaks := guard.Get("errorStreaks"); js.Truthy(streaks) {
 		next.Set("errorStreaks", streaks)

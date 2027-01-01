@@ -41,6 +41,7 @@ import {
   selectRunTools,
 } from '../utils/operationToolSet';
 import { selectSecurityBlacklist, selectUserInterventionConfig } from '../utils/stateSlots';
+import { buildArgumentConflictContent } from '../utils/toolArgumentConflict';
 import {
   buildStaleToolCallContent,
   buildToolCallBudgetContent,
@@ -700,12 +701,14 @@ export class GeneralChatAgent implements Agent {
               payload: {
                 blockedContentByCallId: Object.fromEntries(
                   overBudgetCalls.map((call) => {
-                    const { kind, limit } = budgetLimitByCallId.get(call.id)!;
+                    const { conflict, kind, limit } = budgetLimitByCallId.get(call.id)!;
                     return [
                       call.id,
-                      kind === 'stale'
-                        ? buildStaleToolCallContent(call, limit)
-                        : buildToolCallBudgetContent(call, limit),
+                      conflict
+                        ? buildArgumentConflictContent(call, conflict)
+                        : kind === 'stale'
+                          ? buildStaleToolCallContent(call, limit)
+                          : buildToolCallBudgetContent(call, limit),
                     ];
                   }),
                 ),

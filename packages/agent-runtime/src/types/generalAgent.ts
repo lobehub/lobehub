@@ -47,10 +47,16 @@ export interface GeneralAgentCallLLMResultPayload {
   /**
    * The calls in `toolsCalling` that exceed their API's
    * `maxCallsPerOperation`, with the limit they hit, or (`kind: 'stale'`)
-   * that keep returning the same result with nothing new in between. The
+   * that keep returning the same result with nothing new in between, or
+   * (`conflict`) that send arguments their API already refused together. The
    * agent answers them with a rejected tool result instead of dispatching them.
    */
-  overBudgetToolCalls?: Array<{ id: string; kind?: 'stale'; limit: number }>;
+  overBudgetToolCalls?: Array<{
+    conflict?: string[];
+    id: string;
+    kind?: 'stale';
+    limit: number;
+  }>;
   parentMessageId: string;
   result: { content: string; tool_calls: MessageToolCall[] };
   toolsCalling: ChatToolPayload[];

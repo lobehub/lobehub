@@ -1,13 +1,13 @@
 import { Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { AlertTriangle, CornerUpRight } from 'lucide-react';
+import { AlertTriangle, Ban, CornerUpRight } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { densityTokens } from '@/styles/density.stylex';
 
-import { resolveRejectedCopyKey } from './resolveRejectedCopyKey';
+import { isNotRunByEngine, resolveRejectedCopyKey } from './resolveRejectedCopyKey';
 
 const styles = stylex.create({
   container: { paddingBlock: '8px', paddingInline: '6px' },
@@ -46,6 +46,8 @@ const RejectedResponse = memo<RejectedResponseProps>(({ apiName, reason, skipped
       >
         {skipped || timedOut ? (
           <Icon color={cssVar.colorTextTertiary} icon={CornerUpRight} />
+        ) : isNotRunByEngine(reason) ? (
+          <Icon color={cssVar.colorTextTertiary} icon={Ban} />
         ) : (
           <Icon color={cssVar.colorWarning} icon={AlertTriangle} />
         )}

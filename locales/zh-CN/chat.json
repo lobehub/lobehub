@@ -3579,6 +3579,7 @@
   "tool.intervention.switchToAutoRunDesc": "批准本次调用，之后不再询问。必须确认的高风险操作仍会询问。",
   "tool.intervention.toolAbort": "你已取消本次工具调用",
   "tool.intervention.toolEnded": "本次工具调用已结束",
+  "tool.intervention.toolNotRun": "没有执行：再这样调用也不会有结果",
   "tool.intervention.toolRejected": "本次工具调用已被拒绝",
   "tool.intervention.toolSkipped": "你已跳过此步骤",
   "tool.intervention.viewParameters": "查看参数 ({{count}})",
