@@ -1,4 +1,5 @@
 import Foundation
+import StreamProtocol
 import Testing
 @testable import StreamHelper
 
@@ -141,13 +142,81 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
   defer { h.runtime.shutdown() }
   let app = try await h.attach()
   // sha256("secret") in hex
-  app.send(#"{"type":"viewers","viewers":{"air":{"grantedAt":1,"hash":"2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b","name":"Air"}}}"#)
+  app.send(#"{"type":"viewers","viewers":{"air":{"grantedAt":1,"hash":"2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b","name":"Air","publicKey":"K"}}}"#)
   try await Task.sleep(for: .milliseconds(50))
   app.close()
   try await eventually { !h.runtime.hasApp }
-  #expect(await h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: "secret") == .init(granted: true, credential: nil))
-  #expect(await h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: "wrong") == .init(granted: false, credential: nil))
-  #expect(await h.runtime.requestConsent(viewerDeviceId: "ipad", viewerName: "iPad", credential: "secret") == .init(granted: false, credential: nil))
+  let signed = ConsentIdentity(peerKey: "K", status: "verified")
+  #expect(await h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: "secret", identity: signed) == .init(granted: true, credential: nil))
+  #expect(await h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: "wrong", identity: signed) == .init(granted: false, credential: nil))
+  #expect(await h.runtime.requestConsent(viewerDeviceId: "ipad", viewerName: "iPad", credential: "secret", identity: signed) == .init(granted: false, credential: nil))
+  // The credential alone, or from another key: someone copied it.
+  #expect(await h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: "secret") == .init(granted: false, credential: nil))
+  #expect(await h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: "secret",
+                                         identity: ConsentIdentity(peerKey: "other", status: "changed")) == .init(granted: false, credential: nil))
+}
+
+@Test func signsThroughAnAppThatSaysItDoesAndNotOtherwise() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let app = try #require(AppClient(path: h.path))
+  app.send(#"{"type":"hello","appVersion":"2.4.0","protocol":\#(HelperProtocol.version),"features":["stream-identity"]}"#)
+  try await eventually { !app.received("welcome").isEmpty }
+  #expect(app.received("welcome").first?["features"] as? [String] == ["stream-identity"])
+  app.send(config)
+  try await eventually { h.runtime.ownDeviceId == "studio" }
+  #expect(h.runtime.signs && h.runtime.appPresent)
+
+  let fields = HelperSignFields(fingerprint: "sha-256 AB:CD", peerDeviceId: "air", role: .publisher, sessionId: "s1")
+  async let signed = h.runtime.sign(fields)
+  try await eventually { !app.received("sign-request").isEmpty }
+  let request = try #require(app.received("sign-request").first)
+  #expect((request["fields"] as? [String: String]) == ["fingerprint": "sha-256 AB:CD", "peerDeviceId": "air", "role": "publisher", "sessionId": "s1"])
+  let key = String(repeating: "A", count: 43), sig = String(repeating: "B", count: 86)
+  app.send(#"{"type":"sign-result","requestId":\#(request["requestId"] as! Int),"identity":{"publicKey":"\#(key)","sig":"\#(sig)","v":1}}"#)
+  #expect(await signed == StreamIdentity(publicKey: key, sig: sig))
+
+  // A viewer met for the first time is pinned here and handed to the app to keep.
+  #expect(h.runtime.check(peer: "air", key: key) == .new)
+  h.runtime.pin(peer: "air", key: key)
+  #expect(h.runtime.check(peer: "air", key: key) == .match)
+  #expect(h.runtime.check(peer: "air", key: nil) == .downgrade)
+  try await eventually { app.received("peer-identity").first?["publicKey"] as? String == key }
+
+  app.close()
+  try await eventually { !h.runtime.hasApp }
+  #expect(!h.runtime.appPresent)
+  #expect(await h.runtime.sign(fields) == nil)
+}
+
+@Test func anAppFromBeforeIdentitiesIsNeverAskedToSign() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let app = try await h.attach()
+  #expect(h.runtime.appPresent && !h.runtime.signs)
+  #expect(await h.runtime.sign(HelperSignFields(fingerprint: "sha-256 AB:CD", peerDeviceId: "air", role: .viewer, sessionId: "s")) == nil)
+  #expect(app.received("sign-request").isEmpty)
+}
+
+@Test func tellsTheViewerToShowItsDigitsWhenTheAppComparesThem() async throws {
+  final class Shown: @unchecked Sendable { var count = 0 }
+  let shown = Shown()
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let app = try #require(AppClient(path: h.path))
+  app.send(#"{"type":"hello","appVersion":"2.4.0","protocol":\#(HelperProtocol.version),"features":["stream-identity"]}"#)
+  try await eventually { !app.received("welcome").isEmpty }
+  let identity = ConsentIdentity(pairingCode: "503091", peerKey: "K", status: "verified")
+  async let answer = h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: nil, identity: identity,
+                                              onCode: { shown.count += 1 })
+  try await eventually { !app.received("consent-request").isEmpty }
+  let request = try #require(app.received("consent-request").first)
+  #expect((request["identity"] as? [String: String])?["pairingCode"] == "503091")
+  let id = request["requestId"] as! Int
+  app.send(#"{"type":"consent-progress","requestId":\#(id),"state":"confirm-code"}"#)
+  try await eventually { shown.count == 1 }
+  app.send(#"{"type":"consent-result","requestId":\#(id),"granted":true}"#)
+  #expect(await answer == .init(granted: true, credential: nil))
 }
 
 @Test func stopEndsEverySessionAndExits() async throws {

@@ -286,6 +286,12 @@ export class StreamingSessionManager {
           this.waitForPc(session);
           return;
         }
+        // The Mac's LobeHub is restarting: nobody there signs until it is back. Open again within
+        // the connect deadline, without waiting longer for it.
+        if (reason === 'publisher_app_away' && session.role === 'viewer') {
+          this.reopenSoon(session);
+          return;
+        }
         this.end(session, reason, false);
         return;
       }
@@ -549,6 +555,11 @@ export class StreamingSessionManager {
       () => this.end(session, this.failedToConnect(session, 'connect_timeout'), true),
       CONNECT_TIMEOUT_MS,
     );
+    this.reopenSoon(session);
+  }
+
+  /** Sends the same session's open again in a moment. */
+  private reopenSoon(session: Session) {
     clearTimeout(session.reopenTimer);
     session.reopenTimer = setTimeout(() => {
       if (!this.sessions.has(session.id)) return;

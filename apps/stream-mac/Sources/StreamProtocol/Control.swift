@@ -75,6 +75,8 @@ public enum ControlMessage: Equatable, Sendable {
     public struct Decoders: Codable, Equatable, Sendable { public var h264, hevc: Bool }
     public struct Viewport: Codable, Equatable, Sendable { public var height, width: Int }
     public var android: Bool?
+    /// The viewer trusts this Mac's changed identity key again: ask with the six digits.
+    public var confirmCode: Bool?
     public var decoders: Decoders
     public var `protocol`: Int
     public var unattendedCredential: String?
@@ -162,7 +164,8 @@ public enum ControlMessage: Equatable, Sendable {
     public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
   }
   public struct Consent: Codable, Equatable, Sendable {
-    public enum State: String, Codable, Sendable { case pending, granted, denied }
+    /// `confirm-code`: still pending, and the person at the Mac compares the six digits.
+    public enum State: String, Codable, Sendable { case pending, granted, denied, confirmCode = "confirm-code" }
     public var state: State
     public init(state: State) { self.state = state }
   }

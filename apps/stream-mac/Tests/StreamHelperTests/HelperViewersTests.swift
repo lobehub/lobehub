@@ -15,7 +15,7 @@ import Testing
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -60,7 +60,7 @@ import Testing
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, credential in
+  sessions.requestConsent = { _, _, credential, _, _ in
     seen.asked.append(credential)
     return ConsentResult(granted: true, credential: "new-credential")
   }
@@ -291,7 +291,7 @@ private func windowFrames(_ received: Received, _ windowId: UInt32) -> [ViewerLi
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -344,7 +344,7 @@ private func windowFrames(_ received: Received, _ windowId: UInt32) -> [ViewerLi
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -458,7 +458,7 @@ private final class SomeoneHere: @unchecked Sendable {
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -557,7 +557,7 @@ private func withProxyPair(installed: Bool = false, _ body: (BundledTestWindows,
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }

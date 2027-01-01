@@ -9,6 +9,16 @@ public struct ConsentAnswer: Equatable, Sendable {
   public init(granted: Bool, credential: String? = nil) { self.granted = granted; self.credential = credential }
 }
 
+/// One consent question, for a host that checks identities (the helper).
+public struct ConsentRequest: Sendable {
+  public var viewerName: String
+  public var credential: String?
+  /// The viewer trusts this Mac's changed key again: the person here is asked with the six digits.
+  public var confirmCode: Bool
+  /// The person here compares the six digits: the viewer shows its own.
+  public var showCode: @Sendable () -> Void
+}
+
 /// What is streamed, for the streaming indicator on this Mac.
 public struct PublishingSource: Equatable, Sendable {
   public var kind: String
@@ -18,6 +28,8 @@ public struct PublishingSource: Equatable, Sendable {
 public struct DesktopPublisherOptions: Sendable {
   /// Whether this viewer may see the desktop, presenting its unattended credential.
   public var requestConsent: @Sendable (_ viewerName: String, _ credential: String?) async -> ConsentAnswer
+  /// Asks in place of `requestConsent` when set, with what the viewer's hello says about the digits.
+  public var requestConsentWith: (@Sendable (ConsentRequest) async -> ConsentAnswer)?
   /// The input a source drives; nil leaves it view-only. `globalPoints` for a window's input.
   public var openInput: @Sendable (_ globalPoints: Bool) -> PointerKeyboard?
   /// The plan's relay bitrate, applied while the session goes through the relay.
@@ -317,9 +329,20 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.sendControl(.consent(.init(state: .pending)))
     let viewerName = hello?.viewerName ?? ""
     let credential = hello?.unattendedCredential
-    let ask = options.requestConsent
+    let confirmCode = hello?.confirmCode ?? false
+    let ask = options.requestConsent, askWith = options.requestConsentWith
+    let showCode: @Sendable () -> Void = { [weak self] in
+      self?.queue.async {
+        guard let self, !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: .confirmCode)))
+      }
+    }
     Task {
-      let answer = await ask(viewerName, credential)
+      let answer = if let askWith {
+        await askWith(ConsentRequest(viewerName: viewerName, credential: credential, confirmCode: confirmCode, showCode: showCode))
+      } else {
+        await ask(viewerName, credential)
+      }
       self.queue.async {
         guard !self.closed else { return }
         self.session.sendControl(.consent(.init(state: answer.granted ? .granted : .denied)))

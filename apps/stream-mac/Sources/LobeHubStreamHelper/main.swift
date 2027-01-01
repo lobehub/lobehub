@@ -98,9 +98,13 @@ screenGrant.onGranted = {
 }
 let menuBar = HelperMenuBar(disconnect: { runtime.endSession($0) }, takeBack: { runtime.takeBackWindows() })
 runtime.onIndicator = { indicator in DispatchQueue.main.async { menuBar.show(indicator) } }
-sessions.requestConsent = { viewerDeviceId, viewerName, credential in
-  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential)
+sessions.requestConsent = { viewerDeviceId, viewerName, credential, identity, onCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
+                               identity: identity, onCode: onCode)
 }
+// The app signs this Mac's descriptions for both roles; the runtime keeps the peers' keys.
+sessions.identity = runtime
+viewers.identity = runtime
 
 let viewerSocket = (socket as NSString).deletingLastPathComponent + "/viewer.sock"
 // The viewer template sits beside this helper in LobeHub.app/Contents/Helpers.
@@ -149,7 +153,7 @@ runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.sho
     }
   }
 }
-runtime.onOpenViewer = { deviceId, name, relayOnly, udid in openViewer(deviceId, name: name, relayOnly: relayOnly, udid: udid) }
+runtime.onOpenViewer = { deviceId, name, relayOnly, udid, _ in openViewer(deviceId, name: name, relayOnly: relayOnly, udid: udid) }
 // LobeHub Remote's home page: the person's computers, read with the sign-in LobeHub hands over.
 let homeFeed = HomeFeed()
 viewers.home = homeFeed

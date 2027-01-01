@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import StreamProtocol
 
 /// The helper's Device Gateway connection, as the runtime drives it.
 public protocol GatewayConnector: AnyObject, Sendable {
@@ -44,7 +45,7 @@ public struct HelperIndicator: Equatable, Sendable {
 /// only known unattended viewers), mirror the sessions into its streaming indicator, and outlive it
 /// only across a restart. `stop` ends everything; an app that does not come back within the grace
 /// period ends everything too; `retire` exits once the last session ends.
-public final class HelperRuntime: @unchecked Sendable {
+public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
   private let queue = DispatchQueue(label: "lobehub.stream.helper")
   private let socketPath: String
   private let helperVersion: String
@@ -67,7 +68,19 @@ public final class HelperRuntime: @unchecked Sendable {
   /// What other Macs issued this device (the app keeps them; the viewer apps' sessions use them).
   private var credentials: [String: String] = [:]
   private var pending: [Int: CheckedContinuation<ConsentResult, Never>] = [:]
-  private var pendingViewers: [Int: (deviceId: String, credential: String?)] = [:]
+  private var pendingViewers: [Int: (deviceId: String, credential: String?, identity: ConsentIdentity)] = [:]
+  /// Consent requests whose viewer is told to show the six digits once the app compares them.
+  private var pendingCodes: [Int: @Sendable () -> Void] = [:]
+  private var pendingSigns: [Int: CheckedContinuation<StreamIdentity?, Never>] = [:]
+  /// How long the app may take to sign before the description goes out unsigned.
+  private let signTimeout: TimeInterval
+  /// What the sessions' queues read without this queue: who this device is, whether the app is
+  /// there and signs, and the pinned keys.
+  private let identityLock = NSLock()
+  private var identityDeviceId: String?
+  private var identityAppPresent = false
+  private var identityAppSigns = false
+  private var peerRecords: [String: PeerIdentityRecord] = [:]
   private var nextRequestId = 1
   private var retiring = false
   private var exited = false
@@ -88,13 +101,14 @@ public final class HelperRuntime: @unchecked Sendable {
   /// The app asked to show another Mac (open-viewer).
   /// The app asked for the permissions window (in its language); called on the runtime's queue.
   public var onShowPermissions: (@Sendable (_ locale: String?) -> Void)?
-  public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool, _ udid: String?) -> Void)?
+  public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ relayOnly: Bool, _ udid: String?, _ retrust: Bool) -> Void)?
   /// The sign-in the app handed over changed (a new token included); nil when signed out.
   public var onGatewayConfig: (@Sendable (HelperGatewayConfig?) -> Void)?
 
   public init(socketPath: String, helperVersion: String, gateway: GatewayConnector, sessions: SessionHost,
-              graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone,
+              graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone, signTimeout: TimeInterval = 5,
               ending: @escaping @Sendable (String) -> Void = { _ in }, exit: @escaping @Sendable (Int32) -> Void) {
+    self.signTimeout = signTimeout
     self.socketPath = socketPath
     self.helperVersion = helperVersion
     self.gateway = gateway
@@ -142,21 +156,62 @@ public final class HelperRuntime: @unchecked Sendable {
   public func takeBackWindows() { queue.async { self.sessions.takeBackWindows() } }
 
   /// Whether `viewerDeviceId` may stream this Mac: the app asks its user (or knows the viewer);
-  /// without the app only a viewer holding a credential the app issued earlier gets in.
-  public func requestConsent(viewerDeviceId: String, viewerName: String, credential: String?) async -> ConsentResult {
+  /// without the app only a viewer holding a credential the app issued earlier, in a session it
+  /// signed with the key it was allowed with, gets in. `onCode`: the app compares the six digits.
+  public func requestConsent(viewerDeviceId: String, viewerName: String, credential: String?,
+                             identity: ConsentIdentity = ConsentIdentity(status: "unsigned"),
+                             onCode: @escaping @Sendable () -> Void = {}) async -> ConsentResult {
     await withCheckedContinuation { continuation in
       queue.async {
         guard let app = self.app else {
-          continuation.resume(returning: .init(granted: self.knows(viewerDeviceId, credential), credential: nil))
+          continuation.resume(returning: .init(granted: self.knows(viewerDeviceId, credential, identity), credential: nil))
           return
         }
         let id = self.nextRequestId
         self.nextRequestId += 1
         self.pending[id] = continuation
-        self.pendingViewers[id] = (viewerDeviceId, credential)
-        self.send(.consentRequest(requestId: id, viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential), to: app)
+        self.pendingViewers[id] = (viewerDeviceId, credential, identity)
+        self.pendingCodes[id] = onCode
+        let signs = self.identityLock.withLock { self.identityAppSigns }
+        self.send(.consentRequest(requestId: id, viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
+                                  identity: signs ? identity : nil), to: app)
       }
     }
+  }
+
+  // MARK: - StreamIdentityAuthority (any queue)
+
+  public var ownDeviceId: String? { identityLock.withLock { identityDeviceId } }
+  public var signs: Bool { identityLock.withLock { identityAppPresent && identityAppSigns } }
+  public var appPresent: Bool { identityLock.withLock { identityAppPresent } }
+
+  public func sign(_ fields: HelperSignFields) async -> StreamIdentity? {
+    await withCheckedContinuation { continuation in
+      queue.async {
+        guard let app = self.app, self.signs else { return continuation.resume(returning: nil) }
+        let id = self.nextRequestId
+        self.nextRequestId += 1
+        self.pendingSigns[id] = continuation
+        self.send(.signRequest(requestId: id, fields: fields), to: app)
+        self.queue.asyncAfter(deadline: .now() + self.signTimeout) { self.pendingSigns.removeValue(forKey: id)?.resume(returning: nil) }
+      }
+    }
+  }
+
+  public func check(peer: String, key: String?) -> PeerKeyCheck {
+    guard let record = identityLock.withLock({ peerRecords[peer] }) else { return key == nil ? .unsigned : .new }
+    guard let key else { return .downgrade }
+    return record.publicKey == key ? .match : .changed
+  }
+
+  public func pin(peer: String, key: String) {
+    let pinned = identityLock.withLock { () -> Bool in
+      guard peerRecords[peer] == nil else { return false }
+      peerRecords[peer] = PeerIdentityRecord(pinnedAt: (Date().timeIntervalSince1970 * 1000).rounded(), publicKey: key, verified: "tofu")
+      return true
+    }
+    guard pinned else { return }
+    queue.async { if let app = self.app, self.signs { self.send(.peerIdentity(deviceId: peer, publicKey: key), to: app) } }
   }
 
   /// A permission arrived that only a new process gets: the viewers are told to open again, and this
@@ -191,8 +246,8 @@ public final class HelperRuntime: @unchecked Sendable {
   }
 
   private func handle(_ message: AppToHelper, from link: LineLink) {
-    if case let .hello(_, version) = message {
-      send(.welcome(helperVersion: helperVersion, pid: getpid(), protocol: HelperProtocol.version), to: link)
+    if case let .hello(_, version, features) = message {
+      send(.welcome(helperVersion: helperVersion, pid: getpid(), protocol: HelperProtocol.version, features: HelperProtocol.features), to: link)
       guard version == HelperProtocol.version else {
         // The app runs other code and starts a matching helper once this one is gone.
         link.close()
@@ -201,6 +256,10 @@ public final class HelperRuntime: @unchecked Sendable {
       }
       if let previous = app, previous !== link { previous.close() }
       app = link
+      identityLock.withLock {
+        identityAppPresent = true
+        identityAppSigns = features?.contains("stream-identity") == true
+      }
       graceTimer?.cancel()
       send(.gatewayStatus(ready: ready), to: link)
       send(.publishing(sessions.publishing), to: link)
@@ -222,9 +281,13 @@ public final class HelperRuntime: @unchecked Sendable {
       for (deviceId, credential) in unsent { send(.viewerCredential(deviceId: deviceId, credential: credential), to: link) }
     case let .consentResult(id, granted, credential):
       pendingViewers[id] = nil
+      pendingCodes[id] = nil
       pending.removeValue(forKey: id)?.resume(returning: .init(granted: granted, credential: credential))
+    case let .consentProgress(id, state): if state == "confirm-code" { pendingCodes[id]?() }
+    case let .peerIdentities(next): identityLock.withLock { peerRecords = next }
+    case let .signResult(id, identity, _): pendingSigns.removeValue(forKey: id)?.resume(returning: identity)
     case let .endSession(id): sessions.end(sessionId: id)
-    case let .openViewer(deviceId, name, relayOnly, udid): onOpenViewer?(deviceId, name, relayOnly ?? false, udid)
+    case let .openViewer(deviceId, name, relayOnly, udid, retrust): onOpenViewer?(deviceId, name, relayOnly ?? false, udid, retrust ?? false)
     case let .showPermissions(locale): onShowPermissions?(locale)
     case .keep: break // The app is restarting; the grace period covers its absence.
     case .stop:
@@ -243,6 +306,7 @@ public final class HelperRuntime: @unchecked Sendable {
   private func follow(_ next: HelperGatewayConfig?) {
     defer {
       config = next
+      identityLock.withLock { identityDeviceId = next?.deviceId }
       onGatewayConfig?(next)
     }
     guard let next else {
@@ -260,13 +324,20 @@ public final class HelperRuntime: @unchecked Sendable {
   private func detach(_ link: LineLink) {
     guard link === app else { return }
     app = nil
+    identityLock.withLock {
+      identityAppPresent = false
+      identityAppSigns = false
+    }
     // Requests the app never answered fall back to what the helper knows on its own.
     for (id, continuation) in pending {
       let viewer = pendingViewers[id]
-      continuation.resume(returning: .init(granted: viewer.map { knows($0.deviceId, $0.credential) } ?? false, credential: nil))
+      continuation.resume(returning: .init(granted: viewer.map { knows($0.deviceId, $0.credential, $0.identity) } ?? false, credential: nil))
     }
     pending = [:]
     pendingViewers = [:]
+    pendingCodes = [:]
+    for continuation in pendingSigns.values { continuation.resume(returning: nil) }
+    pendingSigns = [:]
     startGrace()
     indicate()
   }
@@ -301,8 +372,11 @@ public final class HelperRuntime: @unchecked Sendable {
     if retiring && idle { finish() }
   }
 
-  private func knows(_ deviceId: String, _ credential: String?) -> Bool {
-    guard let credential, let viewer = viewers[deviceId] else { return false }
+  /// A viewer the app allowed from now on, presenting its credential in a session it signed with the
+  /// key it was allowed with.
+  private func knows(_ deviceId: String, _ credential: String?, _ identity: ConsentIdentity) -> Bool {
+    guard let credential, let viewer = viewers[deviceId], identity.status == "verified",
+          let key = viewer.publicKey, key == identity.peerKey else { return false }
     let digest = SHA256.hash(data: Data(credential.utf8)).map { String(format: "%02x", $0) }.joined()
     // Constant-time compare: the hash comes from the app, the credential from the network.
     let expected = Array(viewer.hash.utf8), presented = Array(digest.utf8)

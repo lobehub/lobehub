@@ -20,7 +20,7 @@ func aViewerSeesABootedSimulatorWithItsBody() async throws {
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: false, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: false, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -122,7 +122,7 @@ func aViewerSeesABootedSimulatorWithItsBody() async throws {
       DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
     })
     sessions.bindAddress = "127.0.0.1"
-    sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+    sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
     relay.viewers = viewers
     relay.sessions = sessions
     defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }

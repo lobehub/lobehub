@@ -52,6 +52,9 @@ public final class HelperViewers: @unchecked Sendable {
     didSet { wireSystemKeys() }
   }
 
+  /// Signs this Mac's answers and keeps the publishers' keys; nil views unsigned, as before identities.
+  public weak var identity: (any StreamIdentityAuthority)?
+
   public let queue = DispatchQueue(label: "lobehub.stream.helper.viewers")
   private let send: @Sendable (StreamSignal) -> Void
   private let timing: Timing
@@ -133,7 +136,7 @@ public final class HelperViewers: @unchecked Sendable {
         return
       }
       if message.type == "open", let deviceId = message.deviceId {
-        open(deviceId, relayOnly: message.relayOnly ?? false, main: message.main ?? true, link: link)
+        open(deviceId, relayOnly: message.relayOnly ?? false, main: message.main ?? true, retrust: message.retrust ?? false, link: link)
         if let bundleId = message.bundleId, let session = linkSession[key].flatMap({ sessions[$0] }) { session.linkBundles[key] = bundleId }
         return
       }
@@ -142,9 +145,13 @@ public final class HelperViewers: @unchecked Sendable {
       case "control":
         if let data = message.message?.data, var control = StreamProtocol.parseControl(data) {
           if routeWindow(control, from: key, in: session, viewer: viewer) { return }
-          // A Mac that allowed this device from now on lets it in on the credential it issued.
-          if case var .hello(hello) = control, hello.unattendedCredential == nil, let kept = credential?(session.peer) {
-            hello.unattendedCredential = kept
+          // A Mac that allowed this device from now on lets it in on the credential it issued, once
+          // it proved it holds the key pinned for it; one trusted again is asked with the digits.
+          if case var .hello(hello) = control {
+            if hello.unattendedCredential == nil, session.identity.trusted, let kept = credential?(session.peer) {
+              hello.unattendedCredential = kept
+            }
+            if session.retrust { hello.confirmCode = true }
             control = .hello(hello)
           }
           viewer.sendControl(control)
@@ -243,7 +250,7 @@ public final class HelperViewers: @unchecked Sendable {
     }
   }
 
-  private func open(_ deviceId: String, relayOnly: Bool, main: Bool, link: FrameSocket) {
+  private func open(_ deviceId: String, relayOnly: Bool, main: Bool, retrust: Bool, link: FrameSocket) {
     let key = ObjectIdentifier(link)
     if let existing = sessions.values.first(where: { $0.peer == deviceId }) {
       existing.links[key] = link
@@ -255,9 +262,17 @@ public final class HelperViewers: @unchecked Sendable {
       // A viewer app joining a running session needs a keyframe to start decoding.
       if main { existing.viewer?.requestKeyframe() }
       if existing.viewer?.controlOpen == true { link.send(ViewerLinkMessage(type: "control-open").frame()) }
+      if let frame = identityFrame(existing) { link.send(frame) }
       return
     }
     let session = Session(id: UUID().uuidString.lowercased(), peer: deviceId, relayOnly: relayOnly)
+    session.retrust = retrust
+    session.identity = SessionIdentityGate(sessionId: session.id, peer: deviceId, role: .viewer, authority: identity,
+                                           queue: queue, send: send)
+    session.identity.onSigned = { [weak self, weak session] in
+      guard let self, let session, let frame = self.identityFrame(session) else { return }
+      for link in session.links.values { link.send(frame) }
+    }
     session.links[key] = link
     if main { session.mainLinks.insert(key) }
     linkSession[key] = session.id
@@ -283,8 +298,15 @@ public final class HelperViewers: @unchecked Sendable {
       guard session.viewer == nil else { return }
       start(session, message)
     case "offer", "answer", "candidate":
-      if let viewer = session.viewer { apply(message, to: viewer, relayOnly: session.relayOnly) } else { session.pending.append(message) }
+      if let viewer = session.viewer { apply(message, to: viewer, in: session) } else { session.pending.append(message) }
     case "close": finish(session, reason: "peer_closed", notifyPeer: false)
+    case "reject" where message.rejectReason == "publisher_app_away":
+      // The Mac's LobeHub is restarting and nobody there signs: open again within the connect deadline.
+      let id = session.id, peer = session.peer
+      queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+        guard let self, self.sessions[id] != nil else { return }
+        self.send(StreamSignal(kind: "open", sessionId: id, targetDeviceId: peer))
+      }
     case "reject": finish(session, reason: message.rejectReason ?? "rejected", notifyPeer: false)
     default: break
     }
@@ -305,14 +327,15 @@ public final class HelperViewers: @unchecked Sendable {
     log?("stream viewer \(session.id): \(servers.count) ICE server(s)\(message.relayUnavailable == true ? ", no relay" : "")")
     let id = session.id, peer = session.peer
     // Relay only: neither end learns a direct address of the other, so the two can meet only via TURN.
-    viewer.onLocalDescription = { [send] sdp, type in
+    let gate = session.identity!
+    viewer.onLocalDescription = { [queue] sdp, type in
       let sdp = relayOnly ? RelayOnly.strip(sdp: sdp) : sdp
-      send(StreamSignal(kind: type == "offer" ? "offer" : "answer", payload: .object(["sdp": .string(sdp), "type": .string(type)]),
-                        sessionId: id, targetDeviceId: peer))
+      queue.async { gate.sendDescription(sdp: sdp, type: type) }
     }
-    viewer.onLocalCandidate = { [send] candidate, mid in
+    viewer.onLocalCandidate = { [queue] candidate, mid in
       if relayOnly, !RelayOnly.allows(candidate: candidate) { return }
-      send(StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]), sessionId: id, targetDeviceId: peer))
+      let signal = StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]), sessionId: id, targetDeviceId: peer)
+      queue.async { gate.sendCandidate(signal) }
     }
     viewer.onState = { [weak self] state in self?.queue.async { self?.stateChanged(id, state) } }
     viewer.onAccessUnit = { [weak self] received in
@@ -334,7 +357,7 @@ public final class HelperViewers: @unchecked Sendable {
         guard let self else { return }
         // Kept by the app, never shown to the viewer apps.
         if case let .unattendedCredential(issued) = control {
-          if let session = self.sessions[id] { self.onCredential?(session.peer, issued.credential) }
+          if let session = self.sessions[id], session.identity.trusted { self.onCredential?(session.peer, issued.credential) }
           return
         }
         self.windowControl(id, control)
@@ -384,14 +407,24 @@ public final class HelperViewers: @unchecked Sendable {
       }
     }
     viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.filesFromPublisher(id, binary, data) } }
-    for held in session.pending { apply(held, to: viewer, relayOnly: relayOnly) }
+    let held = session.pending
     session.pending = []
+    for message in held where sessions[session.id] != nil { apply(message, to: viewer, in: session) }
     broadcast(session, state: "connecting")
   }
 
-  private func apply(_ message: StreamSignalDelivery, to viewer: ViewerSession, relayOnly: Bool) {
+  private func apply(_ message: StreamSignalDelivery, to viewer: ViewerSession, in session: Session) {
+    let relayOnly = session.relayOnly
     switch message.kind {
     case "offer", "answer":
+      // Only a description the publisher signed with the key pinned for it reaches the PeerConnection.
+      switch session.identity.check(message.payload) {
+      case .invalid: return finish(session, reason: "identity_invalid", notifyPeer: true)
+      case .stoppedSigning: return finish(session, reason: "identity_changed", notifyPeer: true)
+      case .accepted(.changed) where !session.retrust: return finish(session, reason: "identity_changed", notifyPeer: true)
+      case .accepted:
+        if let frame = identityFrame(session) { for link in session.links.values { link.send(frame) } }
+      }
       if let sdp = message.payload?["sdp"]?.string {
         viewer.setRemoteDescription(sdp: relayOnly ? RelayOnly.strip(sdp: sdp) : sdp, type: message.kind)
       }
@@ -465,6 +498,13 @@ public final class HelperViewers: @unchecked Sendable {
       iconWaits[request.bundleId] = nil
       finish(request)
     }
+  }
+
+  /// What the viewer apps show of the publisher's identity; nil while none of its offers was checked.
+  private func identityFrame(_ session: Session) -> ViewerLinkFrame? {
+    guard session.identity.active, let identity = session.identity.identity else { return nil }
+    return ViewerLinkMessage(type: "identity", state: identity.status, sessionId: session.id,
+                             pairingCode: session.identity.pairingCode).frame()
   }
 
   private func forwardMain(_ id: String, _ frame: ViewerLinkFrame) {

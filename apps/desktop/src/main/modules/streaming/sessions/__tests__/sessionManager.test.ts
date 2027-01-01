@@ -99,6 +99,26 @@ describe('StreamingSessionManager', () => {
       expect(ended).toEqual([{ reason: 'remote_control_declined', sessionId }]);
     });
 
+    it('opens again while the Mac is away from its app, within the connect deadline', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      const away = () =>
+        gateway.deliver({
+          fromDeviceId: 'mac',
+          kind: 'reject',
+          payload: { reason: 'publisher_app_away' },
+          sessionId,
+        });
+      away();
+      expect(ended).toEqual([]);
+      vi.advanceTimersByTime(2000);
+      expect(gateway.sent.filter((signal) => signal.kind === 'open')).toHaveLength(2);
+      // Unlike a PC asking its user, an app that never comes back runs out the connect clock.
+      away();
+      vi.advanceTimersByTime(29_000);
+      expect(ended).toEqual([{ reason: 'connect_timeout', sessionId }]);
+    });
+
     it('gives up waiting once the PC stops answering that it asks', () => {
       const { sessionId } = manager.openViewer('pc');
       gateway.deliver({ fromDeviceId: 'pc', iceServers: ICE, kind: 'ice_servers', sessionId });
