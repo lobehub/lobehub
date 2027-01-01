@@ -1,16 +1,10 @@
 'use client';
 
 import { agentDisplayName, type InboundWebhookItem } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
+import { Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import {
-  ArrowDownIcon,
-  BotIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  PencilIcon,
-} from 'lucide-react';
+import { BotIcon, ChevronDownIcon, ChevronRightIcon, PencilIcon } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -33,7 +27,7 @@ const styles = stylex.create({
     paddingInline: '12px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
+    borderColor: cssVar.colorFill,
     borderRadius: cssVar.borderRadiusLG,
     backgroundColor: cssVar.colorBgContainer,
   },
@@ -43,30 +37,14 @@ const styles = stylex.create({
     minInlineSize: 0,
     marginInlineStart: { default: 0, [NARROW]: '32px' },
   },
-  connector: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    paddingBlock: '4px',
-    paddingInlineStart: '20px',
-    fontSize: '12px',
-    lineHeight: 1.4,
-    color: cssVar.colorTextTertiary,
+  chevron: {
+    stroke: cssVar.colorTextTertiary,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    strokeWidth: 1.35,
   },
-  connectorIcon: {
-    flex: 'none',
-    color: cssVar.colorTextQuaternary,
-  },
-  connectorLine: {
-    inlineSize: '1px',
-    blockSize: '14px',
-    backgroundColor: cssVar.colorBorder,
-  },
-  connectorLinePaused: {
-    backgroundColor: 'transparent',
-    borderInlineStartWidth: '1px',
-    borderInlineStartStyle: 'dashed',
-    borderInlineStartColor: cssVar.colorBorder,
+  chevronPaused: {
+    stroke: cssVar.colorTextQuaternary,
   },
   container: { containerType: 'inline-size', minInlineSize: 0 },
   delivered: { stroke: cssVar.colorSuccess },
@@ -80,47 +58,12 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: { default: '48px', [NARROW]: '16px' },
   },
-  flowColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    minInlineSize: 0,
+  diagramCascade: {
+    alignItems: 'start',
   },
-  flowEntry: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '12px',
-    minInlineSize: 0,
-    paddingBlock: '12px',
-    paddingInline: '16px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorder,
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorBgContainer,
-  },
-  flowEntryButton: {
+  editable: {
     cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '12px',
-    inlineSize: '100%',
-    minInlineSize: 0,
-    padding: 0,
-    borderWidth: 0,
-    borderStyle: 'none',
-    borderColor: 'currentcolor',
-    font: 'inherit',
-    color: { 'default': cssVar.colorText, ':hover': cssVar.colorLink },
-    textAlign: 'start',
-    backgroundColor: 'transparent',
-  },
-  flowEntryStatic: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '12px',
-    minInlineSize: 0,
+    backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillQuaternary },
   },
   flowing: {
     strokeDasharray: '4 4',
@@ -135,11 +78,6 @@ const styles = stylex.create({
     whiteSpace: 'nowrap',
   },
   muted: { fontSize: '12px', color: cssVar.colorTextSecondary },
-  mutedHint: {
-    flex: 'none',
-    fontSize: '12px',
-    color: cssVar.colorTextTertiary,
-  },
   node: {
     display: 'flex',
     flexDirection: 'column',
@@ -157,6 +95,7 @@ const styles = stylex.create({
     lineHeight: 1.5,
     color: cssVar.colorText,
     textAlign: 'start',
+    backgroundColor: cssVar.colorBgContainer,
   },
   paused: {
     borderStyle: 'dashed',
@@ -168,7 +107,7 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: '6px',
     maxInlineSize: '100%',
-    fontSize: '14px',
+    fontSize: '15px',
     fontWeight: 600,
   },
   taskLabel: {
@@ -192,13 +131,7 @@ const styles = stylex.create({
 });
 
 export interface RouteGraphBranchNode {
-  /** Label shown on the downward flow connector leading into this step (flowchart mode). */
-  connectorLabel?: string;
-  /** Render the incoming connector dashed (e.g. when the previous step is paused/skipped). */
-  connectorPaused?: boolean;
   content: ReactNode;
-  /** Optional fold/expand control rendered along the spine right before this step. */
-  foldControl?: ReactNode;
   id: string;
   paused?: boolean;
   separated?: boolean;
@@ -209,21 +142,15 @@ interface RouteGraphProps {
   branches: RouteGraphBranchNode[];
   delivered?: boolean;
   pending?: boolean;
-  task?: {
-    canEdit: boolean;
-    editor?: ReactNode;
-    expanded: boolean;
-    flowHint?: string;
-    instructions: string;
-    onToggle: () => void;
-  };
+  task?: { canEdit: boolean; expanded: boolean; instructions: string; onToggle: () => void };
 }
 
 /**
- * - With `task` (Webhook configuration): renders a top-to-bottom sequential decision flowchart
- *   where requests start at the trigger card, step down through each rule when unmatched (`↓`),
- *   and deliver horizontally (`→`) when matched.
- * - Without `task` (Delivery log call path): renders the agent-to-channels parallel receipt wires.
+ * Two-column Magpie-style routing stage:
+ * - When `task` has 2+ branches (piecewise `if / else-if / else` config): enters the first rule
+ *   and cascades top-to-bottom down a sequential trunk wire with downward fallthrough chevrons.
+ * - Otherwise (single unconditional branch or `DeliveryLog` parallel receipts): fans out directly
+ *   from the hub center via cubic Bezier wires.
  */
 const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphProps) => {
   const { t } = useTranslation('agent');
@@ -231,14 +158,14 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
   const agentName = agentDisplayName(agent, t('webhook.untitledAgent'));
   const instructions = task?.instructions.trim();
   const canExpand = Boolean(task && (task.canEdit || instructions));
+  const cascade = Boolean(task) && branches.length > 1;
+  const allPaused = branches.length > 0 && branches.every((b) => b.paused);
 
   useLayoutEffect(() => {
-    if (task) return;
     const root = graph.current;
     if (!root) return;
     const svg = root.querySelector('svg[data-wires]');
     if (!svg) return;
-    const paths = svg.querySelectorAll('path');
     const nodes = root.querySelectorAll('[data-node]');
     const draw = () => {
       const box = root.getBoundingClientRect();
@@ -252,11 +179,71 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
           bottom: y + rect.height,
           left: x,
           right: x + rect.width,
+          top: y,
           y: y + rect.height / 2,
         };
       });
-      if (!hub) return;
+      if (!hub || !targets.length) return;
       const rtl = getComputedStyle(root).direction === 'rtl';
+
+      if (cascade) {
+        const stem = svg.querySelector<SVGPathElement>('path[data-stem]');
+        const dir = rtl ? -1 : 1;
+        const start = rtl ? hub.left : hub.right;
+        const end0 = rtl ? targets[0].right : targets[0].left;
+        const stacked = rtl ? end0 > start : end0 < start;
+        const radius = 8;
+        const trunkX = stacked ? end0 + (rtl ? 16 : -16) : (start + end0) / 2;
+
+        if (stacked) {
+          stem?.setAttribute('d', `M${trunkX} ${hub.bottom} V${targets[0].y}`);
+          svg
+            .querySelector<SVGPathElement>('path[data-arm="0"]')
+            ?.setAttribute(
+              'd',
+              `M${trunkX} ${targets[0].y - radius} Q${trunkX} ${targets[0].y} ${end0} ${targets[0].y}`,
+            );
+        } else {
+          const attachY = Math.min(Math.max(targets[0].y, hub.top + 14), hub.bottom - 14);
+          const stemMid = (start + trunkX) / 2;
+          stem?.setAttribute(
+            'd',
+            Math.abs(attachY - targets[0].y) < 1
+              ? `M${start} ${targets[0].y} L${trunkX} ${targets[0].y}`
+              : `M${start} ${attachY} C${stemMid} ${attachY} ${stemMid} ${targets[0].y} ${trunkX} ${targets[0].y}`,
+          );
+          svg
+            .querySelector<SVGPathElement>('path[data-arm="0"]')
+            ?.setAttribute('d', `M${trunkX} ${targets[0].y} L${end0} ${targets[0].y}`);
+        }
+
+        for (let index = 1; index < targets.length; index++) {
+          const prev = targets[index - 1];
+          const target = targets[index];
+          const end = rtl ? target.right : target.left;
+          const isLast = index === targets.length - 1;
+          const midY = (prev.y + target.y) / 2;
+
+          svg
+            .querySelector<SVGPathElement>(`path[data-trunk="${index}"]`)
+            ?.setAttribute('d', `M${trunkX} ${prev.y} V${isLast ? target.y - radius : target.y}`);
+          svg
+            .querySelector<SVGPathElement>(`path[data-arm="${index}"]`)
+            ?.setAttribute(
+              'd',
+              `M${trunkX} ${target.y - radius} Q${trunkX} ${target.y} ${trunkX + dir * radius} ${target.y} L${end} ${target.y}`,
+            );
+          svg
+            .querySelector<SVGPathElement>(`path[data-chevron="${index}"]`)
+            ?.setAttribute(
+              'd',
+              `M${trunkX - 3.25} ${midY - 1.75} L${trunkX} ${midY + 2} L${trunkX + 3.25} ${midY - 1.75}`,
+            );
+        }
+        return;
+      }
+
+      const paths = svg.querySelectorAll('path[data-wire]');
       for (const [index, target] of targets.entries()) {
         const start = rtl ? hub.left : hub.right;
         const end = rtl ? target.right : target.left;
@@ -274,120 +261,99 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
     observer.observe(root);
     nodes.forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [branches, task]);
+  }, [branches, cascade]);
 
-  if (task) {
-    const entryHeader = (
-      <>
-        <Flexbox gap={4} style={{ minWidth: 0 }}>
-          <span {...stylex.props(styles.muted)}>{t('webhook.details.trigger')}</span>
-          <span {...stylex.props(styles.task)}>
-            <span {...stylex.props(styles.taskLabel)}>
-              {instructions || t('webhook.details.defaultTask')}
-            </span>
-            {canExpand && (
-              <Icon
-                className={stylex.props(styles.muted).className}
-                size={ICON_SIZE.xs}
-                icon={
-                  task.expanded ? ChevronDownIcon : task.canEdit ? PencilIcon : ChevronRightIcon
-                }
-              />
-            )}
-          </span>
-        </Flexbox>
-        {task.flowHint && <span {...stylex.props(styles.mutedHint)}>{task.flowHint}</span>}
-      </>
-    );
-
-    return (
-      <div {...stylex.props(styles.container)}>
-        <div {...stylex.props(styles.flowColumn)}>
-          <div {...stylex.props(styles.flowEntry)}>
-            {canExpand ? (
-              <button
-                aria-expanded={task.expanded}
-                type={'button'}
-                title={t(
-                  task.canEdit ? 'webhook.form.instructions.label' : 'webhook.details.instructions',
-                )}
-                {...stylex.props(styles.flowEntryButton)}
-                onClick={task.onToggle}
-              >
-                {entryHeader}
-              </button>
-            ) : (
-              <div {...stylex.props(styles.flowEntryStatic)}>{entryHeader}</div>
-            )}
-            {task.expanded && task.editor}
-          </div>
-
-          {branches.map(({ connectorLabel, connectorPaused, content, foldControl, id, paused }) => (
-            <div key={id} {...stylex.props(styles.flowColumn)}>
-              {foldControl && (
-                <div {...stylex.props(styles.connector)}>
-                  <span {...stylex.props(styles.connectorLine, styles.connectorLinePaused)} />
-                  {foldControl}
-                </div>
-              )}
-              {connectorLabel && (
-                <div {...stylex.props(styles.connector)}>
-                  <span
-                    {...stylex.props(
-                      styles.connectorLine,
-                      connectorPaused && styles.connectorLinePaused,
-                    )}
-                  />
-                  <Icon
-                    className={stylex.props(styles.connectorIcon).className}
-                    icon={ArrowDownIcon}
-                    size={ICON_SIZE.xs}
-                  />
-                  <span>{connectorLabel}</span>
-                </div>
-              )}
-              <div {...stylex.props(styles.branch, paused && styles.paused)}>{content}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
+  const hubContent = task ? (
+    <>
+      <span {...stylex.props(styles.muted)}>{t('webhook.details.trigger')}</span>
+      <span {...stylex.props(styles.task)}>
+        <span {...stylex.props(styles.taskLabel)}>
+          {instructions || t('webhook.details.defaultTask')}
+        </span>
+        {canExpand && (
+          <Icon
+            className={stylex.props(styles.muted).className}
+            icon={task.expanded ? ChevronDownIcon : task.canEdit ? PencilIcon : ChevronRightIcon}
+            size={ICON_SIZE.xs}
+          />
+        )}
+      </span>
+    </>
+  ) : (
+    <span {...stylex.props(styles.agent)}>
+      {agent ? (
+        <AgentAvatar
+          agentId={agent.id}
+          avatar={agent.avatar}
+          background={agent.backgroundColor ?? undefined}
+          name={agentName}
+          size={24}
+        />
+      ) : (
+        <Icon icon={BotIcon} />
+      )}
+      <span title={agentName} {...stylex.props(styles.label)}>
+        {agentName}
+      </span>
+    </span>
+  );
 
   return (
     <div {...stylex.props(styles.container)}>
-      <div ref={graph} {...stylex.props(styles.diagram)}>
+      <div ref={graph} {...stylex.props(styles.diagram, cascade && styles.diagramCascade)}>
         <svg aria-hidden data-wires {...stylex.props(styles.wires)}>
-          {branches.map(({ id, paused }) => (
-            <path
-              key={id}
-              strokeDasharray={paused ? '4 4' : undefined}
-              {...stylex.props(
-                pending && styles.waiting,
-                delivered && styles.delivered,
-                pending && styles.flowing,
-              )}
-            />
-          ))}
-        </svg>
-        <div data-node {...stylex.props(styles.node)}>
-          <span {...stylex.props(styles.agent)}>
-            {agent ? (
-              <AgentAvatar
-                agentId={agent.id}
-                avatar={agent.avatar}
-                background={agent.backgroundColor ?? undefined}
-                name={agentName}
-                size={24}
+          {cascade ? (
+            <>
+              <path data-stem strokeDasharray={allPaused ? '4 4' : undefined} />
+              <path data-arm={0} strokeDasharray={branches[0]?.paused ? '4 4' : undefined} />
+              {branches.slice(1).map((branch, offset) => {
+                const index = offset + 1;
+                const anyActiveBelow = branches.slice(index).some((b) => !b.paused);
+                return (
+                  <g key={branch.id}>
+                    <path data-trunk={index} strokeDasharray={anyActiveBelow ? undefined : '4 4'} />
+                    <path data-arm={index} strokeDasharray={branch.paused ? '4 4' : undefined} />
+                    <path
+                      data-chevron={index}
+                      {...stylex.props(styles.chevron, !anyActiveBelow && styles.chevronPaused)}
+                    />
+                  </g>
+                );
+              })}
+            </>
+          ) : (
+            branches.map(({ id, paused }) => (
+              <path
+                data-wire
+                key={id}
+                strokeDasharray={paused ? '4 4' : undefined}
+                {...stylex.props(
+                  pending && styles.waiting,
+                  delivered && styles.delivered,
+                  pending && styles.flowing,
+                )}
               />
-            ) : (
-              <Icon icon={BotIcon} />
+            ))
+          )}
+        </svg>
+        {task && canExpand ? (
+          <button
+            data-node
+            aria-expanded={task.expanded}
+            type={'button'}
+            title={t(
+              task.canEdit ? 'webhook.form.instructions.label' : 'webhook.details.instructions',
             )}
-            <span title={agentName} {...stylex.props(styles.label)}>
-              {agentName}
-            </span>
-          </span>
-        </div>
+            {...stylex.props(styles.node, styles.editable)}
+            onClick={task.onToggle}
+          >
+            {hubContent}
+          </button>
+        ) : (
+          <div data-node {...stylex.props(styles.node)}>
+            {hubContent}
+          </div>
+        )}
         <div {...stylex.props(styles.branches)}>
           {branches.map(({ content, id, paused, separated }) => (
             <div
