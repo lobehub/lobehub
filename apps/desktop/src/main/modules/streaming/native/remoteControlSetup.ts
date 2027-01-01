@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import { REMOTE_CONTROL_SERVICE, type RemoteControlServiceState } from './remote
 
 /** Windows' ERROR_CANCELLED: the person said No to the UAC prompt (or closed it). */
 export const ERROR_CANCELLED = 1223;
-/** The service's own control code for "turned off by the user" (apps/remote-control-win, Install.h). */
+/** The service's own control code for "turned off by the user" (the program's Install.h). */
 export const DISABLE_CONTROL = 128;
 /** Overrides where lobehub-remote-control.exe is, for development builds. */
 export const REMOTE_CONTROL_DIR_ENV = 'LOBEHUB_REMOTE_CONTROL_DIR';
@@ -18,6 +19,16 @@ export const REMOTE_CONTROL_PROGRAM = 'lobehub-remote-control.exe';
 /** The folder LobeHub ships the program in; the service also takes publisher updates from it. */
 export const remoteControlDir = (resourcesPath: string, env: NodeJS.ProcessEnv = process.env) =>
   env[REMOTE_CONTROL_DIR_ENV] || path.join(resourcesPath, 'remote-control');
+
+/**
+ * Whether this package carries the program. It is built from LobeHub Cloud's sources: a build
+ * without them ships none, and remote control is then not offered.
+ */
+export const remoteControlShipped = (
+  resourcesPath: string,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (file: string) => boolean = existsSync,
+) => exists(path.join(remoteControlDir(resourcesPath, env), REMOTE_CONTROL_PROGRAM));
 
 export type RunFile = (
   file: string,

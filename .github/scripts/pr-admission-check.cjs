@@ -54,6 +54,9 @@ const ACCEPTANCE_FIELD = /^[\t ]*(?:[*-][\t ]*)?(?:\*\*)?acceptance(?:\*\*)?:(.*
 /** `Go engine: <reason>` from the template, read by `go-engine-changes.mjs`; never evidence. */
 const GO_ENGINE_FIELD = /^[\t ]*(?:[*-][\t ]+)?(?:\*\*)?go engine(?:\*\*)?:(.*)$/gim;
 
+/** `Go API: <reason>` from the template, read by `go-api-changes.mjs`; never evidence. */
+const GO_API_FIELD = /^[\t ]*(?:[*-][\t ]+)?(?:\*\*)?go api(?:\*\*)?:(.*)$/gim;
+
 /** Free-form sections maintainers use instead of the field, in English or Chinese. */
 const EVIDENCE_HEADING =
   /^#{1,6}[\t ].*(?:\b(?:acceptance|verification|test(?:s|ing| plan)?|how to test)\b|验收|验证|测试).*$/gim;
@@ -112,7 +115,7 @@ const sectionAfter = (body, index, level = 6) =>
 
 /** Every place the description may hold acceptance evidence, normalized. */
 const readEvidence = (description) => {
-  const body = description.replaceAll(GO_ENGINE_FIELD, '');
+  const body = description.replaceAll(GO_ENGINE_FIELD, '').replaceAll(GO_API_FIELD, '');
   const values = [];
   for (const match of body.matchAll(ACCEPTANCE_FIELD)) {
     const inline = normalize(match[1]);
@@ -273,6 +276,7 @@ const closeIncomplete = async ({ core, dryRun, github, context, now = new Date()
 
 module.exports = {
   EMPTY_VALUES,
+  GO_API_FIELD,
   GO_ENGINE_FIELD,
   LABEL,
   MARKER,

@@ -18,6 +18,7 @@ import {
 import { fetchWithProviderEvents } from '../../core/providerEvents';
 import { GoogleGenerativeAIStream } from '../../core/streams';
 import { LOBE_ERROR_KEY } from '../../core/streams/google';
+import { isUpstreamDisconnect } from '../../core/streams/protocol';
 import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
 import type {
   ASROptions,
@@ -657,6 +658,14 @@ export class LobeGoogleAI implements LobeRuntimeAI {
             const { error: parsedError, errorType } = parseGoogleErrorMessage(
               err?.message || String(err),
             );
+            // An `ApiError` is what the provider reported, whatever its text says of a connection
+            const interrupted =
+              errorType === AgentRuntimeErrorType.ProviderBizError &&
+              err?.name !== 'ApiError' &&
+              isUpstreamDisconnect({
+                causeMessage: (err?.cause as Error | undefined)?.message,
+                message: err?.message,
+              });
 
             // Inject an error marker with detailed error information to be handled by downstream google-ai transformer to output error event
             controller.enqueue({
@@ -664,7 +673,9 @@ export class LobeGoogleAI implements LobeRuntimeAI {
                 body: { ...parsedError, provider },
                 message: parsedError?.message || err.message || 'Stream parsing error',
                 name: 'Stream parsing error',
-                type: errorType ?? AgentRuntimeErrorType.StreamChunkError,
+                type: interrupted
+                  ? AgentRuntimeErrorType.ProviderStreamInterrupted
+                  : (errorType ?? AgentRuntimeErrorType.StreamChunkError),
               },
             });
             controller.close();

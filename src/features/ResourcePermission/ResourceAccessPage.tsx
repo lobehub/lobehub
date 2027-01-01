@@ -1,7 +1,8 @@
 'use client';
 
-import { Alert, Breadcrumb, createStaticStyles, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { Alert, Breadcrumb, Flexbox, Icon, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronRight, InfoIcon, UsersIcon } from 'lucide-react';
 import { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,25 +24,24 @@ import PolicySelect from './PolicySelect';
 import { useAccessLevelOptions } from './useAccessLevelOptions';
 import { useResourcePermission } from './useResourcePermission';
 
-const styles = createStaticStyles(({ css }) => ({
-  body: css`
-    position: relative;
-    overflow-y: auto;
-    display: flex;
-  `,
-  breadcrumb: css`
-    a {
-      display: flex;
-      align-items: center;
-    }
-  `,
-  rowIcon: css`
-    display: flex;
-    align-items: center;
-    align-self: flex-start;
-    height: 1em;
-  `,
-}));
+const styles = stylex.create({
+  body: {
+    position: 'relative',
+    overflowY: 'auto',
+    display: 'flex',
+  },
+  // The breadcrumb's only anchor is the resource link: its items carry no href.
+  breadcrumbLink: {
+    display: 'flex',
+    alignItems: 'center',
+  },
+  rowIcon: {
+    display: 'flex',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    height: '1em',
+  },
+});
 
 interface ResourceAccessPageProps {
   /**
@@ -118,7 +118,7 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
       children: [
         {
           avatar: (
-            <span className={styles.rowIcon}>
+            <span {...stylex.props(styles.rowIcon)}>
               <Icon icon={UsersIcon} />
             </span>
           ),
@@ -153,14 +153,16 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
           styles={{ left: { paddingInlineStart: 24 } }}
           left={
             <Breadcrumb
-              className={styles.breadcrumb}
               separator={<Icon icon={ChevronRight} />}
               items={[
                 ...(resourceName
                   ? [
                       {
                         title: (
-                          <Link to={buildWorkspaceAwarePath(resourceHomePath, activeWorkspaceSlug)}>
+                          <Link
+                            {...stylex.props(styles.breadcrumbLink)}
+                            to={buildWorkspaceAwarePath(resourceHomePath, activeWorkspaceSlug)}
+                          >
                             <Text
                               ellipsis
                               as={'span'}
@@ -186,7 +188,7 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
             />
           }
         />
-        <Flexbox className={styles.body} flex={1} width={'100%'}>
+        <Flexbox className={stylex.props(styles.body).className} flex={1} width={'100%'}>
           <WideScreenContainer>
             <Flexbox gap={16} paddingBlock={16}>
               {error && !isDenied ? (

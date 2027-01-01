@@ -1,5 +1,6 @@
 'use client';
 
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import type {
   KeyboardEvent,
@@ -27,6 +28,7 @@ import {
   useConversationStoreApi,
   virtuaListSelectors,
 } from '../../store';
+import { isSteerTransitionActive } from '../../utils/steerTransition';
 import { VLIST_CLASS_NAME } from '../constants';
 import {
   CONVERSATION_SPACER_TRANSITION_MS,
@@ -37,7 +39,7 @@ import { useLaterHistoryTrigger } from '../hooks/useLaterHistoryTrigger';
 import { useReadingAnchor } from '../hooks/useReadingAnchor';
 import { useSelectionMessageIds } from '../hooks/useSelectionMessageIds';
 import { type InitialScrollPosition, useTopicScrollPersist } from '../hooks/useTopicScrollPersist';
-import { resolveAutoScrollDetached } from '../utils/autoScrollFollow';
+import { AT_REAL_BOTTOM_EPSILON, resolveAutoScrollDetached } from '../utils/autoScrollFollow';
 import type { ResolvedMessageDeepLink } from '../utils/messageDeepLink';
 import AutoScroll from './AutoScroll';
 import { AT_BOTTOM_THRESHOLD } from './AutoScroll/const';
@@ -45,9 +47,34 @@ import { useAutoScrollEnabled } from './AutoScroll/useAutoScrollEnabled';
 import BackBottom from './BackBottom';
 import HistoryPageError from './HistoryPageError';
 import HistoryPageSkeleton from './HistoryPageSkeleton';
+import PendingSteers from './PendingSteers';
+import PendingSteerFollow from './PendingSteers/PendingSteerFollow';
 import PrintTranscript from './PrintTranscript';
 
 const DebugInspector = lazy(() => import('./AutoScroll/DebugInspector'));
+
+const styles = stylex.create({
+  // Preserve the scroll range between the tray closing and virtua measuring the new spacer.
+  list: {
+    minHeight: 'max(var(--conversation-pinned-height, 0px), var(--conversation-steer-height, 0px))',
+  },
+  // Opaque container surfaces supply `--conversation-viewport-bg` so Chromium
+  // paints the fill in scrolling-contents space (`contents_opaque`), preventing
+  // transparent GPU raster tiles from leaving scroll/update ghosts on Windows
+  // while leaving mobile `colorBgLayout` / gradient modals transparent.
+  viewport: (padding: string, pinnedHeight: string) => ({
+    '--conversation-pinned-height': pinnedHeight,
+    'backgroundColor': 'var(--conversation-viewport-bg, transparent)',
+    'backgroundImage': 'none',
+    'contain': 'strict',
+    'display': 'block',
+    'height': '100%',
+    'overflowAnchor': 'none',
+    'overflowY': 'auto',
+    'paddingBottom': padding,
+    'width': '100%',
+  }),
+});
 
 const ListContainer = ({ children, ref, style }: CustomContainerComponentProps) => {
   const isUserScrolling = useConversationStore(virtuaListSelectors.isScrolling);
@@ -62,7 +89,11 @@ const ListContainer = ({ children, ref, style }: CustomContainerComponentProps) 
       : style;
 
   return (
-    <div ref={typeof ref === 'string' ? undefined : ref} style={resolvedStyle}>
+    <div
+      className={stylex.props(styles.list).className}
+      ref={typeof ref === 'string' ? undefined : ref}
+      style={resolvedStyle}
+    >
       {children}
     </div>
   );
@@ -138,7 +169,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
         containerRef.current?.querySelector<HTMLElement>(`:scope > .${VLIST_CLASS_NAME}`) ?? null,
       [],
     );
-    const { recordScroll } = useTopicScrollPersist({
+    const { cancelRestore, recordScroll } = useTopicScrollPersist({
       contextKey,
       containerRef,
       dataSource,
@@ -159,10 +190,12 @@ const VirtualizedList = memo<VirtualizedListProps>(
       isSpacerMessage,
       listData,
       onScrollOffset,
+      pinnedOffset,
       registerSpacerNode,
       spacerActive,
       spacerHeight,
     } = useConversationScroll({
+      cancelRestore,
       contextKey,
       dataSource,
       headerOffset: LEADING_ROWS,
@@ -288,6 +321,41 @@ const VirtualizedList = memo<VirtualizedListProps>(
       return ref.scrollSize - ref.scrollOffset - ref.viewportSize;
     }, []);
 
+    // Opening a workflow can push the tail out of view without changing
+    // scrollTop. Keep BackBottom in sync even if the last row unmounts.
+    const detached = useConversationStore(virtuaListSelectors.autoScrollDetached);
+    useEffect(() => {
+      if (!detached) return;
+      const scroller = getScroller();
+      const content = scroller?.firstElementChild;
+      if (!scroller || !content) return;
+
+      const remaining = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+      let resume: ReturnType<typeof setTimeout> | undefined;
+      const observer = new ResizeObserver(() => {
+        clearTimeout(resume);
+        const distance = remaining();
+        const state = storeApi.getState();
+        if (!state.autoScrollDetached) return;
+        const atBottom = distance <= AT_BOTTOM_THRESHOLD;
+        if (state.atBottom !== atBottom) setScrollState({ atBottom });
+
+        // The first measurement may precede the opening transition. Resume
+        // only if the panel fits or collapses back to the real bottom.
+        if (distance <= AT_REAL_BOTTOM_EPSILON) {
+          resume = setTimeout(() => {
+            if (remaining() <= AT_REAL_BOTTOM_EPSILON)
+              setScrollState({ autoScrollDetached: false });
+          }, 150);
+        }
+      });
+      observer.observe(content);
+      return () => {
+        observer.disconnect();
+        clearTimeout(resume);
+      };
+    }, [contextKey, detached, getScroller, setScrollState, storeApi]);
+
     // Handle scroll events
     const handleScroll = useCallback(() => {
       const refForActive = virtuaRef.current;
@@ -403,7 +471,12 @@ const VirtualizedList = memo<VirtualizedListProps>(
           scrollTo: (offset) => ref.scrollTo(offset),
           scrollToEnd: () => {
             const scroller = getScroller();
-            if (scroller) scroller.scrollTop = scroller.scrollHeight;
+            if (!scroller) return;
+            if (isSteerTransitionActive(scroller)) {
+              scroller.scrollTo({ behavior: 'smooth', top: scroller.scrollHeight });
+            } else {
+              scroller.scrollTop = scroller.scrollHeight;
+            }
           },
           scrollToIndex: (index, options) => ref.scrollToIndex(index + LEADING_ROWS, options),
           scrollToMessage: (messageId, options) => {
@@ -483,6 +556,13 @@ const VirtualizedList = memo<VirtualizedListProps>(
     const overlayHeight = useConversationStore(inputSelectors.chatInputOverlayHeight);
     const paddingBottom = Math.max(24, overlayHeight + 12);
 
+    const viewport = stylex.props(
+      styles.viewport(
+        `${paddingBottom}px`,
+        pinnedOffset ? `calc(100% + ${pinnedOffset}px)` : '0px',
+      ),
+    );
+
     // A forward list always ends in the footer row: it hosts the later-page
     // skeleton and retry row, kept before the footer slot.
     const hasFooterRow = !!footerSlot || isForward;
@@ -514,13 +594,16 @@ const VirtualizedList = memo<VirtualizedListProps>(
     // The leading row is pinned: it is zero-height while idle, and virtua
     // excludes a zero-height row at the top from its render range, so it
     // would never mount to show the skeleton it hosts.
+    const spacerIndex =
+      listData.length > dataSource.length ? dataSource.length + LEADING_ROWS : null;
     const keepMountedIndicesWithSlots = useMemo(
       () => [
         0,
         ...keepMountedIndices.map((index) => index + LEADING_ROWS),
+        ...(spacerIndex === null ? [] : [spacerIndex]),
         ...(isForward ? [dataWithSlots.length - 1] : []),
       ],
-      [dataWithSlots.length, isForward, keepMountedIndices],
+      [dataWithSlots.length, isForward, keepMountedIndices, spacerIndex],
     );
 
     // Mirror the latest data length into a ref so the scroll-methods registered
@@ -554,16 +637,9 @@ const VirtualizedList = memo<VirtualizedListProps>(
             of a topic mounts every row that fits viewport + buffer at 40px —
             ~20 rows of long replies, each a full markdown parse, for 1–2 visible. */}
         <div
-          className={VLIST_CLASS_NAME}
-          style={{
-            contain: 'strict',
-            display: 'block',
-            height: '100%',
-            overflowAnchor: 'none',
-            overflowY: 'auto',
-            paddingBottom,
-            width: '100%',
-          }}
+          {...viewport}
+          className={`${VLIST_CLASS_NAME} ${viewport.className}`}
+          data-pinned-offset={pinnedOffset}
         >
           <Virtualizer
             as={ListContainer}
@@ -610,7 +686,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
                 // instantly so virtua's scrollSize updates in a single frame and
                 // scrollToIndex can reach the user message without trailing behind
                 // a 200ms transition.
-                const shouldAnimate = !isScrollShrinking && spacerHeight === 0;
+                const shouldAnimate = spacerActive && !isScrollShrinking && spacerHeight === 0;
                 return (
                   <WideScreenContainer key={messageId} style={{ position: 'relative' }}>
                     <div
@@ -639,6 +715,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
                 return (
                   <div key={messageId} style={{ position: 'relative', width: '100%' }}>
                     {content}
+                    {isLastItem && <PendingSteers />}
                     {/* AutoScroll is placed inside the last Item so it only triggers when the last Item is visible */}
                     {isLastItem && isAutoScrollEnabled && !spacerActive && <AutoScroll />}
                   </div>
@@ -647,17 +724,20 @@ const VirtualizedList = memo<VirtualizedListProps>(
 
               return (
                 <WideScreenContainer
+                  data-conversation-row={messageId}
                   fullWidth={isSelectionMode}
                   key={messageId}
                   style={{ position: 'relative' }}
                 >
                   {content}
+                  {isLastItem && <PendingSteers />}
                   {isLastItem && isAutoScrollEnabled && !spacerActive && <AutoScroll />}
                 </WideScreenContainer>
               );
             }}
           </Virtualizer>
         </div>
+        <PendingSteerFollow spacerActive={spacerActive} />
         {/* BackBottom is placed outside VList so it remains visible regardless of scroll position */}
         <WideScreenContainer style={{ position: 'relative' }}>
           <BackBottom

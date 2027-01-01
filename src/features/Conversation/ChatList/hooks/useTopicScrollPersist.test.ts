@@ -488,6 +488,22 @@ describe('useTopicScrollPersist', () => {
       expect(handle.scroller.setScrollTop).toHaveBeenLastCalledWith(7600);
     });
 
+    it('yields an in-flight bottom restore to a send and records its landing position', async () => {
+      const handle = createFakeVList({ scrollSize: 5000 });
+      const { result } = renderHook(() => useTopicScrollFixture(handle));
+      await advanceFrames(1);
+      expect(handle.scroller.setScrollTop).toHaveBeenCalledWith(5000);
+      handle.scroller.setScrollTop.mockClear();
+
+      result.current.cancelRestore();
+      handle.scrollSize = 5600;
+      result.current.recordScroll(4200, false);
+      await advanceFrames(10);
+
+      expect(handle.scroller.setScrollTop).not.toHaveBeenCalled();
+      expect(loadScrollSnapshot('main_agt_1_tpc_a')?.offset).toBe(4200);
+    });
+
     it('stops jumping once the user scrolls', async () => {
       const handle = createFakeVList({ scrollSize: 5000 });
       handle.scroller.setScrollTop.mockImplementation(() => {

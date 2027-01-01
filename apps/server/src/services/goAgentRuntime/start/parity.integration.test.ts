@@ -32,6 +32,7 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type * as SandboxContext from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { AiAgentService } from '@/server/services/aiAgent';
 
+import { type Builder, letBuild } from './firstRequest.testHelper';
 import type * as Look from './look';
 import {
   activate,
@@ -46,6 +47,7 @@ import {
   scenarios,
   tooLong,
 } from './scenarios.testHelper';
+import { runShare } from './share.testHelper';
 import { openVendor } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
 
@@ -261,6 +263,7 @@ const vendors = [
 type Route = readonly [provider: string, model: string];
 
 describe.skipIf(!redisUrl)('requests of both engines', () => {
+  runShare();
   let db: LobeChatDatabase;
   let vendor: Awaited<ReturnType<typeof openVendor>>;
   let worker: Awaited<ReturnType<typeof openWorker>>;
@@ -284,6 +287,21 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
 
   let runs = 0;
   const run = async (
+    [provider, model]: Route,
+    scenarioOf: (place: Place) => Scenario,
+    engine: 'go-v1' | 'legacy',
+    builder: Builder = 'host',
+  ) => {
+    const building = letBuild(builder);
+    try {
+      return await play([provider, model], scenarioOf, engine);
+    } finally {
+      const built = building.end().map(({ firstRequestBy }) => firstRequestBy);
+      expect(new Set(built)).toEqual(new Set(built.length > 0 ? [builder] : []));
+    }
+  };
+
+  const play = async (
     [provider, model]: Route,
     scenarioOf: (place: Place) => Scenario,
     engine: 'go-v1' | 'legacy',
@@ -410,18 +428,31 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     };
   };
 
-  /** Both engines have to ask the same, for every request of the turn. */
+  /**
+   * Both engines have to ask the same, for every request of the turn, and Go too when it builds the
+   * first one by itself.
+   */
   const compare = async (route: Route, scenarioOf: (place: Place) => Scenario) => {
     const expected = await run(route, scenarioOf, 'legacy');
+    await compareGo(route, scenarioOf, expected, 'engine');
+    return compareGo(route, scenarioOf, expected, 'host');
+  };
+
+  const compareGo = async (
+    route: Route,
+    scenarioOf: (place: Place) => Scenario,
+    expected: Awaited<ReturnType<typeof run>>,
+    builder: Builder,
+  ) => {
     worker.log.length = 0;
-    const actual = await run(route, scenarioOf, 'go-v1').catch((error) => {
-      throw new Error(`${error}\n${worker.log.join('')}`);
+    const actual = await run(route, scenarioOf, 'go-v1', builder).catch((error) => {
+      throw new Error(`first request by ${builder}: ${error}\n${worker.log.join('')}`);
     });
     if (process.env.AGENT_RUNTIME_INTEROP_DUMP)
       writeFileSync(
         path.join(
           process.env.AGENT_RUNTIME_INTEROP_DUMP,
-          `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
+          `${expect.getState().currentTestName}-${builder}.json`.replaceAll(/[^\w.]+/g, '-'),
         ),
         JSON.stringify(
           { actual, asked: vendor.engineCalls, expected, log: worker.log.join('') },
@@ -429,7 +460,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
           1,
         ),
       );
-    expect(actual).toEqual({ ...expected, looked: actual.looked });
+    expect(actual, `first request by ${builder}`).toEqual({ ...expected, looked: actual.looked });
     // What the previous engine does not look at costs no question either.
     const late = expected.showing === 'late' ? 1 : 0;
     expect(actual.looked.sandbox - late).toBe(expected.looked.sandbox);
@@ -449,7 +480,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
 
   describe.each(vendors.map((route) => [route.join(' '), route] as const))(
     '%s',
-    { timeout: 120_000 },
+    { timeout: 180_000 },
     (_route, route) => {
       it.each(Object.entries(basics))('%s', async (_name, scenario) => {
         await compare(route, scenario);
@@ -457,14 +488,14 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     },
   );
 
-  it.each(Object.entries(scenarios))('%s', { timeout: 120_000 }, async (_name, scenario) => {
+  it.each(Object.entries(scenarios))('%s', { timeout: 180_000 }, async (_name, scenario) => {
     await compare(vendors[0], scenario);
   });
 
   // A stored call has no signature, the call the model wrote has.
   it.each(Object.entries(scenarios).filter(([name]) => name.includes('that is not stored')))(
     'signed calls, %s',
-    { timeout: 120_000 },
+    { timeout: 180_000 },
     async (_name, scenario) => {
       await compare(['google', 'gemini-2.5-pro'], scenario);
     },
@@ -472,7 +503,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
 
   describe.each(Object.keys(served))(
     '%s served by another model',
-    { timeout: 120_000 },
+    { timeout: 180_000 },
     (model) => {
       it.each(Object.entries(basics))('%s', async (_name, scenario) => {
         await compare(['lobehub', model], scenario);
@@ -481,7 +512,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
   );
 
   // A pick and a custom model may be from when "off" was still "no_think".
-  describe('the effort of a Hy model', { timeout: 120_000 }, () => {
+  describe('the effort of a Hy model', { timeout: 180_000 }, () => {
     const saved = { default: 'high', levels: ['no_think', 'low', 'high'] };
     const thinking = { controlsThinking: true, default: 'no_think', levels: ['no_think', 'high'] };
     const picked =
@@ -568,7 +599,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     });
   });
 
-  describe('the browser of a run without a device', { timeout: 120_000 }, () => {
+  describe('the browser of a run without a device', { timeout: 180_000 }, () => {
     const browse = (id: string, api: string, args: object) => ({
       calls: [{ args, id, name: `lobe-browser____${api}` }],
     });
@@ -622,7 +653,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
 
   // Images go out as addresses. A vendor that cannot open one says so, and gets
   // the same request once more with the image in it.
-  describe('an image the vendor cannot download', { timeout: 120_000 }, () => {
+  describe('an image the vendor cannot download', { timeout: 180_000 }, () => {
     const refused = { status: 400, text: 'Failed to download image from https://files.test/a.png' };
     const shown =
       (replies: Scenario['replies'], gone = false) =>
@@ -652,7 +683,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     });
   });
 
-  describe('a model of the user that thinks', { timeout: 120_000 }, () => {
+  describe('a model of the user that thinks', { timeout: 180_000 }, () => {
     const thought =
       (route: Route, preserveThinking?: boolean) =>
       (place: Place): Scenario => ({
@@ -689,7 +720,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
   });
 
   // Claude signs what it thinks. Newer models check that it still follows what it followed.
-  describe('what Claude thought in earlier answers', { timeout: 120_000 }, () => {
+  describe('what Claude thought in earlier answers', { timeout: 180_000 }, () => {
     const checked = ['anthropic', 'claude-opus-5-6'] as const;
     const unchecked = ['anthropic', 'claude-sonnet-4-5-20250929'] as const;
     const settings = {
@@ -848,7 +879,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
     ['openai', 'gpt-5'],
   ] as const)(
     'an answer that %s %s declined is in the history',
-    { timeout: 120_000 },
+    { timeout: 180_000 },
     async (...route) => {
       const [, last] = await compare(route, () => ({
         next: { prompt: 'Why not?' },
@@ -859,7 +890,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
   );
 
   // Half of the window may be used before older messages are summarized.
-  describe('a model whose window only the user knows', { timeout: 120_000 }, () => {
+  describe('a model whose window only the user knows', { timeout: 180_000 }, () => {
     const route = ['anthropic', 'my-claude'] as const;
     const grown =
       (contextWindowTokens: number | null, summaries: number) =>
@@ -886,7 +917,7 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
 
   // Only with a header and a switch, which production has, does a request declare
   // tools where the model activated them.
-  describe('tools declared inside of the conversation', { timeout: 120_000 }, () => {
+  describe('tools declared inside of the conversation', { timeout: 180_000 }, () => {
     beforeAll(() => {
       serving.options.defaultHeaders = { 'anthropic-beta': 'inline-tools-2026-09-15' };
       served['claude-opus-4-7'] = 'claude-opus-4-8';

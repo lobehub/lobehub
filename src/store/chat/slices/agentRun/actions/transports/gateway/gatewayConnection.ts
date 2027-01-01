@@ -146,6 +146,7 @@ export interface ReconnectToGatewayOperationParams extends Pick<
   engine?: AgentHarness;
   generation?: number;
   heteroType?: string | null;
+  liveSteer?: boolean;
   operationId: string;
   scope?: string;
   /** Server start time, retained on reconnect before the messages load. */

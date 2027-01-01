@@ -236,7 +236,7 @@ describe('LobeMetaAI - custom features', () => {
       const createCall = (instance['client'].responses.create as Mock).mock.calls[0][0];
 
       expect(createCall.tools).toEqual([
-        { description: 'test', name: 'test', type: 'function' },
+        { description: 'test', name: 'test', strict: false, type: 'function' },
         { type: 'web_search' },
       ]);
     });
@@ -264,7 +264,9 @@ describe('LobeMetaAI - custom features', () => {
 
       const createCall = (instance['client'].responses.create as Mock).mock.calls[0][0];
 
-      expect(createCall.tools).toEqual([{ description: 'test', name: 'test', type: 'function' }]);
+      expect(createCall.tools).toEqual([
+        { description: 'test', name: 'test', strict: false, type: 'function' },
+      ]);
     });
 
     it('should map a json_schema response_format to text.format', async () => {

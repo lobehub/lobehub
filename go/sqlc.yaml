@@ -39,3 +39,14 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         overrides: *overrides
+  - engine: postgresql
+    schema: schema.sql
+    queries: pkg/api/store/queries
+    gen:
+      go:
+        package: db
+        out: pkg/api/store/db
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

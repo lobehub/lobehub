@@ -101,14 +101,14 @@ describe('FeatureFlagsSchema', () => {
     const result = FeatureFlagsSchema.safeParse({
       cloud_device_bundle: ['user-123', 'rollout:10'],
       cloud_device_bundle_workspaces: ['workspace-123'],
-      webhook: true,
+      artboard: true,
     });
 
     expect(result.success).toBe(true);
     expect(result.data).toMatchObject({
       cloud_device_bundle: ['user-123', 'rollout:10'],
       cloud_device_bundle_workspaces: ['workspace-123'],
-      webhook: true,
+      artboard: true,
     });
   });
 
@@ -121,10 +121,10 @@ describe('FeatureFlagsSchema', () => {
 
   it('should keep the subscription account rollout of a published snapshot', () => {
     for (const value of [true, false, ['user-123', 'rollout:10']]) {
-      const result = FeatureFlagsSchema.safeParse({ subscription_account: value, webhook: true });
+      const result = FeatureFlagsSchema.safeParse({ subscription_account: value, artboard: true });
 
       expect(result.success).toBe(true);
-      expect(result.data).toMatchObject({ subscription_account: value, webhook: true });
+      expect(result.data).toMatchObject({ subscription_account: value, artboard: true });
     }
   });
 
@@ -132,11 +132,11 @@ describe('FeatureFlagsSchema', () => {
     for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
       const result = FeatureFlagsSchema.safeParse({
         subscription_account_workspaces: value,
-        webhook: true,
+        artboard: true,
       });
 
       expect(result.success).toBe(true);
-      expect(result.data).toMatchObject({ subscription_account_workspaces: value, webhook: true });
+      expect(result.data).toMatchObject({ subscription_account_workspaces: value, artboard: true });
     }
   });
 
@@ -351,10 +351,10 @@ describe('mapFeatureFlagsEnvToState', () => {
   );
 
   it('should drop a retired flag a published snapshot still holds', () => {
-    const result = FeatureFlagsSchema.safeParse({ agent_share: true, webhook: true });
+    const result = FeatureFlagsSchema.safeParse({ agent_share: true, artboard: true });
 
     expect(result.success).toBe(true);
-    expect(result.data).toEqual({ webhook: true });
+    expect(result.data).toEqual({ artboard: true });
   });
 
   it('should always report the new tiers as on for released clients that still read the flag', () => {
@@ -622,12 +622,13 @@ describe('mapFeatureFlagsEnvToState', () => {
   });
 });
 
-describe('webhook flag', () => {
-  it('defaults off and only enables allowlisted users', () => {
-    expect(DEFAULT_FEATURE_FLAGS.webhook).toBe(false);
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'u1').enableWebhook).toBe(false);
-    expect(mapFeatureFlagsEnvToState({ webhook: true }, 'u1').enableWebhook).toBe(true);
-    expect(mapFeatureFlagsEnvToState({ webhook: ['u1'] }, 'u1').enableWebhook).toBe(true);
-    expect(mapFeatureFlagsEnvToState({ webhook: ['u1'] }, 'u2').enableWebhook).toBe(false);
+describe('retired webhook flag', () => {
+  it('always reports webhooks as on for released clients that still read the flag', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'u1').enableWebhook).toBe(true);
+
+    // A value published before the flag was retired no longer decides anything
+    const stale = FeatureFlagsSchema.parse({ webhook: ['u1'] });
+    expect(stale).toEqual({});
+    expect(mapFeatureFlagsEnvToState(stale, 'u2').enableWebhook).toBe(true);
   });
 });

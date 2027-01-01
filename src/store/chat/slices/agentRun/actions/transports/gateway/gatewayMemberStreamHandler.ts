@@ -8,6 +8,7 @@ import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
+import { isDiscardedAttemptStreamRetry } from './gatewayEventHandler/streamLifecycle';
 import { createModelWaitTracker } from './modelWait';
 
 export interface GatewayMemberStreamHandlerParams {
@@ -137,6 +138,7 @@ export const createGatewayMemberStreamHandler = (
   let currentAssistantMessageId: string | undefined;
   let accumulatedContent = '';
   let accumulatedReasoning = '';
+  let hasStreamedTools = false;
   let ended = false;
 
   const isMessageInStore = (id: string): boolean =>
@@ -187,6 +189,7 @@ export const createGatewayMemberStreamHandler = (
         if (localOperationId) get().associateMessageWithOperation(id, localOperationId);
         accumulatedContent = '';
         accumulatedReasoning = '';
+        hasStreamedTools = false;
         // Bring in the council structure (tool message + all member rows) so the
         // members render as parallel columns, then repaint anything already
         // accumulated.
@@ -195,6 +198,17 @@ export const createGatewayMemberStreamHandler = (
           if (accumulatedContent) dispatch({ content: accumulatedContent });
           if (accumulatedReasoning) dispatch({ reasoning: { content: accumulatedReasoning } });
         });
+        break;
+      }
+
+      case 'stream_retry': {
+        if (!isDiscardedAttemptStreamRetry(event.data)) break;
+        if (accumulatedContent || accumulatedReasoning || hasStreamedTools) {
+          accumulatedContent = '';
+          accumulatedReasoning = '';
+          hasStreamedTools = false;
+          dispatch({ content: '', reasoning: null, tools: [] });
+        }
         break;
       }
 
@@ -211,6 +225,7 @@ export const createGatewayMemberStreamHandler = (
           dispatch({ reasoning: { content: accumulatedReasoning } });
         }
         if (data.chunkType === 'tools_calling' && data.toolsCalling) {
+          hasStreamedTools = true;
           dispatch({ tools: data.toolsCalling });
         }
         break;

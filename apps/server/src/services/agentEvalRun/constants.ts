@@ -7,4 +7,4 @@ export const THREAD_TRIGGER_CONCURRENCY = 5;
 export const QUEUED_TRIGGER_CONCURRENCY = 5;
 
 /** Evaluation infrastructure cannot be replaced by a mock connection. */
-export const EVAL_INFRASTRUCTURE_TOOLS = ['lobe-activator', 'lobe-agent', 'lobe-user-memory'];
+export const EVAL_INFRASTRUCTURE_TOOLS = ['lobe-activator', 'lobe-agent', 'builtin-user-memory'];

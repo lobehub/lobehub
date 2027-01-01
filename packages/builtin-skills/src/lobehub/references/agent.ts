@@ -76,7 +76,7 @@ lh agent edit <agentId> --config-file /tmp/cfg.json --json
 
 The character card (角色卡, \`profile\`) also goes through \`--config-file\` as
 the whole object (\`{"profile": {...}}\`) — omitted fields are cleared. See
-\`references/character-card\` for its fields, how to generate one, and what to
+\`references/character-card.md\` for its fields, how to generate one, and what to
 check before calling the whole character card page complete.
 
 \`openingQuestions\` is an array of messages the user can send with one click.

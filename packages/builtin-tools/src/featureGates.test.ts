@@ -41,11 +41,8 @@ describe('feature-gated builtin tools', () => {
     expect(isToolEnabledByFeatureFlags('lobe-web-browsing', {})).toBe(true);
   });
 
-  it('drops the webhook tool unless the webhook flag is on', () => {
-    expect(getFeatureDisabledToolIds(undefined)).toContain(WebhookIdentifier);
-    expect(getFeatureDisabledToolIds({ enableWebhook: false })).toContain(WebhookIdentifier);
-    expect(getFeatureDisabledToolIds({ enableWebhook: true })).not.toContain(WebhookIdentifier);
-    expect(isToolEnabledByFeatureFlags(WebhookIdentifier, { enableDashboard: true })).toBe(false);
-    expect(isToolEnabledByFeatureFlags(WebhookIdentifier, { enableWebhook: true })).toBe(true);
+  it('offers the webhook tool without any flag', () => {
+    expect(getFeatureDisabledToolIds(undefined)).not.toContain(WebhookIdentifier);
+    expect(isToolEnabledByFeatureFlags(WebhookIdentifier, {})).toBe(true);
   });
 });

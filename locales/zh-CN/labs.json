@@ -16,6 +16,8 @@
   "features.desktopSplitView.title": "标签页分栏",
   "features.deviceStreaming.desc": "在这里查看并操作你的另一台电脑：它的桌面，或在对话旁打开 Mac 上的 iOS Simulator。那台电脑需要运行 LobeHub Desktop 并登录同一账号。",
   "features.deviceStreaming.title": "远程查看",
+  "features.goApi.desc": "「数据统计」页的活跃热力图和模型排行改由 Go 编写的新 API 服务提供，数字不变。加载失败时，请关闭此选项。",
+  "features.goApi.title": "新版 API 服务",
   "features.groupChat.desc": "启用多代理协同群聊功能。",
   "features.groupChat.title": "群聊（多代理）",
   "features.harnessSettings.desc": "在智能体设置和话题中显示引擎选项。关闭后，已经使用新版引擎的智能体和话题不受影响。",

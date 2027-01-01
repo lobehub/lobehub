@@ -58,6 +58,13 @@ public enum ControlMessage: Equatable, Sendable {
     public var id: Int
     public init(id: Int, copied: Bool, error: String? = nil) { self.id = id; self.copied = copied; self.error = error }
   }
+  /// Before signing in to Remote Desktop: the frame rate Windows composes the session at, 30 (its
+  /// own) or 60. The PC answers with the same type, `set` saying whether that rate is in effect.
+  public struct RdpFrameRate: Codable, Equatable, Sendable {
+    public var fps: Int
+    public var set: Bool?
+    public init(fps: Int, set: Bool? = nil) { self.fps = fps; self.set = set }
+  }
   public struct RdpDropped: Codable, Equatable, Sendable {
     public var dropped: Bool
     public var error: String?
@@ -75,6 +82,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var viewport: Viewport?
     /// The viewer can stream several windows at once (Windowing.swift).
     public var windows: Bool?
+    /// The viewer takes RDP-UDP on an rdp-udp track (a Windows publisher adds one for it).
+    public var rdpUdp: Bool?
   }
   public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
   public struct Audio: Codable, Equatable, Sendable {
@@ -82,6 +91,11 @@ public enum ControlMessage: Equatable, Sendable {
     public init(enabled: Bool) { self.enabled = enabled }
   }
   public struct Hinge: Codable, Equatable, Sendable { public var angle: Double }
+  /// The viewer wants the streamed Mac's Dock shown while it has the desktop, auto-hide or not.
+  public struct ShowDock: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public init(enabled: Bool) { self.enabled = enabled }
+  }
   public struct Unlock: Codable, Equatable, Sendable { public var password: String }
   public struct Ping: Codable, Equatable, Sendable { public var t: Double
     public init(t: Double) { self.t = t } }
@@ -94,6 +108,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var android: [AndroidEntry]?
     public var androidUnavailableReason: String?
     public var display: Display
+    /// Follows `show-dock`; absent from publishers that predate it and from PCs.
+    public var dock: Bool?
     /// True: files dragged out of the picture come to the viewer (pull on the files channel,
     /// DragOut.swift). Absent from publishers that cannot.
     public var dragOut: Bool?
@@ -106,6 +122,8 @@ public enum ControlMessage: Equatable, Sendable {
     /// From a Windows PC offering Remote Desktop: the account its sign-in starts with (the Microsoft
     /// account's email of who turned remote control on, or their Windows user name).
     public var rdpAccount: String?
+    /// True from a Windows PC that sets the frame rate of its Remote Desktop sessions (rdp-frame-rate).
+    public var rdpFrameRate: Bool?
     public var scale: Bool?
     public var simulators: [SimulatorEntry]
     public var simulatorsUnavailableReason: String?
@@ -148,6 +166,29 @@ public enum ControlMessage: Equatable, Sendable {
   public struct EncoderReport: Codable, Equatable, Sendable {
     public var bitrate: Int
     public var link: StreamLink?
+    /// Optional for older peers. The budget is session-wide, the video sample is the main source.
+    public var ceiling: Int?
+    public var networkType: String?
+    public var lastCut: Cut?
+    public var recoverySecondsAgo: Int?
+    public var video: Video?
+    public struct Cut: Codable, Equatable, Sendable {
+      public var secondsAgo: Int
+      public var gapPercent, riseMs: Double?
+      public init(secondsAgo: Int, gapPercent: Double?, riseMs: Double?) {
+        self.secondsAgo = secondsAgo; self.gapPercent = gapPercent; self.riseMs = riseMs
+      }
+    }
+    public struct Video: Codable, Equatable, Sendable {
+      public var inputFps, outputFps, outputBps, skipped, errors, keyframes: Int
+      public var captureToOutputMs: Double?
+      public init(inputFps: Int, outputFps: Int, outputBps: Int, skipped: Int, errors: Int, keyframes: Int,
+                  captureToOutputMs: Double?) {
+        self.inputFps = inputFps; self.outputFps = outputFps; self.outputBps = outputBps
+        self.skipped = skipped; self.errors = errors; self.keyframes = keyframes
+        self.captureToOutputMs = captureToOutputMs
+      }
+    }
     public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
   }
   public struct Consent: Codable, Equatable, Sendable {
@@ -198,6 +239,7 @@ public enum ControlMessage: Equatable, Sendable {
   case rdpDragOut(RdpDragOut)
   case rdpDragFiles(RdpDragFiles)
   case rdpDragCopied(RdpDragCopied)
+  case rdpFrameRate(RdpFrameRate)
   case hello(Hello)
   case select(Select)
   case listWindows
@@ -205,6 +247,7 @@ public enum ControlMessage: Equatable, Sendable {
   case quality(StreamQuality)
   case bye
   case hinge(Hinge)
+  case showDock(ShowDock)
   case unlock(Unlock)
   case ping(Ping)
   case pong(Ping)
@@ -238,7 +281,6 @@ public enum ControlMessage: Equatable, Sendable {
   case windowClosed(WindowRef)
   case windowFrame(WindowFrameChanged)
   case windowPlacement(WindowPlacement)
-  case peerActivity(PeerActivity)
   case appAudio(AppAudio)
 }
 
@@ -253,6 +295,7 @@ extension ControlMessage: Codable {
     case "rdp-drag-out": self = .rdpDragOut(try .init(from: decoder))
     case "rdp-drag-files": self = .rdpDragFiles(try .init(from: decoder))
     case "rdp-drag-copied": self = .rdpDragCopied(try .init(from: decoder))
+    case "rdp-frame-rate": self = .rdpFrameRate(try .init(from: decoder))
     case "hello": self = .hello(try .init(from: decoder))
     case "select": self = .select(try .init(from: decoder))
     case "list-windows": self = .listWindows
@@ -260,6 +303,7 @@ extension ControlMessage: Codable {
     case "quality": self = .quality(try .init(from: decoder))
     case "bye": self = .bye
     case "hinge": self = .hinge(try .init(from: decoder))
+    case "show-dock": self = .showDock(try .init(from: decoder))
     case "unlock": self = .unlock(try .init(from: decoder))
     case "ping": self = .ping(try .init(from: decoder))
     case "pong": self = .pong(try .init(from: decoder))
@@ -293,7 +337,6 @@ extension ControlMessage: Codable {
     case "window-closed": self = .windowClosed(try .init(from: decoder))
     case "window-frame": self = .windowFrame(try .init(from: decoder))
     case "window-placement": self = .windowPlacement(try .init(from: decoder))
-    case "peer-activity": self = .peerActivity(try .init(from: decoder))
     case "app-audio": self = .appAudio(try .init(from: decoder))
     default:
       throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown control type \(type)"))
@@ -309,6 +352,7 @@ extension ControlMessage: Codable {
     case .rdpDragOut: "rdp-drag-out"
     case .rdpDragFiles: "rdp-drag-files"
     case .rdpDragCopied: "rdp-drag-copied"
+    case .rdpFrameRate: "rdp-frame-rate"
     case .hello: "hello"
     case .select: "select"
     case .listWindows: "list-windows"
@@ -316,6 +360,7 @@ extension ControlMessage: Codable {
     case .quality: "quality"
     case .bye: "bye"
     case .hinge: "hinge"
+    case .showDock: "show-dock"
     case .unlock: "unlock"
     case .ping: "ping"
     case .pong: "pong"
@@ -349,7 +394,6 @@ extension ControlMessage: Codable {
     case .windowClosed: "window-closed"
     case .windowFrame: "window-frame"
     case .windowPlacement: "window-placement"
-    case .peerActivity: "peer-activity"
     case .appAudio: "app-audio"
     }
   }
@@ -363,12 +407,14 @@ extension ControlMessage: Codable {
     case let .rdpDragOut(p): p
     case let .rdpDragFiles(p): p
     case let .rdpDragCopied(p): p
+    case let .rdpFrameRate(p): p
     case let .hello(p): p
     case let .select(p): p
     case .listWindows, .bye: nil
     case let .audio(p): p
     case let .quality(p): p
     case let .hinge(p): p
+    case let .showDock(p): p
     case let .unlock(p): p
     case let .ping(p), let .pong(p): p
     case let .sources(p): p
@@ -395,7 +441,6 @@ extension ControlMessage: Codable {
     case let .windowOpened(p): p
     case let .windowFrame(p): p
     case let .windowPlacement(p): p
-    case let .peerActivity(p): p
     case let .appAudio(p): p
     }
   }
@@ -420,6 +465,7 @@ extension ControlMessage: Validated {
     case let .rdpDragOut(p): (0...Int(Int32.max)).contains(p.id) && (0...16_384).contains(p.x) && (0...16_384).contains(p.y)
     case let .rdpDragFiles(p): (0...Int(Int32.max)).contains(p.id) && p.files.count <= 1000 && p.files.allSatisfy(\.isSafe)
     case let .rdpDragCopied(p): (0...Int(Int32.max)).contains(p.id) && (p.error?.within(512) ?? true)
+    case let .rdpFrameRate(p): p.fps == 30 || p.fps == 60
     case let .hello(p):
       (p.unattendedCredential?.within(128) ?? true) && p.viewerName.within(200)
         && (p.viewport.map { (1...16_384).contains($0.height) && (1...16_384).contains($0.width) } ?? true)

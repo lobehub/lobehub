@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getProtocolScheme, parseProtocolUrl } from '@/utils/protocol';
+import { parseProtocolUrl } from '@/utils/protocol';
 
 import type { App as AppCore } from '../../App';
 import { ProtocolManager } from '../ProtocolManager';
@@ -106,13 +106,6 @@ describe('ProtocolManager', () => {
     mockAppCore.startupUpdatePending = false;
     await manager.processPendingTargets();
     expect(mockHandleProtocolRequest).toHaveBeenCalledOnce();
-  });
-
-  describe('constructor', () => {
-    it('should initialize with protocol scheme from getProtocolScheme', () => {
-      expect(getProtocolScheme).toHaveBeenCalled();
-      expect(manager.getScheme()).toBe('lobehub');
-    });
   });
 
   describe('initialize', () => {

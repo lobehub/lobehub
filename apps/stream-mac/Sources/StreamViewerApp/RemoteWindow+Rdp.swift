@@ -1,5 +1,6 @@
 import AppKit
 import CRdp
+import StreamProtocol
 import StreamPublisher
 
 extension RemoteWindow {
@@ -8,10 +9,24 @@ extension RemoteWindow {
       DispatchQueue.main.async {
         guard let self else { return }
         self.bar.rdpAvailable = available
-        if !available { self.endRdp() }
+        if !available { self.rdpUdpOpen = false; self.endRdp() }
         self.refreshToolbar()
+        self.rdpIfWanted()
       }
     }
+    link.onRdpUdpOpen = { [weak self] in DispatchQueue.main.async { self?.rdpUdpOpen = true } }
+  }
+
+  /// The home page's High Performance: the Windows sign-in once the stream is up and the PC offers RDP.
+  public func requestRdp() {
+    wantsRdp = true
+    rdpIfWanted()
+  }
+
+  func rdpIfWanted() {
+    guard wantsRdp, bar.rdpAvailable, state == "connected", framesShown > 0 else { return }
+    wantsRdp = false
+    askForRdp()
   }
 
   /// The toolbar's high-performance toggle: into RDP (asking for the Windows sign-in), or back to the stream.
@@ -21,69 +36,79 @@ extension RemoteWindow {
 
   private func askForRdp() {
     guard bar.rdpAvailable, state == "connected", rdp == nil, window.attachedSheet == nil else { return }
-    let dialog = NSAlert()
-    dialog.messageText = T("streaming.rdp.login", ["name": window.title])
-    dialog.informativeText = T("streaming.rdp.lock")
-    let account = NSTextField()
-    account.placeholderString = T("streaming.rdp.account")
-    let password = NSSecureTextField()
-    password.placeholderString = T("streaming.rdp.password")
-    let clipboard = NSButton(checkboxWithTitle: T("streaming.rdp.clipboard"), target: nil, action: nil)
-    let files = NSButton(checkboxWithTitle: T("streaming.rdp.folder"), target: nil, action: nil)
-    let fields = NSStackView(views: [account, password, clipboard, files])
-    fields.orientation = .vertical
-    fields.alignment = .leading
-    fields.spacing = 8
-    fields.frame = NSRect(x: 0, y: 0, width: 340, height: 122)
-    account.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
-    password.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
-    dialog.accessoryView = fields
-    dialog.addButton(withTitle: T("streaming.rdp.connect"))
-    dialog.addButton(withTitle: T("streaming.files.cancel"))
+    let udpPreference = RdpUdpPreference(deviceId: deviceId)
+    let fpsPreference = RdpFrameRatePreference(deviceId: deviceId)
     // The sign-in that worked before on this PC, else the account the PC named: Connect is all it takes.
     let filled = RdpCredentials.filled(saved: RdpCredentials.standard.saved(device: deviceId), offered: rdpAccount)
-    account.stringValue = filled.account
-    password.stringValue = filled.password
-    dialog.window.initialFirstResponder = filled.account.isEmpty ? account : filled.password.isEmpty ? password : dialog.buttons[0]
-    dialog.beginSheetModal(for: window) { [weak self] result in
-      defer { password.stringValue = "" }
-      guard let self, result == .alertFirstButtonReturn else { return }
-      let user = account.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !user.isEmpty, !password.stringValue.isEmpty else {
-        self.showToast(T("streaming.rdp.required"))
-        return
-      }
-      var folder: URL?
-      if files.state == .on {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.message = T("streaming.rdp.choose")
-        guard panel.runModal() == .OK, let chosen = panel.url else { return }
-        folder = chosen
-      }
-      // The screen's size to start with; once Display Control is up the window's size drives it.
-      let screen = (self.window.screen ?? NSScreen.main)?.visibleFrame.size ?? self.view.bounds.size
-      let layout = RdpDisplay.initial(screen: screen, backing: self.window.backingScaleFactor,
-                                      scale: RdpScalePreference(deviceId: self.deviceId).read())
-      self.startRdp(.init(account: user, password: password.stringValue, drive: self.rdpTransferFolder(), folder: folder,
-                          clipboard: clipboard.state == .on, layout: layout))
+    let panel = RdpSignInPanel(name: window.title, account: filled.account, password: filled.password,
+                               udp: udpPreference.read(), fps60: fpsPreference.read())
+    let sheet = RdpSheet.window(for: panel)
+    sheet.initialFirstResponder = panel.firstField
+    let close = { [weak self, weak sheet] in
+      guard let self, let sheet else { return }
+      self.window.endSheet(sheet)
+      self.window.makeFirstResponder(self.view)
+    }
+    panel.onCancel = close
+    panel.onConnect = { [weak self] choice in
+      close()
+      guard let self else { return }
+      udpPreference.write(choice.udp)
+      fpsPreference.write(choice.fps60)
+      self.connectRdp(choice)
+    }
+    window.beginSheet(sheet)
+  }
+
+  private func connectRdp(_ choice: RdpSignInChoice) {
+    recordVisit(highPerformance: true)
+    var folder: URL?
+    if choice.folder {
+      let panel = NSOpenPanel()
+      panel.canChooseDirectories = true
+      panel.canChooseFiles = false
+      panel.canCreateDirectories = true
+      panel.message = T("streaming.rdp.choose")
+      guard panel.runModal() == .OK, let chosen = panel.url else { return }
+      folder = chosen
+    }
+    // The screen's size to start with; once Display Control is up the window's size drives it.
+    let screen = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? view.bounds.size
+    let layout = RdpDisplay.initial(screen: screen, backing: window.backingScaleFactor,
+                                    scale: RdpScalePreference(deviceId: deviceId).read())
+    let login = RdpLogin(account: choice.account, password: choice.password, drive: rdpTransferFolder(), folder: folder,
+                         clipboard: choice.clipboard, udp: choice.udp, layout: layout)
+    // Unticked asks for 30 too: a 60 this PC set for an earlier connection is taken back.
+    rdpFrameRate.ask(fps: choice.fps60 ? 60 : 30, send: { [link] in link.send(.rdpFrameRate(.init(fps: $0))) },
+                     after: { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }) { [weak self] in
+      self?.startRdp(login)
     }
   }
 
-  private func confirmCertificate(_ fingerprint: String) -> Bool {
-    let alert = NSAlert()
-    alert.messageText = T("streaming.rdp.certificate", ["name": window.title])
-    alert.informativeText = T("streaming.rdp.verify") + "\n\n" + fingerprint
-    alert.addButton(withTitle: T("streaming.files.cancel"))
-    alert.addButton(withTitle: T("streaming.rdp.trust"))
-    return alert.runModal() == .alertSecondButtonReturn
+  /// The PC's answer to rdp-frame-rate: Remote Desktop connects now; false for any other control.
+  func takeFrameRateAnswer(_ message: ControlMessage) -> Bool {
+    guard case .rdpFrameRate = message else { return false }
+    DispatchQueue.main.async { [weak self] in self?.rdpFrameRate.answered() }
+    return true
+  }
+
+  private func confirmCertificate(_ fingerprint: String, then: @escaping (Bool) -> Void) {
+    let panel = RdpCertificatePanel(name: window.title, fingerprint: fingerprint)
+    let sheet = RdpSheet.window(for: panel)
+    panel.onAnswer = { [weak self, weak sheet] trusted in
+      guard let self, let sheet else { return }
+      self.window.endSheet(sheet, returnCode: trusted ? .OK : .cancel)
+    }
+    window.beginSheet(sheet) { then($0 == .OK) }
   }
 
   func startRdp(_ login: RdpLogin) {
     guard bar.rdpAvailable, state == "connected", rdp == nil else { return }
-    guard let client = RdpClient(send: link.sendRdp) else { showToast(T("streaming.rdp.unavailable")); return }
+    let udp = RdpUdpSetting.offers(allowed: login.udp, trackOpen: rdpUdpOpen)
+    guard let client = RdpClient(send: link.sendRdp, sendDatagram: udp ? link.sendRdpUdp : nil) else {
+      showToast(T("streaming.rdp.unavailable"))
+      return
+    }
     view.releaseKeys()
     view.remoteCursor = nil
     // Another picture, answered by another session: what was under the files is not any more.
@@ -104,23 +129,33 @@ extension RemoteWindow {
     setStatus(T("streaming.rdp.connecting"))
     link.queue.async { [link, weak client] in
       link.onRdp = { [weak client] in client?.pipe.receive($0) }
+      link.onRdpUdp = { [weak client] in client?.datagrams?.receive($0) }
     }
     var cancelled = false
-    client.verify = { [weak self, weak client] fingerprint in
-      guard let self, let client, self.rdp === client else { return false }
-      cancelled = !self.confirmCertificate(fingerprint)
-      return !cancelled && self.rdp === client
+    client.verify = { [weak self, weak client] fingerprint, answer in
+      guard let self, let client, self.rdp === client else { answer(false); return }
+      self.confirmCertificate(fingerprint) { [weak self, weak client] trusted in
+        cancelled = !trusted
+        answer(trusted && self != nil && self?.rdp === client)
+      }
     }
     let clipboard = login.clipboard
     let signIn = RdpCredentials.Saved(account: login.account, password: login.password)
     let device = deviceId
     var received = false
+    // RDP-UDP's tunnel carries the graphics now (FreeRDP's own state, not just a datagram seen).
+    var udpActive = false
+    client.onUdp = { [weak self, weak client] ready in
+      guard let self, let client, self.rdp === client else { return }
+      udpActive = ready
+    }
     client.onFrame = { [weak self, weak client] frame in
       guard let self, let client, self.rdp === client else { return }
       self.view.showRdp(frame)
       self.framesThisSecond += 1
       self.unitsReceived += 1
-      self.codecShown = "RDP"
+      // The stats panel's transport: UDP once RDP-UDP carries something, else the TCP tunnel.
+      self.codecShown = udpActive ? "RDP · UDP" : "RDP"
       if !received || self.sourcePixels != self.view.picture {
         self.sourcePixels = self.view.picture
         // Once the window drives the session's size, a new size is the window's own: it stays.
@@ -149,6 +184,27 @@ extension RemoteWindow {
     client.onEnd = { [weak self, weak client] opened in
       guard let self, let client, self.rdp === client else { return }
       self.endRdp()
+      switch RdpRecovery.after(endedByUdp: client.endedByUdp, failure: client.failure, shown: received, cancelled: cancelled,
+                               resumes: self.rdpResumes, now: Date()) {
+      case .overTcp:
+        // As FreeRDP's own clients do: TCP only for the rest of this session, once Windows has let
+        // go of the connection that ended (it drops a new one that comes during that teardown).
+        self.rdpUdpOpen = false
+        self.showToast(T("streaming.rdp.udpFallback"))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startRdp(login) }
+        return
+      case .resume:
+        // Back into the same Windows session, at the window's size from the start, so no resize
+        // follows the connection.
+        self.rdpResumes.append(Date())
+        self.showToast(T("streaming.rdp.driverRestart"))
+        var again = login
+        again.layout = RdpDisplay.layout(points: self.view.bounds.size, backing: self.window.backingScaleFactor,
+                                         scale: RdpScalePreference(deviceId: device).read())
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startRdp(again) }
+        return
+      case .none: break
+      }
       if cancelled || received { return }
       guard opened else { self.showToast(T("streaming.rdp.unavailable")); return }
       let code = client.failure
@@ -175,11 +231,16 @@ extension RemoteWindow {
 
   func endRdp() {
     guard let client = rdp else { return }
+    // A certificate question still up is answered no: FreeRDP is waiting on it.
+    if let sheet = window.attachedSheet, sheet.contentView is RdpCertificatePanel { window.endSheet(sheet, returnCode: .cancel) }
     view.releaseKeys()
     dropTargets.end()
     rdp = nil
     takeRdpDragsOut(false)
-    link.queue.async { [link] in link.onRdp = nil }
+    link.queue.async { [link] in
+      link.onRdp = nil
+      link.onRdpUdp = nil
+    }
     client.stop()
     rdpClipboard?.invalidate()
     rdpClipboard = nil
@@ -196,7 +257,7 @@ extension RemoteWindow {
     bar.rdpActive = false
     toolbar.show(title: window.title)
     refreshToolbar()
-    let signedIn = codecShown == "RDP"
+    let signedIn = codecShown?.hasPrefix("RDP") == true
     codecShown = nil
     waitingForDesktop = true
     setStatus(T(signedIn ? "streaming.rdp.ended" : "streaming.status.waitingPicture"))

@@ -362,6 +362,7 @@
   "unarchiveSuccess": "Channel unarchived",
   "unarchiveThread": "Unarchive thread",
   "unarchiveThreadSuccess": "Thread unarchived",
+  "unavailable": "You don't have access to this channel, or it no longer exists.",
   "unnamedAgent": "Unnamed agent",
   "unreadMentions": "Unread mentions: {{count}}",
   "userCard.action.accept": "Accept",

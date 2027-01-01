@@ -42,15 +42,31 @@ export const COPIED = [
   'apps/server/src/modules/AgentRuntime/',
   'apps/server/src/modules/Mecha/',
   'apps/server/src/modules/ModelRuntime/inlineImageNormalizer.ts',
+  'apps/server/src/router-hono/agent/handlers/deviceToolCompletion.ts',
   'apps/server/src/services/agentRuntime/',
   'apps/server/src/services/contextReplay/toolDispatch.ts',
+  'apps/server/src/services/deviceGateway/authorizedToolCall.ts',
+  'apps/server/src/services/deviceGateway/dispatchAuthorization.ts',
   'apps/server/src/services/deviceGateway/visitorRoute.ts',
   'apps/server/src/services/oauthDeviceFlow/refresh.ts',
+  'apps/server/src/services/toolExecution/builtin.ts',
   'apps/server/src/services/toolExecution/errorClassification.ts',
+  'apps/server/src/services/toolExecution/index.ts',
+  'apps/server/src/services/toolExecution/preprocessLhCommand.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/agentFileDiscovery.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/auv.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/browser.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/deviceImageRead.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/localSystem.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/noActiveDevice.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/resolveWorkspaceScope.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/unboundedSearch.ts',
+  'apps/server/src/services/toolExecution/serverRuntimes/withoutDeviceReplay.ts',
   'packages/agent-runtime/',
   'packages/agent-templates/src/loadRuleRegexp.ts',
   'packages/builtin-tool-activator/src/interventionAudit.ts',
   'packages/builtin-tool-agent-email/src/outboundAudit.ts',
+  'packages/builtin-tool-auv/src/commands.ts',
   'packages/builtin-tool-cloud-sandbox/src/interventionAudit.ts',
   'packages/builtin-tool-dashboard/src/interventionAudit.ts',
   'packages/builtin-tool-local-system/',
@@ -61,6 +77,7 @@ export const COPIED = [
   'packages/database/src/models/topicUsage.ts',
   'packages/database/src/repositories/compression/',
   'packages/device-gateway-client/src/deviceTransportError.ts',
+  'packages/device-gateway-client/src/http.ts',
   'packages/heterogeneous-agents/src/errors/',
   'packages/mecha/',
   'packages/model-bank/src/aiModels/',
@@ -71,23 +88,28 @@ export const COPIED = [
   'packages/token-estimator/',
   'packages/tool-runtime/src/commandFileTargets.ts',
   'packages/tool-runtime/src/pathScope.ts',
+  'packages/tool-runtime/src/shellBackgroundTask.ts',
+  'packages/types/src/agent/pluginConfig.ts',
   'packages/utils/src/checkToolArguments.ts',
+  'packages/utils/src/detectTruncatedJSON.ts',
   'packages/utils/src/imageMimeType.ts',
   'packages/utils/src/pricing.ts',
+  'packages/utils/src/shellCommandParsing.ts',
   'packages/utils/src/stableJsonDigest.ts',
   'packages/utils/src/toolCallIdIssue.ts',
   'src/libs/mcp/connectorPermissionCheck.ts',
 ];
 
-const TEST = /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|\/__tests__\/|\/__snapshots__\/|\/__fixtures__\/)/;
+const TEST =
+  /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|\/__tests__\/|\/__snapshots__\/|\/__fixtures__\/)/;
 const PROSE = /\.mdx?$/;
 
-const isIn = (places) => (file) => places.some((place) => file.startsWith(place));
-const isCode = (file) => !TEST.test(file) && !PROSE.test(file);
+export const isIn = (places) => (file) => places.some((place) => file.startsWith(place));
+export const isCode = (file) => !TEST.test(file) && !PROSE.test(file);
 
-/** Why Go needs no change, or undefined. */
-export const readReason = (body) => {
-  for (const [, text] of stripComments(body ?? '').matchAll(GO_ENGINE_FIELD)) {
+/** Why the other side needs no change, or undefined. */
+export const readReason = (body, field = GO_ENGINE_FIELD) => {
+  for (const [, text] of stripComments(body ?? '').matchAll(field)) {
     const reason = text
       .replaceAll(/[*_`]/g, '')
       .trim()

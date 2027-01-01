@@ -29,6 +29,7 @@ import { DiscoverService } from '@/server/services/discover';
 import { filterHiddenProviderModels } from '@/utils/aiProvider';
 
 import { type ToolExecutionContext, type ToolExecutionResult } from '../types';
+import { announceAgentWrites } from './announceAgentWrites';
 import { searchMarketTools } from './marketToolSearch';
 import {
   NEXT_RUN_NOTE,
@@ -110,7 +111,7 @@ export const agentBuilderRuntime: ServerRuntimeRegistration = {
       options?: MarketplaceInstallOptions,
     ) => installMarketplaceMcpConnector(installScope, identifier, manifest, options);
 
-    return {
+    const runtime = {
       getAvailableModels: async (
         params: GetAvailableModelsParams,
       ): Promise<ToolExecutionResult> => {
@@ -425,6 +426,11 @@ export const agentBuilderRuntime: ServerRuntimeRegistration = {
         }
       },
     };
+    return announceAgentWrites(runtime, ['installPlugin', 'updateConfig', 'updatePrompt'], {
+      db: context.serverDB,
+      userId,
+      workspaceId: context.workspaceId,
+    });
   },
   identifier: AgentBuilderIdentifier,
 };

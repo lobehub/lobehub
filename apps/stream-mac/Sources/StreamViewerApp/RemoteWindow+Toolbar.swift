@@ -8,6 +8,17 @@ extension RemoteWindow {
   /// Whether what is copied crosses over while this window is in front: off until switched on, per Mac.
   var clipboardSyncOn: Bool { UserDefaults.standard.bool(forKey: syncKey) }
 
+  private var dockKey: String { "lobehub.streaming.keep-dock.\(deviceId)" }
+
+  /// Whether the other Mac's Dock stays shown while its desktop is here: off until switched on, per Mac.
+  var keepsDock: Bool { UserDefaults.standard.bool(forKey: dockKey) }
+
+  func toggleDock() {
+    let on = !keepsDock
+    UserDefaults.standard.set(on, forKey: dockKey)
+    send(["type": "show-dock", "enabled": on])
+  }
+
   /// How keys cross to the publisher: ⌘ as Ctrl (or the Windows key) for a PC, as it is for a Mac.
   func applyKeyMapping(platform: String?) {
     bar.keyRoute = KeyRoute(local: .mac, remote: KeyboardKind(publisher: platform))
@@ -73,6 +84,7 @@ extension RemoteWindow {
     statsLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     statsLabel.textColor = .labelColor
     statsLabel.maximumNumberOfLines = 0
+    statsLabel.lineBreakMode = .byWordWrapping
     statsLabel.translatesAutoresizingMaskIntoConstraints = false
     let panel = NSVisualEffectView()
     panel.material = .popover
@@ -104,7 +116,9 @@ extension RemoteWindow {
       state: { [weak self] in
         guard let self else { return .init(statsShown: false, sound: false, clipboardSync: nil, pinned: false, live: false) }
         return .init(statsShown: self.bar.statsShown, sound: self.bar.sound, clipboardSync: self.bar.syncOffered ? self.bar.clipboardSync : nil,
-                     pinned: self.toolbar.pinned, live: self.bar.live && !self.bar.windowsHost && self.rdp == nil)
+                     pinned: self.toolbar.pinned, live: self.bar.live && !self.bar.windowsHost && self.rdp == nil,
+                     fullScreen: self.inFullScreen, toolbarShown: self.toolbarShown,
+                     keepDock: self.hostKeepsDock ? self.keepsDock : nil)
       },
       fit: { [weak self] in self?.perform(.fit) },
       toggleStats: { [weak self] in self?.perform(.stats) },
@@ -115,7 +129,10 @@ extension RemoteWindow {
         guard let self else { return }
         self.toolbar.onClipboardSync?(!self.clipboardSyncOn)
       },
-      togglePin: { [weak self] in self?.toolbar.togglePin() }))
+      togglePin: { [weak self] in self?.toolbar.togglePin() },
+      toggleToolbar: { [weak self] in self?.toggleToolbar() },
+      remoteGesture: { [weak self] in self?.remoteGesture($0) },
+      toggleDock: { [weak self] in self?.toggleDock() }))
     menuBar.install()
     self.menuBar = menuBar
   }
@@ -189,7 +206,10 @@ extension RemoteWindow {
     statsPanel?.isHidden = !shown
     statsTimer?.invalidate()
     statsTimer = nil
+    statsGeneration += 1
+    previousPlayback = nil
     guard shown else { return }
+    lastStatsTime = ProcessInfo.processInfo.systemUptime
     framesThisSecond = 0
     bytesThisSecond = 0
     updateStats()
@@ -201,19 +221,42 @@ extension RemoteWindow {
     stats.codec = codecShown
     stats.width = Int(sourcePixels?.width ?? 0)
     stats.height = Int(sourcePixels?.height ?? 0)
-    stats.fps = framesThisSecond
-    if let rdp { stats.receivedBps = rdp.pipe.takeReceivedBytes() * 8 }
-    else { stats.receivedBps = framesShown > 0 ? bytesThisSecond * 8 : nil }
-    stats.encoderBps = encoder?.bitrate
-    stats.link = encoder?.link?.rawValue
+    let now = ProcessInfo.processInfo.systemUptime
+    let seconds = now - lastStatsTime
+    lastStatsTime = now
+    func rate(_ count: Int) -> Int { seconds > 0.1 ? Int((Double(count) / seconds).rounded()) : 0 }
+    stats.fps = rate(framesThisSecond)
+    if let rdp {
+      stats.receivedBps = rate((rdp.pipe.takeReceivedBytes() + (rdp.datagrams?.takeReceivedBytes() ?? 0)) * 8)
+      stats.isRdp = true
+    } else {
+      stats.receivedBps = framesShown > 0 ? rate(bytesThisSecond * 8) : nil
+      stats.encoder = encoder
+    }
+    stats.network = network
+    stats.link = route ?? encoder?.link?.rawValue
     stats.rttMs = rttMs
     stats.received = unitsReceived
     if let audio = session.takeAudioCounts() {
-      stats.audioPlayed = audio.played
+      stats.audioPlayed = rate(audio.played)
       stats.audioDropped = audio.dropped
     }
     framesThisSecond = 0
     bytesThisSecond = 0
-    statsLabel.stringValue = stats.lines.joined(separator: "\n")
+    statsGeneration += 1
+    let generation = statsGeneration
+    let snapshot = stats
+    guard rdp == nil, framesShown > 0 else {
+      previousPlayback = nil
+      statsLabel.stringValue = snapshot.lines.joined(separator: "\n")
+      return
+    }
+    view.readPlayback { [weak self] counters in
+      guard let self, self.statsGeneration == generation else { return }
+      var current = snapshot
+      current.playback = counters?.since(self.previousPlayback)
+      self.previousPlayback = counters
+      self.statsLabel.stringValue = current.lines.joined(separator: "\n")
+    }
   }
 }

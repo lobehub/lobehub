@@ -14,6 +14,7 @@ export interface SettingsSearchContext {
   enableBusinessFeatures: boolean;
   enableChannels: boolean;
   enableComposio: boolean;
+  enableGoApi: boolean;
   enableNextMessageSuggestion: boolean;
   /** Whether the signed-in user has an email on their profile */
   hasEmail: boolean;
@@ -605,7 +606,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   // lab flag becomes searchable without a second registration. Anchors use
   // `labs-${flag}`, matching the SettingsSearchAnchor wrap on each toggle.
   ...LAB_FEATURES.map(
-    ({ desktopOnly, flag, i18nKey, searchKeywords, workspaceOnly }): SettingsSearchItem => ({
+    ({
+      desktopOnly,
+      flag,
+      goApiOnly,
+      i18nKey,
+      searchKeywords,
+      workspaceOnly,
+    }): SettingsSearchItem => ({
       anchor: `labs-${flag}`,
       descKey: `features.${i18nKey}.desc`,
       keywords: searchKeywords,
@@ -613,6 +621,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
       ns: 'labs',
       tab: SettingsTabs.Labs,
       ...(desktopOnly ? { visible: (ctx: SettingsSearchContext) => ctx.isDesktop } : {}),
+      ...(goApiOnly ? { visible: (ctx: SettingsSearchContext) => ctx.enableGoApi } : {}),
       ...(workspaceOnly
         ? { visible: (ctx: SettingsSearchContext) => ctx.enableBusinessFeatures }
         : {}),
@@ -646,6 +655,8 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
       'memory',
       'prompt rewrite',
       'history compress',
+      'channel summary',
+      '频道总结',
     ],
     labelKey: 'serviceModel.advanced.title',
     tab: SettingsTabs.ServiceModel,
@@ -799,7 +810,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     keywords: ['invoice', 'receipt', 'payment history'],
     labelKey: 'billing.history',
     ns: 'subscription',
-    tab: SettingsTabs.Invoices,
+    tab: SettingsTabs.Usage,
   },
   // Usage and balance (balance anchors keep their `credits-` ids for old links)
   {

@@ -19,6 +19,7 @@ import { MessageRelationQueries } from './relations';
 import type { MessageScopeArgs } from './scope';
 import { MessageKeywordSearchQueries } from './search';
 import { MessageSpineQueries } from './spine';
+import { MessageStatsQueries } from './stats';
 import { MessageToolMutations } from './tool';
 import { MessageTrashMutations } from './trash';
 import type { MessageModelOptions } from './types';
@@ -70,9 +71,9 @@ export class MessageModel {
   hasTopicMessages: MessageAnalyticsQueries['hasTopicMessages'];
   findFirstAssistantInTopic: MessageAnalyticsQueries['findFirstAssistantInTopic'];
   countWords: MessageAnalyticsQueries['countWords'];
-  rankModels: MessageAnalyticsQueries['rankModels'];
-  getHeatmaps: MessageAnalyticsQueries['getHeatmaps'];
-  getTokenHeatmaps: MessageAnalyticsQueries['getTokenHeatmaps'];
+  rankModels: MessageStatsQueries['rankModels'];
+  getHeatmaps: MessageStatsQueries['getHeatmaps'];
+  getTokenHeatmaps: MessageStatsQueries['getTokenHeatmaps'];
   hasMoreThanN: MessageAnalyticsQueries['hasMoreThanN'];
   countUpTo: MessageAnalyticsQueries['countUpTo'];
 
@@ -149,6 +150,7 @@ export class MessageModel {
     const page = new MessagePageQueries(args, { relations, byIds });
     const conversation = new MessageConversationQueries(args, { lookups, page });
     const analytics = new MessageAnalyticsQueries(...args);
+    const stats = new MessageStatsQueries(...args);
     const writes = new MessageWriteMutations(...args);
     const plugins = new MessagePluginStore(args, { lookups });
     const tools = new MessageToolMutations(...args);
@@ -196,9 +198,9 @@ export class MessageModel {
     this.hasTopicMessages = analytics.hasTopicMessages;
     this.findFirstAssistantInTopic = analytics.findFirstAssistantInTopic;
     this.countWords = analytics.countWords;
-    this.rankModels = analytics.rankModels;
-    this.getHeatmaps = analytics.getHeatmaps;
-    this.getTokenHeatmaps = analytics.getTokenHeatmaps;
+    this.rankModels = stats.rankModels;
+    this.getHeatmaps = stats.getHeatmaps;
+    this.getTokenHeatmaps = stats.getTokenHeatmaps;
     this.hasMoreThanN = analytics.hasMoreThanN;
     this.countUpTo = analytics.countUpTo;
     this.create = writes.create;

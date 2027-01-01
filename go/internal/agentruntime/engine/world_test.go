@@ -108,6 +108,11 @@ type world struct {
 	deleted []string
 	lost    []any
 
+	// unused are the documents that a long snapshot need not list, nil for a host
+	// from before it was asked. shortened is what it was asked for.
+	unused    []any
+	shortened []any
+
 	recorder Recorder
 	traced   func() bool
 	// tryAgain is how long the turn waits after each crash, usually not at all.
@@ -120,6 +125,10 @@ type world struct {
 	patience Patience
 	// recheck is how often a long reply looks whether its people still may.
 	recheck time.Duration
+	// memory decides how many turns a worker takes, by default only four.
+	memory Memory
+	// release is that of the workers.
+	release string
 	// objects is where large parts of the state go, nil for Redis.
 	objects state.Objects
 
@@ -329,6 +338,12 @@ func (w *world) internal(r *agentruntimev1.ExecuteToolRequest, receive func(*age
 			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "Unknown internal call"}}})
 		}
 		state = js.Obj("held", w.held)
+	case "find_unused_document_sources":
+		w.shortened = append(w.shortened, arguments.Get("ids"))
+		if w.unused == nil {
+			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "Unknown internal call"}}})
+		}
+		state = js.Obj("unused", w.unused)
 	case "look_again":
 		w.looked = append(w.looked, arguments)
 		patch, err := w.facts(arguments)
@@ -531,9 +546,9 @@ func (w *world) engine() (leave, kill func()) {
 	if w.quick {
 		after = func(time.Duration) <-chan time.Time { return time.After(0) }
 	}
-	e := New(w.ledger(""), Config{
+	e := New(w.ledger(w.release), Config{
 		After: after,
-		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
+		Slots: 4, Memory: w.memory, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
 		Outage: w.outage, Recheck: w.recheck, Patience: w.patience, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),

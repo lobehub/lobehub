@@ -109,6 +109,8 @@ export const RedisKeyNamespace = {
 export const RedisKeys = {
   inboundWebhook: {
     wake: (id: string) => `wake:v1:${id}`,
+    /** Merge window of one group (thread) of a webhook; its remaining life is its state. */
+    wakeWindow: (id: string, group: string) => `wake_window:v1:${id}:${group}`,
     check: (id: string) => `check:v1:${id}`,
     maintenance: (id: string) => `maintenance:v1:${id}`,
     sweep: () => 'sweep:v1:slot',
@@ -249,7 +251,9 @@ export const RedisKeys = {
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
+    managedHandExecEnv: (digest: string): string => `managed_hand_exec_env:v1:${digest}`,
     ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
+    ownHandExecEnv: (digest: string): string => `own_hand_exec_env:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}

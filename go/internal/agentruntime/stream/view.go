@@ -116,8 +116,13 @@ func (h *Hub) begin(turn string, c *engine.Claimed) {
 	l.state.status, l.state.answer, l.state.open = "running", c.Start.GetAssistantMessageId(), c.Open
 	l.out = newSender(h, l)
 	h.mu.Lock()
+	before := h.turns[turn]
 	h.turns[turn] = l
 	h.mu.Unlock()
+	if before != nil {
+		// This worker has the turn again before it let go of it.
+		before.out.close()
+	}
 	h.work.Go(func() {
 		defer close(l.over)
 		l.told = l.out.run()
@@ -178,6 +183,7 @@ func (l *live) show(u engine.Update) {
 		data = data.With("llmCallId", u.Call)
 	case "stream_retry":
 		l.settleCall("failed")
+		s.text, s.reasoning, s.tools = nil, nil, nil
 	case "stream_end":
 		l.settleCall("completed")
 		if text, ok := data.Get("finalContent").(string); ok {

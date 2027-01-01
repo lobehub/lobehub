@@ -8,10 +8,16 @@ import { createLogger } from '@/utils/logger';
 
 const logger = createLogger('services:gatewayExecSession');
 
+export interface ExecSessionServerAuth {
+  serverUrl: string;
+  token: string;
+}
+
 interface ServeExecSessionDeps {
   cliScript?: string;
   cwd?: string;
   execPath?: string;
+  getServerAuth?: () => Promise<ExecSessionServerAuth | undefined>;
   ptyModulePath?: string;
   spawn?: typeof nodeSpawn;
 }
@@ -62,13 +68,35 @@ export const serveExecSession = (
       logger.error(`Exec session ${request.sessionId} stdin failed: ${error.message}`);
     });
     const ptyModulePath = deps.ptyModulePath ?? resolveAppPtyModule();
-    child.stdin?.end(JSON.stringify({ gatewayUrl, ptyModulePath, request }));
+    const writeStdin = (auth?: ExecSessionServerAuth) => {
+      child.stdin?.end(
+        JSON.stringify({
+          ...(auth ? { accessToken: auth.token, serverUrl: auth.serverUrl } : {}),
+          gatewayUrl,
+          ptyModulePath,
+          request,
+        }),
+      );
+    };
+    if (deps.getServerAuth) {
+      void deps
+        .getServerAuth()
+        .catch(() => undefined)
+        .then(writeStdin);
+    } else {
+      writeStdin();
+    }
   } catch (error) {
     logger.error(`Exec session ${request.sessionId} failed to start: ${(error as Error).message}`);
   }
 };
 
 /** Serve every `exec_session_open` a gateway connection receives. */
-export const serveExecSessionsOf = (client: GatewayClient): void => {
-  client.on('exec_session_open', (request) => serveExecSession(client.getGatewayUrl(), request));
+export const serveExecSessionsOf = (
+  client: GatewayClient,
+  getServerAuth?: () => Promise<ExecSessionServerAuth | undefined>,
+): void => {
+  client.on('exec_session_open', (request) =>
+    serveExecSession(client.getGatewayUrl(), request, getServerAuth ? { getServerAuth } : {}),
+  );
 };

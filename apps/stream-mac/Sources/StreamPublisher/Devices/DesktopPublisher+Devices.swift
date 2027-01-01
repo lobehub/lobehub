@@ -21,6 +21,7 @@ extension DesktopPublisher {
                                              simulatorsUnavailableReason: reason)
         sources.windows = true
         sources.dragOut = true
+        if self.options.showDock != nil { sources.dock = true }
         if let android {
           sources.android = android.phones
           sources.androidUnavailableReason = android.reason

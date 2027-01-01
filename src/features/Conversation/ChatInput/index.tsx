@@ -34,9 +34,12 @@ import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
 import { selectCurrentTurnTodosFromMessages } from '@/store/chat/slices/message/selectors/dbMessage';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import WideScreenContainer from '../../WideScreenContainer';
 import { usePendingInterventions } from '../hooks/usePendingInterventions';
+import { useQueueView } from '../hooks/useQueueView';
 import { useRecoverClientMcpSteps } from '../hooks/useRecoverClientMcpSteps';
 import InterventionBar from '../InterventionBar';
 import { McpElicitationConnectionError } from '../InterventionBar/McpElicitationForm';
@@ -65,8 +68,10 @@ import { useThreadRun } from './useThreadRun';
 import { useTurnContextCommand } from './useTurnContextCommand';
 import {
   createSendPreflightGate,
+  doesFollowUpWaitForRunEnd,
   getContextWindow,
   getConversationSendButtonProps,
+  isLocalHeteroRunInContext,
   toChatInputMessages,
 } from './utils';
 import {
@@ -305,9 +310,8 @@ const ChatInput = memo<ChatInputProps>(
     const contextList = useFileStore(fileChatSelectors.chatContextSelections(contextKey));
 
     // Queue state
-    const hasQueuedMessages = useChatStore(
-      (s) => operationSelectors.queuedMessageCount(context)(s) > 0,
-    );
+    // Follow-ups that join the running turn show in the conversation, not here.
+    const hasQueuedMessages = useQueueView().tray.length > 0;
 
     // Detect whether TodoProgress will render (mirrors its own gating) so we
     // can square the top corners of OpStatusTray when it sits flush below.
@@ -317,6 +321,26 @@ const ChatInput = memo<ChatInputProps>(
     // below it — can square its top corners and merge with the status strip instead
     // of showing a seam, and the send area can drop its duplicate running spinner.
     const hasOpStatus = useChatStore(isOpStatusVisible(context));
+
+    // A run known to take no message mid-run keeps every follow-up in the tray until
+    // it ends, unless "restart agents that can't steer" stops it for the message.
+    // While a runtime-dependent run's capability is still unknown, follow the user's
+    // setting instead of assuming it can't steer.
+    const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
+    // So does a message ahead of it that waits, or an attachment/selection on a
+    // local CLI run whose live-steer pump only takes plain text.
+    const followUpBehavior = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
+    const hasDraftAttachments = fileList.length > 0 || contextList.length > 0;
+    const followUpWaitsForRunEnd = useChatStore((s) =>
+      doesFollowUpWaitForRunEnd({
+        followUpBehavior,
+        hasDraftAttachments,
+        isLocalHeteroRun: isLocalHeteroRunInContext(context)(s),
+        queuedMessages: operationSelectors.getQueuedMessages(context)(s),
+        restartUnsteerableRun,
+        steerUnsupported: operationSelectors.isRunSteerUnsupported(context)(s),
+      }),
+    );
 
     // Computed state
     const isInputEmpty = !inputMessage.trim() && fileList.length === 0 && contextList.length === 0;
@@ -425,6 +449,7 @@ const ChatInput = memo<ChatInputProps>(
     const sendButtonProps: SendButtonProps = getConversationSendButtonProps(
       {
         disabled,
+        followUpWaitsForRunEnd,
         // While the message is still being created there is no run to stop yet:
         // Send shows as loading, and Stop takes over once the run starts.
         generating: showStopButton && !isSendDispatchPending,
@@ -509,7 +534,7 @@ const ChatInput = memo<ChatInputProps>(
                 so the whole floating column shares one pair of edges. */}
             {notices}
             <InputCompletionErrorAlert />
-            {!disableQueue && hasQueuedMessages && <QueueTray />}
+            {!disableQueue && <QueueTray key={contextKey} />}
             <TodoProgress topAttached={!disableQueue && hasQueuedMessages} />
             <OpStatusTray topAttached={(!disableQueue && hasQueuedMessages) || hasTodos} />
             <RunSlotQueueActivity

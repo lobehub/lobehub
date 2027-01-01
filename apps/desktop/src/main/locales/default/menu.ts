@@ -74,6 +74,7 @@ const menu = {
   'macOS.devTools': 'LobeHub Developer Tools',
   'macOS.hide': 'Hide {{appName}}',
   'macOS.hideOthers': 'Hide Others',
+  'macOS.openRemote': 'Open LobeHub Remote',
   'macOS.preferences': 'Preferences...',
   'macOS.services': 'Services',
   'macOS.unhide': 'Show All',

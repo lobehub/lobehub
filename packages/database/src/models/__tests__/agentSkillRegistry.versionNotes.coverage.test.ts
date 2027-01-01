@@ -144,6 +144,17 @@ describe('AgentSkillRegistryModel version summaries', () => {
       [1, '每周生成一份周报。'],
     ]);
   });
+
+  it('files a summary given without an origin under the system origin', async () => {
+    const skill = await registry.createOwned(
+      ownedSkill({ origin: undefined, summary: '从命令行创建的技能。' }),
+    );
+
+    expect((await registry.listVersions(skill.id))[0].origin).toEqual({
+      kind: 'system',
+      summary: '从命令行创建的技能。',
+    });
+  });
 });
 
 describe('AgentSkillRegistryModel bind', () => {

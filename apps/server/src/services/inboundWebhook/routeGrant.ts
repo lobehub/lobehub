@@ -8,6 +8,7 @@ export const webhookRouteGrantKey = Symbol('webhookRouteGrant');
 
 export const webhookOperationGrantSchema = z.object({
   agentId: z.string().min(1),
+  hasFallback: z.boolean().optional(),
   operationId: z.string().min(1),
   routeDigests: z.array(z.string()).min(1),
   userId: z.string().min(1),
@@ -25,8 +26,10 @@ export const webhookRouteDigest = (route: InboundWebhookChannelRoute): string =>
         route.id,
         route.channelId,
         route.threadId,
-        route.instructions,
+        route.instructions?.trim() ?? '',
         route.enabled !== false,
+        // Preserve digests for runs started before fallback routes existed.
+        ...(route.fallback ? ['fallback'] : []),
       ]),
     )
     .digest('hex');

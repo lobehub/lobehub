@@ -80,6 +80,15 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 			Optional: []string{"workspace_id", "single_use"},
 			TTL:      5 * time.Minute, MaxTTL: 5 * time.Minute,
 		}),
+		// A colleague watches or controls the screen of one device of someone else.
+		"device-stream": signed(business.TokenType{
+			Purpose:  "device-stream",
+			ID:       true,
+			Subject:  true,
+			Required: []string{"access", "device_id", "grant_id", "owner_id"},
+			Optional: []string{"viewer_name"},
+			TTL:      5 * time.Minute, MaxTTL: 5 * time.Minute,
+		}),
 		"tunnel-access": signed(business.TokenType{
 			Purpose:  "tunnel-access",
 			Subject:  true,

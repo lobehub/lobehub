@@ -33,7 +33,7 @@ vi.mock('@lobechat/builtin-tools', () => ({
     ...[
       { discoverable: false, identifier: 'agent-signal-review' },
       { identifier: 'lobe-agent' },
-      { identifier: 'lobe-user-memory' },
+      { identifier: 'builtin-user-memory' },
     ].map((tool) => ({
       ...tool,
       manifest: {
@@ -54,6 +54,14 @@ vi.mock('@lobechat/builtin-tools', () => ({
         identifier: 'lobe-channel',
         meta: { title: 'Channel' },
       },
+      resolveManifest: ({ channelReadOnly }: { channelReadOnly?: boolean }) => ({
+        api: (channelReadOnly
+          ? ['listChannels', 'listThreads', 'readMessage', 'readMessages']
+          : ['gatherThread', 'stopThread']
+        ).map((name) => ({ description: name, name, parameters: {} })),
+        identifier: 'lobe-channel',
+        meta: { title: 'Channel' },
+      }),
     },
     {
       identifier: 'builtin-knowledge-base',
@@ -259,6 +267,18 @@ describe('HeteroToolBridge', () => {
       code: 'NOT_FOUND',
     });
     await expect(bridge().exec(call)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('gives a Task run the reads of Channels, and nothing that writes', async () => {
+    const task = new HeteroToolBridge({} as any, { ...run, channelRead: true });
+    mocks.executeTool.mockResolvedValue({ content: '{}', success: true });
+    expect(await task.search({ category: 'lobe-channel' })).toMatchObject({
+      tools: ['listChannels', 'listThreads', 'readMessage', 'readMessages'].map((api) => ({ api })),
+    });
+    const call = { arguments: { channelId: 'chn_1' }, identifier: 'lobe-channel' };
+    expect(await task.exec({ ...call, api: 'readMessages' })).toMatchObject({ success: true });
+    for (const api of ['gatherThread', 'postMessage', 'addReaction'])
+      await expect(task.exec({ ...call, api })).rejects.toThrow();
   });
 
   it('runs a builtin with the agent visibility native dispatch passes', async () => {
@@ -469,7 +489,7 @@ describe('HeteroToolBridge', () => {
       chatConfig: { memory: { toolPermission: 'read-only' } },
       plugins: [],
     });
-    await bridge().exec({ api: 'run', identifier: 'lobe-user-memory' });
+    await bridge().exec({ api: 'run', identifier: 'builtin-user-memory' });
     expect(mocks.executeTool).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ memoryToolPermission: 'read-only' }),
@@ -480,11 +500,11 @@ describe('HeteroToolBridge', () => {
     ['memory is off', { globalMemoryEnabled: false, uninstalledBuiltinIds: [] }],
     [
       'the tool is uninstalled',
-      { globalMemoryEnabled: true, uninstalledBuiltinIds: ['lobe-user-memory'] },
+      { globalMemoryEnabled: true, uninstalledBuiltinIds: ['builtin-user-memory'] },
     ],
   ])('refuses the memory tool when %s', async (_, settings) => {
     mocks.resolveRunSettings.mockResolvedValue(settings);
-    await expect(bridge().exec({ api: 'run', identifier: 'lobe-user-memory' })).rejects.toThrow(
+    await expect(bridge().exec({ api: 'run', identifier: 'builtin-user-memory' })).rejects.toThrow(
       'not available',
     );
     expect(mocks.executeTool).not.toHaveBeenCalled();
@@ -623,6 +643,19 @@ describe('HeteroToolBridge.resolveRun', () => {
       });
     expect(await resolve('channel')).toMatchObject({ channel: true });
     expect(await resolve('chat')).toMatchObject({ channel: false });
+  });
+
+  it('knows a run its Task started from the operation', async () => {
+    const resolve = async (row: object) =>
+      (
+        await HeteroToolBridge.resolveRun(dbWith([{ ...operation, ...row }]), {
+          operationId: 'op_1',
+          userId: 'u_1',
+        })
+      ).channelRead;
+    expect(await resolve({ taskId: 'task_1', trigger: 'task' })).toBe(true);
+    expect(await resolve({ taskId: 'task_1', trigger: 'chat' })).toBe(false);
+    expect(await resolve({ taskId: null, trigger: 'chat' })).toBe(false);
   });
 
   it('refuses a bot run, whose sender may not be the owner', async () => {

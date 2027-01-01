@@ -6,8 +6,6 @@ import { duplicateNameIdFragments } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
   Button,
-  createStaticStyles,
-  cssVar,
   Empty,
   Flexbox,
   Icon,
@@ -16,9 +14,12 @@ import {
   Text,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   ChevronRightIcon,
   CloudIcon,
+  CodeXmlIcon,
   FolderCogIcon,
   GaugeIcon,
   LaptopIcon,
@@ -42,6 +43,7 @@ import {
   refreshManagedDeviceQuota,
   useManagedDeviceQuota,
 } from '@/business/client/hooks/useManagedDeviceQuota';
+import { useWorkspaceAdminCloudDevices } from '@/business/client/hooks/useWorkspaceAdminCloudDevices';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import VisibilityFilter from '@/components/VisibilityFilter';
 import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
@@ -49,7 +51,7 @@ import SettingsPageActions from '@/features/Settings/features/SettingsPageAction
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
@@ -63,151 +65,141 @@ import {
 } from './useDeviceListFilter';
 import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   // ─── Onboarding empty state ───
-  badge: css`
-    padding-block: 1px;
-    padding-inline: 8px;
-    border-radius: 999px;
-
-    font-size: ${cssVar.fontSizeSM};
-    font-weight: 500;
-    color: ${cssVar.colorPrimary};
-
-    background: ${cssVar.colorPrimaryBg};
-  `,
-  capabilityCard: css`
-    padding: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgContainer};
-  `,
-  capabilityGrid: css`
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-
-    @media (max-width: 640px) {
-      grid-template-columns: 1fr;
-    }
-  `,
-  capabilityIcon: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 36px;
-    height: 36px;
-    border-radius: ${cssVar.borderRadius};
-
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  emptyCard: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgContainer};
-  `,
-  emptyHero: css`
-    padding-block: 40px;
-    padding-inline: 32px;
-    text-align: center;
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  heroIcon: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 56px;
-    height: 56px;
-    border-radius: ${cssVar.borderRadiusLG};
-
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorFillSecondary};
-  `,
-  option: css`
-    cursor: pointer;
-    padding: 20px;
-    background: ${cssVar.colorBgContainer};
-    transition: background 0.15s ease;
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: -2px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
-  `,
-  optionGrid: css`
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1px;
-
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    background: ${cssVar.colorBorderSecondary};
-
-    @media (max-width: 640px) {
-      grid-template-columns: 1fr;
-    }
-  `,
-  optionGridStandalone: css`
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1px;
-    background: ${cssVar.colorBorderSecondary};
-
-    @media (max-width: 640px) {
-      grid-template-columns: 1fr;
-    }
-  `,
-  optionIcon: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 40px;
-    height: 40px;
-    border-radius: ${cssVar.borderRadius};
-
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  secondaryRow: css`
-    padding: 20px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgContainer};
-  `,
-  sectionCount: css`
-    padding-block: 1px;
-    padding-inline: 6px;
-    border-radius: 999px;
-
-    font-size: ${cssVar.fontSizeSM};
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  sectionCountFull: css`
-    color: ${cssVar.colorWarningText};
-    background: ${cssVar.colorWarningBg};
-  `,
-}));
+  badge: {
+    paddingBlock: '1px',
+    paddingInline: '8px',
+    borderRadius: '999px',
+    fontSize: cssVar.fontSizeSM,
+    fontWeight: 500,
+    color: cssVar.colorPrimary,
+    backgroundColor: cssVar.colorPrimaryBg,
+    backgroundImage: 'none',
+  },
+  capabilityCard: {
+    padding: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  capabilityGrid: {
+    display: 'grid',
+    gridTemplateColumns: {
+      'default': 'repeat(3, minmax(0, 1fr))',
+      '@media (max-width: 640px)': '1fr',
+    },
+    gap: '16px',
+  },
+  capabilityIcon: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '36px',
+    height: '36px',
+    borderRadius: cssVar.borderRadius,
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  emptyCard: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  emptyHero: {
+    paddingBlock: '40px',
+    paddingInline: '32px',
+    textAlign: 'center',
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  heroIcon: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '56px',
+    height: '56px',
+    borderRadius: cssVar.borderRadiusLG,
+    color: cssVar.colorText,
+    backgroundColor: cssVar.colorFillSecondary,
+    backgroundImage: 'none',
+  },
+  option: {
+    cursor: 'pointer',
+    padding: '20px',
+    backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+    transition: {
+      'default': 'background 0.15s ease',
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
+  },
+  optionGrid: {
+    display: 'grid',
+    gridTemplateColumns: { 'default': '1fr 1fr', '@media (max-width: 640px)': '1fr' },
+    gap: '1px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    backgroundColor: cssVar.colorBorderSecondary,
+    backgroundImage: 'none',
+  },
+  optionGridStandalone: {
+    display: 'grid',
+    gridTemplateColumns: { 'default': '1fr 1fr', '@media (max-width: 640px)': '1fr' },
+    gap: '1px',
+    backgroundColor: cssVar.colorBorderSecondary,
+    backgroundImage: 'none',
+  },
+  optionIcon: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '40px',
+    height: '40px',
+    borderRadius: cssVar.borderRadius,
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  secondaryRow: {
+    padding: '20px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  sectionCount: {
+    paddingBlock: '1px',
+    paddingInline: '6px',
+    borderRadius: '999px',
+    fontSize: cssVar.fontSizeSM,
+    fontVariantNumeric: 'tabular-nums',
+    fontWeight: 500,
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  sectionCountFull: {
+    color: cssVar.colorWarningText,
+    backgroundColor: cssVar.colorWarningBg,
+  },
+});
 
 interface ConnectOptionProps {
   badge?: string;
@@ -221,7 +213,7 @@ const ConnectOption = memo<ConnectOptionProps>(({ icon, title, desc, badge, onCl
   <Flexbox
     horizontal
     align={'flex-start'}
-    className={styles.option}
+    className={stylex.props(styles.option).className}
     gap={16}
     role={'button'}
     tabIndex={0}
@@ -233,13 +225,13 @@ const ConnectOption = memo<ConnectOptionProps>(({ icon, title, desc, badge, onCl
       }
     }}
   >
-    <span className={styles.optionIcon}>
+    <span {...stylex.props(styles.optionIcon)}>
       <Icon icon={icon} size={ICON_SIZE.xl} />
     </span>
     <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
       <Flexbox horizontal align={'center'} gap={8}>
         <Text weight={500}>{title}</Text>
-        {badge && <span className={styles.badge}>{badge}</span>}
+        {badge && <span {...stylex.props(styles.badge)}>{badge}</span>}
       </Flexbox>
       <Text color={cssVar.colorTextTertiary} fontSize={12}>
         {desc}
@@ -277,10 +269,14 @@ const Capabilities = memo(() => {
       <Text fontSize={12} type={'secondary'} weight={500}>
         {t('devices.capabilities.title')}
       </Text>
-      <div className={styles.capabilityGrid}>
+      <div {...stylex.props(styles.capabilityGrid)}>
         {items.map((cap) => (
-          <Flexbox className={styles.capabilityCard} gap={12} key={cap.title}>
-            <span className={styles.capabilityIcon}>
+          <Flexbox
+            className={stylex.props(styles.capabilityCard).className}
+            gap={12}
+            key={cap.title}
+          >
+            <span {...stylex.props(styles.capabilityIcon)}>
               <Icon icon={cap.icon} size={ICON_SIZE.lg} />
             </span>
             <Flexbox gap={4}>
@@ -331,10 +327,22 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const deviceList = useDeviceList();
   const { data, isValidating, error, mutate } = deviceList;
   // `listDevices` is workspace-aware and returns both scopes — keep each
-  // surface to its own. In a workspace the server already strips other
-  // members' private devices.
-  const devices = (data ?? []).filter((d) => d.scope === scope);
+  // surface to its own. In a workspace the server strips other members'
+  // private devices from `listDevices` (keeping agents/pickers/CLI isolated);
+  // workspace admins additionally see other members' private cloud devices
+  // merged into this settings list strictly for quota/usage visibility and
+  // limited governance (suspend/reclaim).
+  const scopeDevices = useMemo(() => (data ?? []).filter((d) => d.scope === scope), [data, scope]);
+  const adminCloudDevices = useWorkspaceAdminCloudDevices(scope, scopeDevices);
+  const devices = useMemo(() => {
+    if (!isWorkspace || adminCloudDevices.extraDevices.length === 0) return scopeDevices;
+    const seenIds = new Set(scopeDevices.map((d) => d.deviceId));
+    const extras = adminCloudDevices.extraDevices.filter((d) => !seenIds.has(d.deviceId));
+    return extras.length > 0 ? [...scopeDevices, ...extras] : scopeDevices;
+  }, [adminCloudDevices.extraDevices, isWorkspace, scopeDevices]);
   const {
+    codingPlanCount,
+    codingPlanDevices,
     isSearching,
     keyword,
     managedCount,
@@ -391,13 +399,13 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           <Flexbox
             horizontal
             align={'center'}
-            className={styles.secondaryRow}
+            className={stylex.props(styles.secondaryRow).className}
             gap={16}
             justify={'space-between'}
             wrap={'wrap'}
           >
             <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 220 }}>
-              <span className={styles.optionIcon}>
+              <span {...stylex.props(styles.optionIcon)}>
                 <Icon icon={TerminalIcon} size={ICON_SIZE.xl} />
               </span>
               <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
@@ -417,8 +425,8 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             </Button>
           </Flexbox>
         ) : (
-          <Flexbox className={styles.emptyCard}>
-            <div className={styles.optionGridStandalone}>
+          <Flexbox className={stylex.props(styles.emptyCard).className}>
+            <div {...stylex.props(styles.optionGridStandalone)}>
               <ConnectOption
                 desc={t('devices.empty.methodDesktop.desc')}
                 icon={MonitorDownIcon}
@@ -440,9 +448,9 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     </Flexbox>
   ) : (
     <Flexbox gap={32}>
-      <Flexbox className={styles.emptyCard}>
-        <Flexbox align={'center'} className={styles.emptyHero} gap={12}>
-          <span className={styles.heroIcon}>
+      <Flexbox className={stylex.props(styles.emptyCard).className}>
+        <Flexbox align={'center'} className={stylex.props(styles.emptyHero).className} gap={12}>
+          <span {...stylex.props(styles.heroIcon)}>
             <Icon icon={isWorkspace ? ServerIcon : MonitorDownIcon} size={ICON_DISPLAY_SIZE.xs} />
           </span>
           <Text fontSize={18} weight={600}>
@@ -471,7 +479,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         </Flexbox>
 
         {!isWorkspace && (
-          <div className={styles.optionGrid}>
+          <div {...stylex.props(styles.optionGrid)}>
             <ConnectOption
               badge={t('devices.empty.methodDesktop.badge')}
               desc={t('devices.empty.methodDesktop.desc')}
@@ -495,19 +503,23 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
 
   const isCurrent = (id: string) => !!currentDeviceId && id === currentDeviceId;
 
-  // Tabs: personal scope splits Cloud vs Self-hosted when both exist; workspace
-  // scope also splits Self-hosted (public, quota-counted) vs Personal (private,
-  // unlimited) once any self-hosted device exists.
+  // Tabs: Coding Plan devices get their own tab whenever present so the Cloud
+  // tab stays 1:1 with the subscription quota; personal scope splits Cloud vs
+  // Self-hosted when both exist; workspace scope also splits Self-hosted
+  // (public, quota-counted) vs Personal (private, unlimited) once any
+  // self-hosted device exists.
   const [pickedTab, setTab] = useState<DeviceTab>();
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const handleRefresh = () => {
     void mutate();
+    void adminCloudDevices.refresh();
     setUsageRefreshKey((k) => k + 1);
     if (managedCount > 0 || (isWorkspace && isManagedFeatured)) void refreshManagedDeviceQuota();
   };
   const showUsageTab =
     showManagedDeviceCreate && (managedCount > 0 || (isWorkspace && isManagedFeatured));
   const { activeTab, availableTabs, hasTabs } = resolveDeviceTabs({
+    codingPlanCount,
     managedCount,
     ownCount,
     pickedTab,
@@ -516,23 +528,34 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     showUsageTab,
   });
   const isUsageTab = activeTab === 'usage';
-  // Self-hosted workspace tabs already partition by visibility; only the Cloud
-  // tab mixes public and private machines and needs the visibility dropdown.
-  const showVisibilityFilter = isWorkspace && activeTab === 'cloud' && managedCount > 0;
+  // Self-hosted workspace tabs already partition by visibility; only managed
+  // cloud tabs can mix public and private machines and need the visibility dropdown.
+  const showVisibilityFilter =
+    isWorkspace &&
+    ((activeTab === 'cloud' && managedCount > 0) ||
+      (activeTab === 'codingPlan' && codingPlanCount > 0));
   const connectVisibility: DeviceVisibility | undefined = isWorkspace
     ? activeTab === 'own'
       ? 'public'
       : 'private'
     : undefined;
   const showCloud = activeTab === 'cloud' && managedDevices.length > 0;
+  const showCodingPlan = activeTab === 'codingPlan' && codingPlanDevices.length > 0;
   const showOwn = activeTab === 'own' && ownDevices.length > 0;
   const showPrivate = activeTab === 'private' && privateDevices.length > 0;
+
+  const hasCloudTab = availableTabs.includes('cloud');
+  const hasOwnTab = availableTabs.includes('own') || availableTabs.includes('private');
+  const showCloudCreateAction =
+    showManagedDeviceCreate &&
+    (!isManagedFeatured || devices.length > 0) &&
+    (!hasTabs || activeTab === 'cloud' || (!hasCloudTab && !isUsageTab));
+  const showConnectAction =
+    !hasTabs || activeTab === 'own' || activeTab === 'private' || (!hasOwnTab && !isUsageTab);
 
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
   const renderActions = (size?: 'small') => (
-    // Wraps (capped to the row) so the search + scope filter fit a narrow mobile
-    // page instead of clipping the actions offscreen.
     <Flexbox
       horizontal
       align={'center'}
@@ -541,22 +564,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       style={{ flex: 'none', maxWidth: '100%' }}
       wrap={'wrap'}
     >
-      {!isUsageTab && showSearch && (
-        <SearchBar
-          allowClear
-          aria-label={t('devices.search.placeholder')}
-          placeholder={t('devices.search.placeholder')}
-          size={size}
-          style={{ maxWidth: '100%', width: 220 }}
-          value={keyword}
-          variant={'filled'}
-          onInputChange={setKeyword}
-        />
-      )}
-      {showVisibilityFilter && (
-        <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
-      )}
-      {showManagedDeviceCreate && (!isManagedFeatured || devices.length > 0) && (
+      {showCloudCreateAction && (
         <ManagedDeviceCreateEntry
           placement={'toolbar'}
           scope={scope}
@@ -564,25 +572,26 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           visibility={createVisibility}
         />
       )}
-      {isWorkspace ? (
-        <Button
-          icon={<Icon icon={TerminalIcon} />}
-          size={size}
-          variant={isManagedFeatured ? 'outline' : 'primary'}
-          onClick={() => onConnect('cli', connectVisibility)}
-        >
-          {t('devices.empty.methodCli.title')}
-        </Button>
-      ) : (
-        <Button
-          icon={<Icon icon={MonitorUpIcon} />}
-          size={size}
-          variant={isManagedFeatured ? 'outline' : 'primary'}
-          onClick={() => onConnect()}
-        >
-          {t('devices.connectWizard.button')}
-        </Button>
-      )}
+      {showConnectAction &&
+        (isWorkspace ? (
+          <Button
+            icon={<Icon icon={TerminalIcon} />}
+            size={size}
+            variant={showCloudCreateAction && isManagedFeatured ? 'outline' : 'primary'}
+            onClick={() => onConnect('cli', connectVisibility)}
+          >
+            {t('devices.empty.methodCli.title')}
+          </Button>
+        ) : (
+          <Button
+            icon={<Icon icon={MonitorUpIcon} />}
+            size={size}
+            variant={showCloudCreateAction && isManagedFeatured ? 'outline' : 'primary'}
+            onClick={() => onConnect()}
+          >
+            {t('devices.connectWizard.button')}
+          </Button>
+        ))}
       {/* Last, as on the subscription accounts page: refreshing is secondary to
           adding a device. */}
       <ActionIcon
@@ -594,6 +603,46 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         title={t('devices.actions.refresh')}
         onClick={handleRefresh}
       />
+    </Flexbox>
+  );
+
+  const activeTabHint =
+    activeTab === 'cloud'
+      ? t('devices.sections.cloudHint')
+      : activeTab === 'codingPlan'
+        ? t('devices.sections.codingPlanHint')
+        : undefined;
+
+  const filterBar = !isUsageTab && (showSearch || showVisibilityFilter) && (
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={12}
+      justify={'space-between'}
+      width={'100%'}
+      wrap={'wrap'}
+    >
+      <Flexbox horizontal align={'center'} gap={8} style={{ maxWidth: '100%' }} wrap={'wrap'}>
+        {showSearch && (
+          <SearchBar
+            allowClear
+            aria-label={t('devices.search.placeholder')}
+            placeholder={t('devices.search.placeholder')}
+            style={{ maxWidth: '100%', width: 240 }}
+            value={keyword}
+            variant={'filled'}
+            onInputChange={setKeyword}
+          />
+        )}
+        {showVisibilityFilter && (
+          <VisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
+        )}
+      </Flexbox>
+      {hasTabs && activeTabHint && (
+        <Text color={cssVar.colorTextTertiary} fontSize={12}>
+          {activeTabHint}
+        </Text>
+      )}
     </Flexbox>
   );
 
@@ -640,14 +689,28 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             <Flexbox horizontal align={'center'} gap={6}>
               {t('devices.sections.cloud')}
               <span
-                className={
-                  cloudQuotaPill.full
-                    ? `${styles.sectionCount} ${styles.sectionCountFull}`
-                    : styles.sectionCount
-                }
+                {...stylex.props(
+                  styles.sectionCount,
+                  cloudQuotaPill.full && styles.sectionCountFull,
+                )}
               >
                 {cloudQuotaPill.label}
               </span>
+            </Flexbox>
+          </Tooltip>
+        ),
+      };
+    }
+
+    if (tabKey === 'codingPlan') {
+      return {
+        icon: <Icon icon={CodeXmlIcon} />,
+        key: 'codingPlan',
+        label: (
+          <Tooltip title={t('devices.sections.codingPlanHint')}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t('devices.sections.codingPlan')}
+              <span {...stylex.props(styles.sectionCount)}>{codingPlanDevices.length}</span>
             </Flexbox>
           </Tooltip>
         ),
@@ -663,11 +726,10 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             <Flexbox horizontal align={'center'} gap={6}>
               {t(isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own')}
               <span
-                className={
-                  ownQuotaFull && !isSearching
-                    ? `${styles.sectionCount} ${styles.sectionCountFull}`
-                    : styles.sectionCount
-                }
+                {...stylex.props(
+                  styles.sectionCount,
+                  ownQuotaFull && !isSearching && styles.sectionCountFull,
+                )}
               >
                 {ownTabCountLabel}
               </span>
@@ -685,7 +747,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           <Tooltip title={t('workspaceSetting.devices.sections.privateHint')}>
             <Flexbox horizontal align={'center'} gap={6}>
               {t('workspaceSetting.devices.sections.private')}
-              <span className={styles.sectionCount}>{privateTabCountLabel}</span>
+              <span {...stylex.props(styles.sectionCount)}>{privateTabCountLabel}</span>
             </Flexbox>
           </Tooltip>
         ),
@@ -734,15 +796,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     <SettingsPageActions fallback={toolbar}>{tabs ? toolbar : renderActions()}</SettingsPageActions>
   );
 
-  const renderDevice = (device: DeviceListItem) => (
-    <DeviceCard
-      device={device}
-      idFragment={idFragments.get(device.deviceId)}
-      isCurrent={isCurrent(device.deviceId)}
-      key={device.deviceId}
-      onOpen={() => onOpenDevice(device.deviceId)}
-    />
-  );
+  const renderDevice = (device: DeviceListItem) => {
+    const adminGovernance = adminCloudDevices.governanceByDeviceId.get(device.deviceId);
+    return (
+      <DeviceCard
+        adminGovernance={adminGovernance}
+        device={device}
+        idFragment={idFragments.get(device.deviceId)}
+        isCurrent={isCurrent(device.deviceId)}
+        key={device.deviceId}
+        onOpen={adminGovernance?.governanceOnly ? undefined : () => onOpenDevice(device.deviceId)}
+      />
+    );
+  };
   const companionCard = isManagedFeatured && !isSearching && (
     <ManagedDeviceCreateEntry
       key={managedCount}
@@ -772,7 +838,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       loading={<DeviceGridSkeleton />}
       onRetry={() => mutate()}
     >
-      {showCloud || showOwn || showPrivate ? (
+      {showCloud || showCodingPlan || showOwn || showPrivate ? (
         <Flexbox gap={16}>
           {showCloud && (
             <Flexbox gap={12}>
@@ -783,11 +849,10 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   </Text>
                   {cloudQuotaPill.hasLimit && !isFilteringCloud && (
                     <span
-                      className={
-                        cloudQuotaPill.full
-                          ? `${styles.sectionCount} ${styles.sectionCountFull}`
-                          : styles.sectionCount
-                      }
+                      {...stylex.props(
+                        styles.sectionCount,
+                        cloudQuotaPill.full && styles.sectionCountFull,
+                      )}
                     >
                       {cloudQuotaPill.label}
                     </span>
@@ -798,6 +863,17 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                 {managedDevices.map(renderDevice)}
                 {companionCard}
               </DeviceGrid>
+            </Flexbox>
+          )}
+
+          {showCodingPlan && (
+            <Flexbox gap={12}>
+              {!hasTabs && (
+                <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                  {t('devices.sections.codingPlanHint')}
+                </Text>
+              )}
+              <DeviceGrid>{codingPlanDevices.map(renderDevice)}</DeviceGrid>
             </Flexbox>
           )}
 
@@ -823,7 +899,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           icon={SearchXIcon}
           style={{ paddingBlock: 48 }}
         />
-      ) : activeTab === 'cloud' ? (
+      ) : activeTab === 'cloud' || activeTab === 'codingPlan' ? (
         <Empty
           description={t('visibilityFilter.empty', { ns: 'common' })}
           style={{ paddingBlock: 48 }}
@@ -857,6 +933,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   return (
     <Flexbox gap={16}>
       {toolbarSlot}
+      {filterBar}
       {list}
     </Flexbox>
   );

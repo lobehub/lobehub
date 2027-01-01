@@ -14,9 +14,11 @@ const { mockTrpcClient } = vi.hoisted(() => ({
       get: { query: vi.fn() },
       list: { query: vi.fn() },
       listDeliveries: { query: vi.fn() },
+      removeRoute: { mutate: vi.fn() },
       rotateToken: { mutate: vi.fn() },
       sendTest: { mutate: vi.fn() },
       update: { mutate: vi.fn() },
+      upsertRoute: { mutate: vi.fn() },
     },
   },
 }));
@@ -152,6 +154,30 @@ describe('webhook command', () => {
       expect(text).toContain('never');
     });
 
+    it('says a webhook posts to Channels the caller is not in', async () => {
+      const visible = {
+        channelId: 'chn_1',
+        channelTitle: 'Eng',
+        enabled: true,
+        id: 'rt_1',
+        instructions: '',
+        projectId: null,
+        threadId: null,
+        threadTitle: null,
+      };
+      mockTrpcClient.inboundWebhook.list.query.mockResolvedValue([
+        generic({ canConfigure: false, hiddenRouteCount: 1, name: 'one hidden' }),
+        generic({ hiddenRouteCount: 2, name: 'mixed', routes: [visible] }),
+      ]);
+
+      await run('list');
+
+      const lines = output().split('\n');
+      expect(lines.find((line) => line.includes('one hidden'))).toContain('(hidden channel)');
+      expect(lines.find((line) => line.includes('mixed'))).toContain('3 active Channel routes');
+      expect(output()).not.toContain('New topic per call');
+    });
+
     it('asks the server for one agent', async () => {
       mockTrpcClient.inboundWebhook.list.query.mockResolvedValue([generic()]);
 
@@ -197,32 +223,52 @@ describe('webhook command', () => {
       expect(text).toContain(`lh webhook rotate-key ${ID}`);
     });
 
-    it('shows the single destination as the fallback when screened routes are active', async () => {
+    it('lists unified Channel routes including direct Channel and unconditional rules without a Fallback line', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
         generic({
-          source: {
-            autoApprove: true,
-            delivery: { channelId: 'chn_log' },
-            kind: 'generic',
-            topicMode: 'new',
-          },
           routes: [
             {
-              id: 'rt_alerts',
+              channelId: 'chn_direct',
+              channelTitle: 'Ops Bot',
+              enabled: true,
+              id: 'rt_direct',
+              instructions: '',
+              isDirect: true,
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+            {
               channelId: 'chn_alerts',
               channelTitle: 'Alerts',
-              enabled: true,
+              enabled: false,
+              id: 'rt_alerts',
               instructions: 'Failures only',
               projectId: null,
               threadId: null,
               threadTitle: null,
             },
           ],
+          source: {
+            autoApprove: true,
+            kind: 'generic',
+            topicMode: 'new',
+          },
         }),
       );
       await run('view', ID);
-      expect(output()).toMatch(/Fallback\s+Channel chn_log/);
-      expect(output()).toContain('Alerts: Failures only');
+      const text = output();
+      expect(text).not.toMatch(/Fallback/);
+      expect(text).toContain('Direct channel: (every call)');
+      expect(text).toContain('Alerts: Failures only');
+    });
+
+    it('counts the active routes whose Channels the caller cannot see', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({ canConfigure: false, hiddenRouteCount: 2 }),
+      );
+      await run('view', ID);
+      expect(output()).toMatch(/Channels\s+2 active in Channels you cannot see/);
     });
 
     it('shows the fixed identifier next to the name, and the identifier when unnamed', async () => {
@@ -336,6 +382,7 @@ describe('webhook command', () => {
     it.each([
       { flag: [], input: {} },
       { flag: ['--no-channel'], input: { delivery: null } },
+      { flag: ['--channel', 'direct'], input: { delivery: 'direct' } },
       { flag: ['--channel', 'chn_1'], input: { delivery: { channelId: 'chn_1' } } },
     ])(
       'passes the requested delivery with $flag independently of approval',
@@ -456,6 +503,65 @@ describe('webhook command', () => {
         delivery: { channelId: 'chn_1', threadId: 'cht_5' },
         id: ID,
       });
+    });
+
+    it('keeps the current Channel from unified routes when only --thread is given', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({
+          routes: [
+            {
+              channelId: 'chn_1',
+              channelTitle: 'Eng',
+              enabled: true,
+              id: 'rt_1',
+              instructions: '',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+          source: {
+            autoApprove: true,
+            kind: 'generic',
+            topicMode: 'new',
+          },
+        }),
+      );
+
+      await run('edit', ID, '--thread', 'cht_5');
+
+      expect(mockTrpcClient.inboundWebhook.update.mutate).toHaveBeenCalledWith({
+        delivery: { channelId: 'chn_1', threadId: 'cht_5' },
+        id: ID,
+      });
+    });
+
+    it('refuses --thread alone when the single route has screening instructions', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({
+          routes: [
+            {
+              channelId: 'chn_1',
+              channelTitle: 'Eng',
+              enabled: true,
+              id: 'rt_1',
+              instructions: 'Failures only',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+          source: {
+            autoApprove: true,
+            kind: 'generic',
+            topicMode: 'new',
+          },
+        }),
+      );
+
+      await expect(run('edit', ID, '--thread', 'cht_5')).rejects.toThrow('exit:1');
+      expect(errors()).toContain('lh webhook route set');
+      expect(mockTrpcClient.inboundWebhook.update.mutate).not.toHaveBeenCalled();
     });
 
     it('can drop auto-approval while the webhook still posts to a Channel', async () => {
@@ -724,6 +830,46 @@ describe('webhook command', () => {
       expect(mockTrpcClient.inboundWebhook.listDeliveries.query).not.toHaveBeenCalled();
     });
 
+    it('shows delivered Channels, silent runs, and topic-only runs in the DELIVERED column', async () => {
+      mockTrpcClient.inboundWebhook.listDeliveries.query.mockResolvedValueOnce({
+        items: [
+          {
+            ...call(0),
+            deliveredTo: [
+              {
+                channelId: 'chn_direct',
+                channelTitle: 'Ops Bot',
+                isDirect: true,
+                messageId: 'msg_1',
+                projectId: null,
+                threadId: null,
+                threadTitle: null,
+              },
+            ],
+            deliveryOutcome: 'posted',
+          },
+          {
+            ...call(2),
+            deliveredTo: [],
+            deliveryOutcome: 'silent',
+          },
+          {
+            ...call(3),
+            deliveredTo: [],
+            deliveryOutcome: 'topic_only',
+          },
+        ],
+      });
+
+      await run('calls', ID);
+
+      const text = output();
+      expect(text).toContain('DELIVERED');
+      expect(text).toContain('Direct channel');
+      expect(text).toContain('(no rule matched)');
+      expect(text).toContain('(topic only)');
+    });
+
     it('says when there are no calls', async () => {
       mockTrpcClient.inboundWebhook.listDeliveries.query.mockResolvedValue({ items: [] });
 
@@ -784,6 +930,58 @@ describe('webhook command', () => {
       expect(errorSpy).toHaveBeenCalledWith(
         'Only the creator or a workspace owner or admin can delete this webhook.',
       );
+    });
+  });
+
+  describe('route', () => {
+    it('adds a direct Channel route without instructions to post on every call', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
+      mockTrpcClient.inboundWebhook.upsertRoute.mutate.mockResolvedValue({
+        item: generic(),
+        route: {
+          channelId: 'chn_direct',
+          channelTitle: 'Ops Bot',
+          enabled: true,
+          id: 'rt_direct',
+          instructions: '',
+          isDirect: true,
+          projectId: null,
+          threadId: null,
+          threadTitle: null,
+        },
+      });
+
+      await run('route', 'set', ID, '--channel', 'direct');
+
+      expect(mockTrpcClient.inboundWebhook.upsertRoute.mutate).toHaveBeenCalledWith({
+        id: ID,
+        route: { channelId: 'direct' },
+      });
+      expect(output()).toContain('Direct channel');
+    });
+
+    it('clears route instructions with --no-instructions', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
+      mockTrpcClient.inboundWebhook.upsertRoute.mutate.mockResolvedValue({
+        item: generic(),
+        route: {
+          channelId: 'chn_1',
+          channelTitle: 'Alerts',
+          enabled: true,
+          id: 'rt_1',
+          instructions: '',
+          projectId: null,
+          threadId: null,
+          threadTitle: null,
+        },
+      });
+
+      await run('route', 'set', ID, '--channel', 'chn_1', '--no-instructions');
+
+      expect(mockTrpcClient.inboundWebhook.upsertRoute.mutate).toHaveBeenCalledWith({
+        id: ID,
+        route: { channelId: 'chn_1', instructions: '' },
+      });
     });
   });
 });

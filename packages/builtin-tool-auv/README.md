@@ -60,7 +60,7 @@ are called images because the read-file result does not identify screenshot prov
 
 ## Runtime and compatibility
 
-Desktop ships matching `@auv-js/cli` and `@auv-js/sdk` 0.0.16. The existing device
+Desktop ships matching `@auv-js/cli` and `@auv-js/sdk` versions. The existing device
 system-info response advertises `supportedTools: ['lobe-computer-use']`, and calls reach the
 device under that same name (`COMPUTER_USE_IDENTIFIER`). It is the device protocol's name and
 stays, because installed desktop apps and CLIs match it exactly. The server
@@ -76,3 +76,20 @@ from `exitCode === 0`. Spawn and timeout errors remain host execution errors.
 An exit code of zero does not verify the intended UI effect: preserve AUV's
 `succeeded`, `verified`, and focus metadata and inspect the resulting application
 state when semantic completion matters. The host does not retry input operations.
+
+## macOS helper
+
+macOS Desktop builds embed `LobeHub Computer Use.app`, the LobeHub-branded AUV helper, at
+`LobeHub.app/Contents/Library/Helpers`. The desktop service passes its path to the AUV daemon
+(`platforms.macos.helperApp`), so the daemon trusts this helper instead of the official AUV
+Helper. The helper only locks and unlocks an existing login session. Ordinary input and screen
+capture use the Accessibility and Screen Recording permissions of LobeHub itself.
+
+On macOS Desktop, `runCommand` also accepts `["setup", "macos-helper", <command>]`, where
+`<command>` is `status`, `install`, `uninstall`, `open-accessibility-settings` or
+`open-background-items-settings`. The desktop service hands the helper path to the CLI in
+`AUV_MACOS_HELPER_APP` and adds `--json`; argv cannot select another helper app, and a build
+without the helper refuses these commands. They are not held back while the person uses the
+computer, because they open System Settings for that person to approve in. `lh connect --auv`
+still accepts only `invoke`. Installation registers a Login Item: the user approves it and
+turns the helper on in System Settings > Privacy & Security > Accessibility.

@@ -520,6 +520,72 @@ ${key} = "${gitUrl}"
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('upgrade'));
     });
 
+    it('rejects manifest overrides before dry-run or mutation when server lacks supportsManifestOverrides', async () => {
+      const dir = await setupPublish({ deploymentOptions: [] }, true);
+      for (const extra of [['--dry-run'], []]) {
+        await expect(run('mcp', 'publish', '--dir', dir, ...extra)).rejects.toThrow('exit:1');
+      }
+      expect(mockPersonalClient.market.mcp.publishPluginVersion.mutate).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('manifest overrides'));
+    });
+
+    it('distinguishes clearing the endpoint from leaving it untouched in a JSON dry run', async () => {
+      for (const cloudEndpoint of [undefined, null]) {
+        const dir = await setupPublish({ artifacts: null, cloudEndpoint }, true);
+        mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+          data: [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'published' }],
+          supportsManifestOverrides: true,
+          supportsPublishing: true,
+        });
+
+        await run('mcp', 'publish', '--dir', dir, '--dry-run', '--json');
+
+        expect(JSON.parse(String(consoleSpy.mock.calls.at(-1)?.[0])).requestedOverrides).toEqual(
+          cloudEndpoint === null ? ['artifacts', 'cloudEndpoint'] : ['artifacts'],
+        );
+      }
+      expect(mockPersonalClient.market.mcp.publishPluginVersion.mutate).not.toHaveBeenCalled();
+    });
+
+    it('fails without printing success when server omits appliedOverrides on a mixed-pod publish', async () => {
+      const dir = await setupPublish({ deploymentOptions: [] }, true);
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+        data: [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'published' }],
+        supportsManifestOverrides: true,
+        supportsPublishing: true,
+      });
+      mockPersonalClient.market.mcp.publishPluginVersion.mutate.mockResolvedValue({
+        action: 'updated',
+        identifier: 'acme-mcp',
+        version: '1.0.0',
+      });
+
+      await expect(run('mcp', 'publish', '--dir', dir)).rejects.toThrow('exit:1');
+      const stdout = consoleSpy.mock.calls.flat().join('\n');
+      expect(stdout).not.toContain('Updated');
+      expect(stdout).not.toContain('Published');
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('deploymentOptions'));
+    });
+
+    it('succeeds when server confirms supportsManifestOverrides and appliedOverrides', async () => {
+      const dir = await setupPublish({ deploymentOptions: [] }, true);
+      mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+        data: [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'published' }],
+        supportsManifestOverrides: true,
+        supportsPublishing: true,
+      });
+      mockPersonalClient.market.mcp.publishPluginVersion.mutate.mockResolvedValue({
+        action: 'updated',
+        appliedOverrides: ['deploymentOptions'],
+        identifier: 'acme-mcp',
+        version: '1.0.0',
+      });
+
+      await run('mcp', 'publish', '--dir', dir);
+      const stdout = consoleSpy.mock.calls.flat().join('\n');
+      expect(stdout).toContain('Updated');
+    });
+
     it('keeps the directory and explicit repo when directing users to publish', async () => {
       const dir = await setupPublish();
       await run(

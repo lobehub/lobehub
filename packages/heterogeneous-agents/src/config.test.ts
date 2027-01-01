@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHeterogeneousAgentAuthRequiredError,
   buildHeterogeneousAgentCliNotFoundError,
-  getHeterogeneousAgentConfig,
-  isExternalAgentType,
+  getHeterogeneousAgentSteerCapability,
   getHeterogeneousAgentUpdate,
+  isExternalAgentType,
   isHeterogeneousAgentAuthRequired,
   resolveHeterogeneousAgentCommand,
   usesHeterogeneousAgentSystemRole,
@@ -21,22 +21,6 @@ describe('heterogeneous agent config', () => {
     });
     expect(getHeterogeneousAgentUpdate('codex')).toBeUndefined();
     expect(getHeterogeneousAgentUpdate('unknown')).toBeUndefined();
-  });
-
-  it('resolves Copilot descriptor metadata by type', () => {
-    expect(getHeterogeneousAgentConfig('copilot')).toMatchObject({
-      auth: { signInCommand: 'copilot login' },
-      defaultCommand: 'copilot',
-      install: {
-        commands: [
-          'curl -fsSL https://gh.io/copilot-install | bash',
-          'npm install -g @github/copilot',
-        ],
-        docsUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli',
-      },
-      title: 'GitHub Copilot',
-      type: 'copilot',
-    });
   });
 
   it('resolves commands from descriptors and fails loudly for unknown types', () => {
@@ -133,5 +117,18 @@ describe('heterogeneous agent config', () => {
     expect(usesHeterogeneousAgentSystemRole('claude-code')).toBe(true);
     expect(usesHeterogeneousAgentSystemRole('codex')).toBe(false);
     expect(usesHeterogeneousAgentSystemRole(undefined)).toBe(false);
+  });
+
+  it('classifies each agent harness steer capability', () => {
+    expect(getHeterogeneousAgentSteerCapability(null)).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability(undefined)).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('claude-code')).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('antigravity')).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('codex')).toBe('runtime');
+    expect(getHeterogeneousAgentSteerCapability('devin')).toBe('runtime');
+    expect(getHeterogeneousAgentSteerCapability('opencode')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('qoder')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('openclaw')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('unknown')).toBe('unsupported');
   });
 });

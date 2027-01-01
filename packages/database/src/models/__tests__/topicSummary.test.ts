@@ -927,4 +927,40 @@ describe('TopicSummaryModel', () => {
       ).toBe(false);
     });
   });
+
+  it('replaces a summary of the same snapshot only when forced', async () => {
+    await db.insert(topics).values({ id: 'force-summary', userId });
+    await db.insert(messages).values({
+      content: 'hi',
+      id: 'm-force-summary',
+      role: 'assistant',
+      topicId: 'force-summary',
+      updatedAt: new Date('2026-07-31T10:00:00Z'),
+      userId,
+    });
+    const snapshot = {
+      description: 'first',
+      lastMessageId: 'm-force-summary',
+      lastMessageUpdatedAt: iso('2026-07-31T10:00:00Z'),
+      summary: 'first summary',
+      topicId: 'force-summary',
+    };
+
+    expect(await model.updateSummaryIfCurrent(snapshot)).toBe(true);
+    expect(
+      await model.updateSummaryIfCurrent({ ...snapshot, description: 'second', summary: 'second' }),
+    ).toBe(false);
+    expect(
+      await model.updateSummaryIfCurrent({
+        ...snapshot,
+        description: 'second',
+        force: true,
+        summary: 'second',
+      }),
+    ).toBe(true);
+
+    const [topic] = await db.select().from(topics).where(eq(topics.id, 'force-summary'));
+    expect(topic.description).toBe('second');
+  });
+
 });

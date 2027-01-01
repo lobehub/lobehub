@@ -10,6 +10,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 func TestTheProbesAreNextToTheMetrics(t *testing.T) {
@@ -26,7 +27,7 @@ func TestTheProbesAreNextToTheMetrics(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	ended := make(chan error, 1)
-	go func() { ended <- run(ctx, observe.NewRegistry(observe.Info{})) }()
+	go func() { ended <- run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{})) }()
 	status := func(path string) int {
 		reply, err := http.Get("http://" + addr + path)
 		if err != nil {

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 
-/** The Windows service apps/remote-control-win installs when the user turns remote control on. */
+/** The Windows service LobeHub Cloud's remote control program installs when the user turns remote control on. */
 export const REMOTE_CONTROL_SERVICE = 'LobeHubRemoteControl';
 /** Where its publisher listens for this app, in the signed-in user's session. */
 export const REMOTE_CONTROL_PIPE = String.raw`\\.\pipe\lobehub-remote-control`;

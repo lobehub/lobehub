@@ -376,6 +376,10 @@ export default {
   'agentDocument.portal.export': 'Export',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
+  'pendingSteer.hint': 'Read after the current step',
+  'pendingSteer.sendNow': 'Send now',
+  'pendingSteer.sendNowTooltip': 'Stop the current run and answer this right away',
+  'pendingSteer.stopping': 'Stopping the current run',
   'pendingUpload.cancel': 'Cancel',
   'pendingUpload.discard': 'Discard',
   'pendingUpload.retry': 'Retry',
@@ -1007,7 +1011,6 @@ export default {
   'heteroAgent.codexQuota.resetCredits_one': '1 rate-limit reset available',
   'heteroAgent.codexQuota.resetCredits_other': '{{count}} rate-limit resets available',
   'heteroAgent.codexQuota.resetCredits_zero': 'No rate-limit resets available',
-  'heteroAgent.codexQuota.resetCreditsUnavailable': 'Reset credits unavailable',
   'heteroAgent.codexQuota.resetFailed': "Couldn't reset Codex usage. Try again.",
   'heteroAgent.codexQuota.resetNoCredit':
     'No reset credits are available. Quota has been refreshed.',
@@ -1042,6 +1045,13 @@ export default {
   'heteroAgent.quota.duration.minute_other': '{{count}}m',
   'heteroAgent.quota.used': '{{percent}}% used',
   'heteroAgent.quota.noData': 'Quota is not available yet.',
+  'heteroAgent.quota.pace.ahead': '{{points}} pts ahead of pace',
+  'heteroAgent.quota.pace.even': 'On pace',
+  'heteroAgent.quota.pace.exhausted': 'Limit reached. Available again {{time}}, in {{duration}}.',
+  'heteroAgent.quota.pace.lasts': 'On pace to last until it resets {{time}}.',
+  'heteroAgent.quota.pace.runsOut':
+    'At this pace it runs out in ~{{duration}} ({{time}}), {{gap}} before it resets.',
+  'heteroAgent.quota.pace.under': '{{points}} pts under pace',
   'heteroAgent.quota.refresh': 'Refresh quota',
   'heteroAgent.quota.refreshFailed': "Couldn't refresh quota. Showing the last available data.",
   'heteroAgent.quota.resetsIn': 'Resets in {{duration}}',
@@ -1324,6 +1334,12 @@ export default {
   'input.idleCache.toolsChangedTitle':
     'Tools changed: the next reply re-reads this conversation, about {{amount}}',
   'input.idleCache.title': 'This conversation is long: the next reply costs about {{amount}}',
+  'input.inputCompletionError.reason.credential':
+    'The API key of the model used for suggestions is missing or was refused. Add a working key or pick another model in Settings.',
+  'input.inputCompletionError.reason.quota':
+    'The model used for suggestions has run out of quota. Add quota or pick another model, then retry.',
+  'input.inputCompletionError.reason.temporary':
+    'Several suggestions in a row failed. They resume by themselves in a few minutes.',
   'input.inputCompletionError.retry': 'Retry',
   'input.inputCompletionError.settings': 'Settings',
   'input.inputCompletionError.title': 'Input suggestions paused',
@@ -1350,6 +1366,7 @@ export default {
   'input.schedule.pending': 'Will be sent at {{time}}',
   'input.schedule.scheduled': 'Scheduled for {{time}}',
   'input.schedule.title': 'Send later',
+  'input.queue': 'Queue',
   'input.send': 'Send',
   'input.sendWithCmdEnter': 'Press <key/> to send',
   'input.sendWithEnter': 'Press <key/> to send',
@@ -1362,7 +1379,6 @@ export default {
   'input.warp': 'New line',
   'input.warpWithKey': 'Press <key/> to insert a line break',
   'inputQueue.delete': 'Delete',
-  'inputQueue.deliveringHint': 'With the agent, shows in the chat once it reads it',
   'inputQueue.edit': 'Edit',
   'inputQueue.enqueueRejected': 'Queue is full. Try again after the current run finishes.',
   'inputQueue.queuedHint': 'Sends when the current step finishes',
@@ -2320,8 +2336,6 @@ export default {
   'globalApproval.userRequestLabel': 'Request',
   'followUpPlaceholder': 'Follow up.',
   'followUpPlaceholderHeterogeneous': 'Follow up.',
-  'followUpPlaceholderAlternate.queue': 'Follow up. <key/> to queue it instead',
-  'followUpPlaceholderAlternate.steer': 'Follow up. <key/> to steer the current run instead',
   'sendPlaceholder': 'Ask, create, or start a task, <hotkey><hotkey/>',
   'sendPlaceholderChat': 'Ask, search, or brainstorm, <hotkey><hotkey/>',
   'sendPlaceholderChatWithAgentAssignment':
@@ -4640,9 +4654,9 @@ export default {
   'workingPanel.openMenu.title': 'Open workspace panel',
   'workingPanel.openMenu.tools': 'Tools',
   'workingPanel.openMenu.workspace': 'Workspace',
-  'workingPanel.overview.backgroundTasks.collapse': 'Show less',
+  'workingPanel.overview.backgroundTasks.finishedCount': '{{count}} finished',
+  'workingPanel.overview.backgroundTasks.finishedTitle': 'Finished tasks',
   'workingPanel.overview.backgroundTasks.locate': 'Show in conversation',
-  'workingPanel.overview.backgroundTasks.showAll': 'Show all ({{count}})',
   'workingPanel.overview.backgroundTasks.status.completed': 'Done',
   'workingPanel.overview.backgroundTasks.status.failed': 'Failed',
   'workingPanel.overview.backgroundTasks.status.interrupted': 'Interrupted',
@@ -4661,6 +4675,10 @@ export default {
   'workingPanel.overview.changes': 'Changes',
   'workingPanel.overview.changes.none': 'No changes',
   'workingPanel.overview.ci.failure': 'Failed',
+  'workingPanel.overview.device.usageAlert.cpu': 'CPU {{percent}}%',
+  'workingPanel.overview.device.usageAlert.disk': 'Disk {{percent}}%',
+  'workingPanel.overview.device.usageAlert.memory': 'Memory {{percent}}%',
+  'workingPanel.overview.group.environment': 'Environment',
   'workingPanel.overview.pr.autoFix': 'Auto-fix',
   'workingPanel.overview.pr.autoFix.capped':
     'Notified the agent {{count}}/{{max}} times, the limit. Turn it off and on again to allow more',

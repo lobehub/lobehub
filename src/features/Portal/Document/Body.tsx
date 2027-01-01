@@ -5,7 +5,7 @@ import { ActionIcon, Button, Flexbox, Text, TextArea } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, PencilIcon, XIcon } from 'lucide-react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, Ref, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +15,7 @@ import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import FileNotFound from '@/features/FileNotFound';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
+import DocumentLikes from '@/features/PageEditor/DocumentLikes';
 import TableOfContents, { TOC_RAIL_GUTTER } from '@/features/PageEditor/TableOfContents';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useDocumentStore } from '@/store/document';
@@ -24,6 +25,7 @@ import {
   getSkillMarkdownMetadataError,
   parseSkillMarkdownFrontmatterFields,
 } from '@/utils/skillMarkdown';
+import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
 
 import CommentDock from './Comments/CommentDock';
 import DocumentComments from './Comments/DocumentComments';
@@ -35,6 +37,7 @@ import SourceEditor from './SourceEditor';
 import TodoList from './TodoList';
 
 const styles = stylex.create({
+  body: { display: 'contents' },
   // An open comment is placed against the text and scrolls with it.
   content: {
     position: 'relative',
@@ -177,7 +180,15 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
   );
 });
 
-const DocumentBody = memo(() => {
+interface DocumentBodyProps {
+  /** The text itself, without the comments below it. */
+  bodyRef?: Ref<HTMLDivElement>;
+  /** What the document scrolls in. */
+  scrollRef?: RefObject<HTMLDivElement | null>;
+}
+
+const DocumentBody = memo<DocumentBodyProps>(({ bodyRef, scrollRef: outerScrollRef }) => {
+  const { t } = useTranslation('editor');
   const documentId = useResolvedDocumentId();
   const fullPage = useDocumentViewFullPage();
   // One instance for the body and its comments: each `useEditor` call creates its own.
@@ -188,7 +199,8 @@ const DocumentBody = memo(() => {
       : ['', undefined],
   );
   const isSkillMarkdown = contentFormat === 'skillMarkdown';
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const ownScrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = outerScrollRef ?? ownScrollRef;
   const [tocVisible, setTocVisible] = useState(false);
 
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
@@ -202,6 +214,13 @@ const DocumentBody = memo(() => {
   const renderMode = documentMeta
     ? getDocumentRenderMode(documentMeta)
     : { mode: 'editor' as const };
+  const markdownFile = useMemo(
+    () =>
+      documentMeta && renderMode.mode === 'editor' && !isSkillMarkdown
+        ? readWrappedMarkdownFile(documentMeta)
+        : undefined,
+    [documentMeta, isSkillMarkdown, renderMode.mode],
+  );
 
   const editorContent = (
     <>
@@ -220,8 +239,18 @@ const DocumentBody = memo(() => {
         />
       ) : renderMode.mode === 'highlight' && documentId ? (
         <SourceEditor readOnly documentId={documentId} key={documentId} />
+      ) : markdownFile ? (
+        <>
+          {markdownFile.frontmatter && (
+            <SkillFrontmatterCard
+              frontmatter={markdownFile.frontmatter}
+              title={t('documentFrontmatter.title')}
+            />
+          )}
+          <EditorCanvas editor={editor} key={'file'} markdown={markdownFile.body} />
+        </>
       ) : (
-        <EditorCanvas editor={editor} />
+        <EditorCanvas editor={editor} key={'document'} />
       )}
     </>
   );
@@ -248,6 +277,8 @@ const DocumentBody = memo(() => {
 
   return (
     <PanelCommentsProvider
+      // Beside a conversation the address links to comments on its topic.
+      deepLink={fullPage}
       documentId={commentable ? documentId : undefined}
       editor={editor}
       scrollRef={scrollRef}
@@ -268,7 +299,12 @@ const DocumentBody = memo(() => {
         >
           {fullPage && renderMode.mode !== 'file' ? (
             <WideScreenContainer>
-              {editorContent}
+              <div {...stylex.props(styles.body)} ref={bodyRef}>
+                {editorContent}
+              </div>
+              {commentable && documentId && (
+                <DocumentLikes documentId={documentId} key={documentId} />
+              )}
               {comments}
             </WideScreenContainer>
           ) : (

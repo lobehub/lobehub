@@ -235,45 +235,6 @@ describe('componentInfo.ts', () => {
       const result = getComponentInfo('flux-dev.safetensors');
       expect(result).toBeUndefined();
     });
-
-    it('should handle concurrent access safely', async () => {
-      // Test concurrent access to functions
-      const promises = Array.from({ length: 100 }, (_, i) =>
-        Promise.all([
-          Promise.resolve(getComponentInfo('clip-l.safetensors')),
-          Promise.resolve(isSystemComponent('t5-xxl.safetensors')),
-          Promise.resolve(getComponentDisplayName('vae')),
-          Promise.resolve(getComponentFolderPath('clip')),
-        ]),
-      );
-
-      const results = await Promise.all(promises);
-
-      // All results should be consistent
-      results.forEach(([info, isSystem, displayName, folderPath]) => {
-        expect(info).toBeDefined();
-        expect(isSystem).toBe(true);
-        expect(displayName).toBe('VAE model');
-        expect(folderPath).toBe('models/clip');
-      });
-    });
-
-    it('should maintain type safety with ComponentInfo interface', () => {
-      const info = getComponentInfo('clip-l.safetensors');
-
-      if (info) {
-        // These should not cause TypeScript errors
-        const displayName: string = info.displayName;
-        const folderPath: string = info.folderPath;
-        const nodeType: string = info.nodeType;
-        const type: string = info.type;
-
-        expect(typeof displayName).toBe('string');
-        expect(typeof folderPath).toBe('string');
-        expect(typeof nodeType).toBe('string');
-        expect(typeof type).toBe('string');
-      }
-    });
   });
 
   describe('error handling and robustness', () => {

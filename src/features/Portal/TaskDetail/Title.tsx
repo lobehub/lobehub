@@ -41,7 +41,7 @@ const Title = memo(() => {
       {identifier && <span {...stylex.props(styles.identifier)}>{identifier}</span>}
       {name && (
         <Text
-          className={oneLineEllipsis}
+          className={stylex.props(oneLineEllipsis).className}
           style={{ color: cssVar.colorText, flex: '0 1 auto', fontSize: 14, minWidth: 0 }}
         >
           {name}

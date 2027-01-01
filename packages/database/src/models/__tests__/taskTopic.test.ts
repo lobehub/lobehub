@@ -459,6 +459,31 @@ describe('TaskTopicModel', () => {
       expect(handoff.nextAction).toBe('Continue writing');
       expect(handoff.keyFindings).toEqual(['Finding 1', 'Finding 2']);
     });
+
+    it('stores what a model wrote with a broken escape', async () => {
+      const taskModel = new TaskModel(serverDB, userId);
+      const topicModel = new TaskTopicModel(serverDB, userId);
+      const task = await taskModel.create({ instruction: 'Test' });
+      await createTopic('tpc_nul');
+      await topicModel.add(task.id, 'tpc_nul', { seq: 1 });
+
+      // `é` that came back as NUL and its two hex digits. PostgreSQL stores no NUL.
+      await topicModel.updateHandoff(task.id, 'tpc_nul', { keyFindings: ['poch\u0000e9'] });
+      await topicModel.updateHandoffContent(task.id, 'tpc_nul', 'done\u0000');
+      await topicModel.updateBriefDecision(task.id, 'tpc_nul', {
+        decidedAt: '2026-05-01T12:00:00.000Z',
+        emit: false,
+        reason: 'quiet\u0000',
+        source: 'rule',
+      });
+
+      const [run] = await topicModel.findByTaskId(task.id);
+      expect(run.handoff).toMatchObject({
+        briefDecision: { reason: 'quiet' },
+        content: 'done',
+        keyFindings: ['poché'],
+      });
+    });
   });
 
   describe('updateBriefDecision', () => {

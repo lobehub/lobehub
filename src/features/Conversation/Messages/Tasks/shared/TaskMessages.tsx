@@ -11,7 +11,10 @@ import { useTranslation } from 'react-i18next';
 import { useAutoScroll } from '@/hooks/useAutoScroll';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
+import { useDensity } from '@/styles/density';
 
+import StepStatusBox from '../../../components/StepStatusBox';
+import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import ContentBlock from '../../AssistantGroup/components/ContentBlock';
 import ContentBlocksScroll from '../../AssistantGroup/components/ContentBlocksScroll';
 import { resolveAssistantGroupFromMessages } from '../../AssistantGroup/utils/resolveAssistantGroupFromMessages';
@@ -27,6 +30,7 @@ const styles = stylex.create({ instructionContent: { overflow: 'auto', maxHeight
 const InstructionAccordion = memo<{ childrenCount: number; instruction: string }>(
   ({ instruction, childrenCount }) => {
     const { t } = useTranslation('chat');
+    const { density } = useDensity();
 
     // Auto-collapse instruction when children count exceeds threshold
     const [expandedKeys, setExpandedKeys] = useState<string[]>(['instruction']);
@@ -41,7 +45,7 @@ const InstructionAccordion = memo<{ childrenCount: number; instruction: string }
       <Accordion
         gap={8}
         indicatorPlacement="inline"
-        styles={{ trigger: { paddingBlock: 4, paddingInline: 4 } }}
+        styles={STEP_TRIGGER_STYLES[density]}
         value={expandedKeys}
         items={[
           {
@@ -57,20 +61,10 @@ const InstructionAccordion = memo<{ childrenCount: number; instruction: string }
             ),
             key: 'instruction',
             title: (
-              <Flexbox horizontal align="center" gap={8}>
-                <Block
-                  horizontal
-                  align="center"
-                  flex="none"
-                  gap={4}
-                  height={24}
-                  justify="center"
-                  style={{ fontSize: 12 }}
-                  variant="outlined"
-                  width={24}
-                >
+              <Flexbox horizontal align="center" gap={6}>
+                <StepStatusBox>
                   <Icon color={cssVar.colorTextSecondary} icon={ScrollText} />
-                </Block>
+                </StepStatusBox>
                 <Text as="span" type="secondary">
                   {t('task.instruction')}
                 </Text>
@@ -130,6 +124,7 @@ const ProcessingView = memo<{
   totalToolCalls: number;
 }>(({ messages, startTime, model, provider, totalToolCalls, accumulatedUsage }) => {
   const { t } = useTranslation('chat');
+  const { density } = useDensity();
   const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
   const [elapsedTime, setElapsedTime] = useState(0);
   const { ref, handleScroll } = useAutoScroll<HTMLDivElement>({
@@ -157,20 +152,15 @@ const ProcessingView = memo<{
 
   return (
     <Flexbox gap={8}>
-      <Flexbox horizontal align="center" gap={8} paddingInline={4}>
-        <Block
-          horizontal
-          align="center"
-          flex="none"
-          gap={4}
-          height={24}
-          justify="center"
-          style={{ fontSize: 12 }}
-          variant="outlined"
-          width={24}
-        >
+      <Flexbox
+        horizontal
+        align="center"
+        gap={6}
+        style={{ ...STEP_TRIGGER_STYLES[density].trigger, paddingBlock: 0 }}
+      >
+        <StepStatusBox>
           <Spin size="small" variant="network" />
-        </Block>
+        </StepStatusBox>
         <Flexbox horizontal align="center" gap={4}>
           <Text as="span" type="secondary" weight={500}>
             <AnimatedNumber
@@ -221,6 +211,7 @@ const CompletedView = memo<{
   totalToolCalls: number;
 }>(({ blocks, assistantId, duration, totalToolCalls, model, provider, totalTokens, totalCost }) => {
   const { t } = useTranslation('chat');
+  const { density } = useDensity();
   const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
 
   // Split blocks: intermediate steps (all but last) and final result (last)
@@ -237,20 +228,10 @@ const CompletedView = memo<{
   if (!finalBlock) return null;
 
   const title = (
-    <Flexbox horizontal align="center" gap={8}>
-      <Block
-        horizontal
-        align="center"
-        flex="none"
-        gap={4}
-        height={24}
-        justify="center"
-        style={{ fontSize: 12 }}
-        variant="outlined"
-        width={24}
-      >
+    <Flexbox horizontal align="center" gap={6}>
+      <StepStatusBox>
         <Icon color={cssVar.colorTextSecondary} icon={Workflow} />
-      </Block>
+      </StepStatusBox>
       <Flexbox horizontal align="center" gap={4}>
         <Text as="span" type="secondary" weight={500}>
           {totalToolCalls}
@@ -276,11 +257,15 @@ const CompletedView = memo<{
           defaultValue={[]}
           gap={8}
           indicatorPlacement="inline"
-          styles={{ trigger: { paddingBlock: 4, paddingInline: 4 } }}
+          styles={STEP_TRIGGER_STYLES[density]}
           items={[
             {
               children: (
-                <Flexbox gap={8} paddingInline={4} style={{ marginTop: 8 }}>
+                <Flexbox
+                  gap={8}
+                  paddingInline={STEP_TRIGGER_STYLES[density].trigger.paddingInline}
+                  style={{ marginTop: 8 }}
+                >
                   {intermediateBlocks.map((block) => (
                     <ContentBlock
                       {...block}

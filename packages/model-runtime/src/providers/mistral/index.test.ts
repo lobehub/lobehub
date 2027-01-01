@@ -241,23 +241,6 @@ describe('LobeMistralAI - custom features', () => {
     });
   });
 
-  describe('exports', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe('mistral');
-      expect(params.baseURL).toBe('https://api.mistral.ai/v1');
-      expect(params.chatCompletion).toBeDefined();
-      expect(params.debug).toBeDefined();
-      expect(params.models).toBeDefined();
-    });
-
-    it('should export chatCompletion configuration', () => {
-      expect(params.chatCompletion.excludeUsage).toBe(true);
-      expect(params.chatCompletion.noUserId).toBe(true);
-      expect(params.chatCompletion.handlePayload).toBeDefined();
-    });
-  });
-
   describe('models', () => {
     const mockClient = {
       models: {

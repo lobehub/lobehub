@@ -143,6 +143,8 @@ export const spawnInCloudSandbox = async (
     disabledCredentialKeys?: string[];
     heterogeneousProvider?: HeteroDispatchInput['heterogeneousProvider'];
     heteroType: HeteroDispatchInput['heteroType'];
+    /** Reports the runtime-resolved steer capability for this run (e.g. Codex app-server vs exec). */
+    onResolvedLiveSteer?: (liveSteer: boolean) => void;
     prepared: PreparedHeteroRun;
   },
 ): Promise<ExecAgentResult | undefined> => {
@@ -183,6 +185,7 @@ export const spawnInCloudSandbox = async (
     const message = codexLogin.error;
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
   }
+  if (heteroType === 'codex') params.onResolvedLiveSteer?.(Boolean(codexLogin));
 
   // Cloud sandbox path — only for sandbox-provisioned local CLI agents.
   // Remote agents (openclaw / hermes) always require a bound device.

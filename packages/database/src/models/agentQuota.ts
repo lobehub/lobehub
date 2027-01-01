@@ -197,6 +197,48 @@ export class AgentProviderAccountModel {
     return row ? stripCredentials(row) : null;
   };
 
+  /**
+   * Scope-wide read-only lookup by id (including another member's private row in
+   * the same workspace). Callers MUST have already authorized read-only access
+   * through an operable device or accessible agent.
+   */
+  findInScopeById = async (id: string): Promise<SafeAccount | null> => {
+    const row = await this.db.query.agentProviderAccounts.findFirst({
+      where: and(eq(agentProviderAccounts.id, id), this.scope()),
+    });
+    return row ? stripCredentials(row) : null;
+  };
+
+  /**
+   * Scope-wide read-only lookup by provider identity. Callers MUST verify the
+   * returned row is authorized through an operable device or accessible agent
+   * before exposing any fields or history.
+   */
+  findInScopeByExternalId = async (
+    provider: string,
+    externalAccountId: string,
+  ): Promise<SafeAccount | null> => {
+    const row = await this.db.query.agentProviderAccounts.findFirst({
+      where: and(
+        this.scope(),
+        eq(agentProviderAccounts.provider, provider),
+        eq(agentProviderAccounts.externalAccountId, externalAccountId),
+      ),
+    });
+    return row ? stripCredentials(row) : null;
+  };
+
+  /** Scope-wide read-only lookup for a pre-authorized set of account ids, newest first. */
+  listInScopeByIds = async (ids: string[]): Promise<SafeAccount[]> => {
+    if (ids.length === 0) return [];
+    const rows = await this.db
+      .select()
+      .from(agentProviderAccounts)
+      .where(and(this.scope(), inArray(agentProviderAccounts.id, ids)))
+      .orderBy(desc(agentProviderAccounts.updatedAt));
+    return rows.map(stripCredentials);
+  };
+
   /** Decrypt the managed OAuth credential for spawn-time injection. */
   getCredentials = async (id: string): Promise<QuotaAccountCredentials | null> => {
     const row = await this.db.query.agentProviderAccounts.findFirst({

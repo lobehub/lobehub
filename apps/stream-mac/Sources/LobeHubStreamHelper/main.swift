@@ -27,8 +27,11 @@ func log(_ line: String) {
 
 // This executable also runs as the system shortcuts' tap for a viewer window (see ChildKeyTap):
 // a new process is what reads a permission allowed since the helper started.
-if let target = argument("--key-tap").flatMap(Int32.init) { ChildKeyTap.runChild(target: target) }
+if let target = argument("--key-tap").flatMap(Int32.init) {
+  ChildKeyTap.runChild(target: target, gestures: CommandLine.arguments.contains("--gestures"))
+}
 if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
+if let file = argument("--keep-dock") { DockKeeper.runChild(file: file) }
 if CommandLine.arguments.contains("--check-screen") { ScreenGrantWatcher.answerCheck() }
 if CommandLine.arguments.contains("--check-permissions") { HostPermissions.answerCheck() }
 
@@ -45,6 +48,9 @@ final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
 let box = RuntimeBox()
 // A Screen Recording grant reaches only a new process: once a fresh one has it, this helper makes way.
 let screenGrant = ScreenGrantWatcher(check: { ScreenGrantWatcher.freshCheck(executable: Bundle.main.executableURL!) })
+// A viewer may ask for this Mac's Dock to stay shown; the file remembers it until the Dock hides again.
+let dockFile = (socket as NSString).deletingLastPathComponent + "/dock-shown"
+let dockKeeper = DockAutoHide.system == nil ? nil : DockKeeper(hold: DockKeeper.child(executable: Bundle.main.executableURL!, file: dockFile))
 let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, makeOptions: {
   var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
                                         onPermissionNeeded: { permission in
@@ -53,6 +59,7 @@ let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSigna
                                         })
   // Files a viewer lets go on a window or the desktop land there, as dragging them would.
   if let drop = DropHelper.bundled { options.place = { files, point in await DropHelper.place(with: drop, files: files, at: point) } }
+  options.showDock = dockKeeper?.viewer()
   return options
 })
 sessions.log = { log($0) }
@@ -120,18 +127,26 @@ viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: 
 // After an update, the viewer apps not open now get the new viewer (an open one on its next open).
 DispatchQueue.global(qos: .utility).async { proxies.refreshStale() }
 runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.show(locale: locale) } }
-runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
+/// Makes (or refreshes) another computer's viewer app and opens it. `rdp`: straight into High
+/// Performance (a running viewer hears it as a notification; a launch would not reach it).
+@Sendable func openViewer(_ deviceId: String, name: String, relayOnly: Bool, udid: String?, rdp: Bool = false) {
   DispatchQueue.main.async {
     do {
       let app = try proxies.ensure(.init(deviceId: deviceId, macName: name))
-      // Open already: it shows the Simulator asked for (a launch would not reach it).
-      if let udid, let identifier = Bundle(url: app)?.bundleIdentifier,
+      if let identifier = Bundle(url: app)?.bundleIdentifier,
          !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty {
-        DistributedNotificationCenter.default().postNotificationName(
-          Notification.Name("com.lobehub.remote.select"), object: identifier, userInfo: ["udid": udid], deliverImmediately: true)
+        // Open already: it shows the Simulator asked for, or goes to High Performance.
+        if let udid {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.select"), object: identifier, userInfo: ["udid": udid], deliverImmediately: true)
+        }
+        if rdp {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.rdp"), object: identifier, userInfo: nil, deliverImmediately: true)
+        }
       }
       let configuration = NSWorkspace.OpenConfiguration()
-      configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? [])
+      configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? []) + (rdp ? ["--rdp"] : [])
       configuration.activates = true
       NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
         if let error { log("could not open the viewer of \(name): \(error.localizedDescription)") }
@@ -141,6 +156,12 @@ runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
     }
   }
 }
+runtime.onOpenViewer = { deviceId, name, relayOnly, udid in openViewer(deviceId, name: name, relayOnly: relayOnly, udid: udid) }
+// LobeHub Remote's home page: the person's computers, read with the sign-in LobeHub hands over.
+let homeFeed = HomeFeed()
+viewers.home = homeFeed
+runtime.onGatewayConfig = { homeFeed.setConfig($0) }
+viewers.onOpenViewer = { deviceId, name, rdp in openViewer(deviceId, name: name, relayOnly: false, udid: nil, rdp: rdp) }
 viewers.onPopOut = { request in
   DispatchQueue.main.async {
     do {
@@ -170,8 +191,12 @@ viewers.onPopOut = { request in
 let viewerServer: FrameServer
 do {
   try runtime.start()
+  // Killed together with the process keeping the Dock shown, the last helper left it that way.
+  DockKeeper.settle(file: dockFile)
   let peers = PeerCheck.forThisProcess()
   viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0, cdhashes: proxies.cdhashes) }) { viewers.attach($0) }
+  // LobeHub Remote (the template in LobeHub.app) finds this helper's viewer socket here.
+  if let host = HelperEndpoint.host(of: Bundle.main.bundleURL) { HelperEndpoint.write(viewerSocket: viewerSocket, host: host) }
 } catch HelperError.alreadyRunning {
   exit(0)
 } catch {

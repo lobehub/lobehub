@@ -64,7 +64,7 @@ const setup = (origin?: WebhookChannelOrigin) => {
       status: 202,
     })),
     update: vi.fn(async () => item()),
-    upsertRoute: vi.fn(async () => ({
+    upsertRoute: vi.fn<WebhookManageService['upsertRoute']>(async () => ({
       item: item({
         routes: [
           {
@@ -327,19 +327,24 @@ describe('webhook tool: results and errors', () => {
     expect(calls.state).toEqual({ calls: [], nextCursor: cursor, webhookId: ID });
   });
 
-  it.each(['bad_request', 'disabled', 'forbidden', 'not_found', 'rate_limited'])(
-    'passes the manager code %s through to state and the error envelope',
-    async (code) => {
-      const { runtime, service } = setup();
-      service.list.mockRejectedValue(Object.assign(new Error('A readable error'), { code }));
-      expect(await runtime.listWebhooks()).toEqual({
-        content: 'A readable error',
-        error: { message: 'A readable error', type: code },
-        state: { error: { code, message: 'A readable error' } },
-        success: false,
-      });
-    },
-  );
+  it.each([
+    'bad_request',
+    'disabled',
+    'forbidden',
+    'not_found',
+    'plan_limit_reached',
+    'plan_unavailable',
+    'rate_limited',
+  ])('passes the manager code %s through to state and the error envelope', async (code) => {
+    const { runtime, service } = setup();
+    service.list.mockRejectedValue(Object.assign(new Error('A readable error'), { code }));
+    expect(await runtime.listWebhooks()).toEqual({
+      content: 'A readable error',
+      error: { message: 'A readable error', type: code },
+      state: { error: { code, message: 'A readable error' } },
+      success: false,
+    });
+  });
 
   it('normalizes foreign error codes to unknown', async () => {
     const { runtime, service } = setup();
@@ -361,6 +366,18 @@ describe('webhook tool: results and errors', () => {
 });
 
 describe('webhook tool: Layer 2 Channel routes', () => {
+  it('tells the model how many active routes go to Channels the user is not in', async () => {
+    const { runtime, service } = setup();
+    service.list.mockResolvedValueOnce([
+      item({ canConfigure: false, hiddenRouteCount: 2 }),
+      item(),
+    ]);
+    const result = await runtime.listWebhooks();
+    expect(result.state.webhooks[0]).toMatchObject({ hiddenRouteCount: 2 });
+    expect(result.state.webhooks[1]).not.toHaveProperty('hiddenRouteCount');
+    expect(result.content).toContain('"hiddenRouteCount":2');
+  });
+
   it('attaches a route to the current Channel main timeline by default and preserves auto-approval', async () => {
     const { runtime, service } = setup({ channelId: 'chn_1', threadId: 'cht_1' });
     const result = await runtime.setWebhookRoute({
@@ -415,6 +432,60 @@ describe('webhook tool: Layer 2 Channel routes', () => {
     expect(result.success).toBe(false);
     expect(result.state.error.code).toBe('not_in_channel');
     expect(service.upsertRoute).not.toHaveBeenCalled();
+  });
+
+  it('allows omitting instructions on setWebhookRoute and preserves isDirect on the summary', async () => {
+    const { runtime, service } = setup({ channelId: 'chn_direct', threadId: null });
+    service.upsertRoute.mockResolvedValueOnce({
+      item: item({
+        routes: [
+          {
+            channelId: 'chn_direct',
+            channelTitle: 'Agent',
+            enabled: true,
+            id: 'rt_direct',
+            instructions: '',
+            isDirect: true,
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+        ],
+      }),
+      route: {
+        channelId: 'chn_direct',
+        channelTitle: 'Agent',
+        enabled: true,
+        id: 'rt_direct',
+        instructions: '',
+        isDirect: true,
+        projectId: null,
+        threadId: null,
+        threadTitle: null,
+      },
+    });
+
+    const result = await runtime.setWebhookRoute({ webhookId: ID });
+
+    expect(service.upsertRoute).toHaveBeenCalledWith(ID, {
+      channelId: 'chn_direct',
+      enabled: true,
+    });
+    expect(result.success).toBe(true);
+    expect(result.state.route).toMatchObject({
+      channelId: 'chn_direct',
+      instructions: '',
+      isDirect: true,
+    });
+    expect(result.state.webhook.routes?.[0]).toMatchObject({ isDirect: true });
+
+    // Explicit empty string clears an existing route's instructions instead of omitting it
+    await runtime.setWebhookRoute({ instructions: '  ', webhookId: ID });
+    expect(service.upsertRoute).toHaveBeenLastCalledWith(ID, {
+      channelId: 'chn_direct',
+      enabled: true,
+      instructions: '',
+    });
   });
 
   it('removes a route by routeId or by current Channel', async () => {

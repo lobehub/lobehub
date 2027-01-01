@@ -3,8 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  handExecCredentialSpawnEnv,
   MASKED_ENV,
+  redeemManagedHandExecEnv,
   redeemManagedRunCredentials,
+  redeemOwnHandExecEnv,
   redeemOwnRunCredentials,
   runCredentialSpawnEnv,
 } from './runCredentials';
@@ -86,5 +89,49 @@ describe('runCredentialSpawnEnv', () => {
       input: 'protocol=https\nhost=github.com\n\n',
     }).toString();
     expect(filled).toContain('username=x-access-token\npassword=fixture-token');
+  });
+});
+
+describe('Brain-Hand exec env redemption & spawn helpers', () => {
+  it('redeems agentEnv and credentials on managed and own Hand devices', async () => {
+    const payload = {
+      agentEnv: { CUSTOM_ENV: '1' },
+      credentials: { GITHUB_TOKEN: 'ghp_hand' },
+    };
+    const managedFetch = vi.fn(async () => Response.json(payload));
+    expect(
+      await redeemManagedHandExecEnv({
+        fetch: managedFetch,
+        serverUrl: 'https://app.lobehub.com',
+        ticket: 'ticket-1',
+        token: 'managed-jwt',
+      }),
+    ).toEqual(payload);
+
+    const ownFetch = vi.fn(async () => Response.json({ result: { data: { json: payload } } }));
+    expect(
+      await redeemOwnHandExecEnv({
+        fetch: ownFetch,
+        serverUrl: 'http://localhost:3010',
+        ticket: 'ticket-2',
+        token: 'oidc-jwt',
+      }),
+    ).toEqual(payload);
+  });
+
+  it('keeps provider API keys and wires GitHub git/gh helpers on Hand commands', () => {
+    const env = handExecCredentialSpawnEnv({
+      ANTHROPIC_API_KEY: 'sk-ant-user',
+      GITHUB_TOKEN: 'ghp_hand_token',
+    });
+    expect(env).toMatchObject({
+      ANTHROPIC_API_KEY: 'sk-ant-user',
+      GH_TOKEN: 'ghp_hand_token',
+      GITHUB_TOKEN: 'ghp_hand_token',
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'credential.https://github.com.helper',
+      GIT_CONFIG_KEY_1: 'credential.https://github.com.helper',
+      [MASKED_ENV]: 'ANTHROPIC_API_KEY,GITHUB_TOKEN',
+    });
   });
 });

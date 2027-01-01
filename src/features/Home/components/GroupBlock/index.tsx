@@ -1,10 +1,14 @@
 import { type FlexboxProps, type IconProps } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the buttons inside the action slot are the caller's; no prop reaches them
+import { createStaticStyles, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { memo, Suspense, useState } from 'react';
 
 import { useDensityTokens } from '@/styles/density';
+import { sx } from '@/styles/sx';
 
 import CountBadge from '../CountBadge';
 import { homeType } from '../homeType';
@@ -28,22 +32,27 @@ interface GroupBlockProps extends Omit<FlexboxProps, 'title'> {
   title?: ReactNode;
 }
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  action: css`
-    opacity: 0;
-    transition: opacity ${cssVar.motionDurationMid} ${cssVar.motionEaseInOut};
+const styles = stylex.create({
+  action: {
+    opacity: 0,
+    transition: `opacity ${cssVar.motionDurationMid} ${cssVar.motionEaseInOut}`,
+  },
+  actionVisible: {
+    opacity: 1,
+  },
+  // The whole heading is the hit target, not just the chevron — a 14px glyph is
+  // a poor thing to ask someone to aim at, and the label is already there.
+  heading: {
+    cursor: 'pointer',
+  },
+});
 
+// The buttons inside the action slot are the caller's; no prop reaches them.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
+  action: css`
     button {
       color: ${cssVar.colorTextSecondary};
     }
-  `,
-  actionVisible: css`
-    opacity: 1;
-  `,
-  // The whole heading is the hit target, not just the chevron — a 14px glyph is
-  // a poor thing to ask someone to aim at, and the label is already there.
-  heading: css`
-    cursor: pointer;
   `,
 }));
 
@@ -75,17 +84,16 @@ const GroupBlock = memo<GroupBlockProps>(
             horizontal
             align={'center'}
             aria-expanded={onCollapsedChange ? !collapsed : undefined}
-            className={cx(onCollapsedChange && styles.heading)}
             flex={1}
             gap={6}
             justify={'flex-start'}
             role={onCollapsedChange ? 'button' : undefined}
-            style={{ fontSize: 12, overflow: 'hidden' }}
+            {...sx(onCollapsedChange && styles.heading, { fontSize: 12, overflow: 'hidden' })}
             tabIndex={onCollapsedChange ? 0 : undefined}
             onClick={onCollapsedChange ? () => onCollapsedChange(!collapsed) : undefined}
           >
             {icon && <Icon color={cssVar.colorTextDescription} icon={icon} />}
-            <Text ellipsis className={homeType.sectionLabel}>
+            <Text ellipsis className={stylex.props(homeType.sectionLabel).className}>
               {title}
             </Text>
             {count !== undefined && <CountBadge count={count} />}
@@ -103,9 +111,10 @@ const GroupBlock = memo<GroupBlockProps>(
             flex={'none'}
             gap={2}
             justify={'flex-end'}
-            className={cx(
+            {...sx(
               styles.action,
               (isHovered || actionAlwaysVisible) && styles.actionVisible,
+              fallback.action,
             )}
           >
             {action}

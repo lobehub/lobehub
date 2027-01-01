@@ -13,7 +13,9 @@ struct RdpLogin {
   /// The folder the person chose to share too, as This PC › Transfer.
   let folder: URL?
   let clipboard: Bool
-  let layout: RdpLayout
+  /// RDP-UDP when the PC opens the track (RdpUdpPreference).
+  let udp: Bool
+  var layout: RdpLayout
 
   var credentials: (domain: String, user: String) {
     let parts = account.split(separator: "\\", maxSplits: 1, omittingEmptySubsequences: false)
@@ -25,13 +27,16 @@ struct RdpLogin {
 /// Serialize its event loop and input on one queue. The pipe stays live during blocking NLA.
 final class RdpClient: @unchecked Sendable {
   let pipe: RdpPipe
+  /// RDP-UDP's path, when the connection may offer it (RdpUdpSetting.offers).
+  let datagrams: RdpDatagramPipe?
   private let worker = DispatchQueue(label: "lobehub.rdp.client", qos: .userInitiated)
   private var context: OpaquePointer?
   /// The Remote Desktop session's screen in pixels, as the last picture had it (main thread).
   private(set) var size = CGSize.zero
   private let frames = NSLock()
   private var latest: CGImage?
-  var verify: ((String) -> Bool)?
+  /// Asks (on the main thread) whether to trust the PC's certificate; FreeRDP waits for the answer.
+  var verify: ((String, @escaping (Bool) -> Void) -> Void)?
   var onFrame: ((CGImage) -> Void)?
   var onText: ((String) -> Void)?
   /// Windows copied files: their packed list (RdpFileList), on the main thread.
@@ -41,12 +46,22 @@ final class RdpClient: @unchecked Sendable {
   /// Windows signed the user in to the desktop, not just showed its sign-in screen.
   var onSignedIn: (() -> Void)?
   var onEnd: ((Bool) -> Void)?
+  /// RDP-UDP's tunnel became ready (true) or stopped carrying (false), on the main thread.
+  var onUdp: ((Bool) -> Void)?
+  private var udpReady = false
   private let failureLock = NSLock()
   private var failureCode: UInt32 = 0
+  private var udpEnded = false
+  /// The connection ended because its RDP-UDP tunnel broke down (RdpUdpSetting.reconnectsOverTcp).
+  var endedByUdp: Bool { failureLock.withLock { udpEnded } }
   /// FreeRDP's error for a connection that failed or ended (0: none known, as when the tunnel went).
   var failure: UInt32 { failureLock.withLock { failureCode } }
 
   private func noteFailure(_ ctx: OpaquePointer) {
+    if lh_rdp_ended_by_udp(ctx) {
+      failureLock.withLock { udpEnded = true }
+      RdpClient.log.notice("rdp: the UDP tunnel broke down and ended the connection")
+    }
     let code = lh_rdp_error(ctx)
     guard code != 0 else { return }
     failureLock.withLock { if failureCode == 0 { failureCode = code } }
@@ -57,9 +72,10 @@ final class RdpClient: @unchecked Sendable {
   /// The name Windows shows this Mac by ("LobeHub on <name>"), once connecting.
   var clientName: String { failureLock.withLock { hostName } }
 
-  init?(send: @escaping (Data) -> Void) {
+  init?(send: @escaping (Data) -> Void, sendDatagram: ((Data) -> Void)? = nil) {
     guard let pipe = RdpPipe(send: send) else { return nil }
     self.pipe = pipe
+    datagrams = sendDatagram.flatMap { RdpDatagramPipe(send: $0) }
     pipe.onEnd = { [weak self] opened in
       guard let self else { return }
       self.worker.async { self.disconnect() }
@@ -87,6 +103,10 @@ final class RdpClient: @unchecked Sendable {
   }
 
   private func disconnect() {
+    if let datagrams {
+      datagrams.close()
+      RdpClient.log.notice("\(datagrams.summary, privacy: .public)")
+    }
     guard let ctx = context else { return }
     context = nil
     lh_rdp_free(ctx)
@@ -111,7 +131,13 @@ final class RdpClient: @unchecked Sendable {
     callbacks.verify = { user, pem, length in
       guard let pem, let fingerprint = RdpClient.fingerprint(Data(bytes: pem, count: length)) else { return false }
       let client = RdpClient.owner(user)
-      return DispatchQueue.main.sync { client.verify?(fingerprint) == true }
+      // The question is a sheet: the main thread goes on while FreeRDP's waits for its answer.
+      let answer = RdpAnswer()
+      DispatchQueue.main.async {
+        guard let verify = client.verify else { answer.give(false); return }
+        verify(fingerprint) { answer.give($0) }
+      }
+      return answer.wait()
     }
     callbacks.signed_in = { user in
       let client = RdpClient.owner(user)
@@ -150,14 +176,23 @@ final class RdpClient: @unchecked Sendable {
     let layout = lh_rdp_layout(width: login.layout.width, height: login.layout.height,
                                desktop_scale: login.layout.desktopScale, device_scale: login.layout.deviceScale)
     let connected = lh_rdp_connect(ctx, domain, user, login.password, layout, login.clipboard,
-                                   login.drive?.path ?? "", login.folder?.path ?? "")
+                                   login.drive?.path ?? "", login.folder?.path ?? "", datagrams?.takeClient() ?? -1)
     guard connected else { noteFailure(ctx); stop(); return }
     tick()
   }
 
   private func tick() {
     guard let context else { return }
-    if lh_rdp_tick(context) { worker.async { self.tick() } } else { noteFailure(context); stop() }
+    guard lh_rdp_tick(context) else { noteFailure(context); stop(); return }
+    if datagrams != nil {
+      let ready = lh_rdp_udp_ready(context)
+      if ready != udpReady {
+        udpReady = ready
+        RdpClient.log.notice("rdp: UDP tunnel \(ready ? "ready, graphics go over RDP-UDP" : "no longer carrying", privacy: .public)")
+        DispatchQueue.main.async { self.onUdp?(ready) }
+      }
+    }
+    worker.async { self.tick() }
   }
 
   // Keep only the latest complete frame while AppKit is busy.

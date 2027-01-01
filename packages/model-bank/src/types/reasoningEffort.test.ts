@@ -94,6 +94,11 @@ describe('resolveReasoningEffortSettings', () => {
   it('returns undefined when no card declares a control', () => {
     expect(resolveReasoningEffortSettings(undefined, [undefined])).toBeUndefined();
   });
+
+  // A hand-written model row can carry the control without its levels.
+  it('returns undefined when the declared control has no levels', () => {
+    expect(resolveReasoningEffortSettings({ controlsThinking: true } as any)).toBeUndefined();
+  });
 });
 
 describe('resolveReasoningEffortLevel', () => {

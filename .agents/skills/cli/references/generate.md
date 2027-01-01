@@ -70,7 +70,7 @@ Generate a JSON object with structured output.
 **Source**: `apps/cli/src/commands/generate/json.ts`
 
 ```bash
-lh gen json <prompt> [-m <model>] [-p <provider>] [-s <prompt>] [--schema <json|path>] [--schema-name <name>] [--strict] [--pipe]
+lh gen json <prompt> [-m <model>] [-p <provider>] [-s <prompt>] [--schema <json|path>] [--schema-name <name>] [--strict] [--image <path|url>...] [--pipe]
 ```
 
 | Option                      | Description                                        | Default              |
@@ -81,6 +81,7 @@ lh gen json <prompt> [-m <model>] [-p <provider>] [-s <prompt>] [--schema <json|
 | `--schema <json\|path>`     | JSON Schema, inline or from a file (required)      | -                    |
 | `--schema-name <name>`      | Schema name sent to the model                      | `response`           |
 | `--strict`                  | Require the model to adhere strictly to the schema | `false`              |
+| `--image <path\|url>`       | Image the model looks at; repeat it for several    | -                    |
 | `--pipe`                    | Read additional context from stdin                 | `false`              |
 
 The command calls the `aiChat.outputJSON` mutation rather than `/webapi/chat`, so the server owns

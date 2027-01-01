@@ -2,9 +2,8 @@ import { type IEditor } from '@lobehub/editor';
 import { useEffect } from 'react';
 
 import { useRestoreServerQueue } from '@/features/Conversation/ChatInput/useRestoreServerQueue';
+import { useQueueView } from '@/features/Conversation/hooks/useQueueView';
 import { useConversationStore, useConversationStoreApi } from '@/features/Conversation/store';
-import { useChatStore } from '@/store/chat';
-import { operationSelectors } from '@/store/chat/selectors';
 
 interface UseFollowUpQueueParams {
   /** The drawer's own composer editor, which the queue's Edit refills. */
@@ -36,9 +35,10 @@ export const useFollowUpQueue = ({ editor, enabled, expanded, reveal }: UseFollo
   const storeApi = useConversationStoreApi();
 
   useRestoreServerQueue(context, enabled);
-  const hasQueuedMessages = useChatStore(
-    (s) => enabled && operationSelectors.queuedMessageCount(context)(s) > 0,
-  );
+  const { pending, tray } = useQueueView();
+  const hasQueuedMessages = enabled && tray.length > 0;
+  // One shown in the conversation can be taken back into the editor as well.
+  const hasFollowUps = hasQueuedMessages || (enabled && pending.length > 0);
 
   // Set the editor on this conversation only: the store's `setEditor` also
   // claims the global main-input editor, which belongs to the chat behind the drawer.
@@ -47,8 +47,8 @@ export const useFollowUpQueue = ({ editor, enabled, expanded, reveal }: UseFollo
   }, [editor, storeApi]);
 
   useEffect(() => {
-    if (hasQueuedMessages) reveal();
-  }, [hasQueuedMessages, reveal]);
+    if (hasFollowUps) reveal();
+  }, [hasFollowUps, reveal]);
 
-  return { composerExpanded: expanded || hasQueuedMessages, hasQueuedMessages };
+  return { composerExpanded: expanded || hasFollowUps, hasQueuedMessages };
 };

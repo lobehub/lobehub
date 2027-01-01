@@ -28,6 +28,7 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/access"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 func secret() string { return rand.Text() + rand.Text() }
@@ -90,7 +91,7 @@ func serve(t *testing.T, env map[string]string) running {
 	ended := make(chan error, 1)
 	open := make(chan running, 1)
 	go func() {
-		ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) {
+		ended <- run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(at ports) {
 			open <- running{at, "http://" + at.main.Addr().String(), "http://" + probes, ended, cancel}
 		})
 	}()
@@ -152,7 +153,7 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 	}
 
 	t.Setenv("GATEWAY_REQUEST_SECRET", "edge secret")
-	if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
+	if err := run(shutdown.New(t.Context(), shutdown.Plan{}), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
 		t.Error(err)
 	}
 }
@@ -230,7 +231,7 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 	t.Run("half a bridge", func(t *testing.T) {
 		serve(t, nil)
 		t.Setenv("AGENT_RUNTIME_DEVICE_BRIDGE_URL", "ws://127.0.0.1:1")
-		if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "bridge") {
+		if err := run(shutdown.New(t.Context(), shutdown.Plan{}), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "bridge") {
 			t.Error(err)
 		}
 	})

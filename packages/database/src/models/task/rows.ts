@@ -3,6 +3,7 @@ import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 
 import { tasks } from '../../schemas/task';
 import type { LobeChatDatabase } from '../../type';
+import { announceTaskChange } from '../../utils/taskChanges';
 import { isUniqueViolation } from '../../utils/uniqueViolation';
 import { countOf } from '../utils/rows';
 import { seqOwnership, type TaskModelContext, taskOwnership } from './context';
@@ -115,6 +116,8 @@ export const writeRow = async (
     .set({ ...normalizeTaskRefs(withoutProtectedColumns(data)), updatedAt: new Date() })
     .where(and(eq(tasks.id, id), taskOwnership(ctx)))
     .returning();
+  if (updated[0] && data.status !== undefined)
+    announceTaskChange(updated[0].id, updated[0].updatedAt);
   return updated[0] || null;
 };
 
@@ -291,6 +294,7 @@ export const updateStatusIfCurrent = async (
     .where(and(eq(tasks.id, id), eq(tasks.status, currentStatus), taskOwnership(ctx)))
     .returning();
 
+  if (task) announceTaskChange(task.id, task.updatedAt);
   return task ?? null;
 };
 
@@ -312,7 +316,8 @@ export const updateStatusIfCurrentForIds = async (
     .update(tasks)
     .set({ status, updatedAt: new Date() })
     .where(and(or(...matches), taskOwnership(ctx)))
-    .returning({ id: tasks.id });
+    .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
+  for (const { id, updatedAt } of updated) announceTaskChange(id, updatedAt);
   return updated.map(({ id }) => id);
 };
 
@@ -349,6 +354,7 @@ export const completeIfCompletionRequested = async (
     )
     .returning();
 
+  if (task) announceTaskChange(task.id, task.updatedAt);
   return task ?? null;
 };
 
@@ -384,6 +390,7 @@ export const cancelIfCancellationRequested = async (
     )
     .returning();
 
+  if (task) announceTaskChange(task.id, task.updatedAt);
   return task ?? null;
 };
 
@@ -423,6 +430,7 @@ export const batchUpdateStatus = async (
     .where(and(inArray(tasks.id, ids), taskOwnership(ctx)))
     .returning();
 
+  for (const { id, updatedAt } of result) announceTaskChange(id, updatedAt);
   return result.length;
 };
 
@@ -439,11 +447,13 @@ export const updateStatusForIds = async (
   extra?: { completedAt?: Date; error?: string | null; startedAt?: Date },
 ): Promise<TaskItem[]> => {
   if (ids.length === 0) return [];
-  return ctx.db
+  const updated = await ctx.db
     .update(tasks)
     .set({ status, updatedAt: new Date(), ...extra })
     .where(and(inArray(tasks.id, ids), taskOwnership(ctx)))
     .returning();
+  for (const { id, updatedAt } of updated) announceTaskChange(id, updatedAt);
+  return updated;
 };
 
 /**

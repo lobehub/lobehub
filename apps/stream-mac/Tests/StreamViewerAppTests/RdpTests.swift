@@ -59,7 +59,7 @@ private final class Outbound: @unchecked Sendable {
   let outbound = Outbound()
   let client = try #require(RdpClient(send: outbound.send))
   defer { client.stop() }
-  let login = RdpLogin(account: "ACME\\viewer", password: UUID().uuidString, drive: nil, folder: nil, clipboard: false,
+  let login = RdpLogin(account: "ACME\\viewer", password: UUID().uuidString, drive: nil, folder: nil, clipboard: false, udp: false,
                        layout: RdpDisplay.initial(screen: CGSize(width: 1024, height: 768), backing: 1, scale: .sharp))
   #expect(login.credentials.domain == "ACME")
   #expect(login.credentials.user == "viewer")

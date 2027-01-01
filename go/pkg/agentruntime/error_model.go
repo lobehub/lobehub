@@ -216,15 +216,20 @@ func MaxModelAttempts(provider string) int {
 // counted from 1, has failed, and how many milliseconds later.
 func ModelRetryDelay(provider string, err any, attempt int) (delay int, ok bool) {
 	budget := 5
-	kind := get(fieldsOf(err), "errorType")
+	f := fieldsOf(err)
+	kind := get(f, "errorType")
 	switch {
 	case lostEmptyReply(err):
 		budget = 3
 	case kind == "ClientLlmExecutorLost":
 		budget = 2
-	case kind == "ClientLlmTimeout" && get(fieldsOf(err), "error", "stage") == "first_chunk":
+	case kind == "ClientLlmTimeout" && get(f, "error", "stage") == "first_chunk":
 		budget = 1
-	case kind == "ClientLlmTimeout", kind == "ClientLlmExecutorUnavailable", provider == ownProvider:
+	case kind == "ClientLlmTimeout", kind == "ClientLlmExecutorUnavailable":
+		budget = 0
+	case provider == ownProvider && or(kind, get(f, "type")) == "ProviderStreamInterrupted":
+		budget = 2
+	case provider == ownProvider:
 		budget = 0
 	}
 	if attempt > budget || !ClassifyModelError(err).Retry {

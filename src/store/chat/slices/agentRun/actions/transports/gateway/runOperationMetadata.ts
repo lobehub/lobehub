@@ -1,7 +1,9 @@
-import type { UIChatMessage } from '@lobechat/types';
+import type { AgentSteerCapability, UIChatMessage } from '@lobechat/types';
 
 import { isGoOperation } from '@/helpers/topicHarness';
 import type { Operation, OperationMetadata } from '@/store/chat/slices/operation/types';
+
+import { resolveInitialRunSteerMetadata } from './steerCapability';
 
 /**
  * Builds the metadata a local operation mirroring a top-level Gateway run starts with.
@@ -17,17 +19,32 @@ import type { Operation, OperationMetadata } from '@/store/chat/slices/operation
  *   native runtime, `undefined` when an older server or topic marker omitted it.
  *
  * Returns:
- * - The run identity fields of the op's metadata; QueueTray reads `heteroType` to tell when
- *   queued follow-ups will be sent.
+ * - The run identity and initial steer capability fields of the op's metadata; QueueTray and
+ *   `selectQueueView` read them from millisecond 0 without waiting for the first `stream_start`.
  */
 export const gatewayRunOperationMetadata = ({
+  agentSteerCapability,
   heteroType,
+  liveSteer,
   operationId,
+  rememberedLiveSteer,
 }: {
+  agentSteerCapability?: AgentSteerCapability;
   heteroType?: string | null;
+  liveSteer?: boolean;
   operationId: string;
-}): Pick<OperationMetadata, 'heteroType' | 'serverOperationId'> => ({
+  rememberedLiveSteer?: boolean;
+}): Pick<
+  OperationMetadata,
+  'heteroType' | 'liveSteer' | 'serverOperationId' | 'steerUnsupported'
+> => ({
   heteroType,
+  ...resolveInitialRunSteerMetadata({
+    agentSteerCapability,
+    heteroType,
+    liveSteer,
+    rememberedLiveSteer,
+  }),
   serverOperationId: operationId,
 });
 

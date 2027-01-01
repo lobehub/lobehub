@@ -141,7 +141,7 @@
     "description": "securityBlacklist.envFiles",
     "match": {
       "command": {
-        "pattern": "(cat|less|more|head|tail|vim|nano|vi|emacs|code).*\\.env.*",
+        "pattern": "\\b(?:[a-z]*cat|z?less|z?more|g?head|(?:g|multi)?tail|[a-z]*vim(?:diff)?|[a-z]*vi|[egr]?view|nano|emacs(?:client)?|code)\\b.*(?:[^\\w)\\]\\\\]\\\\?\\.env(?:rc|s)?(?![A-Za-z])|(?:[\\\\/]|[^\\w-](?!(?:process|meta|Deno|Bun|os|self|this)\\\\?\\.env))[\\w-]+\\\\?\\.env(?:rc)?(?:\\.[a-z][\\w-]*){0,3}(?![\\w.[(=/]))",
         "type": "regex"
       }
     },
@@ -151,7 +151,7 @@
     "description": "securityBlacklist.envFiles",
     "match": {
       "path": {
-        "pattern": ".*\\.env.*",
+        "pattern": "(?:^|[\\\\/])\\.env(?:rc|s)?(?![A-Za-z])|[^\\\\/]\\.env(?:rc)?(?![A-Za-z])(?!\\.(?:d\\.)?[cm]?[jt]sx?$)",
         "type": "regex"
       }
     },

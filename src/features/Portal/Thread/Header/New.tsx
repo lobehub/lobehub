@@ -1,4 +1,5 @@
 import { Flexbox, Icon, Switch, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { GitBranch } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,7 +16,7 @@ const NewThreadHeader = () => {
   return (
     <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14, marginInlineStart: 4 }}>
       <Icon icon={GitBranch} />
-      <Text ellipsis className={oneLineEllipsis}>
+      <Text ellipsis className={stylex.props(oneLineEllipsis).className}>
         {t('newPortalThread.title')}
       </Text>
       <Flexbox horizontal align={'center'} gap={8}>

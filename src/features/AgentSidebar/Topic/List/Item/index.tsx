@@ -6,19 +6,9 @@ import {
   getTopicMetadataWorkingDirectorySourcePath,
   isTopicRunningOnServer,
 } from '@lobechat/utils/client/topic';
-import {
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Icon,
-  Popover,
-  Skeleton,
-  Tag,
-  Text,
-  Tooltip,
-  useTheme,
-} from '@lobehub/ui';
+import { Flexbox, Icon, Popover, Skeleton, Tag, Text, Tooltip, useTheme } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import isEqual from 'fast-deep-equal';
 import { MessageSquareDashed, TargetIcon, WebhookIcon } from 'lucide-react';
@@ -86,40 +76,23 @@ const META_HOVER_CARD_STYLES = {
   } as CSSProperties,
 };
 
-const styles = createStaticStyles(({ css }) => ({
-  /* Keyboard focus marks the row with the hover fill instead of an outline ring,
-     so arrow-key navigation reads like moving the hover. Only inactive rows get
-     focusFill: the active row keeps its own fill. A mouse click shows nothing.
-     Rows also carry `data-lobe-focus-ring="self-off"`: lobe-ui draws a global
-     focus ring overlay on any :focus-visible element, which `outline: none`
-     does not reach. */
-  focusVisible: css`
-    &:focus-visible {
-      outline: none;
-    }
-  `,
-  focusFill: css`
-    &:focus-visible {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  markerIcon: css`
-    position: relative;
-    display: inline-flex;
-    flex: none;
-  `,
-  runningElapsedTime: css`
-    flex: none;
-
-    min-width: 42px;
-
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-    color: ${cssVar.colorTextTertiary};
-    text-align: end;
-  `,
-}));
+const styles = stylex.create({
+  focusVisible: { outline: { 'default': null, ':focus-visible': 'none' } },
+  focusFill: {
+    backgroundColor: { 'default': null, ':focus-visible': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':focus-visible': 'none' },
+  },
+  markerIcon: { position: 'relative', display: 'inline-flex', flex: 'none' },
+  runningElapsedTime: {
+    flex: 'none',
+    minWidth: '42px',
+    fontSize: '12px',
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: 1,
+    color: cssVar.colorTextTertiary,
+    textAlign: 'end',
+  },
+});
 
 /**
  * The mobile surface renders its topic list in a modal and never mounts the
@@ -200,7 +173,9 @@ const RunningElapsedTime = memo<RunningElapsedTimeProps>(({ agentId, runStartedA
   if (!startTime) return null;
 
   return (
-    <span className={styles.runningElapsedTime}>{formatElapsedClockTime(now - startTime)}</span>
+    <span {...stylex.props(styles.runningElapsedTime)}>
+      {formatElapsedClockTime(now - startTime)}
+    </span>
   );
 });
 
@@ -496,12 +471,14 @@ const TopicItemRow = memo<TopicItemRowProps>(
       return (
         <NavItem
           active={defaultTopicActive}
-          className={cx(styles.focusVisible, !defaultTopicActive && styles.focusFill)}
           data-lobe-focus-ring="self-off"
           data-topic-row=""
           slots={{ titlePrefix: draftPrefix }}
           tabIndex={0}
           titleColor={cssVar.colorText}
+          className={
+            stylex.props(styles.focusVisible, !defaultTopicActive && styles.focusFill).className
+          }
           icon={
             isLoading ? (
               <RingLoadingIcon
@@ -601,7 +578,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
       if (hasGoal) {
         return (
           <Tooltip title={t('metaCard.goal')}>
-            <span aria-label={t('metaCard.goal')} className={styles.markerIcon}>
+            <span aria-label={t('metaCard.goal')} {...stylex.props(styles.markerIcon)}>
               <Icon
                 icon={TargetIcon}
                 size={'small'}
@@ -621,7 +598,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
         const label = t('management.filters.trigger.webhook');
         return (
           <Tooltip title={label}>
-            <span aria-label={label} className={styles.markerIcon}>
+            <span aria-label={label} {...stylex.props(styles.markerIcon)}>
               <Icon
                 icon={WebhookIcon}
                 size={'small'}
@@ -671,7 +648,6 @@ const TopicItemRow = memo<TopicItemRowProps>(
           draggable
           titleMarquee
           active={isTopicActive}
-          className={cx(styles.focusVisible, !isTopicActive && styles.focusFill)}
           data-lobe-focus-ring="self-off"
           data-topic-row=""
           description={workingDirectoryNode}
@@ -691,6 +667,9 @@ const TopicItemRow = memo<TopicItemRowProps>(
               onRename={startEditing}
             />
           )}
+          className={
+            stylex.props(styles.focusVisible, !isTopicActive && styles.focusFill).className
+          }
           extra={
             <>
               {scopedTopic && !suppressAgentAvatar && ownIconNode}

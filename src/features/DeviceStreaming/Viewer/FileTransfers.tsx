@@ -112,13 +112,16 @@ const FileRow = ({ deviceName, ended, file, pc, viewer }: FileRowProps) => {
           onClick={() => viewer.removeFile(file.id)}
         />
       </Flexbox>
-      {file.state === 'sending' && (
-        <Progress
-          percent={file.size === 0 ? 100 : (file.sent / file.size) * 100}
-          showInfo={false}
-          size={'small'}
-        />
-      )}
+      {/* The panel is anchored at the bottom. Keep the track's space between rows. */}
+      <Flexbox height={2}>
+        {file.state === 'sending' && (
+          <Progress
+            percent={file.size === 0 ? 100 : (file.sent / file.size) * 100}
+            showInfo={false}
+            size={'small'}
+          />
+        )}
+      </Flexbox>
       <Text
         className={stylex.props(styles.status).className}
         fontSize={12}

@@ -23,6 +23,9 @@ export default {
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
+  'systemAgent.channelSummary.modelDesc':
+    'Sums up a channel or thread when you use /summary. Only you see the summary.',
+  'systemAgent.channelSummary.title': 'Channel summary',
   'systemAgent.contextCompression.modelDesc':
     'Model that summarizes long conversations when the prompt cache has expired',
   'systemAgent.contextCompression.title': 'Context compression',
@@ -1359,6 +1362,9 @@ export default {
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
   'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
+  'devices.sections.codingPlan': 'Coding Plan',
+  'devices.sections.codingPlanHint':
+    "Cloud machines included with your Coding Plan — not counted toward your plan's cloud machine limit",
   'devices.sections.own': 'Self-hosted servers',
   'devices.sections.usage': 'Usage',
   'devices.spec.cores': '{{count}} vCPU',
@@ -1455,7 +1461,7 @@ export default {
   'apps.mobile.desc': 'Pick up where you left off — your chats, agents, and files travel with you.',
   'apps.mobile.title': 'Mobile',
   'apps.title': 'Do more with LobeHub, everywhere you work',
-  'checkingPermissions': 'Checking permissions...',
+  'checkingPermissions': 'Checking permissions…',
   'danger.reset.action': 'Reset now',
   'danger.reset.confirm': 'Reset all settings?',
   'danger.reset.currentVersion': 'Current version',
@@ -1506,7 +1512,7 @@ export default {
   'hotkey.sendMessage.desc': 'The other key combination inserts a line break',
   'hotkey.sendMessage.title': 'Send message',
   'hotkey.title': 'Hotkeys',
-  'hotkey.updateSuccess': 'Hotkey updated successfully',
+  'hotkey.updateSuccess': 'Hotkey updated',
   'llm.aesGcm':
     'Your keys and proxy address will be encrypted using the <1>AES-GCM</1> encryption algorithm',
   'llm.apiKey.desc': 'Please enter your {{name}} API key',
@@ -1547,7 +1553,7 @@ export default {
   'llm.fetchOnClient.title': 'Use client request mode',
   'llm.fetcher.clear': 'Clear fetched model',
   'llm.fetcher.fetch': 'Get model list',
-  'llm.fetcher.fetching': 'Fetching model list...',
+  'llm.fetcher.fetching': 'Fetching model list…',
   'llm.fetcher.latestTime': 'Last updated: {{time}}',
   'llm.fetcher.noLatestTime': 'No list available yet',
   'llm.helpDoc': 'Configuration guide',
@@ -1657,7 +1663,7 @@ export default {
     'After deprecation, this agent will be permanently removed from the market and cannot be republished. This action is irreversible, please proceed with caution.',
   'myAgents.actions.deprecateConfirmTitle': 'Deprecate agent',
   'myAgents.actions.deprecateError': 'Failed to deprecate agent',
-  'myAgents.actions.deprecateLoading': 'Deprecating agent...',
+  'myAgents.actions.deprecateLoading': 'Deprecating agent…',
   'myAgents.actions.deprecateSuccess': 'Agent deprecated',
   'myAgents.actions.edit': 'Edit agent',
   'myAgents.actions.viewDetail': 'View details',
@@ -1741,7 +1747,7 @@ export default {
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
   'settingAgent.export.provider': 'Provider',
-  'settingAgent.export.success': 'Agent profile exported successfully',
+  'settingAgent.export.success': 'Agent profile exported',
   'settingAgent.export.tags': 'Tags',
   'settingAgent.export.untitled': 'Untitled agent',
   'settingAgent.export.untitledFileName': 'agent-profile',
@@ -1856,6 +1862,9 @@ export default {
   'settingAgent.driver.groupHarness': 'Built-in',
   'settingAgent.driver.groupExternal': 'External agent',
   'settingAgent.driver.externalCustom': 'Other external agent',
+  'settingAgent.driver.externalOther': 'Other',
+  'settingAgent.driver.tagExternal': 'External',
+  'settingAgent.driver.tagHarness': 'Built-in',
   'settingAgent.driver.externalPicker.confirm': 'Use this agent',
   'settingAgent.driver.externalPicker.device': 'Runs on',
   'settingAgent.driver.externalPicker.devicePlaceholder': 'Select an online device',
@@ -3794,7 +3803,7 @@ When I am ___, I need ___
   'workspace.billingPage.plans.upgradeCta': 'Upgrade',
   'workspace.billingPage.plans.upgradeFailed': 'Failed to start checkout',
   'workspace.billingPage.unifiedPlans.blocked.cancelScheduled':
-    'This subscription is set to cancel. Resume it on the Billing tab to change plans or seats.',
+    'This subscription is set to cancel. Resume it on the Plans tab to change plans or seats.',
   'workspace.billingPage.unifiedPlans.blocked.notOwner':
     'Only the workspace billing owner can change the plan or seats.',
   'workspace.billingPage.unifiedPlans.confirm.action.addSeats': 'Add seats',
@@ -3862,7 +3871,7 @@ When I am ___, I need ___
     '{{count}} extra seats: {{price}}/year',
   'workspace.billingPage.unifiedPlans.seats.extra': 'Extra seats',
   'workspace.billingPage.unifiedPlans.seats.legacyHint':
-    'Seats move to the new seat price when your plan renews. Until then, adjust them on the Billing tab.',
+    'Seats move to the new seat price when your plan renews. Until then, adjust them on the Plans tab.',
   'workspace.billingPage.unifiedPlans.seats.members': 'Billable members',
   'workspace.billingPage.unifiedPlans.seats.payOnceNoRemove':
     'A one-time payment can add seats but not remove them.',
@@ -3875,7 +3884,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seats.scheduled':
     'The seat change takes effect next billing period.',
   'workspace.billingPage.unifiedPlans.seats.summary':
-    'Every plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
+    'Your current plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
   'workspace.billingPage.unifiedPlans.seats.title': 'Seats',
   'workspace.billingPage.unifiedPlans.seats.total': 'Total seats',
   'workspace.billingPage.unifiedPlans.seats.updated': 'Seats updated.',
@@ -3884,7 +3893,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seatsNote.checkout_other':
     'Checkout adds {{count}} extra seats for your current members and pending invitations.',
   'workspace.billingPage.unifiedPlans.seatsNote.included':
-    'Every plan includes {{included}} free seats. Extra seats are bought separately on the Billing tab.',
+    'Your current plan includes {{included}} free seats; included seats vary by plan. Extra seats are bought separately under Usage & balance.',
   'workspace.billingPage.unifiedPlans.wizard.free': 'Start on Free',
   'workspace.billingPage.unifiedPlans.wizard.freeDesc': 'No plan fee. Includes {{included}} seats.',
   'workspace.billingPage.unifiedPlans.wizard.loadFailed':
@@ -5430,11 +5439,11 @@ When I am ___, I need ___
   'tools.builtins.lobe-notebook.readme':
     'Create and manage persistent documents within conversation topics. Save notes, reports, articles, and markdown content that stays accessible across sessions.',
   'tools.builtins.lobe-notebook.title': 'Notebook',
-  'tools.builtins.lobe-user-memory.description':
+  'tools.builtins.builtin-user-memory.description':
     'Remember user preferences and activities across conversations',
-  'tools.builtins.lobe-user-memory.readme':
+  'tools.builtins.builtin-user-memory.readme':
     'Build a personalized knowledge base about you. Remember preferences, track activities, store identity information, and recall relevant context in future conversations.',
-  'tools.builtins.lobe-user-memory.title': 'Memory',
+  'tools.builtins.builtin-user-memory.title': 'Memory',
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
   'tools.builtins.lobe-activator.title': 'Tools & skills activator',

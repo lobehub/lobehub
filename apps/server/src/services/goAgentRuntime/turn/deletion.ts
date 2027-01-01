@@ -5,6 +5,7 @@ import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import { attachedOperationSource } from '@/database/utils/operationSource';
 import type { DeletionScope } from '@/database/utils/turnDeletion';
+import type { HostStore } from '@/server/services/redis/agentRuntimeHost';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { TurnServices } from './services';
@@ -75,14 +76,15 @@ async function owned(tx: Transaction, scope: DeletionScope) {
 /**
  * Notes the turns that lose their conversation, in the transaction that deletes
  * it. They are locked until that has committed or rolled back, and the deletion
- * fails when they cannot be noted, since nothing finds them afterwards.
+ * fails when they cannot be noted, since nothing finds them afterwards. So all
+ * are noted in the main store, whichever one has the keys of a turn.
  *
  * @returns whether there are any
  */
 export async function noteDeleted(
   tx: Transaction,
   scope: DeletionScope,
-  { deploymentId, store }: { deploymentId: string } & Pick<TurnServices, 'store'>,
+  { deploymentId, store }: { deploymentId: string; store: HostStore },
 ) {
   const targets = await owned(tx, scope);
   let after: string | undefined;
@@ -121,18 +123,25 @@ const isDetached = (db: LobeChatDatabase, turnId: string) =>
     return attached.length === 0;
   });
 
+type DrainServices = Pick<TurnServices, 'db' | 'purge' | 'report' | 'stores'>;
+
 /**
  * Stops the turns whose conversation was deleted, and removes what the engine
  * keeps of them. Doing it twice changes nothing.
  *
  * @returns whether more may be waiting
  */
-export async function drainDeleted({
-  db,
-  purge,
-  report,
-  store,
-}: Pick<TurnServices, 'db' | 'purge' | 'report' | 'store'>) {
+export async function drainDeleted(services: DrainServices) {
+  // One that cannot be reached holds up none that wait in the other.
+  const drained = await Promise.allSettled(
+    services.stores.all.map((store) => drain(services, store)),
+  );
+  if (drained.some((result) => result.status === 'fulfilled' && result.value)) return true;
+  for (const result of drained) if (result.status === 'rejected') throw result.reason;
+  return false;
+}
+
+async function drain({ db, purge, report }: DrainServices, store: HostStore) {
   const turns = await store.claim(queue, drainSize, leaseMs);
   await pMap(
     turns,

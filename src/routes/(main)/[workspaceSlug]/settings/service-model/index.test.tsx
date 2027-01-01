@@ -22,13 +22,6 @@ vi.mock('@/features/Settings/service-model', () => ({
 }));
 
 describe('WorkspaceServiceModelSetting', () => {
-  it('reuses the service model settings page for admins', () => {
-    managePermission.allowed = true;
-    render(<WorkspaceServiceModelSetting />);
-
-    expect(screen.getByTestId('service-model-page')).toHaveTextContent('service model settings');
-  });
-
   it('renders the service model page in workspace scope', () => {
     managePermission.allowed = true;
     render(<WorkspaceServiceModelSetting />);

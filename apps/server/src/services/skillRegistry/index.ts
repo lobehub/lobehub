@@ -1,5 +1,5 @@
 import { buildSkillUrl } from '@lobechat/builtin-tool-skills';
-import { buildAgentSkillIdentifier } from '@lobechat/const';
+import { buildAgentSkillIdentifier, REALTIME_USER_TOPICS } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { agents } from '@lobechat/database/schemas';
 import type { SkillResourceMeta, SkillVersionOrigin, SkillVisibility } from '@lobechat/types';
@@ -19,6 +19,7 @@ import {
 import { WorkspaceModel } from '@/database/models/workspace';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { appEnv } from '@/envs/app';
+import { emitChange, scopeRecipients } from '@/server/services/realtime';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
@@ -160,6 +161,12 @@ export class SkillRegistryService {
   }
 
   private owner = () => ({ db: this.db, userId: this.userId, workspaceId: this.workspaceId });
+
+  /** Tell the clients that list this agent's own skills to read them again. */
+  private announce = <T>(skill: T): T => {
+    emitChange(REALTIME_USER_TOPICS.agentSkills, scopeRecipients(this.owner()));
+    return skill;
+  };
 
   /**
    * The agent in the caller's scope, with the visibility its own skills mirror.
@@ -406,16 +413,18 @@ export class SkillRegistryService {
     });
 
     try {
-      return await this.model.createOwned({
-        ...pkg,
-        agentId: params.agentId,
-        identifier: buildAgentSkillIdentifier(name),
-        name,
-        note: params.note,
-        origin: params.origin,
-        summary: params.summary,
-        visibility,
-      });
+      return this.announce(
+        await this.model.createOwned({
+          ...pkg,
+          agentId: params.agentId,
+          identifier: buildAgentSkillIdentifier(name),
+          name,
+          note: params.note,
+          origin: params.origin,
+          summary: params.summary,
+          visibility,
+        }),
+      );
     } catch (error) {
       // A concurrent create of the same name loses on the unique index.
       if (isUniqueViolation(error))
@@ -524,7 +533,7 @@ export class SkillRegistryService {
       if (result !== 'stale') {
         if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);
         await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
-        return result;
+        return this.announce(result);
       }
 
       const reread = await this.model.findOwned(params.agentId, { id: target.id });
@@ -676,7 +685,7 @@ export class SkillRegistryService {
       );
     if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skill.id}`);
     await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
-    return result;
+    return this.announce(result);
   };
 
   /**
@@ -687,7 +696,7 @@ export class SkillRegistryService {
     await this.resolveAgent(agentId, 'write');
     const row = await this.model.deleteOwned(agentId, skillId);
     if (!row) throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${skillId}.`);
-    return row;
+    return this.announce(row);
   };
 
   /**
@@ -732,7 +741,7 @@ export class SkillRegistryService {
       throw error;
     }
     if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skillId}`);
-    if ('skill' in result) return result.skill;
+    if ('skill' in result) return this.announce(result.skill);
 
     switch (result.blocker.kind) {
       case 'name-taken': {
@@ -774,6 +783,6 @@ export class SkillRegistryService {
       throw error;
     }
     if (!row) throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${skillId}.`);
-    return row;
+    return this.announce(row);
   };
 }

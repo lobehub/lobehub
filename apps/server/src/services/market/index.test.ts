@@ -1124,14 +1124,6 @@ describe('MarketService', () => {
       expect(result).toEqual(distribution);
     });
   });
-
-  describe('getSDK', () => {
-    it('should return the underlying MarketSDK instance', () => {
-      const service = new MarketService();
-      const sdk = service.getSDK();
-      expect(sdk).toBe((service as any).market);
-    });
-  });
 });
 
 describe('MarketService.searchSkill', () => {

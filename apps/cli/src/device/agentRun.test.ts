@@ -737,6 +737,63 @@ describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
     }
   });
 
+  it('stores brainExec.handEnvTicket in sessionDevice, strips it from stdinPayload, and clears it on a later turn without one', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const cliHomeDir = await import('node:fs/promises').then((m) =>
+      m.mkdtemp(`${os.tmpdir()}/lobe-agent-run-env-ticket-`),
+    );
+    vi.stubEnv('LOBEHUB_CLI_HOME', cliHomeDir);
+    const { readSessionDevice } = await import('./sessionDevice');
+
+    try {
+      const child1 = makeFakeChild();
+      spawnMock.mockReturnValueOnce(child1);
+      const run1 = spawnHeteroAgentRun({
+        ...baseParams,
+        brainExec: {
+          handDeviceId: 'dev_hand_1',
+          handEnvTicket: 'hand-ticket-turn-1',
+          handWorkingDirectory: '/home/agent/repo',
+          mode: 'local-system',
+        },
+        topicId: 'tpc_env_ticket',
+      });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledTimes(1));
+      child1.emit('spawn');
+      expect(await run1).toEqual({ status: 'accepted' });
+
+      expect(readSessionDevice('tpc_env_ticket')).toMatchObject({
+        cwd: '/home/agent/repo',
+        deviceId: 'dev_hand_1',
+        envTicket: 'hand-ticket-turn-1',
+      });
+      const payload1 = JSON.parse(child1.stdin.write.mock.calls[0][0]);
+      expect(payload1.brainExec).not.toHaveProperty('handEnvTicket');
+
+      // Turn 2 without handEnvTicket clears the previous turn's ticket.
+      const child2 = makeFakeChild();
+      spawnMock.mockReturnValueOnce(child2);
+      const run2 = spawnHeteroAgentRun({
+        ...baseParams,
+        brainExec: {
+          handDeviceId: 'dev_hand_1',
+          handWorkingDirectory: '/home/agent/repo',
+          mode: 'local-system',
+        },
+        topicId: 'tpc_env_ticket',
+      });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledTimes(2));
+      child2.emit('spawn');
+      expect(await run2).toEqual({ status: 'accepted' });
+
+      expect(readSessionDevice('tpc_env_ticket')?.envTicket).toBeUndefined();
+    } finally {
+      await import('node:fs/promises').then((m) =>
+        m.rm(cliHomeDir, { force: true, recursive: true }).catch(() => {}),
+      );
+    }
+  });
+
   it('hosts a loopback proxy for claude-oauth-local-proxy, keeps the real token out of child env, and closes it on exit', async () => {
     vi.mocked(statSync).mockReturnValue(asDirectory);
     const tmpRoot = await import('node:fs/promises').then((m) =>

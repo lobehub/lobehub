@@ -2,6 +2,7 @@ import type { QuotaAgentAvailability, QuotaDeviceAccount } from '@lobechat/types
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import type { WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import {
   AgentAccountBindingModel,
@@ -56,10 +57,9 @@ const requireDeviceRowId = async (
 };
 
 /**
- * Refuse an account id the caller cannot see. Readings, windows, spend and
- * runs carry no visibility of their own — they inherit the account's — so
- * every procedure taking an id checks it here, or a private account would
- * stay readable (and bindable) by anyone who learned its id while it was public.
+ * Refuse an account id the caller cannot see. Writes (binding, switching,
+ * editing, deleting) and active-run listings always require direct account
+ * visibility so private accounts stay strictly under their owner's control.
  */
 const requireVisibleAccount = async (
   ctx: { accountModel: AgentProviderAccountModel },
@@ -67,6 +67,41 @@ const requireVisibleAccount = async (
 ): Promise<void> => {
   if (!(await ctx.accountModel.findById(accountId)))
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
+};
+
+/**
+ * Read `workspaceRole` through an optional field because the OSS
+ * `wsCompatProcedure` stub does not type it (Cloud's override injects it).
+ */
+const workspaceRoleOf = (ctx: {
+  userId: string;
+  workspaceRole?: WorkspaceRole;
+}): WorkspaceRole | undefined => ctx.workspaceRole;
+
+/**
+ * Authorize read-only quota usage & history queries: allow either direct
+ * account visibility or read-only access derived from an operable device /
+ * accessible agent in the same workspace.
+ */
+const requireReadableAccount = async (
+  ctx: {
+    accountModel: AgentProviderAccountModel;
+    quotaService: AgentQuotaService;
+    userId: string;
+    workspaceRole?: WorkspaceRole;
+  },
+  input: { accountId: string; agentId?: string; deviceId?: string },
+): Promise<void> => {
+  if (!input.agentId && !input.deviceId) {
+    await requireVisibleAccount(ctx, input.accountId);
+    return;
+  }
+  const readable = await ctx.quotaService.canReadAccount(input.accountId, {
+    agentId: input.agentId,
+    deviceId: input.deviceId,
+    workspaceRole: workspaceRoleOf(ctx),
+  });
+  if (!readable) throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
 };
 
 const readingSchema = z.object({
@@ -394,10 +429,38 @@ export const agentQuotaRouter = router({
     }),
 
   // ── quota read (QuotaMenu read model) ────────────────────────────────────
+  /**
+   * Resolve a read-only quota account handle for a provider via direct account
+   * visibility or an operable device / accessible agent, without exposing
+   * private accounts in `listAccounts` or granting account control.
+   */
+  resolveReadableAccount: quotaProcedure
+    .input(
+      z.object({
+        agentId: z.string().optional(),
+        deviceId: z.string().optional(),
+        externalAccountId: z.string().optional(),
+        provider: providerSchema,
+      }),
+    )
+    .query(async ({ ctx, input }) =>
+      ctx.quotaService.resolveReadableAccount({
+        ...input,
+        workspaceRole: workspaceRoleOf(ctx),
+      }),
+    ),
+
   getWindows: quotaProcedure
-    .input(z.object({ accountId: z.string(), limit: z.number().optional() }))
+    .input(
+      z.object({
+        accountId: z.string(),
+        agentId: z.string().optional(),
+        deviceId: z.string().optional(),
+        limit: z.number().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
-      await requireVisibleAccount(ctx, input.accountId);
+      await requireReadableAccount(ctx, input);
       return ctx.windowModel.listByAccount(input.accountId, input.limit);
     }),
 
@@ -407,9 +470,15 @@ export const agentQuotaRouter = router({
    * so limits the provider reports without one never make it into that table.
    */
   getLatestReadings: quotaProcedure
-    .input(z.object({ accountId: z.string() }))
+    .input(
+      z.object({
+        accountId: z.string(),
+        agentId: z.string().optional(),
+        deviceId: z.string().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
-      await requireVisibleAccount(ctx, input.accountId);
+      await requireReadableAccount(ctx, input);
       return ctx.quotaService.listLatestReadings(input.accountId);
     }),
 
@@ -418,9 +487,16 @@ export const agentQuotaRouter = router({
    * burn heat and per-window burn-down curve.
    */
   listSnapshots: quotaProcedure
-    .input(z.object({ accountId: z.string(), sinceDays: z.number().min(1).max(90).optional() }))
+    .input(
+      z.object({
+        accountId: z.string(),
+        agentId: z.string().optional(),
+        deviceId: z.string().optional(),
+        sinceDays: z.number().min(1).max(90).optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
-      await requireVisibleAccount(ctx, input.accountId);
+      await requireReadableAccount(ctx, input);
       return ctx.quotaService.listSnapshotSeries(
         input.accountId,
         new Date(Date.now() - (input.sinceDays ?? 42) * 24 * 60 * 60 * 1000),
@@ -433,9 +509,16 @@ export const agentQuotaRouter = router({
    * "how much quota is left", the ledger is ours on "what it was spent on".
    */
   listUsageTurns: quotaProcedure
-    .input(z.object({ accountId: z.string(), sinceDays: z.number().min(1).max(90).optional() }))
+    .input(
+      z.object({
+        accountId: z.string(),
+        agentId: z.string().optional(),
+        deviceId: z.string().optional(),
+        sinceDays: z.number().min(1).max(90).optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
-      await requireVisibleAccount(ctx, input.accountId);
+      await requireReadableAccount(ctx, input);
       return ctx.quotaService.listUsageTurns(
         input.accountId,
         new Date(Date.now() - (input.sinceDays ?? 42) * 24 * 60 * 60 * 1000),

@@ -17,6 +17,7 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/access"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 func freeAddress(t *testing.T) string {
@@ -42,7 +43,7 @@ type running struct {
 func serve(t *testing.T, env map[string]string) *running {
 	t.Helper()
 	it := &running{main: freeAddress(t), probes: freeAddress(t), ended: make(chan error, 1)}
-	for _, name := range strings.Fields("GATEWAY_REQUEST_SECRET AGENT_RUNTIME_CONCURRENCY AGENT_RUNTIME_HOST_URL AGENT_RUNTIME_HOST_RPC_URL AGENT_RUNTIME_HOST_RPC_TOKEN AGENT_RUNTIME_SERVICE_TOKEN AGENT_RUNTIME_GATEWAY_INTERNAL_URL AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN AGENT_RUNTIME_S3_BUCKET INTERNAL_TLS_DIR INTERNAL_TLS_PORT") {
+	for _, name := range strings.Fields("GATEWAY_REQUEST_SECRET AGENT_RUNTIME_HOST_URL AGENT_RUNTIME_HOST_RPC_URL AGENT_RUNTIME_HOST_RPC_TOKEN AGENT_RUNTIME_SERVICE_TOKEN AGENT_RUNTIME_GATEWAY_INTERNAL_URL AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN AGENT_RUNTIME_S3_BUCKET INTERNAL_TLS_DIR INTERNAL_TLS_PORT") {
 		t.Setenv(name, "")
 	}
 	for name, value := range map[string]string{
@@ -57,7 +58,9 @@ func serve(t *testing.T, env map[string]string) *running {
 	ctx, cancel := context.WithCancel(t.Context())
 	it.stop = cancel
 	open := make(chan ports, 1)
-	go func() { it.ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) { open <- at }) }()
+	go func() {
+		it.ended <- run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(at ports) { open <- at })
+	}()
 	select {
 	case it.ports = <-open:
 	case err := <-it.ended:
@@ -203,7 +206,7 @@ func TestThePortForTokens(t *testing.T) {
 
 func TestACertificateThatCannotBeReadEndsTheStart(t *testing.T) {
 	t.Setenv(mtls.DirVariable, t.TempDir())
-	if err := run(t.Context(), observe.NewRegistry(observe.Info{}), func(ports) { t.Error("listening") }); err == nil || !strings.Contains(err.Error(), mtls.DirVariable) {
+	if err := run(shutdown.New(t.Context(), shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(ports) { t.Error("listening") }); err == nil || !strings.Contains(err.Error(), mtls.DirVariable) {
 		t.Error(err)
 	}
 }
@@ -217,7 +220,7 @@ func TestAPortThatClosesIsTheReasonToLeave(t *testing.T) {
 	}).end(t)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	err := run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) {
+	err := run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(at ports) {
 		at.main.Close()
 		time.Sleep(200 * time.Millisecond)
 		stop()

@@ -13,6 +13,7 @@ import type {
 import type {
   BuiltinToolContext,
   BuiltinToolResult,
+  ListMemoriesParams,
   QueryTaxonomyOptionsParams,
   SearchMemoryParams,
 } from '@lobechat/types';
@@ -74,6 +75,10 @@ class MemoryExecutor extends BaseExecutor<typeof MemoryApiName> {
       ...params,
       effort: this.resolveMemoryEffort(ctx?.agentId),
     });
+  };
+
+  listUserMemories = async (params: ListMemoriesParams): Promise<BuiltinToolResult> => {
+    return this.runtime.listUserMemories(params);
   };
 
   queryTaxonomyOptions = async (params: QueryTaxonomyOptionsParams): Promise<BuiltinToolResult> => {

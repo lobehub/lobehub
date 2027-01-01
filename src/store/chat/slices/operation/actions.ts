@@ -15,6 +15,7 @@ import { type StoreSetter } from '@/store/types';
 import { type ChatTopicStatus } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
+import { findUnwritten } from './landedMessages';
 import { operationSelectors } from './selectors';
 import {
   type AfterCompletionCallback,
@@ -33,6 +34,8 @@ import {
 
 const n = setNamespace('operation');
 const MARK_READ_RETRY_BASE_MS = 1000;
+/** How long a read follow-up is held for its message to reach the conversation. */
+export const LANDING_TIMEOUT_MS = 15_000;
 
 /** A network failure (no HTTP status) or a 5xx may pass on retry; a 4xx will not. */
 const isRetryableWriteError = (error: unknown) => {
@@ -924,7 +927,11 @@ export class OperationActionsImpl {
     this.#set(
       produce((state: ChatStore) => {
         const queue = state.queuedMessages[contextKey] ?? [];
-        queue.push(message);
+        queue.push({
+          ...message,
+          queuedAfterMessageId:
+            message.queuedAfterMessageId ?? state.dbMessagesMap?.[contextKey]?.at(-1)?.id,
+        });
         state.queuedMessages[contextKey] = queue;
       }),
       false,
@@ -1084,6 +1091,62 @@ export class OperationActionsImpl {
       flag() !== flagBefore
     )
       this.#get().internal_syncQueuedMessagesFlag(contextKey);
+  };
+
+  /**
+   * A run read the queued message: it leaves the queue, and stays known as
+   * landing until its message is in the conversation here.
+   */
+  landQueuedMessage = (contextKey: string, messageId: string): void => {
+    const message = this.#get().queuedMessages[contextKey]?.find((m) => m.id === messageId);
+    if (!message) return;
+
+    this.#set(
+      produce((state: ChatStore) => {
+        (state.landingSteers[contextKey] ??= []).push(message);
+      }),
+      false,
+      n(`landQueuedMessage/${contextKey}/${messageId}`),
+    );
+    this.removeQueuedMessage(contextKey, messageId);
+
+    const expire = () => {
+      const { dbMessagesMap, landingSteers, queuedMessages } = this.#get();
+      const landing = landingSteers[contextKey] ?? [];
+      if (!landing.some((m) => m.id === messageId)) return;
+      // A follow-up still queued with the same text would take this one's
+      // message for its own, so what landed is remembered while any waits.
+      const landed = !findUnwritten(landing, dbMessagesMap[contextKey]).some(
+        (m) => m.id === messageId,
+      );
+      if (landed && queuedMessages[contextKey]?.length) {
+        setTimeout(expire, LANDING_TIMEOUT_MS);
+        return;
+      }
+
+      this.#set(
+        produce((state: ChatStore) => {
+          const left = state.landingSteers[contextKey]?.filter((m) => m.id !== messageId);
+          if (left?.length) state.landingSteers[contextKey] = left;
+          else delete state.landingSteers[contextKey];
+        }),
+        false,
+        n(`landQueuedMessage/expired/${contextKey}/${messageId}`),
+      );
+    };
+    setTimeout(expire, LANDING_TIMEOUT_MS);
+  };
+
+  /** Note what a "Send now" is stopping the run for; nothing once it is sent or given up. */
+  setSendingNow = (contextKey: string, messages?: QueuedMessage[]): void => {
+    this.#set(
+      produce((state: ChatStore) => {
+        if (messages?.length) state.sendingNow[contextKey] = messages;
+        else delete state.sendingNow[contextKey];
+      }),
+      false,
+      n(`setSendingNow/${contextKey}`),
+    );
   };
 
   clearMessageQueue = (contextKey: string): void => {

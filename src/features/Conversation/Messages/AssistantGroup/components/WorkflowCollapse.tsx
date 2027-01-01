@@ -1,5 +1,5 @@
 import { type ChatToolPayloadWithResult } from '@lobechat/types';
-import { Accordion, ActionIcon, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { Accordion, ActionIcon, cssVar, Flexbox, Icon, Spin, Text, textStyles } from '@lobehub/ui';
 import { Check, HandIcon, Maximize2, Minimize2, X } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as motion from 'motion/react-m';
@@ -11,10 +11,15 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { shinyTextStyles } from '@/styles';
 import { useDensity } from '@/styles/density';
+import { sx } from '@/styles/sx';
 
 import StepStatusBox from '../../../components/StepStatusBox';
 import { STEP_ACTION_ICON_SIZE, STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
-import { messageStateSelectors, useConversationStore } from '../../../store';
+import {
+  messageStateSelectors,
+  useConversationStore,
+  useConversationStoreApi,
+} from '../../../store';
 import {
   TIME_MS_PER_SECOND,
   WORKFLOW_ANIMATED_MAX_TOOLS,
@@ -408,6 +413,22 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
       !pendingInterventionPresent &&
       workingElapsedSeconds >= WORKFLOW_WORKING_ELAPSED_SHOW_AFTER_MS / TIME_MS_PER_SECOND;
 
+    const storeApi = useConversationStoreApi();
+    const expandManually = useCallback(
+      (level: 'full' | 'semi') => {
+        // AutoScroll follows row growth even just after generation finishes.
+        // Detach before the first resize so the clicked header stays put.
+        const { atBottom, autoScrollDetached, setScrollState, virtuaScrollMethods } =
+          storeApi.getState();
+        if (virtuaScrollMethods && atBottom && !autoScrollDetached) {
+          setScrollState({ autoScrollDetached: true });
+        }
+        userOpenedRef.current = true;
+        setExpandLevel(level);
+      },
+      [storeApi],
+    );
+
     // Stable refs so the underlying Accordion's memoized contextValue can
     // remain reference-stable across WorkflowCollapse re-renders — otherwise
     // every nested AccordionItem (each GroupTool) re-renders due to "context
@@ -418,13 +439,12 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
         if (forceExpanded && !nowExpanded) return;
 
         if (nowExpanded) {
-          setExpandLevel(manualExpandLevel);
-          userOpenedRef.current = true;
+          expandManually(manualExpandLevel);
         } else {
           setExpandLevel('collapsed');
         }
       },
-      [forceExpanded, manualExpandLevel],
+      [expandManually, forceExpanded, manualExpandLevel],
     );
     const expandedKeys = useMemo(() => (isExpanded ? ['workflow'] : []), [isExpanded]);
     const constrained = expandLevel === 'semi';
@@ -469,8 +489,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
 
     const handleToggleExpand = () => {
       if (expandLevel === 'semi') {
-        setExpandLevel('full');
-        userOpenedRef.current = true;
+        expandManually('full');
       } else {
         setExpandLevel('semi');
       }
@@ -531,7 +550,11 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
                   }}
                 >
                   <span
-                    className={pendingInterventionPresent ? undefined : shinyTextStyles.shinyText}
+                    className={
+                      pendingInterventionPresent
+                        ? undefined
+                        : sx(shinyTextStyles.shinyText, textStyles.shiny).className
+                    }
                     style={{
                       color: pendingInterventionPresent ? cssVar.colorInfo : undefined,
                       overflow: 'hidden',

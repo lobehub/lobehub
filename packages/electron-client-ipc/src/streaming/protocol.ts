@@ -94,7 +94,7 @@ const menuItem: z.ZodType<StreamMenuItem> = z.lazy(() =>
 const windowingSchemas = [
   // viewer → publisher: stream this window too (answered with `window-stream`), stop streaming it,
   // bring it to the front, give it this size, press one of its title bar buttons.
-  z.object({ type: z.literal('open-window'), windowId }),
+  z.object({ alpha: z.boolean().optional(), type: z.literal('open-window'), windowId }),
   z.object({ type: z.literal('close-window'), windowId }),
   z.object({ type: z.literal('focus-window'), windowId }),
   z.object({ height: windowSize, type: z.literal('resize-window'), width: windowSize, windowId }),
@@ -120,6 +120,8 @@ const windowingSchemas = [
     type: z.literal('menu-action'),
   }),
   z.object({
+    /** LZFSE-compressed 8-bit popup alpha, base64 encoded. Missing means opaque. */
+    alpha: z.string().max(32_768).optional(),
     codec: z.enum(['h264', 'hevc']),
     height: z.number().int().positive(),
     ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
@@ -164,8 +166,6 @@ const windowingSchemas = [
     ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
     type: z.literal('app-audio'),
   }),
-  /** Someone is using the streamed Mac: its windows are not raised for the viewer meanwhile. */
-  z.object({ active: z.boolean(), type: z.literal('peer-activity') }),
 ] as const;
 
 const deviceScreenSchema = z.object({
@@ -265,6 +265,8 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bye') }),
   // viewer → publisher: how far a foldable Simulator is opened, 0 closed and 180 flat
   z.object({ angle: z.number().min(0).max(180), type: z.literal('hinge') }),
+  // viewer → publisher: keep the Mac's Dock shown while this viewer has the desktop, auto-hide or not
+  z.object({ enabled: z.boolean(), type: z.literal('show-dock') }),
   // viewer → publisher
   z.object({ password: z.string().min(1).max(512), type: z.literal('unlock') }),
   // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim
@@ -276,6 +278,8 @@ const controlSchema = z.discriminatedUnion('type', [
     android: z.array(androidEntry).max(64).optional(),
     androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    /** Follows `show-dock`; absent from publishers that predate it and from PCs. */
+    dock: z.boolean().optional(),
     /**
      * False: dropped files are not taken (a Windows PC whose publisher predates them). True from a
      * Windows PC that takes them; absent from Macs, which all do.
@@ -392,13 +396,33 @@ const inputSchema = z.discriminatedUnion('t', [
     /** swipe: -1, 0 or 1 on each axis, as NSEvent's deltaX and deltaY. */
     dx: z.number().min(-1).max(1).optional(),
     dy: z.number().min(-1).max(1).optional(),
-    kind: z.enum(['magnify', 'rotate', 'smartMagnify', 'swipe']),
-    /** magnify and rotate; smartMagnify and swipe are single events. */
+    /**
+     * The Dock's swipes (three or four fingers) the viewer's Mac takes in full screen: spaceSwipe
+     * follows the fingers between spaces (phases, value, velocity); missionControl and appExpose are
+     * what up and down open. spaceLeft and spaceRight are the View menu's, one whole swipe each.
+     */
+    kind: z.enum([
+      'magnify',
+      'rotate',
+      'smartMagnify',
+      'swipe',
+      'spaceSwipe',
+      'spaceLeft',
+      'spaceRight',
+      'missionControl',
+      'appExpose',
+    ]),
+    /** magnify, rotate and spaceSwipe; the others are single events. */
     phase: z.enum(['began', 'changed', 'ended', 'cancelled']).optional(),
     s: z.number().int(),
     t: z.literal('gesture'),
-    /** magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise. */
+    /**
+     * magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise;
+     * spaceSwipe: how far the fingers have gone, in spaces, toward the space on the right.
+     */
     value: z.number().finite().optional(),
+    /** spaceSwipe ended: how fast they were going, spaces a second toward the right. */
+    velocity: z.number().finite().optional(),
     windowId: windowId.optional(),
     x: unit,
     y: unit,

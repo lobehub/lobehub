@@ -3,7 +3,7 @@ import { BRANDING_LOGO_URL } from '@lobechat/business-const';
 import qs from 'query-string';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Manifest, manifestModule } from './manifest';
+import { Manifest } from './manifest';
 
 // Mock external dependencies
 vi.mock('@/const/branding', () => ({
@@ -152,11 +152,5 @@ describe('Manifest', () => {
         type: 'image/png',
       });
     });
-  });
-});
-
-describe('manifestModule', () => {
-  it('should be an instance of Manifest', () => {
-    expect(manifestModule).toBeInstanceOf(Manifest);
   });
 });

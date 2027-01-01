@@ -35,4 +35,9 @@ describe('findGuardedTopics', () => {
       'topic-guarded-visitor': true,
     });
   });
+
+  it('answers an empty id list without reading the table', async () => {
+    expect(await topicModel.findGuardedTopics([])).toEqual([]);
+  });
+
 });

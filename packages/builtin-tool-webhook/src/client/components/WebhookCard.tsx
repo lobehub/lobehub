@@ -92,6 +92,26 @@ const WebhookCard = ({ fold, keyAction, webhook }: WebhookCardProps) => {
     </>
   );
 
+  const activeRoutes = webhook.routes?.filter((route) => route.enabled) ?? [];
+  const activeRouteCount = activeRoutes.length + (webhook.hiddenRouteCount ?? 0);
+  const routeSummary =
+    activeRouteCount > 1
+      ? t('builtins.builtin-webhook.render.deliversToChannels', { count: activeRouteCount })
+      : activeRoutes.length === 1
+        ? activeRoutes[0].isDirect
+          ? t('builtins.builtin-webhook.render.deliversToDirect')
+          : deliveryLabel({
+              channelId: activeRoutes[0].channelId,
+              channelTitle: activeRoutes[0].channelTitle,
+              threadId: activeRoutes[0].threadId,
+              threadTitle: activeRoutes[0].threadTitle,
+            })
+        : activeRouteCount === 1
+          ? tAgent('webhook.route.target.hidden')
+          : !webhook.routes?.length
+            ? deliveryLabel(webhook.deliversTo)
+            : undefined;
+
   const row = (
     <ToolResultRow
       defaultOpen={!!status.reasonKey}
@@ -101,7 +121,7 @@ const WebhookCard = ({ fold, keyAction, webhook }: WebhookCardProps) => {
       description={[
         webhook.identifier,
         tAgent(webhook.topicMode === 'reuse' ? 'webhook.topicMode.reuse' : 'webhook.topicMode.new'),
-        !webhook.routes?.some((route) => route.enabled) && deliveryLabel(webhook.deliversTo),
+        routeSummary,
       ]
         .filter(Boolean)
         .join(' · ')}

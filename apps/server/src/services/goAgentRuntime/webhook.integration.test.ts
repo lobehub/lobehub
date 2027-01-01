@@ -58,9 +58,6 @@ vi.mock('@/server/services/inboundWebhook/assertRouteDelivery', async (original)
   const { assertRouteDelivery } = await original<typeof RouteDelivery>();
   return { assertRouteDelivery: vi.fn(assertRouteDelivery) };
 });
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: async () => true,
-}));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => vault },
 }));
@@ -75,6 +72,7 @@ vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
 vi.mock('@/server/services/redis', async (orig) => ({
   ...(await orig<object>()),
   redisService: {
+    agentRunContext: { discard: async () => {} },
     contextReplay: {
       commit: async (_userId: string, snapshot: unknown) => snapshot,
       getMany: async () => ({ snapshots: {}, storeFailed: false }),

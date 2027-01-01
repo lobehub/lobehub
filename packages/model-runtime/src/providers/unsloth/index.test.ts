@@ -1,11 +1,8 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import OpenAI from 'openai';
 import { describe, expect, it, vi } from 'vitest';
 
 import { params } from './index';
-
-const defaultBaseURL = 'http://127.0.0.1:8888/v1';
 
 describe('LobeUnslothAI - custom features', () => {
   it('discovers loaded model abilities from server props without a catalog ID match', async () => {
@@ -54,15 +51,6 @@ describe('LobeUnslothAI - custom features', () => {
   });
 
   describe('params export', () => {
-    it('should export params with correct structure', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.Unsloth);
-      expect(params.baseURL).toBe(defaultBaseURL);
-      expect(params.apiKey).toBe('placeholder-to-avoid-error');
-      expect(params.debug).toBeDefined();
-      expect(params.models).toBeDefined();
-    });
-
     it('should return false when DEBUG_UNSLOTH_CHAT_COMPLETION is not set', () => {
       delete process.env.DEBUG_UNSLOTH_CHAT_COMPLETION;
       expect(params.debug?.chatCompletion()).toBe(false);

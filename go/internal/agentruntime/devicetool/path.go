@@ -107,7 +107,14 @@ func (p paths) resolve(directory, name string) string {
 		full = own + name
 	}
 	full = p.normalize(full)
-	return p.trim(full)
+	if p.windows {
+		return p.trim(full)
+	}
+	// A backslash at the end is a letter of the name here.
+	if short := strings.TrimRight(full, "/"); short != "" {
+		return short
+	}
+	return full
 }
 
 // trim drops the slashes at the end, but keeps a root whole.

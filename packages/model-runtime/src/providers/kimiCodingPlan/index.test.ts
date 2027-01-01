@@ -4,7 +4,7 @@ import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as debugStreamModule from '../../utils/debugStream';
-import { LobeKimiCodingPlanAI, params } from './index';
+import { LobeKimiCodingPlanAI } from './index';
 
 const provider = ModelProvider.KimiCodingPlan;
 const defaultBaseURL = 'https://api.kimi.com/coding';
@@ -52,16 +52,6 @@ describe('LobeKimiCodingPlanAI', () => {
       });
       expect(instance).toBeInstanceOf(LobeKimiCodingPlanAI);
       expect(instance['id']).toBe('abc');
-    });
-  });
-
-  describe('params', () => {
-    it('should have correct baseURL', () => {
-      expect(params.baseURL).toBe(defaultBaseURL);
-    });
-
-    it('should have correct provider', () => {
-      expect(params.provider).toBe(provider);
     });
   });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { cx, Icon } from '@lobehub/ui';
+import { cx, Icon, textStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowRight, X } from 'lucide-react';
@@ -119,13 +119,15 @@ export const InspectorRow = memo<InspectorRowProps>(
         title={isText(node) ? String(node) : undefined}
         className={cx(
           stylex.props(
+            // First, so the subject's own color wins over the shimmer's tone.
+            active && !hasTitle && shinyTextStyles.shinyText,
             styles.subject,
             !isText(node) && styles.subjectNode,
             crowded && styles.subjectFirst,
             code && styles.code,
             muted && styles.muted,
           ).className,
-          active && !hasTitle && shinyTextStyles.shinyText,
+          active && !hasTitle && textStyles.shiny,
         )}
       >
         {node}
@@ -133,14 +135,18 @@ export const InspectorRow = memo<InspectorRowProps>(
     );
 
     return (
-      <div className={cx(inspectorTextStyles.root, stylex.props(styles.root).className)}>
+      <div {...stylex.props(inspectorTextStyles.root, styles.root)}>
         {!isEmpty(icon) && <span {...stylex.props(styles.icon)}>{icon}</span>}
         {hasTitle && (
           <span
             className={cx(
-              stylex.props(hasSubject ? styles.title : styles.titleOnly, muted && styles.muted)
-                .className,
-              active && shinyTextStyles.shinyText,
+              stylex.props(
+                // First, so a muted row keeps its muted color while it shimmers.
+                active && shinyTextStyles.shinyText,
+                hasSubject ? styles.title : styles.titleOnly,
+                muted && styles.muted,
+              ).className,
+              active && textStyles.shiny,
             )}
           >
             {title}

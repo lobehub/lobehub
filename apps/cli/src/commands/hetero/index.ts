@@ -52,6 +52,7 @@ import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
 import { callerToolSpawnArgs, callerToolSpawnEnv, resolveBrainScratchCwd } from './callerTools';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
+import { registerHeteroInspectSubcommands } from './inspect';
 import { startInterventionRelay } from './interventionRelay';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { RawStreamDump } from './rawStreamDump';
@@ -1190,4 +1191,6 @@ export function registerHeteroCommand(program: Command) {
       'Persist the agent process RAW stdout/stderr (pre-adapter stream-json) under <dir>/<timestamp>-<operationId>/ for debugging. Each spawn attempt writes its own .stdout.jsonl / .stderr.log. Best-effort; never affects the run.',
     )
     .action(exec);
+
+  registerHeteroInspectSubcommands(hetero);
 }

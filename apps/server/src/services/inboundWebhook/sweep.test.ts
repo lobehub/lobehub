@@ -1,27 +1,19 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import type { CreateInboundWebhook, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
-import {
-  agents,
-  inboundWebhooks,
-  signals,
-  topics,
-  userConnectors,
-  users,
-} from '@/database/schemas';
+import { agents, signals, topics, userConnectors, users } from '@/database/schemas';
 import { syncConnectorToolsById } from '@/server/services/connector/sync';
 
 import { maintainMcpSubscription } from './kinds/mcpEvents/subscription';
-import { FEATURE_OFF_RECHECK_MS, sweepInboundWebhooks } from './sweep';
+import { sweepInboundWebhooks } from './sweep';
 
 const boundary = vi.hoisted(() => ({
-  enabled: vi.fn(),
   subscribe: vi.fn(),
   listTools: vi.fn(),
   unsubscribe: vi.fn(),
@@ -48,9 +40,6 @@ vi.mock('@/server/services/mcp', () => ({
 }));
 vi.mock('@/server/services/connector/tokens', () => ({
   ensureFreshConnectorToken: async (connector: unknown) => connector,
-}));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: boundary.enabled,
 }));
 vi.mock('./scheduler', () => ({ scheduleInboundWebhookWake: boundary.schedule }));
 const db = await getTestDB();
@@ -79,7 +68,6 @@ const seed = async (
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  boundary.enabled.mockResolvedValue(true);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   boundary.listTools.mockResolvedValue([]);
   boundary.subscribe.mockResolvedValue({ id: 'remote', refreshBefore: null });
@@ -106,8 +94,8 @@ afterEach(async () => {
 });
 
 describe('connector status after webhook maintenance authentication', () => {
-  it('evaluates each creator separately when one sweep contains enabled and disabled owners', async () => {
-    const other = 'sweep-disabled-owner';
+  it('renews the rows of every creator in one sweep', async () => {
+    const other = 'sweep-other-owner';
     const due = new Date(Date.now() - 1000);
     try {
       await db.insert(users).values({ id: other });
@@ -125,7 +113,7 @@ describe('connector status after webhook maintenance authentication', () => {
         mcpServerUrl: 'https://mcp.example.com',
       });
       const otherModel = new InboundWebhookModel(db, other, undefined, boundary.gateKeeper);
-      const suspended = await otherModel.create({
+      const theirs = await otherModel.create({
         agentId: other,
         topicId: other,
         connectorId: otherConnector,
@@ -136,108 +124,34 @@ describe('connector status after webhook maintenance authentication', () => {
         status: 'active',
         nextMaintenanceAt: due,
       });
-      await seed({ nextMaintenanceAt: due });
-      await seed({ nextMaintenanceAt: due });
-      boundary.enabled.mockImplementation(async (owner: string) => owner === userId);
+      const mine = await seed({ nextMaintenanceAt: due });
       await sweepInboundWebhooks(db);
       expect(boundary.subscribe).toHaveBeenCalledTimes(2);
-      expect(boundary.enabled.mock.calls.map(([owner]) => owner).sort()).toEqual(
-        [userId, other].sort(),
-      );
-      // Not maintained, only moved out of the next sweeps' way.
-      expect(await otherModel.findById(suspended.id)).toEqual({
-        ...suspended,
-        accessedAt: expect.any(Date),
-        nextMaintenanceAt: expect.any(Date),
-        updatedAt: expect.any(Date),
-      });
-      expect(
-        (await otherModel.findById(suspended.id))!.nextMaintenanceAt!.getTime(),
-      ).toBeGreaterThan(Date.now());
+      expect((await model.findById(mine.id))?.nextMaintenanceAt).toBeNull();
+      expect((await otherModel.findById(theirs.id))?.nextMaintenanceAt).toBeNull();
     } finally {
       await db.delete(users).where(eq(users.id, other));
     }
   });
 
-  it('skips renewal for disabled owners, caches per sweep and resumes from cursor once enabled', async () => {
+  it('resumes a renewal from its cursor and clears its failures', async () => {
     const due = new Date(Date.now() - 1000);
-    const a = await seed({
+    const row = await seed({
       nextMaintenanceAt: due,
       maintenanceFailures: 2,
       state: { cursor: 'last-cursor', refreshBefore: due.toISOString() },
     });
-    const b = await seed({ nextMaintenanceAt: due });
-    boundary.enabled.mockResolvedValue(false);
     await sweepInboundWebhooks(db);
-    expect(boundary.subscribe).not.toHaveBeenCalled();
-    expect(boundary.enabled).toHaveBeenCalledExactlyOnceWith(userId);
-    // Nothing about them changes but when they are looked at next.
-    for (const row of [a, b])
-      expect(await model.findById(row.id)).toEqual({
-        ...row,
-        accessedAt: expect.any(Date),
-        nextMaintenanceAt: expect.any(Date),
-        updatedAt: expect.any(Date),
-      });
-    // The recheck delay later, with the feature back on.
-    await db
-      .update(inboundWebhooks)
-      .set({ nextMaintenanceAt: due })
-      .where(inArray(inboundWebhooks.id, [a.id, b.id]));
-    boundary.enabled.mockClear().mockResolvedValue(true);
-    await sweepInboundWebhooks(db);
-    expect(boundary.enabled).toHaveBeenCalledExactlyOnceWith(userId);
-    expect(boundary.subscribe).toHaveBeenCalledTimes(2);
-    // Rows due at the same instant come back in no particular order; `a` resumes from its cursor.
-    expect(boundary.subscribe.mock.calls.map(([, input]) => input.cursor)).toContain('last-cursor');
-    expect(await model.findById(a.id)).toMatchObject({ status: 'active', maintenanceFailures: 0 });
+    expect(boundary.subscribe).toHaveBeenCalledOnce();
+    expect(boundary.subscribe.mock.calls[0][1].cursor).toBe('last-cursor');
+    expect(await model.findById(row.id)).toMatchObject({
+      status: 'active',
+      maintenanceFailures: 0,
+    });
   });
 
-  it('reaches enabled owners behind a full batch of disabled-owner rows', async () => {
-    const otherUser = 'sweep-disabled-owner';
-    await db.insert(users).values({ id: otherUser });
-    await db.insert(agents).values({ id: `${agentId}-2`, userId: otherUser });
-    await db
-      .insert(topics)
-      .values({ agentId: `${agentId}-2`, id: `${topicId}-2`, userId: otherUser });
-    const otherModel = new InboundWebhookModel(db, otherUser, undefined, boundary.gateKeeper);
-    const early = new Date(Date.now() - 60_000);
-    const disabled = await Promise.all(
-      Array.from({ length: 120 }, () =>
-        otherModel.create({
-          agentId: `${agentId}-2`,
-          config: { arguments: {}, eventName: 'issue.created' },
-          kind: 'mcp_events',
-          nextMaintenanceAt: early,
-          secret: 'whsec_sweep',
-          status: 'active',
-          topicId: `${topicId}-2`,
-          verification: { scheme: 'standard_webhooks' },
-        }),
-      ),
-    );
-    const enabled = await seed({ nextMaintenanceAt: new Date(Date.now() - 1000) });
-    boundary.enabled.mockImplementation(async (owner: string) => owner === userId);
-    try {
-      await sweepInboundWebhooks(db);
-      expect(boundary.subscribe).toHaveBeenCalledTimes(1);
-      expect(await model.findById(enabled.id)).toMatchObject({ status: 'active' });
-      // The skipped rows are not maintained (the kill switch), but they are rescheduled out of
-      // the next sweep's way, so a long run of them cannot fill every bounded scan.
-      expect(boundary.enabled).toHaveBeenCalledWith(otherUser);
-      const next = (await otherModel.findById(disabled[0].id))?.nextMaintenanceAt;
-      expect(next!.getTime()).toBeGreaterThan(Date.now() + FEATURE_OFF_RECHECK_MS - 60_000);
-      expect(
-        (await InboundWebhookModel.queryMaintenance(db, 1000)).map((row) => row.id),
-      ).not.toContain(disabled[0].id);
-    } finally {
-      await db.delete(users).where(eq(users.id, otherUser));
-    }
-  });
-
-  it('still retries remote teardown while the owner flag is disabled', async () => {
+  it('retries remote teardown', async () => {
     const row = await seed({ status: 'deleting', nextMaintenanceAt: new Date(Date.now() - 1000) });
-    boundary.enabled.mockResolvedValue(false);
     await sweepInboundWebhooks(db);
     expect(boundary.unsubscribe).toHaveBeenCalledOnce();
     expect(await model.findById(row.id)).toBeUndefined();

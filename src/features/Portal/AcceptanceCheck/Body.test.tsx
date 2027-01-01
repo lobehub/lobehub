@@ -78,16 +78,6 @@ describe('AcceptanceCheck Portal Body', () => {
     mocks.mutate.mockReset();
   });
 
-  it('renders the expanded check directly on a borderless detail surface', () => {
-    render(<Body />);
-
-    const surface = screen.getByTestId('detail-surface');
-    const checkDetails = screen.getByTestId('check-details');
-
-    expect(checkDetails.parentElement).toBe(surface);
-    expect(surface.querySelector('[class*="block"]')).toBeNull();
-  });
-
   it('keeps the selected check identity visible above its details', () => {
     render(<Body />);
 

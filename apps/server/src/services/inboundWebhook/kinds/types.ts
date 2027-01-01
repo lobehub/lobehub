@@ -17,8 +17,6 @@ import type { resolveForegroundInterventionConfig } from '@/server/services/aiAg
 
 export interface InboundWebhookContext<K extends InboundWebhookKind = InboundWebhookKind> {
   db: LobeChatDatabase;
-  /** Request-local kind gate snapshot, evaluated for row.userId by a batch/check caller. */
-  featureEnabled?: boolean;
   model: InboundWebhookModel;
   row: InboundWebhookViewOf<K>;
 }
@@ -96,18 +94,11 @@ export interface InboundWebhookKindHandler<K extends InboundWebhookKind = Inboun
   readonly canCheck: boolean;
   /** When the row stops being valid on its own (an MCP subscription's expiry); absent: never. */
   expiresAt?: (row: InboundWebhookViewOf<K>) => string | null;
-  /** The group a signal runs in (a thread, or the calls without one); set with `groupSignals`. */
-  groupKey?: (row: InboundWebhookViewOf<K>, signal: SignalItem) => string;
   /**
-   * From the signals a wake could claim, the ones this wake claims, skipping the groups in
-   * `exclude` (ones this wake already could not run); absent: all of them.
+   * The group a signal runs in, never empty: a thread, the calls without one, or a subscription's
+   * events. One wake runs one group; each group has its own 10-second window.
    */
-  groupSignals?: (
-    row: InboundWebhookViewOf<K>,
-    signals: SignalItem[],
-    exclude: ReadonlySet<string>,
-  ) => SignalItem[];
-  isEnabled: (userId: string) => Promise<boolean>;
+  groupKey: (row: InboundWebhookViewOf<K>, signal: SignalItem) => string;
   maintain?: (ctx: InboundWebhookContext<K>) => Promise<void>;
   /** After a new delivery is stored, before it is acknowledged (e.g. advance a stream cursor). */
   onPersisted?: (ctx: InboundWebhookContext<K>, event: NormalizedWebhookEvent) => Promise<void>;

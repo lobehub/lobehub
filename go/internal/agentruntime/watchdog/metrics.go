@@ -47,10 +47,10 @@ func (w *Watchdog) Collect(out chan<- prometheus.Metric) {
 }
 
 var helps = map[string]string{
-	"workers_ready":                     "Workers that accept turns.",
+	"workers_ready":                     "Workers that are not about to leave.",
 	"workers_draining":                  "Workers that leave.",
 	"workers_lost":                      "Workers that stopped reporting.",
-	"slots_free":                        "Turns that the ready workers could take on now.",
+	"workers_accepting":                 "Those of them that have room for another turn now.",
 	"queued_turns":                      "Turns that are due and that no worker has.",
 	"queued_oldest_seconds":             "How long the first of them waits.",
 	"unclaimed_turns":                   "Turns that are due for more than 30 seconds.",

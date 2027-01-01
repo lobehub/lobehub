@@ -25,10 +25,12 @@ export interface RunEventJournal {
     lastEventId?: string,
     blockMs?: number,
   ) => Promise<{ events: StreamEvent[]; lastEventId: string }>;
+  /** What a reader without an event id goes on from. `0` (default) is the first event. */
+  start?: string;
 }
 
 export interface RunEventStreamOptions {
-  /** Resume after this journal id; `0` (default) replays from the start. */
+  /** Resume after this journal id; `0` replays from the start. */
   after?: string;
   /** How long one blocking journal read waits for new events. */
   followBlockMs?: number;
@@ -231,10 +233,10 @@ export const closingEventsOf = (
  * closing events are derived from the settled run and carry no id.
  */
 export async function* runEventStream({
-  after = '0',
+  journal,
+  after = journal.start ?? '0',
   followBlockMs = 5000,
   heartbeatMs = 15_000,
-  journal,
   maxDurationMs = 5 * 60_000,
   pollMs = 400,
   readRun,

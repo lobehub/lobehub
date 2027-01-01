@@ -1,41 +1,23 @@
-import { createStaticStyles, Flexbox, Icon, stopPropagation } from '@lobehub/ui';
+import {
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- lightningcss folds the constant color-mix stops and 0% offset of the sheet gradient in StyleX output
+  createStaticStyles,
+  Flexbox,
+  Icon,
+  stopPropagation,
+} from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ExternalLinkIcon, GlobeIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import { ICON_SIZE } from '@/const/iconSize';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  domain: css`
-    overflow: hidden;
-    display: flex;
-    gap: 6px;
-    align-items: center;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextQuaternary};
-
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  `,
-  excerpt: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 5;
-
-    font-size: 12px;
-    line-height: 1.7;
-    color: ${cssVar.colorTextSecondary};
-    word-break: break-word;
-  `,
+// The original layered shorthand: in StyleX, lightningcss would rewrite its color-mix
+// stops to rgba() and 0% to 0, which changes the computed background-image.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   excerptWrapper: css`
-    padding: 14px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
     /* the reading-card paper feel: a quiet tinted sheet above the fold */
     background:
       radial-gradient(
@@ -45,39 +27,65 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       ),
       ${cssVar.colorFillQuaternary};
   `,
-  info: css`
-    padding: ${densityVars.contentGap};
-  `,
-  openLink: css`
-    cursor: pointer;
-
-    display: grid;
-    flex: none;
-    place-items: center;
-
-    width: 22px;
-    height: 22px;
-    border-radius: ${cssVar.borderRadiusSM};
-
-    color: ${cssVar.colorTextQuaternary};
-
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  title: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-
-    font-size: 13px;
-    font-weight: ${cssVar.fontWeightStrong};
-    color: ${cssVar.colorText};
-    word-break: break-word;
-  `,
 }));
+
+const styles = stylex.create({
+  domain: {
+    overflow: 'hidden',
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    fontSize: '12px',
+    color: cssVar.colorTextQuaternary,
+  },
+  // Every span in the domain row: the hostname and the Icon's own span wrapper.
+  domainSpan: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  excerpt: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 5,
+    fontSize: '12px',
+    lineHeight: 1.7,
+    color: cssVar.colorTextSecondary,
+    wordBreak: 'break-word',
+  },
+  excerptWrapper: {
+    padding: '14px',
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  info: {
+    padding: densityTokens['--lobe-density-content-gap'],
+  },
+  openLink: {
+    cursor: 'pointer',
+    display: 'grid',
+    flex: 'none',
+    placeItems: 'center',
+    width: '22px',
+    height: '22px',
+    borderRadius: cssVar.borderRadiusSM,
+    color: { 'default': cssVar.colorTextQuaternary, ':hover': cssVar.colorText },
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  title: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    fontSize: '13px',
+    fontWeight: cssVar.fontWeightStrong,
+    color: cssVar.colorText,
+    wordBreak: 'break-word',
+  },
+});
 
 const hostnameOf = (url?: string): string | null => {
   if (!url) return null;
@@ -124,21 +132,21 @@ const WebpageFileItem = memo<WebpageFileItemProps>(({ contentPreview, name, url 
   return (
     <>
       {contentPreview && (
-        <div className={styles.excerptWrapper}>
-          <div className={styles.excerpt}>{contentPreview}</div>
+        <div {...sx(styles.excerptWrapper, fallback.excerptWrapper)}>
+          <div {...stylex.props(styles.excerpt)}>{contentPreview}</div>
         </div>
       )}
-      <Flexbox className={styles.info} gap={8}>
-        <span className={styles.title}>{title}</span>
+      <Flexbox className={stylex.props(styles.info).className} gap={8}>
+        <span {...stylex.props(styles.title)}>{title}</span>
         <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-          <div className={styles.domain}>
-            <Icon icon={GlobeIcon} />
-            {hostname && <span>{hostname}</span>}
+          <div {...stylex.props(styles.domain)}>
+            <Icon className={stylex.props(styles.domainSpan).className} icon={GlobeIcon} />
+            {hostname && <span {...stylex.props(styles.domainSpan)}>{hostname}</span>}
           </div>
           {url && (
             <button
               aria-label={'open source page'}
-              className={styles.openLink}
+              {...stylex.props(styles.openLink)}
               type={'button'}
               onPointerDown={stopPropagation}
               onClick={(e) => {

@@ -1,4 +1,5 @@
-import { ActionIcon, createStaticStyles, cx, Flexbox } from '@lobehub/ui';
+import { ActionIcon, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
@@ -44,11 +45,7 @@ import { arrangeDayNews, groupNewsByTask, splitBriefs } from './splitBriefs';
 import UnreadTopicList from './UnreadTopicList';
 import { useHomeInboxTopics } from './useHomeInboxTopics';
 
-const styles = createStaticStyles(({ css }) => ({
-  subtitle: css`
-    margin-inline-start: 8px;
-  `,
-}));
+const styles = stylex.create({ subtitle: { marginInlineStart: '8px' } });
 
 /**
  * Tells the page what the rail is showing. A layout effect, so a rail that
@@ -471,7 +468,7 @@ const HomeInbox = memo<HomeInboxProps>((props) => {
       label: newsLabel,
       node:
         news.length === 0 ? (
-          <span className={homeType.supporting}>
+          <span {...stylex.props(homeType.supporting)}>
             {t(shownNewsOffset === 0 ? 'inbox.news.emptyToday' : 'inbox.news.emptyDay')}
           </span>
         ) : (
@@ -609,7 +606,7 @@ const HomeInbox = memo<HomeInboxProps>((props) => {
                 <>
                   {label}
                   {subtitle && (
-                    <span className={cx(homeType.meta, styles.subtitle)}>· {subtitle}</span>
+                    <span {...stylex.props(homeType.meta, styles.subtitle)}>· {subtitle}</span>
                   )}
                   {badge}
                 </>

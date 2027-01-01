@@ -191,6 +191,23 @@ func TestTextFromADeviceNamesItsCall(t *testing.T) {
 	same(t, got, `["op:0:x:1"]`, `["op:0:x:1"]`, `["op:0:x:1"]`, `[null]`)
 }
 
+// A worker can have a turn again before it let go of it.
+func TestATurnThatComesBackReplacesItsView(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route, Pause: time.Millisecond})
+	h.Show("op", claimed(scope()))
+	h.Show("op", piece("text", "a"))
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "left"})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	h.Close(ctx)
+	if ctx.Err() != nil {
+		t.Error("the view before is never closed")
+	}
+}
+
 // Clients order the news by it. Text that had to queue is no newer for that.
 func TestTextIsOfTheMomentItCame(t *testing.T) {
 	t.Parallel()
@@ -574,6 +591,38 @@ func TestReadTimesDoNotChange(t *testing.T) {
 	if call := view.GetLlmCalls()[0]; call.GetState() != "sent" || call.GetFirstTokenAtMs() != 0 || call.GetFinishedAtMs() != 0 {
 		t.Fatal("a view that was read before has", call)
 	}
+}
+
+func TestStreamRetryClearsPartialState(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("model", "m", "provider", "lobehub")})
+	h.Show("op", piece("reasoning", "half thought"))
+	h.Show("op", piece("text", "half text"))
+	h.Show("op", piece("tool_calls", []any{js.Obj("id", "t1")}))
+	h.Show("op", engine.Update{Kind: "stream_retry", Answer: "a1", Call: "c1", Data: js.Obj("attempt", 2.0, "delayMs", 1000.0, "errorType", "ProviderStreamInterrupted", "maxAttempts", 4.0)})
+
+	view := h.Read("op", "owner", 0)
+	if view == nil {
+		t.Fatal("expected view after stream_retry")
+	}
+	var shown struct {
+		Text         string `json:"text"`
+		Reasoning    string `json:"reasoning"`
+		ToolsCalling []any  `json:"toolsCalling"`
+	}
+	if err := json.Unmarshal([]byte(view.GetViewJson()), &shown); err != nil {
+		t.Fatal(err)
+	}
+	if shown.Text != "" || shown.Reasoning != "" || len(shown.ToolsCalling) != 0 {
+		t.Fatalf("expected cleared stream state on retry, got %+v", shown)
+	}
+	if len(view.GetLlmCalls()) != 1 || view.GetLlmCalls()[0].GetState() != "failed" {
+		t.Fatalf("expected failed call timing, got %+v", view.GetLlmCalls())
+	}
+	h.Show("op", engine.Update{Kind: "left"})
 }
 
 // The route of a start is a placeholder. What counts is where the gateway is

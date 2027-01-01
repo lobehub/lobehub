@@ -1,4 +1,5 @@
 import AppKit
+import StreamLink
 import StreamViewerApp
 
 // The viewer app for one remote Mac or one of its apps (design "代理 app"). A generated copy carries
@@ -27,8 +28,43 @@ let popOutNotification = Notification.Name("com.lobehub.remote.pop-out")
 final class AppDelegate: NSObject, NSApplicationDelegate {
   var remote: RemoteWindow?
   var proxy: ProxyAppController?
+  var home: HomeController?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    let mode = LaunchMode.resolve(arguments: CommandLine.arguments, info: Bundle.main.infoDictionary ?? [:])
+    guard case .home = mode else {
+      openViewer()
+      return
+    }
+    // The app inside LobeHub.app, opened from the Dock or Finder: the home page of the person's computers.
+    #if LOBEHUB_TEST_HOOKS
+    // End-to-end builds only: the home page from a fixture ({"devices": [...], "signedIn": true}), no helper.
+    if let path = setting("--home-fixture", ""), let data = FileManager.default.contents(atPath: path),
+       let fixture = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+      if let appearance = fixture["appearance"] as? String { NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua) }
+      let devices = (fixture["devices"] as? [[String: Any]])?.map {
+        HomeDevice(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", platform: $0["platform"] as? String,
+                   online: $0["online"] as? Bool ?? false, lastSeen: ($0["minutesAgo"] as? Double).map { Date().addingTimeInterval(-$0 * 60) },
+                   canStream: $0["canStream"] as? Bool ?? ($0["online"] as? Bool ?? false), remoteControl: $0["remoteControl"] as? String)
+      }
+      let home = HomeController(host: nil, socketPath: { nil })
+      self.home = home
+      installHomeMenu()
+      home.show(devices: devices, signedIn: fixture["signedIn"] as? Bool, tab: fixture["tab"] as? Int ?? 0)
+      return
+    }
+    #endif
+    let host = setting("--host", "LHHostApp").map { URL(fileURLWithPath: $0) } ?? HelperEndpoint.host(of: Bundle.main.bundleURL)
+    let home = HomeController(host: host, socketPath: {
+      setting("--socket", "LHViewerSocket") ?? host.flatMap { HelperEndpoint.read(host: $0) }
+    })
+    self.home = home
+    installHomeMenu()
+    home.start()
+    NSApp.activate()
+  }
+
+  private func openViewer() {
     guard let deviceId = setting("--device", "LHRemoteDeviceId"), let socket = setting("--socket", "LHViewerSocket") else {
       fail("This viewer does not know which computer to open.")
       return
@@ -75,6 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let remote = RemoteWindow(link: link, deviceId: deviceId, name: name, relayOnly: relayOnly,
                                 first: setting("--udid", "LHRemoteUdid").map { .simulator(udid: $0) })
       self.remote = remote
+      if CommandLine.arguments.contains("--rdp") { remote.requestRdp() }
+      DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.rdp"),
+                                                          object: Bundle.main.bundleIdentifier, queue: .main) { _ in
+        remote.requestRdp()
+        NSApp.activate()
+      }
       DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.select"),
                                                           object: Bundle.main.bundleIdentifier, queue: .main) { note in
         if let udid = note.userInfo?["udid"] as? String { remote.select(.simulator(udid: udid)) }
@@ -95,16 +137,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.activate()
   }
 
+  /// The home page quits with its window (it stops reading the computer list); the Dock opens it again.
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { proxy == nil }
 
+  /// ⌘Q and the Dock's Quit close no window: the desktop viewer keeps its last picture here too.
+  func applicationWillTerminate(_ notification: Notification) {
+    remote?.keepLastPicture()
+    proxy?.rememberPlacement()
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-    if !hasVisibleWindows { proxy?.reopen() }
+    if !hasVisibleWindows { proxy?.reopen(); home?.reopen() }
     return true
   }
 
   @objc func quitRemoteApp(_ sender: Any?) {
     proxy?.quitRemote()
     NSApp.terminate(nil)
+  }
+
+  /// The home page's menu: Hide, Quit, Close Window, Edit and Window, as any Mac app.
+  private func installHomeMenu() {
+    let menu = NSMenu()
+    let appItem = NSMenuItem()
+    let appMenu = NSMenu(title: "LobeHub Remote")
+    appMenu.addItem(withTitle: String(localized: "Hide LobeHub Remote"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: String(localized: "Quit LobeHub Remote"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appItem.submenu = appMenu
+    menu.addItem(appItem)
+    let fileItem = NSMenuItem()
+    let fileMenu = NSMenu(title: String(localized: "File"))
+    fileMenu.addItem(withTitle: String(localized: "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    fileItem.submenu = fileMenu
+    menu.addItem(fileItem)
+    // The search field takes ⌘X / ⌘C / ⌘V / ⌘A through the Edit menu.
+    let editItem = NSMenuItem()
+    let editMenu = NSMenu(title: String(localized: "Edit"))
+    editMenu.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editItem.submenu = editMenu
+    menu.addItem(editItem)
+    let windowItem = NSMenuItem()
+    let windowMenu = NSMenu(title: String(localized: "Window"))
+    windowMenu.addItem(withTitle: String(localized: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windowItem.submenu = windowMenu
+    menu.addItem(windowItem)
+    NSApp.windowsMenu = windowMenu
+    NSApp.mainMenu = menu
   }
 
   /// A proxy shows its app's name in the menu bar, with Quit quitting the remote app.

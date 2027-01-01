@@ -9,16 +9,19 @@ import {
   ActionIcon,
   Button,
   confirmModal,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- EditorCanvas's inner footer-space wrapper has no slot prop
   createStaticStyles,
-  cssVar,
   Flexbox,
   Icon,
   InputNumber,
   Spin,
   Text,
+  textStyles,
   toast,
   useModalContext,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   ArrowLeft,
   Paperclip,
@@ -49,7 +52,9 @@ import { usePermission } from '@/hooks/usePermission';
 import { goalService } from '@/services/goal';
 import { useGoalStore } from '@/store/goal';
 import { shinyTextStyles } from '@/styles';
+import { densityTokens } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
+import { sx } from '@/styles/sx';
 
 import GoalAgentPill from '../GoalAgentPill';
 import {
@@ -72,160 +77,153 @@ import {
 } from './goalTitle';
 import { hasUnsavedGoalDraft } from './hasUnsavedGoalDraft';
 
-const styles = createStaticStyles(({ css }) => ({
-  budgetField: css`
-    display: grid;
-    grid-template-columns: 96px 144px minmax(0, 1fr);
-    gap: ${densityVars.contentGap};
-    align-items: center;
+const NARROW = '@media (width <= 640px)';
+const REDUCED_MOTION = '@media (prefers-reduced-motion: reduce)';
 
-    min-width: 0;
+const goalGenerationRoll = stylex.keyframes({
+  '0%, 20%': { transform: 'translateY(0)' },
+  '25%, 45%': { transform: 'translateY(-22px)' },
+  '50%, 70%': { transform: 'translateY(-44px)' },
+  '75%, 95%': { transform: 'translateY(-66px)' },
+  '100%': { transform: 'translateY(-88px)' },
+});
 
-    @media (width <= 640px) {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 6px;
-    }
-  `,
-  body: css`
-    overflow-y: auto;
-
-    min-height: 0;
-    max-height: min(70vh, 680px);
-    padding-block: 8px 24px;
-    padding-inline: ${densityVars.cardPadding};
-  `,
-  close: css`
-    position: absolute;
-    inset-block-start: 14px;
-    inset-inline-end: 14px;
-  `,
-  criteriaList: css`
-    overflow-y: auto;
-    max-height: 320px;
-  `,
-  footer: css`
-    flex-shrink: 0;
-    padding-block: 8px;
-    padding-inline: ${densityVars.cardPadding};
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  generatingStatus: css`
-    min-height: 36px;
-    padding-block: 6px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  generatingTextItem: css`
-    display: flex;
-    align-items: center;
-
-    height: 22px;
-
-    font-size: ${densityVars.fontSize};
-    font-weight: 500;
-    line-height: 22px;
-    white-space: nowrap;
-  `,
-  generatingTextTrack: css`
-    animation: goal-generation-roll 16s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-
-    @media (prefers-reduced-motion: reduce) {
-      animation: none;
-    }
-
-    @keyframes goal-generation-roll {
-      0%,
-      20% {
-        transform: translateY(0);
-      }
-
-      25%,
-      45% {
-        transform: translateY(-22px);
-      }
-
-      50%,
-      70% {
-        transform: translateY(-44px);
-      }
-
-      75%,
-      95% {
-        transform: translateY(-66px);
-      }
-
-      100% {
-        transform: translateY(-88px);
-      }
-    }
-  `,
-  generatingTextViewport: css`
-    overflow: hidden;
-    height: 22px;
-  `,
-  head: css`
-    position: relative;
-    min-height: 0;
-    padding-block: ${densityVars.cardPadding} 8px;
-    padding-inline: ${densityVars.cardPadding};
-  `,
-  inputShell: css`
-    overflow: hidden;
-    min-height: 208px;
-    background: ${cssVar.colorBgElevated};
-  `,
+const styles = stylex.create({
+  budgetField: {
+    display: 'grid',
+    gridTemplateColumns: { default: '96px 144px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)' },
+    gap: { default: densityTokens['--lobe-density-content-gap'], [NARROW]: '6px' },
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  body: {
+    overflowY: 'auto',
+    minHeight: 0,
+    maxHeight: 'min(70vh, 680px)',
+    paddingBlockStart: '8px',
+    paddingBlockEnd: '24px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+  close: {
+    position: 'absolute',
+    insetBlockStart: '14px',
+    insetInlineEnd: '14px',
+  },
+  criteriaList: {
+    overflowY: 'auto',
+    maxHeight: '320px',
+  },
+  footer: {
+    flexShrink: 0,
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  generatingStatus: {
+    minHeight: '36px',
+    paddingBlock: '6px',
+    color: cssVar.colorTextSecondary,
+  },
+  generatingTextItem: {
+    display: 'flex',
+    alignItems: 'center',
+    height: '22px',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 500,
+    lineHeight: '22px',
+    whiteSpace: 'nowrap',
+  },
+  generatingTextTrack: {
+    animationName: { default: goalGenerationRoll, [REDUCED_MOTION]: 'none' },
+    animationDuration: { default: '16s', [REDUCED_MOTION]: '0s' },
+    animationTimingFunction: {
+      default: 'cubic-bezier(0.4, 0, 0.2, 1)',
+      [REDUCED_MOTION]: 'ease',
+    },
+    animationIterationCount: { default: 'infinite', [REDUCED_MOTION]: 1 },
+  },
+  generatingTextViewport: {
+    overflow: 'hidden',
+    height: '22px',
+  },
+  head: {
+    position: 'relative',
+    minHeight: 0,
+    paddingBlockStart: densityTokens['--lobe-density-card-padding'],
+    paddingBlockEnd: '8px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+  inputShell: {
+    overflow: 'hidden',
+    minHeight: '208px',
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+  },
   /* A block (not flex) scroller: as a flex item the editor's overflow-hidden
      wrapper would shrink to fit and clip instead of scrolling. */
-  inputScroller: css`
-    overflow-y: auto;
-    flex: 1;
-    min-height: 0;
-  `,
-  instructionEditor: css`
-    min-height: 36px;
-    padding-block: 0 4px;
-    padding-inline: ${densityVars.contentGap};
+  inputScroller: {
+    overflowY: 'auto',
+    flex: '1',
+    minHeight: 0,
+  },
+  instructionEditor: {
+    minHeight: '36px',
+    paddingBlockStart: 0,
+    paddingBlockEnd: '4px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+  },
+  reviewSection: {
+    paddingBlockStart: {
+      'default': densityTokens['--lobe-density-card-padding'],
+      ':first-child': 0,
+    },
+    paddingBlockEnd: {
+      'default': densityTokens['--lobe-density-card-padding'],
+      ':first-child': '4px',
+    },
+  },
+  sectionHint: {
+    color: cssVar.colorTextSecondary,
+  },
+  title: {
+    boxSizing: 'border-box',
+    width: '100%',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: '8px',
+    paddingInlineEnd: '40px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    fontFamily: 'inherit',
+    fontSize: '20px',
+    fontWeight: 600,
+    lineHeight: 1.4,
+    color: 'inherit',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    outline: 'none',
+  },
+  titleStatic: {
+    paddingBlockStart: '4px',
+    paddingBlockEnd: '8px',
+    paddingInlineEnd: '40px',
+    fontSize: '20px',
+    fontWeight: 600,
+    lineHeight: 1.4,
+    color: cssVar.colorText,
+  },
+});
 
+const fallback = createStaticStyles(({ css }) => ({
+  instructionEditor: css`
     /* EditorCanvas reserves space for its document footer by default. The
        compact review summary has no footer, so keeping that space turns a
        one-line instruction into a conspicuous empty band. */
     & > div > div > div {
       padding-block-end: 0 !important;
     }
-  `,
-  reviewSection: css`
-    padding-block: ${densityVars.cardPadding};
-
-    &:first-child {
-      padding-block: 0 4px;
-    }
-  `,
-  sectionHint: css`
-    color: ${cssVar.colorTextSecondary};
-  `,
-  title: css`
-    box-sizing: border-box;
-    width: 100%;
-    padding-block: 4px 8px;
-    padding-inline-end: 40px;
-    border: none;
-
-    font-family: inherit;
-    font-size: 20px;
-    font-weight: 600;
-    line-height: 1.4;
-    color: inherit;
-
-    background: transparent;
-    outline: none;
-  `,
-  titleStatic: css`
-    padding-block: 4px 8px;
-    padding-inline-end: 40px;
-
-    font-size: 20px;
-    font-weight: 600;
-    line-height: 1.4;
-    color: ${cssVar.colorText};
   `,
 }));
 
@@ -550,7 +548,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
     <Flexbox flex={1} ref={rootRef} style={{ minHeight: 0 }} onKeyDown={handleKeyDown}>
       {/* The describe step's editor lives in the head, so the head shrinks and
           its editor scrolls; on review only the body below scrolls. */}
-      <Flexbox horizontal className={styles.head} style={{ flexShrink: step === 'review' ? 0 : 1 }}>
+      <Flexbox horizontal {...sx(styles.head, { flexShrink: step === 'review' ? 0 : 1 })}>
         <Flexbox flex={1} gap={6} style={{ minHeight: 0 }}>
           {step === 'review' && (
             <Flexbox horizontal align={'center'} gap={8}>
@@ -568,7 +566,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
           {step === 'review' ? (
             <>
               <input
-                className={styles.title}
+                {...stylex.props(styles.title)}
                 disabled={!canCreate}
                 maxLength={GOAL_TITLE_MAX_LENGTH}
                 placeholder={t('createGoal.titlePlaceholder')}
@@ -595,12 +593,15 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
               )}
             </>
           ) : (
-            <div className={styles.titleStatic}>{t('createGoal.describeTitle')}</div>
+            <div {...stylex.props(styles.titleStatic)}>{t('createGoal.describeTitle')}</div>
           )}
           {step !== 'review' && (
             <>
-              <GeneratingBorder className={styles.inputShell} generating={step === 'preparing'}>
-                <div className={styles.inputScroller}>
+              <GeneratingBorder
+                className={stylex.props(styles.inputShell).className}
+                generating={step === 'preparing'}
+              >
+                <div {...stylex.props(styles.inputScroller)}>
                   <EditorCanvas
                     {...GOAL_INSTRUCTION_EDITOR_PROPS}
                     disabled={!canCreate || step === 'preparing'}
@@ -617,7 +618,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                 <Flexbox
                   horizontal
                   align={'center'}
-                  className={styles.generatingStatus}
+                  className={stylex.props(styles.generatingStatus).className}
                   gap={10}
                   justify={'space-between'}
                 >
@@ -625,13 +626,17 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                     <Spin size="small" variant="network" />
                     <div
                       aria-label={t('createGoal.generating')}
-                      className={styles.generatingTextViewport}
+                      {...stylex.props(styles.generatingTextViewport)}
                       role={'status'}
                     >
-                      <div aria-hidden className={styles.generatingTextTrack}>
+                      <div aria-hidden {...stylex.props(styles.generatingTextTrack)}>
                         {generatingMessages.map((message, index) => (
                           <div
-                            className={`${styles.generatingTextItem} ${shinyTextStyles.shinyText}`}
+                            {...sx(
+                              styles.generatingTextItem,
+                              shinyTextStyles.shinyText,
+                              textStyles.shiny,
+                            )}
                             key={index}
                           >
                             {message}
@@ -655,7 +660,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
           )}
         </Flexbox>
         <ActionIcon
-          className={styles.close}
+          className={stylex.props(styles.close).className}
           icon={X}
           title={t('close', { ns: 'common' })}
           onClick={close}
@@ -663,9 +668,9 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       </Flexbox>
 
       {step === 'review' && (
-        <Flexbox className={styles.body}>
-          <Flexbox className={styles.reviewSection} gap={10}>
-            <Flexbox className={styles.instructionEditor}>
+        <Flexbox className={stylex.props(styles.body).className}>
+          <Flexbox className={stylex.props(styles.reviewSection).className} gap={10}>
+            <Flexbox {...sx(styles.instructionEditor, fallback.instructionEditor)}>
               <EditorCanvas
                 {...GOAL_INSTRUCTION_EDITOR_PROPS}
                 disabled={!canCreate}
@@ -679,14 +684,14 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
             </Flexbox>
           </Flexbox>
 
-          <Flexbox className={styles.reviewSection} gap={10}>
+          <Flexbox className={stylex.props(styles.reviewSection).className} gap={10}>
             <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
               <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
                 <Icon color={cssVar.colorTextTertiary} icon={ShieldCheck} />
                 <Text fontSize={13} style={{ flex: 'none' }} weight={600}>
                   {t('createGoal.criteriaTitle')}
                 </Text>
-                <Text className={styles.sectionHint} fontSize={12}>
+                <Text className={stylex.props(styles.sectionHint).className} fontSize={12}>
                   {t('createGoal.criteriaHint')}
                 </Text>
               </Flexbox>
@@ -696,7 +701,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
             </Flexbox>
             {/* Draft rows keep the C{seq} anchor but no status icon — the pending
                 circle belongs to the post-creation check list, not to authoring. */}
-            <CriterionList className={styles.criteriaList}>
+            <CriterionList className={stylex.props(styles.criteriaList).className}>
               {plan.criteria.map((criterion, index) => (
                 <CriterionRow
                   key={index}
@@ -740,7 +745,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
             </CriterionList>
           </Flexbox>
 
-          <Flexbox className={styles.reviewSection} gap={10}>
+          <Flexbox className={stylex.props(styles.reviewSection).className} gap={10}>
             <Text fontSize={13} weight={600}>
               {t('createGoal.agentsTitle')}
             </Text>
@@ -771,17 +776,17 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                 />
               )}
             </Flexbox>
-            <Text className={styles.sectionHint} fontSize={12}>
+            <Text className={stylex.props(styles.sectionHint).className} fontSize={12}>
               {t('createGoal.agentsHint')}
             </Text>
           </Flexbox>
 
-          <Flexbox className={styles.reviewSection} gap={10}>
+          <Flexbox className={stylex.props(styles.reviewSection).className} gap={10}>
             <Text fontSize={13} weight={600}>
               {t('createGoal.budgetTitle')}
             </Text>
             <Flexbox gap={12}>
-              <div className={styles.budgetField}>
+              <div {...stylex.props(styles.budgetField)}>
                 <Text fontSize={12} type={'secondary'}>
                   {t('createGoal.roundBudgetLabel')}
                 </Text>
@@ -799,12 +804,12 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                   }
                   onChange={(value) => setPlan((current) => ({ ...current, maxIterations: value }))}
                 />
-                <Text className={styles.sectionHint} fontSize={12}>
+                <Text className={stylex.props(styles.sectionHint).className} fontSize={12}>
                   {t('createGoal.roundBudgetHint')}
                 </Text>
               </div>
 
-              <div className={styles.budgetField}>
+              <div {...stylex.props(styles.budgetField)}>
                 <Text fontSize={12} type={'secondary'}>
                   {t('createGoal.costBudgetLabel')}
                 </Text>
@@ -824,7 +829,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
                   }
                   onChange={(value) => setPlan((current) => ({ ...current, maxTotalCost: value }))}
                 />
-                <Text className={styles.sectionHint} fontSize={12}>
+                <Text className={stylex.props(styles.sectionHint).className} fontSize={12}>
                   {t('createGoal.costBudgetHint')}
                 </Text>
               </div>
@@ -841,7 +846,12 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
         </div>
       )}
 
-      <Flexbox horizontal align={'center'} className={styles.footer} justify={'space-between'}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.footer).className}
+        justify={'space-between'}
+      >
         <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
           {step === 'review' && (
             <ActionIcon

@@ -38,6 +38,13 @@ import {
   shouldRequestAgentFiles,
 } from './execAgentFiles';
 import {
+  createCachedRunEnvResolver,
+  encodeRunEnvRequest,
+  type HandExecEnvResolver,
+  openExecWithRunEnv,
+  RUN_ENV_EXTENSION,
+} from './execRunEnv';
+import {
   REMOTE_EXEC_TIMEOUT_EXIT_CODE,
   resolveEffectiveRemoteExecTimeoutMs,
   startRemoteExecTimeout,
@@ -285,6 +292,8 @@ export interface CreateDeviceRbepServerOptions {
     cwd: string;
   }) => Promise<Record<string, Uint8Array> | undefined>;
   homeDir?: string;
+  /** Redeems a `lobehub.run-env-v1` ticket for run-scoped Hand env + Vault credentials. */
+  resolveRunEnv?: HandExecEnvResolver;
   roots: string[];
   termGraceMs?: number;
 }
@@ -314,7 +323,11 @@ export function createDeviceRbepServer(options: CreateDeviceRbepServerOptions) {
     : undefined;
 
   const capabilities = [...execCapabilities(true), ...fsHost.capabilities];
-  const extensions = [AGENT_FILES_EXTENSION, ...(enableFastFs ? [FAST_FS_EXTENSION] : [])];
+  const extensions = [
+    AGENT_FILES_EXTENSION,
+    ...(enableFastFs ? [FAST_FS_EXTENSION] : []),
+    RUN_ENV_EXTENSION,
+  ];
 
   return {
     capabilities,
@@ -345,7 +358,7 @@ export function createDeviceRbepServer(options: CreateDeviceRbepServerOptions) {
                 }
                 return fastFsHost.open(fastFsPayload, context);
               }
-              return execHost.open(open.kind.value, context);
+              return openExecWithRunEnv(execHost, open.kind.value, context, options.resolveRunEnv);
             }
             case 'fs': {
               return fsHost.open(open.kind.value, context);
@@ -373,12 +386,24 @@ export function createDeviceRbepServer(options: CreateDeviceRbepServerOptions) {
  * Resolves once the relay socket closes, so a process that serves just this one
  * session (`lh device exec-serve`, spawned by the desktop app) knows when to exit.
  */
+export interface HandleExecSessionOpenOptions {
+  redeemRunEnv?: HandExecEnvResolver;
+  roots?: string[];
+}
+
 export function handleExecSessionOpen(
   gatewayUrl: string,
   msg: ExecSessionOpenMessage,
   logger: ExecRelayServerLogger,
-  roots: string[] = defaultServedRoots(),
+  rootsOrOptions: string[] | HandleExecSessionOpenOptions = defaultServedRoots(),
 ): Promise<void> {
+  const roots = Array.isArray(rootsOrOptions)
+    ? rootsOrOptions
+    : (rootsOrOptions.roots ?? defaultServedRoots());
+  const cachedRunEnv =
+    !Array.isArray(rootsOrOptions) && rootsOrOptions.redeemRunEnv
+      ? createCachedRunEnvResolver(rootsOrOptions.redeemRunEnv)
+      : undefined;
   const expectedToken = Buffer.from(msg.sessionToken, 'hex');
   const url = toWebSocketRelayUrl(gatewayUrl, msg.relayPath, 'device');
 
@@ -395,6 +420,7 @@ export function handleExecSessionOpen(
       if (response.instructions.length === 0 && response.skills.length === 0) return undefined;
       return { [AGENT_FILES_EXTENSION]: encodeAgentFilesResponse(response) };
     },
+    ...(cachedRunEnv ? { resolveRunEnv: cachedRunEnv.resolve } : {}),
     roots,
     termGraceMs: 2000,
   });
@@ -425,6 +451,7 @@ export function handleExecSessionOpen(
     const done = () => {
       if (settled) return;
       settled = true;
+      cachedRunEnv?.clear();
       resolve();
     };
     ws.once('close', done);
@@ -558,7 +585,7 @@ export async function openRbepClientSession(
       'fs.write',
       'fs.resume',
     ],
-    extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION],
+    extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION, RUN_ENV_EXTENSION],
     implementation: { name: '@lobehub/cli', version: cliVersion },
     token: Buffer.from(sessionToken, 'hex'),
   });
@@ -588,6 +615,8 @@ export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
   argv: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** Opaque Brain-Hand run-env ticket redeemed by the Hand device for this command. */
+  envTicket?: string;
   /** Called once the device has answered the handshake, before the command starts. */
   onConnected?: () => void;
   /** Command runtime limit in ms (`0` disables; omitted uses default policy). */
@@ -608,7 +637,10 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   const client = new ClientSession({
     ...makeWebSocketTransport(ws),
     capabilities: ['exec', 'exec.pty', 'exec.pgroup', 'exec.signals.posix'],
-    extensions: wantAgentFiles ? [AGENT_FILES_EXTENSION] : [],
+    extensions: [
+      ...(wantAgentFiles ? [AGENT_FILES_EXTENSION] : []),
+      ...(options.envTicket ? [RUN_ENV_EXTENSION] : []),
+    ],
     implementation: { name: '@lobehub/cli', version: cliVersion },
     token: Buffer.from(sessionToken, 'hex'),
   });
@@ -686,6 +718,13 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
         clearEnv: false,
         cwd: options.cwd ?? '',
         env: options.env ?? {},
+        ...(options.envTicket
+          ? {
+              extensions: {
+                [RUN_ENV_EXTENSION]: encodeRunEnvRequest({ ticket: options.envTicket }),
+              },
+            }
+          : {}),
         noStdin: false,
         tty: useTty
           ? {

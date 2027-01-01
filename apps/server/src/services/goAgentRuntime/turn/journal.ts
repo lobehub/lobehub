@@ -1,6 +1,6 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import type { ChatToolPayload } from '@lobechat/types';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, sql } from 'drizzle-orm';
 
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -18,8 +18,12 @@ import { readView } from './view';
 type Services = Pick<TurnServices, 'db' | 'view'>;
 type Part = Pick<StreamEvent, 'data' | 'type'>;
 
-/** What was written for a turn, in the order it was written. */
-const writtenRows = async (db: LobeChatDatabase, { id, topicId, userId }: HostOperation) =>
+/** What was written for a turn, or of it `since` then, in the order it was written. */
+export const writtenRows = async (
+  db: LobeChatDatabase,
+  { id, topicId, userId }: HostOperation,
+  since?: Date,
+) =>
   topicId
     ? db
         .select({
@@ -42,6 +46,7 @@ const writtenRows = async (db: LobeChatDatabase, { id, topicId, userId }: HostOp
             type: messagePlugins.type,
           },
           tools: messages.tools,
+          updatedAt: messages.updatedAt,
         })
         .from(messages)
         .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
@@ -51,11 +56,12 @@ const writtenRows = async (db: LobeChatDatabase, { id, topicId, userId }: HostOp
             eq(messages.userId, userId),
             sql`${messages.metadata} ->> 'operationId' = ${id}`,
             notTrashed(messages.isDeleted),
+            since && gte(messages.createdAt, since),
           ),
         )
         .orderBy(asc(messages.createdAt), asc(messages.id))
     : [];
-type Row = Awaited<ReturnType<typeof writtenRows>>[number];
+export type WrittenRow = Awaited<ReturnType<typeof writtenRows>>[number];
 
 /**
  * An id says how much of the turn its reader has: `<message * 1000 + attempt>-<place in it>`, where
@@ -63,12 +69,12 @@ type Row = Awaited<ReturnType<typeof writtenRows>>[number];
  * has the form and the order of the ids the previous engine stores, which its clients rely on.
  * Those clients compare ids as integers of any size.
  */
-const attempts = 1000n;
+export const attempts = 1000n;
 /** Behind everything. A turn that ended gets no more messages, but any it has can be deleted. */
-const theEnd = 10n ** 19n;
+export const theEnd = 10n ** 19n;
 /** Behind the length of a text, its id keeps a sum of it, to notice when another replaced it. */
 const sums = 0x1_0000;
-const place = {
+export const place = {
   start: 1,
   stream: 2,
   reasoning: 2 * sums,
@@ -85,11 +91,44 @@ const sumOf = (text: string) => {
 const reach = (from: number, text: string) => from + text.length * sums + sumOf(text);
 
 /** By the same rule by which Go finds calls without a result, see `OpenCalls` in `watch.sql`. */
-const hasResult = ({ content, error, intervention, metadata, state }: Row) => {
+export const hasResult = ({ content, error, intervention, metadata, state }: WrittenRow) => {
   if (intervention?.status === 'pending') return false;
   if ((content && content !== LOADING_FLAT) || metadata?.toolExecutionTimeMs !== undefined)
     return true;
   return !!error && (state as { status?: string } | null)?.status !== 'pending';
+};
+
+/**
+ * Tells the texts of an answer that follow the place a reader is at. Returns the number of the
+ * attempt they are from: it grows when the model was asked again, so that the text began anew.
+ */
+export const tellTexts = (
+  { reasoning, text }: { reasoning: string; text: string },
+  had: { attempt: bigint; place: number } | undefined,
+  show: (attempt: bigint, where: number, part: Part) => void,
+  beginAnew: (attempt: bigint) => void = () => {},
+) => {
+  let attempt = had?.attempt ?? 0n;
+  for (const [from, to, whole, chunk] of [
+    [
+      place.reasoning,
+      place.text,
+      reasoning,
+      (t: string) => ({ chunkType: 'reasoning', reasoning: t }),
+    ],
+    [place.text, place.tools, text, (t: string) => ({ chunkType: 'text', content: t })],
+  ] as const) {
+    const isHere = !!had && had.place >= from && had.place < to;
+    let known = isHere ? Math.floor((had.place - from) / sums) : 0;
+    if (isHere && had.place !== reach(from, whole.slice(0, known))) {
+      attempt += 1n;
+      known = 0;
+      beginAnew(attempt);
+    }
+    if (whole.length > known)
+      show(attempt, reach(from, whole), { data: chunk(whole.slice(known)), type: 'stream_chunk' });
+  }
+  return attempt;
 };
 
 const endReason = ({ status }: HostOperation) => (status === 'abandoned' ? 'error' : status);
@@ -150,26 +189,13 @@ export async function turnEvents(
         tell(message, attempt, where, part, row.createdAt);
       show(place.start, { data: {}, type: 'step_start' });
       show(place.stream, { data: { assistantMessage: { id: row.id } }, type: 'stream_start' });
-      for (const [from, to, text, chunk] of [
-        [
-          place.reasoning,
-          place.text,
-          shown.reasoning,
-          (t: string) => ({ chunkType: 'reasoning', reasoning: t }),
-        ],
-        [place.text, place.tools, shown.text, (t: string) => ({ chunkType: 'text', content: t })],
-      ] as const) {
-        const isHere = had.message === message && had.place >= from && had.place < to;
-        let known = isHere ? Math.floor((had.place - from) / sums) : 0;
-        if (isHere && had.place !== reach(from, text.slice(0, known))) {
-          // The model was asked again, so the text began anew.
-          attempt += 1n;
-          known = 0;
-          show(place.stream, { data: {}, type: 'stream_end' });
-        }
-        if (text.length > known)
-          show(reach(from, text), { data: chunk(text.slice(known)), type: 'stream_chunk' });
-      }
+      attempt = tellTexts(
+        shown,
+        had.message === message ? had : undefined,
+        (current, where, part) => tell(message, current, where, part, row.createdAt),
+        (current) =>
+          tell(message, current, place.stream, { data: {}, type: 'stream_end' }, row.createdAt),
+      );
       if (!shown.isComplete) break;
       const toolsCalling = (row.tools as ChatToolPayload[] | null) ?? [];
       if (toolsCalling.length > 0)
@@ -233,7 +259,11 @@ export async function turnEvents(
 }
 
 /** Go stores an answer when it is complete. Until then the engine has what there is of it. */
-function shownText(row: Row, live: Awaited<ReturnType<typeof readView>>, isPassed: boolean) {
+export function shownText(
+  row: WrittenRow,
+  live: Awaited<ReturnType<typeof readView>>,
+  isPassed: boolean,
+) {
   const stored = row.content && row.content !== LOADING_FLAT ? row.content : '';
   const isComplete = isPassed || !!stored || !!row.tools?.length;
   const current = !isComplete && live?.messageId === row.id ? live : undefined;

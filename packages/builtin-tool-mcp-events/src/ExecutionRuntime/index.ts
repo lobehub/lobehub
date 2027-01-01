@@ -73,9 +73,6 @@ export class McpEventsToolError extends Error {
 
 const ERROR_CODES = new Set<McpEventsToolErrorCode>(MCP_EVENTS_TOOL_ERROR_CODES);
 
-/** Codes the automation manager speaks under another name. */
-const MANAGER_CODES: Record<string, McpEventsToolErrorCode> = { disabled: 'feature_disabled' };
-
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 const notFound = () =>
@@ -132,10 +129,9 @@ export class McpEventsExecutionRuntime {
       return { content: JSON.stringify(state), state, success: true };
     } catch (error) {
       const raw = error instanceof Error && 'code' in error ? error.code : undefined;
-      const candidate = typeof raw === 'string' ? (MANAGER_CODES[raw] ?? raw) : undefined;
       const code =
-        candidate && ERROR_CODES.has(candidate as McpEventsToolErrorCode)
-          ? (candidate as McpEventsToolErrorCode)
+        typeof raw === 'string' && ERROR_CODES.has(raw as McpEventsToolErrorCode)
+          ? (raw as McpEventsToolErrorCode)
           : 'unknown';
       const message =
         error instanceof Error && error.message

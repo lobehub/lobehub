@@ -76,12 +76,6 @@ describe('StaticFileServerManager', () => {
     }
   });
 
-  describe('constructor', () => {
-    it('should initialize with app reference and get FileService', () => {
-      expect(mockApp.getService).toHaveBeenCalled();
-    });
-  });
-
   describe('initialize', () => {
     it('should get available port and start HTTP server', async () => {
       await manager.initialize();

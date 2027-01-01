@@ -419,4 +419,39 @@ describe('shouldInlineWorkflowSegment and trailing reasoning after breakout tool
     );
     expect(emptyShellView.showTailRunningIndicator).toBe(true);
   });
+
+  describe('tail running indicator below a tool with an empty result row', () => {
+    const showsTail = (tool: object, laterBlocks: object[] = []) =>
+      buildChainView(
+        {
+          blocks: [
+            { content: 'Starting the login.', id: 'step-1', tools: [{ ...activateTool, ...tool }] },
+            ...laterBlocks,
+          ] as AssistantContentBlock[],
+          id: 'step-1',
+        },
+        { hasActiveOperation: true, isGenerating: true },
+      ).showTailRunningIndicator;
+
+    it('stays hidden while the long command is waited on, its row already counts the time', () => {
+      expect(showsTail({ result: { content: '', id: 'r1', state: { status: 'pending' } } })).toBe(
+        false,
+      );
+    });
+
+    it('shows once the tool has settled', () => {
+      expect(showsTail({ result: { content: 'done', id: 'r1' } })).toBe(true);
+      expect(showsTail({ result: { content: '', contentLength: 12, id: 'r1' } })).toBe(true);
+      expect(showsTail({ result: { content: '', error: { type: 'x' }, id: 'r1' } })).toBe(true);
+      expect(
+        showsTail({ intervention: { status: 'aborted' }, result: { content: '', id: 'r1' } }),
+      ).toBe(true);
+    });
+
+    it('shows once the next step has started, even if the tool returned nothing', () => {
+      expect(
+        showsTail({ result: { content: '', id: 'r1' } }, [{ content: '', id: 'step-2' }]),
+      ).toBe(true);
+    });
+  });
 });

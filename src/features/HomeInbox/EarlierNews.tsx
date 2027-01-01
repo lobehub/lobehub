@@ -90,7 +90,7 @@ const EarlierNews = memo<{ news: BriefItem[] }>(({ news }) => {
 
   return (
     <Flexbox gap={2}>
-      <span className={homeType.sectionLabel}>{t('inbox.news.earlierUpdates')}</span>
+      <span {...stylex.props(homeType.sectionLabel)}>{t('inbox.news.earlierUpdates')}</span>
       {news.map((brief) => (
         <EarlierNewsItem brief={brief} key={brief.id} />
       ))}

@@ -13,6 +13,7 @@ interface RunningOperation {
   engine?: AgentHarness;
   generation?: number;
   heteroType?: string | null;
+  liveSteer?: boolean;
   operationId: string;
   scope?: string;
   startedAt?: string;
@@ -64,6 +65,7 @@ export const useGatewayReconnect = (
         generation: runningOperation.generation,
         turnId: runningOperation.turnId,
         heteroType: runningOperation.heteroType,
+        liveSteer: runningOperation.liveSteer,
         operationId: runningOperation.operationId,
         scope: runningOperation.scope,
         startedAt: runningOperation.startedAt,

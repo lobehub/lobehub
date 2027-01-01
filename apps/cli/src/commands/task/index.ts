@@ -18,6 +18,13 @@ import { log } from '../../utils/logger';
 import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from '../resourceUrl';
 import { registerArchiveCommands } from './archive';
 import { resolveAssigneeUserId } from './assignee';
+import {
+  formatTaskAutomation,
+  resolveDeviceFlag,
+  type TaskAutomationInput,
+  toCreateAutomation,
+  toEditAutomation,
+} from './automation';
 import { registerCheckpointCommands } from './checkpoint';
 import { registerDepCommands } from './dep';
 import { registerDocCommands } from './doc';
@@ -337,6 +344,9 @@ export function registerTaskCommand(program: Command) {
         ? await client.agent.getAgentConfigById.query({ agentId: t.agentId }).catch(() => null)
         : null;
       console.log(`${pc.dim('Model:')} ${formatTaskModel(t.config, agentConfig)}`);
+      const automationInfo = formatTaskAutomation(t);
+      console.log(`${pc.dim('Automation:')} ${automationInfo.automation}`);
+      if (automationInfo.device) console.log(`${pc.dim('Device:')} ${automationInfo.device}`);
       if (t.userId) console.log(`${pc.dim('User:')} ${t.userId}`);
       if (t.labels?.length) {
         console.log(`${pc.dim('Labels:')} ${formatTaskLabels(t.labels, t.labels.length)}`);
@@ -597,6 +607,23 @@ export function registerTaskCommand(program: Command) {
     .option('--model <model>', "Model to run with (default: the assignee agent's model)")
     .option('--provider <provider>', 'Provider for --model (default: resolved from the agent)')
     .option(
+      '--automation <mode>',
+      'Run automatically: "schedule" (cron) or "heartbeat" (fixed interval). Start it afterwards with "task edit <id> --status scheduled"',
+    )
+    .option(
+      '--cron <pattern>',
+      'Cron pattern for schedule mode, e.g. "0 9 * * 1-5" (implies --automation schedule)',
+    )
+    .option('--timezone <tz>', 'IANA timezone for --cron, e.g. "Asia/Shanghai"')
+    .option(
+      '--heartbeat-interval <n>',
+      'Heartbeat interval in seconds, at least 600 (implies --automation heartbeat)',
+    )
+    .option(
+      '--device <target>',
+      'Pin every run to a device ID, or "local" for this connected device (default: the agent\'s target)',
+    )
+    .option(
       '--origin-agent <id>',
       'Agent to notify when the task finishes (requires --origin-topic)',
     )
@@ -611,6 +638,10 @@ export function registerTaskCommand(program: Command) {
     .action(
       async (options: {
         agent?: string;
+        automation?: string;
+        cron?: string;
+        device?: string;
+        heartbeatInterval?: string;
         instruction: string;
         json?: string | boolean;
         label?: string[];
@@ -624,14 +655,19 @@ export function registerTaskCommand(program: Command) {
         parent?: string;
         priority?: string;
         provider?: string;
+        timezone?: string;
         user?: string;
         visibility?: string;
       }) => {
         let origin: TaskOriginInput | undefined;
         let visibility: TaskVisibility | undefined;
+        let automation: TaskAutomationInput | undefined;
+        let boundDeviceId: string | null | undefined;
         try {
           origin = toCreateOrigin(options);
           visibility = parseVisibility(options.visibility);
+          automation = toCreateAutomation(options);
+          boundDeviceId = resolveDeviceFlag(options.device, { allowClear: false });
         } catch (error) {
           log.error((error as Error).message);
           process.exitCode = 1;
@@ -655,7 +691,13 @@ export function registerTaskCommand(program: Command) {
         if (options.parent) input.parentTaskId = options.parent;
         if (options.priority) input.priority = Number.parseInt(options.priority, 10);
         const modelConfig = toCreateModelConfig(options);
-        if (modelConfig) input.config = modelConfig;
+        if (modelConfig || boundDeviceId) {
+          input.config = {
+            ...modelConfig,
+            ...(boundDeviceId && { execution: { boundDeviceId } }),
+          };
+        }
+        if (automation) Object.assign(input, automation);
         if (origin) input.context = { origin };
         if (visibility) input.visibility = visibility;
 
@@ -700,14 +742,30 @@ export function registerTaskCommand(program: Command) {
       'Remove a label (repeatable or comma-separated)',
       collectLabels,
     )
-    .option('--heartbeat-interval <n>', 'Heartbeat interval in seconds')
+    .option(
+      '--automation <mode>',
+      'Run automatically: "schedule" (cron) or "heartbeat" (fixed interval); "none" turns automation off',
+    )
+    .option(
+      '--cron <pattern>',
+      'Cron pattern for schedule mode, e.g. "0 9 * * 1-5"; "none" clears it',
+    )
+    .option('--timezone <tz>', 'IANA timezone for --cron, e.g. "Asia/Shanghai"; "none" clears it')
+    .option(
+      '--heartbeat-interval <n>',
+      'Heartbeat interval in seconds, at least 600 (0 or "none" clears it)',
+    )
     .option('--heartbeat-timeout <n>', 'Heartbeat timeout in seconds (0 to disable)')
+    .option(
+      '--device <target>',
+      'Pin every run to a device ID, "local" for this connected device, or "none" to follow the agent again',
+    )
     .option('--description <text>', 'Task description')
     .option('--model <model>', 'Model to run with ("null" to follow the assignee agent again)')
     .option('--provider <provider>', 'Provider for the model (default: resolved from the agent)')
     .option(
       '--status <status>',
-      'Set status (backlog, running, paused, completed, failed, canceled)',
+      'Set status (backlog, running, scheduled, paused, completed, failed, canceled); "scheduled" starts its automation',
     )
     .option('--json [fields]', 'Output JSON')
     .action(
@@ -715,7 +773,10 @@ export function registerTaskCommand(program: Command) {
         id: string,
         options: {
           agent?: string;
+          automation?: string;
+          cron?: string;
           description?: string;
+          device?: string;
           heartbeatInterval?: string;
           heartbeatTimeout?: string;
           instruction?: string;
@@ -728,13 +789,18 @@ export function registerTaskCommand(program: Command) {
           provider?: string;
           removeLabel?: string[];
           status?: string;
+          timezone?: string;
           user?: string;
           visibility?: string;
         },
       ) => {
         let visibility: TaskVisibility | undefined;
+        let automation: TaskAutomationInput | undefined;
+        let boundDeviceId: string | null | undefined;
         try {
           visibility = parseVisibility(options.visibility);
+          automation = toEditAutomation(options);
+          boundDeviceId = resolveDeviceFlag(options.device, { allowClear: true });
         } catch (error) {
           log.error((error as Error).message);
           process.exitCode = 1;
@@ -759,18 +825,31 @@ export function registerTaskCommand(program: Command) {
         if (options.priority) input.priority = Number.parseInt(options.priority, 10);
         if (options.project !== undefined)
           input.projectId = options.project === 'null' ? null : options.project;
-        if (options.heartbeatInterval)
-          input.heartbeatInterval = Number.parseInt(options.heartbeatInterval, 10);
+        if (automation) Object.assign(input, automation);
         if (options.heartbeatTimeout !== undefined) {
           const val = Number.parseInt(options.heartbeatTimeout, 10);
           input.heartbeatTimeout = val === 0 ? null : val;
         }
         // Deep-merged into config, so checkpoint / review / execution keys survive.
-        const configPatch = toModelConfigPatch(options);
-        if (configPatch) input.configPatch = configPatch;
+        const modelPatch = toModelConfigPatch(options);
+        if (modelPatch || boundDeviceId !== undefined) {
+          input.configPatch = {
+            ...modelPatch,
+            // Only the device axis: a pinned working directory or repos stay.
+            ...(boundDeviceId !== undefined && { execution: { boundDeviceId } }),
+          };
+        }
         const hasFieldEdits = Object.keys(input).length > 1;
 
-        const validStatuses = ['backlog', 'running', 'paused', 'completed', 'failed', 'canceled'];
+        const validStatuses = [
+          'backlog',
+          'running',
+          'scheduled',
+          'paused',
+          'completed',
+          'failed',
+          'canceled',
+        ];
         if (options.status && !validStatuses.includes(options.status)) {
           log.error(
             `Invalid status "${options.status}". Must be one of: ${validStatuses.join(', ')}`,

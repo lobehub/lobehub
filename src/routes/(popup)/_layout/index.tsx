@@ -16,7 +16,11 @@ import { topicSelectors } from '@/store/chat/selectors';
 import PopupTitleBar from './TitleBar';
 
 const styles = stylex.create({
-  container: { backgroundColor: cssVar.colorBgContainer, backgroundImage: 'none' },
+  container: {
+    '--conversation-viewport-bg': cssVar.colorBgContainer,
+    'backgroundColor': cssVar.colorBgContainer,
+    'backgroundImage': 'none',
+  },
 });
 
 const PopupLayout: FC = () => {

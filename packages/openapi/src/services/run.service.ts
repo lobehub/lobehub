@@ -16,7 +16,6 @@ import {
   createStreamEventManager,
 } from '@/server/modules/AgentRuntime/factory';
 import type { IAgentStateManager, IStreamEventManager } from '@/server/modules/AgentRuntime/types';
-import { assertLegacyOperation } from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { assertOperationVisibleToCaller } from '@/server/routers/lambda/_helpers/operationReadGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { bridgeLegacyResumeToSourceIntervention } from '@/server/routers/lambda/aiAgent/exec';
@@ -40,6 +39,12 @@ import {
   TopicStartReservationError,
 } from '@/server/services/aiAgent/topicStartReservation';
 import { FileService } from '@/server/services/file';
+import {
+  heldCalls,
+  requestOfTurn,
+  untilDecided,
+  untilStopped,
+} from '@/server/services/goAgentRuntime/turn/publicRun';
 import { createHeteroTraceRecorder } from '@/server/services/heterogeneousAgent/finalizeTrace';
 import { redisService } from '@/server/services/redis';
 
@@ -256,7 +261,7 @@ export class RunRestService extends BaseService {
    * in. Ids are not bearer tokens: anything else is a 404, so the API does not
    * confirm which runs exist.
    */
-  async requireRun(id: string, options?: { legacyRuntime?: boolean }): Promise<AgentOperationItem> {
+  async requireRun(id: string): Promise<AgentOperationItem> {
     await assertOperationVisibleToCaller({
       db: this.db,
       operationId: id,
@@ -272,13 +277,12 @@ export class RunRestService extends BaseService {
     if (!row || (row.workspaceId ?? undefined) !== this.workspaceId) {
       throw this.createNotFoundError('Run not found');
     }
-    if (options?.legacyRuntime) assertLegacyOperation(row);
     return row;
   }
 
   /** {@link requireRun}, plus `use` access to the run's agent for writes. */
-  private async requireWritableRun(id: string, options?: { allowTurn?: boolean }) {
-    const row = await this.requireRun(id, { legacyRuntime: !options?.allowTurn });
+  private async requireWritableRun(id: string) {
+    const row = await this.requireRun(id);
     await assertCanUseOperationAgent({
       db: this.db,
       operationId: id,
@@ -288,9 +292,21 @@ export class RunRestService extends BaseService {
     return row;
   }
 
-  loadState(id: string) {
-    if (isGoOperation(id)) return Promise.resolve(null);
-    return this.stateManager.loadAgentState(id).catch(() => null);
+  /** The live state of a run. Of one on the Go engine, only what it waits for. */
+  async loadState(row: AgentOperationItem): Promise<AgentState | null> {
+    if (!isGoOperation(row.id)) {
+      return this.stateManager.loadAgentState(row.id).catch(() => null);
+    }
+    if (row.status !== 'waiting_for_human') return null;
+    const held = await heldCalls(this.db, row);
+    return {
+      pendingToolMessageIds: Object.fromEntries(
+        held.map(({ call, messageId }) => [call.id, messageId]),
+      ),
+      pendingToolsCalling: held.map(({ call }) => call),
+      // Every call is decided, so the run is about to go on.
+      status: held.length > 0 ? row.status : 'running',
+    } as AgentState;
   }
 
   /**
@@ -539,13 +555,13 @@ export class RunRestService extends BaseService {
 
   async getRun(id: string): ServiceResult<Run> {
     const row = await this.requireRun(id);
-    return this.toRun(row, await this.loadState(id));
+    return this.toRun(row, await this.loadState(row));
   }
 
   /** The run plus the interventions it waits on, read together for the event stream. */
   async snapshot(id: string): Promise<{ interventions: RunIntervention[]; run: Run }> {
-    const row = await this.requireRun(id, { legacyRuntime: true });
-    const state = await this.loadState(id);
+    const row = await this.requireRun(id);
+    const state = await this.loadState(row);
     return { interventions: pendingInterventionsOf(state), run: await this.toRun(row, state) };
   }
 
@@ -634,8 +650,8 @@ export class RunRestService extends BaseService {
 
   async cancelRun(id: string): ServiceResult<CancelRunResult> {
     // interruptTask also handles Go operations through the authenticated host.
-    const row = await this.requireWritableRun(id, { allowTurn: true });
-    const state = await this.loadState(id);
+    const row = await this.requireWritableRun(id);
+    const state = await this.loadState(row);
     const status = await this.resolveStatus(row, state);
     if (TERMINAL_RUN_STATUSES.includes(status)) return { cancelled: false, id, status };
 
@@ -684,6 +700,7 @@ export class RunRestService extends BaseService {
         if (!result.success) {
           throw this.createConflictError('The run could not be cancelled; try again.');
         }
+        if (isGoOperation(id) && status === 'waiting_for_human') await untilStopped(this.db, id);
       }
       if (isHeteroCallerToolRun(row)) await redisService.heteroCallerTools.clear(id);
     }
@@ -694,8 +711,8 @@ export class RunRestService extends BaseService {
   // ==================== Interventions ====================
 
   async listInterventions(id: string): ServiceResult<{ items: RunIntervention[] }> {
-    await this.requireRun(id, { legacyRuntime: true });
-    return { items: pendingInterventionsOf(await this.loadState(id)) };
+    const row = await this.requireRun(id);
+    return { items: pendingInterventionsOf(await this.loadState(row)) };
   }
 
   async resolveIntervention(
@@ -704,7 +721,7 @@ export class RunRestService extends BaseService {
     body: ResolveRunInterventionRequest,
   ): ServiceResult<ResolveRunInterventionResult> {
     const row = await this.requireWritableRun(id);
-    const state = await this.loadState(id);
+    let state = await this.loadState(row);
     const intervention = pendingInterventionsOf(state).find((item) => item.id === interventionId);
     if (!intervention || !row.topicId) {
       throw this.createNotFoundError('No pending intervention with this id on the run');
@@ -762,6 +779,7 @@ export class RunRestService extends BaseService {
             },
           };
 
+    if (isGoOperation(id)) state = { ...state!, ...(await requestOfTurn(row)) };
     const aiAgentService = this.aiAgentService();
     const dispatchContext = {
       aiAgentService,
@@ -819,9 +837,13 @@ export class RunRestService extends BaseService {
     if (!continuation?.operationId) {
       throw this.createBusinessError('The run could not be resumed');
     }
-    await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(id, {
-      [CONTINUED_BY_METADATA_KEY]: continuation.operationId,
-    });
+    // On the Go engine the run itself goes on. One that names itself as the next would send whoever
+    // follows that link in circles.
+    if (continuation.operationId === id) await untilDecided(this.db, toolMessageId);
+    else
+      await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(id, {
+        [CONTINUED_BY_METADATA_KEY]: continuation.operationId,
+      });
     this.log('info', 'Intervention resolved', {
       action: body.action,
       continuedByRunId: continuation.operationId,
@@ -841,7 +863,8 @@ export class RunRestService extends BaseService {
     const notWaiting = () =>
       this.createConflictError('The run is not waiting for results of your tools');
     if (isHeteroCallerToolRun(row)) return this.submitHeteroToolResults(row, body, notWaiting);
-    if (!row.topicId) throw notWaiting();
+    // The Go engine starts no run with tools of its caller.
+    if (!row.topicId || isGoOperation(id)) throw notWaiting();
     const images = await this.resolveToolResultImages(body.results);
     let resumed: Awaited<ReturnType<typeof resumeParkedClientTools>>;
     try {
@@ -933,6 +956,10 @@ export class RunRestService extends BaseService {
   }
 
   // ==================== Context ====================
+
+  private runFinishedConflict() {
+    return this.createConflictError('The run has finished; start a new run with its context');
+  }
 
   private heteroContextConflict() {
     return this.createConflictError(
@@ -1054,11 +1081,16 @@ export class RunRestService extends BaseService {
   ): ServiceResult<ReplaceRunContextResult> {
     const row = await this.requireWritableRun(id);
     if (isAgentOperationSettled(row.status)) {
-      throw this.createConflictError('The run has finished; start a new run with its context');
+      throw this.runFinishedConflict();
     }
     if (isHeteroCallerToolRun(row)) throw this.heteroContextConflict();
     if (row.chatGroupId) throw this.createConflictError('Contexts are not supported on group runs');
     await this.storeContexts(id, body.contexts);
+    // The Go engine ends a run on its own, and dropped what was stored for it when it did.
+    if (isGoOperation(id) && isAgentOperationSettled((await this.requireRun(id)).status)) {
+      await redisService.agentRunContext.discard(id);
+      throw this.runFinishedConflict();
+    }
     this.log('info', 'Run context replaced', { count: body.contexts.length, operationId: id });
     return { id, state: 'next_call' };
   }
@@ -1084,7 +1116,7 @@ export class RunRestService extends BaseService {
     id: string,
     body: QueueRunMessageRequest,
   ): ServiceResult<QueueRunMessageResult> {
-    const row = await this.requireWritableRun(id, { allowTurn: true });
+    const row = await this.requireWritableRun(id);
     const scope = this.queueScope(row);
     await assertCanUseAgentRunConversation({
       db: this.db,
@@ -1146,7 +1178,7 @@ export class RunRestService extends BaseService {
     id: string,
     messageId: string,
   ): ServiceResult<RemoveRunQueuedMessageResult> {
-    const row = await this.requireWritableRun(id, { allowTurn: true });
+    const row = await this.requireWritableRun(id);
     const { removed, state } = await withdrawFollowUp(
       { db: this.db, workspaceId: this.workspaceId },
       this.queueScope(row),

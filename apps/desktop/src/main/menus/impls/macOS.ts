@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import { DOWNLOAD_URL, GITHUB, GITHUB_ISSUES, OFFICIAL_SITE } from '@lobechat/const/url';
@@ -9,6 +10,7 @@ import { isDev } from '@/const/env';
 import { HETERO_AGENT_DIR } from '@/const/heteroAgent';
 import NotificationCtr from '@/controllers/NotificationCtr';
 import SystemController from '@/controllers/SystemCtr';
+import { nativeViewerAppPath, openNativeViewer } from '@/modules/streaming/native/spawnHelper';
 
 import { buildDockMenuTemplate, buildTrayMenuTemplate } from '../trayMenu';
 import type { ContextMenuData, IMenuPlatform, MenuOptions } from '../types';
@@ -70,6 +72,22 @@ export class MacOSMenu extends BaseMenuPlatform implements IMenuPlatform {
 
   // --- Private methods: define menu templates and logic ---
 
+  /**
+   * LobeHub Remote, the native app that lists the person's computers, lives inside LobeHub.app:
+   * opened from here, as Xcode's app menu opens its Simulator. Left out of builds without it.
+   */
+  private getRemoteAppMenuItems(t: (key: string) => string): MenuItemConstructorOptions[] {
+    if (!process.resourcesPath) return [];
+    const remoteApp = nativeViewerAppPath(process.resourcesPath);
+    if (!existsSync(remoteApp)) return [];
+    return [
+      {
+        click: () => openNativeViewer([remoteApp], (message) => console.warn(message)),
+        label: t('macOS.openRemote'),
+      },
+    ];
+  }
+
   private getAppMenuTemplate(options?: MenuOptions): MenuItemConstructorOptions[] {
     const appName = app.getName();
     const showDev = isDev || options?.showDevItems;
@@ -102,6 +120,7 @@ export class MacOSMenu extends BaseMenuPlatform implements IMenuPlatform {
             },
             label: t('macOS.preferences'),
           },
+          ...this.getRemoteAppMenuItems(t),
           { type: 'separator' },
           {
             label: t('macOS.services'),

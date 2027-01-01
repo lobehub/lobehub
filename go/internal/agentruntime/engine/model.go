@@ -202,6 +202,10 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 			return t.assemble(ctx, messages, summary, true)
 		}
 	}
+	if built.Reset != nil && !summary && t.trial == nil && t.Steps == 1 && plan.start.GetContext().GetFresh() {
+		// The host logs it when it builds the first request.
+		t.logReset(built.Reset, replay.denied)
+	}
 	accounting := agentruntime.RequestTokens(built.Messages, offer.Tools)
 	if t.trial != nil {
 		t.trial.accounting, t.trial.output = accounting, t.payload(built.Messages, offer, params).Get("max_tokens")

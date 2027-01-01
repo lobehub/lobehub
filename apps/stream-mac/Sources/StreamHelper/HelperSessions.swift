@@ -148,11 +148,14 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     log?("stream session \(session.id): opened by \(session.peer), \(servers.count) ICE server(s)")
 
     let sessionId = session.id, peer = session.peer
+    let interfaces = rtc.interfaces
     rtc.onLocalDescription = { [send] sdp, type in
+      let sdp = interfaces.preferEthernet(sdp: sdp)
       send(StreamSignal(kind: type == "offer" ? "offer" : "answer",
                         payload: .object(["sdp": .string(sdp), "type": .string(type)]), sessionId: sessionId, targetDeviceId: peer))
     }
     rtc.onLocalCandidate = { [send] candidate, mid in
+      let candidate = interfaces.preferEthernet(candidate: candidate)
       send(StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]),
                         sessionId: sessionId, targetDeviceId: peer))
     }

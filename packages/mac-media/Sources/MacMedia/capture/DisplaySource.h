@@ -3,6 +3,7 @@
 #import <CoreMedia/CoreMedia.h>
 
 #include <atomic>
+#include <memory>
 #include <vector>
 
 #import "FrameSource.h"
@@ -38,10 +39,14 @@ class DisplaySource : public FrameSource {
   DisplaySource(int width, int height, uint32_t windowId = 0);
   ~DisplaySource() override;
 
-  // Set before Start(): also captures what the Mac plays, except this process's own sound.
+  // Set before Start(): preserve a popup's alpha until the caller can split it from its video.
+  void SetWindowAlpha(bool enabled) { windowAlpha_ = enabled; }
+  // Also capture what the Mac plays, except this process's own sound.
   void SetAudioHandler(PcmHandler onAudio) { onAudio_ = std::move(onAudio); }
 
   bool Start(FrameHandler onFrame, EventHandler onEvent, std::string *error) override;
+  // Reconfigure the live window stream without stopping its video or audio.
+  void ResizeWindow(int width, int height, void (^completion)(bool));
   void Refresh() override;
   void Stop() override;
 
@@ -55,6 +60,7 @@ class DisplaySource : public FrameSource {
   int width_;
   int height_;
   uint32_t windowId_;
+  bool windowAlpha_ = false;
   dispatch_queue_t queue_;
   dispatch_queue_t audioQueue_;
   id stream_ = nil;  // SCStream
@@ -64,8 +70,16 @@ class DisplaySource : public FrameSource {
   PcmHandler onAudio_;
   // Only touched on audioQueue_.
   std::vector<float> interleaved_;
+  // Encodes the last picture again a few times once it stops changing (on queue_).
+  void ScheduleSettle();
   // Only touched on queue_.
   CVPixelBufferRef last_ = nullptr;
+  // Shared with the settle frames still waiting on queue_, so one that fires after Stop() does nothing.
+  struct Settle {
+    uint64_t generation = 0;
+    bool live = true;
+  };
+  std::shared_ptr<Settle> settle_ = std::make_shared<Settle>();
   // Written on queue_, also read on audioQueue_.
   std::atomic<bool> running_{false};
 };

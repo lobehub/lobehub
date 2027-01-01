@@ -1,32 +1,32 @@
-import { createStaticStyles, keyframes } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
-const pulse = keyframes`
-  0%,
-  100% {
-    opacity: 1;
-  }
+const pulse = stylex.keyframes({
+  '0%, 100%': { opacity: 1 },
+  '50%': { opacity: 0.6 },
+});
 
-  50% {
-    opacity: 0.6;
-  }
-`;
-
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  card: css`
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorFillQuaternary};
-    animation: ${pulse} 1.5s ease-in-out infinite;
-  `,
-  grid: css`
-    display: grid;
-    gap: ${densityVars.sectionGap};
-    padding-block: ${densityVars.contentGap};
-    padding-inline: 24px;
-  `,
-}));
+const styles = stylex.create({
+  card: {
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+    animationName: pulse,
+    animationDuration: '1.5s',
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+  },
+  grid: {
+    display: 'grid',
+    gap: densityTokens['--lobe-density-section-gap'],
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: '24px',
+  },
+});
 
 interface MasonrySkeletonProps {
   columnCount: number;
@@ -44,19 +44,17 @@ const MasonryViewSkeleton = memo<MasonrySkeletonProps>(({ columnCount }) => {
 
   return (
     <div
-      className={styles.grid}
-      style={{
+      {...sx(styles.grid, {
         gridTemplateColumns: `repeat(${columnCount}, 1fr)`,
-      }}
+      })}
     >
       {Array.from({ length: itemCount }).map((_, index) => (
         <div
-          className={styles.card}
           key={index}
-          style={{
+          {...sx(styles.card, {
             height: heights[index % heights.length],
             opacity: getOpacity(index),
-          }}
+          })}
         />
       ))}
     </div>

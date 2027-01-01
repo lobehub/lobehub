@@ -40,15 +40,9 @@ vi.mock('@/features/Settings/features/SettingHeader', () => ({
   ),
 }));
 
-const createWrapper = (enableBusinessFeatures = false) => {
+const createWrapper = (serverConfig: Record<string, boolean> = {}) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider
-      createStore={() =>
-        initServerConfigStore(
-          enableBusinessFeatures ? { serverConfig: { enableBusinessFeatures: true } as any } : {},
-        )
-      }
-    >
+    <Provider createStore={() => initServerConfigStore({ serverConfig: serverConfig as any })}>
       {children}
     </Provider>
   );
@@ -58,13 +52,13 @@ const createWrapper = (enableBusinessFeatures = false) => {
 
 const initialUserStoreState = useUserStore.getState();
 
-const renderPage = (options: { enableBusinessFeatures?: boolean } = {}) => {
+const renderPage = (options: { enableBusinessFeatures?: boolean; enableGoApi?: boolean } = {}) => {
   useUserStore.setState({
     isUserStateInit: true,
     updateLab: vi.fn(),
   });
 
-  return render(<Page />, { wrapper: createWrapper(options.enableBusinessFeatures) });
+  return render(<Page />, { wrapper: createWrapper(options) });
 };
 
 afterEach(() => {
@@ -170,6 +164,15 @@ describe('Labs settings page', () => {
     expect(screen.queryByText('features.agentProviderBinding.title')).toBeNull();
   });
 
+  it('offers the API service in Go only where there is one', () => {
+    renderPage();
+    expect(screen.queryByText('features.goApi.title')).toBeNull();
+    cleanup();
+
+    renderPage({ enableGoApi: true });
+    expect(screen.getByText('features.goApi.title')).toBeDefined();
+  });
+
   it('labels every experiment with a maturity stage tag', () => {
     renderPage();
 
@@ -179,7 +182,7 @@ describe('Labs settings page', () => {
     // rather than a literal, so adding an experiment does not fail this test for
     // the wrong reason.
     expect(alphaTags.length + betaTags.length).toBe(
-      LAB_FEATURES.filter((feature) => !feature.workspaceOnly).length,
+      LAB_FEATURES.filter((feature) => !feature.workspaceOnly && !feature.goApiOnly).length,
     );
   });
 

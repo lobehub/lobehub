@@ -68,6 +68,8 @@ type lobehub struct {
 	gate         string
 	provider     http.HandlerFunc
 	model        string
+	// last is what the next worker does before its end.
+	last func()
 
 	mu     sync.Mutex
 	bodies []string
@@ -131,7 +133,7 @@ func newLobehub(t *testing.T) *lobehub {
 	env := map[string]string{"KEY_VAULTS_SECRET": secret}
 	l.config = Config{
 		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(), RPCToken: rand.Text() + rand.Text(),
-		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0", Slots: 4,
+		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0",
 		Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
 	}
@@ -227,7 +229,11 @@ func (l *lobehub) worker() *worker {
 	server := httptest.NewServer(n.Handler())
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &worker{Node: n, url: server.URL, kill: cancel, done: make(chan struct{})}
-	go func() { defer close(w.done); n.Run(ctx) }()
+	last := l.last
+	if last == nil {
+		last = func() {}
+	}
+	go func() { defer close(w.done); n.Run(ctx, last) }()
 	l.t.Cleanup(func() { cancel(); <-w.done; server.Close(); ok(l.t, n.Close()) })
 	w.client = agentruntimev1connect.NewTurnServiceClient(server.Client(), server.URL, connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
@@ -487,10 +493,51 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	}
 }
 
+// Calls for turns of other workers still come to one that has no turn left.
+func TestAWorkerThatIsDoneStillAsksTheOthers(t *testing.T) {
+	l := newLobehub(t)
+	answering := make(chan struct{})
+	goOn := sync.OnceFunc(func() { close(answering) })
+	defer goOn()
+	l.provider = func(w http.ResponseWriter, _ *http.Request) {
+		send(w, `"delta":{"content":"Let me add."}`)
+		<-answering
+		send(w, `"delta":{},"finish_reason":"stop"`)
+		finish(w)
+	}
+	idle, left := make(chan struct{}), make(chan struct{})
+	leave := sync.OnceFunc(func() { close(left) })
+	defer leave()
+	l.last = func() { close(idle); <-left }
+	first := l.worker()
+	l.last = nil
+	first.Drain()
+	<-idle
+	second := l.worker()
+	_, err := first.client.Start(t.Context(), l.request())
+	ok(t, err)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		view, err := first.client.GetView(t.Context(), &agentruntimev1.GetViewRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Visibility: "owner"})
+		ok(t, err)
+		if strings.Contains(view.String(), "Let me add.") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the worker cannot say what the turn did", view)
+		}
+	}
+	leave()
+	<-first.done
+	goOn()
+	l.finished()
+	second.Drain()
+	<-second.done
+}
+
 func TestConfig(t *testing.T) {
 	good := Config{
 		HostURL: "http://host", RPCURL: "http://host:3313", GatewayURL: "https://gate",
-		ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), RPCToken: strings.Repeat("c", 32), Slots: 1,
+		ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), RPCToken: strings.Repeat("c", 32),
 	}
 	ok(t, good.check())
 	for name, change := range map[string]func(*Config){
@@ -502,7 +549,6 @@ func TestConfig(t *testing.T) {
 		"short token":   func(c *Config) { c.ServiceToken = "a" },
 		"one token":     func(c *Config) { c.GatewayToken = c.ServiceToken },
 		"a WebSocket":   func(c *Config) { c.GatewayURL = "wss://gate" },
-		"no slots":      func(c *Config) { c.Slots = 0 },
 		"release":       func(c *Config) { c.Release = "a|b" },
 	} {
 		c := good

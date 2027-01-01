@@ -7,6 +7,34 @@ import StreamProtocol
 import Testing
 @testable import StreamHelper
 
+@Test func viewerGetsBothIceEndpointsBeforeOpeningCapture() async throws {
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "test.app")))
+  defer { app.close() }
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  try await eventually(5) {
+    received.messages.contains { $0.type == "stats" && $0.network?.local == "127.0.0.1" && $0.network?.remote == "127.0.0.1" }
+  }
+}
+
 @Test func aViewerAppOpensAnotherMacAndGetsItsDesktop() async throws {
   let relay = FakeRelay()
   let viewers = HelperViewers(send: { relay.fromViewer($0) })
@@ -35,6 +63,12 @@ import Testing
   try await eventually(10) { received.messages.contains { $0.type == "control" && String(data: $0.message!.data, encoding: .utf8)!.contains("sources") } }
   app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"select","source":{"kind":"display"}}"#.utf8))).frame())
   try await eventually(15) { received.keyframes > 0 }
+  try await eventually(5) {
+    received.messages.contains {
+      guard let data = $0.message?.data, case let .encoder(report) = StreamProtocol.parseControl(data) else { return false }
+      return report.video != nil && report.ceiling != nil
+    }
+  }
   #expect(received.messages.contains { $0.type == "state" && $0.state == "connected" })
   #expect(received.messages.contains { $0.type == "link" })
 
@@ -401,50 +435,74 @@ private final class PopOuts: @unchecked Sendable {
   var all: [HelperViewers.PopOut] { lock.withLock { items } }
 }
 
-@Test func theViewerHearsWhenSomeoneIsUsingTheStreamedMac() async throws {
+/// Someone touching the streamed Mac once kept the viewer's windows behind, which looked broken.
+@Test func theViewersWindowComesInFrontWhileSomeoneUsesTheStreamedMac() async throws {
+  let windows = try TestWindows(count: 1)
+  defer { windows.stop() }
+  let w1 = UInt32(try #require(windows.ids.first))
   let relay = FakeRelay()
   let viewers = HelperViewers(send: { relay.fromViewer($0) })
   viewers.bindAddress = "127.0.0.1"
-  let someoneHere = SomeoneHere()
+  let raised = Raised()
   let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
-    var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
-    options.localActive = { someoneHere.value }
+    var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in UnpostedInput() })
+    options.focusWindow = { raised.add($0) }
     return options
   })
   sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
   let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
   let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
   defer { server.close() }
-  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "whole")))
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "proxy")))
   let received = Received()
   app.onFrame = { received.add($0) }
   app.start()
   defer { app.close() }
-  func activity() -> [Bool] {
-    received.messages.compactMap { message in
-      guard message.type == "control", let data = message.message?.data, case let .peerActivity(a)? = StreamProtocol.parseControl(data) else { return nil }
-      return a.active
-    }
+  func send(_ type: String, _ json: String) { app.send(ViewerLinkMessage(type: type, message: JSONObject(Data(json.utf8))).frame()) }
+  /// A pointer move of no distance: hardware input on this Mac that the publisher did not post.
+  func touchThisMac() {
+    let here = CGEvent(source: nil)?.location ?? .zero
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: here, mouseButton: .left)?.post(tap: .cghidEventTap)
   }
-  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false).frame())
   try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
-  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true}}"#.utf8))).frame())
-  someoneHere.value = true
-  try await eventually(5) { activity() == [true] }
-  someoneHere.value = false
-  try await eventually(5) { activity() == [true, false] }
+  send("control", #"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"windows":true}"#)
+  send("control", #"{"type":"open-window","windowId":\#(w1)}"#)
+  try await eventually(15) { windowFrames(received, w1).contains { $0.key } }
+
+  raised.clear()
+  touchThisMac()
+  send("control", #"{"type":"focus-window","windowId":\#(w1)}"#)
+  try await eventually(2) { raised.all == [w1] }
+
+  raised.clear()
+  touchThisMac()
+  send("input", #"{"t":"mouse","s":1,"button":"left","phase":"down","x":0.5,"y":0.5,"windowId":\#(w1)}"#)
+  try await eventually(2) { !raised.all.isEmpty }
+  #expect(Set(raised.all) == [w1])
 }
 
-private final class SomeoneHere: @unchecked Sendable {
+private final class Raised: @unchecked Sendable {
   private let lock = NSLock()
-  private var current = false
-  var value: Bool {
-    get { lock.withLock { current } }
-    set { lock.withLock { current = newValue } }
-  }
+  private var ids: [UInt32] = []
+  func add(_ id: UInt32) { lock.withLock { ids.append(id) } }
+  func clear() { lock.withLock { ids = [] } }
+  var all: [UInt32] { lock.withLock { ids } }
+}
+
+/// Takes the viewer's input without posting it to this Mac.
+private final class UnpostedInput: PointerKeyboard {
+  func move(x: Double, y: Double) {}
+  func button(_ button: InputMessage.Mouse.Button, down: Bool, x: Double, y: Double) {}
+  func wheel(dx: Double, dy: Double, x: Double, y: Double, phase: InputMessage.Wheel.Phase?, momentum: InputMessage.Wheel.Momentum?) {}
+  func gesture(_ gesture: InputMessage.Gesture, x: Double, y: Double) {}
+  func key(_ keyCode: UInt16, down: Bool) {}
+  func close() {}
 }
 
 @Test func newWindowsOfAStreamedAppAreAnnouncedAndItsPanelsBelongToTheirWindow() async throws {
@@ -495,6 +553,18 @@ private final class SomeoneHere: @unchecked Sendable {
   try await eventually(10) { opened().contains { $0.window.id == panel } }
   #expect(opened().first { $0.window.id == panel }?.parentId == Int(w1))
 
+  // A short-lived popup can close before a proxy even asks for its video.
+  func closed(_ id: Int) -> Bool {
+    received.messages.contains { message in
+      guard message.type == "control", let data = message.message?.data,
+            case let .windowClosed(ref)? = StreamProtocol.parseControl(data) else { return false }
+      return ref.windowId == id
+    }
+  }
+  windows.close(panel)
+  try await eventually(5) { closed(panel) }
+  #expect(!closed(Int(w1)))
+
   // Where the windows are: on a virtual display, or in place where it cannot move them (a locked screen).
   #expect(received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains("window-placement") })
 
@@ -503,9 +573,7 @@ private final class SomeoneHere: @unchecked Sendable {
 
   // The person there takes the windows back: they stop streaming here.
   sessions.takeBackWindows()
-  try await eventually(10) {
-    received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"window-closed""#) }
-  }
+  try await eventually(10) { closed(Int(w1)) }
 }
 
 /// The test windows as an app of its own bundle id, started from a temporary folder.
@@ -644,4 +712,20 @@ private func withProxyPair(installed: Bool = false, _ body: (BundledTestWindows,
     try await eventually(10) { replies(ra).count == 3 }
     #expect(replies(ra).last?.launchFailure == .missing)
   }
+}
+
+@Test func lateMenuMetadataCannotReviveAClosedVideoRoute() {
+  let session = HelperViewerSession(id: "test", peer: "mac", relayOnly: false)
+  let proxy = NSObject()
+  session.windowLinks[42] = [ObjectIdentifier(proxy)]
+  var menu = ControlMessage.WindowStream(windowId: 42, ssrc: 8, codec: .hevc, width: 2, height: 2)
+  #expect(session.receive(menu))
+  menu.alpha = WindowAlpha.pack([0, 128, 255, 0])
+  #expect(!session.receive(menu)) // no keyframe request for a mask update
+  #expect(session.stream(for: 42)?.alpha == menu.alpha)
+  session.forgetWindow(42)
+  #expect(!session.receive(menu))
+  #expect(session.stream(for: 42) == nil)
+  session.windowLinks[42] = [ObjectIdentifier(proxy)]
+  #expect(session.receive(menu))
 }
