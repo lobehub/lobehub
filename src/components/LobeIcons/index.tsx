@@ -6,7 +6,8 @@ import type {
   ProviderCombine as LobeProviderCombine,
   ProviderIcon as LobeProviderIcon,
 } from '@lobehub/icons';
-import { Avatar, Skeleton, Tag } from '@lobehub/ui';
+import { Avatar, Center, cssVar, Icon, Skeleton, Tag } from '@lobehub/ui';
+import { HatGlasses } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { lazy, Suspense } from 'react';
 
@@ -50,8 +51,54 @@ const BrandingModelAvatar = ({
   />
 );
 
+/**
+ * Id prefix of models offered under a codename while their vendor stays undisclosed, such as
+ * `stealth-cyber-v1`. Checked before the brand keywords, so an id never shows a vendor's mark.
+ */
+const ANONYMOUS_MODEL_PREFIX = 'stealth-';
+
+const isAnonymousModel = (model?: string) =>
+  !!model && model.toLowerCase().startsWith(ANONYMOUS_MODEL_PREFIX);
+
+/** An incognito mark, standing in for the vendor mark of an anonymous model. */
+const AnonymousModelIcon = ({
+  className,
+  shape = 'circle',
+  size = ICONS_DEFAULT_SIZE,
+  style,
+  type = 'avatar',
+}: ComponentProps<typeof LobeModelIcon>) => {
+  if (type !== 'avatar')
+    return (
+      <Icon
+        className={className}
+        color={cssVar.colorTextSecondary}
+        icon={HatGlasses}
+        size={size}
+        style={style}
+      />
+    );
+
+  return (
+    <Center
+      className={className}
+      flex={'none'}
+      height={size}
+      width={size}
+      style={{
+        background: cssVar.colorFillSecondary,
+        borderRadius: shape === 'circle' ? '50%' : Math.floor(size * 0.1),
+        ...style,
+      }}
+    >
+      <Icon color={cssVar.colorTextSecondary} icon={HatGlasses} size={size * 0.7} />
+    </Center>
+  );
+};
+
 export const ModelIcon = (props: ComponentProps<typeof LobeModelIcon>) => {
   if (isBrandingModel(props.model)) return <BrandingModelAvatar {...props} />;
+  if (isAnonymousModel(props.model)) return <AnonymousModelIcon {...props} />;
 
   const size = props.size ?? DEFAULT_SIZE;
   return (
@@ -75,6 +122,15 @@ export const ModelTag = (props: ComponentProps<typeof LobeModelTag>) => {
     const { model, type: _type, ...rest } = props;
     return (
       <Tag icon={<BrandingModelAvatar model={model} />} {...rest}>
+        {model}
+      </Tag>
+    );
+  }
+
+  if (isAnonymousModel(props.model)) {
+    const { model, type = 'mono', ...rest } = props;
+    return (
+      <Tag icon={<AnonymousModelIcon model={model} type={type} />} {...rest}>
         {model}
       </Tag>
     );

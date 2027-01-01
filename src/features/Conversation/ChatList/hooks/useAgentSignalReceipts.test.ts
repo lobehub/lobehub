@@ -3,9 +3,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { createElement } from 'react';
 import { SWRConfig } from 'swr';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getTopicsStatus, subscribeRealtimeTopic, subscribeTopicsStatus } from '@/libs/realtime';
 import { cacheScope } from '@/libs/replica';
+import { setReplicaLivePort } from '@/libs/replica/live';
 import { agentSignalService } from '@/services/agentSignal';
 import { useAgentSignalStore } from '@/store/agentSignal';
 import { initialState } from '@/store/agentSignal/initialState';
@@ -71,6 +73,30 @@ describe('useAgentSignalReceipts', () => {
     vi.spyOn(cacheScope, 'canPersist').mockReturnValue(false);
     vi.spyOn(cacheScope, 'canHydrate').mockReturnValue(false);
   });
+
+  afterEach(() => {
+    setReplicaLivePort({
+      getStatus: getTopicsStatus,
+      subscribe: subscribeRealtimeTopic,
+      subscribeStatus: subscribeTopicsStatus,
+    });
+  });
+
+  /** Push is live; `notify()` delivers an Agent Signal notice to whoever listens. */
+  const livePush = () => {
+    const handlers = new Set<() => void>();
+    setReplicaLivePort({
+      getStatus: () => 'live',
+      subscribe: (topic, handler) => {
+        if (topic.kind !== 'user' || topic.topic !== 'agentsignal') return () => {};
+        const run = () => handler({ kind: 'user', topic: 'agentsignal' });
+        handlers.add(run);
+        return () => handlers.delete(run);
+      },
+      subscribeStatus: () => () => {},
+    });
+    return { notify: () => handlers.forEach((run) => run()) };
+  };
 
   const renderReceiptsHook = (input: Parameters<typeof useAgentSignalReceipts>[0]) =>
     renderHook(() => useAgentSignalReceipts(input), { wrapper });
@@ -559,6 +585,65 @@ describe('useAgentSignalReceipts', () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(callsAtTimeout + 1);
+  });
+
+  it('re-reads at once when an Agent Signal notice arrives', async () => {
+    vi.useFakeTimers();
+    const push = livePush();
+    vi.mocked(agentSignalService.listReceipts).mockResolvedValue({
+      cursor: undefined,
+      receipts: [receipt],
+    });
+
+    renderReceiptsHook({
+      agentId: 'agent-1',
+      displayMessages: [],
+      enabled: true,
+      topicId: 'topic-1',
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      push.notify();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(2);
+    expect(agentSignalService.listReceipts).toHaveBeenLastCalledWith({
+      agentId: 'agent-1',
+      limit: 20,
+      sinceCreatedAt: 1_700_000,
+      topicId: 'topic-1',
+    });
+  });
+
+  it('stops the short poll while push is live: receipts are announced', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(0));
+    livePush();
+    vi.mocked(agentSignalService.listReceipts).mockResolvedValue({
+      cursor: undefined,
+      receipts: [],
+    });
+
+    renderReceiptsHook({
+      agentId: 'agent-1',
+      displayMessages: [],
+      enabled: true,
+      topicId: 'topic-1',
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+    });
+
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(1);
   });
 
   it('reads the full head again when a topic is reopened', async () => {

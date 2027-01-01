@@ -1,8 +1,10 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
 
 import { createCodexJwtFile } from '@lobechat/heterogeneous-agents/spawn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hydrateJwtFromFile, JWT_FILE_ENV } from '../auth/envJwt';
 import { createOperationTokenRenewal } from './OperationTokenRenewal';
 
 vi.mock('./logger', () => ({ log: { warn: vi.fn() } }));
@@ -16,6 +18,7 @@ const operationToken = (expiresAt: number) =>
   token({ exp: Math.floor(expiresAt / 1000), purpose: 'hetero-operation' });
 
 const originalJwt = process.env.LOBEHUB_JWT;
+const originalJwtFile = process.env[JWT_FILE_ENV];
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -26,6 +29,8 @@ afterEach(() => {
   vi.useRealTimers();
   if (originalJwt === undefined) delete process.env.LOBEHUB_JWT;
   else process.env.LOBEHUB_JWT = originalJwt;
+  if (originalJwtFile === undefined) delete process.env[JWT_FILE_ENV];
+  else process.env[JWT_FILE_ENV] = originalJwtFile;
 });
 
 /**
@@ -58,6 +63,72 @@ describe('createOperationTokenRenewal', () => {
     expect(process.env.LOBEHUB_JWT).toBe(renewed[1]);
 
     renewal.stop();
+  });
+
+  it('exposes a 0600 LOBEHUB_JWT_FILE to all spawned agents, refreshes it on renewal, and cleans up on stop', async () => {
+    delete process.env[JWT_FILE_ENV];
+    const initial = operationToken(NOW + 4 * HOUR);
+    const renewed1 = operationToken(NOW + 7 * HOUR);
+    const renewed2 = operationToken(NOW + 10 * HOUR);
+    process.env.LOBEHUB_JWT = initial;
+    const renew = vi
+      .fn()
+      .mockResolvedValueOnce({ jwt: renewed1 })
+      .mockResolvedValueOnce({ jwt: renewed2 });
+
+    const renewal = createOperationTokenRenewal({ operationId: 'op-1', renew });
+    const jwtFilePath = renewal.jwtFilePath!;
+    expect(jwtFilePath).toBeTruthy();
+    expect(process.env[JWT_FILE_ENV]).toBe(jwtFilePath);
+    expect(await readFile(jwtFilePath, 'utf8')).toBe(initial);
+    expect((await stat(jwtFilePath)).mode & 0o777).toBe(0o600);
+
+    // Simulate a non-Codex agent (e.g. Claude Code) whose process env is frozen at spawn time.
+    const frozenChildEnv: NodeJS.ProcessEnv = {
+      LOBEHUB_JWT: initial,
+      [JWT_FILE_ENV]: process.env[JWT_FILE_ENV],
+    };
+
+    try {
+      await vi.advanceTimersByTimeAsync(3 * HOUR);
+      await vi.waitFor(async () => expect(await readFile(jwtFilePath, 'utf8')).toBe(renewed1));
+
+      // A nested `lh` invocation inherits the frozen env and hydrates from LOBEHUB_JWT_FILE.
+      const nestedEnv1: NodeJS.ProcessEnv = { ...frozenChildEnv };
+      hydrateJwtFromFile(nestedEnv1);
+      expect(nestedEnv1.LOBEHUB_JWT).toBe(renewed1);
+
+      // Explicit opt-out (`LOBEHUB_JWT= lh ...`) still ignores the file.
+      const optOutEnv: NodeJS.ProcessEnv = { ...frozenChildEnv, LOBEHUB_JWT: '' };
+      hydrateJwtFromFile(optOutEnv);
+      expect(optOutEnv.LOBEHUB_JWT).toBe('');
+
+      await vi.advanceTimersByTimeAsync(3 * HOUR);
+      await vi.waitFor(async () => expect(await readFile(jwtFilePath, 'utf8')).toBe(renewed2));
+
+      const nestedEnv2: NodeJS.ProcessEnv = { ...frozenChildEnv };
+      hydrateJwtFromFile(nestedEnv2);
+      expect(nestedEnv2.LOBEHUB_JWT).toBe(renewed2);
+    } finally {
+      renewal.stop();
+    }
+
+    expect(process.env[JWT_FILE_ENV]).toBeUndefined();
+    await expect(stat(path.dirname(jwtFilePath))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('restores a preexisting LOBEHUB_JWT_FILE value on stop', async () => {
+    process.env[JWT_FILE_ENV] = '/tmp/preexisting-jwt';
+    process.env.LOBEHUB_JWT = operationToken(NOW + 4 * HOUR);
+    const renewal = createOperationTokenRenewal({ operationId: 'op-1', renew: vi.fn() });
+    const jwtFilePath = renewal.jwtFilePath!;
+
+    expect(process.env[JWT_FILE_ENV]).toBe(jwtFilePath);
+    expect(jwtFilePath).not.toBe('/tmp/preexisting-jwt');
+
+    renewal.stop();
+    expect(process.env[JWT_FILE_ENV]).toBe('/tmp/preexisting-jwt');
+    await expect(stat(path.dirname(jwtFilePath))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('hands the renewed token to a running Codex agent through its JWT file', async () => {
@@ -124,6 +195,7 @@ describe('createOperationTokenRenewal', () => {
   });
 
   it('leaves a desktop session token to its own refresh flow', async () => {
+    delete process.env[JWT_FILE_ENV];
     process.env.LOBEHUB_JWT = token({ exp: Math.floor((NOW + HOUR) / 1000), sub: 'user-1' });
     const renew = vi.fn();
 
@@ -131,6 +203,8 @@ describe('createOperationTokenRenewal', () => {
     await vi.advanceTimersByTimeAsync(10 * HOUR);
 
     expect(renewal.active).toBe(false);
+    expect(renewal.jwtFilePath).toBeUndefined();
+    expect(process.env[JWT_FILE_ENV]).toBeUndefined();
     expect(renew).not.toHaveBeenCalled();
   });
 

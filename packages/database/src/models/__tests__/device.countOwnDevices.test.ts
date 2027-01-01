@@ -49,9 +49,15 @@ describe('DeviceModel.countOwnDevices', () => {
     });
   });
 
-  it('counts every member’s devices in a workspace pool, private ones included', async () => {
+  it('counts only public own devices in a workspace pool and excludes private ones', async () => {
     await serverDB.insert(devices).values([
-      { deviceId: 'a', identitySource: 'machine-id', userId, workspaceId: wsId },
+      {
+        deviceId: 'a',
+        identitySource: 'machine-id',
+        userId,
+        visibility: 'public',
+        workspaceId: wsId,
+      },
       {
         deviceId: 'b',
         identitySource: 'machine-id',
@@ -63,18 +69,25 @@ describe('DeviceModel.countOwnDevices', () => {
         deviceId: 'c',
         identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
         userId,
+        visibility: 'public',
         workspaceId: wsId,
       },
       { deviceId: 'personal', identitySource: 'machine-id', userId },
     ]);
     const model = new DeviceModel(serverDB, userId, wsId);
 
-    await expect(model.countOwnDevices('b', wsId)).resolves.toEqual({
-      count: 2,
+    // Public own device already holds a counted slot.
+    await expect(model.countOwnDevices('a', wsId)).resolves.toEqual({
+      count: 1,
       registered: true,
     });
+    // Private workspace device does not count and is not registered in the public pool.
+    await expect(model.countOwnDevices('b', wsId)).resolves.toEqual({
+      count: 1,
+      registered: false,
+    });
     await expect(model.countOwnDevices('personal', wsId)).resolves.toEqual({
-      count: 2,
+      count: 1,
       registered: false,
     });
   });

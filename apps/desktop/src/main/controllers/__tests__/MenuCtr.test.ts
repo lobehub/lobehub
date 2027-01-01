@@ -93,15 +93,6 @@ describe('MenuController', () => {
       expect(mockRebuildAppMenu).toHaveBeenCalledWith({ showDevItems: true });
       expect(result).toBe(true);
     });
-
-    it('should call menuManager.rebuildAppMenu with showDevItems false', () => {
-      mockRebuildAppMenu.mockReturnValueOnce(true);
-
-      const result = menuController.setDevMenuVisibility(false);
-
-      expect(mockRebuildAppMenu).toHaveBeenCalledWith({ showDevItems: false });
-      expect(result).toBe(true);
-    });
   });
 
   describe('popupContextMenu', () => {

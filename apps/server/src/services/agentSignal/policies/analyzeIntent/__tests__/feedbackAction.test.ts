@@ -188,6 +188,7 @@ describe('feedbackActionPlanner', () => {
           judgeSatisfaction: async () => ({
             confidence: 0.9,
             evidence: [{ cue: 'test', excerpt: 'test' }],
+            labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
             reason: 'test-satisfaction-judge',
             result: 'not_satisfied',
           }),

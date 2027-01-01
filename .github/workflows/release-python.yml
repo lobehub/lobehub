@@ -1,0 +1,74 @@
+name: Release Python Package
+
+# Publishes python/lobehub to PyPI. PyPI trusts this file and the `pypi` environment by name
+# (Trusted Publishing), so there is no token, and renaming either one stops the release.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - canary
+    paths:
+      - python/lobehub/**
+      - .github/workflows/release-python.yml
+  pull_request:
+    paths:
+      - python/lobehub/**
+      - .github/workflows/release-python.yml
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Build
+        run: uv build --out-dir dist python/lobehub
+
+      # Against what is published, not the source next to it.
+      - name: Test
+        run: uv run --no-project --python 3.12 --with dist/*.whl python -m unittest discover python/lobehub/tests
+
+      - name: Check metadata
+        run: uvx twine check --strict dist/*
+
+      - name: Upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: python-dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/canary'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v7
+        with:
+          name: python-dist
+          path: dist/
+
+      # A version is published once. A push that leaves `version` as it is releases nothing.
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

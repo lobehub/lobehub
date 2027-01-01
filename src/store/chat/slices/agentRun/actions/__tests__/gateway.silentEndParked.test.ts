@@ -15,10 +15,6 @@ vi.mock('@/services/aiAgent', () => ({
   },
 }));
 
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: { getTopics: vi.fn(), interruptTask: vi.fn(), refreshGatewayToken: vi.fn() },
-}));
-
 vi.mock('@/services/message', () => ({
   messageService: { getMessages: vi.fn().mockResolvedValue([]) },
 }));
@@ -82,13 +78,27 @@ afterEach(() => {
 const MARKER = { assistantMessageId: 'ast-1', operationId: 'server-op-1' };
 
 /** A tab reconnected to a run whose topic the server still reserves for it. */
-const reconnectAndCaptureSilentEnd = async () => {
+const reconnectAndCaptureSilentEnd = async (
+  run: { engine?: 'go-v1'; threadId?: string } = {},
+  goStatus?: string,
+) => {
   const captured: { onSilentEnd?: () => boolean | Promise<boolean> } = {};
   const state: Record<string, any> = {
     activeAgentId: 'agent-1',
     activeTopicId: 'topic-1',
-    gatewayConnections: {},
+    gatewayConnections: goStatus
+      ? {
+          'server-op-1': {
+            getTurn: () => ({
+              client: { view: async () => ({ operationId: 'server-op-1', status: goStatus }) },
+            }),
+          },
+        }
+      : {},
     messagesMap: {},
+    operations: {},
+    operationsByContext: {},
+    queuedMessages: {},
     topicDataMap: {
       'agent_agent-1': { items: [{ id: 'topic-1', metadata: { runningOperation: MARKER } }] },
     },
@@ -108,10 +118,18 @@ const reconnectAndCaptureSilentEnd = async () => {
 
   (globalThis as any).window = {
     global_serverConfigStore: {
-      getState: () => ({ serverConfig: { agentGatewayUrl: 'https://gateway.test.com' } }),
+      getState: () => ({
+        serverConfig: {
+          agentGatewayUrl: 'https://gateway.test.com',
+          goAgentGatewayUrl: 'https://go-gateway.test.com',
+        },
+      }),
     },
   };
-  vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValue({ token: 't' } as any);
+  vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValue({
+    engine: run.engine,
+    token: 't',
+  } as any);
   vi.mocked(topicService.getTopicDetail).mockResolvedValue({
     id: 'topic-1',
     metadata: { runningOperation: MARKER },
@@ -123,6 +141,7 @@ const reconnectAndCaptureSilentEnd = async () => {
     heteroType: null,
     operationId: 'server-op-1',
     topicId: 'topic-1',
+    ...run,
   });
 
   return () => captured.onSilentEnd!();
@@ -172,5 +191,24 @@ describe('silent end of a run parked on a human answer', () => {
 
     await expect(readSilentEnd()).resolves.toBe(false);
     expect(consoleError).toHaveBeenCalled();
+  });
+});
+
+// A subtopic asks the Go engine itself: the topic row says nothing about it.
+describe('silent end of a run of the Go engine in a subtopic', () => {
+  it.each([
+    ['abandoned', true],
+    ['done', true],
+    ['error', true],
+    ['interrupted', true],
+    ['running', false],
+    ['waiting_for_human', false],
+  ])('reads a run that is %s as over: %s', async (status, over) => {
+    const readSilentEnd = await reconnectAndCaptureSilentEnd(
+      { engine: 'go-v1', threadId: 'thread-1' },
+      status,
+    );
+
+    await expect(readSilentEnd()).resolves.toBe(over);
   });
 });

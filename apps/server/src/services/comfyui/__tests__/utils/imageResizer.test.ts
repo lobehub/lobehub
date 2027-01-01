@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Architecture } from '@/server/services/comfyui/utils/imageResizer';
-import { ImageResizer, imageResizer } from '@/server/services/comfyui/utils/imageResizer';
+import { ImageResizer } from '@/server/services/comfyui/utils/imageResizer';
 
 // Mock debug module
 vi.mock('debug', () => ({
@@ -321,25 +321,6 @@ describe('imageResizer.ts', () => {
         expect(sd3Result.width).toBeLessThanOrEqual(2048); // SD3 max
         expect(sdxlResult.width).toBeLessThanOrEqual(2048); // SDXL max
       });
-    });
-  });
-
-  describe('singleton instance', () => {
-    it('should export a singleton instance', () => {
-      expect(imageResizer).toBeInstanceOf(ImageResizer);
-    });
-
-    it('should maintain state across calls', () => {
-      const result1 = imageResizer.calculateTargetDimensions(1024, 768, 'FLUX');
-      const result2 = imageResizer.calculateTargetDimensions(1024, 768, 'FLUX');
-
-      expect(result1).toEqual(result2);
-    });
-
-    it('should be the same instance when imported multiple times', () => {
-      // This tests that the singleton pattern is working correctly
-      expect(imageResizer).toBeDefined();
-      expect(typeof imageResizer.calculateTargetDimensions).toBe('function');
     });
   });
 

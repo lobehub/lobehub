@@ -1,13 +1,12 @@
 'use client';
 
-import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { cssVar, cx, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { SendAttachmentsOutcome } from '../../../types';
-import PlatformChip from '../../components/PlatformChip';
+import PlatformIcon from '../../components/PlatformIcon';
 
 interface SendArgs {
   platform?: string;
@@ -37,21 +36,17 @@ const createSendInspector = (apiName: SendApiName) => {
       const failed = busy ? 0 : (pluginState?.attachmentFailures?.length ?? 0);
 
       return (
-        <div className={inspectorTextStyles.root}>
-          {/* Only the title shimmers while busy; the chip keeps its logo colours. */}
-          <span className={cx(busy && shinyTextStyles.shinyText)}>{t(TITLE_KEY[apiName])}</span>
-          {platform && <PlatformChip platform={platform} />}
-          {failed > 0 && (
-            <Text
-              as={'span'}
-              color={cssVar.colorWarningText}
-              fontSize={12}
-              style={{ marginInlineStart: 6 }}
-            >
-              {t('builtins.lobe-message.send.attachmentFailures', { count: failed })}
-            </Text>
-          )}
-        </div>
+        <InspectorRow
+          active={busy}
+          subjectIcon={platform && <PlatformIcon platform={platform} />}
+          title={t(TITLE_KEY[apiName])}
+          error={
+            failed > 0 && t('builtins.lobe-message.send.attachmentFailures', { count: failed })
+          }
+          subject={
+            platform && t(`builtins.lobe-message.platform.${platform}`, { defaultValue: platform })
+          }
+        />
       );
     },
   );

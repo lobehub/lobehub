@@ -8,6 +8,11 @@ import { Radio } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensity } from '@/styles/density';
+
+import StepStatusBox from '../../components/StepStatusBox';
+import { STEP_TRIGGER_STYLES } from '../../components/stepTriggerStyles';
+
 const styles = stylex.create({
   callbackBody: { overflow: 'auto', maxHeight: '360px' },
   callbackItem: {
@@ -27,13 +32,14 @@ const styles = stylex.create({
 
 const SignalCallbacks = memo<{ block: UISignalCallbacksBlock }>(({ block }) => {
   const { t } = useTranslation('chat');
+  const { density } = useDensity();
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
 
   return (
     <Accordion
       gap={4}
       indicatorPlacement="inline"
-      styles={{ trigger: { paddingBlock: 4, paddingInline: 4 } }}
+      styles={STEP_TRIGGER_STYLES[density]}
       value={expandedKeys}
       items={[
         {
@@ -70,20 +76,10 @@ const SignalCallbacks = memo<{ block: UISignalCallbacksBlock }>(({ block }) => {
           ),
           key: 'signal-callbacks',
           title: (
-            <Flexbox horizontal align="center" gap={8}>
-              <Block
-                horizontal
-                align="center"
-                flex="none"
-                gap={4}
-                height={24}
-                justify="center"
-                style={{ fontSize: 12 }}
-                variant="outlined"
-                width={24}
-              >
+            <Flexbox horizontal align="center" gap={6}>
+              <StepStatusBox>
                 <Icon color={cssVar.colorTextSecondary} icon={Radio} />
-              </Block>
+              </StepStatusBox>
               <Text as="span" type="secondary">
                 {t('signalCallbacks.title', {
                   count: block.callbacks.length,

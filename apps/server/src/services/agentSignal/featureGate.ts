@@ -93,3 +93,64 @@ export const isAgentSignalEnabledForUser = async (
 
   return value;
 };
+
+/**
+ * Reads the nightly-review switch out of a loaded user preference.
+ *
+ * Nightly review is the one Self-evolving path on by default: it runs once a night per active
+ * agent, so it does not add a model call to every message the way the realtime path does.
+ * `lab.enableNightlyReview` is its own switch, and only an explicit `false` turns it off.
+ *
+ * Returns:
+ * - `false` only when the user switched nightly review off
+ */
+export const isNightlyReviewEnabledInPreference = (
+  preference: Pick<UserPreference, 'lab'> | null | undefined,
+) => preference?.lab?.enableNightlyReview !== false;
+
+/**
+ * Resolves whether nightly review may run for one user.
+ *
+ * Use when:
+ * - A nightly-review entrypoint (scheduler, workflow, review handler, brief approval) gates work
+ *
+ * Returns:
+ * - `true` unless the user switched nightly review off; read failures resolve to `false`
+ */
+export const isNightlyReviewEnabledForUser = async (
+  db: LobeChatDatabase,
+  userId: string,
+): Promise<boolean> => {
+  try {
+    const preference = await new UserModel(db, userId).getUserPreference();
+
+    return isNightlyReviewEnabledInPreference(preference);
+  } catch (error) {
+    console.error('[AgentSignal] Failed to read the nightly review switch:', error);
+    return false;
+  }
+};
+
+/**
+ * Resolves whether one user switched Labs → Self-evolving off themselves.
+ *
+ * Use when:
+ * - Nightly review decides between the full review and only saving a repeated job as a skill
+ *
+ * Returns:
+ * - `true` only for an explicit `false`: a user who never touched the switch gets the full
+ *   review. Read failures resolve to `true`, so nothing is written on a doubt
+ */
+export const hasUserTurnedSelfLearningOff = async (
+  db: LobeChatDatabase,
+  userId: string,
+): Promise<boolean> => {
+  try {
+    const preference = await new UserModel(db, userId).getUserPreference();
+
+    return preference?.lab?.enableSelfLearning === false;
+  } catch (error) {
+    console.error('[AgentSignal] Failed to read the Self-evolving Labs switch:', error);
+    return true;
+  }
+};

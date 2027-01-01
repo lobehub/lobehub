@@ -6,6 +6,7 @@ import {
   $getSelection,
   $isRangeSelection,
   createEditor,
+  type ElementNode,
 } from 'lexical';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -45,8 +46,7 @@ const seedParagraph = (lexicalEditor: ReturnType<typeof createEditor>, text: str
 /** The document's inline nodes, flattened to `[type, textContent]` pairs. */
 const readInlineNodes = (lexicalEditor: ReturnType<typeof createEditor>) =>
   lexicalEditor.read(() =>
-    $getRoot()
-      .getFirstChild<any>()
+    ($getRoot().getFirstChild() as ElementNode | null)
       ?.getChildren()
       .map((node: any) => [
         $isActionTagNode(node) ? node.actionType : node.getType(),

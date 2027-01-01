@@ -28,10 +28,10 @@ const menuKeys = (canEdit: boolean) => {
 
 describe('useAgentOwnedSkillMenu', () => {
   it('offers promote and delete to anyone with edit access to the agent', () => {
-    expect(menuKeys(true)).toEqual(['details', 'promote', 'delete']);
+    expect(menuKeys(true)).toEqual(['promote', 'delete']);
   });
 
-  it('offers only the details without edit access', () => {
-    expect(menuKeys(false)).toEqual(['details']);
+  it('offers nothing without edit access', () => {
+    expect(menuKeys(false)).toEqual([]);
   });
 });

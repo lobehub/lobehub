@@ -3,7 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/CircleLoading';
+import SheetSketch from '@/components/Skeleton/Sketch/Sheet';
 
 import PaneFooter from '../PaneFooter';
 import { classifySheet } from './classifySheet';
@@ -54,7 +54,7 @@ const XlsxPane = memo<XlsxPaneProps>(({ blob, onError }) => {
   const sheet = sheets?.[activeSheet] ?? sheets?.[0];
   const outline = useMemo(() => (sheet ? classifySheet(sheet) : undefined), [sheet]);
 
-  if (!sheet || !outline) return <Loading />;
+  if (!sheet || !outline) return <SheetSketch />;
 
   const resolvedMode = mode === 'auto' ? outline.mode : mode;
 

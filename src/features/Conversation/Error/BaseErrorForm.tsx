@@ -17,15 +17,17 @@ const BaseErrorForm = memo<BaseErrorFormProps>(({ title, desc, action, avatar })
       justify={'space-between'}
       padding={16}
       variant={'outlined'}
+      wrap={'wrap'}
       style={{
         overflow: 'hidden',
         position: 'relative',
         width: '100%',
       }}
     >
-      <Flexbox horizontal align="center" gap={12}>
+      {/* The action goes below the text where it would squeeze it. */}
+      <Flexbox horizontal align="center" flex={'1 1 180px'} gap={12}>
         {avatar}
-        <Flexbox gap={2}>
+        <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Text weight={500}>{title}</Text>
           <Text fontSize={12} type={'secondary'}>
             {desc}

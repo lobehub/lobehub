@@ -1,26 +1,27 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useState } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
 import { ICON_SIZE } from '@/const/iconSize';
-import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
 import BriefIcon from '@/features/DailyBrief/BriefIcon';
 import BriefPriorityIcon from '@/features/DailyBrief/BriefPriorityIcon';
-import SelfReviewBriefDetails from '@/features/DailyBrief/SelfReviewBriefDetails';
 import { type BriefItem } from '@/features/DailyBrief/types';
 import { useSelfReviewBriefView } from '@/features/DailyBrief/useSelfReviewBriefView';
 import { homeType } from '@/features/Home/components/homeType';
 import Time from '@/features/Home/components/Time';
-import { useBriefStore } from '@/store/brief';
 import { useInterfaceDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
-import NewsChatActions from './NewsChatActions';
-
-const Markdown = lazy(() => import('@lobehub/ui/es/Markdown/index'));
+import EarlierNews from './EarlierNews';
+import NewsDetail from './NewsDetail';
+import type { NewsGroup } from './splitBriefs';
+import { useNewsDisclosure } from './useNewsDisclosure';
 
 const AVATAR_SIZE = 20;
 /** The leading priority glyph (BriefPriorityIcon's default size). */
@@ -34,113 +35,112 @@ const BARE_PADDING_INLINE = 8;
 /** Past this the rail card stops being a card and starts being a page. */
 const RAIL_COLLAPSED_COUNT = 6;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
+const COMPACT = ':is(html[data-density="compact"] *)';
+
+const styles = stylex.create({
   // Line the content up under the headline, past the leading priority glyph and avatar.
-  bareBody: css`
-    padding-block-end: 8px;
-    padding-inline: ${BARE_PADDING_INLINE + HEADLINE_INSET}px ${BARE_PADDING_INLINE}px;
-  `,
+  bareBody: {
+    paddingBlockEnd: '8px',
+    paddingInlineStart: `${BARE_PADDING_INLINE + HEADLINE_INSET}px`,
+    paddingInlineEnd: `${BARE_PADDING_INLINE}px`,
+  },
   // Inside a rail card the shell is already drawn; only the hover bleed remains.
-  bareList: css`
-    margin-inline: -${BARE_PADDING_INLINE}px;
-  `,
-  bareRow: css`
-    padding-block: 7px;
-    padding-inline: ${BARE_PADDING_INLINE}px;
-    border-radius: ${cssVar.borderRadius};
-  `,
-  body: css`
-    padding-block-end: ${densityVars.contentGap};
-    padding-inline: ${ROW_PADDING_INLINE + HEADLINE_INSET}px ${ROW_PADDING_INLINE}px;
-  `,
-  bodyCompact: css`
-    padding-block-end: 8px;
-  `,
-  list: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgContainer};
-  `,
-  row: css`
-    justify-content: flex-start;
+  bareList: {
+    marginInline: `-${BARE_PADDING_INLINE}px`,
+  },
+  bareRow: {
+    paddingBlock: '7px',
+    paddingInline: `${BARE_PADDING_INLINE}px`,
+    borderRadius: cssVar.borderRadius,
+  },
+  body: {
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
+    paddingInlineStart: `${ROW_PADDING_INLINE + HEADLINE_INSET}px`,
+    paddingInlineEnd: `${ROW_PADDING_INLINE}px`,
+  },
+  bodyCompact: {
+    paddingBlockEnd: '8px',
+  },
+  count: {
+    paddingBlock: '3px',
+    paddingInline: '6px',
+    borderRadius: cssVar.borderRadiusSM,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  list: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  row: {
+    justifyContent: 'flex-start',
 
-    width: 100%;
-    height: auto;
-    padding-block: 11px;
-    padding-inline: ${ROW_PADDING_INLINE}px;
-    border: 0;
+    width: '100%',
+    height: 'auto',
+    paddingBlock: '11px',
+    paddingInline: `${ROW_PADDING_INLINE}px`,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
 
-    text-align: start;
+    textAlign: 'start',
 
-    transition: background ${cssVar.motionDurationFast};
+    transition: `background ${cssVar.motionDurationFast}`,
 
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
   // Compact rows (plain and bare) land on the 32px row height: 6px + 20px line + 6px.
-  rowCompact: css`
-    padding-block: 6px;
-  `,
-  section: css`
-    &:not(:last-child) {
-      border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  titleCompact: css`
-    font-size: 13px;
-    line-height: 20px;
-  `,
-}));
+  rowCompact: {
+    paddingBlock: '6px',
+  },
+  section: {
+    borderBlockEndWidth: { 'default': null, ':not(:last-child)': '1px' },
+    borderBlockEndStyle: { 'default': null, ':not(:last-child)': 'solid' },
+    borderBlockEndColor: { 'default': null, ':not(:last-child)': cssVar.colorBorderSecondary },
+  },
+  // Under compact density the title role's own compact size (14px / 20px) applies.
+  titleCompact: {
+    fontSize: { default: '13px', [COMPACT]: '14px' },
+    lineHeight: '20px',
+  },
+});
 
 interface NewsItemProps {
   bare?: boolean;
   brief: BriefItem;
+  /** Other briefs of the same task that day, newest first. */
+  earlier: BriefItem[];
   showTime: boolean;
 }
 
 /**
- * One non-actionable brief, collapsed to a single line. The agent that surfaced
- * it leads the row; opening it reads it (there is nothing to decide) and drops
- * the finding's detail inline.
+ * One task's news of the day, collapsed to a single line: its latest brief, and
+ * how many there were. The agent that surfaced it leads the row; opening it
+ * reads it (there is nothing to decide), drops the finding's detail inline and
+ * lists the earlier ones under it.
  */
-const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
-  const markBriefRead = useBriefStore((s) => s.markBriefRead);
+const NewsItem = memo<NewsItemProps>(({ bare, brief, earlier, showTime }) => {
+  const { t } = useTranslation('home');
   // Nightly self-review ideas list themselves from metadata, like proposals do.
   const selfReview = useSelfReviewBriefView(brief.metadata);
   const compact = useInterfaceDensity() === 'compact';
-
-  const [expanded, setExpanded] = useState(false);
-  const [localRead, setLocalRead] = useState(false);
-  // Derived, not snapshotted: the day digest keeps resolved briefs in the list,
-  // and a bulk mark-all-read updates them through an SWR revalidation — a
-  // useState seeded from the first render would never pick that up.
-  const read = localRead || Boolean(brief.readAt) || Boolean(brief.resolvedAt);
-
-  const toggle = useCallback(() => {
-    setExpanded((prev) => {
-      if (!prev && !read) {
-        setLocalRead(true);
-        void markBriefRead(brief.id);
-      }
-      return !prev;
-    });
-  }, [brief.id, markBriefRead, read]);
-
-  // Only a run-owned brief (it names both an agent and a topic) has a thread to
-  // go back to: "View chat" reopens the conversation the agent worked in, and
-  // "Continue chat" opens the same thread with the reply composer hot. A brief
-  // without a topic stays a pure information row.
-  const agentId = brief.agentId ?? brief.agent?.id;
-  const topicId = brief.topicId;
-  const hasTopicChat = Boolean(agentId && topicId);
+  const { expanded, read, toggle } = useNewsDisclosure(brief);
+  const updateCount = t('inbox.news.updateCount', { count: earlier.length + 1 });
 
   return (
-    <Flexbox className={bare ? undefined : styles.section}>
+    <Flexbox className={bare ? undefined : stylex.props(styles.section).className}>
       <Button
-        className={cx(styles.row, bare && styles.bareRow, compact && styles.rowCompact)}
+        aria-expanded={expanded}
         variant={'ghost'}
+        className={
+          stylex.props(styles.row, bare && styles.bareRow, compact && styles.rowCompact).className
+        }
         onClick={toggle}
       >
         <Flexbox horizontal align={'center'} gap={ROW_GAP} style={{ width: '100%' }}>
@@ -162,7 +162,7 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
           )}
           <Text
             ellipsis
-            className={cx(homeType.itemTitle, compact && styles.titleCompact)}
+            className={stylex.props(homeType.itemTitle, compact && styles.titleCompact).className}
             style={{
               color: read ? cssVar.colorTextTertiary : undefined,
               flex: 1,
@@ -172,6 +172,16 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
           >
             {selfReview?.title ?? brief.title}
           </Text>
+          {earlier.length > 0 && (
+            <span
+              aria-label={updateCount}
+              title={updateCount}
+              {...sx(bare ? homeType.badge : homeType.meta, bare && styles.count, { flex: 'none' })}
+            >
+              {/* The rail is narrow: the words would cost the title its last ones. */}
+              {bare ? earlier.length + 1 : updateCount}
+            </span>
+          )}
           {showTime && <Time date={brief.createdAt} />}
           <Icon
             color={cssVar.colorTextQuaternary}
@@ -181,31 +191,18 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
         </Flexbox>
       </Button>
 
-      {expanded && (brief.summary || brief.artifacts || hasTopicChat) && (
+      {expanded && (
         <Flexbox
-          className={bare ? styles.bareBody : cx(styles.body, compact && styles.bodyCompact)}
           gap={8}
+          className={
+            stylex.props(
+              bare ? styles.bareBody : styles.body,
+              !bare && compact && styles.bodyCompact,
+            ).className
+          }
         >
-          {selfReview ? (
-            <SelfReviewBriefDetails content={selfReview.content} details={selfReview.details} />
-          ) : (
-            brief.summary && (
-              <Suspense fallback={null}>
-                <Markdown style={{ overflow: 'unset' }} variant={'chat'}>
-                  {brief.summary}
-                </Markdown>
-              </Suspense>
-            )
-          )}
-          <BriefCardArtifacts agentId={agentId} artifacts={brief.artifacts} />
-          {agentId && topicId && (
-            <NewsChatActions
-              agentId={agentId}
-              taskId={brief.taskId}
-              title={brief.taskName ?? brief.title}
-              topicId={topicId}
-            />
-          )}
+          <NewsDetail brief={brief} />
+          {earlier.length > 0 && <EarlierNews news={earlier} />}
         </Flexbox>
       )}
     </Flexbox>
@@ -215,45 +212,48 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
 interface NewsListProps {
   /** Rendered inside a rail card, which already draws the shell. */
   bare?: boolean;
-  news: BriefItem[];
+  /** One row each, see `groupNewsByTask`. */
+  groups: NewsGroup[];
   /** Relative time is useful within today's feed, but redundant under a dated historical heading. */
   showTime: boolean;
 }
 
 /**
  * Non-actionable briefs: the agent found something worth knowing or completed a
- * recurring run, but there is nothing to decide. One line each — the detail
- * lives behind the click, so a week of findings still fits on screen.
+ * recurring run, but there is nothing to decide. One line per task — the detail
+ * and the task's earlier briefs live behind the click.
  */
-const NewsList = memo<NewsListProps>(({ bare, news, showTime }) => {
+const NewsList = memo<NewsListProps>(({ bare, groups, showTime }) => {
   const { t } = useTranslation('home');
   const [expanded, setExpanded] = useState(false);
   const compact = useInterfaceDensity() === 'compact';
 
-  if (news.length === 0) return null;
+  if (groups.length === 0) return null;
 
   // In the rail a long feed would push every card below it off screen, so the
   // card stays a card and the tail is one click away.
-  const collapsed = bare && !expanded && news.length > RAIL_COLLAPSED_COUNT;
-  const shown = collapsed ? news.slice(0, RAIL_COLLAPSED_COUNT) : news;
+  const collapsed = bare && !expanded && groups.length > RAIL_COLLAPSED_COUNT;
+  const shown = collapsed ? groups.slice(0, RAIL_COLLAPSED_COUNT) : groups;
 
   return (
-    <Flexbox className={bare ? styles.bareList : styles.list}>
-      {shown.map((brief) => (
-        <NewsItem bare={bare} brief={brief} key={brief.id} showTime={showTime} />
+    <Flexbox className={stylex.props(bare ? styles.bareList : styles.list).className}>
+      {shown.map(({ brief, earlier, key }) => (
+        <NewsItem bare={bare} brief={brief} earlier={earlier} key={key} showTime={showTime} />
       ))}
       {collapsed && (
         <Button
           variant={'ghost'}
-          className={cx(
-            styles.row,
-            styles.bareRow,
-            compact && styles.rowCompact,
-            homeType.supporting,
-          )}
+          className={
+            stylex.props(
+              styles.row,
+              styles.bareRow,
+              compact && styles.rowCompact,
+              homeType.supporting,
+            ).className
+          }
           onClick={() => setExpanded(true)}
         >
-          {t('inbox.news.showAll', { count: news.length })}
+          {t('inbox.news.showAll', { count: groups.length })}
         </Button>
       )}
     </Flexbox>

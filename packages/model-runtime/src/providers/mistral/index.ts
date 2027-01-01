@@ -2,6 +2,7 @@ import type { ChatModelCard } from '@lobechat/types';
 import type { AiModelSettings } from 'model-bank';
 import { ModelProvider } from 'model-bank';
 
+import { filterOutgoingContentParts, getReasoningText } from '../../core/contextBuilders/openai';
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { resolveParameters } from '../../core/parameterResolver';
@@ -30,6 +31,26 @@ const resolveReasoningEffort = (payload: any) => {
   if (payload.thinking?.type === 'disabled') return 'none';
 };
 
+/** Mistral takes earlier reasoning as a `thinking` part ahead of the reply's text. */
+const toMistralMessages = (messages: any[]) =>
+  messages.map((message) => {
+    const text = getReasoningText(message);
+    if (!text) return message;
+
+    const { reasoning: _, reasoning_content: __, ...rest } = message;
+    const content = Array.isArray(rest.content)
+      ? filterOutgoingContentParts(rest, rest.content)
+      : rest.content;
+
+    return {
+      ...rest,
+      content: [
+        { thinking: [{ text, type: 'text' }], type: 'thinking' },
+        ...(Array.isArray(content) ? content : content ? [{ text: content, type: 'text' }] : []),
+      ],
+    };
+  });
+
 export const params = {
   baseURL: 'https://api.mistral.ai/v1',
   chatCompletion: {
@@ -46,7 +67,7 @@ export const params = {
 
       return {
         ...resolvedParams,
-        messages: payload.messages as any,
+        messages: toMistralMessages(payload.messages) as any,
         model: payload.model,
         ...(reasoningEffort && { reasoning_effort: reasoningEffort }),
         stream: true,

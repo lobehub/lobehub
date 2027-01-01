@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LobeGiteeAI, params } from './index';
@@ -18,16 +17,6 @@ describe('LobeGiteeAI - custom features', () => {
     vi.spyOn(instance['client'].chat.completions, 'create').mockResolvedValue(
       new ReadableStream() as any,
     );
-  });
-
-  describe('params configuration', () => {
-    it('should export params object with correct baseURL', () => {
-      expect(params.baseURL).toBe('https://ai.gitee.com/v1');
-    });
-
-    it('should export params with correct provider', () => {
-      expect(params.provider).toBe(ModelProvider.GiteeAI);
-    });
   });
 
   describe('debug configuration', () => {

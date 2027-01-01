@@ -4,7 +4,7 @@ import type {
   InboundWebhookError,
 } from '@lobechat/types';
 
-export const WebhookIdentifier = 'lobe-webhook';
+export const WebhookIdentifier = 'builtin-webhook';
 
 export const WebhookApiName = {
   createWebhook: 'createWebhook',
@@ -20,15 +20,26 @@ export const WebhookApiName = {
 /** Where a Layer 2 route posts inside the current Channel conversation. */
 export type WebhookRouteTarget = 'channel' | 'thread';
 
-/** One Layer 2 Channel route summary shown to the model and result card. */
-export interface WebhookRouteSummary {
+/** One Channel delivery target inside an `if / else-if / else` branch. */
+export interface WebhookBranchTargetSummary {
   channelId: string;
   channelTitle: string | null;
-  enabled: boolean;
+  enabled?: boolean;
   id: string;
   instructions: string;
+  isDirect?: boolean;
   threadId: string | null;
   threadTitle: string | null;
+}
+
+/** One ordered `if / else-if / else` delivery branch shown to the model and result card. */
+export interface WebhookBranchSummary {
+  condition: string;
+  enabled: boolean;
+  fallback?: boolean;
+  hiddenTargetCount?: number;
+  id: string;
+  targets: WebhookBranchTargetSummary[];
 }
 
 /**
@@ -48,6 +59,8 @@ export interface WebhookSummary {
   agentId: string | null;
   /** The runs it starts approve tools without asking. */
   autoApprove: boolean;
+  /** Ordered `if / else-if / else` delivery branches (each with parallel Channel targets). */
+  branches?: WebhookBranchSummary[];
   /** Whether the current user may change what it runs, test it and issue its key. */
   canConfigure: boolean;
   /** Whether the current user may pause or delete it. */
@@ -62,6 +75,8 @@ export interface WebhookSummary {
   } | null;
   /** The fixed URL callers POST to (the key travels in a header, never here). */
   endpoint: string | null;
+  /** Active Channel targets left out of `branches` because the current user is not in their Channel. */
+  hiddenRouteCount?: number;
   id: string;
   /**
    * How the agent knows it, fixed for its life: made from the name at creation and carried by
@@ -73,8 +88,6 @@ export interface WebhookSummary {
   lastError: InboundWebhookError | null;
   /** What people call it; free to rename. */
   name: string | null;
-  /** Layer 2 Channel delivery routes on this webhook (fan-out to multiple Channels). */
-  routes?: WebhookRouteSummary[];
   status: 'active' | 'error' | 'paused' | 'terminated';
   /** `new` = a new Topic per call, `reuse` = one shared Topic. */
   topicMode: GenericWebhookTopicMode;
@@ -112,20 +125,27 @@ export interface UpdateWebhookArgs {
 
 // ── setWebhookRoute / removeWebhookRoute (required)
 export interface SetWebhookRouteArgs {
+  /** Existing branch id (`br_…`) to attach this Channel/Thread onto in parallel, or update. */
+  branchId?: string;
+  /** Matching condition for an `if / else-if` branch (omit when using `fallback: true`). */
+  condition?: string;
   enabled?: boolean;
-  instructions: string;
+  /** Attach this Channel/Thread to the trailing `else` ("otherwise") branch. */
+  fallback?: boolean;
+  instructions?: string;
   target?: WebhookRouteTarget;
   webhookId: string;
 }
 
 export interface RemoveWebhookRouteArgs {
+  branchId?: string;
   routeId?: string;
   target?: WebhookRouteTarget;
   webhookId: string;
 }
 
 export interface WebhookRouteState {
-  route: WebhookRouteSummary;
+  branch: WebhookBranchSummary;
   webhook: WebhookSummary;
 }
 
@@ -174,7 +194,9 @@ export type WebhookToolErrorCode =
   | 'forbidden' // only the creator (or a workspace admin, to pause/delete) may do this
   | 'not_found' // no such custom webhook of this agent (an MCP Events subscription id included)
   | 'not_in_channel' // a Channel destination outside a Channel run (or a Thread outside a Thread)
-  | 'rate_limited' // too many webhooks
+  | 'plan_limit_reached' // as many webhooks as the plan allows exist
+  | 'plan_unavailable' // the plan does not include webhooks
+  | 'rate_limited' // too many calls or routes
   | 'unknown';
 export interface WebhookToolErrorState {
   error: { code: WebhookToolErrorCode; message: string };
@@ -186,6 +208,8 @@ export const WEBHOOK_TOOL_ERROR_CODES: readonly WebhookToolErrorCode[] = [
   'forbidden',
   'not_found',
   'not_in_channel',
+  'plan_limit_reached',
+  'plan_unavailable',
   'rate_limited',
   'unknown',
 ];

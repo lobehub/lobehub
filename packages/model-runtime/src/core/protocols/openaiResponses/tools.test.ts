@@ -46,71 +46,38 @@ const modifyNodesParameters = {
 };
 
 describe('convertChatCompletionToolToResponseTool', () => {
-  it('keeps the exact serialization of a schema strict mode can express', () => {
-    const parameters = {
-      properties: {
-        mode: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-        query: { type: 'string' },
-      },
-      required: ['query'],
-      type: 'object',
-    };
-
-    const converted = convertChatCompletionToolToResponseTool(tool(parameters));
-
-    expect(converted).toEqual({
-      description: 'test tool',
-      name: 'test____tool',
-      parameters,
-      type: 'function',
-    });
-    expect(converted).not.toHaveProperty('strict');
-  });
-
-  it('declares a union schema such as modifyNodes non-strict', () => {
-    expect(convertChatCompletionToolToResponseTool(tool(modifyNodesParameters))).toEqual({
-      description: 'test tool',
-      name: 'test____tool',
-      parameters: modifyNodesParameters,
-      strict: false,
-      type: 'function',
-    });
-  });
-
+  // Production: Channel `postMessage` declares `progress` optional and refuses it next to
+  // `channelId`. Without `strict`, the Responses API made every property required, so GPT had to
+  // send both and all 20 posts of a run were refused.
   it.each([
-    ['a property', { properties: { value: { oneOf: [{ type: 'string' }, { type: 'number' }] } } }],
     [
-      'array items',
-      { properties: { list: { items: { allOf: [{ type: 'string' }] }, type: 'array' } } },
+      'an optional property',
+      {
+        additionalProperties: false,
+        properties: {
+          channelId: { type: 'string' },
+          progress: { enum: ['update', 'action'], type: 'string' },
+        },
+        required: ['channelId'],
+        type: 'object',
+      },
     ],
-    ['a definition', { $defs: { node: { not: { type: 'null' } } }, properties: {} }],
     [
-      'an anyOf branch',
-      { properties: { value: { anyOf: [{ if: { type: 'string' } }, { type: 'null' }] } } },
+      'only required properties',
+      { properties: { query: { type: 'string' } }, required: ['query'], type: 'object' },
     ],
-    ['the root', { oneOf: [{ required: ['a'] }, { required: ['b'] }], properties: {} }],
-  ])('finds an unsupported keyword nested in %s', (_, parameters) => {
-    expect(
-      convertChatCompletionToolToResponseTool(tool({ type: 'object', ...parameters })),
-    ).toMatchObject({ strict: false });
-  });
-
-  it('declares a root anyOf non-strict, since strict mode needs an object root', () => {
-    const parameters = {
-      anyOf: [
-        {
-          properties: { kind: { const: 'a', type: 'string' } },
-          required: ['kind'],
-          type: 'object',
-        },
-        {
-          properties: { kind: { const: 'b', type: 'string' } },
-          required: ['kind'],
-          type: 'object',
-        },
-      ],
-    };
-
+    ['no properties', { properties: {}, type: 'object' }],
+    // `additional_tools` items refuse these two when `strict` is omitted.
+    ['a union', modifyNodesParameters],
+    [
+      'uniqueItems',
+      {
+        properties: { tags: { items: { type: 'string' }, type: 'array', uniqueItems: true } },
+        required: ['tags'],
+        type: 'object',
+      },
+    ],
+  ])('declares a tool non-strict and keeps its schema: %s', (_, parameters) => {
     expect(convertChatCompletionToolToResponseTool(tool(parameters))).toEqual({
       description: 'test tool',
       name: 'test____tool',
@@ -120,26 +87,20 @@ describe('convertChatCompletionToolToResponseTool', () => {
     });
   });
 
-  it('treats property names and enum values as data, not keywords', () => {
-    const parameters = {
-      properties: {
-        not: { type: 'boolean' },
-        shape: { const: { oneOf: [] }, type: 'object' },
-        variant: { enum: ['oneOf', 'allOf'], type: 'string' },
-      },
-      type: 'object',
-    };
-
-    expect(convertChatCompletionToolToResponseTool(tool(parameters))).not.toHaveProperty('strict');
+  it('declares a tool without parameters non-strict', () => {
+    expect(
+      convertChatCompletionToolToResponseTool({ function: { name: 'ping' }, type: 'function' }),
+    ).toEqual({ name: 'ping', strict: false, type: 'function' });
   });
 
-  it('keeps a strict flag the caller set', () => {
+  it.each([
+    [true, true],
+    [false, false],
+    [null, false],
+  ])('turns a strict of %s from the caller into %s', (strict, expected) => {
     expect(
-      convertChatCompletionToolToResponseTool(tool(modifyNodesParameters, { strict: true })),
-    ).toMatchObject({ strict: true });
-    expect(
-      convertChatCompletionToolToResponseTool(tool({ type: 'object' }, { strict: false })),
-    ).toMatchObject({ strict: false });
+      convertChatCompletionToolToResponseTool(tool({ properties: {}, type: 'object' }, { strict })),
+    ).toMatchObject({ strict: expected });
   });
 
   it('passes a native tool through', () => {
@@ -148,14 +109,5 @@ describe('convertChatCompletionToolToResponseTool', () => {
         type: 'web_search',
       } as unknown as ChatCompletionTool),
     ).toEqual({ type: 'web_search' });
-  });
-
-  it('leaves a tool without parameters alone', () => {
-    expect(
-      convertChatCompletionToolToResponseTool({
-        function: { name: 'ping' },
-        type: 'function',
-      }),
-    ).toEqual({ name: 'ping', type: 'function' });
   });
 });

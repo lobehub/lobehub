@@ -100,7 +100,10 @@ export const captureInPage = (
       continue;
     }
     animation.pause();
-    animation.currentTime = options.animationTime ?? 0;
+    // A scroll-driven animation takes a percentage, not milliseconds; the page is never
+    // scrolled here, so it already sits at its start.
+    if (!animation.timeline || animation.timeline instanceof DocumentTimeline)
+      animation.currentTime = options.animationTime ?? 0;
     const key = `${keys.get(effect.target)}${effect.pseudoElement ?? ''}`;
     const keyframes = effect
       .getKeyframes()

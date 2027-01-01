@@ -1,5 +1,17 @@
 import { HOME_FEED_EXCLUDED_BRIEF_TYPES, NEWS_BRIEF_TYPES } from '@lobechat/types';
-import { and, desc, eq, gte, inArray, isNull, lt, notInArray, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  not,
+  notInArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import { agents } from '../schemas/agent';
 import type { BriefItem, NewBrief } from '../schemas/task';
@@ -22,6 +34,29 @@ export interface UnresolvedBriefRow {
   taskStatus: string | null;
 }
 
+/** Trigger of the briefs the Agent Signal nightly review writes; the only ones that expire. */
+const NIGHTLY_REVIEW_TRIGGER = 'agent-signal:nightly-review';
+const PROPOSAL_PATH = '{agentSignal,nightlySelfReview,selfReviewProposal}';
+/** Proposals being applied, or already applied, are not left over however old they are. */
+const PROPOSAL_STATUSES_KEPT = ['accepted', 'applying', 'applied'];
+
+/**
+ * A nightly self-review proposal whose own `expiresAt` has passed. The reviewer stops refreshing
+ * it at that point and writes a new one when the finding still holds, so nothing is waiting on it.
+ *
+ * `expiresAt` is always written by `toISOString()`, so it compares as text without a cast that a
+ * malformed row could fail. False, never NULL, for every other brief.
+ */
+const isOverdueProposal = (now: Date): SQL<boolean> => {
+  const proposal = sql`${briefs.metadata} #> ${sql.raw(`'${PROPOSAL_PATH}'`)}`;
+  return sql<boolean>`coalesce(
+    ${briefs.trigger} = ${NIGHTLY_REVIEW_TRIGGER}
+    and (${proposal} ->> 'expiresAt') <= ${now.toISOString()}
+    and ${notInArray(sql`coalesce(${proposal} ->> 'status', 'pending')`, PROPOSAL_STATUSES_KEPT)},
+    false
+  )`;
+};
+
 export class BriefModel {
   private readonly userId: string;
   private readonly db: LobeChatDatabase;
@@ -32,6 +67,41 @@ export class BriefModel {
     this.userId = userId;
     this.workspaceId = workspaceId;
   }
+
+  /**
+   * Closes nightly self-review proposals that expired without an answer, for every user.
+   *
+   * Static on purpose: this is the hourly nightly-review job's housekeeping, not a user's read,
+   * so it is not scoped by an owner. Bounded per call; the next tick takes the rest.
+   */
+  static expireOverdueProposals = async (
+    db: LobeChatDatabase,
+    { limit = 1000, now = new Date() }: { limit?: number; now?: Date } = {},
+  ): Promise<number> => {
+    const overdue = db
+      .select({ id: briefs.id })
+      .from(briefs)
+      .where(and(isNull(briefs.resolvedAt), isOverdueProposal(now)))
+      .limit(limit);
+    const statusPath = `${PROPOSAL_PATH.slice(0, -1)},status}`;
+
+    const rows = await db
+      .update(briefs)
+      .set({
+        metadata: sql`case
+          when coalesce(${briefs.metadata} #>> ${sql.raw(`'${statusPath}'`)}, 'pending') = 'pending'
+          then jsonb_set(${briefs.metadata}, ${sql.raw(`'${statusPath}'`)}, '"expired"')
+          else ${briefs.metadata}
+        end`,
+        resolvedAction: 'expired',
+        resolvedAt: now,
+      })
+      // Re-checked on the row itself: an answer that landed after the select wins.
+      .where(and(inArray(briefs.id, overdue), isNull(briefs.resolvedAt)))
+      .returning({ id: briefs.id });
+
+    return rows.length;
+  };
 
   // Briefs are per-user notifications (owner-only `readAt` / `resolvedAction` /
   // `resolvedAt`), not workspace-shared content. The standard `buildWorkspaceWhere`
@@ -98,6 +168,9 @@ export class BriefModel {
    * with the producing agent + parent task in a single SQL. Capped at 20
    * so heavy-inbox users don't pay the full enrich cost on every home
    * render — the rest is reachable via the task list page.
+   *
+   * Reports with nothing new come last: home does not show them, so they are
+   * never cleared and would pile up in front of an older decision.
    */
   async listUnresolvedEnriched(options?: { limit?: number }): Promise<UnresolvedBriefRow[]> {
     const { limit = 20 } = options ?? {};
@@ -110,6 +183,8 @@ export class BriefModel {
         and(
           this.ownership(),
           isNull(briefs.resolvedAt),
+          // Hidden the moment it expires; `expireOverdueProposals` closes the row later.
+          not(isOverdueProposal(new Date())),
           notInArray(briefs.type, HOME_FEED_EXCLUDED_BRIEF_TYPES),
           // Briefs hide with their task while it sits in the recycle bin
           // (a brief without a task joins NULL, which passes).
@@ -117,6 +192,7 @@ export class BriefModel {
         ),
       )
       .orderBy(
+        sql`CASE WHEN ${this.hasSomethingNew()} THEN 0 ELSE 1 END`,
         sql`CASE
           WHEN ${briefs.priority} = 'urgent' THEN 0
           WHEN ${briefs.priority} = 'normal' THEN 1
@@ -136,17 +212,21 @@ export class BriefModel {
    * back empty. Plain chronological order: within one day the priority
    * buckets of the unresolved feed carry no meaning.
    *
-   * The 50 cap is a deliberate scope cut, newest-first: a single user
-   * producing 50+ news briefs in one local day is far outside current
-   * product reality, and the day pager carries no same-day cursor. Revisit
-   * with real pagination if daily volumes ever approach it.
+   * The 50 cap is a deliberate scope cut (the day pager carries no same-day
+   * cursor), but a few hourly tasks reach it in one day. So the cap takes the
+   * latest brief of every task first, then every second-latest, and so on: a
+   * frequent task loses its own oldest rows, never another task's only one.
+   *
+   * `excludeNoChange` leaves out reports with nothing new. Clients that fold
+   * those into one row of their own do not set it.
    */
   async listNewsEnriched(options: {
     endAt: Date;
+    excludeNoChange?: boolean;
     limit?: number;
     startAt: Date;
   }): Promise<UnresolvedBriefRow[]> {
-    const { endAt, limit = 50, startAt } = options;
+    const { endAt, excludeNoChange, limit = 50, startAt } = options;
     const rows = await this.db
       .select(this.enrichedSelection())
       .from(briefs)
@@ -159,30 +239,51 @@ export class BriefModel {
           notTrashed(tasks.isDeleted),
           gte(briefs.createdAt, startAt),
           lt(briefs.createdAt, endAt),
+          excludeNoChange ? this.hasSomethingNew() : undefined,
         ),
       )
-      .orderBy(desc(briefs.createdAt))
+      .orderBy(
+        sql`row_number() OVER (
+          PARTITION BY COALESCE(${briefs.taskId}, ${briefs.id})
+          ORDER BY ${briefs.createdAt} DESC
+        )`,
+        desc(briefs.createdAt),
+      )
       .limit(limit);
 
-    return this.normalizeEnrichedRows(rows);
+    return this.normalizeEnrichedRows(rows).sort(
+      (a, b) => b.brief.createdAt.getTime() - a.brief.createdAt.getTime(),
+    );
   }
 
   /**
    * Whether any news brief exists before `date` — lets the day pager disable
    * its "older" arrow at the true start of history instead of paging into
-   * empty days forever.
+   * empty days forever. Takes the same `excludeNoChange` as the day it pages from.
    */
-  async hasNewsBefore(date: Date): Promise<boolean> {
+  async hasNewsBefore(
+    date: Date,
+    { excludeNoChange }: { excludeNoChange?: boolean } = {},
+  ): Promise<boolean> {
     const rows = await this.db
       .select({ id: briefs.id })
       .from(briefs)
       .where(
-        and(this.ownership(), inArray(briefs.type, NEWS_BRIEF_TYPES), lt(briefs.createdAt, date)),
+        and(
+          this.ownership(),
+          inArray(briefs.type, NEWS_BRIEF_TYPES),
+          lt(briefs.createdAt, date),
+          excludeNoChange ? this.hasSomethingNew() : undefined,
+        ),
       )
       .limit(1);
 
     return rows.length > 0;
   }
+
+  /** Not marked `metadata.noChange`; most rows have no metadata at all, hence the NULL-safe test. */
+  private hasSomethingNew = (): SQL =>
+    sql`COALESCE(${briefs.metadata} ->> 'noChange', '') <> 'true'`;
 
   private enrichedSelection = () => ({
     agentAvatar: agents.avatar,

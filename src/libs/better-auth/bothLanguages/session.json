@@ -1,0 +1,142 @@
+{
+  "cases": [
+    {
+      "name": "signed in",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D",
+      "user": "ada"
+    },
+    {
+      "name": "not encoded",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8=",
+      "user": "ada"
+    },
+    {
+      "name": "in quotes",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=\"token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D\"",
+      "user": "ada"
+    },
+    {
+      "name": "among others",
+      "appUrl": "http://lobehub.test",
+      "cookie": "theme=dark; better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D; other=1",
+      "user": "ada"
+    },
+    {
+      "name": "a token with a dot",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=token.of.bob.I2nmPWqzmoI3RazjBUhsFPrIX33soQgo5%2BfzOSLkh4M%3D",
+      "user": "bob"
+    },
+    {
+      "name": "with https",
+      "appUrl": "https://lobehub.test",
+      "cookie": "__Secure-better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D",
+      "user": "ada"
+    },
+    {
+      "name": "with a prefix",
+      "appUrl": "https://lobehub.test",
+      "prefix": "cloud",
+      "cookie": "__Secure-cloud.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D",
+      "user": "ada"
+    },
+    {
+      "name": "the first of two with one name",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D; better-auth.session_token=token.of.bob.I2nmPWqzmoI3RazjBUhsFPrIX33soQgo5%2BfzOSLkh4M%3D",
+      "user": "ada"
+    },
+    {
+      "name": "a wrong one before the right one",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=wrong; better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D",
+      "user": null
+    },
+    {
+      "name": "the name without https on a site with it",
+      "appUrl": "https://lobehub.test",
+      "cookie": "better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D",
+      "user": null
+    },
+    {
+      "name": "the name with https on a site without",
+      "appUrl": "http://lobehub.test",
+      "cookie": "__Secure-better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D",
+      "user": null
+    },
+    {
+      "name": "the name of another deployment",
+      "appUrl": "http://lobehub.test",
+      "prefix": "cloud",
+      "cookie": "better-auth.session_token=token-of-ada.44FkPvWiaZqbDlwWsOrbnk9B88HHcntLh1n0nc0JSi8%3D",
+      "user": null
+    },
+    {
+      "name": "signed with another secret",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=token-of-ada.eVRpoyZi1vvjF54mdGxisMJfQWkxzn8AQ2jqylgr9jA%3D",
+      "user": null
+    },
+    {
+      "name": "the signature of another token",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=token-of-ada.I2nmPWqzmoI3RazjBUhsFPrIX33soQgo5%2BfzOSLkh4M%3D",
+      "user": null
+    },
+    {
+      "name": "no signature",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=token-of-ada",
+      "user": null
+    },
+    {
+      "name": "an empty token",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=.k1lToB6UebvO%2FMTM2ajnJwfXuQiF69T2rf%2F5rFDdsOs%3D",
+      "user": null
+    },
+    {
+      "name": "has expired",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=expired-token.gaR%2BCpj5Zhg%2FAJObokw3Z07s0culU6SOcG20I%2BjJkjw%3D",
+      "user": null
+    },
+    {
+      "name": "has been deleted",
+      "appUrl": "http://lobehub.test",
+      "cookie": "better-auth.session_token=deleted-token.P%2BeYwJrP4TlIajvAKGTqk69vwpsKd6L4w%2BTnUbZzNLY%3D",
+      "user": null
+    },
+    {
+      "name": "no cookie",
+      "appUrl": "http://lobehub.test",
+      "cookie": "",
+      "user": null
+    },
+    {
+      "name": "another cookie",
+      "appUrl": "http://lobehub.test",
+      "cookie": "theme=dark",
+      "user": null
+    }
+  ],
+  "secret": "secret-of-the-website-for-tests-only",
+  "sessions": [
+    {
+      "token": "token-of-ada",
+      "user": "ada"
+    },
+    {
+      "token": "token.of.bob",
+      "user": "bob"
+    },
+    {
+      "token": "expired-token",
+      "user": "ada",
+      "expired": true
+    }
+  ]
+}

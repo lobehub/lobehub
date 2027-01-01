@@ -33,6 +33,18 @@ export const schedulePatternSchema = z.string().superRefine((pattern, ctx) => {
   }
 });
 
+/**
+ * Heartbeat interval in seconds. 0 clears it (disables heartbeat); any positive
+ * value must be at least 600s (10 min), matching the UI minimum, so an LLM
+ * calling `setTaskSchedule` with a tiny number cannot cause sub-minute ticks.
+ */
+export const heartbeatIntervalSchema = z
+  .number()
+  .int()
+  .refine((v) => v === 0 || v >= 600, {
+    message: 'heartbeatInterval must be 0 (disabled) or at least 600 seconds (10 minutes)',
+  });
+
 export const scheduleTimezoneSchema = z.string().refine((tz) => !tz || isValidTimezone(tz), {
   message: 'scheduleTimezone must be an IANA timezone such as "Asia/Shanghai"',
 });

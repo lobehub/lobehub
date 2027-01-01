@@ -74,6 +74,20 @@ describe('shouldStopFallbackForError', () => {
       }),
     ).toBe(true);
     expect(isImageDecodingRequestError({ message: 'Invalid request payload' })).toBe(false);
+
+    for (const message of [
+      'image data 0 failed: Unsupported image format or invalid image data. Please upload a supported image.',
+      'Invalid image or video input',
+      'image_decode_failed: Image decode: The image format could not be determined',
+    ]) {
+      const payload = {
+        error: { message, type: 'BadRequest' },
+        errorType: AgentRuntimeErrorType.ProviderBizError,
+        status: 400,
+      };
+      expect(shouldStopFallbackForError(payload)).toBe(true);
+      expect(isImageDecodingRequestError(payload)).toBe(true);
+    }
   });
 
   it('stops fallback for invalid request payload errors', () => {

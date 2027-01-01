@@ -379,6 +379,7 @@ export default defineConfig({
     proxy: {
       '/api': `http://localhost:${process.env.PORT || 3010}`,
       '/oidc': `http://localhost:${process.env.PORT || 3010}`,
+      '/rpc': `http://localhost:${process.env.PORT || 3010}`,
       '/trpc': `http://localhost:${process.env.PORT || 3010}`,
       '/webapi': `http://localhost:${process.env.PORT || 3010}`,
     },

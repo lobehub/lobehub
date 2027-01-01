@@ -31,7 +31,6 @@ vi.mock('@/server/services/mcp', async (importOriginal) => ({
   ...(await importOriginal<typeof McpServiceModule>()),
   mcpService: mcp,
 }));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
 
 const { getTestDB } = await import('@/database/core/getTestDB');
 const { agents, apiKeys, userConnectors, userConnectorTools, users, workspaceMembers, workspaces } =

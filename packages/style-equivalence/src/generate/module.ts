@@ -154,6 +154,11 @@ const unpairedEntry = (
           (readsThrough(expressions, variable.name) ? '__opaque' : 'undefined'));
     lines.push(`const ${variable.name} = ${value};`);
   }
+  for (const name of chain.flatMap((item) => item.opaque ?? [])) {
+    if (declared.has(name)) continue;
+    declared.add(name);
+    lines.push(`const ${name} = ${readsThrough(expressions, name) ? '__opaque' : 'undefined'};`);
+  }
   return `${JSON.stringify(key)}: () => { ${lines.join(' ')} return (${renderChain(chain, { exprOf: (binding) => binding.expr, layout, probed: new Set(), real: config.realComponents })}); }`;
 };
 
@@ -175,8 +180,13 @@ const preludeNames = (prelude: string) => {
       if (bindings && ts.isNamedImports(bindings))
         bindings.elements.forEach((element) => names.add(element.name.text));
     } else if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations)
-        if (ts.isIdentifier(declaration.name)) names.add(declaration.name.text);
+      const bind = (name: ts.BindingName): void => {
+        if (ts.isIdentifier(name)) names.add(name.text);
+        else
+          for (const element of name.elements)
+            if (!ts.isOmittedExpression(element)) bind(element.name);
+      };
+      for (const declaration of statement.declarationList.declarations) bind(declaration.name);
     } else if (
       (ts.isFunctionDeclaration(statement) ||
         ts.isClassDeclaration(statement) ||
@@ -317,6 +327,11 @@ export const generateModule = (
             : `const ${variable.name} = ${readsThrough(expressions, variable.name) ? '__opaque' : 'undefined'};`,
         );
       }
+    for (const name of chain.flatMap((item) => item.opaque ?? [])) {
+      if (declared.has(name)) continue;
+      declared.add(name);
+      lines.push(`const ${name} = ${readsThrough(expressions, name) ? '__opaque' : 'undefined'};`);
+    }
     const target = entry.forward?.[side];
     const forwarded =
       entry.forward && element.bindings.find((item) => item.prop === entry.forward!.prop);

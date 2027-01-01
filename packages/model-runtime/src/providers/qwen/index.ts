@@ -4,10 +4,11 @@ import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { resolveParameters } from '../../core/parameterResolver';
 import { QwenAIStream } from '../../core/streams';
+import { stripBaseURLPath } from '../../utils/baseURL';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import { createQwenImage } from './createImage';
-import { createQwenVideo } from './createVideo';
-import { isThinkingForcedQwenModel } from './modelId';
+import { COMPATIBLE_MODE_PATH, createQwenVideo } from './createVideo';
+import { isThinkingForcedQwenModel, supportsPreserveThinkingParam } from './modelId';
 
 export interface QwenModelCard {
   id: string;
@@ -120,7 +121,8 @@ export const params = {
                 : {
                     ...(reasoning_effort && { reasoning_effort }),
                   }),
-        ...(typeof preserveThinking === 'boolean' && { preserve_thinking: preserveThinking }),
+        ...(typeof preserveThinking === 'boolean' &&
+          supportsPreserveThinkingParam(model) && { preserve_thinking: preserveThinking }),
         frequency_penalty: undefined,
         messages,
         model,
@@ -148,10 +150,7 @@ export const params = {
   createVideo: createQwenVideo,
   handlePollVideoStatus: async (inferenceId, options) => {
     const { pollQwenVideoStatus } = await import('./createVideo');
-    const baseURL = options.baseURL || '';
-
-    const suffixIndex = baseURL.indexOf('/compatible-mode/v1');
-    const dashscopeURL = suffixIndex > -1 ? baseURL.slice(0, suffixIndex) : baseURL;
+    const dashscopeURL = stripBaseURLPath(options.baseURL || '', COMPATIBLE_MODE_PATH);
 
     return pollQwenVideoStatus(inferenceId, options.apiKey || '', dashscopeURL);
   },

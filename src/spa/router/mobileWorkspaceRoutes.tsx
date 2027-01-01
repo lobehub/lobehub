@@ -87,9 +87,8 @@ const projectRoutes: RouteObject[] = [
     path: 'projects',
   },
   // The desktop project workspace (home, topics, tasks, settings, goals,
-  // dashboards, acceptance) inside the mobile page layout. Its layout gates on
-  // `enableProjects`, loads the project and registers the project sidebar,
-  // which mobile opens as a drawer.
+  // dashboards, acceptance) inside the mobile page layout. Its layout loads
+  // the project and registers the project sidebar, which mobile opens as a drawer.
   {
     children: [
       {
@@ -132,11 +131,8 @@ const projectRoutes: RouteObject[] = [
 // The shared Docs subtree (home, drive, works, library gallery, libraries)
 // wrapped in the mobile page layout with the drag context its rows need. Reused
 // rather than copied, so the mobile tree follows every desktop route change.
-// Works paints no page header, so the shell adds one there.
 const resourceRoute: RouteObject = {
-  children: overlayRoutes([{ ...desktopResourceRoute, path: undefined }], {
-    works: withHandle({ mobileShellHeader: true }),
-  }),
+  children: [{ ...desktopResourceRoute, path: undefined }],
   element: dynamicLayout(
     () => import('@/routes/(mobile)/resource/_layout'),
     'Mobile > Resource > Layout',

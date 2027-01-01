@@ -265,6 +265,20 @@ export const filterEnabledModels = (provider: ModelProviderCard) => {
   return provider.chatModels.filter((v) => v.enabled).map((m) => m.id);
 };
 
+const getProviderSettings = (id: string) =>
+  getDefaultModelProviderList().find((provider) => provider.id === id)?.settings;
+
+/** See `AiProviderSettings.acceptDeploymentName`. */
+export const isProviderAcceptDeploymentName = (id: string) =>
+  !!getProviderSettings(id)?.acceptDeploymentName;
+
+/**
+ * Whether the provider picks Responses or Chat Completions per model while its switch is
+ * untouched. See `AiProviderSettings.responsesApiModels`.
+ */
+export const isProviderResponsesApiPerModel = (id: string) =>
+  !!getProviderSettings(id)?.responsesApiModels?.length;
+
 export const isProviderDisableBrowserRequest = (id: string) => {
   const provider = getDefaultModelProviderList().find(
     (v) => v.id === id && (v.disableBrowserRequest || v.settings?.disableBrowserRequest),
@@ -282,6 +296,9 @@ export const isProviderDisableBrowserRequest = (id: string) => {
  * which arrives as `fetchOnClient: false` and keeps the requests on the server.
  */
 const LOCAL_FETCH_ON_CLIENT_PROVIDERS = new Set(['lmstudio', 'magpie', 'ollama', 'unsloth']);
+
+/** A provider the user or the deployment runs. It takes no key, only an address. */
+export const isLocalProvider = (provider: string) => LOCAL_FETCH_ON_CLIENT_PROVIDERS.has(provider);
 
 export interface ProviderFetchOnClientConfig {
   /** The user's choice, else the deployment's override for the provider. */
@@ -306,7 +323,7 @@ export const isProviderFetchOnClient = (
 ): boolean => {
   if (isProviderDisableBrowserRequest(provider)) return false;
 
-  if (LOCAL_FETCH_ON_CLIENT_PROVIDERS.has(provider)) return config?.fetchOnClient ?? true;
+  if (isLocalProvider(provider)) return config?.fetchOnClient ?? true;
 
   const hasEndpoint = !!config?.keyVaults?.baseURL;
   const hasApiKey = !!config?.keyVaults?.apiKey;

@@ -4,11 +4,16 @@ import type {
   ContextMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
+  RemoveMemoryActionSchema,
+  UpdateActivityToolInputSchema,
+  UpdateContextToolInputSchema,
   UpdateIdentityToolInputSchema,
+  UpdatePreferenceToolInputSchema,
 } from '@lobechat/memory-user-memory/schemas';
 import type {
   BuiltinToolContext,
   BuiltinToolResult,
+  ListMemoriesParams,
   QueryTaxonomyOptionsParams,
   SearchMemoryParams,
 } from '@lobechat/types';
@@ -72,6 +77,10 @@ class MemoryExecutor extends BaseExecutor<typeof MemoryApiName> {
     });
   };
 
+  listUserMemories = async (params: ListMemoriesParams): Promise<BuiltinToolResult> => {
+    return this.runtime.listUserMemories(params);
+  };
+
   queryTaxonomyOptions = async (params: QueryTaxonomyOptionsParams): Promise<BuiltinToolResult> => {
     return this.runtime.queryTaxonomyOptions(params);
   };
@@ -122,6 +131,54 @@ class MemoryExecutor extends BaseExecutor<typeof MemoryApiName> {
   ): Promise<BuiltinToolResult> => {
     this.ensureWritable(ctx?.agentId);
     return this.runtime.removeIdentityMemory(params);
+  };
+
+  updateContextMemory = async (
+    params: z.input<typeof UpdateContextToolInputSchema>,
+    ctx?: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    this.ensureWritable(ctx?.agentId);
+    return this.runtime.updateContextMemory(params);
+  };
+
+  removeContextMemory = async (
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+    ctx?: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    this.ensureWritable(ctx?.agentId);
+    return this.runtime.removeContextMemory(params);
+  };
+
+  updatePreferenceMemory = async (
+    params: z.input<typeof UpdatePreferenceToolInputSchema>,
+    ctx?: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    this.ensureWritable(ctx?.agentId);
+    return this.runtime.updatePreferenceMemory(params);
+  };
+
+  removePreferenceMemory = async (
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+    ctx?: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    this.ensureWritable(ctx?.agentId);
+    return this.runtime.removePreferenceMemory(params);
+  };
+
+  updateActivityMemory = async (
+    params: z.input<typeof UpdateActivityToolInputSchema>,
+    ctx?: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    this.ensureWritable(ctx?.agentId);
+    return this.runtime.updateActivityMemory(params);
+  };
+
+  removeActivityMemory = async (
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+    ctx?: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    this.ensureWritable(ctx?.agentId);
+    return this.runtime.removeActivityMemory(params);
   };
 }
 

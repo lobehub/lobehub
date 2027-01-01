@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { ModelProvider } from 'model-bank';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sleep } from '@/utils/sleep';
@@ -504,6 +505,45 @@ describe('AiProviderModel', () => {
       });
     });
 
+    it.each([
+      ['baseURL', '\t https://api.example.com/v1 \n', 'https://api.example.com/v1'],
+      ['baseURLOrAccountID', ' account-id\n', 'account-id'],
+      ['endpoint', ' https://azure.example.com ', 'https://azure.example.com'],
+    ])('stores %s without the white space around it', async (field, typed, stored) => {
+      const providerId = 'provider-padded-address';
+
+      await aiProviderModel.updateConfig(providerId, {
+        keyVaults: { apiKey: ' api-key ', [field]: typed },
+      });
+
+      const created = await serverDB.query.aiProviders.findFirst({
+        where: eq(aiProviders.id, providerId),
+      });
+
+      expect(JSON.parse(created?.keyVaults || '{}')).toEqual({
+        apiKey: ' api-key ',
+        [field]: stored,
+      });
+    });
+
+    it('leaves a stored address alone when the update does not send one', async () => {
+      const providerId = 'aihubmix';
+      await serverDB
+        .insert(aiProviders)
+        .values(customProviderRow(providerId, { baseURL: ' https://api.example.com/v1' }));
+
+      await aiProviderModel.updateConfig(providerId, { keyVaults: { apiKey: 'api-key' } });
+
+      const updated = await serverDB.query.aiProviders.findFirst({
+        where: eq(aiProviders.id, providerId),
+      });
+
+      expect(JSON.parse(updated?.keyVaults || '{}')).toEqual({
+        apiKey: 'api-key',
+        baseURL: ' https://api.example.com/v1',
+      });
+    });
+
     it('drops null keys when there is no stored row to merge from', async () => {
       const providerId = 'provider-without-row';
 
@@ -557,6 +597,39 @@ describe('AiProviderModel', () => {
       expect(provider?.enabled).toBe(false);
       expect(provider?.source).toBe('custom');
     });
+
+    it('should tag implicit toggles for edition-excluded ModelProvider ids as builtin while preserving existing custom rows', async () => {
+      const activeBuiltinIds = new Set(getDefaultModelProviderList().map((item) => item.id));
+      const inactiveBuiltinId = Object.values(ModelProvider).find(
+        (id) => !activeBuiltinIds.has(id),
+      );
+      expect(inactiveBuiltinId).toBeDefined();
+
+      await aiProviderModel.toggleProviderEnabled(inactiveBuiltinId!, false);
+
+      const implicitRow = await serverDB.query.aiProviders.findFirst({
+        where: and(eq(aiProviders.id, inactiveBuiltinId!), eq(aiProviders.userId, userId)),
+      });
+      expect(implicitRow).toMatchObject({ enabled: false, source: 'builtin' });
+
+      // An explicitly created custom row reusing that id keeps source: 'custom' across toggles
+      await aiProviderModel.delete(inactiveBuiltinId!);
+      await aiProviderModel.create({
+        id: inactiveBuiltinId!,
+        name: 'Custom LobeBase',
+        source: 'custom',
+      });
+      await aiProviderModel.toggleProviderEnabled(inactiveBuiltinId!, false);
+
+      const customRow = await serverDB.query.aiProviders.findFirst({
+        where: and(eq(aiProviders.id, inactiveBuiltinId!), eq(aiProviders.userId, userId)),
+      });
+      expect(customRow).toMatchObject({
+        enabled: false,
+        name: 'Custom LobeBase',
+        source: 'custom',
+      });
+    });
   });
 
   describe('getAiProviderById', () => {
@@ -595,6 +668,23 @@ describe('AiProviderModel', () => {
       );
 
       expect(provider).toBeUndefined();
+    });
+
+    it('should not auto-insert a builtin row for a ModelProvider excluded from the active catalog', async () => {
+      const activeBuiltinIds = new Set(getDefaultModelProviderList().map((item) => item.id));
+      const inactiveBuiltinId = Object.values(ModelProvider).find(
+        (id) => !activeBuiltinIds.has(id),
+      );
+      expect(inactiveBuiltinId).toBeDefined();
+
+      const provider = await aiProviderModel.getAiProviderById(inactiveBuiltinId!);
+
+      expect(provider).toBeUndefined();
+
+      const persisted = await serverDB.query.aiProviders.findFirst({
+        where: and(eq(aiProviders.id, inactiveBuiltinId!), eq(aiProviders.userId, userId)),
+      });
+      expect(persisted).toBeUndefined();
     });
 
     it('should handle null keyVaults', async () => {

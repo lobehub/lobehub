@@ -12,6 +12,7 @@ import { catalogRowStyles as styles } from '../Catalog/rowStyles';
 import RowAddAction from './RowAddAction';
 import SkillAgentStatus from './SkillAgentStatus';
 import SkillIcon from './SkillIcon';
+import { useSkillsHost } from './SkillsHost';
 import { useMarketSkillInstall } from './useMarketSkillInstall';
 import { useSkillAgentStatus } from './useSkillAgents';
 
@@ -47,6 +48,7 @@ const SkillRow = memo<{ onOpen: () => void; showAgents?: boolean; skill: SkillSu
   ({ onOpen, showAgents = false, skill }) => {
     const agents = useSkillAgentStatus(skill.identifier, showAgents);
     const category = useSkillCategory(skill);
+    const host = useSkillsHost();
     const { t } = useTranslation('setting');
     const { fontSize, listIconSize } = useDensityTokens();
     const { error, install, installed, pending, uninstall } = useMarketSkillInstall(
@@ -88,6 +90,8 @@ const SkillRow = memo<{ onOpen: () => void; showAgents?: boolean; skill: SkillSu
                 loading={pending}
                 title={t('market.skills.install')}
                 onClick={async () => {
+                  // The host asks who gets it before anything is installed.
+                  if (host) return onOpen();
                   // A skill added from the list opens its page, where it goes onto assistants.
                   if (await install()) onOpen();
                 }}

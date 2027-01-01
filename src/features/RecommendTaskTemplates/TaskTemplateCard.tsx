@@ -1,28 +1,19 @@
 import type { TaskTemplate } from '@lobechat/const';
-import {
-  ActionIcon,
-  Block,
-  Button,
-  Center,
-  cssVar,
-  cx,
-  Divider,
-  Flexbox,
-  Tag,
-  Text,
-} from '@lobehub/ui';
+import { ActionIcon, Block, Button, Center, Divider, Flexbox, Tag, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Clock, X } from 'lucide-react';
 import { memo, type MouseEvent, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';
-import { styles as briefStyles } from '@/features/DailyBrief/style';
+import { briefCardMarker, styles as briefStyles } from '@/features/DailyBrief/style';
 import { homeType } from '@/features/Home/components/homeType';
 import { RECOMMENDATION_ICON_SIZE } from '@/features/Recommendations/iconSize';
 
 import { ConnectorAuthRow } from './ConnectorAuthRow';
 import { resolveTemplateIcon } from './resolveTemplateIcon';
-import { styles } from './style';
+import { styles, taskTemplateCardMarker, taskTemplateRowMarker } from './style';
 import { INTEREST_ICON_MAP, TemplateBriefIcon } from './TemplateBriefIcon';
 import { useScheduleText } from './useScheduleText';
 import { useTaskTemplateCreate } from './useTaskTemplateCreate';
@@ -82,9 +73,14 @@ export const TaskTemplateCard = memo<TaskTemplateCardProps>(
 
     if (compact)
       return (
-        <Flexbox horizontal align={'center'} className={styles.compactRow} gap={4}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.compactRow, taskTemplateRowMarker).className}
+          gap={4}
+        >
           <Button
-            className={styles.compactMain}
+            className={stylex.props(styles.compactMain).className}
             disabled={loading || pendingCreate}
             variant={'ghost'}
             onClick={handleOpenDetail}
@@ -94,7 +90,7 @@ export const TaskTemplateCard = memo<TaskTemplateCardProps>(
                 <TemplateBriefIcon spec={iconSpec} tileSize={RECOMMENDATION_ICON_SIZE.compact} />
               </Flexbox>
               <Text
-                className={cx(homeType.itemTitleProse, styles.compactTitle)}
+                className={stylex.props(homeType.itemTitleProse, styles.compactTitle).className}
                 style={{ flex: 1 }}
               >
                 {title}
@@ -102,7 +98,7 @@ export const TaskTemplateCard = memo<TaskTemplateCardProps>(
             </Flexbox>
           </Button>
           <ActionIcon
-            className={`${styles.dismissBtn} task-template-dismiss`}
+            className={stylex.props(styles.dismissBtn).className}
             icon={X}
             size={'small'}
             title={t('taskTemplate.action.dismiss.tooltip')}
@@ -113,7 +109,7 @@ export const TaskTemplateCard = memo<TaskTemplateCardProps>(
 
     const primaryButton = (
       <Button
-        className={briefStyles.actionBtnPrimary}
+        className={stylex.props(briefStyles.actionBtnPrimary).className}
         disabled={disabled}
         loading={loading || pendingCreate}
         shape={'round'}
@@ -125,11 +121,14 @@ export const TaskTemplateCard = memo<TaskTemplateCardProps>(
 
     return (
       <Block
-        className={cx(briefStyles.card, styles.card)}
         gap={12}
         padding={12}
         style={{ borderRadius: cssVar.borderRadiusLG, cursor: 'pointer' }}
         variant={'outlined'}
+        className={
+          stylex.props(briefStyles.card, styles.card, briefCardMarker, taskTemplateCardMarker)
+            .className
+        }
         onClick={handleOpenDetail}
       >
         <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
@@ -165,7 +164,7 @@ export const TaskTemplateCard = memo<TaskTemplateCardProps>(
 
           <Flexbox horizontal align={'center'} gap={8}>
             <ActionIcon
-              className={`${styles.dismissBtn} task-template-dismiss`}
+              className={stylex.props(styles.dismissBtn).className}
               icon={X}
               size={'small'}
               title={t('taskTemplate.action.dismiss.tooltip')}

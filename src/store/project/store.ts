@@ -13,6 +13,7 @@ import {
   type ReplicaSyncResult,
   singleEntity,
 } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import {
   type ProjectAgentBindingPatch,
   type ProjectKnowledgeBaseBindingPatch,
@@ -116,6 +117,14 @@ export const initialProjectState: ProjectStoreState = {
 };
 
 const LIST_PARAMS = {} as Record<string, never>;
+
+/**
+ * Switching back to Home reveals `<Activity>` and re-runs mount effects.
+ * Dedupe identical mounts within the low-frequency nav window so cached rows do
+ * not refetch on every tab switch; mutations go through `revalidate`, which
+ * bypasses SWR's deduping window.
+ */
+const PROJECT_LIST_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 const devtools = createDevtools('project');
 
@@ -364,7 +373,8 @@ export const useProjectStore = createWithEqualityFn<ProjectStore>()(
         return response.data;
       },
       useFetchProjectDetail: (idOrSlug) => detail.useSync(idOrSlug || null),
-      useFetchProjectList: (enabled = true) => list.useSync(LIST_PARAMS, { enabled }),
+      useFetchProjectList: (enabled = true) =>
+        list.useSync(LIST_PARAMS, { dedupingInterval: PROJECT_LIST_DEDUPING_INTERVAL, enabled }),
       useFetchProjectOverviews: (enabled = true) => overviews.useSync(LIST_PARAMS, { enabled }),
     };
   }),

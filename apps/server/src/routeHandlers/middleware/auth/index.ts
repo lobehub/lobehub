@@ -90,7 +90,7 @@ export const checkAuth =
       // OIDC authentication (CLI)
       const oidcAuthorization = req.headers.get(LOBE_CHAT_OIDC_AUTH_HEADER);
       if (oidcAuthorization) {
-        const oidc = await validateOIDCJWT(oidcAuthorization);
+        const oidc = await validateOIDCJWT(oidcAuthorization, { verifier: 'webapi' });
         userId = oidc.userId;
         await assertOIDCUserActive(serverDB, userId, {
           issuedAt: revocableIssuedAt(oidc.tokenData),

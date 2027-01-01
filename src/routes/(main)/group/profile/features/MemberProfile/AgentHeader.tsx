@@ -98,7 +98,7 @@ const AgentHeader = memo<AgentHeaderProps>(({ readOnly, disabled: disabledProp }
 
       setUploading(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({ file, ref: { kind: 'agent', type: 'avatar' } });
         if (result?.url) {
           updateAgentMetaById(agentId, { avatar: result.url });
         }

@@ -18,6 +18,14 @@ export interface TokenUsage {
  * Usage statistics for different operation types
  */
 export interface Usage {
+  /** Context compressions of the run; absent until one ran */
+  compression?: {
+    /** Number of compressions, failed ones included */
+    count: number;
+    /** Total time spent compressing, summary requests included */
+    totalTimeMs: number;
+  };
+
   /** Human interaction statistics */
   humanInteraction: {
     /** Number of approval requests */

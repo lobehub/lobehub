@@ -1,12 +1,14 @@
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { SWRConfig } from 'swr';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
 import { deviceService } from '@/services/device';
+import { localFileService } from '@/services/electron/localFileService';
 
+import { DirectoryBrowser } from '../DirectoryBrowser';
 import { useDeviceDirectorySource } from './useDeviceDirectorySource';
 import { resetInflightWakes } from './useManagedDeviceWake';
 
@@ -54,6 +56,12 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 
 vi.mock('@/services/device', () => ({
   deviceService: { browseDirectory: vi.fn(), createDirectory: vi.fn(), wakeManagedDevice: vi.fn() },
+}));
+
+/** Every id this desktop is registered under; empty on the web. */
+const localMachine = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('@/hooks/useLocalMachineDeviceIds', () => ({
+  useLocalMachineDeviceIds: () => localMachine.ids,
 }));
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -143,5 +151,68 @@ describe('useDeviceDirectorySource', () => {
 
     await waitFor(() => expect(result.current.entries).toHaveLength(1));
     expect(deviceService.wakeManagedDevice).not.toHaveBeenCalled();
+  });
+
+  describe('open in the file manager', () => {
+    const openButton = () => screen.queryByRole('button', { name: /workingDirectory\.openIn/ });
+
+    const Browser = () => (
+      <DirectoryBrowser
+        loading={false}
+        source={useDeviceDirectorySource('mac-1')}
+        onCancel={vi.fn()}
+        onSelect={vi.fn()}
+      />
+    );
+
+    const renderBrowser = async (localIds: string[]) => {
+      localMachine.ids = localIds;
+      deviceList.setState({
+        devices: [
+          { deviceId: 'mac-1', identitySource: 'machine-id', online: true, scope: 'personal' },
+        ],
+      });
+      render(<Browser />, { wrapper });
+      await screen.findByText('src');
+    };
+
+    afterEach(() => {
+      localMachine.ids = [];
+    });
+
+    it('opens the folder of this machine without browsing into it', async () => {
+      const openLocalFolder = vi
+        .spyOn(localFileService, 'openLocalFolder')
+        .mockResolvedValue({ success: true });
+      await renderBrowser(['mac-1']);
+      vi.mocked(deviceService.browseDirectory).mockClear();
+
+      fireEvent.keyDown(openButton()!, { key: 'Enter' });
+      fireEvent.click(openButton()!);
+
+      expect(openLocalFolder).toHaveBeenCalledExactlyOnceWith({
+        isDirectory: true,
+        path: '/home/agent/src',
+      });
+      expect(deviceService.browseDirectory).not.toHaveBeenCalled();
+    });
+
+    it('offers nothing for the folders of another machine', async () => {
+      await renderBrowser(['mac-2']);
+
+      expect(openButton()).not.toBeInTheDocument();
+    });
+
+    it('knows this machine by the id it has in a workspace', async () => {
+      await renderBrowser(['my-personal-id', 'mac-1']);
+
+      expect(openButton()).toBeInTheDocument();
+    });
+
+    it('offers nothing on the web', async () => {
+      await renderBrowser([]);
+
+      expect(openButton()).not.toBeInTheDocument();
+    });
   });
 });

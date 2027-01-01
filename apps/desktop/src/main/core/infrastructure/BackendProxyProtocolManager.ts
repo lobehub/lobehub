@@ -45,7 +45,7 @@ const describeError = (error: unknown) => {
 const proxyNetworkErrorBody = (reason: string, url?: string) =>
   JSON.stringify({
     body: { detail: reason, ...(url ? { url } : {}) },
-    errorType: classifyProxyNetworkError(reason),
+    errorType: classifyProxyNetworkError(reason, url),
   });
 
 export class BackendProxyProtocolManager {
@@ -337,7 +337,7 @@ export class BackendProxyProtocolManager {
       responseHeaders.set('Access-Control-Allow-Credentials', 'true');
     }
 
-    if (isDev) {
+    if (isDev && token) {
       responseHeaders.set('x-dev-oidc-auth', token);
     }
 

@@ -47,6 +47,10 @@ class ArtboardService {
 
   get = (id: string): Promise<ArtboardView> => lambdaClient.artboard.get.query({ id });
 
+  /** `posted: false` when the board's conversation is not an Agent's run for a Channel. */
+  postToChannel = (id: string, content: string, requestKey: string) =>
+    lambdaClient.artboard.postToChannel.mutate({ content, id, requestKey });
+
   getConversation = (topicId: string) => lambdaClient.topic.getTopicDetail.query({ id: topicId });
 
   getPublish = (id: string) => lambdaClient.artboard.getPublish.query({ id });
@@ -70,6 +74,17 @@ class ArtboardService {
 
   resolveComment = (commentId: string) =>
     lambdaClient.artboard.resolveComment.mutate({ commentId });
+
+  runAgentTool = (
+    apiName: string,
+    args: unknown,
+    context: { agentId?: string; threadId?: string; topicId?: string },
+  ) =>
+    lambdaClient.artboard.runAgentTool.mutate({
+      apiName,
+      args: (args ?? {}) as Record<string, unknown>,
+      context,
+    });
 
   submitRound = (id: string, roundId: string): Promise<{ artboard: ArtboardItem }> =>
     lambdaClient.artboard.submitRound.mutate({ id, roundId });

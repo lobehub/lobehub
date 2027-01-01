@@ -12,7 +12,6 @@ import {
   ChartPieIcon,
   CodeXmlIcon,
   ContainerIcon,
-  CreditCard,
   Database,
   EthernetPort,
   FlaskConical,
@@ -52,7 +51,6 @@ import {
   useServerConfigStore,
 } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
 
 export enum SettingsGroupKey {
@@ -60,7 +58,6 @@ export enum SettingsGroupKey {
   Agent = 'agent',
   Connection = 'connection',
   Data = 'data',
-  Memory = 'memory',
   Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
@@ -97,8 +94,6 @@ export const useCategory = () => {
     userProfileSelectors.nickName(s),
   ]);
   const remoteServerUrl = useElectronStore(electronSyncSelectors.remoteServerUrl);
-  const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
-  const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
 
   const avatarUrl = useMemo(() => {
     if (!avatar) return undefined;
@@ -140,11 +135,6 @@ export const useCategory = () => {
         key: SettingsTabs.Notification,
         label: t('tab.notification'),
       },
-      enableBusinessFeatures && {
-        icon: Gift,
-        key: SettingsTabs.Referral,
-        label: tSubscription('tab.referral'),
-      },
     ].filter(Boolean) as CategoryItem[];
 
     groups.push({
@@ -166,13 +156,14 @@ export const useCategory = () => {
           key: SettingsTabs.CodingPlans,
           label: codingPlansTab.label,
         },
-        // One entry for usage and balance: `/settings/credits` redirects into it.
+        // One entry for usage, balance and invoices: `/settings/credits` and
+        // `/settings/invoices` redirect into it.
         {
           icon: ChartPieIcon,
           key: SettingsTabs.Usage,
           label: tSubscription('tab.usage'),
         },
-        { icon: CreditCard, key: SettingsTabs.Billing, label: tSubscription('tab.billing') },
+        { icon: Gift, key: SettingsTabs.Referral, label: tSubscription('tab.referral') },
       ].filter(Boolean) as CategoryItem[];
 
       groups.push({
@@ -215,6 +206,13 @@ export const useCategory = () => {
         key: SettingsTabs.Labels,
         label: t('tab.labels'),
       },
+      // Only the memory settings form: the memories themselves are browsed at
+      // `/memory`, reached from the main sidebar.
+      {
+        icon: BrainCircuit,
+        key: SettingsTabs.Memory,
+        label: t('tab.memory'),
+      },
     ].filter(Boolean) as CategoryItem[];
 
     groups.push({
@@ -222,17 +220,6 @@ export const useCategory = () => {
       key: SettingsGroupKey.Agent,
       scope: 'space',
       title: t('group.aiConfig'),
-    });
-
-    // Memory group — what agents remember about the user, right under the Agent
-    // group that uses it. The sidebar lists the memory pages themselves here
-    // (overview, rules, identities, …), so it reads as a section, not a setting.
-    // The data follows the account in every space.
-    groups.push({
-      items: [{ icon: BrainCircuit, key: SettingsTabs.Memory, label: t('tab.memory') }],
-      key: SettingsGroupKey.Memory,
-      scope: 'account',
-      title: t('tab.memory'),
     });
 
     // Resource group — where agents run, right after the Agent group that uses it.
@@ -278,13 +265,13 @@ export const useCategory = () => {
       },
       // What connectors fire on their own: the event subscriptions agents made
       // through them. Connectors themselves are managed in the Marketplace.
-      enableWebhook && {
+      {
         icon: ZapIcon,
         key: SettingsTabs.Automations,
         label: t('tab.automations'),
       },
       // URLs outside systems call to wake an agent; made on each agent's page, managed here too.
-      enableWebhook && {
+      {
         icon: WebhookIcon,
         key: SettingsTabs.Webhooks,
         label: t('tab.webhooks'),
@@ -301,7 +288,8 @@ export const useCategory = () => {
       });
 
     // Data & developer group — what the space stores and spent, and the keys
-    // that act on it. API Key has a single home whichever flag turned it on.
+    // and OAuth apps that act on it. API Key has a single home whichever flag
+    // turned it on; OAuth apps are space-scoped.
     const dataItems: CategoryItem[] = [
       {
         icon: ChartColumnBigIcon,
@@ -322,6 +310,11 @@ export const useCategory = () => {
         icon: KeyIcon,
         key: SettingsTabs.APIKey,
         label: tAuth('tab.apikey'),
+      },
+      {
+        icon: AppWindowIcon,
+        key: SettingsTabs.OAuthApps,
+        label: tAuth('tab.oauthApps'),
       },
     ].filter(Boolean) as CategoryItem[];
 
@@ -352,11 +345,6 @@ export const useCategory = () => {
         icon: Stethoscope,
         key: SettingsTabs.Advanced,
         label: t('tab.diagnostics'),
-      },
-      enableOAuthApps && {
-        icon: AppWindowIcon,
-        key: SettingsTabs.OAuthApps,
-        label: tAuth('tab.oauthApps'),
       },
       {
         icon: FlaskConical,
@@ -390,8 +378,6 @@ export const useCategory = () => {
     mobile,
     showApiKeyManage,
     showProvider,
-    enableOAuthApps,
-    enableWebhook,
     avatarUrl,
     username,
   ]);

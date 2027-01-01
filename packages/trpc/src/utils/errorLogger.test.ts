@@ -1,3 +1,5 @@
+import { inspect } from 'node:util';
+
 import { TRPCError } from '@trpc/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -92,5 +94,23 @@ describe('createTRPCErrorLogger', () => {
 
     expect(console.warn).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalledWith(error);
+  });
+
+  it('logs a failed query without its bound values', () => {
+    const onError = createTRPCErrorLogger('lambda');
+    const cause = Object.assign(
+      new Error('Failed query: insert ...\nparams: user secret message'),
+      {
+        params: ['user secret message'],
+        query: 'insert ...',
+      },
+    );
+    const error = new TRPCError({ cause, code: 'INTERNAL_SERVER_ERROR', message: 'ref: db_1' });
+
+    onError({ error, path: 'topic.importHeteroSessions', type: 'mutation' });
+
+    const printed = inspect(vi.mocked(console.error).mock.calls[0][0]);
+    expect(printed).toContain('Failed query: insert ...');
+    expect(printed).not.toContain('user secret message');
   });
 });

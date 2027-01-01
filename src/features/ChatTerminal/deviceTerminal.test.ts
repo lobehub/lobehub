@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   notifyExit: vi.fn(),
   readTerminal: vi.fn(),
   resizeTerminal: vi.fn(async () => {}),
+  serverConfig: {} as { deviceGatewayEngine?: 'go-v1' },
   writeTerminal: vi.fn(async () => {}),
   setSessionSink: vi.fn(),
   write: vi.fn(),
@@ -36,6 +37,8 @@ vi.mock('@/services/device', () => ({
   },
 }));
 
+vi.mock('@/helpers/gatewayMode', () => ({ getGatewayServerConfig: () => mocks.serverConfig }));
+
 vi.mock('./xtermManager', () => ({
   xtermManager: {
     notifyExit: mocks.notifyExit,
@@ -50,12 +53,36 @@ describe('DeviceTerminalSession polling', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    mocks.serverConfig = {};
     mocks.prepareCloseTerminalOnUnload.mockImplementation(async () => mocks.closeOnUnload);
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it.each([undefined, 'go-v1' as const])(
+    'takes turns with changes only when devices connect to Go (%s)',
+    async (deviceGatewayEngine) => {
+      mocks.serverConfig = { deviceGatewayEngine };
+      mocks.readTerminal.mockResolvedValue({ chunk: '', exited: false, nextCursor: 0 });
+      let release!: () => void;
+      mocks.resizeTerminal.mockImplementationOnce(
+        () => new Promise<void>((done) => (release = done)),
+      );
+      const session = await open();
+      session.sink.resize('term_1', 100, 40);
+      const written = session.writeInput('hi');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.resizeTerminal).toHaveBeenCalledOnce();
+      expect(mocks.writeTerminal).toHaveBeenCalledTimes(deviceGatewayEngine ? 0 : 1);
+      release();
+      await written;
+      expect(mocks.writeTerminal).toHaveBeenCalledOnce();
+      await session.dispose();
+      expect(mocks.closeTerminal).toHaveBeenCalledOnce();
+    },
+  );
 
   it('widens the delay while reads keep failing instead of hammering the device', async () => {
     mocks.readTerminal.mockRejectedValue(new Error('Device is offline'));

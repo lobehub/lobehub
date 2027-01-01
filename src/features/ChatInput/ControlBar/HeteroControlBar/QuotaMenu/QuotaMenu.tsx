@@ -15,6 +15,10 @@ import {
   useAgentQuotaStore,
 } from '@/store/agentQuota';
 
+import { computeQuotaPace, isPaceWarning, pickPaceNote } from './quotaPace';
+import QuotaPaceNote from './QuotaPaceNote';
+import QuotaWindowRow from './QuotaWindowRow';
+
 const QUOTA_STALE_MS = 60_000;
 const QUOTA_RETRY_COOLDOWN_MS = 60_000;
 
@@ -36,31 +40,18 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorErrorBg,
     backgroundImage: 'none',
   },
-  header: {
-    paddingBlockEnd: '6px',
-    borderBlockEndWidth: '1px',
-    borderBlockEndStyle: 'solid',
-    borderBlockEndColor: cssVar.colorBorderSecondary,
+  header: { paddingBlockEnd: '4px' },
+  meta: {
+    minWidth: 0,
+    fontSize: '11px',
+    lineHeight: '16px',
+    color: cssVar.colorTextTertiary,
+    whiteSpace: 'nowrap',
   },
+  metaDot: { flex: 'none', color: cssVar.colorTextQuaternary },
+  metaTitle: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+  metaUpdated: { flex: 'none' },
   popover: { width: '312px' },
-  progressFill: {
-    height: '100%',
-    borderRadius: 'inherit',
-    backgroundColor: cssVar.colorSuccess,
-    backgroundImage: 'none',
-  },
-  progressFillExhausted: { backgroundColor: cssVar.colorTextQuaternary },
-  progressFillWarning: { backgroundColor: cssVar.colorWarning },
-  progressTrack: {
-    overflow: 'hidden',
-    flex: '1',
-    minWidth: '24px',
-    height: '6px',
-    borderRadius: '999px',
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage: 'none',
-  },
-  resetShort: { flex: 'none', whiteSpace: 'nowrap' },
   trigger: {
     cursor: 'pointer',
     display: 'flex',
@@ -92,16 +83,6 @@ const styles = stylex.create({
     backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillTertiary },
     backgroundImage: 'none',
   },
-  value: {
-    flex: 'none',
-    fontVariantNumeric: 'tabular-nums',
-    color: cssVar.colorText,
-  },
-  valueWarning: { color: cssVar.colorWarningText },
-  window: { minWidth: '0' },
-  // nothing to act on until reset → grey the whole row out
-  windowExhausted: { opacity: 0.45 },
-  windowLabel: { flex: 'none', width: '84px', color: cssVar.colorTextSecondary },
 });
 
 const clampPercent = (value: number) => {
@@ -153,6 +134,8 @@ export interface CompactQuotaItem {
   key: string;
   label?: string;
   usedPercent: number;
+  /** Burning ahead of the clock or nearly used up; defaults to high usage alone. */
+  warning?: boolean;
 }
 
 export interface QuotaMenuHelpers<S> {
@@ -185,9 +168,10 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
   /** Keep `renderFooter` on screen in every state, for footers that do not depend on the windows. */
   alwaysRenderFooter?: boolean;
   /**
-   * Keep `renderHeader` on screen when there are no windows to show (an
-   * unavailable / failed / empty sample), for headers that carry controls the
-   * user needs in exactly those states — e.g. adding or switching an account.
+   * Keep the account (`renderIdentity` / `renderHeaderActions`) on screen when
+   * there are no windows to show (an unavailable / failed / empty sample), for
+   * accounts whose controls the user needs in exactly those states — e.g.
+   * adding or switching an account.
    */
   alwaysRenderHeader?: boolean;
   /**
@@ -229,8 +213,13 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
   paused?: boolean;
   renderBody?: (quota: S, helpers: QuotaBodyHelpers<S>) => ReactNode;
   renderFooter?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
-  /** Agent-specific content rendered above the quota windows (e.g. account switcher). */
-  renderHeader?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
+  /** Account entries on the title row, before `headerAction` (e.g. calendar, manage). */
+  renderHeaderActions?: (quota: S) => ReactNode;
+  /**
+   * Who the quota belongs to, in place of the title: it receives the meta line
+   * (title · updated · refresh) to place under the account name.
+   */
+  renderIdentity?: (quota: S, meta: ReactNode) => ReactNode;
   /** Disable the generic fallback when the reader supplies account-scoped failure data. */
   retainLastSnapshotOnError?: boolean;
   /**
@@ -277,7 +266,8 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   renderBody,
   hasExtraData,
   renderFooter,
-  renderHeader,
+  renderHeaderActions,
+  renderIdentity,
   retainLastSnapshotOnError = true,
   shouldStopPolling,
   alwaysRenderHeader,
@@ -286,8 +276,10 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   title,
   tooltip,
 }: QuotaMenuProps<S>) => {
-  const { t } = useTranslation('chat');
+  const { t, i18n } = useTranslation('chat');
   const [open, setOpen] = useState(false);
+  // Each open remounts the window rows so their opening motion plays again.
+  const [openCount, setOpenCount] = useState(0);
   const [loading, setLoading] = useState(false);
   // The last snapshot of this source lives in the agentQuota replica: a reload
   // or a remount paints it (with its "updated N ago" line) before the sampler
@@ -567,13 +559,18 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     const usedPercent = clampPercent(item.window.usedPercent);
     const compactGroup = item.compactGroup ?? 'default';
     const existing = compactItemsByGroup.get(compactGroup);
+    // The label stays as short as before; burning ahead of the clock only colours it.
+    const warning = isHighUsage(usedPercent) || isPaceWarning(computeQuotaPace(item.window, now));
 
     if (!existing || usedPercent > existing.usedPercent) {
       compactItemsByGroup.set(compactGroup, {
         key: compactGroup,
         label: item.compactLabel,
         usedPercent,
+        warning: warning || !!existing?.warning,
       });
+    } else if (warning) {
+      existing.warning = true;
     }
   }
   const compactItems =
@@ -594,6 +591,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
       setOpen(nextOpen);
+      if (nextOpen) setOpenCount((count) => count + 1);
 
       if (!nextOpen || loading || pollingStopped) return;
       const currentTime = Date.now();
@@ -608,69 +606,101 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     [loadQuota, loading, pollingStopped, quota],
   );
 
+  const paceNote = pickPaceNote(windows, now);
+  const locale = i18n?.language;
+
+  const formatClock = (ms: number) => {
+    const sameDay = new Date(ms).toDateString() === new Date(now).toDateString();
+    return new Intl.DateTimeFormat(
+      locale,
+      sameDay
+        ? { hour: 'numeric', minute: '2-digit' }
+        : { hour: 'numeric', minute: '2-digit', weekday: 'short' },
+    ).format(ms);
+  };
+
+  const formatBound = (ms: number, windowMinutes: number) =>
+    new Intl.DateTimeFormat(
+      locale,
+      windowMinutes >= 24 * 60
+        ? { day: 'numeric', month: 'short' }
+        : { hour: 'numeric', minute: '2-digit' },
+    ).format(ms);
+
   const renderQuotaWindow = ({ key, label, window }: QuotaWindowItem) => {
     if (!window) return null;
 
     const usedPercent = clampPercent(window.usedPercent);
+    const pace = computeQuotaPace(window, now);
     const resetShort = window.resetsAt ? formatDuration(window.resetsAt - now) : undefined;
-    const exhausted = usedPercent >= 100;
     // Exhausted reads as "nothing to do until reset" → grey it out, not alarm-orange.
-    const highUsage = !exhausted && isHighUsage(usedPercent);
+    const warning = usedPercent < 100 && (isHighUsage(usedPercent) || isPaceWarning(pace));
 
-    // One compact row per window: label · bar · used% · short reset.
     return (
-      <Flexbox
-        horizontal
-        align={'center'}
-        className={stylex.props(styles.window, exhausted && styles.windowExhausted).className}
-        gap={8}
+      <QuotaWindowRow
         key={key}
-      >
-        <Text
-          ellipsis
-          className={stylex.props(styles.windowLabel).className}
-          style={{ fontSize: 12 }}
-        >
-          {label}
-        </Text>
-        <div {...stylex.props(styles.progressTrack)}>
-          <div
-            data-quota-level={highUsage ? 'low' : 'normal'}
-            style={{ width: `${usedPercent}%` }}
-            className={
-              stylex.props(
-                styles.progressFill,
-                exhausted && styles.progressFillExhausted,
-                highUsage && styles.progressFillWarning,
-              ).className
-            }
-          />
-        </div>
-        <Text
-          className={stylex.props(styles.value, highUsage && styles.valueWarning).className}
-          style={{ fontSize: 12 }}
-        >
-          {exhausted
-            ? t('heteroAgent.quota.exhausted')
-            : t('heteroAgent.quota.used', { percent: usedPercent })}
-        </Text>
-        {resetShort && (
-          <Text
-            className={stylex.props(styles.resetShort).className}
-            style={{ fontSize: 12 }}
-            type="secondary"
-          >
-            {resetShort}
-          </Text>
-        )}
-      </Flexbox>
+        label={label}
+        pace={pace}
+        resetShort={resetShort}
+        usedPercent={usedPercent}
+        warning={warning}
+        bounds={
+          pace
+            ? [
+                formatBound(pace.startsAt, window.windowMinutes),
+                formatBound(pace.resetsAt, window.windowMinutes),
+              ]
+            : undefined
+        }
+        note={
+          paceNote?.key === key ? (
+            <QuotaPaceNote
+              formatClock={formatClock}
+              formatDuration={formatDuration}
+              note={paceNote}
+              now={now}
+            />
+          ) : undefined
+        }
+      />
     );
   };
+
+  // The account stands in for the title once there is something to attribute to it.
+  const showAccount =
+    !!quota &&
+    (hasQuotaData || !!alwaysRenderHeader) &&
+    !(loading && !hasQuotaData && !hasStatusMessage);
+  const updatedText = quota?.updatedAt ? formatUpdatedAt(quota.updatedAt) : undefined;
+
+  const renderMeta = (withTitle: boolean) => (
+    <Flexbox horizontal align={'center'} className={stylex.props(styles.meta).className} gap={4}>
+      {withTitle && <span {...stylex.props(styles.metaTitle)}>{title}</span>}
+      {withTitle && updatedText && (
+        <span aria-hidden {...stylex.props(styles.metaDot)}>
+          ·
+        </span>
+      )}
+      {updatedText && <span {...stylex.props(styles.metaUpdated)}>{updatedText}</span>}
+      {/* Refresh belongs to the "updated" time it renews, not to the panel corner. */}
+      <Tooltip title={t('heteroAgent.quota.refresh')}>
+        <ActionIcon
+          aria-label={t('heteroAgent.quota.refresh')}
+          disabled={loading}
+          icon={RefreshCwIcon}
+          size={{ blockSize: 18, size: 12 }}
+          spin={loading}
+          style={{ flex: 'none' }}
+          onClick={() => void loadQuota({ manual: true })}
+        />
+      </Tooltip>
+    </Flexbox>
+  );
 
   const content = (
     <Flexbox
       className={stylex.props(styles.popover).className}
-      gap={10}
+      gap={12}
       style={{ width: contentWidth }}
     >
       <Flexbox
@@ -678,30 +708,16 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         align={'center'}
         className={stylex.props(styles.header).className}
         gap={8}
-        justify={'space-between'}
       >
-        <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
-          <Text strong style={{ flex: 'none', fontSize: 13 }}>
-            {title}
-          </Text>
-          {quota?.updatedAt && (
-            <Text ellipsis style={{ fontSize: 11 }} type="secondary">
-              {formatUpdatedAt(quota.updatedAt)}
+        {(showAccount && quota && renderIdentity?.(quota, renderMeta(true))) || (
+          <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
+            <Text strong style={{ fontSize: 13 }}>
+              {title}
             </Text>
-          )}
-          {/* Refresh belongs to the "updated" time it renews, not to the panel corner. */}
-          <Tooltip title={t('heteroAgent.quota.refresh')}>
-            <ActionIcon
-              aria-label={t('heteroAgent.quota.refresh')}
-              disabled={loading}
-              icon={RefreshCwIcon}
-              size={'small'}
-              spin={loading}
-              style={{ flex: 'none' }}
-              onClick={() => void loadQuota({ manual: true })}
-            />
-          </Tooltip>
-        </Flexbox>
+            {renderMeta(false)}
+          </Flexbox>
+        )}
+        {showAccount && quota && renderHeaderActions?.(quota)}
         {headerAction}
       </Flexbox>
 
@@ -712,23 +728,16 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           <Skeleton height={18} />
         </Flexbox>
       ) : quota?.status === 'unavailable' ? (
-        <>
-          {alwaysRenderHeader && renderHeader?.(quota, { applyQuota, formatDuration, now })}
-          <div {...stylex.props(styles.emptyState)}>
-            {getUnavailableText?.(quota) || quota.error || t('heteroAgent.quota.unavailable')}
-          </div>
-        </>
+        <div {...stylex.props(styles.emptyState)}>
+          {getUnavailableText?.(quota) || quota.error || t('heteroAgent.quota.unavailable')}
+        </div>
       ) : quota?.status === 'error' && !hasQuotaData ? (
-        <>
-          {alwaysRenderHeader && renderHeader?.(quota, { applyQuota, formatDuration, now })}
-          <div {...stylex.props(styles.error)}>
-            {getErrorText?.(quota) || quota.error || t('heteroAgent.quota.unavailable')}
-          </div>
-        </>
+        <div {...stylex.props(styles.error)}>
+          {getErrorText?.(quota) || quota.error || t('heteroAgent.quota.unavailable')}
+        </div>
       ) : hasQuotaData ? (
         <>
-          {quota && renderHeader?.(quota, { applyQuota, formatDuration, now })}
-          <Flexbox gap={10}>
+          <Flexbox gap={14} key={openCount}>
             {quota && renderBody
               ? renderBody(quota, {
                   applyQuota,
@@ -751,12 +760,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           )}
         </>
       ) : (
-        <>
-          {alwaysRenderHeader &&
-            quota &&
-            renderHeader?.(quota, { applyQuota, formatDuration, now })}
-          <div {...stylex.props(styles.emptyState)}>{t('heteroAgent.quota.noData')}</div>
-        </>
+        <div {...stylex.props(styles.emptyState)}>{t('heteroAgent.quota.noData')}</div>
       )}
       {alwaysRenderFooter &&
         quota &&
@@ -765,12 +769,9 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
     </Flexbox>
   );
 
-  const triggerQuotaLevel =
-    compactItems.length === 1
-      ? isHighUsage(compactItems[0].usedPercent)
-        ? 'low'
-        : 'normal'
-      : undefined;
+  const compactLevel = (item: CompactQuotaItem) =>
+    (item.warning ?? isHighUsage(item.usedPercent)) ? 'low' : 'normal';
+  const triggerQuotaLevel = compactItems.length === 1 ? compactLevel(compactItems[0]) : undefined;
 
   const trigger = (
     <button
@@ -789,12 +790,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
       {compactItems.length > 0 && (
         <span {...stylex.props(styles.compactItems)}>
           {compactItems.map((item, index) => {
-            const itemQuotaLevel =
-              compactItems.length > 1
-                ? isHighUsage(item.usedPercent)
-                  ? 'low'
-                  : 'normal'
-                : undefined;
+            const itemQuotaLevel = compactItems.length > 1 ? compactLevel(item) : undefined;
             return (
               <span key={item.key}>
                 {index > 0 && (

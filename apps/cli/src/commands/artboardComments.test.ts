@@ -124,6 +124,15 @@ describe('lh artboard comments', () => {
     });
   });
 
+  it('says when its reply closed a question the user had answered', async () => {
+    replyAsAgent.mockResolvedValue({ id: 'c3', resolvedThread: true });
+    await run(['artboard', 'reply', 'c1', '已放到标题旁']);
+
+    expect(log).toHaveBeenCalledWith(
+      'replied in c1 and resolved it: the user had answered your question',
+    );
+  });
+
   it('refuses to speak for an agent outside an agent run', async () => {
     delete process.env.LOBEHUB_AGENT_ID;
     await expect(run(['artboard', 'comments', 'art_1'])).rejects.toThrow('LOBEHUB_AGENT_ID');

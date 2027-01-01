@@ -38,10 +38,10 @@ export const useClientLlmWaitResume = (): void => {
       ? gatewayKeys.clientLlmWaits()
       : null,
     async () => {
-      const providers = buildLlmExecutorDeclaration()?.providers ?? [];
+      const { capabilities, providers = [] } = buildLlmExecutorDeclaration() ?? {};
       let listed: Awaited<ReturnType<typeof aiAgentService.listClientLlmWaits>>;
       try {
-        listed = await aiAgentService.listClientLlmWaits(providers);
+        listed = await aiAgentService.listClientLlmWaits({ capabilities, providers });
       } catch (error) {
         // Never surface it to SWR: an errored key stops its interval, and with
         // retries off nothing would poll again. Count it as an idle poll.

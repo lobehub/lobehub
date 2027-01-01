@@ -37,7 +37,7 @@ const styles = stylex.create({
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
+    borderRadius: cssVar.borderRadius,
     backgroundColor: cssVar.colorBgElevated,
     backgroundImage: 'none',
     boxShadow: cssVar.boxShadowTertiary,

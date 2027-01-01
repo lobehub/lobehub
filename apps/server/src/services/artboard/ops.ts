@@ -191,7 +191,8 @@ class Draft {
         return row.id;
       }
       case 'updatePage': {
-        this.page(op.id);
+        const current = this.page(op.id);
+        if (op.patch.name === current.name) return;
         const row = await this.model.updatePage(op.id, op.patch);
         this.pages = this.pages.map((p) => (p.id === row.id ? row : p));
         this.touch(row.id);
@@ -216,7 +217,8 @@ class Draft {
         return row.id;
       }
       case 'updateRound': {
-        this.round(op.id);
+        const current = this.round(op.id);
+        if (op.patch.title === current.title) return;
         this.replaceRound(await this.model.updateRound(op.id, op.patch));
         this.touch(op.id);
         return;
@@ -267,6 +269,7 @@ class Draft {
         if (!this.inJourney(board.groupId) || board.type === 'decision')
           failArtboard('invalid', 'Only journey boards that show a screen carry a check');
         this.assertJourneyOpen('acceptance checks');
+        if (board.expected === op.expected) return;
         await this.model.updateBoard(board.id, { expected: op.expected });
         board.expected = op.expected;
         this.touch(board.id);
@@ -303,11 +306,16 @@ class Draft {
         failArtboard('invalid', 'Take the boards out of their round before changing this group');
     }
 
-    const row = await this.model.updateGroup(group.id, {
-      ...(patch.desc === undefined ? {} : { description: patch.desc }),
-      ...(patch.kind === undefined ? {} : { kind: patch.kind }),
-      ...(patch.title === undefined ? {} : { title: patch.title }),
-    });
+    const values = {
+      ...(patch.desc === undefined || (patch.desc || null) === (group.description || null)
+        ? {}
+        : { description: patch.desc }),
+      ...(patch.kind === undefined || patch.kind === group.kind ? {} : { kind: patch.kind }),
+      ...(patch.title === undefined || patch.title === group.title ? {} : { title: patch.title }),
+    };
+    if (Object.keys(values).length === 0) return;
+
+    const row = await this.model.updateGroup(group.id, values);
     this.groups = this.groups.map((g) => (g.id === row.id ? { ...row, rect: g.rect } : g));
     this.touch(group.id);
 
@@ -409,29 +417,35 @@ class Draft {
       failArtboard('invalid', 'Only journey boards that show a screen carry a check');
     const expected = carriesCheck ? (patch.expected ?? board.expected) : null;
 
+    const nextRect: ArtboardRect = {
+      h: patch.h ?? board.rect.h,
+      w: patch.w ?? board.rect.w,
+      x: patch.x ?? board.rect.x,
+      y: patch.y ?? board.rect.y,
+    };
+    const rectChanged = !sameRect(board.rect, nextRect);
     const values = {
-      ...(sourcePath === undefined ? {} : { sourcePath, type }),
-      ...(patch.title === undefined ? {} : { title: patch.title }),
+      ...(sourcePath === undefined || (sourcePath === board.sourcePath && type === board.type)
+        ? {}
+        : { sourcePath, type }),
+      ...(patch.title === undefined || patch.title === board.title ? {} : { title: patch.title }),
       ...(expected === board.expected ? {} : { expected }),
       ...((group?.id ?? null) === board.groupId ? {} : { groupId: group?.id ?? null }),
       ...(roundChanges ? { roundId: round?.id ?? null } : {}),
     };
-    const row = Object.keys(values).length ? await this.model.updateBoard(board.id, values) : board;
-    Object.assign(board, row, {
-      rect: {
-        h: patch.h ?? board.rect.h,
-        w: patch.w ?? board.rect.w,
-        x: patch.x ?? board.rect.x,
-        y: patch.y ?? board.rect.y,
-      },
-      stored: board.stored,
-    });
-    this.touch(board.id);
+    if (Object.keys(values).length > 0) {
+      const row = await this.model.updateBoard(board.id, values);
+      Object.assign(board, row, { rect: nextRect, stored: board.stored });
+      this.touch(board.id);
+    } else if (rectChanged) {
+      board.rect = nextRect;
+      this.touch(board.id);
+    }
 
     if (patch.recommended) {
       round = board.roundId ? this.round(board.roundId) : undefined;
       if (!round) return failArtboard('invalid', 'Only an option of a round can be recommended');
-      await this.recommend(round.id, board.id);
+      if (round.recommendedBoardId !== board.id) await this.recommend(round.id, board.id);
     }
   }
 

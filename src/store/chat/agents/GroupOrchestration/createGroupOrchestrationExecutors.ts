@@ -14,17 +14,14 @@ import {
 import { type ConversationContext, type UIChatMessage } from '@lobechat/types';
 import debug from 'debug';
 
+import { waitForNotice } from '@/libs/realtime';
 import { aiAgentService } from '@/services/aiAgent';
+import { SUB_AGENT_LIVE_POLL_MS } from '@/store/chat/agents/transports/ClientSubAgentTransport';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import { type ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 const log = debug('lobe-store:group-orchestration-executors');
-
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 interface GroupAsyncTaskResultContentItem {
   agentId: string;
@@ -466,7 +463,12 @@ export const createGroupOrchestrationExecutors = (
         while (Date.now() - startTime < maxWait) {
           // Check if operation has been cancelled
           const currentOperation = get().operations[state.operationId];
-          if (currentOperation?.status === 'cancelled') {
+          // An aborted signal counts as cancelled even if the status was rolled back: every later
+          // wait would return at once and the loop would spin on status reads.
+          if (
+            currentOperation?.status === 'cancelled' ||
+            currentOperation?.abortController.signal.aborted
+          ) {
             console.warn(`[${sessionLogId}] Operation cancelled, stopping polling`);
             return {
               events: [] as GroupOrchestrationEvent[],
@@ -554,8 +556,13 @@ export const createGroupOrchestrationExecutors = (
             };
           }
 
-          // Still processing, wait and poll again
-          await sleep(pollInterval);
+          // Still processing: wait for the next run notice in this topic or the next tick
+          await waitForNotice({
+            fallbackMs: pollInterval,
+            liveMs: SUB_AGENT_LIVE_POLL_MS,
+            signal: get().operations[state.operationId]?.abortController.signal,
+            topics: [{ kind: 'operation', topicId }],
+          });
         }
 
         // Timeout reached
@@ -921,7 +928,12 @@ export const createGroupOrchestrationExecutors = (
       while (Date.now() - startTime < maxTimeout) {
         // Check if operation has been cancelled
         const currentOperation = get().operations[state.operationId];
-        if (currentOperation?.status === 'cancelled') {
+        // An aborted signal counts as cancelled even if the status was rolled back: every later
+        // wait would return at once and the loop would spin on status reads.
+        if (
+          currentOperation?.status === 'cancelled' ||
+          currentOperation?.abortController.signal.aborted
+        ) {
           console.warn(`[${sessionLogId}] Operation cancelled, stopping polling`);
           const results = toTaskResults('Operation cancelled');
           await updateBatchResultMessage(results);
@@ -1004,8 +1016,13 @@ export const createGroupOrchestrationExecutors = (
           }),
         );
 
-        // Wait before next poll
-        await sleep(pollInterval);
+        // Wait for the next run notice in this topic or the next tick
+        await waitForNotice({
+          fallbackMs: pollInterval,
+          liveMs: SUB_AGENT_LIVE_POLL_MS,
+          signal: get().operations[state.operationId]?.abortController.signal,
+          topics: [{ kind: 'operation', topicId }],
+        });
       }
 
       // Mark any remaining running tasks as timed out

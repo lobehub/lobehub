@@ -25,7 +25,7 @@ class SilentSocket {
     }, 0);
   }
 
-  send(): void {}
+  send = vi.fn();
 
   close(): void {
     this.closed = true;
@@ -116,5 +116,83 @@ describe('GatewayMuxClient connectTimeoutMs', () => {
 
     expect(sockets).toHaveLength(1);
     expect(sockets[0].closed).toBe(false);
+  });
+});
+
+describe('GatewayMuxClient demand while connecting', () => {
+  it('stops redialing when the last operation settles before ready', async () => {
+    const getToken = vi.fn(async () => 'tok');
+    const mux = createMux({ getToken });
+    const sub = mux.subscribe('op-1');
+    await vi.advanceTimersByTimeAsync(1);
+    sockets[0].close();
+    sub.unsubscribe();
+    await vi.advanceTimersByTimeAsync(32_000);
+    expect(getToken).toHaveBeenCalledOnce();
+    expect(mux.status).toBe('disconnected');
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('discards a late token after the final document and operation leave', async () => {
+    const token = Promise.withResolvers<string>();
+    const mux = createMux({ getToken: () => token.promise });
+    const sub = mux.subscribe('op-1');
+    const room = mux.openDocument('doc-1', { onReady: vi.fn(), onMessage: vi.fn() });
+    sub.unsubscribe();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mux.status).toBe('connecting');
+    room.close();
+    token.resolve('late-token');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sockets).toHaveLength(0);
+    expect(mux.status).toBe('disconnected');
+  });
+
+  it('does not report a token error after the last subscriber leaves', async () => {
+    const token = Promise.withResolvers<string>();
+    const mux = createMux({ getToken: () => token.promise });
+    const onError = vi.fn();
+    mux.on('error', onError);
+    const sub = mux.subscribe('op-1');
+    sub.unsubscribe();
+    token.reject(new Error('cancelled'));
+    await vi.advanceTimersByTimeAsync(32_000);
+    expect(mux.status).toBe('disconnected');
+    expect(onError).not.toHaveBeenCalled();
+    expect(sockets).toHaveLength(0);
+  });
+
+  it('reuses a dial for a replacement subscriber in the same tick', async () => {
+    const token = Promise.withResolvers<string>();
+    const getToken = vi.fn(() => token.promise);
+    const mux = createMux({ getToken });
+    const sub = mux.subscribe('op-1');
+    sub.unsubscribe();
+    token.resolve('still-used');
+    mux.subscribe('op-2');
+    await vi.advanceTimersByTimeAsync(5);
+    expect(getToken).toHaveBeenCalledOnce();
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].closed).toBe(false);
+  });
+
+  it('preserves an explicit connect waiter across an early unsubscribe', async () => {
+    const mux = createMux();
+    const sub = mux.subscribe('op-1');
+    const pending = mux.connect();
+    sub.unsubscribe();
+    await vi.advanceTimersByTimeAsync(1);
+    const socket = sockets[0];
+    socket.onmessage?.({
+      data: JSON.stringify({
+        connectionId: 'conn-1',
+        protocol: 2,
+        type: 'ready',
+        userId: 'user-1',
+      }),
+    });
+    await expect(pending).resolves.toBeUndefined();
+    expect(socket.send).not.toHaveBeenCalled();
+    expect(mux.status).toBe('connected');
   });
 });

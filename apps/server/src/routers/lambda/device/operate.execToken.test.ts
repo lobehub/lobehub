@@ -48,23 +48,47 @@ vi.mock('@/database/models/device', () => ({
   WorkspaceDevicePrivateConflictError: class extends Error {},
 }));
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: {} }));
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: class {
+    findOwnOperationById = findOperation;
+  },
+}));
 vi.mock('@/database/models/deviceExecGrant', () => ({
   DeviceExecGrantModel: class {
-    async findActive(deviceId: string, granteeId: string) {
-      return activeGrants.has(`${deviceId}:${granteeId}`)
-        ? { granteeId, id: `grant-${deviceId}-${granteeId}` }
-        : undefined;
+    async findActive(deviceId: string, granteeId: string, context: Record<string, string>) {
+      const scope = matchingGrant(deviceId, granteeId, context);
+      return scope ? { granteeId, id: `grant-${deviceId}-${granteeId}`, scope } : undefined;
+    }
+    async acquireActive(deviceId: string, granteeId: string, context: Record<string, string>) {
+      const scope = matchingGrant(deviceId, granteeId, context);
+      if (!scope) return undefined;
+      return {
+        grant: { granteeId, id: `grant-${deviceId}-${granteeId}`, scope },
+        singleUse: scope === 'once',
+      };
     }
     async touch(id: string) {
       touched.push(id);
     }
   },
+  resolveExecCallerContext: async (_db: unknown, { operationId }: { operationId?: string }) =>
+    operationId === 'op-1' ? { agentId: 'agent-1', channelId: 'channel-1', operationId } : {},
 }));
 
-const { activeGrants, touched } = vi.hoisted(() => ({
-  activeGrants: new Set<string>(),
+const { activeGrants, findOperation, touched } = vi.hoisted(() => ({
+  activeGrants: new Map<string, string>(),
+  findOperation: vi.fn(),
   touched: [] as string[],
 }));
+
+const matchingGrant = (deviceId: string, granteeId: string, context: Record<string, string>) => {
+  const scope = activeGrants.get(`${deviceId}:${granteeId}`);
+  if (scope === 'operation' && context.operationId !== 'op-1') return;
+  if (scope === 'agent' && context.agentId !== 'agent-1') return;
+  if (scope === 'channel' && (context.agentId !== 'agent-1' || context.channelId !== 'channel-1'))
+    return;
+  return scope;
+};
 
 type Role = 'admin' | 'member' | 'owner' | 'viewer';
 
@@ -116,7 +140,7 @@ describe('device.mintDeviceExecToken', () => {
   it('lets a member with an active grant exec on that device only, and records the use', async () => {
     activeGrants.clear();
     touched.length = 0;
-    activeGrants.add('public-of-b:member-a');
+    activeGrants.set('public-of-b:member-a', 'user');
     await expect(mint('member-a', 'member', 'public-of-b')).resolves.toMatchObject({
       deviceId: 'public-of-b',
     });
@@ -125,9 +149,114 @@ describe('device.mintDeviceExecToken', () => {
     activeGrants.clear();
   });
 
+  it('mints a single-use token with jti when matched by a once grant', async () => {
+    activeGrants.clear();
+    touched.length = 0;
+    activeGrants.set('public-of-b:member-a', 'once');
+    const result = await mint('member-a', 'member', 'public-of-b');
+    const claims = decodeJwt(result.token);
+    expect(claims.single_use).toBe(true);
+    expect(typeof claims.jti).toBe('string');
+    expect(claims.jti).toBeTruthy();
+    // Already stamped atomically by acquireActive, so touch is not called a second time.
+    expect(touched).toEqual([]);
+    activeGrants.clear();
+  });
+
+  const cloudRun = (overrides: Record<string, unknown> = {}) =>
+    operateRouter.createCaller({
+      oidcAuth: {
+        device_exec_operation_id: 'op-1',
+        device_exec_workspace_id: 'ws-1',
+        purpose: 'cli-sandbox',
+        sub: 'member-a',
+        ...overrides,
+      },
+      userId: 'member-a',
+      workspaceId: 'ws-1',
+      workspaceRole: 'member',
+    } as never);
+
+  const activeOperation = {
+    id: 'op-1',
+    metadata: {},
+    status: 'running',
+    userId: 'member-a',
+    workspaceId: 'ws-1',
+  };
+
+  it('keeps the old CLI ticket route compatible with legacy sandbox identity', async () => {
+    activeGrants.clear();
+    findOperation.mockClear();
+    activeGrants.set('public-of-b:member-a', 'user');
+    const legacy = cloudRun({
+      device_exec_operation_id: undefined,
+      device_exec_workspace_id: undefined,
+    });
+    await expect(legacy.mintDeviceExecToken({ deviceId: 'public-of-b' })).resolves.toMatchObject({
+      deviceId: 'public-of-b',
+    });
+    expect(findOperation).not.toHaveBeenCalled();
+    activeGrants.clear();
+    await expect(legacy.mintDeviceExecToken({ deviceId: 'public-of-b' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it.each(['operation', 'agent', 'channel'])(
+    'mints a relay ticket for a sandbox run with an existing %s grant, not an ordinary user',
+    async (scope) => {
+      activeGrants.clear();
+      findOperation.mockResolvedValue(activeOperation);
+      activeGrants.set('public-of-b:member-a', scope);
+      await expect(
+        cloudRun().mintDeviceExecToken({ deviceId: 'public-of-b' }),
+      ).resolves.toMatchObject({
+        deviceId: 'public-of-b',
+      });
+      await expect(mint('member-a', 'member', 'public-of-b')).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      activeGrants.clear();
+    },
+  );
+
+  it.each([
+    { device_exec_workspace_id: 'ws-other' },
+    { sub: 'member-other' },
+    { device_exec_operation_id: '' },
+    { device_exec_operation_id: undefined },
+  ])('rejects mismatched sandbox claims even with a scoped grant: %j', async (overrides) => {
+    activeGrants.set('public-of-b:member-a', 'operation');
+    findOperation.mockResolvedValue(activeOperation);
+    await expect(
+      cloudRun(overrides).mintDeviceExecToken({ deviceId: 'public-of-b' }),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    activeGrants.clear();
+  });
+
+  it.each([
+    undefined,
+    { ...activeOperation, status: 'done' },
+    { ...activeOperation, userId: 'member-other' },
+    { ...activeOperation, workspaceId: 'ws-other' },
+    { ...activeOperation, metadata: { agentShareVisitor: true } },
+  ])('rejects a missing, finished, foreign or visitor operation: %j', async (operation) => {
+    activeGrants.set('public-of-b:member-a', 'operation');
+    findOperation.mockResolvedValue(operation);
+    await expect(cloudRun().mintDeviceExecToken({ deviceId: 'public-of-b' })).rejects.toMatchObject(
+      {
+        code: 'FORBIDDEN',
+      },
+    );
+    activeGrants.clear();
+  });
+
   it('does not let a grant carry over to another member', async () => {
     activeGrants.clear();
-    activeGrants.add('public-of-b:member-a');
+    activeGrants.set('public-of-b:member-a', 'user');
     await expect(mint('member-c', 'member', 'public-of-b')).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });

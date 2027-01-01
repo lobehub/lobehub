@@ -99,9 +99,7 @@ describe('canRememberViaAllowList', () => {
     expect(
       getApprovalChoices({ allowListRememberable, approvalMode: 'manual', toolRemember: false }),
     ).toEqual(['approve', 'reject']);
-    expect(
-      canSwitchToAutoRun({ allowListRememberable, approvalMode: 'manual', isShare: false }),
-    ).toBe(false);
+    expect(canSwitchToAutoRun({ allowListRememberable, approvalMode: 'manual' })).toBe(false);
     // An ordinary tool of the same policy keeps both.
     expect(
       canRememberViaAllowList({
@@ -205,25 +203,20 @@ describe('canSwitchToAutoRun', () => {
   it.each(['manual', 'allow-list'])(
     'is offered for a call that can skip approval in %s mode',
     (mode) => {
-      expect(
-        canSwitchToAutoRun({ allowListRememberable: true, approvalMode: mode, isShare: false }),
-      ).toBe(true);
+      expect(canSwitchToAutoRun({ allowListRememberable: true, approvalMode: mode })).toBe(true);
     },
   );
 
   it('is hidden when auto approve would not skip this call', () => {
-    expect(
-      canSwitchToAutoRun({ allowListRememberable: false, approvalMode: 'manual', isShare: false }),
-    ).toBe(false);
+    expect(canSwitchToAutoRun({ allowListRememberable: false, approvalMode: 'manual' })).toBe(
+      false,
+    );
   });
 
-  it('is hidden for a share visitor and when already auto approving', () => {
-    expect(
-      canSwitchToAutoRun({ allowListRememberable: true, approvalMode: 'manual', isShare: true }),
-    ).toBe(false);
-    expect(
-      canSwitchToAutoRun({ allowListRememberable: true, approvalMode: 'auto-run', isShare: false }),
-    ).toBe(false);
+  it('is hidden when already auto approving', () => {
+    expect(canSwitchToAutoRun({ allowListRememberable: true, approvalMode: 'auto-run' })).toBe(
+      false,
+    );
   });
 });
 

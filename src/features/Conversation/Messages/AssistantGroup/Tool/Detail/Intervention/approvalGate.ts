@@ -1,6 +1,7 @@
 import { DEFAULT_SECURITY_BLACKLIST, InterventionChecker } from '@lobechat/agent-runtime';
+import { resolveToolInterventionPresentation } from '@lobechat/builtin-tools/interventionPresentation';
 import type { HumanInterventionConfig } from '@lobechat/types';
-import { classifyToolInterventionPresentation } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 export type ApprovalChoice = 'approve' | 'approve-remember' | 'reject';
 
@@ -46,7 +47,7 @@ export const canRememberViaAllowList = ({
   toolArgs?: Record<string, unknown>;
 }) => {
   if (identifier) {
-    const { interactionKind, surface } = classifyToolInterventionPresentation(identifier, apiName);
+    const { interactionKind, surface } = resolveToolInterventionPresentation(identifier, apiName);
     if (surface === 'form' && interactionKind === 'tool_approval') return false;
   }
   if (InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, toolArgs).blocked) {
@@ -119,7 +120,10 @@ export const approveChoiceLabelKeys = ({
   identifier: string;
 }) => {
   const [toolKey, shared] = APPROVE_LABEL_KEY[choice];
-  return { shared, tool: `builtins.${identifier}.${toolKey}.${apiName}` };
+  return {
+    shared,
+    tool: `builtins.${normalizeBuiltinToolIdentifier(identifier)}.${toolKey}.${apiName}`,
+  };
 };
 
 /** The dynamic audit type of an intervention config, when it has one. */
@@ -174,10 +178,7 @@ export const isCoveredByRemember = async ({
 export const canSwitchToAutoRun = ({
   allowListRememberable,
   approvalMode,
-  isShare,
 }: {
   allowListRememberable: boolean;
   approvalMode: string;
-  isShare: boolean;
-}) =>
-  !isShare && allowListRememberable && (approvalMode === 'manual' || approvalMode === 'allow-list');
+}) => allowListRememberable && (approvalMode === 'manual' || approvalMode === 'allow-list');

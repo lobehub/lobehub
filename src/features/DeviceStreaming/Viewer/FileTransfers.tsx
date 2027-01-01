@@ -3,7 +3,8 @@ import { formatSize } from '@lobechat/utils/format';
 import { ActionIcon, Button, Center, Flexbox, Icon, Progress, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { FileUpIcon, MonitorXIcon, XIcon } from 'lucide-react';
+import { MonitorXIcon, XIcon } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -12,7 +13,9 @@ import {
   type ViewerClient,
   type ViewerSnapshot,
 } from './client/ViewerClient';
-import { isDesktopValue } from './client/viewerState';
+import { isDesktopValue, takesFiles } from './client/viewerState';
+import DropTargetOverlay from './DropTargetOverlay';
+import type { PictureGeometry, StagePoint } from './pictureGeometry';
 import { useFileDrop } from './useFileDrop';
 
 const styles = stylex.create({
@@ -51,10 +54,12 @@ interface FileRowProps {
   deviceName: string;
   ended: boolean;
   file: FileTransfer;
+  /** A Windows PC: its file manager is File Explorer, and Downloads is not behind a macOS permission. */
+  pc: boolean;
   viewer: ViewerClient;
 }
 
-const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
+const FileRow = ({ deviceName, ended, file, pc, viewer }: FileRowProps) => {
   const { t } = useTranslation('device');
 
   const status = () => {
@@ -69,13 +74,20 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
         });
       }
       case 'done': {
+        if (file.placedIn !== undefined)
+          return file.placedIn
+            ? t('streaming.files.placed', { app: file.placedIn })
+            : t('streaming.files.placedUnknown');
         return file.savedAs === file.name
           ? t('streaming.files.done')
           : t('streaming.files.doneRenamed', { name: file.savedAs });
       }
       case 'failed': {
-        return t(`streaming.files.failed.${file.reason}`, {
-          message: file.message,
+        const reason =
+          pc && file.reason === 'downloads_denied' ? 'downloads_deniedPc' : file.reason;
+        return t(`streaming.files.failed.${reason}`, {
+          message:
+            file.reason === 'too_large_for_relay' ? formatSize(Number(file.message)) : file.message,
           name: deviceName,
         });
       }
@@ -90,7 +102,7 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
         </Text>
         {file.state === 'done' && !ended && (
           <Button size={'small'} type={'text'} onClick={() => viewer.revealFile(file.id)}>
-            {t('streaming.files.reveal')}
+            {t(pc ? 'streaming.files.revealPc' : 'streaming.files.reveal')}
           </Button>
         )}
         <ActionIcon
@@ -100,13 +112,16 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
           onClick={() => viewer.removeFile(file.id)}
         />
       </Flexbox>
-      {file.state === 'sending' && (
-        <Progress
-          percent={file.size === 0 ? 100 : (file.sent / file.size) * 100}
-          showInfo={false}
-          size={'small'}
-        />
-      )}
+      {/* The panel is anchored at the bottom. Keep the track's space between rows. */}
+      <Flexbox height={2}>
+        {file.state === 'sending' && (
+          <Progress
+            percent={file.size === 0 ? 100 : (file.sent / file.size) * 100}
+            showInfo={false}
+            size={'small'}
+          />
+        )}
+      </Flexbox>
       <Text
         className={stylex.props(styles.status).className}
         fontSize={12}
@@ -121,39 +136,64 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
 interface FileTransfersProps {
   deviceName: string;
   onDropped: () => void;
+  picture: PictureGeometry;
   snapshot: ViewerSnapshot;
   viewer: ViewerClient;
 }
 
-const FileTransfers = ({ deviceName, onDropped, snapshot, viewer }: FileTransfersProps) => {
+const FileTransfers = ({
+  deviceName,
+  onDropped,
+  picture,
+  snapshot,
+  viewer,
+}: FileTransfersProps) => {
   const { t } = useTranslation('device');
-  const { connection, files, streaming } = snapshot;
+  const { connection, dropTarget, files, sources, streaming } = snapshot;
+  const [pointer, setPointer] = useState<StagePoint>();
   const desktop = connection !== 'ended' && isDesktopValue(streaming);
+  // A publisher that takes no files (a Windows PC) is told none: the drop is refused, with why.
+  const filesTaken = takesFiles(sources);
+  const droppable = desktop && filesTaken;
   const failedFirst = files.toSorted(
     (a, b) => Number(b.state === 'failed') - Number(a.state === 'failed'),
   );
 
-  const dragging = useFileDrop((dropped) => {
-    if (!desktop) return;
-    viewer.sendFiles(dropped);
-    onDropped();
-  });
+  const dragging = useFileDrop(
+    (dropped, at) => {
+      if (!droppable) return;
+      // Let go on the picture: into whatever is there. Elsewhere (the margins): only to Downloads.
+      viewer.sendFiles(dropped, picture.locate(at));
+      onDropped();
+    },
+    (at) => {
+      setPointer(at && picture.toStage(at));
+      viewer.hoverDrop(at && droppable ? picture.locate(at) : undefined);
+    },
+  );
 
   return (
     <>
-      {dragging && connection !== 'ended' && (
-        <Center gap={8} {...stylex.props(styles.drop, !desktop && styles.dropRefused)}>
+      {dragging && droppable && (
+        <DropTargetOverlay
+          deviceName={deviceName}
+          picture={picture}
+          pointer={pointer}
+          target={dropTarget}
+        />
+      )}
+      {dragging && connection !== 'ended' && !droppable && (
+        <Center gap={8} {...stylex.props(styles.drop, styles.dropRefused)}>
           <Icon
-            icon={desktop ? FileUpIcon : MonitorXIcon}
+            icon={MonitorXIcon}
             size={ICON_DISPLAY_SIZE.xs}
-            style={{ color: desktop ? cssVar.colorPrimary : cssVar.colorTextTertiary }}
+            style={{ color: cssVar.colorTextTertiary }}
           />
           <Text weight={600}>
-            {desktop
-              ? t('streaming.files.drop', { name: deviceName })
-              : t('streaming.files.dropRefused')}
+            {filesTaken
+              ? t('streaming.files.dropRefused')
+              : t('streaming.files.dropUnsupported', { name: deviceName })}
           </Text>
-          {desktop && <Text type={'secondary'}>{t('streaming.files.dropDesc')}</Text>}
         </Center>
       )}
       {files.length > 0 && (
@@ -173,6 +213,7 @@ const FileTransfers = ({ deviceName, onDropped, snapshot, viewer }: FileTransfer
                 ended={connection === 'ended'}
                 file={file}
                 key={file.id}
+                pc={sources?.platform === 'win32'}
                 viewer={viewer}
               />
             ))}

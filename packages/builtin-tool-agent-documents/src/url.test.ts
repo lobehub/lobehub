@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildAgentDocumentUrl } from './url';
+import { buildAgentDocumentUrl, buildLibraryDocumentUrl } from './url';
 
 describe('buildAgentDocumentUrl', () => {
   it('strips the docs_ prefix to match the route param', () => {
@@ -39,5 +39,19 @@ describe('buildAgentDocumentUrl', () => {
     expect(buildAgentDocumentUrl(undefined, 'agt_x', 'docs_y')).toBeUndefined();
     expect(buildAgentDocumentUrl('', 'agt_x', 'docs_y')).toBeUndefined();
     expect(buildAgentDocumentUrl('/', 'agt_x', 'docs_y')).toBeUndefined();
+  });
+});
+
+describe('buildLibraryDocumentUrl', () => {
+  it('opens the document inside its knowledge base, in the workspace when there is one', () => {
+    const origin = 'https://app.lobehub.com/';
+
+    expect(buildLibraryDocumentUrl(origin, 'kb_x', 'docs_y')).toBe(
+      'https://app.lobehub.com/resource/library/kb_x/docs/docs_y',
+    );
+    expect(buildLibraryDocumentUrl(origin, 'kb_x', 'docs_y', { workspaceSlug: 'team' })).toBe(
+      'https://app.lobehub.com/team/resource/library/kb_x/docs/docs_y',
+    );
+    expect(buildLibraryDocumentUrl(undefined, 'kb_x', 'docs_y')).toBeUndefined();
   });
 });

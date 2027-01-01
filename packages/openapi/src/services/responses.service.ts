@@ -8,6 +8,7 @@ import type {
   StreamChunkData,
   StreamEvent,
 } from '@/server/modules/AgentRuntime/StreamEventManager';
+import { assertLegacyTopic } from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -341,11 +342,12 @@ export class ResponsesService extends BaseService {
     const previousTopicId = params.previous_response_id
       ? this.extractTopicIdFromResponseId(params.previous_response_id)
       : null;
+    let previousTopic: Awaited<ReturnType<TopicModel['findById']>>;
     if (previousTopicId) {
-      const topic = await new TopicModel(this.db, this.userId, this.workspaceId).findById(
+      previousTopic = await new TopicModel(this.db, this.userId, this.workspaceId).findById(
         previousTopicId,
       );
-      if (!topic) {
+      if (!previousTopic) {
         throw this.createNotFoundError('The previous response was not found');
       }
     }
@@ -385,8 +387,12 @@ export class ResponsesService extends BaseService {
           userId: this.userId,
           workspaceId: this.workspaceId,
         });
+        // A run that is not over ends on its engine, whatever the topic was switched to.
+        return;
       }
     }
+
+    if (previousTopic) await assertLegacyTopic(this.db, previousTopic.id);
   }
 
   /**

@@ -1,4 +1,5 @@
 import Credential from './Credential';
+import CustomEmoji from './CustomEmoji';
 import FileLink from './FileLink';
 import GoalTurn from './GoalTurn';
 import ImageSearchRef from './ImageSearchRef';
@@ -46,5 +47,6 @@ export const markdownElements: MarkdownElement[] = [
   LobeAgents,
   LocalFileLink,
   FileLink,
+  CustomEmoji,
   Link,
 ];

@@ -30,6 +30,22 @@ export const nextWorkingDirs = (
   return capWorkingDirs([nextEntry, ...current.filter((d) => d.path !== path)], max);
 };
 
+/**
+ * Whether a device already records `entry`'s folder, and its worktree when one
+ * is selected. The server only serves device files inside recorded folders, so
+ * a pick that is not recorded yet has to be saved before anything uses it.
+ */
+export const isWorkingDirRecorded = (
+  entry: WorkingDirEntry,
+  current: readonly WorkingDirEntry[] = [],
+): boolean => {
+  const path = entry.path.trim();
+  const activeWorktree = entry.git?.activeWorktree;
+  return current.some(
+    (d) => d.path === path && (!activeWorktree || d.git?.activeWorktree === activeWorktree),
+  );
+};
+
 /** Drop a path from a device's `workingDirs` recent list (used by the picker's
  * remove-recent affordance). */
 export const removeWorkingDir = (

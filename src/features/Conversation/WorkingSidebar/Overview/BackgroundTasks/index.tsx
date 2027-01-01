@@ -1,7 +1,8 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import { Button, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import { CircleCheckIcon } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,8 +12,8 @@ import { displayMessageSelectors } from '@/store/chat/selectors';
 import { getLocalBackgroundTaskStopper } from '@/store/chat/slices/agentRun/actions/transports/hetero/backgroundTasks';
 import { useElectronStore } from '@/store/electron';
 
+import { ChevronRight, OverviewRow } from '../OverviewRow';
 import { SectionHeader } from '../SectionHeader';
-import { sectionProps } from '../sectionStyles';
 import {
   type BackgroundTaskItem,
   groupBackgroundTasks,
@@ -25,8 +26,7 @@ import { resolveShellTaskTarget } from './shellTaskList';
 import { useBackgroundTasks } from './useBackgroundTasks';
 import { useShellSettledBroadcast } from './useShellTaskWatch';
 
-interface BackgroundTasksSectionProps {
-  afterBreak?: boolean;
+interface BackgroundTasksProps {
   /** Routes the output read to a connected device; empty for this device. */
   deviceId?: string;
   /** Whether this client can read the run's files (this device or a connected one). */
@@ -46,21 +46,14 @@ const locate = ({ toolCallId }: BackgroundTaskItem) => {
 
 /**
  * Background tasks: what a Claude Code run started (`run_in_background` Bash,
- * Monitor) and builtin `runCommand` calls still running on a device or in the
- * sandbox. Running ones all show; finished ones fold to the most recent few.
+ * Monitor) and builtin `runCommand` calls on a device or in the sandbox, as rows
+ * that stop, locate and open their output.
  */
-export const BackgroundTasksSection = ({
-  afterBreak,
-  deviceId,
-  outputReadable,
-}: BackgroundTasksSectionProps) => {
-  const { t } = useTranslation('chat');
+const useBackgroundTaskRows = ({ deviceId, outputReadable }: BackgroundTasksProps) => {
   const { items, liveOperations } = useBackgroundTasks();
-  const [showAllFinished, setShowAllFinished] = useState(false);
   const openLocalFile = useChatStore((s) => s.openLocalFile);
   const topicId = useChatStore((s) => s.activeTopicId);
   const localDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
-  useShellSettledBroadcast(items, { isDesktop, localDeviceId });
 
   const viewOutput = useCallback(
     (path: string) =>
@@ -72,10 +65,6 @@ export const BackgroundTasksSection = ({
       }),
     [deviceId, openLocalFile],
   );
-
-  if (items.length === 0) return null;
-
-  const { finished, hiddenCount, running } = groupBackgroundTasks(items, showAllFinished);
 
   const renderRow = (item: BackgroundTaskItem) => {
     const shellTarget = item.shell
@@ -102,26 +91,56 @@ export const BackgroundTasksSection = ({
     );
   };
 
+  return { groups: groupBackgroundTasks(items), items, localDeviceId, renderRow };
+};
+
+/** The tasks still running: part of what the agent is doing now. */
+export const RunningBackgroundTasks = (props: BackgroundTasksProps) => {
+  const { t } = useTranslation('chat');
+  const { groups, items, localDeviceId, renderRow } = useBackgroundTaskRows(props);
+  // Mounted once in the Overview, so a shell task that settles is broadcast once.
+  useShellSettledBroadcast(items, { isDesktop, localDeviceId });
+
+  if (groups.running.length === 0) return null;
+
   return (
-    <Flexbox {...sectionProps(afterBreak)}>
+    <Flexbox gap={1}>
       <SectionHeader
-        count={running.length > 0 ? running.length : undefined}
+        count={groups.running.length}
         title={t('workingPanel.overview.backgroundTasks.title')}
       />
-      {running.map(renderRow)}
-      {finished.map(renderRow)}
-      {(hiddenCount > 0 || showAllFinished) && (
-        <Button
-          size={'small'}
-          style={{ alignSelf: 'flex-start' }}
-          variant={'ghost'}
-          onClick={() => setShowAllFinished((value) => !value)}
-        >
-          {showAllFinished
-            ? t('workingPanel.overview.backgroundTasks.collapse')
-            : t('workingPanel.overview.backgroundTasks.showAll', { count: hiddenCount })}
-        </Button>
+      {groups.running.map(renderRow)}
+    </Flexbox>
+  );
+};
+
+/**
+ * Tasks that have ended. Failed and interrupted ones stay listed; the ones that ended as asked
+ * fold behind a count, so a long session does not push the rest of the Overview down.
+ */
+export const FinishedBackgroundTasks = (props: BackgroundTasksProps) => {
+  const { t } = useTranslation('chat');
+  const { groups, renderRow } = useBackgroundTaskRows(props);
+  const [expanded, setExpanded] = useState(false);
+  const { attention, settled } = groups;
+
+  if (attention.length === 0 && settled.length === 0) return null;
+
+  return (
+    <Flexbox gap={1}>
+      <SectionHeader title={t('workingPanel.overview.backgroundTasks.finishedTitle')} />
+      {attention.map(renderRow)}
+      {settled.length > 0 && (
+        <OverviewRow
+          icon={CircleCheckIcon}
+          trailing={<ChevronRight rotated={expanded} />}
+          value={t('workingPanel.overview.backgroundTasks.finishedCount', {
+            count: settled.length,
+          })}
+          onClick={() => setExpanded((value) => !value)}
+        />
       )}
+      {expanded && settled.map(renderRow)}
     </Flexbox>
   );
 };

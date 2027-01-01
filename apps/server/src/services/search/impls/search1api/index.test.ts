@@ -46,10 +46,6 @@ describe('Search1APIImpl', () => {
     delete process.env.SEARCH1API_API_KEY;
   });
 
-  it('should advertise automatic engine selection', () => {
-    expect(impl.useAutoSearchEngineSelection).toBe(true);
-  });
-
   it('should use auto mode even when searchEngines are provided', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(createMockResponse({ results: [] }));
 

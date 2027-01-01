@@ -1,3 +1,4 @@
+import { resolveToolSettingsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation';
 import { getToolCredentialKeys, ToolDispatchRefusedError } from '@lobechat/mecha';
@@ -38,8 +39,12 @@ import {
   resolveMcpDeviceFeatures,
 } from '@/server/services/deviceGateway/deviceChannels';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
+import {
+  resolveVisitorDeviceRoute,
+  visitorMayReachDeviceMcp,
+} from '@/server/services/deviceGateway/visitorRoute';
 import { relayDeviceViewState } from '@/server/services/mcp/deviceView';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 
 import { type MCPService } from '../mcp';
 import { callCloudMcpTool, runtimeCloudMcpCaller } from '../mcp/cloudTool';
@@ -184,6 +189,11 @@ const getThrownErrorText = (error: unknown): string => {
 const toRunToolState = (result: any) =>
   Array.isArray(result?.state?.images) ? { ...result, images: result.state.images } : result;
 
+const deviceMcpBlockedForVisitor = (identifier: string): ToolExecutionResult => {
+  const message = `MCP server '${identifier}' runs on the agent owner's own machine and is not available in shared conversations.`;
+  return { content: message, error: { code: 'SHARE_GATE_BLOCKED', message }, success: false };
+};
+
 export class ToolExecutionService {
   private builtinToolsExecutor: BuiltinToolsExecutor;
   private mcpService: MCPService;
@@ -224,7 +234,8 @@ export class ToolExecutionService {
           expectedBinding: context.executionBinding,
           expectedDeviceId: context.activeDeviceId,
           grantedToolIds: context.grantedToolIds,
-          includeShareVisitor: !!context.agentShareVisitor,
+          includeShareVisitor: true,
+          isolatedVisitorUserId: context.isolatedVisitorUserId,
         });
       } catch (error) {
         const message = getThrownErrorText(error);
@@ -261,7 +272,7 @@ export class ToolExecutionService {
       const permission = await getConnectorToolPermission(
         context.serverDB,
         context.userId,
-        identifier,
+        resolveToolSettingsIdentifier(identifier, apiName),
         apiName,
         context.workspaceId,
         { agentId: context.agentId, topicId: context.topicId },
@@ -422,18 +433,22 @@ export class ToolExecutionService {
     // The tool-set gate already drops these manifests
     // (`applyShareGateToToolSet`); this is the unbypassable dispatch-site
     // check, mirroring `isShareBlockedBuiltinDispatch`.
-    if (context.agentShareVisitor && !context.agentShareVisitor.canUseDevice && isDeviceOnlyMcp) {
+    if (
+      context.agentShareVisitor &&
+      !visitorMayReachDeviceMcp(context.agentShareVisitor) &&
+      isDeviceOnlyMcp
+    ) {
       log('Share gate blocked device-only MCP dispatch: %s:%s', identifier, apiName);
-      const message = `MCP server '${identifier}' runs on the agent owner's own machine and is not available in shared conversations.`;
-      return {
-        content: message,
-        error: { code: 'SHARE_GATE_BLOCKED', message },
-        success: false,
-      };
+      return deviceMcpBlockedForVisitor(identifier);
     }
 
+    const interaction = context.mcpInteraction;
     const elicitationService =
-      context.serverDB && context.userId && context.operationId && context.assistantMessageId
+      !interaction &&
+      context.serverDB &&
+      context.userId &&
+      context.operationId &&
+      context.assistantMessageId
         ? new McpElicitationService(
             context.serverDB,
             context.userId,
@@ -514,16 +529,10 @@ export class ToolExecutionService {
           const currentEndpoint = buildConnectorMcpParams({ ...connector, credentials: null });
           if (
             context.agentShareVisitor &&
-            !context.agentShareVisitor.canUseDevice &&
+            !visitorMayReachDeviceMcp(context.agentShareVisitor) &&
             isDeviceOnlyMcpEndpoint(currentEndpoint)
-          ) {
-            const message = `MCP server '${identifier}' runs on the agent owner's own machine and is not available in shared conversations.`;
-            return {
-              content: message,
-              error: { code: 'SHARE_GATE_BLOCKED', message },
-              success: false,
-            };
-          }
+          )
+            return deviceMcpBlockedForVisitor(identifier);
           const resolved = await resolveLinkedCall(
             {
               connector,
@@ -571,7 +580,10 @@ export class ToolExecutionService {
       // also uses the device when a gateway is configured, while self-hosted
       // servers without one keep connecting in-process.
       if (
-        shouldConnectViaDevice(mcpParams, { deviceGatewayConfigured: deviceGateway.isConfigured })
+        shouldConnectViaDevice(mcpParams, {
+          deviceGatewayConfigured: deviceGateway.isConfigured,
+          stdioInProcess: isEvalStdioMcpAllowed(),
+        })
       ) {
         if (!deviceGateway.isConfigured) {
           const message = `MCP server '${identifier}' uses stdio and must run on your own device, not in the cloud, but this server's device gateway is not configured. Configure a device gateway on the server, then open the ${BRANDING_NAME} desktop app or run \`lh connect\` on the machine that hosts this MCP server, and retry.`;
@@ -653,7 +665,7 @@ export class ToolExecutionService {
       const result = await this.mcpService.callTool({
         argsStr: args,
         clientParams: mcpParams,
-        mcpApps: await isMcpAppsEnabled(context.userId),
+        mcpApps: true,
         // A connector's session is keyed by the connector's workspace, as its
         // MCP App view calls (`connector/exec`) are, so they reach this session.
         owner: {
@@ -672,7 +684,8 @@ export class ToolExecutionService {
           timeoutMs: Math.max(1, deadline - Date.now()),
           continuation: context.mcpContinuation,
           host:
-            elicitationService && identity
+            interaction?.host(deadline) ??
+            (elicitationService && identity
               ? {
                   request: async (request, requestContext) => {
                     return elicitationService
@@ -680,7 +693,7 @@ export class ToolExecutionService {
                       .request(request, requestContext);
                   },
                 }
-              : undefined,
+              : undefined),
         },
       });
 
@@ -702,18 +715,31 @@ export class ToolExecutionService {
         success: result?.success !== false,
       };
     } catch (error) {
-      if (error instanceof McpInputRequiredError && elicitationService && identity) {
+      if (
+        error instanceof McpInputRequiredError &&
+        (interaction || (elicitationService && identity))
+      ) {
         const entries = Object.entries(error.checkpoint.inputRequired.inputRequests ?? {});
         const requests: Record<string, ElicitRequestParams> = Object.fromEntries(
           entries.map(([key, request]) => [key, request.params as ElicitRequestParams]),
         );
-        const pending = await elicitationService.open(identity, {
+        const question = {
           checkpoint: error.checkpoint,
           connectionBinding: mcpConnectionBinding(mcpParams, mcpConnectorAccount),
           deadline,
-          legacy: false,
           requests,
-        });
+        };
+        if (interaction) {
+          interaction.suspend(question);
+          return {
+            content: '',
+            deferred: true,
+            state: { status: 'pending', toolMessageId },
+            success: true,
+            toolMessageId,
+          };
+        }
+        const pending = await elicitationService!.open(identity!, { ...question, legacy: false });
         return {
           content: '',
           deferred: true,
@@ -851,10 +877,9 @@ export class ToolExecutionService {
    *
    * `relayConnector`: the connector (its pool) a call ran, whose result may
    * keep the MCP App view the device names (see `relayDeviceViewState`) while
-   * the user's `mcp_apps` flag is on and the device's client serves views —
-   * and only where the connector routes can relay it back: through the
-   * connector's binding, or for the caller's own unbound connector on their
-   * personal device (`resolveConnectorDevice`).
+   * the device's client serves views — and only where the connector routes can
+   * relay it back: through the connector's binding, or for the caller's own
+   * unbound connector on their personal device (`resolveConnectorDevice`).
    */
   private async executeMcpViaDevice(
     payload: ChatToolPayload,
@@ -864,6 +889,16 @@ export class ToolExecutionService {
     relayConnector?: { workspaceId?: string },
   ): Promise<ToolExecutionResult> {
     const { identifier, apiName, arguments: args } = payload;
+
+    // A visitor reaches such a server only on the owner's own computer; see `visitorMayReachDeviceMcp`.
+    if (context.agentShareVisitor) {
+      const route = await resolveVisitorDeviceRoute(
+        context.serverDB,
+        { deviceId: target.deviceId, userId: context.userId!, workspaceId: target.workspaceId },
+        context.agentShareVisitor,
+      );
+      if (route.kind !== 'plain') return deviceMcpBlockedForVisitor(identifier);
+    }
 
     const authorizationError = await resolveDeviceDispatchAuthorizationFailure(
       context.serverDB,
@@ -895,9 +930,7 @@ export class ToolExecutionService {
       !!relayConnector &&
       (!!mcpParams.boundDevice || (!relayConnector.workspaceId && !target.workspaceId));
     const mcpApps =
-      relaysView &&
-      (await isMcpAppsEnabled(context.userId)) &&
-      !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
+      relaysView && !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
     const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
     const identity =
       context.operationId && context.assistantMessageId
@@ -922,37 +955,41 @@ export class ToolExecutionService {
             deadline,
           )
         : undefined;
-    const result = await deviceGateway.executeMcpCall(
-      {
-        apiName,
-        arguments: args,
-        deviceId: target.deviceId,
-        identifier,
-        // Only the token fields of the auth travel to the device
-        params: {
-          ...toGatewayMcpParams(mcpParams),
-          ...(mcpApps && { mcpCall: { mcpApps: true } }),
-          ...(identity && {
-            elicitation: {
-              delegation,
-              identity,
-              deadline,
-              workspaceId: context.workspaceId ?? target.workspaceId,
-              continuation: context.mcpContinuation,
-            },
-          }),
+    const elicitation = identity && {
+      delegation,
+      identity,
+      deadline,
+      workspaceId: context.workspaceId ?? target.workspaceId,
+      continuation: context.mcpContinuation,
+    };
+    const work = () =>
+      deviceGateway.executeMcpCall(
+        {
+          apiName,
+          arguments: args,
+          deviceId: target.deviceId,
+          identifier,
+          // Only the token fields of the auth travel to the device
+          params: {
+            ...toGatewayMcpParams(mcpParams),
+            ...(mcpApps && { mcpCall: { mcpApps: true } }),
+            ...(elicitation && { elicitation }),
+          },
+          // Pin the client resolved for this device, so the call never lands on
+          // one of its clients that cannot run it.
+          clientKinds: target.clientKinds,
+          userId: context.userId!,
+          // Address the workspace device pool when the run is workspace-scoped —
+          // omitting this would route the call to the personal pool and miss an
+          // online workspace-shared device.
+          workspaceId: target.workspaceId,
         },
-        // Pin the client resolved for this device, so the call never lands on
-        // one of its clients that cannot run it.
-        clientKinds: target.clientKinds,
-        userId: context.userId!,
-        // Address the workspace device pool when the run is workspace-scoped —
-        // omitting this would route the call to the personal pool and miss an
-        // online workspace-shared device.
-        workspaceId: target.workspaceId,
-      },
-      context.executionTimeoutMs,
-    );
+        context.executionTimeoutMs,
+      );
+    const result =
+      elicitation && context.mcpInteraction
+        ? await context.mcpInteraction.onDevice(elicitation, work)
+        : await work();
 
     const existingToolMessageId =
       context.serverDB && context.userId && context.assistantMessageId
@@ -967,6 +1004,7 @@ export class ToolExecutionService {
       // classifier replay it (see withoutDeviceReplay).
       return withoutDeviceReplay({
         content: result.content,
+        deviceExecutionTime: result.deviceExecutionTime,
         error: result.errorData ?? {
           code: 'MCP_DEVICE_EXECUTION_ERROR',
           message: result.error || result.content,
@@ -986,7 +1024,9 @@ export class ToolExecutionService {
     });
 
     return {
-      content: result.content,
+      // The device gives the text of the content blocks only
+      content: state ? toMcpModelContent({ content: result.content, state }) : result.content,
+      deviceExecutionTime: result.deviceExecutionTime,
       state: result.state ? state : undefined,
       toolMessageId: existingToolMessageId ?? undefined,
       success: true,

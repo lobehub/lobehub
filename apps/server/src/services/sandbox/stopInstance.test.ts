@@ -9,7 +9,9 @@ const mocks = vi.hoisted(() => ({
   findTopic: vi.fn(),
   interrupt: vi.fn(),
   runtimeActors: [] as string[],
+  stopOrEnd: vi.fn(),
 }));
+vi.mock('@/server/services/goAgentRuntime/turn/stop', () => ({ stopOrEnd: mocks.stopOrEnd }));
 vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
     findById = mocks.findTopic;
@@ -100,6 +102,23 @@ describe('stopSandboxInstance', () => {
       expect(mocks.interrupt).toHaveBeenCalledWith('op-1');
     },
   );
+
+  it('stops a run of the Go engine there, before it releases the sandbox', async () => {
+    const options = fixture();
+    const id = 'op_1798459200000_agt_a_tpc_b_go_860b5642e5a04b7e9c117516831b81d3';
+    mocks.findByIds.mockResolvedValue([
+      { id, status: 'running', topicId: 'topic-1', userId: 'running-member' },
+    ]);
+    mocks.interrupt.mockResolvedValue(false);
+    options.client.stopInstance.mockImplementation(async () => {
+      expect(mocks.stopOrEnd).toHaveBeenCalledWith(options.serverDB, id, {
+        actorId: 'running-member',
+      });
+      return { stopped: true };
+    });
+    await expect(stopSandboxInstance(options)).resolves.toEqual({ stopped: true });
+    expect(mocks.interrupt).not.toHaveBeenCalled();
+  });
 
   it('interrupts the holding member before releasing the sandbox', async () => {
     const options = fixture();

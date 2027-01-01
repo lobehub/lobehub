@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "Вижте {{successor}}",
   "subscription_one_time_expired_legacy_title": "Вашият план {{plan}} е изтекъл",
   "subscription_one_time_expired_title": "Вашият план {{plan}} е изтекъл",
-  "subscription_one_time_expiring": "Когато еднократният ви план {{plan}} приключи, акаунтът ви преминава към безплатния план, с по-ниски лимити за използване и без облачни машини. Подновете {{plan}} от страницата с планове, след като приключи, за да си върнете тези предимства, включително месечното време за облачни машини.",
   "subscription_one_time_expiring_action": "Вижте плановете",
   "subscription_one_time_expiring_discontinued": "Когато еднократният ви план {{plan}} приключи, акаунтът ви преминава към безплатния план, с по-ниски лимити за използване. {{plan}} вече не се предлага; след като приключи, вижте страницата с планове за плановете в продажба, които включват време за облачни машини всеки месец.",
   "subscription_one_time_expiring_final_action": "Вижте плановете",

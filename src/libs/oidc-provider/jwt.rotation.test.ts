@@ -7,6 +7,7 @@ const { authEnvMock } = vi.hoisted(() => ({
   authEnvMock: { JWKS_KEY: '' },
 }));
 
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv: authEnvMock }));
 
 const createRsaKey = (kid: string) => {

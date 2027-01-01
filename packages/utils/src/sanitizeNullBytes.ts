@@ -8,18 +8,64 @@ const NUL = String.fromCodePoint(0);
  */
 const CORRUPTED_ESCAPE = new RegExp(`${NUL}([0-9a-f]{2})`, 'gi');
 
+/**
+ * Half of a UTF-16 surrogate pair, e.g. an emoji cut by `slice`. With the `u`
+ * flag a complete pair matches as one code point outside this range.
+ */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
+
+const stripString = (value: string): string =>
+  (value.includes(NUL) ? value.replaceAll(NUL, '') : value).replaceAll(LONE_SURROGATE, '\uFFFD');
+
 const sanitizeString = (value: string): string =>
-  value.includes(NUL)
-    ? value
-        .replaceAll(CORRUPTED_ESCAPE, (_match, hex: string) =>
+  stripString(
+    value.includes(NUL)
+      ? value.replaceAll(CORRUPTED_ESCAPE, (_match, hex: string) =>
           String.fromCharCode(Number.parseInt(hex, 16)),
         )
-        .replaceAll(NUL, '')
-    : value;
+      : value,
+  );
+
+const isPlainObject = (value: object): boolean => {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
 
 /**
- * Sanitize null bytes from values before PostgreSQL insertion — PostgreSQL
- * cannot store U+0000 in text/jsonb columns.
+ * Rewrites every string in the value, keys included. A key for which `rewriteKey`
+ * gives nothing is left out. Non-plain objects such as Dates stay as they are.
+ */
+const mapStrings = <T>(
+  val: T,
+  rewrite: (value: string) => string,
+  rewriteKey: (key: string) => string | undefined = rewrite,
+): T => {
+  if (val == null) return val;
+
+  if (typeof val === 'string') return rewrite(val) as T;
+
+  if (Array.isArray(val)) return val.map((item) => mapStrings(item, rewrite, rewriteKey)) as T;
+
+  if (typeof val === 'object') {
+    if (!isPlainObject(val)) return val;
+
+    return Object.fromEntries(
+      Object.entries(val).flatMap(([key, value]) => {
+        const name = rewriteKey(key);
+        return name === undefined ? [] : [[name, mapStrings(value, rewrite, rewriteKey)]];
+      }),
+    ) as T;
+  }
+
+  return val;
+};
+
+/**
+ * Make values safe for PostgreSQL insertion: U+0000 cannot be stored in
+ * text/jsonb columns, and a lone surrogate, which `JSON.stringify` writes as an
+ * unpaired `\\ud8xx` escape, makes jsonb reject the whole statement (22P02). The
+ * lone half becomes U+FFFD, the character UTF-8 encoding already gives it in a
+ * text column.
  *
  * Walks the value and rewrites every string in place. It deliberately does NOT
  * round-trip through `JSON.stringify` -> string surgery -> `JSON.parse`.
@@ -38,18 +84,18 @@ const sanitizeString = (value: string): string =>
  * Mirrors `stripNulDeep` in `@lobechat/heterogeneous-agents`, plus the
  * corrupted-Unicode recovery above.
  */
-export const sanitizeNullBytes = <T>(val: T): T => {
-  if (val == null) return val;
+export const sanitizeNullBytes = <T>(val: T): T => mapStrings(val, sanitizeString);
 
-  if (typeof val === 'string') return sanitizeString(val) as T;
+/**
+ * The same for a value that a client sent and a check already looked at. A key with
+ * a NUL is left out: cleaned, it could become a key that the check refuses.
+ */
+export const sanitizeCheckedNullBytes = <T>(val: T): T =>
+  mapStrings(val, sanitizeString, (key) => (key.includes(NUL) ? undefined : sanitizeString(key)));
 
-  if (Array.isArray(val)) return val.map((item) => sanitizeNullBytes(item)) as T;
-
-  if (typeof val === 'object') {
-    return Object.fromEntries(
-      Object.entries(val).map(([key, value]) => [sanitizeString(key), sanitizeNullBytes(value)]),
-    ) as T;
-  }
-
-  return val;
-};
+/**
+ * The same for text that was read from a file, where a NUL is padding or the end
+ * of a string and never a broken escape: what follows it is kept as it is, so
+ * `Studio\u00002027` becomes `Studio2027`.
+ */
+export const stripNullBytes = <T>(val: T): T => mapStrings(val, stripString);

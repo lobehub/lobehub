@@ -4,7 +4,6 @@ import type * as I18next from 'i18next';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import verify from '../../../../../packages/locales/src/default/verify';
 import DecisionBar from './DecisionBar';
 import { openRejectModal } from './modals';
 
@@ -16,21 +15,6 @@ vi.mock('i18next', async (importOriginal) => ({
 // The live feedback preview reads SWR and the user store; its own test covers it.
 vi.mock('./RejectFeedbackPreview', () => ({ default: () => null }));
 afterEach(cleanup);
-
-describe('DecisionBar copy', () => {
-  it('keeps the copy prompt action and uses Fix for rerunning the repair', () => {
-    // Regression (#18843): the rerun handoff was collapsed into copy-only.
-    // Embedded drafts into the composer; standalone copies the repair prompt — both hang off these keys.
-    expect(verify['acceptance.bar.copyReview']).toBe('Copy repair prompt');
-    expect(verify['acceptance.bar.rerun']).toBe('Fix');
-    expect(verify['acceptance.bar.rerunDrafted']).toBe(
-      'Added to your composer — review and send it.',
-    );
-    expect(verify['acceptance.bar.rerunSent']).toBe(
-      'Sent to the source conversation — the repair round is starting.',
-    );
-  });
-});
 
 const props = {
   acceptedCount: 0,

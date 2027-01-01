@@ -115,12 +115,12 @@ export const getDesktopEnv = memoize(() =>
       OFFICIAL_CLOUD_SERVER: z.string().optional().default(OFFICIAL_CLOUD_URL),
 
       // updater
-      // process.env.xxx will replace in build stage
-      UPDATE_CHANNEL: z.string().optional().default(process.env.UPDATE_CHANNEL),
+      // process.env.xxx will replace in build stage (read through getRuntimeEnv)
+      UPDATE_CHANNEL: z.string().optional(),
 
       // Custom update server URL (for stable channel)
       // e.g., https://releases.lobehub.com/stable or https://your-bucket.s3.amazonaws.com/releases
-      UPDATE_SERVER_URL: z.string().optional().default(process.env.UPDATE_SERVER_URL),
+      UPDATE_SERVER_URL: z.string().optional(),
     },
   }),
 );

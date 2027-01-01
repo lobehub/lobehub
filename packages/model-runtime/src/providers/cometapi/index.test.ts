@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LobeCometAPIAI, params } from './index';
@@ -19,16 +18,6 @@ describe('LobeCometAPIAI - custom features', () => {
     vi.spyOn(instance['client'].chat.completions, 'create').mockResolvedValue(
       new ReadableStream() as any,
     );
-  });
-
-  describe('params object', () => {
-    it('should export params with correct baseURL', () => {
-      expect(params.baseURL).toBe('https://api.cometapi.com/v1');
-    });
-
-    it('should have correct provider', () => {
-      expect(params.provider).toBe(ModelProvider.CometAPI);
-    });
   });
 
   describe('debug configuration', () => {

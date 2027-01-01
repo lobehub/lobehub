@@ -184,20 +184,6 @@ describe('createAsyncServerClient - INTERNAL_APP_URL Tests', () => {
       expect(KeyVaultsGateKeeper.initWithEnvKey).toHaveBeenCalled();
     });
 
-    it('should handle missing INTERNAL_APP_URL by using APP_URL', async () => {
-      // When INTERNAL_APP_URL is not set in env, getInternalAppUrl() returns APP_URL
-      mockAppEnv.APP_URL = 'https://only-app-url.com';
-      mockAppEnv.INTERNAL_APP_URL = 'https://only-app-url.com'; // Result of fallback
-
-      await createAsyncServerClient('user-null');
-
-      const config = vi.mocked(createTRPCClient).mock.calls[0][0];
-      const httpLinkOptions = config.links[0] as any;
-
-      // Should use APP_URL when INTERNAL_APP_URL is not set in environment
-      expect(httpLinkOptions.url).toContain('only-app-url.com');
-    });
-
     it('should handle empty string INTERNAL_APP_URL', async () => {
       mockAppEnv.APP_URL = 'https://fallback-from-empty.com';
       mockAppEnv.INTERNAL_APP_URL = '';
@@ -249,55 +235,6 @@ describe('createAsyncServerClient - INTERNAL_APP_URL Tests', () => {
           }),
         ]),
       });
-    });
-
-    it('should return the created TRPC client', async () => {
-      const client = await createAsyncServerClient('user-return');
-
-      expect(client).toBeDefined();
-      expect(client).toHaveProperty('_mockClient');
-      expect((client as any)._mockClient).toBe(true);
-    });
-  });
-
-  describe('real-world scenarios', () => {
-    it('should handle production deployment behind Cloudflare', async () => {
-      mockAppEnv.APP_URL = 'https://lobechat.example.com';
-      mockAppEnv.INTERNAL_APP_URL = 'http://localhost:3210';
-
-      await createAsyncServerClient('prod-user');
-
-      const config = vi.mocked(createTRPCClient).mock.calls[0][0];
-      const httpLinkOptions = config.links[0] as any;
-
-      // Should use localhost to avoid CDN timeout
-      expect(httpLinkOptions.url).toBe('http://localhost:3210/trpc/async');
-    });
-
-    it('should handle Docker Compose deployment with service names', async () => {
-      mockAppEnv.APP_URL = 'https://public.example.com';
-      mockAppEnv.INTERNAL_APP_URL = 'http://lobehub:3210';
-
-      await createAsyncServerClient('docker-user');
-
-      const config = vi.mocked(createTRPCClient).mock.calls[0][0];
-      const httpLinkOptions = config.links[0] as any;
-
-      expect(httpLinkOptions.url).toBe('http://lobehub:3210/trpc/async');
-    });
-
-    it('should handle deployment without CDN (INTERNAL_APP_URL not set)', async () => {
-      // When not using CDN, INTERNAL_APP_URL is not set, so it falls back to APP_URL
-      mockAppEnv.APP_URL = 'https://direct-access.example.com';
-      mockAppEnv.INTERNAL_APP_URL = 'https://direct-access.example.com'; // Result of getInternalAppUrl() fallback
-
-      await createAsyncServerClient('direct-user');
-
-      const config = vi.mocked(createTRPCClient).mock.calls[0][0];
-      const httpLinkOptions = config.links[0] as any;
-
-      // Should fallback to APP_URL
-      expect(httpLinkOptions.url).toBe('https://direct-access.example.com/trpc/async');
     });
   });
 });

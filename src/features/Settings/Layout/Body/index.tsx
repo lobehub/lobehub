@@ -11,15 +11,12 @@ import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/compon
 import { SearchSection } from '@/features/SettingsSearch';
 import { useSettingsScopeTitle } from '@/features/SettingsSwitch/useSettingsScopeTitle';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { useActiveLocation } from '@/hooks/useActiveLocation';
-import { SettingsTabs } from '@/store/global/initialState';
 import { isModifierClick } from '@/utils/navigation';
 
 import { SettingsGroupKey } from '../../hooks/useCategory';
 import { useExpandedSettingsGroups } from '../../hooks/useExpandedSettingsGroups';
 import { usePersonalSettingsScope } from '../../hooks/usePersonalSettingsScope';
 import { usePersonalSettingsSearchScope } from '../../hooks/useSettingsSearchScope';
-import MemorySubNav from '../../memory/MemorySubNav';
 
 const PERSONAL_SPACE = { kind: 'personal' } as const;
 
@@ -42,11 +39,6 @@ const Body = memo(() => {
   );
   const searchScope = usePersonalSettingsSearchScope(searchGroups);
   const navigate = useWorkspaceAwareNavigate();
-  const location = useActiveLocation();
-
-  // The Memory group lists the memory pages; the bare `/settings/memory` is its settings form.
-  const activeMemorySection =
-    activeTab === SettingsTabs.Memory ? location.pathname.split('/')[3] || 'settings' : undefined;
 
   const { expandedGroups, onExpandedGroupsChange } = useExpandedSettingsGroups(
     scopeGroups,
@@ -65,46 +57,43 @@ const Body = memo(() => {
           items={scopeGroups.map((group) => ({
             key: group.key,
             title: <SectionTitle>{group.title}</SectionTitle>,
-            children:
-              group.key === SettingsGroupKey.Memory ? (
-                <MemorySubNav activeSection={activeMemorySection} />
-              ) : (
-                <Flexbox gap={1} paddingBlock={1}>
-                  {group.items.map((item) => {
-                    const url = tabUrl(item.key);
-                    return (
-                      <Link
-                        key={item.key}
-                        to={url}
-                        onClick={(e) => {
-                          if (isModifierClick(e)) return;
-                          e.preventDefault();
-                          navigate(url);
-                        }}
-                      >
-                        <NavItem
-                          active={!item.href && activeTab === item.key}
-                          icon={item.icon}
-                          title={item.label}
-                          slots={
-                            item.external
-                              ? {
-                                  titleSuffix: (
-                                    <Icon
-                                      color={cssVar.colorTextQuaternary}
-                                      icon={ArrowUpRight}
-                                      size={ICON_SIZE.sm}
-                                    />
-                                  ),
-                                }
-                              : undefined
-                          }
-                        />
-                      </Link>
-                    );
-                  })}
-                </Flexbox>
-              ),
+            children: (
+              <Flexbox gap={1} paddingBlock={1}>
+                {group.items.map((item) => {
+                  const url = tabUrl(item.key);
+                  return (
+                    <Link
+                      key={item.key}
+                      to={url}
+                      onClick={(e) => {
+                        if (isModifierClick(e)) return;
+                        e.preventDefault();
+                        navigate(url);
+                      }}
+                    >
+                      <NavItem
+                        active={!item.href && activeTab === item.key}
+                        icon={item.icon}
+                        title={item.label}
+                        slots={
+                          item.external
+                            ? {
+                                titleSuffix: (
+                                  <Icon
+                                    color={cssVar.colorTextQuaternary}
+                                    icon={ArrowUpRight}
+                                    size={ICON_SIZE.sm}
+                                  />
+                                ),
+                              }
+                            : undefined
+                        }
+                      />
+                    </Link>
+                  );
+                })}
+              </Flexbox>
+            ),
           }))}
           onValueChange={(keys) => onExpandedGroupsChange(keys as SettingsGroupKey[])}
         />

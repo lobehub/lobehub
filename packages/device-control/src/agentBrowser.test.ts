@@ -220,6 +220,20 @@ describe('runAgentBrowserCall', () => {
     expect(result).toMatchObject({ content: 'Selected e5 with "Banana".', success: true });
   });
 
+  it('ignores an empty oldText on an ordinary field', async () => {
+    const exec = vi.fn(async (_session: string, commands: string[][]) =>
+      JSON.stringify(commands.map((command) => step(command, {}))),
+    );
+
+    const result = await runAgentBrowserCall(
+      'fill',
+      { oldText: '', ref: 'e6', text: 'hello' },
+      { exec, readFile: vi.fn(), screenshotPath: '/s.png' },
+    );
+
+    expect(result).toMatchObject({ content: 'Filled e6 with "hello".', success: true });
+  });
+
   it('fills a text field through `fill`', async () => {
     const exec = vi
       .fn()

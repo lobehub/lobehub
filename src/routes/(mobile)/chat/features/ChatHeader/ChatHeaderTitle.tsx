@@ -31,7 +31,13 @@ const ChatHeaderTitle = memo(() => {
   return (
     <ChatHeader.Title
       desc={
-        <Flexbox horizontal align={'center'} gap={4} onClick={() => toggleConfig()}>
+        // A column that may shrink to nothing lets the whole header shrink the title.
+        <Flexbox
+          align={'center'}
+          gap={4}
+          style={{ display: 'grid', gridTemplateColumns: 'minmax(0, max-content) auto' }}
+          onClick={() => toggleConfig()}
+        >
           <span
             style={{
               maxWidth: '60vw',
@@ -55,17 +61,21 @@ const ChatHeaderTitle = memo(() => {
       }
       title={
         <div
-          style={{
-            marginRight: '8px',
-            maxWidth: '64vw',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
+          style={{ display: 'grid', gridTemplateColumns: 'minmax(0, max-content)' }}
           onClick={() => toggleConfig()}
         >
-          {displayTitle}
-          {topicCount > 0 ? ` (${topicCount})` : ''}
+          <span
+            style={{
+              marginRight: '8px',
+              maxWidth: '64vw',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {displayTitle}
+            {topicCount > 0 ? ` (${topicCount})` : ''}
+          </span>
         </div>
       }
     />

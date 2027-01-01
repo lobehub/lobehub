@@ -37,6 +37,7 @@ import {
   MemoryExtractionWorkflowService,
   normalizeMemoryExtractionPayload,
 } from '@/server/services/memory/userMemory/extract';
+import { PersonaDocumentService } from '@/server/services/memory/userMemory/persona/document';
 
 const userMemoryProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -49,6 +50,7 @@ const userMemoryProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
       contextModel: new UserMemoryContextModel(ctx.serverDB, ctx.userId),
       contextStoryModel: new UserMemoryContextStoryModel(ctx.serverDB, ctx.userId),
       identityModel: new UserMemoryIdentityModel(ctx.serverDB, ctx.userId),
+      personaDocumentService: new PersonaDocumentService(ctx.serverDB, ctx.userId),
       personaModel: new UserPersonaModel(ctx.serverDB, ctx.userId),
       preferenceModel: new UserMemoryPreferenceModel(ctx.serverDB, ctx.userId),
       topicModel: new TopicModel(ctx.serverDB, ctx.userId, wsId),
@@ -240,18 +242,22 @@ export const userMemoryRouter = router({
 
   // ============ Persona ============
   getPersona: userMemoryProcedure.query(async ({ ctx }) => {
-    const latest = await ctx.personaModel.getLatestPersonaDocument();
+    const latest = !ctx.workspaceId
+      ? ((await ctx.personaDocumentService.ensureBackingDocument())?.persona ??
+        (await ctx.personaModel.getLatestPersonaDocument()))
+      : await ctx.personaModel.getLatestPersonaDocument();
 
     if (!latest) return null;
 
     return {
       content: latest.persona ?? '',
+      documentId: latest.documentId ?? null,
       summary: latest.tagline ?? '',
     };
   }),
 
   listPersonaVersions: personalUserMemoryProcedure.query(async ({ ctx }) => {
-    return ctx.personaModel.listVersions();
+    return ctx.personaDocumentService.listVersions();
   }),
 
   getPreferences: userMemoryProcedure.query(async ({ ctx }) => {
@@ -372,7 +378,7 @@ export const userMemoryRouter = router({
     .input(z.object({ historyId: z.string().trim().min(1).max(255) }).strict())
     .mutation(async ({ ctx, input }) => {
       try {
-        const { document } = await ctx.personaModel.restoreVersion(input.historyId);
+        const { document } = await ctx.personaDocumentService.restoreVersion(input.historyId);
         return { historyId: input.historyId, personaVersion: document.version };
       } catch (error) {
         if (error instanceof UserPersonaVersionNotFoundError) {
@@ -437,6 +443,50 @@ export const userMemoryRouter = router({
         },
         identityId: input.id,
       });
+    }),
+
+  updatePersona: personalUserMemoryWriteProcedure
+    .input(
+      z
+        .object({
+          content: z.string().optional(),
+          operationId: z.string().trim().min(1).max(255).optional(),
+          summary: z.string().nullable().optional(),
+        })
+        .strict()
+        .refine((input) => input.content !== undefined || input.summary !== undefined, {
+          message: 'At least one of content or summary must be provided',
+        }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      let persona = input.content;
+
+      if (persona === undefined) {
+        const existing = await ctx.personaModel.getLatestPersonaDocument();
+        if (!existing) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Persona was not found. Provide content to create one.',
+          });
+        }
+        persona = existing.persona ?? '';
+      }
+
+      const saved = await ctx.personaDocumentService.savePersona({
+        editedBy: 'user',
+        operationId: input.operationId,
+        persona,
+        saveSource: 'manual',
+        ...(input.summary !== undefined ? { tagline: input.summary } : {}),
+      });
+
+      return {
+        content: saved.document.persona ?? '',
+        documentId: saved.backingDocumentId,
+        historyId: saved.historyId ?? null,
+        summary: saved.document.tagline ?? '',
+        version: saved.document.version,
+      };
     }),
 
   updatePreference: userMemoryWriteProcedure

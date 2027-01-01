@@ -1,4 +1,4 @@
-import type { RecentItem } from '@lobechat/types';
+import type { RecentItem, ResourceCreatorAgent, ResourceCreatorFilter } from '@lobechat/types';
 
 import { defineReplica } from '@/libs/replica';
 import type { fileService } from '@/services/file';
@@ -35,13 +35,25 @@ export const createRecentQueryKey = (
   { types = 'sidebar', view }: Omit<RecentListParams, 'limit'> = {},
 ): string => `${types}/${view ?? 'any'}/limit:${limit}`;
 
+/** Every query of the `sidebar` feed, whatever its limit and view. */
+export const isSidebarRecentQueryKey = (queryKey: string): boolean =>
+  queryKey.startsWith('sidebar/');
+
+export interface RecentRow extends RecentItem {
+  /**
+   * Client only: the topic behind this row is still being created by its first
+   * send, so `id` is a placeholder nothing can be renamed or deleted by.
+   */
+  creating?: boolean;
+}
+
 /**
  * Recent documents / tasks / topics, one entry per query: the sidebar asks for
  * `pageSize + 1` chats and pages, the drawer for 50, Home chat mode for its
  * own topics and the tray for every type. localStorage keeps their first frame
  * instant.
  */
-export const recentListResource = defineReplica<RecentListParams, RecentItem[]>({
+export const recentListResource = defineReplica<RecentListParams, RecentRow[]>({
   key: ({ limit, types, view }) => createRecentQueryKey(limit, { types, view }),
   name: 'recentList',
   storage: 'localStorage',
@@ -51,9 +63,19 @@ export const recentListResource = defineReplica<RecentListParams, RecentItem[]>(
 
 export type DocsHomeTab = 'mine' | 'recent' | 'shared';
 
-export interface DocsHomeParams {
+export interface DocsHomeParams extends ResourceCreatorFilter {
   tab: DocsHomeTab;
 }
+
+/** A tab without a filter keeps the bare tab name as its key. */
+export const createDocsHomeKey = ({ creatorAgentId, creatorUserId, tab }: DocsHomeParams): string =>
+  [
+    tab,
+    creatorUserId && `user:${creatorUserId}`,
+    creatorAgentId !== undefined && `agent:${creatorAgentId ?? 'none'}`,
+  ]
+    .filter(Boolean)
+    .join('/');
 
 /** Rows the Docs home list shows; it fetches one head page per tab. */
 export const DOCS_HOME_LIMIT = 50;
@@ -61,6 +83,8 @@ export const DOCS_HOME_LIMIT = 50;
 /** One row of the Docs home list: a page or an uploaded file. */
 export interface DocsHomeRow {
   createdAt: Date | string;
+  /** The agent that made it on the owner's behalf; `null` when the owner did. */
+  creatorAgent?: ResourceCreatorAgent | null;
   emoji?: string;
   fileType: string;
   id: string;
@@ -81,6 +105,7 @@ export const toDocsHomeRow = (item: DocsHomeItem): DocsHomeRow => {
   const uploader = item.uploader;
   return {
     createdAt: item.createdAt,
+    creatorAgent: item.creatorAgent ?? null,
     emoji: typeof emoji === 'string' ? emoji : undefined,
     fileType: item.fileType,
     id: item.id,
@@ -100,12 +125,13 @@ export const toDocsHomeRow = (item: DocsHomeItem): DocsHomeRow => {
 };
 
 /**
- * The Docs home list, one entry per tab. localStorage keeps the first frame
+ * The Docs home list, one entry per tab and creator filter. localStorage keeps the first frame
  * instant; the cache scope already carries the workspace.
  */
 export const docsHomeListResource = defineReplica<DocsHomeParams, DocsHomeRow[]>({
-  key: ({ tab }) => tab,
+  key: createDocsHomeKey,
   name: 'docsHomeList',
   storage: 'localStorage',
-  version: 1,
+  // v2: rows carry the agent that made them; v1 snapshots would credit the user.
+  version: 2,
 });

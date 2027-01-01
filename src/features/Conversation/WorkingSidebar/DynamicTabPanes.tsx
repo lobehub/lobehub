@@ -3,12 +3,13 @@ import * as stylex from '@stylexjs/stylex';
 import { DraftingCompassIcon, Globe2Icon, PanelsTopLeftIcon } from 'lucide-react';
 import { Activity, lazy, memo, Suspense, useEffect } from 'react';
 
+import DelayedFallback from '@/components/Skeleton/Delayed';
+import BoardSkeleton from '@/features/Artboard/Board/Skeleton';
 import BoardTabLabel from '@/features/Artboard/Conversation/BoardTabLabel';
 import { mcpEntryInstanceId } from '@/features/MCPApp/entrypoints';
 import { artboardIdOfTab, canvasIdOfTab } from '@/store/global/initialState';
 import { mcpAppActions } from '@/store/mcpApp/action';
 import { useMcpAppStore } from '@/store/mcpApp/store';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import type { ComposerTarget } from '../types';
 import CanvasPane from './Canvas/CanvasPane';
@@ -117,10 +118,8 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
     topicId,
     visible,
   }) => {
-    const enabled = useServerConfigStore(serverConfigSelectors.enableMcpApps);
     const views = useMcpAppStore((s) => s.views);
     useEffect(() => {
-      if (!enabled) return;
       for (const tab of openedTabs) {
         const view = views[tab.slice(8)];
         if (
@@ -130,7 +129,7 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
         )
           onCloseTab(tab);
       }
-    }, [views, openedTabs, onCloseTab, enabled]);
+    }, [views, openedTabs, onCloseTab]);
     // An entrypoint tab that closed drops its app: opening it again calls the tool afresh
     const scope = composerTarget.writable ? composerTarget.contextKey : undefined;
     useEffect(() => {
@@ -145,8 +144,7 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
     }, [openedTabs, scope]);
     return (
       <>
-        {enabled &&
-          composerTarget.writable &&
+        {composerTarget.writable &&
           openedTabs
             .filter((tab) => tab.startsWith('mcp-app:'))
             .map((tab) => (
@@ -154,8 +152,7 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
                 <McpAppPane id={tab.slice(8)} scope={composerTarget.contextKey} />
               </Flexbox>
             ))}
-        {enabled &&
-          composerTarget.writable &&
+        {composerTarget.writable &&
           openedTabs
             .filter((tab) => tab.startsWith('mcp-entry:'))
             .map((tab) => (
@@ -199,7 +196,13 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
         {openedTabs.filter(isArtboardTab).map((tab) => (
           <Activity key={tab} mode={visible && activeTab === tab ? 'visible' : 'hidden'}>
             <Flexbox flex={1} style={BOARD_PANE}>
-              <Suspense fallback={null}>
+              <Suspense
+                fallback={
+                  <DelayedFallback>
+                    <BoardSkeleton />
+                  </DelayedFallback>
+                }
+              >
                 <BoardPane artboardId={artboardIdOfTab(tab)!} />
               </Suspense>
             </Flexbox>

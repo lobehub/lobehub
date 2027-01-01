@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { authEnv } from '@/envs/auth';
 import { appendSetCookie } from '@/server/utils/routeRequest';
-import { findAppSignIn } from '@/utils/oidcAppSignIn';
+import { findAppSignIn, isAuthorizationPath } from '@/utils/oidcAppSignIn';
 
 /**
  * Interaction route for apps with sign-in pages of their own. Someone who signed in on an app's
@@ -54,7 +54,7 @@ const encodeStarted = (started: AppSignInStarted) => {
 };
 
 const appAuthorization = (authorizationUrl: URL) => {
-  if (authorizationUrl.pathname !== '/oidc/auth') return;
+  if (!isAuthorizationPath(authorizationUrl.pathname)) return;
   const clientId = authorizationUrl.searchParams.get('client_id') ?? undefined;
   const state = authorizationUrl.searchParams.get('state');
   if (!clientId || !hasAppSignIn(clientId) || !state) return;

@@ -1,4 +1,5 @@
 import type { AgentDocumentPolicyLoad } from '@lobechat/types';
+import { isWithinTokenLimit, sliceByTokens } from 'tokenx';
 
 import type {
   AgentDocumentLoadRule,
@@ -64,6 +65,13 @@ export interface AgentDocumentFilterContext {
   currentTime?: Date;
   currentUserMessage?: string;
   /**
+   * The document ids whose access was checked for this request. When set, a document, or the
+   * row of a parent document, outside it is not rendered, so nothing reaches the model that was
+   * not also recorded as a source ({@link collectInjectedDocumentRefs}). Rows left out are
+   * counted as not listed.
+   */
+  injectableRefs?: ReadonlySet<string>;
+  /**
    * When the current run started (the latest user message by default). Documents
    * created at or after it are marked in the progressive index; the index is
    * rebuilt every step, so without a marker a document the agent just created
@@ -96,6 +104,16 @@ export function withRunStartedAt<T extends AgentDocumentFilterContext>(
     ? context
     : { ...context, runStartedAt: lastUserMessage.createdAt };
 }
+
+/** The text load rules match against: the latest user message with plain text content. */
+export const currentUserMessageOf = (
+  messages: { content?: unknown; role: string }[],
+): string | undefined =>
+  messages.findLast((message) => message.role === 'user' && typeof message.content === 'string')
+    ?.content as string | undefined;
+
+const isInjectable = (ref: string | undefined, { injectableRefs }: AgentDocumentFilterContext) =>
+  !injectableRefs || !ref || injectableRefs.has(ref);
 
 /**
  * Filter documents by load rules (always, by-keywords, by-regexp, by-time-range)
@@ -134,7 +152,10 @@ export function getDocumentsForPositions(
   const positionSet = new Set(positions);
   const docs = allDocuments.filter(
     (doc) =>
-      doc.policyLoad !== 'disabled' && positionSet.has(doc.loadPosition || 'before-first-user'),
+      doc.policyLoad !== 'disabled' &&
+      positionSet.has(doc.loadPosition || 'before-first-user') &&
+      // Index rows are left out where the index is built, which still counts them.
+      (doc.policyLoad !== 'always' || isInjectable(doc.id, context)),
   );
   const filtered = filterDocumentsByRules(docs, context);
   return sortByPriority(filtered);
@@ -193,6 +214,14 @@ function formatUpdatedDate(at: Date | string | undefined): string {
 }
 
 const TITLE_MAX_WIDTH = 60;
+
+/**
+ * How many rows the index lists, newest first. The index is re-sent on every step, at
+ * about 40 tokens a row: 608 documents were 23k tokens and 4,613 were 172k. Older
+ * documents stay reachable through search and `listDocuments`.
+ */
+export const AGENT_DOCUMENT_INDEX_MAX_ROWS = 100;
+export const AGENT_DOCUMENT_INDEX_MAX_FOLDERS = 50;
 
 function pickRowTitle(doc: AgentContextDocument): string {
   return doc.title || doc.filename || '(untitled)';
@@ -383,6 +412,66 @@ function sortByRecency(docs: AgentContextDocument[]): AgentContextDocument[] {
     .map(({ doc }) => doc);
 }
 
+const isProgressiveDocument = (doc: AgentContextDocument) =>
+  (doc.policyLoad ?? 'progressive') === 'progressive';
+
+/** The rows the progressive index renders, and how many it leaves out. */
+function selectIndexRows(
+  progressiveDocs: AgentContextDocument[],
+  context: AgentDocumentFilterContext,
+) {
+  const userDocs = progressiveDocs.filter((d) => d.sourceType !== 'web');
+
+  // Loose docs render as flat rows; docs sharing a folder (≥2) collapse into
+  // one summary row so archive-heavy agents don't spend tokens on every entry.
+  const partitioned = partitionFolders(userDocs);
+  const flat = sortByRecency(partitioned.flat.filter((doc) => isInjectable(doc.id, context))).slice(
+    0,
+    AGENT_DOCUMENT_INDEX_MAX_ROWS,
+  );
+  const folders = partitioned.folders
+    .filter((folder) => folder.kind === 'folder' || isInjectable(folder.parentId, context))
+    .map((folder) => ({ folder, time: newestTime(folder.docs) }))
+    .sort((a, b) => b.time - a.time)
+    .slice(0, AGENT_DOCUMENT_INDEX_MAX_FOLDERS)
+    .map(({ folder }) => folder);
+
+  return {
+    flat,
+    folders,
+    omittedDocs: partitioned.flat.length - flat.length,
+    omittedFolders: partitioned.folders.length - folders.length,
+    userDocs,
+  };
+}
+
+/**
+ * Ids of what the injectors for `positions` put into the prompt, with the same filters and
+ * caps they render with: every full document, every document the index lists, and the parent
+ * document of every collapsed row (its title is shown; the documents inside are only counted).
+ * A plain folder is not a document: deleting an emptied one must not cost the conversation its
+ * history.
+ *
+ * An agent can hold tens of thousands of progressive documents. Only what is returned here
+ * needs its access checked, so that cost follows the prompt and not the agent's library.
+ */
+export function collectInjectedDocumentRefs(
+  allDocuments: AgentContextDocument[],
+  positions: AgentDocumentInjectionPosition[],
+  context: AgentDocumentFilterContext,
+): string[] {
+  // Each position renders its own index, so each has its own caps.
+  return positions.flatMap((position) => {
+    const docs = getDocumentsForPositions(allDocuments, [position], context);
+    const { flat, folders } = selectIndexRows(docs.filter(isProgressiveDocument), context);
+    return [
+      ...docs.filter((doc) => doc.policyLoad === 'always').flatMap((doc) => doc.id ?? []),
+      ...flat.flatMap((doc) => doc.id ?? []),
+      ...folders.flatMap((folder) => (folder.kind === 'document' ? folder.parentId : [])),
+    ];
+  });
+}
+
 /**
  * Combine multiple documents into a single string.
  * Progressive documents are grouped into an `<agent_documents_index>` block
@@ -401,7 +490,7 @@ export function combineDocuments(
   // hand-rolled `AgentContextDocument` callers can't silently lose their
   // content by forgetting the field.
   const fullDocs = docs.filter((d) => d.policyLoad === 'always');
-  const progressiveDocs = docs.filter((d) => (d.policyLoad ?? 'progressive') === 'progressive');
+  const progressiveDocs = docs.filter(isProgressiveDocument);
 
   const parts: string[] = [];
 
@@ -410,12 +499,11 @@ export function combineDocuments(
   }
 
   if (progressiveDocs.length > 0) {
-    const userDocs = progressiveDocs.filter((d) => d.sourceType !== 'web');
+    const { flat, folders, omittedDocs, omittedFolders, userDocs } = selectIndexRows(
+      progressiveDocs,
+      context,
+    );
     const hasHiddenWebDocs = progressiveDocs.length > userDocs.length;
-
-    // Loose docs render as flat rows; docs sharing a folder (≥2) collapse into
-    // one summary row so archive-heavy agents don't spend tokens on every entry.
-    const { flat, folders } = partitionFolders(userDocs);
 
     const headerLines: string[] = [
       'User-created docs, when present, are listed below — use readDocument(id) for full content.',
@@ -443,8 +531,18 @@ export function combineDocuments(
       );
     }
 
+    if (omittedDocs > 0 || omittedFolders > 0) {
+      const omitted = [
+        ...(omittedDocs > 0 ? [`${omittedDocs} older docs`] : []),
+        ...(omittedFolders > 0 ? [`${omittedFolders} older groups`] : []),
+      ].join(' and ');
+      headerLines.push(
+        `Only the most recently updated are listed; ${omitted} are not. Find them with listDocuments(titleContains=…) before saying a doc does not exist.`,
+      );
+    }
+
     const bodyBlocks: string[] = [];
-    if (flat.length > 0) bodyBlocks.push(buildIndexTable(sortByRecency(flat), context));
+    if (flat.length > 0) bodyBlocks.push(buildIndexTable(flat, context));
     if (folders.length > 0) bodyBlocks.push(buildFolderTable(folders, context));
     const tableBlock = bodyBlocks.length > 0 ? `\n\n${bodyBlocks.join('\n\n')}` : '';
 
@@ -456,11 +554,14 @@ export function combineDocuments(
   return parts.join('\n\n');
 }
 
+/**
+ * Cut content to about `maxTokens` estimated tokens. Counting whitespace-separated
+ * words instead let CJK text, which has no spaces, through uncapped.
+ */
 function approximateTokenTruncate(content: string, maxTokens: number): string {
   if (!Number.isFinite(maxTokens) || maxTokens <= 0) return content;
-  const parts = content.split(/\s+/);
-  if (parts.length <= maxTokens) return content;
-  return `${parts.slice(0, maxTokens).join(' ')}\n...[truncated]`;
+  if (isWithinTokenLimit(content, maxTokens)) return content;
+  return `${sliceByTokens(content, 0, maxTokens)}\n...[truncated]`;
 }
 
 function escapeAttribute(value: string): string {

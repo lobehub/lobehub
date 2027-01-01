@@ -54,8 +54,14 @@ function expected(): Array<
     ['toolAddContextMemory', 'mutation', 12],
     ['toolAddIdentityMemory', 'mutation', 12],
     ['toolAddPreferenceMemory', 'mutation', 12],
+    ['toolRemoveActivityMemory', 'mutation', 12],
+    ['toolRemoveContextMemory', 'mutation', 12],
     ['toolRemoveIdentityMemory', 'mutation', 12],
+    ['toolRemovePreferenceMemory', 'mutation', 12],
     ['toolSearchMemory', 'query', 12],
+    ['toolUpdateActivityMemory', 'mutation', 12],
+    ['toolUpdateContextMemory', 'mutation', 12],
     ['toolUpdateIdentityMemory', 'mutation', 12],
+    ['toolUpdatePreferenceMemory', 'mutation', 12],
   ];
 }

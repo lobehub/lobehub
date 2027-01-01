@@ -23,7 +23,7 @@ export const legacySettingsTabRedirects: RouteObject[] = Object.entries(RETIRED_
   ([from, to]) => ({ element: redirectElement(`/settings/${to}`), path: from }),
 );
 
-const WORKSPACE_BILLING_TABS = ['plans', 'usage', 'credits', 'billing'] as const;
+const WORKSPACE_BILLING_TABS = ['plans', 'usage', 'credits', 'billing', 'invoices'] as const;
 
 /**
  * Legacy `/:workspaceSlug/billing/*` URLs open the matching

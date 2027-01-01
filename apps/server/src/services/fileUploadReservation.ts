@@ -27,9 +27,9 @@ export const isMissingObject = (error: unknown) => {
  * concurrent uploads cannot both slip under the cap.
  *
  * Shared between the owner upload router (`upload.createS3PreSignedUrl` /
- * `createS3MultipartUpload`) and the agent-share visitor upload
- * (`shareChat.createUploadUrl`), where `userId` is the CREATOR rather than the
- * caller — the quota that pays for the bytes is the one that gets reserved.
+ * `createS3MultipartUpload`) and the agent-share visitor upload, where `userId`
+ * is the CREATOR rather than the caller — the quota that pays for the bytes is
+ * the one that gets reserved.
  */
 export const reserveUpload = async (params: {
   /**

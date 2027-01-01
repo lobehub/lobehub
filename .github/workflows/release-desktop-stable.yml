@@ -249,16 +249,16 @@ jobs:
           fi
 
           # macOS (ARM64)
-          # 使用 GitHub Hosted Runner (macos-15 修复 hdiutil 问题)
+          # 原生 streaming apps 需要 Xcode 27；Intel 目前最新为 macOS 26（Xcode 26.6）
           if [[ "${{ github.event_name }}" != "workflow_dispatch" ]] || [[ "${{ inputs.build_mac }}" == "true" ]]; then
             echo "Using GitHub-Hosted Runner for macOS ARM64"
-            arm_entry='{"os": "macos-15", "name": "macos-arm64"}'
+            arm_entry='{"os": "xcode-27", "name": "macos-arm64"}'
             static_matrix=$(echo "$static_matrix" | jq -c --argjson entry "$arm_entry" '. + [$entry]')
           fi
 
           if [[ "${{ github.event_name }}" != "workflow_dispatch" ]] || [[ "${{ inputs.build_mac_intel }}" == "true" ]]; then
             echo "Using GitHub-Hosted Runner for macOS Intel x64"
-            intel_entry='{"os": "macos-15-intel", "name": "macos-intel"}'
+            intel_entry='{"os": "macos-26-intel", "name": "macos-intel"}'
             static_matrix=$(echo "$static_matrix" | jq -c --argjson entry "$intel_entry" '. + [$entry]')
           fi
 
@@ -473,11 +473,20 @@ jobs:
           DEBUG_DMG: true
 
       # Windows 构建
+      - name: Windows remote control dependencies
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/remote-control-win-deps
+
       - name: Build artifact on Windows
         id: build_windows
         if: runner.os == 'Windows'
         run: npm run desktop:package:app
         env:
+          # Windows remote control: the program carries the public key and is signed with the private one.
+          LOBEHUB_RC_PUBLIC_KEY: ${{ secrets.LOBEHUB_RC_PUBLIC_KEY }}
+          LOBEHUB_RC_SIGNING_KEY: ${{ secrets.LOBEHUB_RC_SIGNING_KEY }}
+          # A release signed with a key of its own would lock its users' service to it.
+          LOBEHUB_RC_REQUIRE_KEYS: '1'
           UPDATE_CHANNEL: stable
           UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
           RENDERER_OTA_PUBLIC_KEY: ${{ secrets.RENDERER_OTA_PUBLIC_KEY }}

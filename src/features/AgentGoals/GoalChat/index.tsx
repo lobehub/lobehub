@@ -78,6 +78,7 @@ interface GoalChatProps {
   initialTopicId?: string;
   onCollapse: () => void;
   onInitialMessageConsumed?: () => void;
+  onInitialTopicOpened?: () => void;
 }
 
 /**
@@ -86,8 +87,21 @@ interface GoalChatProps {
  * with the current goal overview injected — "how is this going?" just works.
  */
 const GoalChat = memo<GoalChatProps>(
-  ({ agentId, goalId, initialMessage, initialTopicId, onCollapse, onInitialMessageConsumed }) => (
-    <GoalChatProvider agentId={agentId} goalId={goalId} initialTopicId={initialTopicId}>
+  ({
+    agentId,
+    goalId,
+    initialMessage,
+    initialTopicId,
+    onCollapse,
+    onInitialMessageConsumed,
+    onInitialTopicOpened,
+  }) => (
+    <GoalChatProvider
+      agentId={agentId}
+      goalId={goalId}
+      initialTopicId={initialTopicId}
+      onInitialTopicOpened={onInitialTopicOpened}
+    >
       <Conversation
         initialMessage={initialMessage}
         onCollapse={onCollapse}

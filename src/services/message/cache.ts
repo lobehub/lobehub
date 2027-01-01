@@ -51,11 +51,11 @@ export interface MessageListPage {
 }
 
 /**
- * A topic's mainline conversation pages by round cursor. Threads and agent-share
- * visitor topics stay on `getMessages` — neither has a round-cursor read.
+ * A topic's mainline conversation pages by round cursor. Threads stay on
+ * `getMessages`, which has no round-cursor read for them.
  */
 export const supportsRoundCursor = (context: MessageListQueryContext) =>
-  !!context.topicId && !context.threadId && !context.agentShareId;
+  !!context.topicId && !context.threadId;
 
 /**
  * The older-history cursor each identity's newest window came back with. Kept

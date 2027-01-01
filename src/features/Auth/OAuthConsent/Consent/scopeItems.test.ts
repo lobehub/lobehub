@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { redirectHostOf, scopeItemsFor } from './scopeItems';
+import { scopeItemsFor } from './scopeItems';
 
 describe('scopeItemsFor', () => {
   it('gives each scope family its own icon and falls back for unknown ones', () => {
@@ -34,6 +34,37 @@ describe('scopeItemsFor', () => {
     });
   });
 
+  it('says in a second line what the MCP server lets the app do', () => {
+    expect(scopeItemsFor(['mcp', 'mcp:inbox'])).toEqual([
+      {
+        code: undefined,
+        detailKey: 'consent.item.mcp.detail',
+        icon: 'mcp',
+        key: 'mcp',
+        titleKey: 'consent.scope.mcp',
+      },
+      {
+        code: undefined,
+        detailKey: 'consent.item.mcpInbox.detail',
+        icon: 'mcp',
+        key: 'mcp:inbox',
+        titleKey: 'consent.scope.mcp-inbox',
+      },
+    ]);
+  });
+
+  it('says in a second line what all of the API means', () => {
+    expect(scopeItemsFor(['api'])).toEqual([
+      {
+        code: undefined,
+        detailKey: 'consent.item.api.detail',
+        icon: 'other',
+        key: 'api',
+        titleKey: 'consent.scope.api',
+      },
+    ]);
+  });
+
   it('names only what the identity row actually reads', () => {
     expect(scopeItemsFor(['openid'])[0].detailKey).toBeUndefined();
     expect(scopeItemsFor(['openid', 'email'])[0].detailKey).toBe('consent.item.identity.email');
@@ -44,14 +75,5 @@ describe('scopeItemsFor', () => {
     expect(scopeItemsFor(['acceptance:review'], 'site')[0].titleKey).toBe(
       'consent.scope.acceptance-review-site',
     );
-  });
-});
-
-describe('redirectHostOf', () => {
-  it('shows web hosts and hides custom schemes', () => {
-    expect(redirectHostOf('https://sheafing.com/api/auth/callback')).toBe('sheafing.com');
-    expect(redirectHostOf('http://localhost:9876/callback')).toBe('localhost:9876');
-    expect(redirectHostOf('lobehub://oauth/callback')).toBeUndefined();
-    expect(redirectHostOf(undefined)).toBeUndefined();
   });
 });

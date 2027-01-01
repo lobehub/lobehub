@@ -146,6 +146,8 @@ export const videoRouter = router({
       spendOrigin,
       workspaceId,
     } = input;
+    // Visitor tasks use the completion claim shared by background polling and webhooks.
+    if (spendOrigin?.visitorShare) throw new Error('Unsupported video task');
     const asyncTaskModel = new AsyncTaskModel(ctx.serverDB, ctx.userId, workspaceId);
     const generationModel = new GenerationModel(ctx.serverDB, ctx.userId, workspaceId);
     const videoService = new VideoGenerationService(ctx.serverDB, ctx.userId, workspaceId);

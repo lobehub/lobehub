@@ -2,6 +2,7 @@ import type debug from 'debug';
 import type OpenAI from 'openai';
 import type { Stream } from 'openai/streaming';
 
+import { toWireReasoningEffort } from '../../../providers/hunyuan/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import { respondJsonAfterStream } from '../../../utils/consumeStream';
 import { debugPayload, debugResponse, debugStream } from '../../../utils/debugStream';
@@ -18,6 +19,7 @@ import {
   resolveOpenAIResponseWithMetadata,
 } from '../../openaiCompatible/providerDiagnostics';
 import { resolveModelSamplingParameters } from '../../parameterResolver';
+import { withProviderEvents } from '../../providerEvents';
 import { readableFromAsyncIterable } from '../../streams/protocol';
 import { convertOpenAIMessages } from './messages';
 import { transformResponseToStream } from './nonStreamToStream';
@@ -104,6 +106,7 @@ export const chatViaChatCompletions = async (
     // Strip LobeHub-internal fields that should never reach downstream APIs.
     const {
       apiMode: _apiMode,
+      dropMismatchedThinking: _dropMismatchedThinking,
       preserveThinking: _preserveThinking,
       ...cleanProcessedPayload
     } = processedPayload as any;
@@ -127,15 +130,24 @@ export const chatViaChatCompletions = async (
       runtime.client,
       requestPayload,
       runtime.instance,
+      { onProviderEvent: options?.onProviderEvent, signal: options?.signal },
     ) as any;
     recordOpenAIResponseMetadata(providerResponseDiagnostics, {});
   } else {
     // Remove LobeHub-internal fields before sending to downstream API.
     // `preserveThinking` is only consumed by Qwen/Zhipu handlePayload (which runs above)
     // and must not leak to other providers' APIs as an unknown parameter.
-    const { apiMode: _, preserveThinking: _pt, ...cleanedPayload } = postPayload as any;
+    const {
+      apiMode: _,
+      dropMismatchedThinking: _dmt,
+      preserveThinking: _pt,
+      ...cleanedPayload
+    } = postPayload as any;
     const finalPayload = {
       ...cleanedPayload,
+      ...(cleanedPayload.reasoning_effort && {
+        reasoning_effort: toWireReasoningEffort(requestModel, cleanedPayload.reasoning_effort),
+      }),
       messages,
       ...(factory.chatCompletion?.noUserId ? {} : { user: options?.user }),
       ...runtime.resolvePromptCacheKeyParams(
@@ -166,12 +178,17 @@ export const chatViaChatCompletions = async (
       signal: options?.signal,
     });
     const responseWithMetadata = await resolveOpenAIResponseWithMetadata(responsePromise);
-    response = responseWithMetadata.data as
-      OpenAI.ChatCompletion | Stream<OpenAI.Chat.Completions.ChatCompletionChunk>;
     recordOpenAIResponseMetadata(providerResponseDiagnostics, {
       requestId: responseWithMetadata.request_id,
       response: responseWithMetadata.response,
     });
+    // After the diagnostics, which clone the body.
+    response = withProviderEvents(
+      responseWithMetadata.data as
+        OpenAI.ChatCompletion | Stream<OpenAI.Chat.Completions.ChatCompletionChunk>,
+      responseWithMetadata.response,
+      options?.onProviderEvent,
+    );
   }
 
   if (postPayload.stream) {

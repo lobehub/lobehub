@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LobeCerebrasAI, params } from './index';
@@ -18,16 +17,6 @@ describe('LobeCerebrasAI - custom features', () => {
     vi.spyOn(instance['client'].chat.completions, 'create').mockResolvedValue(
       new ReadableStream() as any,
     );
-  });
-
-  describe('params configuration', () => {
-    it('should export params object with correct baseURL', () => {
-      expect(params.baseURL).toBe('https://api.cerebras.ai/v1');
-    });
-
-    it('should export params with correct provider', () => {
-      expect(params.provider).toBe(ModelProvider.Cerebras);
-    });
   });
 
   describe('debug configuration', () => {

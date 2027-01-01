@@ -62,6 +62,8 @@ import {
   findQuotedMessage,
   refineRejectionFields,
 } from './rejectionObservation';
+import { routeObservations } from './routeObservations';
+import { ExpertiseUpkeepService } from './upkeep';
 
 const log = debug('lobe-server:expertise-ingestion');
 
@@ -207,7 +209,7 @@ interface ExpertiseRunDescriptor {
 }
 
 /** An observation ready to persist, after whichever analysis produced it. */
-interface PersistableObservation {
+export interface PersistableObservation {
   /**
    * The user correction this observation was read from. One correction yields at most one new
    * standard: every further new observation from it joins that standard as an example instead.
@@ -332,11 +334,18 @@ export class ExpertiseIngestionService {
         }),
       );
     }
+    // After the night's topics, so what they just taught is compared with what was already known.
+    const upkeep = await this.upkeepService.upkeepAgent(agentId);
     return {
       ingested: results.reduce((sum, result) => sum + result.ingested, 0),
       reason: 'nightly-review',
+      upkeep,
     } as const;
   };
+
+  private get upkeepService() {
+    return new ExpertiseUpkeepService(this.db, this.userId, this.workspaceId);
+  }
 
   private get historyScope() {
     return { userId: this.userId, workspaceId: this.workspaceId };
@@ -515,21 +524,38 @@ export class ExpertiseIngestionService {
       // Everything this domain saw rested on a failed turn: leave no run, so the platform's
       // failure is neither a lesson nor a data point on the curve.
       if (result.observations.length > 0 && gate.observations.length === 0) continue;
+      const reflectionKey = input.ingestionKey
+        ? `topic:${input.topicId}:${input.ingestionKey}`
+        : `topic:${input.topicId}:operation:${input.operationId}`;
+      const routed = await routeObservations(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        {
+          agentId: input.agentId,
+          keyPrefix: `${reflectionKey}:${domain.id}`,
+          topicId: input.topicId,
+        },
+        gate.observations,
+      );
+      // Everything this domain saw was reference data, now in the agent's reference document:
+      // no lesson to store, so no run either.
+      if (gate.observations.length > 0 && routed.lessons.length === 0) {
+        await routed.record();
+        continue;
+      }
       await this.persistDomainRun({
         domain,
-        observations: gate.observations,
+        observations: routed.lessons,
         run: {
           actorId: input.agentId,
           actorType: 'agent',
           hadHumanInLoop: topicContext.hadHumanInLoop,
           operationId: input.operationId,
-          reflectionKey: input.ingestionKey
-            ? `topic:${input.topicId}:${input.ingestionKey}`
-            : `topic:${input.topicId}:operation:${input.operationId}`,
+          reflectionKey,
           subjectId: input.topicId,
           subjectType: 'topic',
         },
       });
+      await routed.record();
       ingested += 1;
     }
 
@@ -661,6 +687,7 @@ export class ExpertiseIngestionService {
 
     let ingested = 0;
     const consolidated: ConsolidationResult[] = [];
+    const learnedDomainIds: string[] = [];
     for (const result of analysis.domains) {
       const domain = domains.find((item) => item.id === result.domainId);
       if (!domain || !result.matches || result.observations.length === 0) continue;
@@ -693,7 +720,10 @@ export class ExpertiseIngestionService {
       });
       ingested += 1;
       consolidated.push(...(await this.consolidateTouched(domain.id, touched)));
+      learnedDomainIds.push(domain.id);
     }
+    // The reviewer's own groups are mounted on no agent, so no nightly review reaches them.
+    await this.upkeepService.upkeepDomains(learnedDomainIds);
 
     return {
       consolidated,
@@ -953,6 +983,7 @@ export class ExpertiseIngestionService {
         .select({
           code: expertiseLessons.code,
           id: expertiseLessons.id,
+          rejectedReason: expertiseLessons.rejectedReason,
           status: expertiseLessons.status,
           title: expertiseLessons.title,
         })
@@ -971,6 +1002,15 @@ export class ExpertiseIngestionService {
         // Oldest wins, so a domain that already holds duplicates converges on one canonical row.
         const key = normalizeLessonTitle(lesson.title);
         if (!byTitle.has(key)) byTitle.set(key, lesson.id);
+      }
+      // A lesson folded into another is still in force there: the same words learned again count for
+      // that one, instead of opening the repeat the merge just closed.
+      const activeIds = new Set(byCode.values());
+      for (const lesson of persisted) {
+        const intoId = /^merged-into:(.+)$/.exec(lesson.rejectedReason ?? '')?.[1];
+        const key = normalizeLessonTitle(lesson.title);
+        if (lesson.status === 'retired' && intoId && activeIds.has(intoId) && !byTitle.has(key))
+          byTitle.set(key, intoId);
       }
       const countedLessonIds = new Set<string>();
       const touchedLessonIds = new Set<string>();

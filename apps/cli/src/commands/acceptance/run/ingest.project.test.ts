@@ -5,6 +5,7 @@ import { TRPCClientError } from '@trpc/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveWorkspaceScope } from '../../../api/workspace';
+import { CLI_API_KEY_ENV_NAMES } from '../../../constants/identity';
 import { log } from '../../../utils/logger';
 import type * as VerifyHelpers from '../utils';
 import { usePublicationHarness } from './testUtils';
@@ -31,6 +32,8 @@ describe('lh acceptance run ingest — project filing', () => {
   const { client, run } = h;
 
   beforeEach(() => {
+    // A key exported in the developer's shell must not change which scope applies.
+    for (const name of CLI_API_KEY_ENV_NAMES) vi.stubEnv(name, '');
     vi.mocked(resolveWorkspaceScope).mockReturnValue({ source: 'env', workspaceId: 'ws_team' });
   });
 
@@ -141,6 +144,66 @@ describe('lh acceptance run ingest — project filing', () => {
     expect(warning).toContain('runs in your personal space');
     expect(warning).toContain('workspace teammates cannot review');
     expect(warning).toContain('LOBEHUB_WORKSPACE_ID');
+    expect(client.verify.createRun.mutate).toHaveBeenCalled();
+  });
+
+  it('does not claim personal space when the API key belongs to a workspace', async () => {
+    await writeReport();
+    await declareProject({ project: 'LOBE' });
+    vi.stubEnv('LOBEHUB_JWT', '');
+    vi.stubEnv('LOBEHUB_CLI_API_KEY', 'sk-lh-test');
+    vi.mocked(resolveWorkspaceScope).mockReturnValue({ source: 'personal' });
+    client.auth.getScope.query.mockResolvedValue({
+      scope: 'workspace',
+      source: 'apiKey',
+      workspaceId: 'ws_team',
+    });
+    client.project.find.query.mockResolvedValue({ data: { id: 'prj_lobe', name: 'LobeHub' } });
+
+    await run('ingest', h.dir, '--json');
+
+    expect(vi.mocked(log.warn)).not.toHaveBeenCalledWith(
+      expect.stringContaining('runs in your personal space'),
+    );
+    expect(client.acceptance.ensure.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ fallbackProjectId: 'prj_lobe' }),
+    );
+  });
+
+  it('still names personal space for a personal API key', async () => {
+    await writeReport();
+    await declareProject({ project: 'LOBE' });
+    vi.stubEnv('LOBEHUB_JWT', '');
+    vi.stubEnv('LOBEHUB_CLI_API_KEY', 'sk-lh-test');
+    vi.mocked(resolveWorkspaceScope).mockReturnValue({ source: 'personal' });
+    client.auth.getScope.query.mockResolvedValue({
+      scope: 'personal',
+      source: 'personal',
+      workspaceId: null,
+    });
+    client.project.find.query.mockRejectedValue(notFound());
+
+    await run('ingest', h.dir, '--json');
+
+    expect(vi.mocked(log.warn)).toHaveBeenCalledWith(
+      expect.stringContaining('runs in your personal space'),
+    );
+  });
+
+  it('publishes without the hint when the API key scope cannot be read', async () => {
+    await writeReport();
+    await declareProject({ project: 'LOBE' });
+    vi.stubEnv('LOBEHUB_JWT', '');
+    vi.stubEnv('LOBEHUB_CLI_API_KEY', 'sk-lh-test');
+    vi.mocked(resolveWorkspaceScope).mockReturnValue({ source: 'personal' });
+    client.auth.getScope.query.mockRejectedValue(new Error('fetch failed'));
+    client.project.find.query.mockResolvedValue({ data: { id: 'prj_lobe', name: 'LobeHub' } });
+
+    await run('ingest', h.dir, '--json');
+
+    expect(vi.mocked(log.warn)).not.toHaveBeenCalledWith(
+      expect.stringContaining('runs in your personal space'),
+    );
     expect(client.verify.createRun.mutate).toHaveBeenCalled();
   });
 

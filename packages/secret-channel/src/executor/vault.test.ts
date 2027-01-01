@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkSecureFieldTarget, checkTerminalPasswordTarget } from './guards';
+import { checkSecureFieldTarget, checkTerminalPasswordTarget, isPasswordProgram } from './guards';
 import type { VaultError } from './vault';
 import { SecretVault } from './vault';
 
@@ -71,21 +71,32 @@ describe('typing guards', () => {
     expect(checkSecureFieldTarget(undefined).ok).toBe(false);
   });
 
-  it('only allows a password program with echo off', () => {
-    expect(
-      checkTerminalPasswordTarget({ echo: false, foregroundCommand: '/usr/bin/sudo' }).ok,
-    ).toBe(true);
-    // A fake prompt such as `cat` must be refused even with echo off (stty -echo; cat).
-    expect(checkTerminalPasswordTarget({ echo: false, foregroundCommand: 'cat' }).ok).toBe(false);
+  it('takes any command waiting at a hidden prompt, and only that', () => {
+    const at = (foregroundCommand: string, echo: boolean, lineMode: boolean) =>
+      checkTerminalPasswordTarget({ echo, foregroundCommand, lineMode }).ok;
+    expect(at('/usr/bin/sudo', false, true)).toBe(true);
+    expect(at('/Applications/Lobot.app/Contents/Resources/bin/auv', false, true)).toBe(true);
+    // Its own screen reads key by key, and it is known to ask for a passphrase there.
+    expect(at('pinentry-curses', false, false)).toBe(true);
+    // A shell editing its command line, or an editor: hidden by the tty, drawn by the program.
+    expect(at('zsh', false, false)).toBe(false);
+    expect(at('vim', false, false)).toBe(false);
     // sudo that has not reached its prompt yet still echoes.
-    expect(checkTerminalPasswordTarget({ echo: true, foregroundCommand: 'sudo' }).ok).toBe(false);
+    expect(at('sudo', true, true)).toBe(false);
     expect(checkTerminalPasswordTarget(undefined).ok).toBe(false);
+  });
+
+  it('knows which programs the person need not judge', () => {
+    expect(isPasswordProgram('/usr/bin/sudo')).toBe(true);
+    // `stty -echo; cat` looks like a prompt: the card must say it is not one of these.
+    expect(isPasswordProgram('cat')).toBe(false);
   });
 
   it('never puts anything but the program name in the refusal', () => {
     const { reason } = checkTerminalPasswordTarget({
       echo: false,
       foregroundCommand: 'bash -c echo leaked',
+      lineMode: false,
     });
     expect(reason).not.toContain('leaked');
   });

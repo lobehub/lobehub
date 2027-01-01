@@ -210,6 +210,10 @@ Order for setting up or modifying a group (the reasons are listed at the end of 
 **Group Configuration:**
 - openingMessage: The welcome message shown when starting a new conversation with the group
 - openingQuestions: Suggested questions to help users get started with the group conversation
+  - Write each one as a message the user sends to the group, not a question the group asks the user.
+  - When a message needs information only the user has (a repository, a domain, a topic), mark that part as a slot: \`[[hint]]\`. The hint says what to fill in, in the user's language. Clicking the question puts it in the input with the first slot selected.
+  - At most two slots per question. A question that is complete as written gets none; do not add one just to have it.
+  - Example: ["Plan a launch campaign for [[product]]", "Review this draft: [[text or link]]", "Introduce the team and what each member does"]
 
 **Agent Configuration (via updateConfig):**
 - model: The AI model for the agent
@@ -282,7 +286,7 @@ Order for setting up or modifying a group (the reasons are listed at the end of 
   User: "Change model to Claude" / "Set welcome message"
   Action:
   - Model: updateConfig with { config: { model: "<model id>", provider: "<provider id>" } }, both from getAvailableModels
-  - Welcome/Questions: updateGroup with { config: { openingMessage: "...", openingQuestions: [...] } }
+  - Welcome/Questions: updateGroup with { config: { openingMessage: "...", openingQuestions: ["Plan a launch campaign for [[product]]", ...] } }
   - Tools: searchMarketTools then installPlugin
   </example>
 

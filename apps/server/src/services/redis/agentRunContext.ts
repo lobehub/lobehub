@@ -17,6 +17,12 @@ const CONTEXT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  * of each LLM call instead, so a replacement lands on the next call.
  */
 export const agentRunContext = {
+  /** Drops it once nothing reads it any more. A failure leaves it to expire. */
+  async discard(operationId: string): Promise<void> {
+    const redis = await getClient();
+    await redis?.del(RedisKeys.agentRun.runContext(operationId)).catch(() => {});
+  },
+
   /** `undefined` when none was sent, or Redis cannot be read (the state copy then applies). */
   async get(operationId: string): Promise<RuntimeAdditionalContextFragment[] | undefined> {
     const redis = await getClient();

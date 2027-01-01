@@ -10,6 +10,7 @@ import { refreshAppSignIn, withdrawAppSignIn } from '@/modules/cliEmbedding/appS
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
+import { getOidcBaseUrl } from '@/utils/oidcBaseUrl';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 import { ControllerModule, IpcMethod } from './index';
@@ -488,8 +489,12 @@ export default class RemoteServerConfigCtr extends ControllerModule {
 
       // Construct refresh request
       const remoteUrl = await this.getRemoteServerUrl(config);
+      if (!remoteUrl) {
+        logger.error('No remote server URL for refresh operation.');
+        return { error: 'Remote server URL is not configured', success: false };
+      }
 
-      const tokenUrl = new URL('/oidc/token', remoteUrl);
+      const tokenUrl = `${await getOidcBaseUrl(remoteUrl)}/token`;
 
       // Construct request body
       const body = querystring.stringify({
@@ -498,14 +503,14 @@ export default class RemoteServerConfigCtr extends ControllerModule {
         refresh_token: refreshToken,
       });
 
-      logger.debug(`Sending token refresh request to ${tokenUrl.toString()}`);
+      logger.debug(`Sending token refresh request to ${tokenUrl}`);
 
       // Send request
       const headers: Record<string, string> = {
         'Content-Type': 'application/x-www-form-urlencoded',
       };
       setDesktopUserAgentHeader(headers);
-      const response = await netFetch(tokenUrl.toString(), { body, headers, method: 'POST' });
+      const response = await netFetch(tokenUrl, { body, headers, method: 'POST' });
 
       if (!response.ok) {
         // Try to parse error response

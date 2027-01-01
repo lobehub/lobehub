@@ -1,8 +1,4 @@
-import {
-  DEFAULT_SUB_AGENT_TIMEOUT_MS,
-  LobeAgentIdentifier,
-  MAX_MEDIA_URLS,
-} from '@lobechat/builtin-tool-lobe-agent';
+import { DEFAULT_SUB_AGENT_TIMEOUT_MS, MAX_MEDIA_URLS } from '@lobechat/builtin-tool-lobe-agent';
 import { createMediaFileRef } from '@lobechat/const/mediaRef';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -381,10 +377,6 @@ describe('lobeAgentRuntime', () => {
     expect(mockChat).not.toHaveBeenCalled();
   });
 
-  it('should have the correct identifier', () => {
-    expect(lobeAgentRuntime.identifier).toBe(LobeAgentIdentifier);
-  });
-
   it('should require serverDB, userId and messageId', () => {
     expect(() => lobeAgentRuntime.factory({ toolManifestMap: {}, userId: 'user-1' })).toThrow(
       'serverDB is required for LobeAgent execution',
@@ -468,15 +460,17 @@ describe('lobeAgentRuntime', () => {
 
   it('bills media analysis to the root agent, or to the share for a share visitor', async () => {
     const ids = { agentId: 'agt_shared', shareId: 'shr_1', visitorUserId: 'visitor-1' };
-    const analyze = (origin: object) =>
-      lobeAgentRuntime
-        .factory({ ...baseContext, ...origin } as any)
-        .analyzeMedia({ question: 'q', urls: ['https://example.com/a.png'] });
+    const analyze = (origin: Partial<ToolExecutionContext>) => {
+      const runtime = lobeAgentRuntime.factory({ ...baseContext, ...origin });
+      return runtime.analyzeMedia({ question: 'q', urls: ['https://example.com/a.png'] });
+    };
 
+    const visitorScope = { provider: 'lobehub', workspaceId: null };
+    expect((await analyze({ agentShareVisitor: { ...ids, visitorScope } })).success).toBe(false);
+    expect(mockInitModelRuntimeFromDB).not.toHaveBeenCalled();
     await analyze({ billingAgentId: 'agt_public' });
     await analyze({ agentShareVisitor: ids, billingAgentId: 'agt_shared' });
-
-    const [ordinary, share] = mockChat.mock.calls.slice(-2).map(([, options]) => options.metadata);
+    const [ordinary, share] = mockChat.mock.calls.map(([, options]) => options.metadata);
     expect(ordinary).toMatchObject({
       billingAgentId: 'agt_public',
       trigger: RequestTrigger.MultimodalAnalysis,

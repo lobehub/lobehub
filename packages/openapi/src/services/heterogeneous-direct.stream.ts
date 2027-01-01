@@ -78,7 +78,7 @@ interface AnthropicStreamUsage {
  * `message_start` is emitted before upstream usage exists, so Claude Code treats
  * this snapshot as the final turn total (input + cache + output).
  */
-const toAnthropicStreamUsage = (data: Record<string, unknown>): AnthropicStreamUsage => {
+export const toAnthropicStreamUsage = (data: Record<string, unknown>): AnthropicStreamUsage => {
   const cached = nonNegativeNumber(data.inputCachedTokens);
   const written = nonNegativeNumber(data.inputWriteCacheTokens);
   const totalInput = nonNegativeNumber(data.totalInputTokens) ?? 0;

@@ -1,6 +1,8 @@
 'use client';
 
-import { Button, createStaticStyles, cssVar, Empty, Flexbox, Skeleton, Text } from '@lobehub/ui';
+import { Button, Empty, Flexbox, Skeleton, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Database, FlaskConical, Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,65 +17,62 @@ import {
   useEvalStore,
 } from '@/store/eval';
 import { useDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import BenchmarkCard from './features/BenchmarkCard';
 import { createCreateBenchmarkModal } from './features/CreateBenchmarkModal';
 import { createExperimentModal, ExperimentSummaryCard } from './features/Experiments';
 
-const styles = createStaticStyles(({ css }) => ({
-  container: css`
-    overflow-y: auto;
-    padding-block: ${densityVars.space3xl};
-    padding-inline: ${densityVars.space4xl};
-  `,
-  grid: css`
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(480px, 1fr));
-    gap: ${densityVars.space2xl};
-  `,
-  datasetRow: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-
-    padding-block: ${densityVars.spaceLg};
-    padding-inline: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    color: inherit;
-    text-decoration: none;
-
-    transition: border-color 0.15s ease;
-
-    &:hover {
-      border-color: ${cssVar.colorBorder};
-    }
-  `,
-  datasetIcon: css`
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  skeletonCard: css`
-    padding: ${densityVars.space2xl};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgContainer};
-  `,
-  title: css`
-    margin: 0;
-    line-height: 1.3;
-  `,
-}));
+const styles = stylex.create({
+  container: {
+    overflowY: 'auto',
+    paddingBlock: densityTokens['--lobe-density-space3xl'],
+    paddingInline: densityTokens['--lobe-density-space4xl'],
+  },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(480px, 1fr))',
+    gap: densityTokens['--lobe-density-space2xl'],
+  },
+  datasetRow: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    paddingBlock: densityTokens['--lobe-density-space-lg'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
+    borderRadius: cssVar.borderRadiusLG,
+    color: 'inherit',
+    textDecoration: 'none',
+    transition: 'border-color 0.15s ease',
+  },
+  datasetIcon: {
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    borderRadius: '10px',
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  skeletonCard: {
+    padding: densityTokens['--lobe-density-space2xl'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  title: {
+    margin: 0,
+    lineHeight: 1.3,
+  },
+});
 
 // Loading placeholder that reuses the benchmark-card chrome so loading → loaded
 // is a content swap, not a relayout (ux §4.1).
@@ -81,9 +80,13 @@ const SkeletonGrid = memo(() => {
   const { tokens } = useDensity();
 
   return (
-    <div className={styles.grid}>
+    <div {...stylex.props(styles.grid)}>
       {[0, 1, 2, 3].map((i) => (
-        <Flexbox className={styles.skeletonCard} gap={tokens.sectionGap} key={i}>
+        <Flexbox
+          className={stylex.props(styles.skeletonCard).className}
+          gap={tokens.sectionGap}
+          key={i}
+        >
           <Flexbox horizontal gap={12}>
             <Skeleton.Avatar shape={'square'} size={36} />
             <Flexbox flex={1} gap={8}>
@@ -156,14 +159,19 @@ const EvalOverview = memo(() => {
   );
 
   return (
-    <Flexbox className={styles.container} gap={tokens.space4xl} height={'100%'} width={'100%'}>
+    <Flexbox
+      className={stylex.props(styles.container).className}
+      gap={tokens.space4xl}
+      height={'100%'}
+      width={'100%'}
+    >
       {/* Header */}
       <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
         <Flexbox gap={4} style={{ minWidth: 0 }}>
           <Text
             ellipsis
             as={'h1'}
-            className={styles.title}
+            className={stylex.props(styles.title).className}
             fontSize={compact ? 24 : 30}
             weight={600}
           >
@@ -198,7 +206,7 @@ const EvalOverview = memo(() => {
           loading={<SkeletonGrid />}
           onRetry={() => mutateExperiments()}
         >
-          <div className={styles.grid}>
+          <div {...stylex.props(styles.grid)}>
             {experimentList.map((experiment) => (
               <ExperimentSummaryCard experiment={experiment} key={experiment.id} />
             ))}
@@ -222,7 +230,7 @@ const EvalOverview = memo(() => {
           loading={<SkeletonGrid />}
           onRetry={() => mutate()}
         >
-          <div className={styles.grid}>
+          <div {...stylex.props(styles.grid)}>
             {benchmarkList.map((benchmark: any) => (
               <BenchmarkCard
                 bestScore={benchmark.bestScore}
@@ -250,7 +258,7 @@ const EvalOverview = memo(() => {
           {t('overview.sections.datasets.title')}
         </Text>
         {allDatasets && allDatasets.length > 0 ? (
-          <div className={styles.grid}>
+          <div {...stylex.props(styles.grid)}>
             {allDatasets.map(
               (dataset: {
                 benchmarkId?: string | null;
@@ -259,11 +267,11 @@ const EvalOverview = memo(() => {
                 name: string;
               }) => (
                 <WorkspaceLink
-                  className={styles.datasetRow}
+                  {...stylex.props(styles.datasetRow)}
                   key={dataset.id}
                   to={`/eval/datasets/${dataset.id}`}
                 >
-                  <div className={styles.datasetIcon}>
+                  <div {...stylex.props(styles.datasetIcon)}>
                     <Database size={ICON_SIZE.md} style={{ color: cssVar.colorTextSecondary }} />
                   </div>
                   <Flexbox gap={2} style={{ minWidth: 0 }}>

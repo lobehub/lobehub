@@ -212,6 +212,51 @@ describe('useTopicScrollPersist', () => {
       }
     });
 
+    it('settles back onto an early nested step when virtua resizes the owning row', async () => {
+      const handle = createFakeVList({ scrollSize: 6000, viewportSize: 800 });
+      const container = document.createElement('div');
+      const target = document.createElement('div');
+      target.id = 'assistant-child';
+      container.append(target);
+      document.body.append(container);
+      const originalScrollIntoView = Element.prototype.scrollIntoView;
+      const originalScrollerRect = handle.scroller.getBoundingClientRect;
+      const originalTargetRect = target.getBoundingClientRect;
+      Element.prototype.scrollIntoView = vi.fn();
+      handle.scroller.getBoundingClientRect = () => DOMRect.fromRect({ height: 800, width: 800 });
+      target.getBoundingClientRect = () =>
+        DOMRect.fromRect({ height: 40, width: 400, y: 150 - handle.scroller.scrollTop });
+
+      try {
+        renderHook(() =>
+          useTopicScrollPersist({
+            containerRef: { current: container },
+            contextKey: 'main_agt_1_tpc_a',
+            dataSource: ROWS,
+            getScroller: () => handle.scroller,
+            messageDeepLink: {
+              displayMessageId: 'assistant-group',
+              id: 'assistant-child',
+              index: 12,
+              navigationKey: 'navigation-1',
+            },
+            virtuaRef: refOf(handle),
+          }),
+        );
+
+        await advanceFrames(3);
+        handle.scroller.scrollTop = 1420;
+        await advanceFrames(14);
+
+        expect(handle.scroller.scrollTop).toBe(0);
+      } finally {
+        handle.scroller.getBoundingClientRect = originalScrollerRect;
+        target.getBoundingClientRect = originalTargetRect;
+        container.remove();
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      }
+    });
+
     it('keeps the deep link pending when only the owning row is rendered', async () => {
       const handle = createFakeVList({ scrollSize: 6000 });
       const container = document.createElement('div');
@@ -441,6 +486,22 @@ describe('useTopicScrollPersist', () => {
       await advanceFrames(12);
 
       expect(handle.scroller.setScrollTop).toHaveBeenLastCalledWith(7600);
+    });
+
+    it('yields an in-flight bottom restore to a send and records its landing position', async () => {
+      const handle = createFakeVList({ scrollSize: 5000 });
+      const { result } = renderHook(() => useTopicScrollFixture(handle));
+      await advanceFrames(1);
+      expect(handle.scroller.setScrollTop).toHaveBeenCalledWith(5000);
+      handle.scroller.setScrollTop.mockClear();
+
+      result.current.cancelRestore();
+      handle.scrollSize = 5600;
+      result.current.recordScroll(4200, false);
+      await advanceFrames(10);
+
+      expect(handle.scroller.setScrollTop).not.toHaveBeenCalled();
+      expect(loadScrollSnapshot('main_agt_1_tpc_a')?.offset).toBe(4200);
     });
 
     it('stops jumping once the user scrolls', async () => {

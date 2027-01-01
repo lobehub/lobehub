@@ -51,7 +51,7 @@ const styles = stylex.create({
     gap: densityTokens['--lobe-density-content-gap'],
     paddingBlockStart: densityTokens['--lobe-density-content-gap'],
   },
-  more: { alignSelf: 'flex-start', color: cssVar.colorTextSecondary, marginInlineStart: '96px' },
+  more: { alignSelf: 'flex-start', marginInlineStart: '96px' },
 });
 
 /** One dossier: where it stands, then the conversations that moved it, newest first. */
@@ -88,7 +88,7 @@ const DossierBlock = memo<{ dossier: MemoryContextStoryDossier }>(({ dossier }) 
           {(hidden > 0 || expanded) && evidence.length > PREVIEW && (
             <Button
               size={'small'}
-              variant={'ghost'}
+              variant={'text'}
               {...stylex.props(styles.more)}
               onClick={() => setExpanded(!expanded)}
             >

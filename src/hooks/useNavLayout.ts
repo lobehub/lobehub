@@ -3,14 +3,13 @@ import { HomeIcon, SearchIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useBusinessNavItems } from '@/business/client/hooks/useBusinessNavItems';
 import { getRouteById } from '@/config/routes';
 import { getMarketplaceEntryPath, MARKETPLACE_SEGMENT } from '@/features/Marketplace/paths';
 import { useGlobalStore } from '@/store/global';
 import { SidebarTabKey } from '@/store/global/initialState';
 import { MEMORY_SECTION_KEY, SKILLS_SECTION_KEY } from '@/store/global/selectors/systemStatus';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 export interface NavItem {
   /** First path segment that marks this item active, when it differs from `key`. */
@@ -44,7 +43,7 @@ export const useNavLayout = (): NavLayout => {
   const { t } = useTranslation(['common', 'chat']);
   const toggleCommandMenu = useGlobalStore((s) => s.toggleCommandMenu);
   const { showMarket, hideGitHub } = useServerConfigStore(featureFlagsSelectors);
-  const enableProjects = useUserStore(labPreferSelectors.enableProjects);
+  const businessNavItems = useBusinessNavItems();
 
   const topNavItems = useMemo(
     () =>
@@ -61,6 +60,7 @@ export const useNavLayout = (): NavLayout => {
           title: t('tab.home'),
           url: '/',
         },
+        ...businessNavItems,
         {
           icon: getRouteById('tasks')!.icon,
           additionalActiveTabs: ['goals', 'goal', 'task'],
@@ -71,7 +71,6 @@ export const useNavLayout = (): NavLayout => {
         {
           // Keyed `project` to match the sidebar layout id; the page is `/projects`.
           activeTab: 'projects',
-          hidden: !enableProjects,
           icon: getRouteById('project')!.icon,
           key: 'project',
           title: t('tab.projects'),
@@ -84,7 +83,7 @@ export const useNavLayout = (): NavLayout => {
           url: '/resource',
         },
       ] as NavItem[],
-    [t, toggleCommandMenu, enableProjects],
+    [t, toggleCommandMenu, businessNavItems],
   );
 
   const bottomMenuItems = useMemo(
@@ -105,14 +104,14 @@ export const useNavLayout = (): NavLayout => {
           title: t('tab.marketplace'),
           url: getMarketplaceEntryPath(showMarket),
         },
-        // Every agent's own skills (`/skills/:id`); `/skills` opens the first.
+        // Every agent's own skills (`/skills/:id`); `/skills` opens the first. Starts in "More".
         {
           icon: SkillsIcon,
           key: SKILLS_SECTION_KEY,
           title: t('tab.skills'),
           url: '/skills',
         },
-        // The member's own memory, in every space. Both start in "More".
+        // The member's own memory, in every space. Starts in "More".
         {
           activeTab: 'memory',
           icon: getRouteById('memory')!.icon,

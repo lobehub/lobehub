@@ -20,6 +20,16 @@ const styles = stylex.create({
     minInlineSize: 0,
     textAlign: { 'default': 'start', '@container (max-width: 800px)': 'end' },
   },
+  dot: {
+    flex: 'none',
+    inlineSize: '6px',
+    blockSize: '6px',
+    borderRadius: '50%',
+  },
+  dotDefault: { backgroundColor: cssVar.colorTextQuaternary },
+  dotError: { backgroundColor: cssVar.colorError },
+  dotSuccess: { backgroundColor: cssVar.colorSuccess },
+  dotWarning: { backgroundColor: cssVar.colorWarning },
   link: {
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     textDecorationLine: 'underline',
@@ -43,6 +53,13 @@ const TAG_COLOR: Record<AutomationTone, string | undefined> = {
   warning: 'warning',
 };
 
+const DOT_STYLE = {
+  default: styles.dotDefault,
+  error: styles.dotError,
+  success: styles.dotSuccess,
+  warning: styles.dotWarning,
+} satisfies Record<AutomationTone, unknown>;
+
 type StatusItem = Pick<InboundWebhookItem, 'lastError' | 'status'>;
 
 /** The state of a subscription as one tag. */
@@ -54,6 +71,25 @@ export const AutomationStatusTag = memo<{ item: StatusItem }>(({ item }) => {
 });
 
 AutomationStatusTag.displayName = 'AutomationStatusTag';
+
+/** The state of a subscription as a colored dot and its name, for a column where every row has one. */
+export const AutomationStatusDot = memo<{ item: StatusItem }>(({ item }) => {
+  const { t } = useTranslation('setting');
+  const status = resolveAutomationStatus(item);
+
+  return (
+    <Flexbox horizontal align={'center'} gap={6}>
+      <span
+        aria-hidden
+        data-tone={status.tone}
+        {...stylex.props(styles.dot, DOT_STYLE[status.tone])}
+      />
+      <span>{t(status.labelKey as any)}</span>
+    </Flexbox>
+  );
+});
+
+AutomationStatusDot.displayName = 'AutomationStatusDot';
 
 interface AutomationStatusReasonProps {
   /** The connector to open when the fix is reconnecting it. */

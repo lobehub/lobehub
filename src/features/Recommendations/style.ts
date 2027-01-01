@@ -1,57 +1,61 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { SPIN_TURN_MS } from './spinHold';
+const COMPACT = ':is(html[data-density="compact"] *)';
+const REDUCED_MOTION = '@media (prefers-reduced-motion: reduce)';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  card: css`
-    &:hover {
-      border-color: ${cssVar.colorBorder} !important;
-    }
-  `,
-  compactRow: css`
-    justify-content: flex-start;
+const refreshSpin = stylex.keyframes({
+  to: {
+    transform: 'rotate(360deg)',
+  },
+});
 
-    width: calc(100% + 16px);
-    height: auto;
-    margin-inline: -8px;
-    padding-block: 6px;
-    padding-inline: 8px;
-    border: 0;
-    border-radius: ${cssVar.borderRadius};
+export const styles = stylex.create({
+  card: {
+    borderColor: { 'default': null, ':hover': `${cssVar.colorBorder} !important` },
+  },
+  compactRow: {
+    justifyContent: 'flex-start',
 
-    text-align: start;
+    width: 'calc(100% + 16px)',
+    height: 'auto',
+    marginInline: '-8px',
+    paddingBlock: { default: '6px', [COMPACT]: '4px' },
+    paddingInline: '8px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: cssVar.borderRadius,
 
-    html[data-density='compact'] & {
-      padding-block: 4px;
-    }
+    textAlign: 'start',
 
-    transition: background ${cssVar.motionDurationFast};
+    transition: `background ${cssVar.motionDurationFast}`,
 
     /* the selector mirrors base-ui's variantText hover rule so the row tint
        can outrank its brighter fill */
-    &:hover:not(:disabled, [aria-disabled='true']) {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  compactTitle: css`
-    min-width: 0;
-  `,
-  refreshSpin: css`
-    animation: recommendations-refresh-spin ${SPIN_TURN_MS}ms linear infinite;
-
-    @keyframes recommendations-refresh-spin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
+    backgroundColor: {
+      'default': null,
+      ':hover:not(:disabled, [aria-disabled="true"])': cssVar.colorFillQuaternary,
+    },
+    backgroundImage: {
+      'default': null,
+      ':hover:not(:disabled, [aria-disabled="true"])': 'none',
+    },
+  },
+  compactTitle: {
+    minWidth: 0,
+  },
+  /** Takes `SPIN_TURN_MS` from ./spinHold, which StyleX cannot read at build time. */
+  refreshSpin: (duration: string) => ({
+    animationName: { default: refreshSpin, [REDUCED_MOTION]: 'none' },
+    animationDuration: { default: duration, [REDUCED_MOTION]: '0s' },
+    animationTimingFunction: { default: 'linear', [REDUCED_MOTION]: 'ease' },
+    animationIterationCount: { default: 'infinite', [REDUCED_MOTION]: 1 },
 
     /* Keep the "working" signal, drop the rotation. */
-    @media (prefers-reduced-motion: reduce) {
-      opacity: 0.45;
-      animation: none;
-    }
-  `,
-  subtitle: css`
-    color: ${cssVar.colorTextDescription};
-  `,
-}));
+    opacity: { default: null, [REDUCED_MOTION]: 0.45 },
+  }),
+  subtitle: {
+    color: cssVar.colorTextDescription,
+  },
+});

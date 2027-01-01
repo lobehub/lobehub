@@ -21,18 +21,26 @@ const SetWebhookRouteIntervention = ({ args }: BuiltinInterventionProps<SetWebho
       <Flexbox paddingBlock={'0 8px'}>
         <Text weight={500}>{target?.name?.trim() || tAgent('webhook.defaultName')}</Text>
       </Flexbox>
-      <Row label={t('builtins.lobe-webhook.intervention.routeTarget')}>
+      <Row label={t('builtins.builtin-webhook.intervention.routeTarget')}>
         {destination(args?.target ?? 'channel')}
       </Row>
+      {args?.condition && (
+        <Row label={t('builtins.builtin-webhook.intervention.routeRule')}>{args.condition}</Row>
+      )}
+      {args?.fallback && (
+        <Row label={t('builtins.builtin-webhook.intervention.routeRule')}>
+          {tAgent('webhook.route.mode.fallback')}
+        </Row>
+      )}
       {args?.instructions && (
-        <Row label={t('builtins.lobe-webhook.intervention.routeRule')}>{args.instructions}</Row>
+        <Row label={t('builtins.builtin-webhook.intervention.routeRule')}>{args.instructions}</Row>
       )}
       {args?.enabled !== undefined && (
-        <Row label={t('builtins.lobe-webhook.intervention.state')}>
+        <Row label={t('builtins.builtin-webhook.intervention.state')}>
           {t(
             enabled
-              ? 'builtins.lobe-webhook.intervention.on'
-              : 'builtins.lobe-webhook.intervention.off',
+              ? 'builtins.builtin-webhook.intervention.on'
+              : 'builtins.builtin-webhook.intervention.off',
           )}
         </Row>
       )}

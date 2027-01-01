@@ -141,6 +141,7 @@ describe('buildAnchoredToolItems', () => {
             description: 'lobe-web-browsing____search tool',
             name: 'lobe-web-browsing____search',
             parameters: { properties: {}, type: 'object' },
+            strict: false,
             type: 'function',
           },
         ],
@@ -185,8 +186,7 @@ describe('buildAnchoredToolItems', () => {
       expect(declared.map(strip)).toEqual(
         [search, modifyNodes].map(convertChatCompletionToolToResponseTool),
       );
-      expect(declared[0]).not.toHaveProperty('strict');
-      expect(declared[1]).toMatchObject({ strict: false });
+      for (const definition of declared) expect(definition).toMatchObject({ strict: false });
     },
   );
 

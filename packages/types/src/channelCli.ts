@@ -2,6 +2,8 @@ import type {
   ChannelCreatedThread,
   ChannelCreateThreadParams,
   ChannelDirectoryPage,
+  ChannelGatheredThread,
+  ChannelGatherThreadParams,
   ChannelHistoryMessageDetail,
   ChannelHistoryPage,
   ChannelListChannelsParams,
@@ -87,6 +89,12 @@ export interface ChannelCliPosted {
  */
 export interface ChannelCliApi {
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
+  /**
+   * Moves main-timeline messages into a Thread, the run's own exchange by default. Not
+   * `gatherMessages`, the person's procedure that takes `channelId` directly. Absent on a server
+   * that predates it.
+   */
+  gatherThread?: Mutation<ChannelGatherThreadParams, ChannelGatheredThread>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
   postMessage: Mutation<ChannelCliPostParams & WithRequestKey, ChannelCliPosted>;

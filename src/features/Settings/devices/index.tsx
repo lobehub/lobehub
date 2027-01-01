@@ -1,9 +1,10 @@
 'use client';
 
-import { memo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { memo, useEffect, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { DeviceConnectModal, DeviceDetailPage, DeviceManager } from '@/features/DeviceManager';
+import { parseConnectModalParam } from '@/features/DeviceManager/ownDeviceLimitGateView';
 
 interface PageProps {
   mobile?: boolean;
@@ -14,7 +15,23 @@ const Page = memo<PageProps>(() => {
   const [initialTab, setInitialTab] = useState<'cli' | 'desktop'>();
   // `/settings/devices/:sub` — the second level is one device's detail page.
   const { sub: deviceId } = useParams<{ sub?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+
+  // Deep link from CLI (`lh connect`) or desktop gateway limit notices: open the
+  // connect modal (which shows the full-quota upgrade/manage gate when full)
+  // and clear the query param so reloads stay quiet.
+  useEffect(() => {
+    const parsed = parseConnectModalParam(searchParams.get('connect'));
+    if (!parsed.open || deviceId) return;
+
+    setInitialTab(parsed.initialTab);
+    setOpen(true);
+
+    const next = new URLSearchParams(searchParams);
+    next.delete('connect');
+    setSearchParams(next, { replace: true });
+  }, [deviceId, searchParams, setSearchParams]);
 
   const handleConnect = (tab?: 'cli' | 'desktop') => {
     setInitialTab(tab);

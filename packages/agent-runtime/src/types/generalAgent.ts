@@ -73,6 +73,22 @@ export interface GeneralAgentCallToolResultPayload {
   toolCallId: string;
 }
 
+/** Payload of the `human_approved_tool` phase: run what the user approved, then go on. */
+export interface HumanApprovedToolPayload {
+  approvedToolCall?: ChatToolPayload;
+  /**
+   * Batch approval — every tool the user approved in ONE action.
+   * Present instead of `approvedToolCall` when the client resolved the
+   * whole pending batch at once.
+   */
+  approvedToolCalls?: ChatToolPayload[];
+  assistantMessageId?: string;
+  parentMessageId: string;
+  skipCreateToolMessage?: boolean;
+  /** `tool_call_id → pending tool message id`, batch path only. */
+  toolMessageIds?: Record<string, string>;
+}
+
 export interface GeneralAgentCallToolsBatchInstructionPayload {
   parentMessageId: string;
   toolsCalling: ChatToolPayload[];
@@ -120,7 +136,7 @@ export interface GeneralAgentConfig {
      * compression threshold). 0 keeps only the latest user message.
      */
     keepRecentTokens?: number;
-    /** Model's max context window token count (default: 128k) */
+    /** Model's max context window token count (default: 1M) */
     maxWindowToken?: number;
     /** Explicit threshold after a compression summary exists; default 0.65 reserves prompt headroom. */
     recompressionThresholdRatio?: number;

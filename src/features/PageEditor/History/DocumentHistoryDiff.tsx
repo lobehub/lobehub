@@ -10,7 +10,7 @@ import { GitCompareArrowsIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import CircleLoading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import { useDocumentStore } from '@/store/document';
 import { editorSelectors } from '@/store/document/slices/editor';
 
@@ -76,13 +76,7 @@ const DocumentHistoryDiff = memo<DocumentHistoryDiffProps>(({ documentId, histor
   return (
     <Flexbox className={stylex.props(styles.container).className} flex={1} gap={0}>
       {isLoading && !data ? (
-        <Flexbox
-          align={'center'}
-          className={stylex.props(styles.empty).className}
-          justify={'center'}
-        >
-          <CircleLoading />
-        </Flexbox>
+        <ArticleSketch />
       ) : error || !data || !normalizedValues.oldValue || !normalizedValues.newValue ? (
         <Flexbox
           align={'center'}

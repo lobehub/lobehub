@@ -12,6 +12,7 @@ import {
   type StartupUpdateOutcome,
   type StartupUpdateProgress,
 } from '@/const/shell';
+import { markAppRestarting } from '@/modules/streaming/native/quitIntent';
 import { coerceStoredUpdateChannel, UPDATE_CHANNEL } from '@/modules/updater/configs';
 import { createLogger } from '@/utils/logger';
 
@@ -550,6 +551,7 @@ export class CoreUpdateManager {
 
   private relaunchIntoCore() {
     logger.info(`Relaunching into core ${this.pointer.current}`);
+    markAppRestarting();
     this.app.updaterManager?.captureRestoreRoute();
     this.app.isQuiting = true;
     electronApp.releaseSingleInstanceLock();

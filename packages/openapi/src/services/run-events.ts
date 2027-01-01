@@ -25,10 +25,12 @@ export interface RunEventJournal {
     lastEventId?: string,
     blockMs?: number,
   ) => Promise<{ events: StreamEvent[]; lastEventId: string }>;
+  /** What a reader without an event id goes on from. `0` (default) is the first event. */
+  start?: string;
 }
 
 export interface RunEventStreamOptions {
-  /** Resume after this journal id; `0` (default) replays from the start. */
+  /** Resume after this journal id; `0` replays from the start. */
   after?: string;
   /** How long one blocking journal read waits for new events. */
   followBlockMs?: number;
@@ -74,6 +76,9 @@ const asToolCall = (value: unknown) => {
   return tool?.id && tool.apiName ? toRunToolCall(tool) : undefined;
 };
 
+/** What `step_complete` carries besides the end of a step. */
+const SIDE_PHASES = new Set(['model_wait', 'subagent_progress']);
+
 /**
  * Translate one runtime journal event into public run events. Internal-only
  * traffic (message patches, relay control, notifications) maps to nothing;
@@ -96,6 +101,8 @@ export const mapJournalEvent = (event: StreamEvent, runId: string): RunEvent[] =
       return [{ ...base, data: { llmCalls: Number(data.llmCalls) || 0 }, type: 'step.started' }];
     }
     case 'step_complete': {
+      // News about a step that goes on, not its end.
+      if (SIDE_PHASES.has(data.phase)) return [];
       return [{ ...base, data: { llmCalls: Number(data.llmCalls) || 0 }, type: 'step.completed' }];
     }
     case 'stream_chunk': {
@@ -226,10 +233,10 @@ export const closingEventsOf = (
  * closing events are derived from the settled run and carry no id.
  */
 export async function* runEventStream({
-  after = '0',
+  journal,
+  after = journal.start ?? '0',
   followBlockMs = 5000,
   heartbeatMs = 15_000,
-  journal,
   maxDurationMs = 5 * 60_000,
   pollMs = 400,
   readRun,

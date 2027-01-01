@@ -3,8 +3,10 @@ import type {
   AgentRunCredential,
   CodexCollaborationMode,
   DeviceMetricSample,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -78,8 +80,14 @@ export interface DeviceSystemInfo {
 // Client → Server
 /** What this client can do beyond tool calls, declared in the auth message. */
 export interface DeviceCapabilities {
+  /** Takes the ticket of an MCP call and fetches the call from the LobeHub server itself. */
+  mcpV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
   streaming?: { desktop: boolean; simulator: boolean };
+  /** Serves the terminal RPCs. Only the Go gateway asks; the other one tries. */
+  terminalRpc?: boolean;
+  /** Stops a tool call when the gateway sends `tool_call_cancel`. */
+  toolCallCancelV1?: boolean;
 }
 
 export interface AuthMessage {
@@ -201,7 +209,7 @@ export interface GatewayMcpCallOptions {
   fromApp?: boolean;
   /** A thread entrypoint's call: only a tool that declares one runs, with `{}`. */
   fromEntrypoint?: boolean;
-  /** The user's `mcp_apps` flag: the session announces MCP Apps, a result names its view. */
+  /** The session announces MCP Apps, a result names its view. Left out by servers that predate them. */
   mcpApps?: boolean;
 }
 
@@ -218,6 +226,7 @@ export interface GatewayMcpStdioParams {
   /** How the call runs; see {@link GatewayMcpCallOptions}. */
   mcpCall?: GatewayMcpCallOptions;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'stdio';
 }
 
@@ -234,6 +243,8 @@ export interface GatewayMcpHttpParams {
   /** How the call runs; see {@link GatewayMcpCallOptions}. */
   mcpCall?: GatewayMcpCallOptions;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
+  transport?: 'sse' | 'streamable';
   type: 'http';
   url: string;
 }
@@ -307,6 +318,12 @@ export interface ToolCallRequestMessage {
   type: 'tool_call_request';
 }
 
+/** Stops the call that this connection received under the same request ID. */
+export interface ToolCallCancelMessage {
+  requestId: string;
+  type: 'tool_call_cancel';
+}
+
 export interface MessageApiRequestMessage {
   api: {
     apiName: string;
@@ -374,6 +391,12 @@ export interface ExecSessionOpenMessage {
 
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
+  /**
+   * Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * user-defined vars). Spread below run/account credentials and `LOBEHUB_*`.
+   * Omitted by older servers; ignored by older clients.
+   */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /**
@@ -384,6 +407,13 @@ export interface AgentRunRequestMessage {
   args?: string[];
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
+  /**
+   * Brain-Hand `lh device exec` mode: keeps the CLI's native harness inside an
+   * isolated empty scratch directory and pre-seeds `sessionDevice` with the
+   * user's Hand device and working directory. Only sent to clients advertising
+   * `hetero-brain-exec-v1`.
+   */
+  brainExec?: HeteroBrainExecTarget;
   /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
   builtinTools?: HeteroBuiltinTools;
   /**
@@ -425,7 +455,8 @@ export interface AgentRunRequestMessage {
   collaborationMode?: CodexCollaborationMode;
   /**
    * One-use reference to the credentials the run's requester allowed. A managed device redeems it
-   * with its own identity; any other device and an older client ignore it.
+   * with its own identity, a computer the requester connected with that person's login; any other
+   * device and an older client get nothing for it.
    */
   credentialTicket?: string;
   cwd?: string;
@@ -435,6 +466,13 @@ export interface AgentRunRequestMessage {
    * run on the agent owner's machine). An older `lh` ignores it.
    */
   denyToolPermissions?: boolean;
+  /**
+   * Brain-hand execution mode: strips Claude Code's native local tools and host
+   * settings and mounts direct Hand MCP tools on `lobe_cc` routed to the chosen
+   * Hand execution environment. Only sent to clients advertising
+   * `hetero-hand-proxy-v1`.
+   */
+  handTools?: HeteroHandToolsMode;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so
@@ -684,7 +722,9 @@ export interface AgentRunAckMessage {
 
 // ─── Device streaming signaling ───
 
-export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+/** `invite`: asks the target to open a pairing session to the sender (see pairInvites). */
+export type StreamSignalKind =
+  'answer' | 'candidate' | 'close' | 'invite' | 'offer' | 'open' | 'reject';
 
 export interface StreamIceServer {
   credential?: string;
@@ -701,6 +741,12 @@ export interface StreamSignalMessage {
   type: 'stream_signal';
 }
 
+export interface StreamRelayQuota {
+  bitrateMbps: number | null;
+  fileBytes: number | null;
+  remainingBytes: number | null;
+}
+
 /**
  * Gateway → device. `fromDeviceId` is stamped by the gateway from the sender's connection. `open`
  * and `ice_servers` carry TURN credentials; `reject` may come from the gateway itself with
@@ -711,6 +757,12 @@ export interface StreamSignalDeliveryMessage {
   iceServers?: StreamIceServer[];
   kind: StreamSignalKind | 'ice_servers';
   payload?: unknown;
+  /**
+   * On `open` and `ice_servers` with TURN: what the plan lets this month's relay carry. A relayed
+   * session keeps its picture under `bitrateMbps` and its files under `fileBytes`; `null` is no
+   * limit. Absent from gateways that do not meter the relay.
+   */
+  relayQuota?: StreamRelayQuota;
   /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
   relayUnavailable?: boolean;
   sessionId: string;
@@ -741,6 +793,7 @@ export type ServerMessage =
   | RpcRequestMessage
   | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
+  | ToolCallCancelMessage
   | ToolCallCompletionAckMessage
   | ToolCallRequestMessage
   | TunnelServerFrame;
@@ -770,5 +823,8 @@ export interface GatewayClientEvents {
   status_changed: (status: ConnectionStatus) => void;
   stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
+  /** A new auth token was taken (from `getToken` before a connect, or `updateToken`). */
+  token_changed: (token: string) => void;
+  tool_call_cancel: (request: ToolCallCancelMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

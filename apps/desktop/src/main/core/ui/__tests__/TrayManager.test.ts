@@ -59,28 +59,12 @@ describe('TrayManager', () => {
     trayManager = new TrayManager(mockApp);
   });
 
-  describe('constructor', () => {
-    it('should initialize TrayManager with app instance', () => {
-      expect(trayManager.app).toBe(mockApp);
-      expect(trayManager.trays).toBeInstanceOf(Map);
-      expect(trayManager.trays.size).toBe(0);
-    });
-  });
-
   describe('initializeTrays', () => {
     it('should initialize main tray', () => {
       trayManager.initializeTrays();
 
       expect(Tray).toHaveBeenCalled();
       expect(trayManager.trays.has('main')).toBe(true);
-    });
-
-    it('should call initializeMainTray', () => {
-      const spy = vi.spyOn(trayManager, 'initializeMainTray');
-
-      trayManager.initializeTrays();
-
-      expect(spy).toHaveBeenCalled();
     });
 
     it('should attach the platform tray menu to the main tray', () => {
@@ -270,14 +254,6 @@ describe('TrayManager', () => {
 
       expect(mockTray.destroy).toHaveBeenCalled();
       expect(mockTray2.destroy).toHaveBeenCalled();
-      expect(trayManager.trays.size).toBe(0);
-    });
-
-    it('should clear trays map after destroying', () => {
-      trayManager.initializeMainTray();
-
-      trayManager.destroyAll();
-
       expect(trayManager.trays.size).toBe(0);
     });
 

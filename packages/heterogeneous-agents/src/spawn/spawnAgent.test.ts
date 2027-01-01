@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CLAUDE_CODE_DISALLOWED_TOOLS } from '../adapters/claudeCode/disallowedTools';
 import { resolveClaudeCodeTranscriptPath } from '../adapters/claudeCode/transcript/ensureResume';
 import * as resolveCliCommand from './resolveCliCommand';
 
@@ -380,11 +381,10 @@ describe('spawnAgent', () => {
     expect(call.args).toContain('--output-format');
     expect(call.args.filter((a) => a === 'stream-json')).toHaveLength(2);
     expect(call.args).toContain('-p');
-    // These tools are disabled at every spawn site so CC does not stall on
-    // built-in Q&A or wakeup/monitor calls, nor schedule cron jobs that die with the run.
+    // Disabled at every spawn site; the argv snapshot pins the exact list.
     const disallowedIdx = call.args.indexOf('--disallowedTools');
     expect(disallowedIdx).toBeGreaterThan(-1);
-    expect(call.args[disallowedIdx + 1]).toBe('AskUserQuestion,Monitor,ScheduleWakeup,CronCreate');
+    expect(call.args[disallowedIdx + 1]).toBe(CLAUDE_CODE_DISALLOWED_TOOLS.join(','));
     // Partial deltas are opt-in — terminal/sandbox callers want fewer events.
     expect(call.args).not.toContain('--include-partial-messages');
     // Prompt MUST go through stdin as a stream-json user message — never as argv.
@@ -572,7 +572,6 @@ describe('spawnAgent', () => {
     });
     expect(fake.requests.map(({ method }) => method).filter(Boolean)).toEqual([
       'initialize',
-      'authenticate',
       'session/load',
       'session/prompt',
     ]);

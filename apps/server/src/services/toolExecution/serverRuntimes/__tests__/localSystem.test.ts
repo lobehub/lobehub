@@ -288,6 +288,27 @@ describe('localSystemRuntime', () => {
       });
     };
 
+    it('refuses a home-wide search before it reaches the device', async () => {
+      const proxy = buildProxy(undefined);
+      const result = await proxy[LocalSystemApiName.runCommand]({
+        command: 'find ~ -maxdepth 6 -name ".vercel" -type d',
+        timeout: 120_000,
+      });
+
+      expect(mockExecuteToolCall).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ error: { code: 'UNBOUNDED_SEARCH' }, success: false });
+      expect(result.content).toContain('ask the user which directory to use');
+    });
+
+    it('lets a search scoped to the bound directory through', async () => {
+      const proxy = buildProxy('/Users/me/repo');
+      await proxy[LocalSystemApiName.runCommand]({
+        command: 'grep -rn --exclude-dir={node_modules,.git} "vercel env" .',
+      });
+
+      expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
+    });
+
     it('injects cwd into runCommand when the model omits it', async () => {
       const proxy = buildProxy('/Users/me/repo');
       await proxy[LocalSystemApiName.runCommand]({ command: 'git status' });
@@ -363,6 +384,39 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'npm install' });
 
       expect(parseArgs().sandboxNetwork).toBe(true);
+    });
+
+    it('hands a code snippet over exactly like a command', async () => {
+      // `executeCode` starts its interpreter through the very shell a command
+      // uses, so whatever the host attaches to one belongs to the other: the
+      // sandbox, and the scope that a nested `lh` works in.
+      mockExecuteToolCall.mockResolvedValue({ content: '', success: true });
+      const proxy = localSystemRuntime.factory({
+        activeDeviceId: 'device-1',
+        agentId: 'agt-1',
+        localSandbox: true,
+        localSandboxNetwork: true,
+        operationId: 'op-1',
+        toolManifestMap: {},
+        topicId: 'tpc-1',
+        userId: 'user-1',
+        workingDirectory: '/Users/me/repo',
+      });
+      const guessed = { sandbox: false, sandboxRoot: '/Users/me' };
+
+      await proxy[LocalSystemApiName.runCommand]({ ...guessed, command: 'pwd' } as never);
+      const { command: _command, ...attached } = parseArgs();
+      mockExecuteToolCall.mockClear();
+      await proxy[LocalSystemApiName.executeCode]({ ...guessed, code: 'print(1)' } as never);
+
+      expect(parseArgs()).toEqual({ ...attached, code: 'print(1)' });
+      expect(attached).toMatchObject({
+        cwd: '/Users/me/repo',
+        env: { LOBEHUB_OPERATION_ID: 'op-1' },
+        sandbox: true,
+        sandboxNetwork: true,
+      });
+      expect(attached).not.toHaveProperty('sandboxRoot');
     });
 
     it('omits the network flag when the run is not fenced', async () => {
@@ -616,7 +670,7 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
 
       expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith({
-        capabilities: ['caller:act', 'work:write'],
+        capabilities: ['caller:act', 'channel:post', 'work:write'],
         deviceId: 'device-1',
         expiresIn: '1h',
         operationId: 'op-1',
@@ -626,11 +680,23 @@ describe('localSystemRuntime', () => {
       expect(parseArgs().env).toMatchObject(RUN_SIGN_IN);
     });
 
-    it("never signs a share visitor's command in as the creator", async () => {
+    it('keeps the Channel grant from a bot conversation’s guest', async () => {
       const proxy = buildProxy({
-        agentShareVisitor: { visitorUserId: 'visitor-1' } as any,
+        botContext: { isOwner: false } as never,
         operationId: 'op-1',
       });
+      await proxy[LocalSystemApiName.runCommand]({ command: 'lh channel list' });
+
+      expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith(
+        expect.objectContaining({ capabilities: ['caller:act', 'work:write'] }),
+      );
+    });
+
+    it.each([
+      ['a share visitor', { agentShareVisitor: { visitorUserId: 'visitor-1' } as any }],
+      ['someone else asking a private agent', { answersSomeoneElse: true }],
+    ])('never signs a command from %s in as the owner', async (_, context) => {
+      const proxy = buildProxy({ ...context, operationId: 'op-1' });
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
 
       expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();

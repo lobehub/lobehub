@@ -22,8 +22,21 @@ const DEFAULT_SESSION_KEY = 'default';
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface SessionDevice {
+  cwd?: string;
   deviceId: string;
+  /** Opaque Brain-Hand run-env ticket bound to this device; cleared on turn or device change. */
+  envTicket?: string;
   updatedAt: string;
+  workspaceId?: string;
+}
+
+export interface WriteSessionDeviceOptions {
+  /** Remote default working directory; empty string clears it. */
+  cwd?: string;
+  /** Opaque Brain-Hand run-env ticket; empty string clears it. */
+  envTicket?: string;
+  /** Remote device workspace pool id; empty string clears it. */
+  workspaceId?: string;
 }
 
 const resolveSessionDir = () => path.join(os.homedir(), resolveCliDirName(), SESSION_DIR_NAME);
@@ -41,7 +54,17 @@ export const readSessionDevice = (key = resolveSessionKey()): SessionDevice | un
   try {
     const parsed = JSON.parse(readFileSync(sessionFile(key), 'utf8')) as Partial<SessionDevice>;
     if (typeof parsed.deviceId !== 'string' || !parsed.deviceId) return undefined;
-    return { deviceId: parsed.deviceId, updatedAt: String(parsed.updatedAt ?? '') };
+    return {
+      ...(typeof parsed.cwd === 'string' && parsed.cwd ? { cwd: parsed.cwd } : {}),
+      deviceId: parsed.deviceId,
+      ...(typeof parsed.envTicket === 'string' && parsed.envTicket
+        ? { envTicket: parsed.envTicket }
+        : {}),
+      updatedAt: String(parsed.updatedAt ?? ''),
+      ...(typeof parsed.workspaceId === 'string' && parsed.workspaceId
+        ? { workspaceId: parsed.workspaceId }
+        : {}),
+    };
   } catch {
     return undefined;
   }
@@ -59,13 +82,50 @@ export const pruneStale = (dir: string, now: number, maxAgeMs = STALE_AFTER_MS) 
   }
 };
 
-/** Remember `deviceId` for this conversation. Never throws: it is a convenience. */
-export const writeSessionDevice = (deviceId: string, key = resolveSessionKey()): void => {
+/**
+ * Remember `deviceId` (and optional default `cwd` / `workspaceId`) for this conversation.
+ * Switching to a different `deviceId` drops the previous device's `cwd` and `workspaceId`
+ * unless explicitly provided; re-writing the same `deviceId` preserves omitted fields.
+ * Never throws: it is a convenience.
+ */
+export const writeSessionDevice = (
+  deviceId: string,
+  keyOrOptions?: string | WriteSessionDeviceOptions,
+  maybeKey?: string,
+): void => {
+  const options = typeof keyOrOptions === 'object' ? keyOrOptions : undefined;
+  const key = typeof keyOrOptions === 'string' ? keyOrOptions : (maybeKey ?? resolveSessionKey());
   try {
     const dir = resolveSessionDir();
     mkdirSync(dir, { mode: 0o700, recursive: true });
     pruneStale(dir, Date.now());
-    const entry: SessionDevice = { deviceId, updatedAt: new Date().toISOString() };
+    const existing = readSessionDevice(key);
+    const sameDevice = existing?.deviceId === deviceId;
+    const cwd =
+      options?.cwd !== undefined
+        ? options.cwd.trim() || undefined
+        : sameDevice
+          ? existing?.cwd
+          : undefined;
+    const envTicket =
+      options?.envTicket !== undefined
+        ? options.envTicket.trim() || undefined
+        : sameDevice
+          ? existing?.envTicket
+          : undefined;
+    const workspaceId =
+      options?.workspaceId !== undefined
+        ? options.workspaceId.trim() || undefined
+        : sameDevice
+          ? existing?.workspaceId
+          : undefined;
+    const entry: SessionDevice = {
+      ...(cwd ? { cwd } : {}),
+      deviceId,
+      ...(envTicket ? { envTicket } : {}),
+      updatedAt: new Date().toISOString(),
+      ...(workspaceId ? { workspaceId } : {}),
+    };
     writeFileSync(sessionFile(key), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
   } catch {
     // ignore
@@ -76,8 +136,8 @@ export const clearSessionDevice = (key = resolveSessionKey()): void => {
   rmSync(sessionFile(key), { force: true });
 };
 
-/** Options of `lh device exec` that take a separate value (`--cwd /x`, `-e K=V`). */
-const VALUE_OPTIONS = new Set(['--cwd', '-e', '--env', '--gateway', '--workspace']);
+/** Options of `lh device exec` that take a separate value (`--cwd /x`, `-e K=V`, `--timeout 60`). */
+const VALUE_OPTIONS = new Set(['--cwd', '-e', '--env', '--gateway', '--timeout', '--workspace']);
 
 /**
  * Whether `lh device exec` was called without a device id, i.e. the command

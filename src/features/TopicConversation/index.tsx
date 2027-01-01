@@ -9,7 +9,6 @@ import { Navigate, useLocation, useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { RenderProfiler } from '@/components/RenderProfiler';
 import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
-import { useRegisterArtboardTool } from '@/features/Artboard';
 import { useAgentConversationCoordinate } from '@/features/Conversation/useAgentConversationCoordinate';
 import { WorkingOverviewDefaultOpenContext } from '@/features/Conversation/WorkingSidebar/overviewDefault';
 import ConversationWorkspace from '@/features/Conversation/Workspace';
@@ -32,7 +31,6 @@ const AgentTopicConversation = memo<{ agentId: string; topicId?: string }>(
     // route on Electron, where split panes of different agents share one store.
     const [paneAgentId] = useAgentConversationCoordinate();
     useAgentIdStoreSync({ activeId: agentId, topicFromPath: topicId });
-    useRegisterArtboardTool();
 
     if (agent.error)
       return <AsyncError error={agent.error} variant="page" onRetry={agent.mutate} />;

@@ -115,6 +115,9 @@ export const resolveStepSideEvent = (
     };
   }
 
+  // `modelWait.ts` shows it.
+  if (data?.phase === 'model_wait') return {};
+
   // The server already wrote Claude Code's mode onto the topic; the chip follows.
   if (isPermissionModeReport(data)) {
     return {

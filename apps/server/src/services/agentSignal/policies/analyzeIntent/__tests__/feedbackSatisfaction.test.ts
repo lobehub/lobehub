@@ -54,6 +54,7 @@ describe('feedbackSatisfactionJudge', () => {
       judgeSatisfaction: vi.fn().mockResolvedValue({
         confidence: 0.94,
         evidence: [{ cue: 'requested correction', excerpt: 'Cut the padding.' }],
+        labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
         reason: 'explicit dissatisfaction with answer style',
         result: 'not_satisfied',
       }),
@@ -109,9 +110,12 @@ describe('feedbackSatisfactionJudge', () => {
   it('uses the default model-backed judge when db and userId are provided', async () => {
     mockGenerateObject.mockResolvedValue({
       confidence: 0.88,
+      also: ['approve', 'set_rule'],
+      aspect: null,
+      emotion: 'positive',
       evidence: [{ cue: 'positive approval', excerpt: 'This structure works.' }],
+      reaction: 'approve',
       reason: 'clear approval of the new structure',
-      result: 'satisfied',
     });
 
     const ctx = createFeedbackTestContext();
@@ -137,7 +141,7 @@ describe('feedbackSatisfactionJudge', () => {
       expect.objectContaining({
         messages: [
           expect.objectContaining({
-            content: expect.stringContaining('You are the satisfaction-judging step'),
+            content: expect.stringContaining('You read how a user reacted'),
             role: 'system',
           }),
           expect.objectContaining({
@@ -152,7 +156,7 @@ describe('feedbackSatisfactionJudge', () => {
       expect.objectContaining({
         metadata: { trigger: RequestTrigger.AgentSignal },
         tracing: {
-          promptVersion: 'v2',
+          promptVersion: 'v3',
           scenario: 'signal_feedback_satisfaction',
           schemaName: 'agent_signal_feedback_satisfaction',
         },
@@ -168,6 +172,48 @@ describe('feedbackSatisfactionJudge', () => {
             }),
           }),
         ],
+      }),
+    );
+  });
+
+  it('stores the normalized labels of the model on the judged turn', async () => {
+    mockGenerateObject.mockResolvedValue({
+      also: ['correct', 'follow_up'],
+      aspect: 'content',
+      confidence: 0.8,
+      emotion: 'calm',
+      evidence: [],
+      reaction: 'follow_up',
+      reason: 'asks and points out a mistake',
+    });
+    const save = vi.fn().mockResolvedValue(undefined);
+    const processor = createFeedbackSatisfactionJudgeProcessor({
+      db: {} as LobeChatDatabase,
+      turnStore: {
+        resolve: vi.fn().mockResolvedValue({
+          agentId: 'agent_1',
+          fault: null,
+          operationId: 'op_1',
+          reply: 'answer',
+          targetMessageId: 'msg_a',
+          topicId: 'topic_1',
+        }),
+        save,
+      },
+      userId: 'user_1',
+    });
+
+    await processor.handle(
+      createUserMessageSource('source_3', '为什么是 5？应该是 6'),
+      createFeedbackTestContext(),
+    );
+
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          labels: { aspect: ['content'], emotion: ['calm'], reaction: ['follow_up', 'correct'] },
+          result: 'not_satisfied',
+        }),
       }),
     );
   });
@@ -192,6 +238,7 @@ describe('feedbackSatisfactionJudge', () => {
             excerpt: 'SKILL.md 草稿可以用',
           },
         ],
+        labels: { emotion: ['calm'], reaction: ['approve'] },
         reason: 'positive acceptance of the foreground draft',
         result: 'satisfied',
       }),
@@ -236,6 +283,7 @@ describe('feedbackSatisfactionJudge', () => {
             excerpt: 'combine the repeated parts',
           },
         ],
+        labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
         reason: 'explicit request to change reusable workflow material',
         result: 'not_satisfied',
       }),
@@ -281,6 +329,7 @@ describe('feedbackSatisfactionJudge', () => {
             excerpt: '以后遇到这种数据库迁移 review，就按刚才那套检查顺序来。',
           },
         ],
+        labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
         reason: 'implicit but strong future skill-learning instruction',
         result: 'not_satisfied',
       }),
@@ -320,6 +369,7 @@ describe('feedbackSatisfactionJudge', () => {
       judgeSatisfaction: vi.fn().mockResolvedValue({
         confidence: 0.78,
         evidence: [{ cue: 'generic praise', excerpt: '这个解释挺有帮助的。' }],
+        labels: { emotion: ['calm'], reaction: ['approve'] },
         reason: 'generic positive feedback without a durable learning instruction',
         result: 'satisfied',
       }),

@@ -76,6 +76,7 @@ export class UsageCounter {
       'inputCachedTokens',
       'inputCacheMissTokens',
       'inputWriteCacheTokens',
+      'inputWriteCacheTokens1h',
       'inputTextTokens',
       'inputImageTokens',
       'inputAudioTokens',
@@ -191,6 +192,20 @@ export class UsageCounter {
   static accumulateAttempts(usage: Usage | undefined, attempts: number): Usage {
     const newUsage = usage ? structuredClone(usage) : this.createDefaultUsage();
     newUsage.llm.apiCalls += Math.max(0, attempts);
+    return newUsage;
+  }
+
+  /**
+   * Count one context compression and the time it held the run. Its summary
+   * request goes through `accumulateLLM` as well; this only tracks the time,
+   * which no assistant message records.
+   */
+  static accumulateCompression(usage: Usage | undefined, durationMs: number): Usage {
+    const newUsage = usage ? structuredClone(usage) : this.createDefaultUsage();
+    newUsage.compression = {
+      count: (newUsage.compression?.count ?? 0) + 1,
+      totalTimeMs: (newUsage.compression?.totalTimeMs ?? 0) + durationMs,
+    };
     return newUsage;
   }
 
