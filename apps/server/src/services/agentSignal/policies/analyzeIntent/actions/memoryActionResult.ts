@@ -1,5 +1,10 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { MemoryApiName, MemoryIdentifier } from '@lobechat/builtin-tool-memory';
+import {
+  isMemoryIdentifier,
+  LegacyMemoryIdentifier,
+  MemoryApiName,
+  MemoryIdentifier,
+} from '@lobechat/builtin-tool-memory';
 import { LayersEnum } from '@lobechat/types';
 import { isRecord, pickTrimmedString } from '@lobechat/utils';
 
@@ -51,7 +56,10 @@ const MEMORY_WRITE_API_NAMES = [
 ] as const;
 
 const MEMORY_WRITE_TOOL_NAMES = new Set(
-  MEMORY_WRITE_API_NAMES.map((apiName) => `${MemoryIdentifier}/${apiName}`),
+  MEMORY_WRITE_API_NAMES.flatMap((apiName) => [
+    `${MemoryIdentifier}/${apiName}`,
+    `${LegacyMemoryIdentifier}/${apiName}`,
+  ]),
 );
 
 const MEMORY_WRITE_API_NAME_SET = new Set<string>(MEMORY_WRITE_API_NAMES);
@@ -244,7 +252,7 @@ const isMemoryWriteToolCall = (
 ): toolCall is MemoryToolCallSnapshot & { apiName: string } => {
   if (!toolCall.apiName || !MEMORY_WRITE_API_NAME_SET.has(toolCall.apiName)) return false;
 
-  return !toolCall.identifier || toolCall.identifier === MemoryIdentifier;
+  return !toolCall.identifier || isMemoryIdentifier(toolCall.identifier);
 };
 
 const getToolMessageCallId = (message: unknown) => {

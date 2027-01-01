@@ -15,7 +15,7 @@ export const RemoveIdentityMemoryInspector = memo<
   return (
     <InspectorRow
       active={isArgumentsStreaming || isLoading}
-      title={t('builtins.lobe-user-memory.apiName.removeIdentityMemory')}
+      title={t('builtins.builtin-user-memory.apiName.removeIdentityMemory')}
     />
   );
 });

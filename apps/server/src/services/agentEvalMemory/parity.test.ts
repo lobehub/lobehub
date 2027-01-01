@@ -1,5 +1,11 @@
 // @vitest-environment node
-import type { EvalMemoryFixture, SearchMemoryParams, SearchMemoryResult } from '@lobechat/types';
+import type {
+  EvalMemoryFixture,
+  ListMemoriesParams,
+  SearchMemoryParams,
+  SearchMemoryResult,
+} from '@lobechat/types';
+import { LayersEnum } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -547,5 +553,36 @@ describe('eval Memory search parity with the account Memory', () => {
     const top = result.preferences[0] as Record<string, any>;
     expect(top.conclusionDirectives).toContain('never place live trades');
     expect(result.meta?.ranking?.preferences?.[top.id]?.keyword).toBeGreaterThan(0);
+  });
+
+  it('matches account activity tag semantics when listing eval memories', async () => {
+    const account = await seedAccountMemory();
+    const attempt = await seedAttemptMemory();
+
+    const compareList = async (params: ListMemoriesParams) => {
+      const expected = await account.listMemories(params);
+      const actual = await attempt.listMemories(params);
+
+      expect({
+        hasMore: actual.hasMore,
+        items: actual.items.map(({ content, tags, title }) => ({ content, tags, title })),
+        total: actual.total,
+      }).toEqual({
+        hasMore: expected.hasMore,
+        items: expected.items.map(({ content, tags, title }) => ({ content, tags, title })),
+        total: expected.total,
+      });
+
+      return actual;
+    };
+
+    // `Allergist follow-up` has top-level tags `['appointment']` and `withActivity.tags: ['health']`;
+    // the account runtime stores only `withActivity.tags`, so filtering by `appointment` must return none.
+    expect((await compareList({ layer: LayersEnum.Activity, tags: ['appointment'] })).total).toBe(
+      0,
+    );
+    expect((await compareList({ layer: LayersEnum.Activity, tags: ['health'] })).total).toBe(1);
+    // `Dentist cleaning` has `withActivity.tags: null`, so it falls back to top-level `['dentist']`.
+    expect((await compareList({ layer: LayersEnum.Activity, tags: ['dentist'] })).total).toBe(1);
   });
 });

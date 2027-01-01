@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { MemoryManifest } from './manifest';
-import { systemPrompt } from './systemRole';
-import { MemoryApiName } from './types';
+import { systemPrompt } from '../systemRole';
+import { MemoryApiName } from '../types';
+import { isMemoryIdentifier, LegacyMemoryIdentifier, MemoryIdentifier, MemoryManifest } from '.';
 
 describe('MemoryManifest', () => {
   /**
@@ -86,6 +86,49 @@ describe('MemoryManifest', () => {
       expect(remove.required).toEqual(['id', 'reason']);
       expect(systemPrompt).toContain(`**update${layer}Memory**`);
       expect(systemPrompt).toContain(`**remove${layer}Memory**`);
+    }
+  });
+
+  it('uses builtin-user-memory as identifier and recognizes the legacy id', () => {
+    expect(MemoryIdentifier).toBe('builtin-user-memory');
+    expect(MemoryManifest.identifier).toBe('builtin-user-memory');
+    expect(LegacyMemoryIdentifier).toBe('lobe-user-memory');
+    expect(isMemoryIdentifier('builtin-user-memory')).toBe(true);
+    expect(isMemoryIdentifier('lobe-user-memory')).toBe(true);
+    expect(isMemoryIdentifier('other')).toBe(false);
+  });
+
+  it('publishes paginated listUserMemories with required layer', () => {
+    const list = MemoryManifest.api.find((api) => api.name === MemoryApiName.listUserMemories);
+    const params = list?.parameters as {
+      properties: Record<string, { enum?: string[] }>;
+      required: string[];
+    };
+
+    expect(list?.maxCallsPerOperation).toBe(20);
+    expect(params.required).toEqual(['layer']);
+    expect(params.properties.layer.enum).toEqual(['activity', 'context', 'identity', 'preference']);
+    expect(systemPrompt).toContain('**listUserMemories**');
+  });
+
+  it('documents layer ids on all remove*Memory and update*Memory parameters', () => {
+    const byName = new Map(MemoryManifest.api.map((api) => [api.name, api]));
+
+    for (const layer of ['Context', 'Preference', 'Activity', 'Identity']) {
+      const lower = layer.toLowerCase();
+      const remove = byName.get(`remove${layer}Memory`)?.parameters as {
+        properties: { id: { description?: string }; reason: { description?: string } };
+      };
+      const update = byName.get(`update${layer}Memory`)?.parameters as {
+        properties: { id: { description?: string } };
+      };
+
+      expect(remove.properties.id.description).toContain(`${lower} id`);
+      expect(remove.properties.id.description).toContain('listUserMemories');
+      expect(remove.properties.id.description).toContain('not the base memoryId');
+      expect(remove.properties.reason.description).toBeTruthy();
+      expect(update.properties.id.description).toContain(`${lower} id`);
+      expect(update.properties.id.description).toContain('listUserMemories');
     }
   });
 

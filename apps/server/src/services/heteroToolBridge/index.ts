@@ -626,7 +626,7 @@ export class HeteroToolBridge {
       disabledIds: new Set([
         ...gatedToolIds,
         ...getUnavailableBuiltinToolIds(optedInIds, chatConfig, uninstalledBuiltinIds, optedInIds),
-        ...(globalMemoryEnabled ? [] : ['lobe-user-memory']),
+        ...(globalMemoryEnabled ? [] : ['builtin-user-memory']),
         ...(chatConfig?.searchMode === 'off' ? ['lobe-web-browsing'] : []),
       ]),
       /** What the agent turned on: a user-defined MCP is listed only from here. */
