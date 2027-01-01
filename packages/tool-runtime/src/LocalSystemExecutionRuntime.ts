@@ -212,14 +212,25 @@ const COMMAND_NOT_FOUND_EXIT_CODES = new Set([127, 9009]);
  * `FileNotFoundError` must not be reported as "Python is missing".
  */
 const isInterpreterMissing = (interpreter: string, state: RunCommandState): boolean => {
-  if (state.exitCode !== undefined && COMMAND_NOT_FOUND_EXIT_CODES.has(state.exitCode)) return true;
+  // Anything printed proves the interpreter started.
+  if (state.stdout) return false;
+  // A process that reported an exit code did launch, so only a shell's own
+  // "command not found" counts here. The text below must not be consulted then:
+  // a snippet whose own `subprocess.run()` misses its target raises
+  // `FileNotFoundError`, exits 1, and prints a traceback naming both the
+  // interpreter (`lib/python3.14/subprocess.py`) and "no such file or
+  // directory" — reading that as a missing interpreter would run the whole
+  // snippet a second time, repeating whatever it had already written.
+  if (state.exitCode !== undefined) return COMMAND_NOT_FOUND_EXIT_CODES.has(state.exitCode);
+  // No exit code at all: the spawn itself failed, which arrives only as text.
   const text = `${state.error ?? ''}\n${state.stderr ?? ''}`.toLowerCase();
   if (!text.includes(interpreter)) return false;
   return (
     text.includes('command not found') ||
     text.includes('not found') ||
     text.includes('is not recognized as an internal or external command') ||
-    text.includes('no such file or directory')
+    text.includes('no such file or directory') ||
+    text.includes('enoent')
   );
 };
 
@@ -419,6 +430,10 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
           cwd,
           description: args.description,
           language: args.language,
+          // Host-owned, injected upstream exactly as for `runCommand`.
+          sandbox: args.sandbox,
+          sandboxNetwork: args.sandboxNetwork,
+          sandboxRoot: args.sandboxRoot,
           timeout: args.timeout,
         });
       }
@@ -590,9 +605,10 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
   /**
    * Run a snippet of Python or JavaScript on this machine — unique to local
    * system, and deliberately thin: it spawns the interpreter through the same
-   * shell `runCommand` uses, so it inherits that path's cwd anchoring, timeout
-   * and sandboxing, and needs nothing new from any host (desktop IPC, the
-   * device gateway, the CLI or the eval bridge all gain it for free).
+   * shell `runCommand` uses, so it inherits that path's cwd anchoring and
+   * timeout, carries the run's own sandbox policy into the same fence, and
+   * needs nothing new from any host (desktop IPC, the device gateway, the CLI
+   * or the eval bridge all gain it for free).
    *
    * Every call is its own process: nothing is kept between calls, unlike the
    * cloud sandbox's session. The manifest says so, because a model that
@@ -631,16 +647,46 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
     }
 
     const base64 = Buffer.from(args.code, 'utf8').toString('base64');
+    // The fence is the host's decision and has to reach the interpreter: this
+    // spawns a process through the same shell as `runCommand`, and a snippet
+    // that escaped the sandbox the user switched on could write anywhere on
+    // their machine. An unfenced run sends neither field, as before.
+    const fence =
+      args.sandbox === undefined
+        ? {}
+        : {
+            sandbox: args.sandbox,
+            ...(args.sandbox
+              ? {
+                  sandboxNetwork: args.sandboxNetwork === true,
+                  ...(args.sandboxRoot ? { sandboxRoot: args.sandboxRoot } : {}),
+                }
+              : {}),
+          };
     let lastState: RunCommandState | undefined;
 
     for (const interpreter of spec.interpreters) {
       const output = await this.runCommand({
+        ...fence,
         command: `${interpreter} ${spec.program(base64)}`,
         cwd: args.cwd,
         description: args.description,
         timeout: args.timeout,
       });
-      const state = (output.state ?? {}) as RunCommandState;
+
+      // A shell that threw before the interpreter started reports the failure
+      // with no state at all. Standing in an empty one for it would let
+      // `codeOutput` read the absent exit code as a success and answer "ran
+      // with no output", hiding the reason nothing ran.
+      if (!output.state) {
+        return {
+          ...output,
+          state: { interpreter, language, success: false } satisfies ExecuteCodeState,
+          success: false,
+        };
+      }
+
+      const state = output.state as RunCommandState;
       lastState = state;
 
       // Try the next name only while nothing has run yet.
@@ -681,7 +727,13 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
     const parts = [
       stdout,
       stderr && `stderr:\n${stderr}`,
-      state.running && 'The code is still running; its output above is what it had printed so far.',
+      // A snippet that outlived its window keeps running in a shell session, so
+      // hand over that session's id: without it the model is told the code is
+      // still going but has no way to read the rest or stop it.
+      state.running &&
+        (state.commandId
+          ? `The code is still running. What is above is only what it had printed so far: read the rest with getCommandOutput (shell_id: ${state.commandId}), or stop it with killCommand.`
+          : 'The code is still running; its output above is what it had printed so far.'),
       !success && exitCode !== undefined && `Exited with code ${exitCode}.`,
     ].filter(Boolean) as string[];
 
@@ -694,9 +746,12 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
       content,
       ...(success ? {} : { error: { message: stderr || `Exited with code ${exitCode}` } }),
       state: {
+        commandId: state.commandId,
         exitCode,
         interpreter,
         language,
+        running: state.running,
+        sandboxed: state.sandboxed,
         stderr: state.stderr,
         stdout: state.stdout,
         success,

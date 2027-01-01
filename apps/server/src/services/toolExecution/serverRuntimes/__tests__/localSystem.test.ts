@@ -386,6 +386,32 @@ describe('localSystemRuntime', () => {
       expect(parseArgs().sandboxNetwork).toBe(true);
     });
 
+    it('fences a code snippet exactly like a command', async () => {
+      // `executeCode` starts its interpreter through the very shell a command
+      // uses, so a fence that stopped at `runCommand` would leave the sandbox
+      // switched on and unenforced. The model's own fields go first, for the
+      // reason a guessed `sandboxRoot` is dropped from a command.
+      mockExecuteToolCall.mockResolvedValue({ content: '', success: true });
+      const proxy = localSystemRuntime.factory({
+        activeDeviceId: 'device-1',
+        localSandbox: true,
+        localSandboxNetwork: true,
+        toolManifestMap: {},
+        userId: 'user-1',
+        workingDirectory: '/Users/me/repo',
+      });
+      await proxy[LocalSystemApiName.executeCode]({
+        code: 'print(1)',
+        sandbox: false,
+        sandboxRoot: '/Users/me',
+      } as never);
+
+      expect(parseArgs()).not.toHaveProperty('sandboxRoot');
+      expect(parseArgs().sandbox).toBe(true);
+      expect(parseArgs().sandboxNetwork).toBe(true);
+      expect(parseArgs().cwd).toBe('/Users/me/repo');
+    });
+
     it('omits the network flag when the run is not fenced', async () => {
       // `sandboxNetwork` is meaningless without a sandbox — don't add noise to
       // an unfenced command's args.

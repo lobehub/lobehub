@@ -107,6 +107,19 @@ export interface RunCommandParams {
   cwd?: string;
   description?: string;
   env?: Record<string, string>;
+  /**
+   * Whether the device confines this command to {@link sandboxRoot}.
+   *
+   * Host-owned: the server runtime and the client executor set it from the run's
+   * resolved execution context, and a model-supplied one is dropped before it
+   * gets here — a model must not be able to switch its own fence on or off. The
+   * manifest exposes none of these three fields for that reason.
+   */
+  sandbox?: boolean;
+  /** Whether a confined command may reach the network. Host-owned, like {@link sandbox}. */
+  sandboxNetwork?: boolean;
+  /** The directory a confined command is fenced to. Host-owned, like {@link sandbox}. */
+  sandboxRoot?: string;
   timeout?: number;
 }
 
@@ -120,14 +133,36 @@ export interface ExecuteCodeParams {
   description?: string;
   /** @default 'python' */
   language?: ExecuteCodeLanguage;
+  /**
+   * The same host-owned sandbox policy {@link RunCommandParams.sandbox} carries.
+   * The interpreter is spawned through the very shell `runCommand` uses, so the
+   * policy has to travel with the snippet too: without it a fenced run would
+   * execute unconfined code while the user's chip still reads "Local sandbox".
+   */
+  sandbox?: boolean;
+  /** @see RunCommandParams.sandboxNetwork */
+  sandboxNetwork?: boolean;
+  /** @see RunCommandParams.sandboxRoot */
+  sandboxRoot?: string;
   timeout?: number;
 }
 
 export interface ExecuteCodeState {
+  /**
+   * The shell session the interpreter runs in, when the snippet outlived its
+   * observation window. `getCommandOutput` and `killCommand` take it as
+   * `shell_id`; without it a snippet that is still running can be neither read
+   * nor stopped.
+   */
+  commandId?: string;
   exitCode?: number;
   /** The interpreter the code actually ran with, e.g. `python3`. */
   interpreter?: string;
   language: ExecuteCodeLanguage;
+  /** Whether the interpreter was still running when the window closed. */
+  running?: boolean;
+  /** Whether the device sandbox actually confined the interpreter. */
+  sandboxed?: boolean;
   stderr?: string;
   stdout?: string;
   success: boolean;

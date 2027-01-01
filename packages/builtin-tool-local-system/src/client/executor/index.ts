@@ -151,10 +151,26 @@ class LocalSystemExecutor extends BaseExecutor<typeof LocalSystemApiEnum> {
 
   // ==================== Code ====================
 
+  // Fenced exactly like `runCommand` below, and for the same reason: the
+  // snippet is spawned through that same shell, so a policy that stopped at the
+  // command path would leave the user's sandbox switched on and unenforced here.
   executeCode = (
     params: { code: string; description: string; language?: 'javascript' | 'python' },
     ctx?: BuiltinToolContext,
-  ) => this.execute('executeCode', params, ctx);
+  ) => {
+    const {
+      sandbox: _offContractSandbox,
+      sandboxRoot: _offContractSandboxRoot,
+      ...modelParams
+    } = params as typeof params & { sandbox?: unknown; sandboxRoot?: unknown };
+    return this.execute(
+      'executeCode',
+      ctx?.localSandbox === true
+        ? { ...modelParams, sandbox: true, sandboxNetwork: ctx?.localSandboxNetwork === true }
+        : modelParams,
+      ctx,
+    );
+  };
 
   // ==================== Shell Commands ====================
 
