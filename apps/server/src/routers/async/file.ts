@@ -1,5 +1,6 @@
 import { ASYNC_TASK_TIMEOUT } from '@lobechat/business-config/server';
 import { RequestTrigger } from '@lobechat/types';
+import { isTranscriptVideo } from '@lobechat/utils/isChunkingUnsupported';
 import { TRPCError } from '@trpc/server';
 import { chunk } from 'es-toolkit/compat';
 import pMap from 'p-map';
@@ -17,6 +18,7 @@ import { fileEnv } from '@/envs/file';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { ChunkService } from '@/server/services/chunk';
+import { transcribeVideo } from '@/server/services/chunk/videoTranscript';
 import { DocumentService } from '@/server/services/document';
 import { FileService } from '@/server/services/file';
 import { isSharedLimitFailure, toAsyncTaskErrorType } from '@/server/services/fileParse/failure';
@@ -297,6 +299,7 @@ export const fileRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
       }
 
+      const video = isTranscriptVideo(file.fileType);
       if (file.size > MAX_FILE_PARSE_SIZE) {
         await asyncTaskModel.update(input.taskId, {
           error: new AsyncTaskError(
@@ -330,9 +333,9 @@ export const fileRouter = router({
       }
 
       const parse = async (slot: ParseSlot) => {
-        let content: Uint8Array | undefined;
+        let content: Uint8Array;
         try {
-          content = await fileService.getFileByteArray(file.url);
+          content = await fileService.getFileByteArray(file.url, { maxBytes: MAX_FILE_PARSE_SIZE });
         } catch (e) {
           console.error(e);
           const errorCode = (e as any).Code;
@@ -365,8 +368,6 @@ export const fileRouter = router({
           throw e;
         }
 
-        if (!content) return;
-
         const asyncTask = await asyncTaskModel.findById(input.taskId);
 
         if (!asyncTask)
@@ -377,11 +378,11 @@ export const fileRouter = router({
 
           // Once the wait has given up the task is recorded as failed: the work behind it must not
           // write chunks or a success status over that afterwards.
-          let expired = false;
+          const controller = new AbortController();
           let timeoutTimer: NodeJS.Timeout | undefined;
           const timeoutPromise = new Promise((_, reject) => {
             timeoutTimer = setTimeout(() => {
-              expired = true;
+              controller.abort();
               reject(
                 new AsyncTaskError(
                   AsyncTaskErrorType.Timeout,
@@ -391,7 +392,7 @@ export const fileRouter = router({
             }, ASYNC_TASK_TIMEOUT);
           });
           const assertNotExpired = () => {
-            if (expired) {
+            if (controller.signal.aborted) {
               throw new AsyncTaskError(
                 AsyncTaskErrorType.Timeout,
                 'chunking task is timeout, please try again',
@@ -409,28 +410,55 @@ export const fileRouter = router({
               status: AsyncTaskStatus.Processing,
             });
 
-            // parse file to document record first (for detailed content viewing)
-            try {
-              await documentService.parseFile(input.fileId);
-            } catch (e) {
-              // A limit the chunking applies to the same bytes (input size, xlsx ZIP structure)
-              // would refuse it again: stop here. Any other failure is this parser's own (the
-              // document view reads with other libraries than the chunk loader), so chunking
-              // still gets its chance and a failure there is what the task records.
-              if (isSharedLimitFailure(e)) throw e;
-              // document parsing failure should not block chunking
-              console.warn(
-                '[parseFileToChunks] document parsing failed, continuing with chunking:',
-                e,
-              );
-            }
+            const partitionDocument = async () => {
+              // parse file to document record first (for detailed content viewing)
+              try {
+                await documentService.parseFile(input.fileId);
+              } catch (e) {
+                // A limit the chunking applies to the same bytes (input size, xlsx ZIP structure)
+                // would refuse it again: stop here. Any other failure is this parser's own (the
+                // document view reads with other libraries than the chunk loader), so chunking
+                // still gets its chance and a failure there is what the task records.
+                if (isSharedLimitFailure(e)) throw e;
+                // document parsing failure should not block chunking
+                console.warn(
+                  '[parseFileToChunks] document parsing failed, continuing with chunking:',
+                  e,
+                );
+              }
 
-            // partition file to chunks
-            const chunkResult = await chunkService.chunkContent({
-              content,
-              fileType: file.fileType,
-              filename: file.name,
-            });
+              // partition file to chunks
+              return chunkService.chunkContent({
+                content,
+                fileType: file.fileType,
+                filename: file.name,
+              });
+            };
+            let chunkResult: Awaited<ReturnType<ChunkService['chunkContent']>>;
+            let videoContent: string | undefined;
+            if (video) {
+              // The file may have been replaced or deleted while waiting for a parse slot.
+              const current = await fileModel.findById(input.fileId);
+              if (
+                current?.chunkTaskId !== input.taskId ||
+                current.url !== file.url ||
+                current.fileType !== file.fileType
+              ) {
+                throw new Error('Video task is no longer current');
+              }
+              const transcript = await transcribeVideo({
+                bytes: content,
+                db: ctx.serverDB,
+                fileType: file.fileType,
+                signal: controller.signal,
+                userId: ctx.userId,
+                workspaceId,
+              });
+              videoContent = transcript.content;
+              chunkResult = { chunks: transcript.chunks };
+            } else {
+              chunkResult = await partitionDocument();
+            }
 
             assertNotExpired();
 
@@ -454,7 +482,16 @@ export const fileRouter = router({
             }
 
             assertNotExpired();
-            await chunkModel.bulkCreate(chunks, input.fileId);
+            if (videoContent !== undefined) {
+              await chunkModel.publishVideo({
+                fileId: input.fileId,
+                taskId: input.taskId,
+                url: file.url,
+                content: sanitizeUTF8(videoContent),
+                items: chunks,
+                assertActive: assertNotExpired,
+              });
+            } else await chunkModel.bulkCreate(chunks, input.fileId);
 
             if (chunkResult.unstructuredChunks) {
               const unstructuredChunks = chunkResult.unstructuredChunks.map(
@@ -475,14 +512,6 @@ export const fileRouter = router({
               status: AsyncTaskStatus.Success,
             });
 
-            // if enable auto embedding, trigger the embedding task
-            if (fileEnv.CHUNKS_AUTO_EMBEDDING) {
-              // It is network-bound and can run long: free the parse slot first, so it never
-              // holds back the files still waiting to be parsed.
-              slot.release();
-              await chunkService.asyncEmbeddingFileChunks(input.fileId);
-            }
-
             return { success: true };
           };
           // Race between the chunking process and the timeout
@@ -491,10 +520,22 @@ export const fileRouter = router({
           const chunking = chunkingPromise();
           slot.holdUntil(chunking);
           try {
-            return await Promise.race([chunking, timeoutPromise]);
+            await Promise.race([chunking, timeoutPromise]);
           } finally {
             clearTimeout(timeoutTimer);
           }
+          // Embedding has its own task, timeout and failure status.
+          if (fileEnv.CHUNKS_AUTO_EMBEDDING) {
+            slot.release();
+            try {
+              await chunkService.asyncEmbeddingFileChunks(input.fileId);
+            } catch {
+              console.warn('[parseFileToChunks] embedding trigger failed', {
+                taskId: input.taskId,
+              });
+            }
+          }
+          return { success: true };
         } catch (e) {
           const error = e as any;
 

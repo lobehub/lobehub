@@ -27,6 +27,7 @@ export interface DocumentSearchResult {
 
 export interface SearchResultErrors {
   bm25?: string;
+  keyword?: string;
   vector?: string;
 }
 
@@ -65,7 +66,7 @@ const formatDocument = (doc: DocumentSearchResult): string => {
 /**
  * Formats knowledge base search results into an XML structure.
  * Two source types:
- *   - <files>: uploaded files matched by semantic vector search (chunk-level)
+ *   - <files>: uploaded files matched by vector or keyword search (chunk-level)
  *   - <documents>: inline documents matched by full-text search (document-level)
  */
 export const formatSearchResults = (
@@ -79,9 +80,12 @@ export const formatSearchResults = (
   const totalCount = fileResults.length + documentResults.length;
 
   const errorNotes: string[] = [];
+  if (errors?.keyword) errorNotes.push('Note: video keyword search unavailable.');
   if (errors?.vector) {
     errorNotes.push(
-      `Note: vector search unavailable (${errors.vector}); only document results returned.`,
+      fileResults.length
+        ? `Note: vector search unavailable (${errors.vector}).`
+        : `Note: vector search unavailable (${errors.vector}); only document results returned.`,
     );
   }
   if (errors?.bm25) {
@@ -113,13 +117,22 @@ ${docsXml}
 </documents>`);
   }
 
+  const hasTimedExcerpts = fileResults.some((file) =>
+    file.topChunks.some((chunk) => /^\[\d{2}:\d{2}:\d{2}–\d{2}:\d{2}:\d{2}\]/.test(chunk.text)),
+  );
+  const fileSource = hasTimedExcerpts
+    ? '<files> (chunk-level)'
+    : '<files> (vector search, chunk-level)';
+  const citationGuide = hasTimedExcerpts
+    ? 'For timestamped excerpts, cite the exact time range from each supporting chunk in plain text. Do not invent or combine time ranges. '
+    : '';
   const instruction = `Search results from the knowledge base. ${
     fileResults.length > 0 && documentResults.length > 0
-      ? 'Two source types: <files> (vector search, chunk-level) and <documents> (full-text search, document-level). '
+      ? `Two source types: ${fileSource} and <documents> (full-text search, document-level). `
       : fileResults.length > 0
-        ? 'Source type: <files> (vector search, chunk-level). '
+        ? `Source type: ${fileSource}. `
         : 'Source type: <documents> (full-text search, document-level). '
-  }Use the ${readApiName} tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
+  }${citationGuide}Use the ${readApiName} tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
 
   return `<knowledge_base_search_results query="${query}" totalCount="${totalCount}">
 <instruction>${instruction}</instruction>

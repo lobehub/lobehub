@@ -1,5 +1,6 @@
 import { shallow } from 'zustand/shallow';
 
+import { explorerSearchResource } from '@/features/ResourceManager/store/projection';
 import { revalidateReplica } from '@/libs/replica';
 import { type ResourceQueryParams } from '@/types/resource';
 
@@ -39,7 +40,11 @@ export const revalidateResources = async (params?: ResourceQueryParams) => {
   const queryParams = params || useFileStore.getState().queryParams;
   if (!queryParams) return;
 
-  await revalidateReplica(resourceListResource);
+  // A parse can start from a search hit outside the current folder.
+  await Promise.all([
+    revalidateReplica(resourceListResource),
+    revalidateReplica(explorerSearchResource),
+  ]);
 };
 
 /**

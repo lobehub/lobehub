@@ -1,5 +1,6 @@
-import { Flexbox, SearchBar } from '@lobehub/ui';
+import { Flexbox, SearchBar, toast } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useFileStore } from '@/store/file';
 import { fileChunkSelectors } from '@/store/file/slices/chunk';
@@ -8,6 +9,7 @@ import ChunkList from './ChunkList';
 import SimilaritySearchList from './SimilaritySearchList';
 
 const Content = memo(() => {
+  const { t } = useTranslation('file');
   const [fileId, showSimilaritySearch, semanticSearch] = useFileStore((s) => [
     fileChunkSelectors.enabledChunkFileId(s),
     fileChunkSelectors.showSimilaritySearchResult(s),
@@ -21,12 +23,15 @@ const Content = memo(() => {
       <Flexbox paddingInline={12}>
         <SearchBar
           variant={'filled'}
-          onChange={(text) => {
-            if (!text) useFileStore.setState({ isSimilaritySearch: false });
+          onInputChange={(text) => {
+            if (!text) void semanticSearch('', fileId);
           }}
           onSearch={async (text) => {
-            useFileStore.setState({ isSimilaritySearch: !!text });
-            semanticSearch(text, fileId);
+            try {
+              await semanticSearch(text, fileId);
+            } catch {
+              toast.error(t('searchChunksFailed'));
+            }
           }}
         />
       </Flexbox>

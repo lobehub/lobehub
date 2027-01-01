@@ -7,6 +7,9 @@ import { memo, useState } from 'react';
 
 import VideoSketch from '@/components/Skeleton/Sketch/Video';
 
+import { type VideoSeek } from '../../videoTimestamp';
+import { useVideoSeek } from './useVideoSeek';
+
 const CONTROLS = '::-webkit-media-controls-panel';
 
 const styles = stylex.create({
@@ -36,7 +39,7 @@ const styles = stylex.create({
     backgroundColor: { default: null, [CONTROLS]: 'transparent' },
     backgroundImage: {
       default: null,
-      [CONTROLS]: 'linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 30%) 100%)',
+      [CONTROLS]: `linear-gradient(to bottom, transparent 0%, ${cssVar.colorBgMask} 100%)`,
     },
     backgroundPosition: { default: null, [CONTROLS]: '0% 0%' },
     backgroundSize: { default: null, [CONTROLS]: 'auto' },
@@ -49,10 +52,12 @@ const styles = stylex.create({
 
 interface VideoViewerProps {
   fileId: string;
+  seek?: VideoSeek;
   url: string | null;
 }
 
-const VideoViewer = memo<VideoViewerProps>(({ url }) => {
+const VideoViewer = memo<VideoViewerProps>(({ fileId, seek, url }) => {
+  const ref = useVideoSeek(fileId, url, seek);
   const [settled, setSettled] = useState(false);
   if (!url) return null;
 
@@ -62,6 +67,7 @@ const VideoViewer = memo<VideoViewerProps>(({ url }) => {
         controls
         className={stylex.props(styles.video).className}
         height={'100%'}
+        ref={ref}
         src={url}
         width={'100%'}
         // A failed file shows the player's own broken state.

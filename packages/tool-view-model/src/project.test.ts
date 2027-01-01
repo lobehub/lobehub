@@ -341,6 +341,103 @@ describe('search-result projectors', () => {
     expect(projected.payloadOmitted).toBe('render');
   });
 
+  it.each(['builtin-knowledge-base', 'lobe-knowledge-base', 'lobe-agent-documents'])(
+    'retains only file and time references for %s video citations after a reload',
+    (identifier) => {
+      const [projected] = projectToolViewModels(
+        [
+          searchMessage(identifier, 'searchKnowledgeBase', {
+            chunks: [
+              {
+                id: 'c',
+                fileName: 'interview.mp4',
+                fileId: 'file_a',
+                metadata: { startTime: 0, endTime: 29.8 },
+                text: 'Transcript',
+              },
+              {
+                id: 'other',
+                fileName: 'interview.mp4',
+                fileId: 'file_b',
+                text: 'Source code',
+                metadata: { startTime: 0, endTime: 29.8 },
+              },
+              {
+                id: 'hidden',
+                fileId: 'file_a',
+                fileName: 'interview.mp4',
+                metadata: { startTime: 0, endTime: 29.8 },
+              },
+            ],
+            documents: [{ documentId: 'docs_1', fileId: 'file_a' }, { documentId: 'docs_own' }],
+            fileResults: [{ fileId: 'file_a', topChunks: [{ id: 'c' }] }],
+          }),
+        ],
+        getToolProjector,
+      );
+      expect(projected.pluginState).toEqual({
+        resultCount: 2,
+        videoCitations: [{ chunkId: 'c', fileId: 'file_a', startTime: 0, endTime: 29.8 }],
+      });
+    },
+  );
+
+  it('recognizes timed chunks by their metadata and rejects invalid bounds', () => {
+    const chunk = {
+      fileId: 'file_a',
+      id: 'cue',
+      fileName: 'recording.webm',
+      metadata: { startTime: 2.2, endTime: 10 },
+    };
+    const [projected] = projectToolViewModels(
+      [
+        searchMessage('lobe-knowledge-base', 'searchKnowledgeBase', {
+          chunks: [
+            chunk,
+            { ...chunk, id: 'missing', metadata: {} },
+            { ...chunk, id: 'backward', metadata: { startTime: 5, endTime: 2 } },
+            { ...chunk, id: 'infinite', metadata: { startTime: 0, endTime: Infinity } },
+            {
+              ...chunk,
+              id: 'renamed',
+              fileName: 'renamed',
+              metadata: { startTime: 10, endTime: 20 },
+            },
+          ],
+        }),
+      ],
+      getToolProjector,
+    );
+    expect(projected.pluginState).toEqual({
+      videoCitations: [
+        { chunkId: 'cue', fileId: 'file_a', startTime: 2.2, endTime: 10 },
+        { chunkId: 'renamed', fileId: 'file_a', startTime: 10, endTime: 20 },
+      ],
+    });
+  });
+
+  it('omits video citations when only a document made the shortlist', () => {
+    const [projected] = projectToolViewModels(
+      [
+        searchMessage('lobe-agent-documents', 'searchKnowledgeBase', {
+          chunks: [
+            {
+              fileId: 'file_a',
+              fileName: 'interview.mp4',
+              id: 'hidden',
+              metadata: { startTime: 0, endTime: 29.8 },
+            },
+          ],
+          documents: [{ documentId: 'docs_own' }],
+          fileResults: [],
+        }),
+      ],
+      getToolProjector,
+    );
+
+    expect(projected.pluginState).toEqual({ resultCount: 1 });
+  });
+
   // The second id is the one rows written before the tool's rename carry.
   it.each(['builtin-knowledge-base', 'lobe-knowledge-base'])(
     'drops all three %s hit lists and counts each file or document once',

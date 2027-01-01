@@ -1,6 +1,7 @@
 'use client';
 
 import { CUSTOM_DOCUMENT_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
+import { isTranscriptVideo } from '@lobechat/utils/isChunkingUnsupported';
 import { useEffect, useLayoutEffect } from 'react';
 import { useSearchParams } from 'react-router';
 
@@ -65,19 +66,15 @@ export const useInitFileCheck = (pathFileId?: string | null, pathIsPage = false)
             path: documentData?.source,
           });
 
+        // A transcript also gives its video a docs_ id. Keep the native player for that file.
         const isPage =
           !isPDF &&
+          !isTranscriptVideo(fileData?.fileType) &&
           (fileData?.sourceType === DERIVED_DOCUMENT_SOURCE_TYPE ||
             fileData?.fileType === CUSTOM_DOCUMENT_FILE_TYPE ||
             !!documentData);
 
-        if (isPDF) {
-          setMode('editor');
-        } else if (isPage) {
-          setMode('page');
-        } else {
-          setMode('editor');
-        }
+        setMode(isPage ? 'page' : 'editor');
       }
     } else {
       setMode('explorer');

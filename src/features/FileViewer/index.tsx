@@ -21,6 +21,7 @@ import MSDocViewer from './Renderer/MSDoc';
 import type { PDFViewerProps } from './Renderer/PDF';
 import { preloadPDFRenderer } from './Renderer/PDF/loader';
 import VideoViewer from './Renderer/Video';
+import { type VideoSeek } from './videoTimestamp';
 
 const ModelViewer = lazy(() => import('./Renderer/Model'));
 
@@ -36,6 +37,7 @@ interface FileViewerProps extends FileListItem {
   /** Forwarded to the PDF renderer; see {@link PDFViewerProps.showChunkHighlights}. */
   showChunkHighlights?: boolean;
   style?: CSSProperties;
+  videoSeek?: VideoSeek;
 }
 
 type PDFRenderer = JSXElementConstructor<PDFViewerProps>;
@@ -134,7 +136,7 @@ const FileViewer = memo<FileViewerProps>((props) => {
       return <AudioViewer fileId={id} fileName={name} key={url} url={url} />;
     }
     case 'video': {
-      return <VideoViewer fileId={id} key={url} url={url} />;
+      return <VideoViewer fileId={id} key={url} seek={props.videoSeek} url={url} />;
     }
     case 'archive': {
       return <NotSupport fileName={name} style={style} url={url} />;

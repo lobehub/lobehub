@@ -48,7 +48,7 @@ describe('MessageRelationQueries.queryMessageKnowledgeRelations', () => {
       .returning();
     const [chunk] = await serverDB
       .insert(chunks)
-      .values({ text: 'retrieved text', userId })
+      .values({ metadata: { startTime: 12.5 }, text: 'retrieved text', userId })
       .returning();
     await serverDB.insert(files).values({
       fileType: 'text/plain',
@@ -97,6 +97,7 @@ describe('MessageRelationQueries.queryMessageKnowledgeRelations', () => {
         id: chunk.id,
         messageId: 'chunk-only',
         similarity: '0.71234',
+        startTime: 12.5,
         text: 'retrieved text',
       },
     ]);

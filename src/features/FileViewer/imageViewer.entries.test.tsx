@@ -104,6 +104,30 @@ describe('FileViewer image entry', () => {
   });
 });
 
+describe('FileViewer video entry', () => {
+  it('seeks when the loading sketch clears and reuses the player for the next timestamp', async () => {
+    const file = { ...baseFile, fileType: 'video/mp4', name: 'clip.mp4', url: '/clip.mp4' };
+    const { container, rerender } = render(<FileViewer {...file} videoSeek={{ startTime: 32 }} />);
+    const video = container.querySelector('video')!;
+    const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+
+    expect(await screen.findByRole('status')).toBeInTheDocument();
+    expect(play).not.toHaveBeenCalled();
+    Object.defineProperty(video, 'readyState', { value: 1 });
+    Object.defineProperty(video, 'duration', { value: 120 });
+    fireEvent.loadedMetadata(video);
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(video.currentTime).toBe(30);
+    expect(play).toHaveBeenCalledTimes(1);
+
+    rerender(<FileViewer {...file} videoSeek={{ startTime: 62 }} />);
+    expect(container.querySelector('video')).toBe(video);
+    expect(video.currentTime).toBe(60);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+});
+
 const { useChunkHighlights } = vi.hoisted(() => ({ useChunkHighlights: vi.fn(() => []) }));
 vi.mock('./Renderer/PDF/useChunkHighlights', () => ({ useChunkHighlights }));
 vi.mock('./Renderer/PDF/HighlightLayer', () => ({ default: () => null }));

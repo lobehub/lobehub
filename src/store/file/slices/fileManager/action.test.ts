@@ -51,6 +51,7 @@ vi.mock('@/libs/swr', async () => {
 // Mock lambdaClient
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
+    chunk: { createParseFileTask: { mutate: vi.fn() } },
     file: {
       getFileItemById: { query: vi.fn() },
       getFiles: { query: vi.fn() },
@@ -346,10 +347,28 @@ describe('FileManagerActions', () => {
 
       expect(toggleSpy).toHaveBeenCalledWith(['file-1', 'file-2']);
       expect(createTaskSpy).toHaveBeenCalledTimes(2);
-      expect(createTaskSpy).toHaveBeenCalledWith('file-1', undefined);
-      expect(createTaskSpy).toHaveBeenCalledWith('file-2', undefined);
+      expect(createTaskSpy).toHaveBeenCalledWith('file-1', undefined, false);
+      expect(createTaskSpy).toHaveBeenCalledWith('file-2', undefined, false);
       expect(refreshSpy).toHaveBeenCalled();
       expect(toggleSpy).toHaveBeenCalledWith(['file-1', 'file-2'], false);
+    });
+
+    it('opts in only the selected video when a batch includes a linked document', async () => {
+      const { result } = renderHook(() => useStore());
+      vi.spyOn(result.current, 'refreshFileList').mockResolvedValue();
+      vi.spyOn(fileService, 'getKnowledgeItem').mockResolvedValue({ fileId: 'file_video' } as any);
+      await act(async () => {
+        await result.current.parseFilesToChunks(['file_doc', 'docs_video'], {
+          skipExist: true,
+          transcribeVideoIds: new Set(['docs_video']),
+        });
+        await result.current.parseFilesToChunks(['file_auto'], { skipExist: false });
+      });
+      expect(vi.mocked(lambdaClient.chunk.createParseFileTask.mutate).mock.calls).toEqual([
+        [{ id: 'file_doc', skipExist: true, transcribeVideo: false }],
+        [{ id: 'file_video', skipExist: true, transcribeVideo: true }],
+        [{ id: 'file_auto', skipExist: false, transcribeVideo: false }],
+      ]);
     });
 
     it('should pass skipExist parameter to createParseFileTask', async () => {
@@ -364,7 +383,7 @@ describe('FileManagerActions', () => {
         await result.current.parseFilesToChunks(['file-1'], { skipExist: true });
       });
 
-      expect(createTaskSpy).toHaveBeenCalledWith('file-1', true);
+      expect(createTaskSpy).toHaveBeenCalledWith('file-1', true, false);
     });
 
     it('should use linked file id when parsing a file-backed document resource', async () => {
@@ -385,7 +404,7 @@ describe('FileManagerActions', () => {
       });
 
       expect(toggleSpy).toHaveBeenCalledWith(['file_1']);
-      expect(createTaskSpy).toHaveBeenCalledWith('file_1', true);
+      expect(createTaskSpy).toHaveBeenCalledWith('file_1', true, false);
       expect(refreshSpy).toHaveBeenCalled();
       expect(toggleSpy).toHaveBeenCalledWith(['file_1'], false);
     });
@@ -407,7 +426,7 @@ describe('FileManagerActions', () => {
       });
 
       expect(fileService.getKnowledgeItem).toHaveBeenCalledWith('docs_1');
-      expect(createTaskSpy).toHaveBeenCalledWith('file_1', true);
+      expect(createTaskSpy).toHaveBeenCalledWith('file_1', true, false);
       expect(refreshSpy).toHaveBeenCalled();
     });
 
@@ -554,26 +573,30 @@ describe('FileManagerActions', () => {
       expect(parseSpy).toHaveBeenCalledWith(['file-1', 'file-2'], { skipExist: false });
     });
 
-    it('should skip auto-embed for unsupported file types (images/videos/audio)', async () => {
-      const { result } = renderHook(() => useStore());
+    it.each([undefined, 'library'])(
+      'keeps media uploads out of automatic indexing in %s',
+      async (library) => {
+        const { result } = renderHook(() => useStore());
 
-      const imageFile = new File(['image content'], 'image.png', { type: 'image/png' });
-      const videoFile = new File(['video content'], 'video.mp4', { type: 'video/mp4' });
-      const audioFile = new File(['audio content'], 'audio.mp3', { type: 'audio/mpeg' });
+        const imageFile = new File(['image content'], 'image.png', { type: 'image/png' });
+        const videoFile = new File(['video content'], 'video.mp4', { type: 'video/mp4' });
+        const webm = new File(['webm content'], 'renamed.txt', { type: 'video/webm' });
+        const audioFile = new File(['audio content'], 'audio.mp3', { type: 'audio/mpeg' });
 
-      vi.spyOn(result.current, 'uploadWithProgress')
-        .mockResolvedValueOnce({ id: 'file-1', url: 'http://example.com/file-1' })
-        .mockResolvedValueOnce({ id: 'file-2', url: 'http://example.com/file-2' })
-        .mockResolvedValueOnce({ id: 'file-3', url: 'http://example.com/file-3' });
-      const parseSpy = vi.spyOn(result.current, 'parseFilesToChunks').mockResolvedValue();
+        vi.spyOn(result.current, 'uploadWithProgress')
+          .mockResolvedValueOnce({ id: 'file-1', url: 'http://example.com/file-1' })
+          .mockResolvedValueOnce({ id: 'file-2', url: 'http://example.com/file-2' })
+          .mockResolvedValueOnce({ id: 'file-3', url: 'http://example.com/file-3' })
+          .mockResolvedValueOnce({ id: 'file-4', url: 'http://example.com/file-4' });
+        const parseSpy = vi.spyOn(result.current, 'parseFilesToChunks').mockResolvedValue();
 
-      await act(async () => {
-        await result.current.pushDockFileList([imageFile, videoFile, audioFile]);
-      });
+        await act(async () => {
+          await result.current.pushDockFileList([imageFile, videoFile, audioFile, webm], library);
+        });
 
-      // Should not auto-parse unsupported files
-      expect(parseSpy).not.toHaveBeenCalled();
-    });
+        expect(parseSpy).not.toHaveBeenCalled();
+      },
+    );
 
     // https://github.com/lobehub/lobehub/issues/19620
     it('should skip auto-embed for formats no chunking loader can parse', async () => {

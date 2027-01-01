@@ -5,6 +5,7 @@ import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { initialState } from '@/features/ResourceManager/store/initialState';
 import { explorerSearchResource } from '@/features/ResourceManager/store/projection';
 import { getExplorerSearchParams } from '@/features/ResourceManager/store/selectors';
+import { resourceService } from '@/services/resource';
 import { SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
@@ -68,6 +69,40 @@ describe('useExplorerSearchResults', () => {
 
     expect(result.current.data.map((item) => item.id)).toEqual(['hit-1', 'hit-2']);
     expect(result.current).toMatchObject({ hasMore: true, isLoading: false, total: 120 });
+  });
+
+  it('refreshes a pending video hit outside the listed folder by backing file id', async () => {
+    vi.useFakeTimers();
+    const poll = vi
+      .spyOn(resourceService, 'getResourceStatusesByIds')
+      .mockResolvedValue([{ chunkingStatus: 'success', id: 'file_video' }]);
+    try {
+      const key = seedSearch(false);
+      const entry = useResourceManagerStore.getState().explorerSearchEntries[key];
+      const hit = {
+        ...row('docs_video'),
+        chunkingStatus: 'pending',
+        fileId: 'file_video',
+        fileType: 'video/webm',
+      };
+      useResourceManagerStore.setState({
+        explorerSearchEntries: { [key]: { ...entry, items: [hit] } },
+      });
+
+      const { result } = renderHook(() => useExplorerSearchResults());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(poll).toHaveBeenCalledWith(['file_video']);
+      expect(result.current.data[0]).toMatchObject({ chunkingStatus: 'success', id: 'docs_video' });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(poll).toHaveBeenCalledOnce();
+    } finally {
+      poll.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it.each(['list', 'masonry'] as const)(

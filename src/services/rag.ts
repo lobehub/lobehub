@@ -6,8 +6,8 @@ class RAGService {
     return lambdaClient.document.parseFileContent.mutate({ id, skipExist });
   };
 
-  createParseFileTask = async (id: string, skipExist?: boolean) => {
-    return lambdaClient.chunk.createParseFileTask.mutate({ id, skipExist });
+  createParseFileTask = async (id: string, skipExist?: boolean, transcribeVideo = false) => {
+    return lambdaClient.chunk.createParseFileTask.mutate({ id, skipExist, transcribeVideo });
   };
 
   retryParseFile = async (id: string) => {

@@ -296,8 +296,7 @@ describe('FileChunkActions', () => {
       });
 
       expect(searchSpy).toHaveBeenCalledWith('test query', ['file-1']);
-      // Note: Loading state remains true since there's no error handling
-      expect(result.current.isSimilaritySearching).toBe(true);
+      expect(result.current.isSimilaritySearching).toBe(false);
     });
 
     it('should replace previous search results', async () => {
@@ -383,6 +382,42 @@ describe('FileChunkActions', () => {
       expect(result.current.similaritySearchChunks).toEqual(mockChunks);
     });
 
+    it('restores the chunk list when clearing a pending query', async () => {
+      const { semanticSearch } = useStore.getState();
+      const spy = vi.spyOn(ragService, 'semanticSearch').mockResolvedValue([]);
+      const pending = semanticSearch('caption', 'video');
+      await semanticSearch('', 'video');
+      await pending;
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(useStore.getState()).toMatchObject({
+        isSimilaritySearch: false,
+        isSimilaritySearching: false,
+        similaritySearchChunks: [],
+      });
+    });
+
+    it('discards late results after another search or closing the drawer', async () => {
+      const { semanticSearch, closeChunkDrawer } = useStore.getState();
+      const old = Promise.withResolvers<Awaited<ReturnType<typeof ragService.semanticSearch>>>();
+      const late = Promise.withResolvers<Awaited<ReturnType<typeof ragService.semanticSearch>>>();
+      const hits = [{ id: 'old' }] as Awaited<ReturnType<typeof ragService.semanticSearch>>;
+      vi.spyOn(ragService, 'semanticSearch')
+        .mockReturnValueOnce(old.promise)
+        .mockResolvedValueOnce([])
+        .mockReturnValueOnce(late.promise);
+      const first = semanticSearch('old', 'video');
+      await semanticSearch('new', 'video');
+      old.resolve(hits);
+      await first;
+      expect(useStore.getState().similaritySearchChunks).toEqual([]);
+      const third = semanticSearch('another', 'video');
+      closeChunkDrawer();
+      late.resolve(hits);
+      await third;
+      expect(useStore.getState().similaritySearchChunks).toEqual([]);
+      expect(useStore.getState().isSimilaritySearching).toBe(false);
+    });
+
     it('should handle concurrent search requests', async () => {
       const { result } = renderHook(() => useStore());
 
@@ -465,12 +500,10 @@ describe('FileChunkActions', () => {
       });
 
       expect(searchSpy).toHaveBeenCalled();
-      // Other state should be preserved (except loading state which remains true)
       expect(result.current.chunkDetailId).toBe('chunk-123');
       expect(result.current.highlightChunkIds).toEqual(['chunk-1']);
       expect(result.current.similaritySearchChunks).toEqual(existingChunks);
-      // Loading state remains true due to no error handling in the action
-      expect(result.current.isSimilaritySearching).toBe(true);
+      expect(result.current.isSimilaritySearching).toBe(false);
     });
   });
 });

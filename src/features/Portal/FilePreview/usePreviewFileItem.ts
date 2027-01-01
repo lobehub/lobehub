@@ -16,14 +16,17 @@ import { toFileItem } from './toFileItem';
  * owner-scoped file fetch (the SWR key is null); every other view reads the
  * file item from the file store, all three callers sharing one request.
  *
- * A file with an editor shows its latest version, whichever version was opened.
+ * A file with an editor shows its latest version unless a timestamp pins the original.
  * One that an editing session has replaced is gone from the library, so a 404
  * is only final once the editor does not know the file either.
  */
 export const usePreviewFileItem = () => {
-  const previewFileId = useChatStore(chatPortalSelectors.previewFileId);
-  const name = useChatStore(chatPortalSelectors.previewFileName);
-  const source = useChatStore(chatPortalSelectors.previewFileSource);
+  const {
+    fileId: previewFileId,
+    name: previewFileName,
+    source,
+    videoSeek,
+  } = useChatStore(chatPortalSelectors.currentFile) ?? {};
   const useFetchFileItem = useFileStore((s) => s.useFetchKnowledgeItem);
   const fetched = useFetchFileItem(source ? undefined : previewFileId);
 
@@ -31,14 +34,17 @@ export const usePreviewFileItem = () => {
   const missing = fetched.error
     ? normalizeAsyncError(fetched.error).status === 404
     : !!previewFileId && !fetched.data && !fetched.isLoading;
+  const canEdit = !source && !videoSeek;
   const {
     editor,
     isLoading: isEditorLoading,
     Loading,
   } = useBusinessFileEditor({
-    file: fetched.data ?? (name && !source ? { name } : undefined),
-    fileId: source ? undefined : previewFileId,
-    missing: !source && missing,
+    file: canEdit
+      ? (fetched.data ?? (previewFileName ? { name: previewFileName } : undefined))
+      : undefined,
+    fileId: canEdit ? previewFileId : undefined,
+    missing: canEdit && missing,
   });
 
   const sourceItem = useMemo<FileListItem | undefined>(() => {
@@ -48,7 +54,7 @@ export const usePreviewFileItem = () => {
 
   if (sourceItem) return { data: sourceItem, fromSource: true, isLoading: false } as const;
 
-  if (editor) {
+  if (canEdit && editor) {
     const { fileId, name, url } = editor.file;
     const base = fetched.data ?? toFileItem(fileId, { name, url });
     return {
@@ -65,8 +71,8 @@ export const usePreviewFileItem = () => {
     error: fetched.error,
     fromSource: false,
     // The editor decides which version, name and link to show.
-    isLoading: fetched.isLoading || isEditorLoading,
-    Loading,
+    isLoading: fetched.isLoading || (canEdit && isEditorLoading),
+    Loading: canEdit ? Loading : undefined,
     mutate: fetched.mutate,
   } as const;
 };

@@ -9,6 +9,7 @@ export interface ChatFileChunk {
   fileUrl: string;
   id: string;
   similarity?: number;
+  startTime?: number | null;
   text: string;
 }
 

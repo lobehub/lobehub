@@ -818,6 +818,26 @@ describe('knowledge content read boundaries', () => {
       expect(read.content).toContain('Only knowledge base managers');
     }
 
+    // Client-created messages cannot authorize reads from a use-only mount.
+    const fileIds = ['file_content_workspace', 'docs_content_workspace'];
+    const toolMessageId = 'msg_content_read';
+    const tool = { id: toolMessageId, userId: viewer, workspaceId };
+    await db.insert(schema.messages).values({
+      ...tool,
+      agentId: 'agt_content_mounted',
+      role: 'tool',
+    });
+    await db.insert(schema.messagePlugins).values({
+      ...tool,
+      apiName: 'readKnowledge',
+      arguments: JSON.stringify({ fileIds }),
+      identifier: 'builtin-knowledge-base',
+    });
+    const request = { fileIds, toolMessageId };
+    await expect(caller(viewer, workspaceId).getFileContents(request)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+
     // A creator who left the workspace no longer vouches for their mount.
     await db
       .update(schema.workspaceMembers)

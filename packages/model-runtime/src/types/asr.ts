@@ -57,6 +57,8 @@ export interface ASROptions {
 }
 
 export interface ASRResponse {
+  /** Timed speech in seconds, if the requested format and provider support it. */
+  segments?: { end: number; start: number; text: string }[];
   /**
    * The transcribed text.
    */

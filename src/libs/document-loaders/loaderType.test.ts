@@ -45,6 +45,21 @@ describe('isChunkingSupported', () => {
     expect(isChunkingSupported({ fileType: 'application/pdf', name: 'paper.pdf' })).toBe(true);
   });
 
+  it.each(['video/mp4', 'video/webm'])(
+    'allows manual transcription of %s by MIME type',
+    (fileType) => {
+      expect(isChunkingSupported({ fileType, name: 'recording' })).toBe(true);
+      expect(isChunkingSupported({ fileType })).toBe(true);
+      expect(isChunkingSupported({ automatic: true, fileType, name: 'renamed.txt' })).toBe(false);
+    },
+  );
+
+  it('keeps unsupported containers and audio out of the transcription path', () => {
+    expect(isChunkingSupported({ fileType: 'video/quicktime', name: 'lesson.mov' })).toBe(false);
+    expect(isChunkingSupported({ fileType: 'audio/webm', name: 'lesson.webm' })).toBe(false);
+    expect(getChunkingLoaderType('lesson.mp4')).toBeUndefined();
+  });
+
   it('falls back to the MIME heuristic when the name is missing', () => {
     expect(isChunkingSupported({ fileType: 'image/png' })).toBe(false);
     expect(isChunkingSupported({ fileType: 'application/pdf', name: null })).toBe(true);

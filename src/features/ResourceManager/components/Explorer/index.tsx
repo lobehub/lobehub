@@ -128,8 +128,8 @@ const ResourceExplorer = memo<ResourceExplorerProps>(({ hero }) => {
   // Sort data using current sort settings
   const data = sortFileList(rawData, sorter, sortType, { groupFolders: Boolean(libraryId) });
 
-  // Check task status
-  useCheckTaskStatus(data);
+  // The search overlay polls its visible hits, including any rows in this folder.
+  useCheckTaskStatus(searchQuery ? undefined : data);
 
   useResetSelectionOnQueryChange({
     category,

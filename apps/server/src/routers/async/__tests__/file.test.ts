@@ -9,6 +9,7 @@ import { ChunkModel } from '@/database/models/chunk';
 import { EmbeddingModel } from '@/database/models/embedding';
 import { FileModel } from '@/database/models/file';
 import { ChunkService } from '@/server/services/chunk';
+import { transcribeVideo } from '@/server/services/chunk/videoTranscript';
 import { DocumentService } from '@/server/services/document';
 import { FileService } from '@/server/services/file';
 import { FileParseError } from '@/server/services/fileParse/errors';
@@ -22,6 +23,7 @@ vi.mock('@/database/models/chunk', () => ({ ChunkModel: vi.fn() }));
 vi.mock('@/database/models/embedding', () => ({ EmbeddingModel: vi.fn() }));
 vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
 vi.mock('@/server/services/chunk', () => ({ ChunkService: vi.fn() }));
+vi.mock('@/server/services/chunk/videoTranscript', () => ({ transcribeVideo: vi.fn() }));
 vi.mock('@/server/services/document', () => ({ DocumentService: vi.fn() }));
 vi.mock('@/server/services/file', () => ({ FileService: vi.fn() }));
 vi.mock('@/business/server/trpc-middlewares/async', () => ({
@@ -60,7 +62,11 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
       chunkContent: vi.fn(),
     };
     documentServiceMock = { parseFile: vi.fn() };
-    chunkModelMock = { bulkCreate: vi.fn(), bulkCreateUnstructuredChunks: vi.fn() };
+    chunkModelMock = {
+      bulkCreate: vi.fn(),
+      bulkCreateUnstructuredChunks: vi.fn(),
+      publishVideo: vi.fn(),
+    };
 
     vi.mocked(AsyncTaskModel).mockImplementation(function () {
       return asyncTaskModelMock;
@@ -112,6 +118,99 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
         }),
       }),
     );
+  });
+
+  it.each(['mp4', 'webm'])(
+    'publishes timestamped %s chunks without a preview or text parser',
+    async (ext) => {
+      const file = {
+        chunkTaskId: 'task',
+        fileType: 'video/' + ext,
+        name: 'clip.' + ext,
+        size: 3,
+        url: 'clips/file',
+      };
+      fileModelMock.findById.mockResolvedValue(file);
+      asyncTaskModelMock.findById.mockResolvedValue({ id: 'task' });
+      const bytes = new Uint8Array([1, 2, 3]);
+      fileServiceMock.getFileByteArray.mockResolvedValue(bytes);
+      const text = '[00:00:12–00:00:15] Example';
+      const metadata = { endTime: 15, startTime: 12 };
+      vi.mocked(transcribeVideo).mockResolvedValueOnce({
+        chunks: [{ index: 0, metadata, text, type: 'DocumentChunk' }],
+        content: text,
+      });
+      await expect(
+        fileRouter.createCaller(mockCtx).parseFileToChunks({
+          fileId: 'clip',
+          taskId: 'task',
+        }),
+      ).resolves.toEqual({ success: true });
+      expect(transcribeVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bytes,
+          fileType: file.fileType,
+          userId,
+          signal: expect.any(AbortSignal),
+        }),
+      );
+      expect(chunkModelMock.publishVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: text,
+          fileId: 'clip',
+          taskId: 'task',
+          url: file.url,
+          items: [expect.objectContaining({ metadata, text, userId })],
+        }),
+      );
+      expect(documentServiceMock.parseFile).not.toHaveBeenCalled();
+      expect(chunkServiceMock.chunkContent).not.toHaveBeenCalled();
+      expect(chunkModelMock.bulkCreate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves the last index if the provider does not supply timestamps', async () => {
+    fileModelMock.findById.mockResolvedValue({
+      chunkTaskId: 'task',
+      fileType: 'video/mp4',
+      name: 'v.mp4',
+      size: 1,
+      url: 'clip',
+    });
+    asyncTaskModelMock.findById.mockResolvedValue({ id: 'task' });
+    fileServiceMock.getFileByteArray.mockResolvedValue(new Uint8Array([1]));
+    vi.mocked(transcribeVideo).mockRejectedValueOnce(new Error('Missing timestamps'));
+    const result = await fileRouter.createCaller(mockCtx).parseFileToChunks({
+      fileId: 'clip',
+      taskId: 'task',
+    });
+    expect(result.success).toBe(false);
+    expect(asyncTaskModelMock.update).toHaveBeenLastCalledWith(
+      'task',
+      expect.objectContaining({
+        status: AsyncTaskStatus.Error,
+      }),
+    );
+    expect(chunkModelMock.publishVideo).not.toHaveBeenCalled();
+    expect(chunkServiceMock.asyncEmbeddingFileChunks).not.toHaveBeenCalled();
+  });
+
+  it('never sends a superseded video task to the provider', async () => {
+    fileModelMock.findById.mockResolvedValue({
+      chunkTaskId: 'new',
+      fileType: 'video/mp4',
+      name: 'v.mp4',
+      size: 1,
+      url: 'clip',
+    });
+    asyncTaskModelMock.findById.mockResolvedValue({ id: 'old' });
+    fileServiceMock.getFileByteArray.mockResolvedValue(new Uint8Array([1]));
+    const result = await fileRouter.createCaller(mockCtx).parseFileToChunks({
+      fileId: 'clip',
+      taskId: 'old',
+    });
+    expect(result.success).toBe(false);
+    expect(transcribeVideo).not.toHaveBeenCalled();
   });
 
   it('rejects oversized files before reading them into memory', async () => {
@@ -293,6 +392,77 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
         'fulfilled',
         'fulfilled',
       ]);
+    });
+
+    it('cancels a timed-out transcription without publishing a late result', async () => {
+      vi.useFakeTimers();
+      const stalled = deferred();
+      try {
+        fileModelMock.findById.mockResolvedValue({
+          chunkTaskId: 'task',
+          fileType: 'video/mp4',
+          name: 'clip.mp4',
+          size: 1,
+          url: 'clip',
+        });
+        fileServiceMock.getFileByteArray.mockResolvedValue(new Uint8Array([1]));
+        vi.mocked(transcribeVideo).mockImplementationOnce(async () => {
+          await stalled.promise;
+          return {
+            chunks: [
+              {
+                index: 0,
+                metadata: { startTime: 0, endTime: 1 },
+                text: 'Too late',
+                type: 'DocumentChunk',
+              },
+            ],
+            content: 'Too late',
+          };
+        });
+        const result = fileRouter
+          .createCaller(mockCtx)
+          .parseFileToChunks({ fileId: 'clip', taskId: 'task' });
+        await vi.advanceTimersByTimeAsync(ASYNC_TASK_TIMEOUT + 1);
+        await expect(result).resolves.toMatchObject({ success: false });
+        expect(vi.mocked(transcribeVideo).mock.calls[0][0].signal.aborted).toBe(true);
+        stalled.resolve();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(chunkModelMock.publishVideo).not.toHaveBeenCalled();
+        expect(asyncTaskModelMock.update).toHaveBeenLastCalledWith(
+          'task',
+          expect.objectContaining({ status: AsyncTaskStatus.Error }),
+        );
+      } finally {
+        stalled.resolve();
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not fail a finished parse when embedding exceeds the parse timeout', async () => {
+      vi.useFakeTimers();
+      const embedding = deferred();
+      try {
+        fileServiceMock.getFileByteArray.mockResolvedValue(new Uint8Array([1]));
+        chunkServiceMock.asyncEmbeddingFileChunks.mockImplementation(async () => {
+          await embedding.promise;
+          throw new Error('Embedding unavailable');
+        });
+        const result = fileRouter
+          .createCaller(mockCtx)
+          .parseFileToChunks({ fileId: 'f1', taskId: 'task_f1' });
+        await vi.advanceTimersByTimeAsync(ASYNC_TASK_TIMEOUT + 1);
+        expect(chunkServiceMock.asyncEmbeddingFileChunks).toHaveBeenCalledWith('f1');
+        embedding.resolve();
+        await expect(result).resolves.toEqual({ success: true });
+        expect(asyncTaskModelMock.update).toHaveBeenLastCalledWith(
+          'task_f1',
+          expect.objectContaining({ status: AsyncTaskStatus.Success }),
+        );
+      } finally {
+        embedding.resolve();
+        vi.useRealTimers();
+      }
     });
 
     it('keeps the slot of a file that timed out until its parsing really ends', async () => {

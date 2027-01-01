@@ -420,6 +420,7 @@ const FileListItem = ({
             embeddingError={embeddingError}
             embeddingStatus={embeddingStatus}
             fileId={fileId}
+            fileType={fileType}
             finishEmbedding={finishEmbedding}
             id={id}
             isCreatingFileParseTask={fileStoreState.isCreatingFileParseTask}

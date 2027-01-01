@@ -179,6 +179,51 @@ describe('ChunkService', () => {
       expect(mockCreateAsyncCaller).not.toHaveBeenCalled();
     });
 
+    it('does not submit a video through a document-only entry point', async () => {
+      mockFileModelFindById.mockResolvedValue({
+        fileType: 'video/mp4',
+        name: 'misnamed.txt',
+        size: 4096,
+      });
+      await service.asyncParseFileToChunks('video');
+      expect(mockAsyncTaskModelCreate).not.toHaveBeenCalled();
+    });
+
+    it.each(['mp4', 'webm'])(
+      'schedules %s for transcription without a text loader',
+      async (type) => {
+        await service.enqueueFileParse(
+          {
+            id: 'video',
+            chunkTaskId: null,
+            fileType: 'video/' + type,
+            name: 'clip.' + type,
+            size: 4096,
+          },
+          { transcribeVideo: true },
+        );
+        expect(mockParseFileToChunks).toHaveBeenCalledWith({ fileId: 'video', taskId: 'task-1' });
+      },
+    );
+
+    it('applies the parse size limit to videos before starting transcription', async () => {
+      await service.enqueueFileParse(
+        {
+          id: 'video',
+          chunkTaskId: null,
+          fileType: 'video/mp4',
+          name: 'clip.mp4',
+          size: 126_693_952,
+        },
+        { transcribeVideo: true },
+      );
+      expect(mockAsyncTaskModelUpdate).toHaveBeenCalledWith(
+        'task-1',
+        expect.objectContaining({ status: AsyncTaskStatus.Error }),
+      );
+      expect(mockParseFileToChunks).not.toHaveBeenCalled();
+    });
+
     it('should create an error task for files larger than the in-memory parser limit', async () => {
       mockFileModelFindById.mockResolvedValue({
         id: 'large-file',

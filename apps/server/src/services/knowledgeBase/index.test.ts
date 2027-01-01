@@ -9,14 +9,23 @@ import { knowledgeBaseFiles } from '@/database/schemas';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
+import { getRestrictedKnowledgeBaseIds } from '@/server/services/knowledgeBaseAccess';
 
 import { DocumentService } from '../document';
 import { resolveFileEmbeddingModel } from './fileEmbeddingModel';
 import { KnowledgeBaseSearchService } from './index';
 
+vi.mock('@/server/services/knowledgeBaseAccess', () => ({
+  assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
+  getRestrictedKnowledgeBaseIds: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock('@/database/models/agentDocuments', () => ({ AgentDocumentModel: vi.fn() }));
 vi.mock('@/database/models/chunk', () => ({ ChunkModel: vi.fn() }));
-vi.mock('@/database/models/document', () => ({ DocumentModel: vi.fn() }));
+vi.mock('@/database/models/document', () => ({
+  DocumentModel: vi.fn(),
+  MAX_DOCUMENT_PARENT_WALK_DEPTH: 512,
+}));
 vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
 vi.mock('@/server/services/ftsSearch', () => ({ createFtsSearchRepo: vi.fn() }));
 vi.mock('../document', () => ({ DocumentService: vi.fn() }));
@@ -43,7 +52,10 @@ describe('KnowledgeBaseSearchService', () => {
     vi.clearAllMocks();
 
     agentDocumentModelMock = { listRevokedFromAllAgents: vi.fn().mockResolvedValue([]) };
-    chunkModelMock = { semanticSearchForChat: vi.fn() };
+    chunkModelMock = {
+      searchVideoKeywords: vi.fn().mockResolvedValue([]),
+      semanticSearchForChat: vi.fn(),
+    };
     documentModelMock = { findById: vi.fn(), findByFileId: vi.fn() };
     fileModelMock = { findById: vi.fn() };
     searchRepoMock = { searchKnowledgeBaseDocuments: vi.fn() };
@@ -76,6 +88,15 @@ describe('KnowledgeBaseSearchService', () => {
   });
 
   describe('getFileContents', () => {
+    it('does not reparse private sources on behalf of a public agent', async () => {
+      fileModelMock.findById.mockResolvedValue({ id: 'file_private', visibility: 'private' });
+      const scoped = new KnowledgeBaseSearchService(serverDB, userId, 'ws', 'public');
+      expect(await scoped.getFileContents(['file_private'])).toMatchObject([
+        { content: '', error: 'File not found' },
+      ]);
+      expect(documentServiceMock.parseFile).not.toHaveBeenCalled();
+    });
+
     it('still returns the content when the folder lookup fails', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       serverDB.execute.mockRejectedValue(new Error('timeout'));
@@ -307,6 +328,40 @@ describe('KnowledgeBaseSearchService', () => {
   });
 
   describe('semanticSearchForChat', () => {
+    it('excludes shared files with any unapproved restricted membership from both paths', async () => {
+      const scoped = new KnowledgeBaseSearchService(serverDB, userId, 'workspace');
+      vi.mocked(getRestrictedKnowledgeBaseIds).mockResolvedValueOnce(['hidden', 'mounted']);
+      serverDB.query.knowledgeBaseFiles.findMany
+        .mockResolvedValueOnce([{ fileId: 'allowed' }, { fileId: 'mixed' }])
+        .mockResolvedValueOnce([{ fileId: 'mixed' }, { fileId: 'direct' }]);
+      searchRepoMock.searchKnowledgeBaseDocuments.mockResolvedValue([
+        { fileId: 'mixed' },
+        { fileId: 'allowed' },
+        { documentId: 'inline' },
+      ]);
+      chunkModelMock.semanticSearchForChat.mockResolvedValue([]);
+      const mounted = vi.fn().mockResolvedValue(['mounted']);
+      const result = await scoped.semanticSearchForChat(
+        {
+          fileIds: ['direct'],
+          knowledgeIds: ['open', 'hidden', 'mounted'],
+          query: 'launch',
+        },
+        { resolveUsableKnowledgeBaseIds: mounted },
+      );
+      expect(result.documents).toEqual([{ fileId: 'allowed' }, { documentId: 'inline' }]);
+      expect(mounted).toHaveBeenCalledWith(['hidden', 'mounted']);
+      expect(searchRepoMock.searchKnowledgeBaseDocuments).toHaveBeenCalledWith(
+        'launch',
+        ['open', 'mounted'],
+        20,
+      );
+      for (const method of [
+        chunkModelMock.semanticSearchForChat,
+        chunkModelMock.searchVideoKeywords,
+      ])
+        expect(method).toHaveBeenCalledWith(expect.objectContaining({ fileIds: ['allowed'] }));
+    });
     beforeEach(() => {
       vi.mocked(resolveFileEmbeddingModel).mockResolvedValue({
         model: 'text-embedding-3-small',
@@ -315,6 +370,97 @@ describe('KnowledgeBaseSearchService', () => {
       vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
         embeddings: vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]),
       } as any);
+    });
+
+    it('reports degraded keyword retrieval without logging private inputs', async () => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        chunkModelMock.searchVideoKeywords.mockRejectedValueOnce(new Error('private input'));
+        chunkModelMock.semanticSearchForChat.mockResolvedValue([]);
+        const result = await service.semanticSearchForChat({
+          fileIds: ['lecture'],
+          query: 'private input',
+        });
+        expect(result.errors).toEqual({ keyword: 'Video keyword search failed' });
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('keyword'), {
+          fileCount: 1,
+          knowledgeBaseCount: 0,
+          vectorAvailable: true,
+        });
+      } finally {
+        warning.mockRestore();
+      }
+    });
+
+    it('keeps scoped lexical video hits when embeddings fail', async () => {
+      serverDB.query.knowledgeBaseFiles.findMany.mockResolvedValue([{ fileId: 'lecture' }]);
+      chunkModelMock.semanticSearchForChat.mockRejectedValue(new Error('offline'));
+      chunkModelMock.searchVideoKeywords.mockResolvedValue([
+        {
+          fileId: 'lecture',
+          fileName: 'sample.webm',
+          id: 'speech',
+          index: 2,
+          metadata: { startTime: 60.2, endTime: 69.5 },
+          similarity: 2,
+          text: '[00:01:00–00:01:10] Deploy release_candidate',
+        },
+      ]);
+      searchRepoMock.searchKnowledgeBaseDocuments.mockResolvedValue([]);
+      const result = await service.semanticSearchForChat({
+        knowledgeIds: ['kb1'],
+        query: 'release_candidate',
+      });
+      expect(chunkModelMock.searchVideoKeywords).toHaveBeenCalledWith(
+        expect.objectContaining({ fileIds: ['lecture'], terms: ['release_candidate'] }),
+      );
+      expect(result.chunks).toMatchObject([
+        { id: 'speech', metadata: { startTime: 60.2, endTime: 69.5 } },
+      ]);
+      expect(result.fileResults[0].topChunks[0].text).toBe(
+        '[00:01:00–00:01:10] Deploy release_candidate',
+      );
+      expect(result.errors?.vector).toBe('offline');
+    });
+
+    it('keeps unrelated chapters out of a quoted video answer but retains all search hits', async () => {
+      serverDB.query.knowledgeBaseFiles.findMany.mockResolvedValue([{ fileId: 'lecture' }]);
+      serverDB.execute.mockResolvedValue([{ id: 'lecture', path: 'courses/' }]);
+      const video = { fileId: 'lecture', fileName: 'lesson.mp4' };
+      const primary = {
+        ...video,
+        id: 'intro',
+        index: 0,
+        metadata: { startTime: 0 },
+        similarity: 2,
+        text: '[00:00:00–00:00:20] initial documents include HTML and Markdown',
+      };
+      const other = {
+        ...video,
+        id: 'other',
+        index: 7,
+        metadata: { startTime: 210 },
+        similarity: 1,
+        text: '[00:03:30–00:04:00] PDF documents can have columns',
+      };
+      chunkModelMock.semanticSearchForChat.mockResolvedValue([primary, other]);
+      chunkModelMock.searchVideoKeywords.mockResolvedValue([primary, other]);
+      searchRepoMock.searchKnowledgeBaseDocuments.mockResolvedValue([]);
+      const query = (query: string) =>
+        service.semanticSearchForChat({ knowledgeIds: ['kb1'], query });
+      const result = await query('What are “initial documents”?');
+      expect(result.chunks.map((c) => c.id)).toEqual(['intro', 'other']);
+      expect(result.fileResults[0].path).toBe('courses/lesson.mp4');
+      expect(result.fileResults[0].topChunks.map((c) => c.id)).toEqual(['intro']);
+      chunkModelMock.semanticSearchForChat.mockResolvedValue([other, primary]);
+      chunkModelMock.searchVideoKeywords.mockResolvedValue([]);
+      const delayed = await query('What are “initial documents”?');
+      expect(delayed.chunks.map((c) => c.id)).toEqual(['other', 'intro']);
+      expect(delayed.fileResults[0].topChunks.map((c) => c.id)).toEqual(['intro']);
+      expect((await query('Compare “HTML” and “PDF”')).fileResults[0].topChunks).toHaveLength(2);
+      expect((await query('What are file types?')).fileResults[0].topChunks).toHaveLength(2);
+      // A generated time label does not make a numeric query an exact match.
+      expect((await query('Find “20”')).fileResults[0].topChunks).toHaveLength(2);
     });
 
     it('embeds the query with the resolved workspace model', async () => {

@@ -4,6 +4,31 @@ import type { DocumentSearchResult, FileSearchResult } from './formatSearchResul
 import { formatSearchResults } from './formatSearchResults';
 
 describe('formatSearchResults', () => {
+  it.each(['clip.mp4', 'clip.webm', 'renamed'])(
+    'preserves the transcript and asks for exact citations in %s',
+    (fileName) => {
+      const text = '[00:01:04–00:01:29] The team confirmed the launch date.';
+      const file = {
+        fileId: 'video',
+        fileName,
+        path: 'notes & demos/' + fileName,
+        relevanceScore: 1,
+        topChunks: [{ similarity: 1, text }],
+      };
+      const result = formatSearchResults([file], 'What changed?', [], undefined, 'readDocument');
+      expect(result).toContain('path="notes &amp; demos/' + fileName + '"');
+      expect(result).toContain('Use the readDocument tool');
+      expect(result).toContain('exact time range');
+      expect(result).toContain(text);
+      expect(
+        formatSearchResults(
+          [{ ...file, topChunks: [{ similarity: 1, text: 'Ordinary notes' }] }],
+          'notes',
+        ),
+      ).not.toContain('exact time range');
+    },
+  );
+
   it('should format single file with multiple chunks', () => {
     const fileResults: FileSearchResult[] = [
       {
@@ -239,6 +264,20 @@ describe('formatSearchResults', () => {
     const result = formatSearchResults([], 'attention', documents);
     expect(result).toContain('fileId="file_pdf_xyz"');
     expect(result).toContain('id="docs_pdf_xyz"');
+  });
+
+  it('reports partial retrieval without excluding successful keyword matches', () => {
+    const file = {
+      fileId: 'file_1',
+      fileName: 'test.webm',
+      relevanceScore: 1,
+      topChunks: [{ similarity: 1, text: '[00:00:01–00:00:07] match' }],
+    };
+    const partial = formatSearchResults([file], 'match', [], { vector: 'offline' });
+    expect(partial).not.toContain('only document results');
+    expect(formatSearchResults([file], 'match', [], { keyword: 'offline' })).toContain(
+      'keyword search unavailable',
+    );
   });
 
   it('should annotate when vector search fails but BM25 succeeds', () => {

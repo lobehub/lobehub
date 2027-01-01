@@ -9,7 +9,9 @@ import type { NewDocument, NewFile, NewKnowledgeBase } from '../schemas';
 import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { copiedDocumentBody, type DocumentBodyCopyOptions } from '../utils/documentBody';
+import { buildFileTransferUpdate } from '../utils/fileTransfer';
 import { isUserKnowledgeBase } from '../utils/knowledgeBaseType';
+import { lockVideoTranscripts } from '../utils/lockVideoTranscript';
 import { notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { FileModel } from './file';
@@ -380,6 +382,7 @@ export class KnowledgeBaseModel {
       };
 
       if (linkedFileIds.length > 0) {
+        await lockVideoTranscripts(trx, inArray(files.id, linkedFileIds));
         await trx
           .update(files)
           .set({ updatedAt: now, visibility })
@@ -525,6 +528,7 @@ export class KnowledgeBaseModel {
         .set({ ...ownershipUpdate, ...visibilityUpdate, name: targetName, updatedAt: now })
         .where(eq(knowledgeBases.id, id));
 
+      if (fileIds.length) await lockVideoTranscripts(trx, inArray(files.id, fileIds));
       await trx
         .update(knowledgeBaseFiles)
         .set(ownershipUpdate)
@@ -533,7 +537,7 @@ export class KnowledgeBaseModel {
       if (fileIds.length > 0) {
         await trx
           .update(files)
-          .set({ ...ownershipUpdate, ...visibilityUpdate, updatedAt: now })
+          .set({ ...buildFileTransferUpdate(ownershipUpdate), ...visibilityUpdate, updatedAt: now })
           .where(inArray(files.id, fileIds));
       }
 

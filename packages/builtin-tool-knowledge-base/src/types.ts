@@ -45,7 +45,7 @@ export interface KnowledgeBaseDocumentResult {
 export interface SearchKnowledgeBaseState {
   chunks: ChatSemanticSearchChunk[];
   documents: KnowledgeBaseDocumentResult[];
-  errors?: { bm25?: string; vector?: string };
+  errors?: { bm25?: string; keyword?: string; vector?: string };
   fileResults: FileSearchResult[];
   /**
    * How many hits the card lists (`listSearchHits`), pinned by the read-path projector

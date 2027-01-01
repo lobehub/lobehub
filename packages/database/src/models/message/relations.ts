@@ -37,6 +37,7 @@ interface MessageChunkRelation {
   id: string | null;
   messageId: string | null;
   similarity: string | null;
+  startTime: number | null;
   text: string | null;
 }
 
@@ -86,6 +87,7 @@ export class MessageRelationQueries extends MessageScope {
         id: sql<string | null>`${chunks.id}`.as('chunk_id'),
         messageId: sql<string | null>`${messageQueryChunks.messageId}`.as('message_id'),
         similarity: sql<string | null>`${messageQueryChunks.similarity}`.as('similarity'),
+        startTime: sql<number | null>`${chunks.metadata}->'startTime'`.as('start_time'),
         text: sql<string | null>`${chunks.text}`.as('text'),
       })
       .from(messageQueryChunks)
@@ -240,6 +242,7 @@ export class MessageRelationQueries extends MessageScope {
         relationType: sql<'chunk' | 'query'>`'chunk'::text`.as('relation_type'),
         rewriteQuery: sql<string | null>`NULL::text`.as('rewrite_query'),
         similarity: chunkRelationsSource.similarity,
+        startTime: chunkRelationsSource.startTime,
         text: chunkRelationsSource.text,
         userQuery: sql<string | null>`NULL::text`.as('user_query'),
       })
@@ -256,6 +259,7 @@ export class MessageRelationQueries extends MessageScope {
         relationType: sql<'chunk' | 'query'>`'query'::text`.as('relation_type'),
         rewriteQuery: messageQueries.rewriteQuery,
         similarity: sql<string | null>`NULL::numeric`.as('similarity'),
+        startTime: sql<number | null>`NULL::jsonb`.as('start_time'),
         text: sql<string | null>`NULL::text`.as('text'),
         userQuery: messageQueries.userQuery,
       })
@@ -291,6 +295,7 @@ export class MessageRelationQueries extends MessageScope {
           id: relation.id,
           messageId: relation.messageId,
           similarity: relation.similarity,
+          startTime: relation.startTime,
           text: relation.text,
         });
       }

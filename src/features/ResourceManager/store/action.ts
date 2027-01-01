@@ -1,3 +1,4 @@
+import { isTranscriptVideo } from '@lobechat/utils/isChunkingUnsupported';
 import { useLayoutEffect } from 'react';
 import type { StateCreator } from 'zustand/vanilla';
 
@@ -11,6 +12,7 @@ import {
   type ReplicaSyncResult,
   revalidateReplica,
 } from '@/libs/replica';
+import type { resourceService } from '@/services/resource';
 import { useFileStore } from '@/store/file';
 import type { StoreSetter } from '@/store/types';
 import { flattenActions } from '@/store/utils/flattenActions';
@@ -355,6 +357,25 @@ export class ResourceManagerStoreActionImpl {
     void this.#searchHits.revalidate();
   };
 
+  patchSearchStatuses = (
+    key: string,
+    statuses: Awaited<ReturnType<typeof resourceService.getResourceStatusesByIds>>,
+  ): void => {
+    const byFile = new Map(statuses.map((status) => [status.id, status]));
+    this.#explorerSearch.update(
+      key,
+      (entry) => {
+        if (!entry) return entry;
+        const items = entry.items.map((item) => {
+          const status = byFile.get(item.fileId ?? item.id);
+          return status ? { ...item, ...status, id: item.id } : item;
+        });
+        return { ...entry, items };
+      },
+      { persist: true },
+    );
+  };
+
   /**
    * Apply a confirmed resource change (e.g. a rename) to every cached search.
    *
@@ -395,7 +416,10 @@ export class ResourceManagerStoreActionImpl {
     this.#set({ currentViewItemId: undefined, mode: 'explorer' });
   };
 
-  onActionClick = async (type: MultiSelectActionType): Promise<void> => {
+  onActionClick = async (
+    type: MultiSelectActionType,
+    confirmVideos?: (start: () => Promise<void>) => void,
+  ): Promise<void> => {
     const { libraryId, resolveSelectedResourceIds, selectAllState, selectedFileIds } = this.#get();
     const { useFileStore } = await import('@/store/file');
     const { useKnowledgeBaseStore } = await import('@/store/library');
@@ -481,18 +505,25 @@ export class ResourceManagerStoreActionImpl {
 
       case 'batchChunking': {
         const resourceIds = await resolveSelectedResourceIds();
+        const transcribeVideoIds = new Set<string>();
         const chunkableFileIds = resourceIds.filter((id) => {
           // Search hits from other folders are not in the folder list's map.
           const resource = fileStore.resourceMap?.get(id) ?? this.#findSearchHit(id);
-          // For server-resolved IDs not yet in the local map, include them
-          // and let the server handle unsupported type filtering
-          if (!resource) return selectAllState === 'all';
-          return isChunkingSupported(resource);
+          // A select-all can include unloaded videos. Ask before submitting those IDs too.
+          if (!resource && selectAllState !== 'all') return false;
+          if (!resource || isTranscriptVideo(resource.fileType)) transcribeVideoIds.add(id);
+          return !resource || isChunkingSupported(resource);
         });
 
-        await fileStore.parseFilesToChunks(chunkableFileIds, { skipExist: true });
-        this.clearSelectAllState();
-        return;
+        const start = async () => {
+          await fileStore.parseFilesToChunks(chunkableFileIds, {
+            skipExist: true,
+            transcribeVideoIds,
+          });
+          this.clearSelectAllState();
+        };
+        if (transcribeVideoIds.size > 0) return confirmVideos?.(start);
+        return start();
       }
     }
   };
