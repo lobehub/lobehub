@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { QueuedMessage } from '@/store/chat/slices/operation/types';
 import { useChatStore } from '@/store/chat/store';
@@ -28,14 +28,16 @@ vi.mock('../../../hooks/useConversationResourceAccess', () => ({
   useConversationResourceAccess: () => ({ canUseResource: mocks.canUseResource }),
 }));
 vi.mock('../../../store', () => ({
+  contextSelectors: { composerKey: () => key },
   useConversationStore: (selector: (s: unknown) => unknown) => selector({ context, editor: null }),
 }));
 vi.mock('../../../Messages/User/components/MessageContent', () => ({
   default: ({ content }: { content: string }) => <p>{content}</p>,
 }));
 vi.mock('../../../ChatItem', () => ({
-  ChatItem: ({ actionAddon, children }: any) => (
+  ChatItem: ({ actionAddon, children, messageLeading }: any) => (
     <div>
+      {messageLeading}
       {children}
       {actionAddon}
     </div>
@@ -57,6 +59,11 @@ const setQueue = (...messages: QueuedMessage[]) =>
 const sendNow = () => screen.queryByText('pendingSteer.sendNow');
 
 describe('PendingSteers', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.canUseResource = true;
@@ -83,13 +90,45 @@ describe('PendingSteers', () => {
       'q1',
       'q2',
     ]);
-    expect(screen.getByText('pendingSteer.stopping')).toBeTruthy();
+    expect(screen.queryByText('pendingSteer.stopping')).toBeNull();
+    expect(screen.getByRole('img', { name: 'pendingSteer.stopping' })).toBeTruthy();
     expect(sendNow()).toBeNull();
 
     // The send resolves when the run it starts ends; the next one need not wait for that.
     act(() => mocks.sendQueuedMessagesNow.mock.calls[0][0].onAccepted());
     expect(useChatStore.getState().sendingNow).toEqual({});
     await act(async () => sending.resolve('sent'));
+  });
+
+  it('keeps the stop feedback on the marker across remounts and only explains a slow stop', () => {
+    vi.useFakeTimers();
+    const batch = [queued('q1')];
+    setQueue(...batch);
+    act(() => useChatStore.getState().setSendingNow(key, batch));
+    const view = render(<PendingSteers />);
+    const progress = () => screen.queryByRole('progressbar', { name: 'pendingSteer.stopping' });
+    act(() => vi.advanceTimersByTime(100));
+    expect(progress()).toBeNull();
+    act(() => vi.advanceTimersByTime(800));
+    expect(progress()).toBeTruthy();
+    expect(screen.queryByText('pendingSteer.stopping')).toBeNull();
+
+    // A different row owns the bubble by the time the stop is slow.
+    view.unmount();
+    render(<PendingSteers />);
+    expect(progress()).toBeTruthy();
+    act(() => vi.advanceTimersByTime(301));
+    expect(screen.getByText('pendingSteer.stopping')).toBeTruthy();
+
+    act(() => useChatStore.getState().setSendingNow(key));
+    expect(sendNow()).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'steer.tag' })).toBeTruthy();
+    expect(screen.queryByText('pendingSteer.stopping')).toBeNull();
+
+    // Retrying the same queued message starts a fresh stop.
+    act(() => useChatStore.getState().setSendingNow(key, [...batch]));
+    expect(progress()).toBeNull();
+    expect(screen.queryByText('pendingSteer.stopping')).toBeNull();
   });
 
   it('goes back to waiting when the run cannot be stopped', async () => {
