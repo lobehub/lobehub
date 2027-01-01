@@ -392,6 +392,8 @@ func (t *turn) denied(d *store.Denied) error {
 		return ErrStopped
 	}
 	if d.Gone {
+		// The error names the message, which can still be there.
+		t.log.Info("the turn ends, its conversation is gone", "reason", d.Reason)
 		return &failure{t.gone()}
 	}
 	return &failure{js.Obj("errorType", "PermissionDenied", "message", d.Reason)}
