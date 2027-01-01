@@ -227,6 +227,84 @@ const findByNameCI = <T extends { name: string }>(items: T[], target: string): T
 /** How many skills an `activateSkill` miss lists, and how much of each description. */
 const MAX_MISS_CANDIDATES = 30;
 const MAX_MISS_DESCRIPTION_LENGTH = 160;
+const MAX_RESOURCE_MISS_CANDIDATES = 50;
+
+const MARKDOWN_EXTENSION = /\.md$/i;
+
+const stripMarkdownExtension = (filePath: string): string =>
+  filePath.replace(MARKDOWN_EXTENSION, '');
+
+const getBasename = (filePath: string): string => {
+  const idx = filePath.lastIndexOf('/');
+  return idx === -1 ? filePath : filePath.slice(idx + 1);
+};
+
+/**
+ * Resolve a requested reference path against the skill's declared resource keys:
+ * 1. Exact match on raw or normalized path (`./`, leading `/`, `\`).
+ * 2. Toggle trailing `.md` on the normalized path (tolerates models adding `.md`
+ *    to extensionless keys or omitting `.md` from markdown keys).
+ * 3. Unique case-insensitive exact / `.md`-toggled match.
+ * 4. Unique basename match (exact or `.md`-toggled) when the caller omitted the
+ *    directory prefix (e.g. `topic.md` -> `references/topic.md`). Ambiguous names
+ *    stay unresolved so the caller chooses explicitly.
+ */
+const resolveResourcePath = (
+  requestedPath: string,
+  availablePaths: readonly string[],
+): string | undefined => {
+  if (availablePaths.length === 0) return undefined;
+
+  const availableSet = new Set(availablePaths);
+  if (availableSet.has(requestedPath)) return requestedPath;
+
+  const normalized = normalizeRelativePath(requestedPath);
+  if (!normalized) return undefined;
+  if (availableSet.has(normalized)) return normalized;
+
+  const mdVariant = MARKDOWN_EXTENSION.test(normalized)
+    ? stripMarkdownExtension(normalized)
+    : `${normalized}.md`;
+  if (availableSet.has(mdVariant)) return mdVariant;
+
+  const lower = normalized.toLowerCase();
+  const lowerMdVariant = mdVariant.toLowerCase();
+  const ciExact = availablePaths.filter((p) => p.toLowerCase() === lower);
+  if (ciExact.length === 1) return ciExact[0];
+  const ciMdVariant = availablePaths.filter((p) => p.toLowerCase() === lowerMdVariant);
+  if (ciMdVariant.length === 1) return ciMdVariant[0];
+
+  if (!normalized.includes('/')) {
+    const exactBase = availablePaths.filter((p) => getBasename(p).toLowerCase() === lower);
+    if (exactBase.length === 1) return exactBase[0];
+
+    const mdBase = availablePaths.filter((p) => getBasename(p).toLowerCase() === lowerMdVariant);
+    if (mdBase.length === 1) return mdBase[0];
+  }
+
+  return undefined;
+};
+
+const formatResourceNotFound = (
+  baseMessage: string,
+  requestedPath: string,
+  availablePaths: readonly string[],
+): string => {
+  if (availablePaths.length === 0) return baseMessage;
+
+  const hint = getBasename(stripMarkdownExtension(normalizeRelativePath(requestedPath)));
+  const ranked = rankByResemblance(
+    availablePaths.map((p) => ({ name: p })),
+    hint,
+  ).map((item) => item.name);
+  const listed = ranked.slice(0, MAX_RESOURCE_MISS_CANDIDATES);
+  const omitted = ranked.length - listed.length;
+
+  return (
+    `${baseMessage}. Available resources: ${JSON.stringify(listed)}` +
+    (omitted > 0 ? ` (${omitted} more not listed)` : '')
+  );
+};
 
 const truncate = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -513,21 +591,26 @@ export class SkillsExecutionRuntime {
         // declared as a skill resource. The device-side enumerator already
         // filters hidden files; we re-check here as defense in depth.
         const skillDir = getDirname(projectSkill.location);
-        const allowed = new Set(
-          (await this.deviceFileAccess.listFiles(skillDir)).map((f) => normalizeRelativePath(f)),
+        const allowedPaths = (await this.deviceFileAccess.listFiles(skillDir)).map((f) =>
+          normalizeRelativePath(f),
         );
-        if (!allowed.has(normalized)) {
+        const resolvedPath = resolveResourcePath(normalized, allowedPaths);
+        if (!resolvedPath) {
           return {
-            content: `Resource not found in filesystem skill "${id}": "${path}"`,
+            content: formatResourceNotFound(
+              `Resource not found in filesystem skill "${id}": "${path}"`,
+              normalized,
+              allowedPaths,
+            ),
             success: false,
           };
         }
 
-        const fullPath = joinPath(skillDir, normalized);
+        const fullPath = joinPath(skillDir, resolvedPath);
         const content = await this.deviceFileAccess.readFile(fullPath);
         return {
           content,
-          state: { encoding: 'utf8', fileType: 'text/plain', fullPath, path: normalized },
+          state: { encoding: 'utf8', fileType: 'text/plain', fullPath, path: resolvedPath },
           success: true,
         };
       }
@@ -542,8 +625,6 @@ export class SkillsExecutionRuntime {
         };
       }
 
-      const normalizedPath = normalizeRelativePath(path);
-
       // DB (user-level) skills win over builtins on name collision — matches
       // the `<available_skills>` dedupe precedence (project > user > agent >
       // builtin) in `aiAgent/index.ts`. Without this, the model would see a
@@ -552,10 +633,23 @@ export class SkillsExecutionRuntime {
       // match the manifest contract ("The skill ID or name returned by activateSkill").
       const skill = (await this.service.findByName(id)) ?? (await this.service.findById(id));
       if (skill) {
-        const resourcePath =
-          skill.resources && !(path in skill.resources) && normalizedPath in skill.resources
-            ? normalizedPath
-            : path;
+        const resourceKeys =
+          skill.resources && !Array.isArray(skill.resources) ? Object.keys(skill.resources) : [];
+        let resourcePath = path;
+        if (resourceKeys.length > 0) {
+          const resolved = resolveResourcePath(path, resourceKeys);
+          if (!resolved) {
+            return {
+              content: formatResourceNotFound(
+                `Resource not found: "${path}" in skill "${id}"`,
+                path,
+                resourceKeys,
+              ),
+              success: false,
+            };
+          }
+          resourcePath = resolved;
+        }
         const resource = await this.service.readResource(skill.id, resourcePath);
         return {
           content: resource.content,
@@ -574,14 +668,10 @@ export class SkillsExecutionRuntime {
       // via the `agent-skills:` identifier prefix).
       const builtinSkill = await this.findBuiltinSkill(id);
       if (builtinSkill) {
-        const resolvedPath =
-          builtinSkill.resources &&
-          !(path in builtinSkill.resources) &&
-          normalizedPath in builtinSkill.resources
-            ? normalizedPath
-            : path;
-        const meta = builtinSkill.resources?.[resolvedPath];
-        if (meta?.content !== undefined) {
+        const resourceKeys = builtinSkill.resources ? Object.keys(builtinSkill.resources) : [];
+        const resolvedPath = resolveResourcePath(path, resourceKeys);
+        const meta = resolvedPath ? builtinSkill.resources?.[resolvedPath] : undefined;
+        if (resolvedPath && meta?.content !== undefined) {
           return {
             content: meta.content,
             state: {
@@ -595,7 +685,11 @@ export class SkillsExecutionRuntime {
           };
         }
         return {
-          content: `Resource not found: "${path}" in builtin skill "${id}"`,
+          content: formatResourceNotFound(
+            `Resource not found: "${path}" in builtin skill "${id}"`,
+            path,
+            resourceKeys,
+          ),
           success: false,
         };
       }
