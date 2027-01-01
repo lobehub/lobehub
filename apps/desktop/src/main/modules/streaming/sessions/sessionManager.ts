@@ -84,11 +84,7 @@ export class StreamingSessionManager {
     for (const session of this.sessions.values()) {
       if (!session.pendingOpen) continue;
       session.pendingOpen = false;
-      this.gateway.sendStreamSignal({
-        kind: 'open',
-        sessionId: session.id,
-        targetDeviceId: session.peer,
-      });
+      this.gateway.sendStreamSignal(openSignal(session));
     }
   }
 
@@ -181,6 +177,14 @@ export class StreamingSessionManager {
     }
 
     const session = this.sessions.get(message.sessionId);
+    if (!session && message.kind === 'reject') {
+      this.deps.onStrayReject?.(
+        message.sessionId,
+        message.fromDeviceId,
+        rejectReason(message.payload),
+      );
+      return;
+    }
     if (!session || session.peer !== message.fromDeviceId) return;
     switch (message.kind) {
       case 'ice_servers': {
@@ -193,14 +197,7 @@ export class StreamingSessionManager {
         return;
       }
       case 'reject': {
-        const payload = message.payload;
-        const reason =
-          typeof payload === 'object' &&
-          payload !== null &&
-          'reason' in payload &&
-          typeof payload.reason === 'string'
-            ? payload.reason
-            : 'rejected';
+        const reason = rejectReason(message.payload);
         this.log(session, `rejected: ${reason}`);
         if (reason === 'remote_control_asking' && session.role === 'viewer') {
           this.waitForPc(session);
@@ -465,11 +462,7 @@ export class StreamingSessionManager {
     clearTimeout(session.reopenTimer);
     session.reopenTimer = setTimeout(() => {
       if (!this.sessions.has(session.id)) return;
-      this.gateway?.sendStreamSignal({
-        kind: 'open',
-        sessionId: session.id,
-        targetDeviceId: session.peer,
-      });
+      this.gateway?.sendStreamSignal(openSignal(session));
     }, REOPEN_WHILE_ASKING_MS);
   }
 
@@ -492,3 +485,19 @@ export class StreamingSessionManager {
     if (reason === 'local_network_denied') this.deps.onLocalNetworkDenied?.(session.role);
   }
 }
+
+/** A viewer's `open`; one that only pairs says so, so the gateway never lets it end a remote view. */
+const openSignal = (session: Session) => ({
+  kind: 'open' as const,
+  ...(session.purpose && { payload: { purpose: session.purpose } }),
+  sessionId: session.id,
+  targetDeviceId: session.peer,
+});
+
+const rejectReason = (payload: unknown) =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  'reason' in payload &&
+  typeof payload.reason === 'string'
+    ? payload.reason
+    : 'rejected';

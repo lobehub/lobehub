@@ -7,7 +7,7 @@ import {
   type ConsentPrompt,
 } from '../consent/desktopConsent';
 import { INVITE_TTL_MS, type PairInvites } from './pairInvites';
-import type { PairChange } from './pairSessions';
+import { PAIR_TIMEOUT_MS, type PairChange } from './pairSessions';
 
 /** What the invited device's panel shows: whom it pairs with, and the digits to check there. */
 export interface InvitedPanel {
@@ -34,6 +34,9 @@ export interface StreamPairingDeps {
 
 const MAX_NAME = 200;
 
+/** How long a pairing that answers a withdrawn invite can still arrive: its own session's timeout. */
+const WITHDRAWN_MS = PAIR_TIMEOUT_MS;
+
 /**
  * Pairing in this app, both ways (see pairSessions and pairInvites):
  *
@@ -52,6 +55,11 @@ export class StreamPairing {
   /** Host side: pairings asked in this window, by viewer device. */
   private readonly asked = new Map<string, { requestId: number; sessionId: string }>();
   private readonly answers = new Map<number, (choice: ConsentChoice | undefined) => void>();
+  /**
+   * Host side: devices whose invite was cancelled or given up on, until when. The invited device may
+   * already be pairing: that pairing is declined without asking, not asked in the consent panel.
+   */
+  private readonly withdrawn = new Map<string, number>();
   /** Invited side: pairing sessions this device opened for an invite, by session id. */
   private readonly invited = new Map<string, { host: string; panel?: AbortController }>();
 
@@ -63,11 +71,7 @@ export class StreamPairing {
 
   invite(deviceId: string) {
     const { sessionId } = this.deps.invites.invite(deviceId);
-    const timer = setTimeout(() => {
-      if (!this.waiting.delete(sessionId)) return;
-      this.deps.invites.withdraw(sessionId);
-      this.hostState(deviceId, sessionId, { reason: 'no_answer', stage: 'failed' });
-    }, INVITE_TTL_MS);
+    const timer = setTimeout(() => this.failInvite(sessionId, 'no_answer'), INVITE_TTL_MS);
     this.waiting.set(sessionId, { deviceId, timer });
     this.hostState(deviceId, sessionId, { stage: 'waiting' });
     return { sessionId };
@@ -80,14 +84,7 @@ export class StreamPairing {
 
   /** Stops a pairing this device takes part in, whichever way it goes. */
   cancel(sessionId: string) {
-    const waiting = this.waiting.get(sessionId);
-    if (waiting) {
-      clearTimeout(waiting.timer);
-      this.waiting.delete(sessionId);
-      this.deps.invites.withdraw(sessionId);
-      this.hostState(waiting.deviceId, sessionId, { reason: 'cancelled', stage: 'failed' });
-      return;
-    }
+    if (this.failInvite(sessionId, 'cancelled')) return;
     for (const asked of this.asked.values()) {
       if (asked.sessionId === sessionId) this.answers.get(asked.requestId)?.('deny');
     }
@@ -101,7 +98,12 @@ export class StreamPairing {
   async ask(viewerDeviceId: string, prompt: ConsentPrompt, ended?: AbortSignal) {
     const sessionId = this.deps.invites.take(viewerDeviceId);
     const waiting = sessionId ? this.waiting.get(sessionId) : undefined;
-    if (!sessionId || !waiting) return this.deps.askPanel(prompt, ended);
+    if (!sessionId || !waiting) {
+      const until = this.withdrawn.get(viewerDeviceId);
+      this.withdrawn.delete(viewerDeviceId);
+      if (until !== undefined && until >= Date.now()) return 'deny' as const;
+      return this.deps.askPanel(prompt, ended);
+    }
     clearTimeout(waiting.timer);
     this.waiting.delete(sessionId);
     const requestId = ++this.nextRequestId;
@@ -139,6 +141,12 @@ export class StreamPairing {
       asked.sessionId,
       granted ? { stage: 'paired' } : { reason: 'denied', stage: 'failed' },
     );
+  }
+
+  /** The gateway turned down an invite from here (the device went offline, say): it failed now. */
+  onInviteRejected(sessionId: string, fromDeviceId: string, reason: string) {
+    if (this.waiting.get(sessionId)?.deviceId !== fromDeviceId) return;
+    this.failInvite(sessionId, reason);
   }
 
   /** Another device invites this one to pair with it. */
@@ -190,6 +198,18 @@ export class StreamPairing {
           reason,
         );
     }
+  }
+
+  /** Ends an invite still waiting; false when there is none. */
+  private failInvite(sessionId: string, reason: string) {
+    const waiting = this.waiting.get(sessionId);
+    if (!waiting) return false;
+    clearTimeout(waiting.timer);
+    this.waiting.delete(sessionId);
+    this.deps.invites.withdraw(sessionId);
+    this.withdrawn.set(waiting.deviceId, Date.now() + WITHDRAWN_MS);
+    this.hostState(waiting.deviceId, sessionId, { reason, stage: 'failed' });
+    return true;
   }
 
   private hostState(

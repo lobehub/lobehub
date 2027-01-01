@@ -75,6 +75,34 @@ describe('StreamingSessionManager', () => {
   afterEach(() => vi.useRealTimers());
 
   describe('as the viewer', () => {
+    it('says an open that only pairs is a pairing, so the gateway keeps a remote view of that computer', () => {
+      manager.openViewer('pc');
+      manager.openViewer('pc', { purpose: 'pair', sessionId: 'pair-0001' });
+      expect(gateway.sent.filter((signal) => signal.kind === 'open').at(-1)).toEqual({
+        kind: 'open',
+        payload: { purpose: 'pair' },
+        sessionId: 'pair-0001',
+        targetDeviceId: 'pc',
+      });
+    });
+
+    it('hands the app a reject for a session it does not hold: the answer to an invite', () => {
+      const strays: unknown[][] = [];
+      const inviting = new StreamingSessionManager({
+        createHost: () => new FakeHost(),
+        onStrayReject: (...args) => strays.push(args),
+      });
+      const link = new FakeGateway();
+      inviting.attachGateway(link);
+      link.deliver({
+        fromDeviceId: 'air',
+        kind: 'reject',
+        payload: { reason: 'target_offline' },
+        sessionId: 'invite-1',
+      });
+      expect(strays).toEqual([['invite-1', 'air', 'target_offline']]);
+    });
+
     it('waits while the PC asks to turn remote control on, opening again until it answers', () => {
       const { sessionId } = manager.openViewer('pc');
       gateway.deliver({ fromDeviceId: 'pc', iceServers: ICE, kind: 'ice_servers', sessionId });

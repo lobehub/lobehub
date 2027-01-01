@@ -21,6 +21,7 @@ const FAILURES = {
   no_answer: 'streaming.pair.failed.noAnswer',
   pair_unsupported: 'streaming.pair.failed.outdated',
   target_offline: 'streaming.pair.failed.offline',
+  viewing: 'streaming.pair.failed.viewing',
 } as const;
 
 const failureKey = (reason: string | undefined) =>

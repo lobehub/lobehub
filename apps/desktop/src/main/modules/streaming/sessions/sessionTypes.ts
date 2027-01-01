@@ -118,6 +118,8 @@ export interface StreamingSessionDeps {
   onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
+  /** A reject for no session here: the gateway turning down an invite this device sent. */
+  onStrayReject?: (sessionId: string, fromDeviceId: string, reason: string) => void;
   /**
    * Publisher role: the code an open is turned down with when `canPublish` says no, for the viewer
    * to word (see publishRefusal); `publishing_unavailable` when absent.

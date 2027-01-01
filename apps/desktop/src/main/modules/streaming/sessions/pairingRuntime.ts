@@ -18,6 +18,7 @@ const FAILURES: Record<string, string> = {
   denied: 'streamingPair.failedDenied',
   identity_changed: 'streamingPair.failedIdentity',
   pair_unsupported: 'streamingPair.failedOutdated',
+  viewing: 'streamingPair.failedViewing',
 };
 
 /**

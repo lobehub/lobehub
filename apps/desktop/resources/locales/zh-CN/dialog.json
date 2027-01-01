@@ -103,6 +103,7 @@
   "streamingPair.failedOther": "连接没有完成，可以再试一次。",
   "streamingPair.failedOutdated": "{{host}} 上的 LobeHub 版本太旧，不能配对。更新后再试。",
   "streamingPair.failedTitle": "没有和 {{host}} 配对",
+  "streamingPair.failedViewing": "这台设备正在远程查看 {{host}}。关掉那个画面后再配对。",
   "streamingPair.invitedDetail": "在 {{host}} 上核对这组数字。配对后，从这台设备连它不用那边有人。",
   "streamingPair.invitedMessage": "{{host}} 正在和这台设备配对",
   "streamingPair.invitedQuestion": "{{host}} 上也显示这组数字",

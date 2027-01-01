@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsentChoice, ConsentPrompt } from '../../consent/desktopConsent';
 import { StreamPairing } from '../pairing';
 import { INVITE_TTL_MS, PairInvites } from '../pairInvites';
+import { PAIR_TIMEOUT_MS } from '../pairSessions';
 
 const prompt: ConsentPrompt = {
   code: '503091',
@@ -66,6 +67,32 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('StreamPairing, inviting', () => {
+  it('never asks about a pairing that answers an invite cancelled here', async () => {
+    const { askPanel, pairing } = setup();
+    pairing.invite('air');
+    pairing.cancel('invite-1');
+    expect(await pairing.ask('air', prompt)).toBe('deny');
+    expect(askPanel).not.toHaveBeenCalled();
+  });
+
+  it('fails an invite the gateway turned down, with its reason, at once', () => {
+    const { pairing, states } = setup();
+    pairing.invite('air');
+    pairing.onInviteRejected('invite-1', 'air', 'target_offline');
+    expect(states.at(-1)).toEqual({
+      deviceId: 'air',
+      reason: 'target_offline',
+      role: 'host',
+      sessionId: 'invite-1',
+      stage: 'failed',
+    });
+    const count = states.length;
+    vi.advanceTimersByTime(INVITE_TTL_MS + 1);
+    expect(states).toHaveLength(count);
+    pairing.onInviteRejected('invite-1', 'air', 'target_offline');
+    expect(states).toHaveLength(count);
+  });
+
   it('asks in this window, where the person who invited is, and says when it is done', async () => {
     const { askPanel, pairing, states } = setup();
     expect(pairing.invite('air')).toEqual({ sessionId: 'invite-1' });
@@ -107,9 +134,14 @@ describe('StreamPairing, inviting', () => {
     unanswered.pairing.invite('air');
     vi.advanceTimersByTime(INVITE_TTL_MS);
     expect(unanswered.states.at(-1)).toMatchObject({ reason: 'no_answer', stage: 'failed' });
-    // Too late now: it is asked like any pairing.
+    // The pairing it started may still come: declined without asking. Later ones are asked.
+    expect(await unanswered.pairing.ask('air', prompt)).toBe('deny');
+    expect(unanswered.askPanel).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(PAIR_TIMEOUT_MS + 1);
+    unanswered.pairing.invite('mini');
+    unanswered.pairing.cancel('invite-2');
     await unanswered.pairing.ask('air', prompt);
-    expect(unanswered.askPanel).toHaveBeenCalled();
+    expect(unanswered.askPanel).toHaveBeenCalledTimes(1);
 
     const cancelled = setup();
     const { sessionId } = cancelled.pairing.invite('air');

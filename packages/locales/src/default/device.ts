@@ -90,6 +90,8 @@ export default {
   'showcase.toolbar.ctaUpgrade': 'Get cloud machine',
   'streaming.access.desc':
     'Paired devices can view and control this computer at any time, with nobody here to allow it. Pairing shows the same six digits on both screens, so do it while both devices are at hand.',
+  'streaming.access.listFailed':
+    "Couldn't load this account's devices. Paired devices are still listed below.",
   'streaming.access.noDevices': 'No other LobeHub desktop on this account yet.',
   'streaming.access.noneBody':
     'Pair one before you leave this computer, or nothing can reach it while nobody is here.',
@@ -124,6 +126,7 @@ export default {
   'streaming.pair.failed.outdated':
     'LobeHub on {{name}} is too old to pair. Update it, then try again.',
   'streaming.pair.failed.title': 'Not paired',
+  'streaming.pair.failed.viewing': 'Close the remote view of {{name}} first, then pair.',
   'streaming.pair.intro.host': '{{name}} shows six digits. Pair only if they match the ones here.',
   'streaming.pair.intro.viewer':
     'On {{name}}, check that it shows the same digits as here, then allow it there.',
@@ -316,6 +319,7 @@ export default {
     "The pairing didn't finish. Try again while someone is at {{name}}.",
   'streaming.home.pairFailedOutdated': 'Update LobeHub on {{name}}, then try again.',
   'streaming.home.pairFailedTitle': "Couldn't pair with {{name}}",
+  'streaming.home.pairFailedViewing': 'Close the remote view of {{name}} first, then pair.',
   'streaming.home.pairPairedNote':
     'It opens from here with nobody there. Someone at {{name}} can revoke this under Unattended Access.',
   'streaming.home.pairPairedTitle': 'Paired with {{name}}',

@@ -236,6 +236,8 @@ export class StreamingRuntime {
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
       onInvite: (from, sessionId, payload) => this.pairing.onInvite(from, sessionId, payload),
+      onStrayReject: (sessionId, from, reason) =>
+        this.pairing.onInviteRejected(sessionId, from, reason),
       onPairCredential: (sessionId) => this.pairSessions.credentialKept(sessionId),
       refusal: (viewerDeviceId) => {
         const base = publishRefusal();

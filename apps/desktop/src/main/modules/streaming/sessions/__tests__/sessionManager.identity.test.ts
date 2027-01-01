@@ -270,6 +270,7 @@ describe('StreamingSessionManager device identity', () => {
       expect(pair('invited-session-1')).toBe('invited-session-1');
       expect(gateway.sent[0]).toEqual({
         kind: 'open',
+        payload: { purpose: 'pair' },
         sessionId: 'invited-session-1',
         targetDeviceId: PUBLISHER,
       });

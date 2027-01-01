@@ -120,6 +120,7 @@ const dialog = {
   'streamingPair.failedOutdated':
     'LobeHub on {{host}} is too old to pair. Update it, then try again.',
   'streamingPair.failedTitle': 'Not paired with {{host}}',
+  'streamingPair.failedViewing': 'This device is viewing {{host}}. Close that view, then pair.',
   'streamingPair.invitedDetail':
     'Check these digits on {{host}}. Once paired, this device can connect to it with nobody there.',
   'streamingPair.invitedMessage': '{{host}} is pairing with this device',

@@ -96,6 +96,7 @@ final class HomePairSheet: NSObject {
       case "denied": T("streaming.home.pairFailedDenied", ["name": name])
       case "pair_unsupported": T("streaming.home.pairFailedOutdated", ["name": name])
       case "identity_changed": T("streaming.home.pairFailedIdentity", ["name": name])
+      case "viewing": T("streaming.home.pairFailedViewing", ["name": name])
       default: T("streaming.home.pairFailedOther", ["name": name])
       }
     default:

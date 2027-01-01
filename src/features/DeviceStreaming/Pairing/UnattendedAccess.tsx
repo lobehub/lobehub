@@ -11,11 +11,12 @@ import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { isMacOS } from '@/utils/platform';
 
-import { deviceName, pairableDevices } from './devices';
+import { deviceName, pairableDevices, unlistedGrants } from './devices';
 import { showPairDialog } from './PairDialog';
 import { usePairingStatus } from './usePairingStatus';
 
 const SIMULATOR_KEY = ['streaming/simulatorTrust'];
+const GRANTS_KEY = 'streaming/unattendedViewers';
 
 /** Simulators: the account's devices open them without asking, unless their key changed. */
 const SimulatorTrustRow = ({ rowClassName }: { rowClassName?: string }) => {
@@ -53,11 +54,18 @@ const SimulatorTrustRow = ({ rowClassName }: { rowClassName?: string }) => {
 const UnattendedAccess = memo<{ rowClassName?: string }>(({ rowClassName }) => {
   const { t } = useTranslation('device');
   const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
-  const { data: devices } = useDeviceList();
+  const { data: devices, error: listError } = useDeviceList();
   const { data: status, mutate } = usePairingStatus();
+  // Refetched whenever who is paired changes.
+  const { data: grants, mutate: mutateGrants } = useClientDataSWR(
+    [GRANTS_KEY, (status?.viewers ?? []).join()],
+    () => electronStreamingService.listUnattendedViewers(),
+  );
   const [revoking, setRevoking] = useState<string>();
 
   const others = pairableDevices(devices, currentDeviceId);
+  // Grants no row below shows: revocable by name. Every grant while the list could not load.
+  const unlisted = devices ? unlistedGrants(grants, others) : listError ? (grants ?? []) : [];
   const paired = new Set(status?.viewers ?? []);
   const nonePaired = !!status && others.length > 0 && !others.some((d) => paired.has(d.deviceId));
 
@@ -65,7 +73,7 @@ const UnattendedAccess = memo<{ rowClassName?: string }>(({ rowClassName }) => {
     setRevoking(deviceId);
     try {
       await electronStreamingService.revokeUnattendedViewer(deviceId);
-      await mutate();
+      await Promise.all([mutate(), mutateGrants()]);
       toast.success(t('streaming.access.revoked', { name }));
     } catch (error) {
       toast.error((error as Error).message);
@@ -89,10 +97,18 @@ const UnattendedAccess = memo<{ rowClassName?: string }>(({ rowClassName }) => {
           </Text>
         </Flexbox>
       )}
-      {others.length === 0 && (
+      {listError && !devices ? (
         <Flexbox className={rowClassName}>
-          <Text type={'secondary'}>{t('streaming.access.noDevices')}</Text>
+          <Text type={'secondary'}>{t('streaming.access.listFailed')}</Text>
         </Flexbox>
+      ) : (
+        !!devices &&
+        others.length === 0 &&
+        unlisted.length === 0 && (
+          <Flexbox className={rowClassName}>
+            <Text type={'secondary'}>{t('streaming.access.noDevices')}</Text>
+          </Flexbox>
+        )
       )}
       {others.map((device) => {
         const name = deviceName(device);
@@ -143,6 +159,29 @@ const UnattendedAccess = memo<{ rowClassName?: string }>(({ rowClassName }) => {
           </Flexbox>
         );
       })}
+      {unlisted.map((grant) => (
+        <Flexbox horizontal align={'center'} className={rowClassName} gap={12} key={grant.deviceId}>
+          <Icon icon={MonitorIcon} />
+          <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
+            <Text ellipsis weight={500}>
+              {grant.name}
+            </Text>
+            <Flexbox horizontal>
+              <Tag color={'success'} size={'small'}>
+                {t('streaming.access.paired')}
+              </Tag>
+            </Flexbox>
+          </Flexbox>
+          <Button
+            loading={revoking === grant.deviceId}
+            size={'small'}
+            type={'text'}
+            onClick={() => void revoke(grant.deviceId, grant.name)}
+          >
+            {t('streaming.access.revoke')}
+          </Button>
+        </Flexbox>
+      ))}
       {isMacOS() && <SimulatorTrustRow rowClassName={rowClassName} />}
     </>
   );
