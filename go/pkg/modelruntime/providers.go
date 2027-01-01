@@ -58,6 +58,7 @@ var compatible = map[string]openAIRuntime{
 	"streamlake":           {baseURL: "https://wanqing.streamlakeapi.com/api/gateway/v1/endpoints", payload: streamLakePayload},
 	"supergrok":            xai,
 	"taichu":               {baseURL: "https://cloud.zidongtaichu.com/maas/v1", payload: taichuPayload},
+	"teapotrouter":         {baseURL: "https://api.teapotrouter.com/v1"},
 	"tencentcloud":         {baseURL: "https://api.lkeap.cloud.tencent.com/v1"},
 	"togetherai":           {baseURL: "https://api.together.xyz/v1", headers: togetherHeaders},
 	"unsloth":              {baseURL: "http://127.0.0.1:8888/v1", apiKey: placeholderKey},

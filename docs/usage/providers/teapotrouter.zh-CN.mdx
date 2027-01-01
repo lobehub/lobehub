@@ -1,0 +1,47 @@
+---
+title: 在 LobeHub 中使用 Teapot Router
+description: 通过 OpenAI 兼容接口，在 LobeHub 中使用 Teapot Router API Key 调用 Claude 与 GPT 模型。
+tags:
+  - Teapot Router
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 Teapot Router
+
+[Teapot Router](https://teapotrouter.com) 是面向 coding agent 的按量付费 API 中转服务，提供 Claude 与 GPT 模型。一个 Key 同时适用于 OpenAI 兼容接口与 Anthropic 兼容接口；LobeHub 使用其中的 OpenAI 兼容接口。额度为预付费、按请求计费：最低充值 $3，余额可退且永不过期，每条请求都会在工作台中逐条记录。各模型的输入、缓存输入与输出价格请见[定价页](https://teapotrouter.com/pricing)。
+
+<Steps>
+  ### 创建 Teapot Router API Key
+
+  - 在 [teapotrouter.com](https://teapotrouter.com) 注册并验证邮箱。
+  - 在工作台的 **账单** 页面充值，最低充值金额为 $3。
+  - 在 [API Keys 页面](https://teapotrouter.com/zh/dashboard/keys) 创建 Key，然后显示并复制它。
+
+  ### 在 LobeHub 中配置 Teapot Router
+
+  - 打开 **设置 → AI 服务商**，选择 **Teapot Router**。
+  - 将 **API 代理地址** 设为 `https://api.teapotrouter.com/v1`。
+  - 粘贴 API Key，点击 **检查** 验证连通性。
+
+  ### 选择模型
+
+  - 列表中已预置 Teapot Router 公开的模型。点击 **获取模型列表** 可加载该 Key 能调用的全部模型，包括之后新增的模型。
+  - 在对话的模型选择器中选择 Teapot Router 模型即可开始对话。
+</Steps>
+
+## 请求如何路由
+
+LobeHub 对 Claude 模型调用 `POST /v1/chat/completions`，对 GPT 模型调用 `POST /v1/responses`，因为 LobeHub 对所有 OpenAI 兼容服务商的 GPT-6 模型都使用 Responses API。Teapot Router 的[客户端配置指南](https://teapotrouter.com/zh/docs/client-setup)说明了 Codex CLI 所用的 Responses 协议。
+
+GPT 模型另有一档长上下文价格：请求超过 272,000 个输入 token 后，该请求的全部输入、缓存输入与输出都按更高的长上下文费率计费。
+
+## 服务端配置
+
+管理员可以通过 `TEAPOTROUTER_API_KEY` 为部署内所有用户提供同一个 Key，或通过 `TEAPOTROUTER_MODEL_LIST` 调整模型列表。详见[模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#teapot-router)。
+
+## 常见问题
+
+- **401 Unauthorized**：Key 错误、已禁用或已过期，请在 API Keys 页面重新创建；并确认 **API 代理地址** 填的是 API 地址，而不是网站地址。
+- **余额不足或 Key 配额用尽**：请在 **账单** 页面充值。Key 也可能设置了单独的消费上限。
+- **模型不存在**：该模型必须已启用且对 Key 所在分组可用。重新获取模型列表即可看到它能调用的模型。

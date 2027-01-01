@@ -86,6 +86,7 @@
     "./streamlake": "./src/aiModels/streamlake.ts",
     "./superGrok": "./src/aiModels/superGrok.ts",
     "./taichu": "./src/aiModels/taichu.ts",
+    "./teapotrouter": "./src/aiModels/teapotrouter.ts",
     "./tencentcloud": "./src/aiModels/tencentcloud.ts",
     "./togetherai": "./src/aiModels/togetherai.ts",
     "./typesafe": "./src/aiModels/typesafe.ts",
