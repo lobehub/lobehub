@@ -358,6 +358,49 @@ describe('StreamingSessionManager device identity', () => {
       });
     });
 
+    it('asks about Simulators apart from the desktop, with what the viewer signature showed', async () => {
+      const authorizeDesktop = vi.fn(async () => ({ granted: false }));
+      const authorizeSimulator = vi.fn(async () => ({ granted: true }));
+      const manager = new StreamingSessionManager({
+        authorizeDesktop,
+        authorizeSimulator,
+        createHost: () => {
+          const host = new FakeHost();
+          hosts.push(host);
+          return host;
+        },
+        identity: {
+          ownDeviceId: () => PUBLISHER,
+          ownPublicKey: () => vectors.publisher.publicKey,
+          peers,
+          sign: (fields) => signStreamIdentity(fields, seed(vectors.publisher.seed)),
+        },
+      });
+      manager.attachGateway(gateway);
+      const sessionId = 'session-simulator';
+      gateway.deliver({ fromDeviceId: VIEWER, iceServers: ICE, kind: 'open', sessionId });
+      gateway.deliver(description('viewer', sessionId));
+      hosts[0].emit({
+        requestId: 2,
+        scope: 'simulator',
+        type: 'consent-request',
+        viewerName: 'Air',
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(authorizeDesktop).not.toHaveBeenCalled();
+      expect(authorizeSimulator).toHaveBeenCalledWith(
+        VIEWER,
+        'Air',
+        expect.objectContaining({ peerKey: vectors.viewer.publicKey, status: 'verified' }),
+      );
+      expect(hosts[0].commands.at(-1)).toEqual({
+        granted: true,
+        requestId: 2,
+        type: 'consent-result',
+      });
+    });
+
     it('ends the session on a signature that does not verify', () => {
       const { sessionId } = open();
       gateway.deliver(description('viewer', sessionId, { sdp: vectors.publisher.sdp }));

@@ -60,6 +60,8 @@ export type HostEvent =
       confirmCode?: boolean;
       credential?: string;
       requestId: number;
+      /** What the viewer wants to see: the desktop (absent) or this Mac's Simulators. */
+      scope?: 'simulator';
       type: 'consent-request';
       viewerName: string;
     }

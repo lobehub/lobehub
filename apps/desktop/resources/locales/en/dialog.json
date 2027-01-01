@@ -73,6 +73,8 @@
   "streamingConsent.detailPc": "They will see everything on your main display and can use your mouse and keyboard. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.",
   "streamingConsent.message": "{{viewer}} wants to view and control this Mac’s screen",
   "streamingConsent.messagePc": "{{viewer}} wants to view and control this PC’s screen",
+  "streamingConsent.simulatorDetail": "They will see and use the Simulators running on this Mac, not the rest of your screen. Without an answer within 30 seconds, the request is declined.",
+  "streamingConsent.simulatorMessage": "{{viewer}} wants to view and control this Mac’s Simulators",
   "streamingConsent.title": "Screen Streaming Request",
   "streamingConsent.unverifiedDetail": "This device’s identity can’t be verified, usually because it runs an older LobeHub. It can be allowed this time only.",
   "streamingLocalNetwork.body": "LobeHub on this Mac can’t reach the local network. Click to fix it.",

@@ -82,6 +82,12 @@ export interface StreamingSessionDeps {
     /** Tells the viewer to show its digits: the person here is about to compare them. */
     onCode: () => void,
   ) => Promise<DesktopConsentResult>;
+  /** Publisher role: may `viewerDeviceId` stream this Mac's Simulators? Absent: always. */
+  authorizeSimulator?: (
+    viewerDeviceId: string,
+    viewerName: string,
+    identity: ConsentIdentity,
+  ) => Promise<{ granted: boolean }>;
   /**
    * Publisher role: whether this desktop publishes at all (see publishesDesktop). An open from a
    * viewer is turned down without starting a host when it does not; absent means it does.
@@ -478,6 +484,23 @@ export class StreamingSessionManager {
     request: Extract<HostEvent, { type: 'consent-request' }>,
   ) {
     const requestId = request.requestId;
+    if (request.scope === 'simulator') {
+      const answer =
+        session.role !== 'publisher'
+          ? { granted: false }
+          : this.deps.authorizeSimulator
+            ? await this.deps
+                .authorizeSimulator(
+                  session.peer,
+                  request.viewerName,
+                  this.consentIdentity(session, undefined),
+                )
+                .catch(() => ({ granted: false }))
+            : { granted: true };
+      if (!this.sessions.has(session.id)) return;
+      session.host.send({ granted: answer.granted, requestId, type: 'consent-result' });
+      return;
+    }
     const result =
       session.role === 'publisher' && this.deps.authorizeDesktop
         ? await this.deps

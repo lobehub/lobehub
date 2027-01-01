@@ -24,18 +24,13 @@ import DeviceSecretSrv from '@/services/deviceSecretSrv';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
-import {
-  askDesktopConsent,
-  CONSENT_BUTTONS,
-  CONSENT_TIMEOUT_MS,
-  type ConsentPrompt,
-  createDesktopAuthorizer,
-} from '../consent/desktopConsent';
+import { createDesktopAuthorizer } from '../consent/desktopConsent';
 import {
   type PresenceTray,
   PublishingPresence,
   type PublishingSessionInfo,
 } from '../consent/publishingPresence';
+import { createSimulatorAuthorizer } from '../consent/simulatorConsent';
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
@@ -45,6 +40,12 @@ import { remoteControlFacts } from '../native/remoteControlCondition';
 import { PROMPT_STARTING_MS, RemoteControlPrompt } from '../native/remoteControlPrompt';
 import { remoteControlServiceState } from '../native/remoteControlService';
 import { electronPublishesDesktop, publishRefusal } from '../publishing';
+import {
+  askDesktopConsentDialog,
+  askSimulatorConsentDialog,
+  confirmPairingCode,
+  showRemoteControlPrompt,
+} from './consentDialogs';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
@@ -73,159 +74,6 @@ export const streamingCapabilities = (): DeviceCapabilities => {
       simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
     },
   };
-};
-
-/**
- * The consent dialog, as a sheet on a small always-on-top window of its own so it shows over
- * whatever is in front. Not app-modal: an app-modal message box ignores its abort signal on macOS
- * (measured), so the 30-second timeout could never close it.
- */
-/**
- * Windows, remote control not on yet: may a viewer that just tried to connect turn it on? On top of
- * everything like the consent dialog; Not Now is the default, and closing it or no answer refuses.
- */
-const showRemoteControlPrompt = async (
-  t: Translate,
-  viewerName: string | undefined,
-  signal: AbortSignal,
-) => {
-  const host = new BrowserWindow({
-    alwaysOnTop: true,
-    fullscreenable: false,
-    height: 200,
-    maximizable: false,
-    minimizable: false,
-    resizable: false,
-    title: t('remoteControlPrompt.title'),
-    width: 480,
-  });
-  try {
-    const { response } = await dialog.showMessageBox(host, {
-      buttons: [t('remoteControlPrompt.deny'), t('remoteControlPrompt.allow')],
-      cancelId: 0,
-      defaultId: 0,
-      detail: t('remoteControlPrompt.detail'),
-      message: t('remoteControlPrompt.message', {
-        viewer: viewerName ?? t('remoteControlPrompt.someone'),
-      }),
-      noLink: true,
-      signal,
-      title: t('remoteControlPrompt.title'),
-      type: 'question',
-    });
-    return response === 1 && !signal.aborted;
-  } finally {
-    host.destroy();
-  }
-};
-
-/** The buttons of the consent dialog: "always allow" only for a viewer that can compare digits. */
-const consentChoices = (prompt: ConsentPrompt) =>
-  prompt.offerAlways ? CONSENT_BUTTONS : CONSENT_BUTTONS.filter((choice) => choice !== 'always');
-
-/** What the consent dialog says, by why it asks. */
-const consentText = (t: Translate, prompt: ConsentPrompt) => {
-  const pc = process.platform === 'win32';
-  const viewer = prompt.viewerName;
-  // A Windows PC is asked by its service-side app: no hidden display for single windows there.
-  const access = t(pc ? 'streamingConsent.detailPc' : 'streamingConsent.detail');
-  switch (prompt.kind) {
-    case 'changed': {
-      return {
-        detail: [t('streamingConsent.changedDetail', { code: prompt.code }), access].join('\n\n'),
-        message: t('streamingConsent.changedMessage', { viewer }),
-      };
-    }
-    case 'confirm': {
-      return {
-        detail: [t('streamingConsent.confirmDetail', { code: prompt.code }), access].join('\n\n'),
-        message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', { viewer }),
-      };
-    }
-    default: {
-      return {
-        detail: prompt.unverified
-          ? [t('streamingConsent.unverifiedDetail'), access].join('\n\n')
-          : access,
-        message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', { viewer }),
-      };
-    }
-  }
-};
-
-/**
- * After "always allow": do the six digits here match the viewer's screen? Only then is the viewer
- * allowed from now on. Not matching is the default, and closing it or no answer refuses.
- */
-const showCodeConfirmation = async (
-  t: Translate,
-  viewerName: string,
-  code: string,
-  signal: AbortSignal,
-) => {
-  const host = new BrowserWindow({
-    alwaysOnTop: true,
-    fullscreenable: false,
-    height: 200,
-    maximizable: false,
-    minimizable: false,
-    resizable: false,
-    title: t('streamingConsent.title'),
-    width: 480,
-  });
-  host.setVisibleOnAllWorkspaces(true);
-  try {
-    const { response } = await dialog.showMessageBox(host, {
-      buttons: [t('streamingConsent.codeMismatch'), t('streamingConsent.codeMatch')],
-      cancelId: 0,
-      defaultId: 0,
-      detail: t('streamingConsent.codeDetail', { viewer: viewerName }),
-      message: t('streamingConsent.codeMessage', { code }),
-      noLink: true,
-      signal,
-      title: t('streamingConsent.title'),
-      type: 'question',
-    });
-    return response === 1 && !signal.aborted;
-  } finally {
-    host.destroy();
-  }
-};
-
-const showConsentDialog = async (t: Translate, prompt: ConsentPrompt, signal: AbortSignal) => {
-  const host = new BrowserWindow({
-    alwaysOnTop: true,
-    fullscreenable: false,
-    height: 200,
-    maximizable: false,
-    minimizable: false,
-    resizable: false,
-    title: t('streamingConsent.title'),
-    width: 480,
-  });
-  host.setVisibleOnAllWorkspaces(true);
-  if (process.platform === 'darwin') app.focus({ steal: true });
-  const choices = consentChoices(prompt);
-  const deny = choices.indexOf('deny');
-  const { detail, message } = consentText(t, prompt);
-  try {
-    const { response } = await dialog.showMessageBox(host, {
-      buttons: choices.map((choice) => t(`streamingConsent.${choice}`)),
-      cancelId: deny,
-      defaultId: deny,
-      detail,
-      message,
-      noLink: true,
-      signal,
-      title: t(
-        prompt.kind === 'changed' ? 'streamingConsent.changedTitle' : 'streamingConsent.title',
-      ),
-      type: 'warning',
-    });
-    return response;
-  } finally {
-    host.destroy();
-  }
 };
 
 /**
@@ -384,24 +232,14 @@ export class StreamingRuntime {
     // Credentials from before they were bound to the viewer's key: every viewer is asked again.
     this.unattendedViewers.pruneLegacy();
     const authorize = createDesktopAuthorizer({
-      ask: (prompt) =>
-        askDesktopConsent(
-          (signal) => showConsentDialog(dialogT, prompt, signal),
-          consentChoices(prompt),
-        ),
-      confirmCode: async (viewerName, code) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), CONSENT_TIMEOUT_MS);
-        try {
-          return await showCodeConfirmation(dialogT, viewerName, code, controller.signal);
-        } catch {
-          return false;
-        } finally {
-          clearTimeout(timer);
-        }
-      },
+      ask: (prompt) => askDesktopConsentDialog(dialogT, prompt),
+      confirmCode: (viewerName, code) => confirmPairingCode(dialogT, viewerName, code),
       peers: this.peerIdentities,
       viewers: this.unattendedViewers,
+    });
+    const authorizeSimulator = createSimulatorAuthorizer({
+      ask: (prompt) => askSimulatorConsentDialog(dialogT, prompt),
+      peers: this.peerIdentities,
     });
     // A viewer the person at this PC just turned remote control on for is not asked a second time.
     this.authorizeDesktop = async (viewerDeviceId, viewerName, credential, identity, onCode) => {
@@ -416,6 +254,7 @@ export class StreamingRuntime {
     const deviceSecret = () => app.getService(DeviceSecretSrv);
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
+      authorizeSimulator,
       canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,
       identity: {

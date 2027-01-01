@@ -112,6 +112,7 @@ const requestConsentFromMain = (
   pendingConsent.set(requestId, { onCode: request.onCode, resolve });
   emit({
     ...(request.confirmCode && { confirmCode: true }),
+    ...(request.scope && { scope: request.scope }),
     credential,
     requestId,
     type: 'consent-request',

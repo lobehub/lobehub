@@ -118,6 +118,8 @@ export interface ConsentRequest {
   confirmCode?: boolean;
   /** The person here is comparing digits: the viewer shows its own. */
   onCode: () => void;
+  /** What the viewer wants to see: the desktop (absent) or this Mac's Simulators. */
+  scope?: 'simulator';
 }
 
 export interface ConsentAnswer {
@@ -163,6 +165,8 @@ export class PublisherController {
   private hinge?: (angle: number) => void;
   /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
   private desktopAllowed = false;
+  /** The person here let this viewer see the Simulators, in this session. */
+  private simulatorsAllowed = false;
   /** The source being streamed. */
   private current?: StreamSource;
   /** The viewer's sound switch, once it has used it. */
@@ -454,12 +458,14 @@ export class PublisherController {
   }
 
   /**
-   * Simulators are the developer's own test devices and need no consent. The desktop, its windows
-   * and a phone plugged into the Mac do, once per session; the viewer sees it pending and the
-   * answer, and keeps any credential issued.
+   * The desktop, its windows and a phone plugged into the Mac need consent once per session; the
+   * viewer sees it pending and the answer, and keeps any credential issued. Simulators are asked
+   * about apart, once per session too unless the person here allowed this viewer from now on; a
+   * viewer allowed the desktop sees them there anyway.
    */
   private async authorize(source: StreamSource) {
-    if (source.kind === 'simulator' || this.desktopAllowed) return true;
+    if (this.desktopAllowed) return true;
+    if (source.kind === 'simulator') return this.authorizeSimulators();
     this.session.sendControl({ state: 'pending', type: 'consent' });
     const answer = await this.options
       .requestConsent(this.hello?.viewerName ?? '', this.hello?.unattendedCredential, {
@@ -472,6 +478,20 @@ export class PublisherController {
       this.session.sendControl({ credential: answer.credential, type: 'unattended-credential' });
     }
     this.desktopAllowed = answer.granted;
+    return answer.granted;
+  }
+
+  private async authorizeSimulators() {
+    if (this.simulatorsAllowed) return true;
+    this.session.sendControl({ state: 'pending', type: 'consent' });
+    const answer = await this.options
+      .requestConsent(this.hello?.viewerName ?? '', undefined, {
+        onCode: () => {},
+        scope: 'simulator',
+      })
+      .catch(() => ({ granted: false }) as ConsentAnswer);
+    this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
+    this.simulatorsAllowed = answer.granted;
     return answer.granted;
   }
 

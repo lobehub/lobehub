@@ -73,6 +73,8 @@
   "streamingConsent.detailPc": "对方将看到主显示器上的全部内容，并能使用你的鼠标和键盘。30 秒内不处理将自动拒绝。已设为始终允许的设备可以在设置中移除。",
   "streamingConsent.message": "{{viewer}} 想查看并控制这台 Mac 的屏幕",
   "streamingConsent.messagePc": "{{viewer}} 想查看并控制这台电脑的屏幕",
+  "streamingConsent.simulatorDetail": "对方将看到并操作这台 Mac 上运行的模拟器，看不到屏幕上的其他内容。30 秒内不处理将自动拒绝。",
+  "streamingConsent.simulatorMessage": "{{viewer}} 想查看并控制这台 Mac 上的模拟器",
   "streamingConsent.title": "屏幕串流请求",
   "streamingConsent.unverifiedDetail": "无法验证这台设备的身份，通常是因为它的 LobeHub 版本较旧。只能允许这一次。",
   "streamingLocalNetwork.body": "这台 Mac 上的 LobeHub 无法访问本地网络，点击查看处理方法。",
