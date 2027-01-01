@@ -15,7 +15,7 @@ import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
-import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
+import { sanitizeCheckedNullBytes, sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
 import { bindFileRef } from '../../repositories/fileRef';
 import {
@@ -91,6 +91,31 @@ interface SplitCreateMessageParams {
   insert: CreateMessageInsertParams;
   relations: CreateMessageRelationParams;
 }
+
+/** The fields that hold what a person, a model or a tool wrote. */
+const WRITTEN_FIELDS = [
+  'content',
+  'editorData',
+  'error',
+  'metadata',
+  'reasoning',
+  'search',
+  'summary',
+  'tools',
+  'usage',
+] as const;
+
+/**
+ * Strips the null bytes that PostgreSQL rejects in text and jsonb. Only what was
+ * written is cleaned: access was checked against the ids and the field names as
+ * they came, so neither may become another one here.
+ */
+const withoutNullBytes = <T extends object>(message: T): T => {
+  const cleaned = { ...message } as Record<string, unknown>;
+  for (const field of WRITTEN_FIELDS)
+    if (field in cleaned) cleaned[field] = sanitizeCheckedNullBytes(cleaned[field]);
+  return cleaned as T;
+};
 
 export class MessageWriteMutations extends MessageScope {
   private commitConversationMode = async (trx: Transaction, message: CreateMessageParams) => {
@@ -180,8 +205,7 @@ export class MessageWriteMutations extends MessageScope {
     queuedEntryIds?: string[],
   ) => {
     // Ensure group message does not populate sessionId
-    // and strip the null bytes that PostgreSQL rejects in every text and jsonb column
-    const normalizedMessage = sanitizeNullBytes(
+    const normalizedMessage = withoutNullBytes(
       message.groupId ? { ...message, sessionId: null } : message,
     );
     const { usage: legacyUsage, ...metadata } = withoutTurnFields(
@@ -485,7 +509,7 @@ export class MessageWriteMutations extends MessageScope {
     params: Partial<UpdateMessageParams>,
     timing?: ModelTimingContext,
   ): Promise<{ success: boolean }> => {
-    const { imageList, metadata, usage, ...message } = sanitizeNullBytes(params);
+    const { imageList, metadata, usage, ...message } = withoutNullBytes(params);
     // Accept legacy callers that still send `metadata.usage`, but persist usage
     // exclusively in the dedicated top-level column.
     const { usage: legacyUsage, ...metadataPatch } = withoutTurnFields(

@@ -26,17 +26,27 @@ const sanitizeString = (value: string): string =>
       : value,
   );
 
-/** Rewrites every string in the value, keys included. Dates stay dates. */
-const mapStrings = <T>(val: T, rewrite: (value: string) => string): T => {
+/**
+ * Rewrites every string in the value, keys included. A key for which `rewriteKey`
+ * gives nothing is left out. Dates stay dates.
+ */
+const mapStrings = <T>(
+  val: T,
+  rewrite: (value: string) => string,
+  rewriteKey: (key: string) => string | undefined = rewrite,
+): T => {
   if (val == null || val instanceof Date) return val;
 
   if (typeof val === 'string') return rewrite(val) as T;
 
-  if (Array.isArray(val)) return val.map((item) => mapStrings(item, rewrite)) as T;
+  if (Array.isArray(val)) return val.map((item) => mapStrings(item, rewrite, rewriteKey)) as T;
 
   if (typeof val === 'object') {
     return Object.fromEntries(
-      Object.entries(val).map(([key, value]) => [rewrite(key), mapStrings(value, rewrite)]),
+      Object.entries(val).flatMap(([key, value]) => {
+        const name = rewriteKey(key);
+        return name === undefined ? [] : [[name, mapStrings(value, rewrite, rewriteKey)]];
+      }),
     ) as T;
   }
 
@@ -68,6 +78,13 @@ const mapStrings = <T>(val: T, rewrite: (value: string) => string): T => {
  * corrupted-Unicode recovery above.
  */
 export const sanitizeNullBytes = <T>(val: T): T => mapStrings(val, sanitizeString);
+
+/**
+ * The same for a value that a client sent and a check already looked at. A key with
+ * a NUL is left out: cleaned, it could become a key that the check refuses.
+ */
+export const sanitizeCheckedNullBytes = <T>(val: T): T =>
+  mapStrings(val, sanitizeString, (key) => (key.includes(NUL) ? undefined : sanitizeString(key)));
 
 /**
  * The same for text that was read from a file, where a NUL is padding or the end
