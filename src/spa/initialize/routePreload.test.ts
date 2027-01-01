@@ -139,4 +139,32 @@ describe('createRoutePreloadScheduler', () => {
 
     expect(task.load).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['/onboarding', '/onboarding/workspace'])(
+    'skips idle route preloads while on %s',
+    async (pathname) => {
+      window.history.replaceState({}, '', pathname);
+      const task = createTask('agent', { priority: 'high' });
+
+      createRoutePreloadScheduler([task]).start();
+      await vi.runAllTimersAsync();
+
+      expect(task.load).not.toHaveBeenCalled();
+    },
+  );
+
+  it('resumes idle route preloads after leaving /onboarding', async () => {
+    window.history.replaceState({}, '', '/onboarding');
+    const task = createTask('agent', { priority: 'high' });
+
+    createRoutePreloadScheduler([task]).start();
+    await vi.runAllTimersAsync();
+    expect(task.load).not.toHaveBeenCalled();
+
+    window.history.replaceState({}, '', '/');
+    window.dispatchEvent(new Event('popstate'));
+    await vi.runAllTimersAsync();
+
+    expect(task.load).toHaveBeenCalledTimes(1);
+  });
 });

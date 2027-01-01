@@ -131,9 +131,13 @@ const SPAGlobalProvider = memo<PropsWithChildren>(({ children }) => {
                 <ToastHost />
                 <ContextMenuHost />
                 <Suspense>
-                  <TaskDock />
-                  {isDesktop && !window.location.pathname.startsWith('/popup') && (
-                    <BackgroundActivityMonitor />
+                  {postRenderReady && (
+                    <>
+                      <TaskDock />
+                      {isDesktop && !window.location.pathname.startsWith('/popup') && (
+                        <BackgroundActivityMonitor />
+                      )}
+                    </>
                   )}
                   <ImperativeMountHost />
                 </Suspense>

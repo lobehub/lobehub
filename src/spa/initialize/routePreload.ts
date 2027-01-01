@@ -186,6 +186,9 @@ const getConnection = (targetWindow: Window): NetworkInformationLike | undefined
   );
 };
 
+export const isOnboardingPathname = (pathname: string) =>
+  pathname === '/onboarding' || pathname.startsWith('/onboarding/');
+
 export const shouldSkipRoutePreload = (targetWindow: Window) => {
   const connection = getConnection(targetWindow);
 
@@ -246,7 +249,12 @@ export const createRoutePreloadScheduler = (
     sortedTasks.filter((task) => !completed.has(task.id) && Number.isFinite(task.idleDelay));
 
   const scheduleNextIdleTask = () => {
-    if (idleScheduled || targetDocument.hidden) return;
+    if (
+      idleScheduled ||
+      targetDocument.hidden ||
+      isOnboardingPathname(targetWindow.location.pathname)
+    )
+      return;
 
     const pending = pendingIdleTasks();
     if (pending.length === 0) return;
@@ -289,10 +297,18 @@ export const createRoutePreloadScheduler = (
     if (url.origin !== targetWindow.location.origin) return;
     const task = sortedTasks.find((candidate) => candidate.matches(url.pathname));
     if (task) void preload(task);
+
+    // If the app booted on `/onboarding`, idle preloading was deferred; resume
+    // once the user navigates into the main app and interacts with links.
+    scheduleNextIdleTask();
   };
 
   const resumeWhenVisible = () => {
     if (!targetDocument.hidden) scheduleNextIdleTask();
+  };
+
+  const resumeOnNavigation = () => {
+    scheduleNextIdleTask();
   };
 
   return {
@@ -307,6 +323,7 @@ export const createRoutePreloadScheduler = (
         passive: true,
       });
       targetDocument.addEventListener('visibilitychange', resumeWhenVisible);
+      targetWindow.addEventListener('popstate', resumeOnNavigation);
 
       scheduleNextIdleTask();
     },

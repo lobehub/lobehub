@@ -6,6 +6,8 @@ import { Outlet, useRouteError } from 'react-router';
 
 import Loading from '@/components/Loading/BrandTextLoading';
 import AuthShell from '@/features/AuthShell';
+import SignIn from '@/routes/auth/signin';
+import SignUp from '@/routes/auth/signup';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
 
 // Local helper on purpose: @/utils/router's dynamicElement would pull SPAGlobalProvider/global store into the auth bundle
@@ -75,7 +77,10 @@ export const authRoutes: RouteObject[] = [
   {
     children: [
       {
-        element: lazyElement(() => import('@/routes/auth/signin')),
+        // Eagerly bundle the two primary auth entry routes into the auth SPA so
+        // `/signin` and `/signup` paint on the first render with zero lazy-chunk
+        // waterfall and zero fallback-to-form layout shift (CLS).
+        element: <SignIn />,
         path: 'signin',
       },
       {
@@ -83,7 +88,7 @@ export const authRoutes: RouteObject[] = [
         path: 'signin/:app',
       },
       {
-        element: lazyElement(() => import('@/routes/auth/signup')),
+        element: <SignUp />,
         path: 'signup',
       },
       {
@@ -141,7 +146,7 @@ export const authRoutes: RouteObject[] = [
     ],
     element: (
       <AuthShell>
-        <Suspense fallback={<Loading debugId="AuthRoutes" />}>
+        <Suspense fallback={<Loading debugId="AuthRoutes" fullScreen={false} />}>
           <Outlet />
         </Suspense>
       </AuthShell>

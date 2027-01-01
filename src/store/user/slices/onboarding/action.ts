@@ -59,7 +59,12 @@ export class OnboardingActionImpl {
       }),
     );
 
-    await this.#get().refreshUserState();
+    // Optimistic state already carries `finishedAt` and the DB write has committed;
+    // sync the full user state in the background so Skip/Finish doesn't wait on a
+    // second sequential `getUserState()` round-trip.
+    void Promise.resolve(this.#get().refreshUserState()).catch((error) => {
+      console.error('[Onboarding] background refreshUserState failed', error);
+    });
   };
 
   goToNextStep = (): void => {
@@ -97,7 +102,11 @@ export class OnboardingActionImpl {
       });
     });
 
-    await this.#get().refreshUserState();
+    // Sync server state in the background so step transitions don't stall on a
+    // second full `getUserState()` round-trip.
+    void Promise.resolve(this.#get().refreshUserState()).catch((error) => {
+      console.error('[Onboarding] background refreshUserState failed', error);
+    });
   };
 
   toggleInboxAgentDefaultPlugin = async (id: string, open?: boolean): Promise<void> => {

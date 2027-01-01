@@ -20,6 +20,10 @@ const styles = stylex.create({
     display: 'block',
     color: 'inherit',
   },
+  compact: {
+    height: 'auto',
+    minHeight: '360px',
+  },
   container: {
     '--brand-text-color': {
       default: 'var(--colorText, #1f1f1f)',
@@ -80,12 +84,20 @@ const styles = stylex.create({
 
 interface BrandTextLoadingProps {
   debugId: string;
+  /**
+   * When rendered inside a flex-centered container (such as `AuthContainer`),
+   * `100dvh` causes the container to collapse when the lazy route resolves (CLS).
+   * Pass `fullScreen={false}` to reserve a compact height instead.
+   */
+  fullScreen?: boolean;
 }
 
-const BrandTextLoading = ({ debugId }: BrandTextLoadingProps) => {
+const BrandTextLoading = ({ debugId, fullScreen = true }: BrandTextLoadingProps) => {
+  const containerProps = stylex.props(styles.container, !fullScreen && styles.compact);
+
   if (isCustomBranding)
     return (
-      <div {...stylex.props(styles.container)}>
+      <div {...containerProps}>
         <ContentLoading />
       </div>
     );
@@ -93,7 +105,7 @@ const BrandTextLoading = ({ debugId }: BrandTextLoadingProps) => {
   const showDebug = process.env.NODE_ENV === 'development' && debugId;
 
   return (
-    <div {...stylex.props(styles.container)}>
+    <div {...containerProps}>
       <div aria-label="Loading" role="status" {...stylex.props(styles.brand)}>
         <BrandLoading
           className={stylex.props(styles.brandLogo).className}

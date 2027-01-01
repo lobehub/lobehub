@@ -20,6 +20,9 @@ interface AuthThemeLiteProps extends PropsWithChildren {
 const AuthThemeLite = memo<AuthThemeLiteProps>(({ children, globalCDN }) => {
   return (
     <ConfigProvider
+      // Skip external CDN webfont + KaTeX CSS injection on auth pages: they arrive
+      // after first paint and cause a ~600ms LCP headline repaint on `/signin` and `/signup`.
+      enableCustomFonts={false}
       motion={m}
       config={{
         aAs: Link,
