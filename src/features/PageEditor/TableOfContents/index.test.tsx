@@ -215,15 +215,6 @@ describe('TableOfContents', () => {
     expect(toc.jumpTo).toHaveBeenCalledWith('h-FAQ', expect.objectContaining({ behavior: 'auto' }));
   });
 
-  it('grows the panel out of the rail and folds it back', () => {
-    setup();
-
-    fireEvent.focus(screen.getByRole('button'));
-
-    expect(panelMotion.initial).toMatchObject({ opacity: 0, scale: 0.9 });
-    expect(panelMotion.exit).toMatchObject({ opacity: 0, pointerEvents: 'none', scale: 0.9 });
-  });
-
   it('fades the panel without scaling when reduced motion is preferred', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)',

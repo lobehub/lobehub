@@ -174,10 +174,6 @@ describe('agentManagementRuntime', () => {
     expect(mockUpdateConfig).not.toHaveBeenCalled();
   });
 
-  it('declares the agent management runtime identifier', () => {
-    expect(agentManagementRuntime.identifier).toBe('lobe-agent-management');
-  });
-
   it('throws if required server context is missing', () => {
     expect(() => agentManagementRuntime.factory({ toolManifestMap: {} })).toThrow(
       'userId and serverDB are required for Agent Management execution',

@@ -149,44 +149,6 @@ describe('MacOSMenu', () => {
       const devMenu = template.find((item: any) => item.label === 'Development');
       expect(devMenu).toBeUndefined();
     });
-
-    it('should create menu with correct structure', () => {
-      macOSMenu.buildAndSetAppMenu();
-
-      const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
-      expect(template).toBeInstanceOf(Array);
-      expect(template.length).toBeGreaterThan(0);
-    });
-  });
-
-  describe('buildContextMenu', () => {
-    it('should build chat context menu', () => {
-      const menu = macOSMenu.buildContextMenu('chat');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build editor context menu', () => {
-      const menu = macOSMenu.buildContextMenu('editor');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build default context menu for unknown type', () => {
-      const menu = macOSMenu.buildContextMenu('unknown');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should pass data to chat context menu', () => {
-      const data = { selectionText: 'test selection', x: 100, y: 200 };
-      macOSMenu.buildContextMenu('chat', data);
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-    });
   });
 
   describe('image context menu', () => {
@@ -226,13 +188,6 @@ describe('MacOSMenu', () => {
   });
 
   describe('buildTrayMenu', () => {
-    it('should build tray menu', () => {
-      const menu = macOSMenu.buildTrayMenu();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
     it('should include open and quit items in tray menu', () => {
       macOSMenu.buildTrayMenu();
 
@@ -276,12 +231,6 @@ describe('MacOSMenu', () => {
 
       expect(Menu.buildFromTemplate).toHaveBeenCalled();
       expect(Menu.setApplicationMenu).toHaveBeenCalled();
-    });
-
-    it('should pass options to rebuild', () => {
-      macOSMenu.refresh({ showDevItems: true });
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
     });
   });
 

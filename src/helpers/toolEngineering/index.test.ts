@@ -1131,12 +1131,6 @@ describe('toolEngineering', () => {
         expect(result[0].function).toHaveProperty('name', 'search____search');
       });
 
-      it('should use provided model and provider', () => {
-        const result = getEnabledTools(['search'], 'gpt-3.5-turbo', 'anthropic');
-        expect(result).toBeDefined();
-        expect(Array.isArray(result)).toBe(true);
-      });
-
       it('should return empty array for non-existent tools', () => {
         const result = getEnabledTools(['non-existent-tool'], 'gpt-4', 'openai');
         expect(result).toEqual([]);

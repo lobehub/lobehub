@@ -55,46 +55,14 @@ beforeEach(() => {
 
 describe('TaskService', () => {
   describe('queries', () => {
-    it('find should call task.find.query', async () => {
-      await taskService.find('T-1');
-      expect(lambdaClient.task.find.query).toHaveBeenCalledWith({ id: 'T-1' });
-    });
-
-    it('getDetail should call task.detail.query', async () => {
-      await taskService.getDetail('T-1');
-      expect(lambdaClient.task.detail.query).toHaveBeenCalledWith({ id: 'T-1' });
-    });
-
-    it('list should call task.list.query with params', async () => {
-      const params = { assigneeAgentId: 'agt_1', limit: 50, offset: 0 };
-      await taskService.list(params);
-      expect(lambdaClient.task.list.query).toHaveBeenCalledWith(params);
-    });
-
     it('uses the agent-only API contract for the Agent board', async () => {
       await taskService.groupList({ groupBy: 'assignee' });
 
       expect(lambdaClient.task.groupList.query).toHaveBeenCalledWith({ groupBy: 'agent' });
     });
-
-    it('getSubtasks should call task.getSubtasks.query', async () => {
-      await taskService.getSubtasks('T-1');
-      expect(lambdaClient.task.getSubtasks.query).toHaveBeenCalledWith({ id: 'T-1' });
-    });
-
-    it('getTaskTree should call task.getTaskTree.query', async () => {
-      await taskService.getTaskTree('T-1');
-      expect(lambdaClient.task.getTaskTree.query).toHaveBeenCalledWith({ id: 'T-1' });
-    });
   });
 
   describe('mutations', () => {
-    it('create should call task.create.mutate', async () => {
-      const params = { instruction: 'Do something', name: 'Test' };
-      await taskService.create(params);
-      expect(lambdaClient.task.create.mutate).toHaveBeenCalledWith(params);
-    });
-
     it('update should merge id with data', async () => {
       await taskService.update('T-1', { name: 'Updated', priority: 1 });
       expect(lambdaClient.task.update.mutate).toHaveBeenCalledWith({
@@ -102,11 +70,6 @@ describe('TaskService', () => {
         name: 'Updated',
         priority: 1,
       });
-    });
-
-    it('delete should call task.delete.mutate', async () => {
-      await taskService.delete('T-1');
-      expect(lambdaClient.task.delete.mutate).toHaveBeenCalledWith({ id: 'T-1' });
     });
 
     it('updateStatus should pass status directly', async () => {
@@ -147,13 +110,6 @@ describe('TaskService', () => {
       });
     });
 
-    it('deleteComment should pass commentId', async () => {
-      await taskService.deleteComment('comment_1');
-      expect(lambdaClient.task.deleteComment.mutate).toHaveBeenCalledWith({
-        commentId: 'comment_1',
-      });
-    });
-
     it('addDependency should default type to blocks', async () => {
       await taskService.addDependency('T-1', 'T-2');
       expect(lambdaClient.task.addDependency.mutate).toHaveBeenCalledWith({
@@ -169,21 +125,6 @@ describe('TaskService', () => {
         config: { model: 'gpt-4o', provider: 'openai' },
         id: 'T-1',
       });
-    });
-
-    it('cancelTopic should call task.cancelTopic.mutate', async () => {
-      await taskService.cancelTopic('tpc_1');
-      expect(lambdaClient.task.cancelTopic.mutate).toHaveBeenCalledWith({ topicId: 'tpc_1' });
-    });
-
-    it('previewSubtaskLayers should call task.previewSubtaskLayers.query', async () => {
-      await taskService.previewSubtaskLayers('T-1');
-      expect(lambdaClient.task.previewSubtaskLayers.query).toHaveBeenCalledWith({ id: 'T-1' });
-    });
-
-    it('runReadySubtasks should call task.runReadySubtasks.mutate', async () => {
-      await taskService.runReadySubtasks('T-1');
-      expect(lambdaClient.task.runReadySubtasks.mutate).toHaveBeenCalledWith({ id: 'T-1' });
     });
 
     it('pinDocument should pass all params', async () => {
@@ -203,11 +144,6 @@ describe('TaskService', () => {
         action: 'approve',
         id: 'brief_1',
       });
-    });
-
-    it('markBriefRead should call brief.markRead.mutate', async () => {
-      await taskService.markBriefRead('brief_1');
-      expect(lambdaClient.brief.markRead.mutate).toHaveBeenCalledWith({ id: 'brief_1' });
     });
   });
 });

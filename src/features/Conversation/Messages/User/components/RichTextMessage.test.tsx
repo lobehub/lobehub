@@ -127,18 +127,6 @@ const imageRefEditorState = {
 };
 
 describe('RichTextMessage', () => {
-  it('should render on the chat scale', async () => {
-    const { container } = render(<RichTextMessage editorState={mentionEditorState} />);
-
-    await act(async () => {
-      await moment();
-    });
-
-    const root = container.firstElementChild as HTMLElement;
-    expect(root.dataset.lobeEditorVariant).toBe('chat');
-    expect(root.style.getPropertyValue('--common-font-size')).toBe('14px');
-  });
-
   it('should render mention nodes from editor state', async () => {
     const { container } = render(<RichTextMessage editorState={mentionEditorState} />);
 

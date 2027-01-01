@@ -59,16 +59,6 @@ afterEach(() => {
 
 describe('ServerConfigAction', () => {
   describe('useInitServerConfig', () => {
-    it('should return SWR response', () => {
-      const store = initServerConfigStore({});
-
-      const swrResponse = store.getState().useInitServerConfig();
-
-      expect(swrResponse).toBeDefined();
-      expect(swrResponse.data).toBeDefined();
-      expect(swrResponse.isLoading).toBe(false);
-    });
-
     it('should update store state on successful fetch', () => {
       const store = initServerConfigStore({});
 

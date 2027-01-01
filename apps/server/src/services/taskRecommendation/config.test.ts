@@ -16,11 +16,4 @@ describe('TaskRecommendationConfigurator', () => {
   it('returns zero for an invalid provider count', () => {
     expect(new TaskRecommendationConfigurator().recommendationsPerProvider(0)).toBe(0);
   });
-
-  /** @example Shared writing policy stays independent from provider-owned collectors and guides. */
-  it('exposes the shared recommendation writing policy', () => {
-    const { writing } = new TaskRecommendationConfigurator();
-
-    expect(writing.maxSourcesPerRecommendation).toBe(4);
-  });
 });

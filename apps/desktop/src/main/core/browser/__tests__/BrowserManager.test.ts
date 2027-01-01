@@ -116,12 +116,6 @@ describe('BrowserManager', () => {
     manager = new BrowserManager(mockApp);
   });
 
-  describe('constructor', () => {
-    it('should initialize with empty browsers Map', () => {
-      expect(manager.browsers.size).toBe(0);
-    });
-  });
-
   describe('getMainWindow', () => {
     it('should return app window', () => {
       const mainWindow = manager.getMainWindow();

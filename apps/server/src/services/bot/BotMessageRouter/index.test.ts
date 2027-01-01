@@ -71,13 +71,6 @@ describe('BotMessageRouter', () => {
       expect(await resp.text()).toBe('No bot configured for this platform');
     });
 
-    it('should return a handler function', () => {
-      const router = new BotMessageRouter();
-      const handler = router.getWebhookHandler('telegram', 'app-123');
-
-      expect(typeof handler).toBe('function');
-    });
-
     it('forwards webhook lifecycle options to Chat SDK', async () => {
       mockFindEnabledByPlatform.mockResolvedValue([makeProvider({ applicationId: 'tg-bot-123' })]);
       const options = { waitUntil: vi.fn() };

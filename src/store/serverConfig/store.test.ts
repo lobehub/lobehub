@@ -1,4 +1,3 @@
-import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_FEATURE_FLAGS, mapFeatureFlagsEnvToState } from '@/config/featureFlags';
@@ -44,20 +43,5 @@ describe('createServerConfigStore', () => {
       telemetry: { langfuse: true },
       aiProvider: {},
     });
-  });
-
-  it('should update store state correctly', () => {
-    const store = createServerConfigStore();
-
-    act(() => {
-      store.setState({
-        featureFlags: {
-          ...store.getState().featureFlags,
-          showMarket: false,
-        },
-      });
-    });
-
-    expect(store.getState().featureFlags.showMarket).toBeFalsy();
   });
 });

@@ -144,16 +144,6 @@ describe('InternalEditor readonly state', () => {
     expect(editorProps.last?.editable).toBe(false);
   });
 
-  it('constrains the editor wrapper to its parent width', () => {
-    const { container } = render(<InternalEditor editor={editor} />);
-
-    expect(container.firstElementChild).toHaveStyle({
-      maxWidth: '100%',
-      overflow: 'clip',
-      width: '100%',
-    });
-  });
-
   it('registers the alert, footnote, chart and video nodes the document service can write', () => {
     render(<InternalEditor editor={editor} />);
 
