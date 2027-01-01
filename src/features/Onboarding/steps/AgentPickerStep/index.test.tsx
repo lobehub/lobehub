@@ -9,6 +9,7 @@ import AgentPickerStep from './index';
 // base-ui Button needs a MotionProvider the app wires globally but the unit env
 // lacks; stub it to a native button so the assertions can run.
 
+const retry = vi.fn();
 const navigate = vi.fn();
 const finishOnboarding = vi.fn().mockResolvedValue(undefined);
 const installMarketplaceAgents = vi.fn().mockResolvedValue({
@@ -40,14 +41,19 @@ const templates: AgentTemplate[] = [
   },
 ];
 
-let swrReturn: { data: AgentTemplate[]; error?: unknown; isLoading: boolean } = {
+let swrReturn: {
+  data?: AgentTemplate[];
+  error?: unknown;
+  isLoading: boolean;
+  isValidating?: boolean;
+} = {
   data: templates,
   error: undefined,
   isLoading: false,
 };
 let searchParams = new URLSearchParams();
 
-vi.mock('swr', () => ({ default: () => swrReturn }));
+vi.mock('swr', () => ({ default: () => ({ ...swrReturn, mutate: retry }) }));
 
 vi.mock('react-router', () => ({
   useNavigate: () => navigate,
@@ -90,6 +96,7 @@ vi.mock('@/store/user/selectors', () => ({
 }));
 
 beforeEach(() => {
+  retry.mockReset().mockResolvedValue(templates);
   navigate.mockClear();
   finishOnboarding.mockClear();
   installMarketplaceAgents.mockClear();
@@ -104,9 +111,90 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe('AgentPickerStep', () => {
+  it.each(['rejected', 'undefined', 'empty'])(
+    'reports a failed retry (%s) and allows skipping',
+    async (result) => {
+      swrReturn = { error: new Error('offline'), isLoading: false };
+      if (result === 'rejected') retry.mockRejectedValueOnce(new Error('offline'));
+      else retry.mockResolvedValueOnce(result === 'empty' ? [] : undefined);
+      render(<AgentPickerStep onBack={vi.fn()} />);
+
+      expect(screen.getByText('agentMarketplace.picker.failedToLoad')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'agentPicker.retry' }));
+      expect(await screen.findByText('agentPicker.retryFailed')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'agentPicker.retry' })).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'agentPicker.skip' }));
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
+      expect(installMarketplaceAgents).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps retry visible while revalidating and shows the refreshed catalog on success', () => {
+    swrReturn = { error: new Error('offline'), isLoading: false };
+    const { rerender } = render(<AgentPickerStep onBack={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'agentPicker.retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    swrReturn = { ...swrReturn, isLoading: true, isValidating: true };
+    rerender(<AgentPickerStep onBack={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'agentPicker.retry' })).toBeDisabled();
+
+    swrReturn = { data: templates, isLoading: false };
+    rerender(<AgentPickerStep onBack={vi.fn()} />);
+    expect(screen.getByText('Code Reviewer')).toBeInTheDocument();
+    expect(screen.queryByText('agentPicker.retry')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty state without retry for a successful empty catalog', () => {
+    swrReturn = { data: [], isLoading: false };
+    render(<AgentPickerStep onBack={vi.fn()} />);
+    expect(screen.getByText('agentMarketplace.picker.empty')).toBeInTheDocument();
+    expect(screen.queryByText('agentPicker.retry')).not.toBeInTheDocument();
+  });
+
+  it('keeps cached templates on refresh errors and falls back to all when the active category disappears', () => {
+    swrReturn = { data: templates, error: new Error('offline'), isLoading: false };
+    const { rerender } = render(<AgentPickerStep onBack={vi.fn()} />);
+    expect(screen.queryByText('agentPicker.retry')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'agentMarketplace.category.engineering' }));
+    expect(screen.getByText('Code Reviewer')).toBeInTheDocument();
+    expect(screen.queryByText('Copywriter')).not.toBeInTheDocument();
+
+    swrReturn = { data: templates.slice(1), isLoading: false };
+    rerender(<AgentPickerStep onBack={vi.fn()} />);
+    expect(screen.getByText('Copywriter')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'agentPicker.allCategories' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it.each(['rejected', 'partial'])('finishes onboarding after a %s install', async (result) => {
+    if (result === 'rejected') {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      installMarketplaceAgents.mockRejectedValueOnce(new Error('offline'));
+    } else {
+      installMarketplaceAgents.mockResolvedValueOnce({
+        installedAgentIds: ['installed'],
+        skippedAgentIds: [],
+        summaries: [],
+      });
+    }
+    render(<AgentPickerStep onBack={vi.fn()} />);
+    fireEvent.click(screen.getByText('Code Reviewer'));
+    fireEvent.click(screen.getByText('Copywriter'));
+    fireEvent.click(screen.getByRole('button', { name: 'agentPicker.continue (2)' }));
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
+    expect(installMarketplaceAgents).toHaveBeenCalledWith(['t1', 't2']);
+    expect(finishOnboarding).toHaveBeenCalledTimes(1);
+  });
+
   it('renders an agent card for each template', () => {
     render(<AgentPickerStep onBack={vi.fn()} />);
     expect(screen.getByText('Code Reviewer')).toBeInTheDocument();
