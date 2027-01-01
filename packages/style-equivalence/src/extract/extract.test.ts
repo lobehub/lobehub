@@ -416,3 +416,34 @@ export const A = () => <div className={styles.root} />;
     expect(prelude).toContain('const { compact, loose } = METRICS;');
   });
 });
+
+describe('extractFile names read only inside JSX of a binding', () => {
+  it('lists a destructured prop that only a JSX value inside a spread reads as opaque', () => {
+    const code = `import { Sheet } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
+
+const styles = stylex.create({ sheet: { borderWidth: 0 } });
+
+export const Panel = ({ headerActions, isCollapsed }) => {
+  const collapseAction = <button />;
+  return (
+    <Sheet
+      {...{
+        className: stylex.props(styles.sheet).className,
+        headerActions: (
+          <>
+            {headerActions}
+            {collapseAction}
+          </>
+        ),
+        open: !isCollapsed,
+      }}
+    />
+  );
+};
+`;
+    const [element] = extractFile(code, 'a.tsx', options).elements;
+    expect(element.variables.map(({ name }) => name)).toEqual(['isCollapsed']);
+    expect(element.opaque).toEqual(['collapseAction', 'headerActions']);
+  });
+});

@@ -154,6 +154,11 @@ const unpairedEntry = (
           (readsThrough(expressions, variable.name) ? '__opaque' : 'undefined'));
     lines.push(`const ${variable.name} = ${value};`);
   }
+  for (const name of chain.flatMap((item) => item.opaque ?? [])) {
+    if (declared.has(name)) continue;
+    declared.add(name);
+    lines.push(`const ${name} = ${readsThrough(expressions, name) ? '__opaque' : 'undefined'};`);
+  }
   return `${JSON.stringify(key)}: () => { ${lines.join(' ')} return (${renderChain(chain, { exprOf: (binding) => binding.expr, layout, probed: new Set(), real: config.realComponents })}); }`;
 };
 
@@ -322,6 +327,11 @@ export const generateModule = (
             : `const ${variable.name} = ${readsThrough(expressions, variable.name) ? '__opaque' : 'undefined'};`,
         );
       }
+    for (const name of chain.flatMap((item) => item.opaque ?? [])) {
+      if (declared.has(name)) continue;
+      declared.add(name);
+      lines.push(`const ${name} = ${readsThrough(expressions, name) ? '__opaque' : 'undefined'};`);
+    }
     const target = entry.forward?.[side];
     const forwarded =
       entry.forward && element.bindings.find((item) => item.prop === entry.forward!.prop);
