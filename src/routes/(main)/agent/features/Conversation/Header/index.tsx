@@ -1,6 +1,8 @@
 'use client';
 
-import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import { AgentMigrationBadge, useAgentTransferJob } from '@/features/AgentTransferMigration';
@@ -28,108 +30,82 @@ import WorkingPanelToggle from './WorkingPanelToggle';
 // slots, which keep their own opaque backing for when content scrolls under.
 const FLOATING_HEADER_QUERY = '@container agent-chat-layout (min-width: 1200px)';
 
-const headerStyles = createStaticStyles(({ css }) => ({
-  container: css`
-    position: relative;
+const Q = FLOATING_HEADER_QUERY;
 
-    container-name: agent-conv-header;
-    container-type: inline-size;
-
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    background: ${cssVar.colorBgContainer};
-
-    ${FLOATING_HEADER_QUERY} {
-      pointer-events: none;
-
-      position: absolute;
-      z-index: 10;
-      inset-block-start: 0;
-      inset-inline: 0;
-
-      border-block-end: none;
-
-      background: transparent;
-    }
-  `,
-  leftContent: css`
-    overflow: hidden;
-    flex: 1 1 auto;
-    min-width: 0;
-    background: ${cssVar.colorBgContainer};
-
-    ${FLOATING_HEADER_QUERY} {
-      flex-grow: 0;
-
-      /* Keep the menu button clear of the rounded corners that clip it */
-      padding-inline-end: 4px;
-      border-radius: ${cssVar.borderRadius};
-    }
-  `,
-  rightContent: css`
-    background: ${cssVar.colorBgContainer};
-
-    ${FLOATING_HEADER_QUERY} {
-      border-radius: ${cssVar.borderRadius};
-    }
-  `,
-  slotLeft: css`
-    overflow: hidden;
-    flex: 1 1 auto;
-    min-width: 0;
-
-    ${FLOATING_HEADER_QUERY} {
-      pointer-events: auto;
-      overflow: visible;
-
-      /* Hug the title pill so the transparent middle stays click-through;
-         kept narrow so the floating pill covers less of the stream below */
-      flex-grow: 0;
-      max-width: 220px;
-    }
-  `,
+const headerStyles = stylex.create({
+  container: {
+    position: { default: 'relative', [Q]: 'absolute' },
+    containerName: 'agent-conv-header',
+    containerType: 'inline-size',
+    borderBlockEndWidth: { default: '1px', [Q]: 'medium' },
+    borderBlockEndStyle: { default: 'solid', [Q]: 'none' },
+    borderBlockEndColor: { default: cssVar.colorBorderSecondary, [Q]: 'currentcolor' },
+    backgroundColor: { default: cssVar.colorBgContainer, [Q]: 'transparent' },
+    backgroundImage: 'none',
+    pointerEvents: { default: null, [Q]: 'none' },
+    zIndex: { default: null, [Q]: 10 },
+    insetBlockStart: { default: null, [Q]: 0 },
+    insetInline: { default: null, [Q]: 0 },
+  },
+  leftContent: {
+    overflow: 'hidden',
+    flexGrow: { default: 1, [Q]: 0 },
+    flexShrink: 1,
+    flexBasis: 'auto',
+    minWidth: 0,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+    /* Keep the menu button clear of the rounded corners that clip it */
+    paddingInlineEnd: { default: null, [Q]: '4px' },
+    borderRadius: { default: null, [Q]: cssVar.borderRadius },
+  },
+  rightContent: {
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+    borderRadius: { default: null, [Q]: cssVar.borderRadius },
+  },
+  slotLeft: {
+    overflow: { default: 'hidden', [Q]: 'visible' },
+    /* Hug the title pill so the transparent middle stays click-through;
+       kept narrow so the floating pill covers less of the stream below */
+    flexGrow: { default: 1, [Q]: 0 },
+    flexShrink: 1,
+    flexBasis: 'auto',
+    minWidth: 0,
+    pointerEvents: { default: null, [Q]: 'auto' },
+    maxWidth: { default: null, [Q]: '220px' },
+  },
   // Migration chip, narrow/solid mode: in-flow at the head of the right-hand
   // action group, so it reads as a status alongside the actions and can never
   // collide with the (uncapped) title. Hidden once the header switches to
   // floating mode (the centered overlay takes over).
-  migrationChipInline: css`
-    flex-shrink: 0;
-
-    ${FLOATING_HEADER_QUERY} {
-      display: none;
-    }
-  `,
+  migrationChipInline: {
+    flexShrink: 0,
+    display: { default: null, [Q]: 'none' },
+  },
   // Migration chip, wide/floating mode: centered against the whole header row
   // (not the leftover space between slots, which skews with title width). The
   // wrapper is click-through; the chip re-enables its own pointer events.
   // Collisions can't happen here — the floating title pill is capped narrow.
-  migrationChipOverlay: css`
-    pointer-events: none;
-
-    position: absolute;
-    z-index: 11;
-    inset-block-start: 0;
-    inset-inline: 0;
-
-    display: none;
-    align-items: center;
-    justify-content: center;
-
-    height: ${sidebarRow.headerHeight};
-
-    ${FLOATING_HEADER_QUERY} {
-      display: flex;
-    }
-  `,
-  slotRight: css`
-    flex: 0 0 auto;
-    min-width: 0;
-
-    ${FLOATING_HEADER_QUERY} {
-      pointer-events: auto;
-    }
-  `,
-}));
+  migrationChipOverlay: {
+    pointerEvents: 'none',
+    position: 'absolute',
+    zIndex: 11,
+    insetBlockStart: 0,
+    insetInline: 0,
+    display: { default: 'none', [Q]: 'flex' },
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: sidebarRow.headerHeight,
+  },
+  slotRight: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    minWidth: 0,
+    pointerEvents: { default: null, [Q]: 'auto' },
+  },
+});
 
 interface HeaderProps {
   /**
@@ -159,14 +135,14 @@ const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
   const withAvatar = splitView || !!showAgentAvatar;
 
   return (
-    <div className={headerStyles.container}>
+    <div {...stylex.props(headerStyles.container)}>
       <NavHeader
         left={
           <Flexbox
             allowShrink
             horizontal
             align={'center'}
-            className={headerStyles.leftContent}
+            className={stylex.props(headerStyles.leftContent).className}
             gap={4}
           >
             {withAvatar && agentId && <AgentAvatarLink agentId={agentId} />}
@@ -175,9 +151,14 @@ const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
           </Flexbox>
         }
         right={
-          <Flexbox horizontal align={'center'} className={headerStyles.rightContent} gap={4}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={stylex.props(headerStyles.rightContent).className}
+            gap={4}
+          >
             {transferJob && agentId && (
-              <div className={headerStyles.migrationChipInline}>
+              <div {...stylex.props(headerStyles.migrationChipInline)}>
                 <AgentMigrationBadge agentId={agentId} />
               </div>
             )}
@@ -192,12 +173,12 @@ const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
           </Flexbox>
         }
         slotClassNames={{
-          left: headerStyles.slotLeft,
-          right: headerStyles.slotRight,
+          left: stylex.props(headerStyles.slotLeft).className,
+          right: stylex.props(headerStyles.slotRight).className,
         }}
       />
       {transferJob && agentId && (
-        <div className={headerStyles.migrationChipOverlay}>
+        <div {...stylex.props(headerStyles.migrationChipOverlay)}>
           <AgentMigrationBadge agentId={agentId} />
         </div>
       )}

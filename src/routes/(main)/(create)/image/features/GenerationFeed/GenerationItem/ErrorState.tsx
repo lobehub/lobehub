@@ -1,6 +1,7 @@
 'use client';
 
 import { Block, Center, cssVar, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ImageOffIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +13,7 @@ import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
 
 import { ActionButtons } from './ActionButtons';
 import { toImageSceneModerationKey } from './imageSceneModerationKey';
+import { generationItemMarker } from './markers.stylex';
 import { styles } from './styles';
 import { type ErrorStateProps } from './types';
 import { getThumbnailMaxWidth } from './utils';
@@ -146,7 +148,7 @@ export const ErrorState = memo<ErrorStateProps>(
     return (
       <Block
         align={'center'}
-        className={styles.placeholderContainer}
+        className={stylex.props(generationItemMarker, styles.placeholderContainer).className}
         justify={'center'}
         padding={16}
         variant={'filled'}
