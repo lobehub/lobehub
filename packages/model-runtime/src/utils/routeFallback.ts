@@ -1,8 +1,7 @@
-import { toRecord } from './object';
-
 import { getErrorCodeSpec } from '../errors/specs';
 import { AgentRuntimeErrorType } from '../types/error';
 import { isErrorCausedByContentFilter } from './isErrorCausedByContentFilter';
+import { toRecord } from './object';
 
 const FALLBACK_STATUS_CODES = new Set([401, 403, 404, 408, 409, 423, 425, 429]);
 const FALLBACK_ERROR_CODES = new Set([
@@ -51,6 +50,10 @@ const FALLBACK_MESSAGE_PATTERNS = [
 
 const IMAGE_DECODING_MESSAGE_PATTERNS = [
   'failed to decode image data',
+  'image_decode_failed',
+  'invalid image data',
+  'invalid image or video input',
+  'the image format could not be determined',
   'unable to process input image',
 ];
 
