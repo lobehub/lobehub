@@ -1,6 +1,7 @@
 'use client';
 
 import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
+import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import type { ConversationContext, TaskDetailActivity } from '@lobechat/types';
 import type { DropdownItem } from '@lobehub/ui';
 import {
@@ -31,6 +32,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { isDesktop } from '@/const/version';
 import ChatList from '@/features/Conversation/ChatList';
 import { ConversationProvider } from '@/features/Conversation/ConversationProvider';
 import { TaskCardScopeProvider } from '@/features/Conversation/Markdown/plugins/Task';
@@ -64,9 +66,19 @@ import TaskAcceptanceWaitNotice from '../TaskAcceptanceWaitNotice';
 import FeedbackInput from './FeedbackInput';
 
 const SHARE_ICON_SIZE = { blockSize: 32, size: 16 } as const;
-const DEFAULT_PANEL_HEIGHT = 'min(640px, calc(100dvh - 16px))';
+
+// The panel floats 8px inside the viewport on every edge it touches, and the
+// desktop window's title bar (drag region + the window controls sitting at its
+// right end) owns the top `TITLE_BAR_HEIGHT` px. The panel is portalled onto
+// the window, so without this reserve an expanded panel's header actions land
+// straight on top of the minimize / maximize / close buttons.
+const TITLE_BAR_RESERVE = isDesktop ? TITLE_BAR_HEIGHT : 0;
+/** Viewport inset the panel has to keep clear: 8px on both ends, plus the title bar. */
+const PANEL_VIEWPORT_INSET = 16 + TITLE_BAR_RESERVE;
+
+const DEFAULT_PANEL_HEIGHT = `min(640px, calc(100dvh - ${PANEL_VIEWPORT_INSET}px))`;
 const DEFAULT_PANEL_WIDTH = 640;
-const EXPANDED_PANEL_HEIGHT = 'calc(100dvh - 16px)';
+const EXPANDED_PANEL_HEIGHT = `calc(100dvh - ${PANEL_VIEWPORT_INSET}px)`;
 const EXPANDED_PANEL_WIDTH = 'min(960px, calc(100vw - 16px))';
 
 /** Identifies the conversation and optional Task activity hosted by a run drawer. */
@@ -464,8 +476,8 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
           background: cssVar.colorBgContainer,
           // Leave room for whatever the panel reserves when it yields the
           // bottom edge to a toast; the library's own cap assumes a 16px
-          // offset and this panel sits at 8.
-          maxHeight: 'calc(100dvh - 16px - var(--floating-panel-reserve-block-end, 0px))',
+          // offset and this panel sits at 8 — plus the desktop title bar band.
+          maxHeight: `calc(100dvh - ${PANEL_VIEWPORT_INSET}px - var(--floating-panel-reserve-block-end, 0px))`,
         },
         title: {
           boxSizing: 'border-box',
