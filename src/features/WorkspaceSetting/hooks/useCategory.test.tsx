@@ -58,14 +58,6 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <Provider createStore={() => initServerConfigStore({})}>{children}</Provider>
 );
 
-const wrapperWithMcpEvents = ({ children }: { children: ReactNode }) => (
-  <Provider
-    createStore={() => initServerConfigStore({ featureFlags: { enableWebhook: true } as never })}
-  >
-    {children}
-  </Provider>
-);
-
 const initialUserStoreState = useUserStore.getState();
 
 const getItemKeys = () => {
@@ -153,16 +145,12 @@ describe('workspace settings useCategory', () => {
     expect(keys.indexOf(WorkspaceSettingsGroupKey.Subscription)).toBe(
       keys.indexOf(WorkspaceSettingsGroupKey.General) + 1,
     );
-    const { result: withConnection } = renderHook(() => useWorkspaceSettingCategory(), {
-      wrapper: wrapperWithMcpEvents,
-    });
-    const orderedKeys = withConnection.current.map((group) => group.key);
     // Runtime sits under the Agent group that uses it, before Connection.
-    expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource)).toBe(
-      orderedKeys.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
+    expect(keys.indexOf(WorkspaceSettingsGroupKey.Resource)).toBe(
+      keys.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
     );
-    expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Connection)).toBe(
-      orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource) + 1,
+    expect(keys.indexOf(WorkspaceSettingsGroupKey.Connection)).toBe(
+      keys.indexOf(WorkspaceSettingsGroupKey.Resource) + 1,
     );
     expect(resourceGroup?.items.map((item) => item.key)).toEqual([
       WorkspaceSettingsTabs.Devices,
@@ -198,7 +186,7 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Invoices,
     ]);
 
-    const connectionGroup = withConnection.current.find(
+    const connectionGroup = result.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.Connection,
     );
 
@@ -362,27 +350,20 @@ describe('workspace settings useCategory account set', () => {
 });
 
 describe('workspace settings useCategory automations', () => {
-  const connectionKeys = (withFlag: boolean) => {
-    const { result } = renderHook(() => useWorkspaceSettingCategory(), {
-      wrapper: withFlag ? wrapperWithMcpEvents : wrapper,
-    });
+  const connectionKeys = () => {
+    const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
 
     return result.current
       .find((group) => group.key === WorkspaceSettingsGroupKey.Connection)
       ?.items.map((item) => item.key);
   };
 
-  // Unreleased: the tab follows the `webhook` flag (LOBE-UX-015).
-  it('hides Automations while MCP Events is off, keeping the MCP shortcut', () => {
-    expect(connectionKeys(false)).toEqual([WorkspaceSettingsTabs.Mcp]);
-  });
-
   // Every role sees it: the list is how members learn what fires shared agents.
   it('lists MCP before Automations and Webhooks for every role', () => {
     mocks.canCreateContent = false;
     mocks.canManageWorkspace = false;
     mocks.canViewBilling = false;
-    const keys = connectionKeys(true) ?? [];
+    const keys = connectionKeys() ?? [];
 
     // Connectors moved to the Marketplace (`/:slug/marketplace/connector`).
     expect(keys).not.toContain(WorkspaceSettingsTabs.Connector);

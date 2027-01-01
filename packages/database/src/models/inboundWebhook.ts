@@ -23,13 +23,11 @@ import {
   desc,
   eq,
   getTableColumns,
-  gt,
   inArray,
   isNull,
   lt,
   lte,
   ne,
-  or,
   sql,
 } from 'drizzle-orm';
 import { z } from 'zod';
@@ -581,14 +579,10 @@ export class InboundWebhookModel {
     return { row: toView(row), secret: (await resolvedGateKeeper.decrypt(row.secret)).plaintext };
   };
 
-  /**
-   * Rows due for maintenance, earliest first. `after` continues from the last row of a previous
-   * page, so a caller that skips rows can still reach the ones behind them.
-   */
+  /** Rows due for maintenance, earliest first. */
   static queryMaintenance = async (
     db: LobeChatDatabase,
     limit = 100,
-    after?: { id: string; nextMaintenanceAt: Date },
   ): Promise<InboundWebhookView[]> => {
     const rows = await db
       .select(viewColumns)
@@ -597,43 +591,11 @@ export class InboundWebhookModel {
         and(
           lte(inboundWebhooks.nextMaintenanceAt, new Date()),
           inArray(inboundWebhooks.status, ['active', 'error', 'deleting']),
-          after
-            ? or(
-                gt(inboundWebhooks.nextMaintenanceAt, after.nextMaintenanceAt),
-                and(
-                  eq(inboundWebhooks.nextMaintenanceAt, after.nextMaintenanceAt),
-                  gt(inboundWebhooks.id, after.id),
-                ),
-              )
-            : undefined,
         ),
       )
       .orderBy(inboundWebhooks.nextMaintenanceAt, inboundWebhooks.id)
       .limit(limit);
     return rows.map(validateView);
-  };
-
-  /**
-   * Push still-due rows to `until`, for rows a sweep cannot act on yet (their owner switched the
-   * feature off), so they stop filling the front of every scan. A row someone rescheduled since,
-   * or one being deleted, is left alone.
-   */
-  static deferMaintenance = async (
-    db: LobeChatDatabase,
-    ids: string[],
-    until: Date,
-  ): Promise<void> => {
-    if (!ids.length) return;
-    await db
-      .update(inboundWebhooks)
-      .set({ nextMaintenanceAt: until })
-      .where(
-        and(
-          inArray(inboundWebhooks.id, ids),
-          inArray(inboundWebhooks.status, ['active', 'error']),
-          lte(inboundWebhooks.nextMaintenanceAt, new Date()),
-        ),
-      );
   };
 
   /** Members of the workspace who have not left it. */

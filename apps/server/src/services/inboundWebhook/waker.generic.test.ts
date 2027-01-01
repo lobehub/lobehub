@@ -22,7 +22,6 @@ const boundary = vi.hoisted(() => ({
   canUse: vi.fn(),
   channelDeliveryAvailable: vi.fn(() => false),
   reportHook: vi.fn<typeof RunDelivery.createWebhookChannelReportHook>(),
-  enabled: vi.fn(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
@@ -41,7 +40,6 @@ vi.mock('@/business/server/channel/runDelivery', async (importOriginal) => {
 vi.mock('@/business/server/channel/deliveryChannels', () => ({
   visibleDeliveryChannels: boundary.visibleChannels,
 }));
-vi.mock('./featureGate', () => ({ isWebhookEnabled: boundary.enabled }));
 vi.mock('@/server/services/resourcePermission', () => ({
   canPerformResourceAction: boundary.canUse,
   getResourceMeta: async () => ({
@@ -121,7 +119,6 @@ beforeEach(async () => {
   vi.clearAllMocks();
   runs = 0;
   order = 0;
-  boundary.enabled.mockResolvedValue(true);
   boundary.canUse.mockResolvedValue(true);
   boundary.channelDeliveryAvailable.mockReturnValue(false);
   boundary.reportHook.mockReset();
@@ -333,15 +330,6 @@ describe('generic webhook wakes', () => {
     });
     for (const [params] of execute.mock.calls)
       expect(params.userInterventionConfig?.approvalMode).not.toBe('headless');
-  });
-
-  it('records calls but wakes nothing while the feature is off for the owner', async () => {
-    await seedWebhook();
-    await seedSignal();
-    boundary.enabled.mockResolvedValue(false);
-    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'ignored' });
-    expect(execute).not.toHaveBeenCalled();
-    expect(await signalRows()).toMatchObject([{ error: 'feature_disabled', status: 'ignored' }]);
   });
 
   it('settles what was waiting when the webhook is paused, instead of running it', async () => {

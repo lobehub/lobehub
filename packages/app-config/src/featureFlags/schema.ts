@@ -91,14 +91,6 @@ export const FeatureFlagsSchema = z.object({
   next_message_suggestion: FeatureFlagValue.optional(),
 
   /**
-   * Inbound webhooks wake Agents: MCP Events subscriptions, generic webhooks (the Agent Profile
-   * Webhook tab) and the Automations lists. Off: deliveries are still verified, stored and
-   * acknowledged, but run nothing, and the subscription tools, the Webhook and Automations
-   * entries are hidden. Array values are user ids.
-   */
-  webhook: FeatureFlagValue.optional(),
-
-  /**
    * Shows every agent's own knowledge base in the library, the agent profile and the
    * conversation sidebar, and gives agents one tool for documents and knowledge bases instead
    * of two. On by default. Off: the libraries stay hidden and agents keep the two tools; their
@@ -246,7 +238,6 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   next_message_suggestion: isDev,
 
   // Off until an admin publishes a user allowlist or flips it to true.
-  webhook: false,
   agent_knowledge_space: true,
 
   // Off until an admin publishes a user allowlist or flips it to true.
@@ -322,7 +313,8 @@ export const mapFeatureFlagsEnvToState = (
     enableDashboard: evaluateFeatureFlag(config.dashboard, userId, 'dashboard'),
     // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
     enableMcpApps: true,
-    enableWebhook: evaluateFeatureFlag(config.webhook, userId, 'webhook'),
+    // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
+    enableWebhook: true,
     enableAgentKnowledgeSpace: evaluateFeatureFlag(
       config.agent_knowledge_space,
       userId,

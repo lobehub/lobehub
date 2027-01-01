@@ -25,8 +25,7 @@ interface RouterTestContext {
   workspaceRole?: string;
 }
 
-const { checkClaims, enabled, gateKeeper, maintain, teardown } = vi.hoisted(() => ({
-  enabled: vi.fn(),
+const { checkClaims, gateKeeper, maintain, teardown } = vi.hoisted(() => ({
   checkClaims: new Map<string, number>(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
@@ -37,7 +36,6 @@ const { checkClaims, enabled, gateKeeper, maintain, teardown } = vi.hoisted(() =
   teardown:
     vi.fn<(ctx: { model: InboundWebhookModel; row: InboundWebhookView }) => Promise<void>>(),
 }));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({ isWebhookEnabled: enabled }));
 
 // Exercise the real router and DB while replacing platform authentication with a bounded test context.
 vi.mock('@/libs/trpc/lambda', async () => {
@@ -75,7 +73,6 @@ const fakeKind = () => ({
   canCheck: true,
   expiresAt: (row: InboundWebhookView) =>
     row.kind === 'mcp_events' ? (row.state.refreshBefore ?? null) : null,
-  isEnabled: enabled,
   maintain,
   source: (row: InboundWebhookView) =>
     row.kind === 'mcp_events'
@@ -84,7 +81,6 @@ const fakeKind = () => ({
   teardown,
 });
 vi.mock('@/server/services/inboundWebhook/kinds', () => ({
-  createKindGate: () => async () => true,
   getInboundWebhookKind: vi.fn(() => fakeKind()),
   INBOUND_WEBHOOK_SIGNAL_SOURCES: ['mcp-events', 'webhook'],
 }));
@@ -178,7 +174,6 @@ const seed = async (
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  enabled.mockResolvedValue(true);
   checkClaims.clear();
   maintain.mockReset().mockImplementation(async ({ model, row }) => {
     await model.update(row.id, { status: 'active', lastError: null });
@@ -199,34 +194,19 @@ afterEach(async () => {
 });
 
 describe('inboundWebhook tRPC resource contract', () => {
-  it('rejects checks for a disabled subscription owner before contacting the server or consuming cooldown', async () => {
-    const row = await seed({ workspaceId });
-    enabled.mockImplementation(async (userId: string) => userId !== creator);
-    await expect(scoped('admin', colleague).check({ id: row.id })).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-      message: 'MCP Events is disabled for this subscription owner.',
-    });
-    expect(enabled).toHaveBeenCalledExactlyOnceWith(creator);
-    expect(maintain).not.toHaveBeenCalled();
-    expect(checkClaims.size).toBe(0);
-  });
-
-  it('keeps listing and deletion available while the subscription owner flag is disabled', async () => {
+  it('deletes a listed row and tears it down, without checking it', async () => {
     const row = await seed();
-    enabled.mockResolvedValue(false);
     expect((await caller().list()).map((item) => item.id)).toEqual([row.id]);
     await expect(caller().delete({ id: row.id })).resolves.toEqual({ success: true });
     expect(teardown).toHaveBeenCalledOnce();
     expect(maintain).not.toHaveBeenCalled();
   });
 
-  it('uses the enabled creator flag even when the checking workspace admin is disabled', async () => {
+  it("lets a workspace admin check a colleague's row", async () => {
     const row = await seed({ workspaceId });
-    enabled.mockImplementation(async (userId: string) => userId === creator);
     await expect(scoped('admin', colleague).check({ id: row.id })).resolves.toMatchObject({
       id: row.id,
     });
-    expect(enabled).toHaveBeenCalledExactlyOnceWith(creator);
     expect(maintain).toHaveBeenCalledOnce();
   });
 

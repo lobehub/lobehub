@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   resolveDefaultChannelDelivery: vi.fn(),
   capability: vi.fn(),
   create: vi.fn(),
-  enabled: vi.fn(),
   fresh: vi.fn(),
   limits: vi.fn(),
   links: vi.fn(),
@@ -123,9 +122,6 @@ vi.mock('@/server/services/connector/tokens', () => ({
   ensureFreshConnectorToken: mocks.fresh,
   ensureFreshLinkToken: async (_connector: unknown, link: unknown) => link,
 }));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: mocks.enabled,
-}));
 vi.mock('@/server/services/mcp', () => ({
   mcpService: {
     getEventsCapability: mocks.capability,
@@ -197,7 +193,6 @@ beforeEach(() => {
   mocks.rows.clear();
   mocks.agentExists.mockResolvedValue(true);
   mocks.topic.mockResolvedValue({ id: 'topic', agentId: 'agent' });
-  mocks.enabled.mockResolvedValue(true);
   mocks.resolve.mockResolvedValue([connector()]);
   mocks.resolveAll.mockResolvedValue([connector()]);
   mocks.publicConnector.mockResolvedValue(connector());
@@ -234,23 +229,6 @@ afterEach(() => {
 });
 
 describe('MCP event subscription service scope', () => {
-  it('rejects every API while the feature is disabled', async () => {
-    mocks.enabled.mockResolvedValue(false);
-    await expect(
-      service().listEventTypes({ agentId: 'agent', topicId: 'topic' }),
-    ).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    await expect(service().subscribeEvent(args)).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    await expect(service().listSubscriptions(args)).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    expect(mocks.resolve).not.toHaveBeenCalled();
-    expect(mocks.subscribe).not.toHaveBeenCalled();
-  });
-
   it('rejects an inaccessible agent or a topic owned by another agent', async () => {
     mocks.agentExists.mockResolvedValueOnce(false);
     await expect(

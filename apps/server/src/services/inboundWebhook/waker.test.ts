@@ -26,7 +26,6 @@ import { classifyWakeError, wakeInboundWebhook } from './waker';
 
 const boundary = vi.hoisted(() => ({
   canUse: vi.fn(),
-  enabled: vi.fn(),
   unsubscribe: vi.fn(),
   subscribe: vi.fn(),
   listEvents: vi.fn(),
@@ -34,9 +33,6 @@ const boundary = vi.hoisted(() => ({
     encrypt: async (value: string) => `cipher:${value}`,
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
   },
-}));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: boundary.enabled,
 }));
 vi.mock('@/server/services/resourcePermission', () => ({
   canPerformResourceAction: boundary.canUse,
@@ -108,7 +104,6 @@ const signalRows = () =>
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  boundary.enabled.mockResolvedValue(true);
   boundary.canUse.mockResolvedValue(true);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   boundary.unsubscribe.mockResolvedValue({});

@@ -49,7 +49,6 @@ const { go, policy, state } = vi.hoisted(() => {
   };
 });
 vi.mock('@/server/services/goAgentRuntime/turn/followUps', () => ({ turnFollowUps: () => go }));
-vi.mock('./featureGate', () => ({ isWebhookEnabled: async () => true }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: {
     initWithEnvKey: async () => ({

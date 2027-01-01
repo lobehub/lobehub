@@ -2,9 +2,7 @@
 
 import { Button, Center, Empty, Flexbox, Text } from '@lobehub/ui';
 import { PlusIcon, WebhookIcon } from 'lucide-react';
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import urlJoin from 'url-join';
 
 import WebhookPlanUpgrade from '@/business/client/features/WebhookPlanUpgrade';
 import AsyncBoundary from '@/components/AsyncBoundary';
@@ -14,8 +12,6 @@ import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/Ag
 import ExecutionReadinessBanner from '@/features/ExecutionTargetPicker/ExecutionReadinessBanner';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { planLimitTitle, useWebhookPlanLimit } from './planLimit';
 import PlanLimitNotice from './PlanLimitNotice';
@@ -39,9 +35,6 @@ interface AgentWebhookProps {
 const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
   // The `agent` namespace loads lazily; painting before it arrives would show raw keys.
   const { t, ready } = useTranslation('agent');
-  const navigate = useWorkspaceAwareNavigate();
-  const enabled = useServerConfigStore(serverConfigSelectors.enableWebhook);
-  const configLoaded = useServerConfigStore((s) => s.serverConfigLoaded);
   const { addRow, data, error, isLoading, reload, removeRow, replaceRow } =
     useAgentWebhooks(agentId);
   // A failed read holds nothing back: the server still refuses the creation, with the reason.
@@ -53,14 +46,7 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
   const rows = data ?? [];
   // A read-only member creates nothing here, so the plan is not their concern.
   const blocked = disabled ? undefined : planLimit;
-  // Until the server config loads, the flag reads as its default, not as the deployment's answer.
-  const unavailable = configLoaded && !enabled;
 
-  useEffect(() => {
-    if (unavailable) navigate(urlJoin('/agent', agentId, 'profile'), { replace: true });
-  }, [agentId, navigate, unavailable]);
-
-  if (unavailable) return null;
   if (!ready) return <PageSkeleton />;
 
   const create = () =>
