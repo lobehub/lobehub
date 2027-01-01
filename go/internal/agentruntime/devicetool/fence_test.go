@@ -31,6 +31,7 @@ func TestAVisitorOnACloudMachineWorksBehindTheFence(t *testing.T) {
 		"searchFiles":      {`{"keywords":"a"}`, `{"keywords":"a","scope":"/work"}`},
 		"grepContent":      {`{"pattern":"a"}`, `{"pattern":"a","scope":"/work"}`},
 		"globFiles":        {`{"pattern":"a"}`, `{"pattern":"a","scope":"/work"}`},
+		"executeCode":      {`{"code":"print(1)"}`, `{"code":"print(1)","cwd":"/work"}`},
 		"getCommandOutput": {`{"shell_id":"s"}`, `{"shell_id":"s"}`},
 		"killCommand":      {`{"shell_id":"s"}`, `{"shell_id":"s"}`},
 		"runCommand": {`{"command":"cat other/a","sandbox":false,"sandboxRoot":"/"}`, `{"command":"cat other/a","topicId":"tpc","agentId":"agt",` +

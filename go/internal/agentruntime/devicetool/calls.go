@@ -28,7 +28,7 @@ const (
 
 // The calls of the builtin device tools. A run may offer fewer of them.
 var builtins = map[string][]string{
-	localSystem: {"readFile", "searchFiles", "moveFiles", "writeFile", "editFile", "runCommand", "getCommandOutput", "killCommand", "grepContent", "globFiles"},
+	localSystem: {"readFile", "searchFiles", "moveFiles", "writeFile", "editFile", "runCommand", "executeCode", "getCommandOutput", "killCommand", "grepContent", "globFiles"},
 	browser:     {"navigate", "snapshot", "click", "fill", "press", "scroll", "setViewport", "screenshot", "readPage", "listTabs", "switchTab", "closeTab"},
 	computerUse: {"runCommand"},
 	// A call from before the tool had its name.
@@ -38,7 +38,7 @@ var builtins = map[string][]string{
 // directoryKey is the argument that carries the working directory. Other calls
 // take none.
 var directoryKey = map[string]string{
-	"editFile": "cwd", "moveFiles": "cwd", "readFile": "cwd", "runCommand": "cwd", "writeFile": "cwd",
+	"editFile": "cwd", "executeCode": "cwd", "moveFiles": "cwd", "readFile": "cwd", "runCommand": "cwd", "writeFile": "cwd",
 	"globFiles": "scope", "grepContent": "scope", "searchFiles": "scope",
 }
 
