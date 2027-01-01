@@ -40,7 +40,7 @@ describe('createNativeStreaming', () => {
   afterEach(() => vi.useRealTimers());
 
   const make = () => {
-    const viewers = { air: { grantedAt: 1, hash: 'h', name: 'Air' } };
+    const viewers = { air: { grantedAt: 1, hash: 'h', name: 'Air', publicKey: 'k' } };
     const deps = {
       appVersion: '2.4.0',
       authorize: vi.fn(async (_viewer: string, _name: string, _credential?: string) => ({
@@ -136,7 +136,9 @@ describe('createNativeStreaming', () => {
       granted: true,
     });
     expect(deps.authorize).toHaveBeenCalledWith('air', 'Air', undefined);
-    expect(setViewers).toHaveBeenLastCalledWith({ air: { grantedAt: 1, hash: 'h', name: 'Air' } });
+    expect(setViewers).toHaveBeenLastCalledWith({
+      air: { grantedAt: 1, hash: 'h', name: 'Air', publicKey: 'k' },
+    });
   });
 
   it('hands the helper the unattended viewers again when they change, so a revoked one is out', () => {

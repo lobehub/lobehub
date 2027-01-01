@@ -65,6 +65,17 @@ const dialog = {
   'screenCaptureAccess.title': 'Screen Recording Permission Required',
   'streamingConsent.allow': 'Allow',
   'streamingConsent.always': 'Always Allow This Device',
+  'streamingConsent.changedDetail':
+    'This device now identifies itself with a different key. If it was reinstalled, that is expected; otherwise someone may be pretending to be it. Allow only if the viewer’s screen shows {{code}}.',
+  'streamingConsent.changedMessage': '{{viewer}} has a new identity',
+  'streamingConsent.changedTitle': 'Device Identity Changed',
+  'streamingConsent.codeDetail':
+    'Allow {{viewer}} from now on only if its screen shows the same six digits.',
+  'streamingConsent.codeMatch': 'They Match',
+  'streamingConsent.codeMessage': 'Does the viewer show {{code}}?',
+  'streamingConsent.codeMismatch': 'They Don’t Match',
+  'streamingConsent.confirmDetail':
+    'The viewer is checking this device’s identity. Allow only if its screen shows {{code}}.',
   'streamingConsent.deny': 'Deny',
   'streamingConsent.detail':
     'They will see everything on your main display and can use your mouse and keyboard. Windows they open on their own may be moved to a hidden display while they view, and are put back when they finish. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
@@ -73,6 +84,8 @@ const dialog = {
   'streamingConsent.message': '{{viewer}} wants to view and control this Mac’s screen',
   'streamingConsent.messagePc': '{{viewer}} wants to view and control this PC’s screen',
   'streamingConsent.title': 'Screen Streaming Request',
+  'streamingConsent.unverifiedDetail':
+    'This device’s identity can’t be verified, usually because it runs an older LobeHub. It can be allowed this time only.',
   'streamingLocalNetwork.body':
     'LobeHub on this Mac can’t reach the local network. Click to fix it.',
   'streamingLocalNetwork.detail':

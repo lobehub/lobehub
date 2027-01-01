@@ -70,6 +70,8 @@ export class ViewerBridge {
   });
 
   private closed = false;
+  /** Presented in the hello; the main process hands it over once the publisher proved who it is. */
+  private unattendedCredential?: string;
 
   private readonly files = new FileSender({
     available: () => this.session.filesOpen,
@@ -124,6 +126,14 @@ export class ViewerBridge {
       signaling: options.signaling,
     });
     port.on('message', (event) => this.onWindowMessage(event.data as ViewerToHostMessage));
+  }
+
+  /**
+   * The credential to present. It arrives with the checked offer, so before the control channel
+   * opens and the hello goes out.
+   */
+  setUnattendedCredential(credential: string) {
+    this.unattendedCredential = credential;
   }
 
   get receivedUnits() {
@@ -240,7 +250,7 @@ export class ViewerBridge {
       type: 'hello',
       viewerName: this.hello.viewerName,
       viewport: this.hello.viewport,
-      unattendedCredential: this.options.unattendedCredential,
+      unattendedCredential: this.unattendedCredential ?? this.options.unattendedCredential,
     });
     // Usually chosen before the channel opened, and ahead of the source the viewer picks next.
     if (this.quality) this.session.sendControl(this.quality);

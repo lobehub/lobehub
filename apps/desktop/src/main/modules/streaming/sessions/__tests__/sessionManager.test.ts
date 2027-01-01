@@ -480,7 +480,13 @@ describe('StreamingSessionManager', () => {
         viewerName: 'Air',
       });
       await flush();
-      expect(authorizeDesktop).toHaveBeenCalledWith('laptop', 'Air', 'old');
+      expect(authorizeDesktop).toHaveBeenCalledWith(
+        'laptop',
+        'Air',
+        'old',
+        { status: 'unsigned' },
+        expect.any(Function),
+      );
       expect(hosts[0].commands.at(-1)).toEqual({
         credential: 'cred',
         granted: true,
@@ -510,7 +516,7 @@ describe('StreamingSessionManager', () => {
       });
     });
 
-    it('presents and keeps the credential of each publisher as the viewer', () => {
+    it('presents and keeps the credential of each publisher as the viewer without identities', () => {
       const saved: Array<[string, string]> = [];
       const local = open({
         viewerCredentials: {

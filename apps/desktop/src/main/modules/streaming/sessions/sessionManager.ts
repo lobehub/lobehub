@@ -8,7 +8,7 @@ import type {
 } from '@lobechat/device-gateway-client';
 import type { MessagePortMain } from 'electron';
 
-import type { DesktopConsentResult } from '../consent/desktopConsent';
+import type { ConsentIdentity, DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { HostCommand, HostEvent, PublishingSource } from '../host/hostCommands';
 import type { SignalMessage } from '../transport/signaling';
@@ -78,6 +78,9 @@ export interface StreamingSessionDeps {
     viewerDeviceId: string,
     viewerName: string,
     credential: string | undefined,
+    identity: ConsentIdentity,
+    /** Tells the viewer to show its digits: the person here is about to compare them. */
+    onCode: () => void,
   ) => Promise<DesktopConsentResult>;
   /**
    * Publisher role: whether this desktop publishes at all (see publishesDesktop). An open from a
@@ -211,8 +214,12 @@ export class StreamingSessionManager {
       relayQuota: session.relayQuota,
       role: session.role,
       type: 'start',
+      // A viewer without identities presents its credential at once, as it always did; one with
+      // them only once the publisher proved it holds the key it was pinned with (acceptIdentity).
       unattendedCredential:
-        session.role === 'viewer' ? this.deps.viewerCredentials?.get(session.peer) : undefined,
+        session.role === 'viewer' && !this.deps.identity
+          ? this.deps.viewerCredentials?.get(session.peer)
+          : undefined,
     });
     session.started = true;
     for (const message of session.pending.splice(0)) session.host.send({ message, type: 'signal' });
@@ -325,8 +332,15 @@ export class StreamingSessionManager {
         return;
       }
       case 'unattended-credential': {
-        if (session.role === 'viewer')
+        if (session.role !== 'viewer') return;
+        if (!this.deps.identity) {
           this.deps.viewerCredentials?.save(session.peer, event.credential);
+          return;
+        }
+        // Issued only after both screens showed the same digits: keep it, and the key as compared.
+        if (session.identity?.status !== 'verified') return;
+        this.deps.identity.peers.upgrade(session.peer, session.identity.peerKey);
+        this.deps.viewerCredentials?.save(session.peer, event.credential);
         return;
       }
       case 'permission-needed': {
@@ -372,6 +386,20 @@ export class StreamingSessionManager {
     }
   }
 
+  /** What the consent decision needs of the viewer's identity in this session. */
+  private consentIdentity(session: Session, confirmCode: boolean | undefined): ConsentIdentity {
+    const identity = session.identity ?? { status: 'unsigned' as const };
+    const peerKey = 'peerKey' in identity ? identity.peerKey : undefined;
+    const ownKey = session.ownKey ?? this.deps.identity?.ownPublicKey();
+    const { pairingCode } = hostIdentity(session, identity, ownKey);
+    return {
+      ...(confirmCode && { confirmCode: true }),
+      ...(pairingCode && { pairingCode }),
+      ...(peerKey && { peerKey }),
+      status: identity.status,
+    };
+  }
+
   /** What the peer's device identity showed in this session so far. */
   identityOf(sessionId: string): SessionIdentity | undefined {
     return this.sessions.get(sessionId)?.identity;
@@ -399,6 +427,10 @@ export class StreamingSessionManager {
     const changed = session.identity?.status !== result.identity.status;
     session.identity = result.identity;
     if (changed) this.log(session, `peer identity: ${result.identity.status}`);
+    const credential =
+      session.role === 'viewer' && result.identity.status === 'verified'
+        ? this.deps.viewerCredentials?.get(session.peer)
+        : undefined;
     session.host.send({
       identity: hostIdentity(
         session,
@@ -406,6 +438,7 @@ export class StreamingSessionManager {
         session.ownKey ?? this.deps.identity.ownPublicKey(),
       ),
       type: 'identity',
+      ...(credential && { unattendedCredential: credential }),
     });
     return true;
   }
@@ -443,10 +476,20 @@ export class StreamingSessionManager {
     session: Session,
     request: Extract<HostEvent, { type: 'consent-request' }>,
   ) {
+    const requestId = request.requestId;
     const result =
       session.role === 'publisher' && this.deps.authorizeDesktop
         ? await this.deps
-            .authorizeDesktop(session.peer, request.viewerName, request.credential)
+            .authorizeDesktop(
+              session.peer,
+              request.viewerName,
+              request.credential,
+              this.consentIdentity(session, request.confirmCode),
+              () => {
+                if (this.sessions.has(session.id))
+                  session.host.send({ requestId, state: 'confirm-code', type: 'consent-progress' });
+              },
+            )
             .catch(() => ({ granted: false }))
         : { granted: false };
     if (!this.sessions.has(session.id)) return;

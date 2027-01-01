@@ -119,7 +119,7 @@ export default class StreamingCtr extends ControllerModule {
         this.streaming.saveViewerCredential(deviceId, credential),
       userDataDir: app.getPath('userData'),
       viewerCredentials: () => this.streaming.allViewerCredentials(),
-      viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
+      viewers: () => this.streaming.unattendedViewers.records(),
     });
     this.native = native;
     this.streaming.attachNative(native);
@@ -150,7 +150,7 @@ export default class StreamingCtr extends ControllerModule {
           : undefined;
       },
       secret: () => this.remoteControlSecret(),
-      viewers: () => store.get('streamingUnattendedViewers', {}),
+      viewers: () => this.streaming.unattendedViewers.records(),
     });
     this.streaming.attachNative(remote);
     this.remoteControl = remote;

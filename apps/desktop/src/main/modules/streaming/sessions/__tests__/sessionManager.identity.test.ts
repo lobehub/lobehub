@@ -53,6 +53,8 @@ describe('StreamingSessionManager device identity', () => {
   let ended: Array<{ reason: string; sessionId: string }>;
   let peers: PeerIdentities;
 
+  let saved: Array<[string, string]>;
+
   const managerAs = (self: 'publisher' | 'viewer', signs = true) => {
     const manager = new StreamingSessionManager({
       createHost: () => {
@@ -68,6 +70,10 @@ describe('StreamingSessionManager device identity', () => {
           signs ? signStreamIdentity(fields, seed(vectors[self].seed)) : undefined,
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
+      viewerCredentials: {
+        get: (id) => (id === PUBLISHER ? 'stored' : undefined),
+        save: (...args) => saved.push(args),
+      },
     });
     manager.attachGateway(gateway);
     return manager;
@@ -79,6 +85,7 @@ describe('StreamingSessionManager device identity', () => {
     hosts = [];
     ended = [];
     peers = new PeerIdentities(memory());
+    saved = [];
   });
 
   afterEach(() => vi.useRealTimers());
@@ -115,6 +122,7 @@ describe('StreamingSessionManager device identity', () => {
           status: 'verified',
         },
         type: 'identity',
+        unattendedCredential: 'stored',
       });
     });
 
@@ -193,6 +201,35 @@ describe('StreamingSessionManager device identity', () => {
       expect(ended).toEqual([{ reason: 'identity_changed', sessionId }]);
     });
 
+    it('hands its credential to the host only once the publisher proved who it is', () => {
+      const { sessionId } = open();
+      expect(hosts[0].commands[0]).toEqual({ iceServers: ICE, role: 'viewer', type: 'start' });
+      gateway.deliver(description('publisher', sessionId));
+      expect(identityOf(hosts[0])).toMatchObject({ unattendedCredential: 'stored' });
+    });
+
+    it('keeps its credential to itself with a publisher that did not sign', () => {
+      const { sessionId } = open();
+      gateway.deliver(description('publisher', sessionId, { unsigned: true }));
+      expect(identityOf(hosts[0])).toEqual({ identity: { status: 'unsigned' }, type: 'identity' });
+    });
+
+    it('keeps a new credential from a verified publisher, and trusts its key as compared', () => {
+      const { sessionId } = open();
+      gateway.deliver(description('publisher', sessionId));
+      hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
+      expect(saved).toEqual([[PUBLISHER, 'fresh']]);
+      expect(peers.get(PUBLISHER)?.verified).toBe('code');
+    });
+
+    it('keeps no credential from a publisher it is still deciding whether to trust again', () => {
+      peers.pin(PUBLISHER, vectors.publisher.publicKey, 1);
+      const { sessionId } = open({ retrust: true });
+      gateway.deliver(description('publisher', sessionId, { seedHex: OTHER_SEED }));
+      hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
+      expect(saved).toEqual([]);
+    });
+
     it('checks an offer that arrives before the ICE servers too', () => {
       peers.pin(PUBLISHER, vectors.publisher.publicKey, 1);
       const manager = managerAs('viewer');
@@ -248,6 +285,67 @@ describe('StreamingSessionManager device identity', () => {
       expect(identityOf(hosts[0])).toMatchObject({ identity: { status: 'changed' } });
       expect(manager.identityOf(sessionId)).toMatchObject({ status: 'changed' });
       expect(peers.get(VIEWER)?.publicKey).toBe(vectors.viewer.publicKey);
+    });
+
+    it('asks about the desktop with what the viewer signature showed, and tells the viewer to show its digits', async () => {
+      const authorizeDesktop = vi.fn(
+        async (...args: [string, string, string | undefined, unknown, (() => void)?]) => {
+          args[4]?.();
+          return { granted: true };
+        },
+      );
+      const manager = new StreamingSessionManager({
+        authorizeDesktop,
+        createHost: () => {
+          const host = new FakeHost();
+          hosts.push(host);
+          return host;
+        },
+        identity: {
+          ownDeviceId: () => PUBLISHER,
+          ownPublicKey: () => vectors.publisher.publicKey,
+          peers,
+          sign: (fields) => signStreamIdentity(fields, seed(vectors.publisher.seed)),
+        },
+      });
+      manager.attachGateway(gateway);
+      const sessionId = 'session-consent';
+      gateway.deliver({ fromDeviceId: VIEWER, iceServers: ICE, kind: 'open', sessionId });
+      hosts[0].emit({
+        message: { kind: 'description', sdp: vectors.publisher.sdp, type: 'offer' },
+        type: 'signal',
+      });
+      gateway.deliver(description('viewer', sessionId));
+      hosts[0].emit({
+        confirmCode: true,
+        credential: 'old',
+        requestId: 7,
+        type: 'consent-request',
+        viewerName: 'Air',
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(authorizeDesktop).toHaveBeenCalledWith(
+        VIEWER,
+        'Air',
+        'old',
+        {
+          confirmCode: true,
+          pairingCode: streamPairingCode({
+            publisherKey: vectors.publisher.publicKey,
+            sessionId,
+            viewerKey: vectors.viewer.publicKey,
+          }),
+          peerKey: vectors.viewer.publicKey,
+          status: 'verified',
+        },
+        expect.any(Function),
+      );
+      expect(hosts[0].commands).toContainEqual({
+        requestId: 7,
+        state: 'confirm-code',
+        type: 'consent-progress',
+      });
     });
 
     it('ends the session on a signature that does not verify', () => {

@@ -27,6 +27,8 @@ import { relaunchApp } from '@/utils/relaunchApp';
 import {
   askDesktopConsent,
   CONSENT_BUTTONS,
+  CONSENT_TIMEOUT_MS,
+  type ConsentPrompt,
   createDesktopAuthorizer,
 } from '../consent/desktopConsent';
 import {
@@ -117,7 +119,80 @@ const showRemoteControlPrompt = async (
   }
 };
 
-const showConsentDialog = async (t: Translate, viewerName: string, signal: AbortSignal) => {
+/** The buttons of the consent dialog: "always allow" only for a viewer that can compare digits. */
+const consentChoices = (prompt: ConsentPrompt) =>
+  prompt.offerAlways ? CONSENT_BUTTONS : CONSENT_BUTTONS.filter((choice) => choice !== 'always');
+
+/** What the consent dialog says, by why it asks. */
+const consentText = (t: Translate, prompt: ConsentPrompt) => {
+  const pc = process.platform === 'win32';
+  const viewer = prompt.viewerName;
+  // A Windows PC is asked by its service-side app: no hidden display for single windows there.
+  const access = t(pc ? 'streamingConsent.detailPc' : 'streamingConsent.detail');
+  switch (prompt.kind) {
+    case 'changed': {
+      return {
+        detail: [t('streamingConsent.changedDetail', { code: prompt.code }), access].join('\n\n'),
+        message: t('streamingConsent.changedMessage', { viewer }),
+      };
+    }
+    case 'confirm': {
+      return {
+        detail: [t('streamingConsent.confirmDetail', { code: prompt.code }), access].join('\n\n'),
+        message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', { viewer }),
+      };
+    }
+    default: {
+      return {
+        detail: prompt.unverified
+          ? [t('streamingConsent.unverifiedDetail'), access].join('\n\n')
+          : access,
+        message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', { viewer }),
+      };
+    }
+  }
+};
+
+/**
+ * After "always allow": do the six digits here match the viewer's screen? Only then is the viewer
+ * allowed from now on. Not matching is the default, and closing it or no answer refuses.
+ */
+const showCodeConfirmation = async (
+  t: Translate,
+  viewerName: string,
+  code: string,
+  signal: AbortSignal,
+) => {
+  const host = new BrowserWindow({
+    alwaysOnTop: true,
+    fullscreenable: false,
+    height: 200,
+    maximizable: false,
+    minimizable: false,
+    resizable: false,
+    title: t('streamingConsent.title'),
+    width: 480,
+  });
+  host.setVisibleOnAllWorkspaces(true);
+  try {
+    const { response } = await dialog.showMessageBox(host, {
+      buttons: [t('streamingConsent.codeMismatch'), t('streamingConsent.codeMatch')],
+      cancelId: 0,
+      defaultId: 0,
+      detail: t('streamingConsent.codeDetail', { viewer: viewerName }),
+      message: t('streamingConsent.codeMessage', { code }),
+      noLink: true,
+      signal,
+      title: t('streamingConsent.title'),
+      type: 'question',
+    });
+    return response === 1 && !signal.aborted;
+  } finally {
+    host.destroy();
+  }
+};
+
+const showConsentDialog = async (t: Translate, prompt: ConsentPrompt, signal: AbortSignal) => {
   const host = new BrowserWindow({
     alwaysOnTop: true,
     fullscreenable: false,
@@ -130,21 +205,21 @@ const showConsentDialog = async (t: Translate, viewerName: string, signal: Abort
   });
   host.setVisibleOnAllWorkspaces(true);
   if (process.platform === 'darwin') app.focus({ steal: true });
-  const deny = CONSENT_BUTTONS.indexOf('deny');
-  const pc = process.platform === 'win32';
+  const choices = consentChoices(prompt);
+  const deny = choices.indexOf('deny');
+  const { detail, message } = consentText(t, prompt);
   try {
     const { response } = await dialog.showMessageBox(host, {
-      buttons: CONSENT_BUTTONS.map((choice) => t(`streamingConsent.${choice}`)),
+      buttons: choices.map((choice) => t(`streamingConsent.${choice}`)),
       cancelId: deny,
       defaultId: deny,
-      // A Windows PC is asked by its service-side app: no hidden display for single windows there.
-      detail: t(pc ? 'streamingConsent.detailPc' : 'streamingConsent.detail'),
-      message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', {
-        viewer: viewerName,
-      }),
+      detail,
+      message,
       noLink: true,
       signal,
-      title: t('streamingConsent.title'),
+      title: t(
+        prompt.kind === 'changed' ? 'streamingConsent.changedTitle' : 'streamingConsent.title',
+      ),
       type: 'warning',
     });
     return response;
@@ -302,24 +377,41 @@ export class StreamingRuntime {
       t: dialogT,
     }));
 
+    this.peerIdentities = new PeerIdentities({
+      read: () => store.get('streamingPeerIdentities', {}),
+      write: (value) => store.set('streamingPeerIdentities', value),
+    });
+    // Credentials from before they were bound to the viewer's key: every viewer is asked again.
+    this.unattendedViewers.pruneLegacy();
     const authorize = createDesktopAuthorizer({
-      ask: (viewerName) =>
-        askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
+      ask: (prompt) =>
+        askDesktopConsent(
+          (signal) => showConsentDialog(dialogT, prompt, signal),
+          consentChoices(prompt),
+        ),
+      confirmCode: async (viewerName, code) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), CONSENT_TIMEOUT_MS);
+        try {
+          return await showCodeConfirmation(dialogT, viewerName, code, controller.signal);
+        } catch {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      peers: this.peerIdentities,
       viewers: this.unattendedViewers,
     });
     // A viewer the person at this PC just turned remote control on for is not asked a second time.
-    this.authorizeDesktop = async (viewerDeviceId, viewerName, credential) => {
+    this.authorizeDesktop = async (viewerDeviceId, viewerName, credential, identity, onCode) => {
       const until = this.promptApproved.get(viewerDeviceId);
       if (until !== undefined) {
         this.promptApproved.delete(viewerDeviceId);
         if (Date.now() < until) return { granted: true };
       }
-      return authorize(viewerDeviceId, viewerName, credential);
+      return authorize(viewerDeviceId, viewerName, credential, identity, onCode);
     };
-    this.peerIdentities = new PeerIdentities({
-      read: () => store.get('streamingPeerIdentities', {}),
-      write: (value) => store.set('streamingPeerIdentities', value),
-    });
     // Without a keychain there is no identity: sessions then go out unsigned, as an older client's.
     const deviceSecret = () => app.getService(DeviceSecretSrv);
     this.sessions = new StreamingSessionManager({

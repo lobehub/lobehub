@@ -112,6 +112,14 @@ interface OpenedSource {
 /** Encode latencies kept between two stats drains: well over one second of frames. */
 const MAX_ENCODE_SAMPLES = 600;
 
+/** How a consent request goes on, past the viewer's name and credential. */
+export interface ConsentRequest {
+  /** The viewer asked to compare digits: it is trusting this Mac's changed key again. */
+  confirmCode?: boolean;
+  /** The person here is comparing digits: the viewer shows its own. */
+  onCode: () => void;
+}
+
 export interface ConsentAnswer {
   /** A credential to hand the viewer: its user allowed it from now on. */
   credential?: string;
@@ -234,6 +242,7 @@ export class PublisherController {
       requestConsent: (
         viewerName: string,
         credential: string | undefined,
+        request: ConsentRequest,
       ) => Promise<ConsentAnswer>;
       signaling: SignalingChannel;
     },
@@ -453,7 +462,10 @@ export class PublisherController {
     if (source.kind === 'simulator' || this.desktopAllowed) return true;
     this.session.sendControl({ state: 'pending', type: 'consent' });
     const answer = await this.options
-      .requestConsent(this.hello?.viewerName ?? '', this.hello?.unattendedCredential)
+      .requestConsent(this.hello?.viewerName ?? '', this.hello?.unattendedCredential, {
+        confirmCode: this.hello?.confirmCode,
+        onCode: () => this.session.sendControl({ state: 'confirm-code', type: 'consent' }),
+      })
       .catch(() => ({ granted: false }) as ConsentAnswer);
     this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
     if (answer.credential) {

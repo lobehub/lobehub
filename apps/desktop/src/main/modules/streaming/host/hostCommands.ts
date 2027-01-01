@@ -29,7 +29,14 @@ export type HostCommand =
     }
   | { message: SignalMessage; type: 'signal' }
   /** What the main process found out about the peer's device identity, whenever it changes. */
-  | { identity: HostSessionIdentity; type: 'identity' }
+  | {
+      identity: HostSessionIdentity;
+      type: 'identity';
+      /** Viewer role: presented in the hello, now that the publisher proved who it is. */
+      unattendedCredential?: string;
+    }
+  /** Publisher role: the person here is comparing digits; the viewer shows its own. */
+  | { requestId: number; state: 'confirm-code'; type: 'consent-progress' }
   /** The main process's answer to a `consent-request`. */
   | { credential?: string; granted: boolean; requestId: number; type: 'consent-result' }
   /** Ends the host; a viewer window is told `reason` first. */
@@ -43,7 +50,14 @@ export type HostEvent =
   /** The PeerConnection state (`connected`, `disconnected`, `failed`, `closed`, …). */
   | { state: string; type: 'peer-state' }
   /** Publisher role: the viewer chose the desktop; may this Mac's user be streamed? */
-  | { credential?: string; requestId: number; type: 'consent-request'; viewerName: string }
+  | {
+      /** The viewer asked to compare digits (it is trusting this Mac's changed key again). */
+      confirmCode?: boolean;
+      credential?: string;
+      requestId: number;
+      type: 'consent-request';
+      viewerName: string;
+    }
   /** Publisher role: who is watching and what, for the streaming indicator. */
   | { source?: PublishingSource; type: 'publishing'; viewerName: string }
   | { type: 'local-network-blocked' }

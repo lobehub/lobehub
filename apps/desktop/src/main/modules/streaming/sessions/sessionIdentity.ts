@@ -19,7 +19,7 @@ export interface StreamIdentityDeps {
    * (a viewer hears the offer before it answers); undefined when it has no identity.
    */
   ownPublicKey: () => string | undefined;
-  peers: Pick<PeerIdentities, 'check' | 'pin'>;
+  peers: Pick<PeerIdentities, 'check' | 'pin' | 'upgrade'>;
   /** Signs this end's fields with the device identity; undefined when there is none to sign with. */
   sign: (fields: StreamIdentityFields) => StreamIdentity | undefined;
 }

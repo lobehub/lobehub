@@ -24,7 +24,11 @@ import {
 } from '../transport/signaling';
 import { prepareTurn } from '../transport/turnTunnel';
 import type { HostCommand, HostEvent } from './hostCommands';
-import { type ConsentAnswer, PublisherController } from './publisherController';
+import {
+  type ConsentAnswer,
+  type ConsentRequest,
+  PublisherController,
+} from './publisherController';
 import { STREAM_TOOLS_DIR_ENV } from './shellModules';
 import { raiseHostTimerResolution } from './timerResolution';
 import { ViewerBridge } from './viewerBridge';
@@ -89,22 +93,41 @@ let resolvedDeveloperDir: string | undefined;
 const developerDir = () =>
   (resolvedDeveloperDir ??= execFileSync('xcode-select', ['-p'], { encoding: 'utf8' }).trim());
 
-const pendingConsent = new Map<number, (answer: ConsentAnswer) => void>();
+const pendingConsent = new Map<
+  number,
+  { onCode: () => void; resolve: (answer: ConsentAnswer) => void }
+>();
 let consentRequests = 0;
+/** The viewing end of this host, told its credential once the publisher proved who it is. */
+let viewerBridge: ViewerBridge | undefined;
 
 /** Desktop consent is the main process's to give: it shows the dialog and keeps the viewers. */
-const requestConsentFromMain = (viewerName: string, credential: string | undefined) => {
+const requestConsentFromMain = (
+  viewerName: string,
+  credential: string | undefined,
+  request: ConsentRequest,
+) => {
   const requestId = ++consentRequests;
   const { promise, resolve } = Promise.withResolvers<ConsentAnswer>();
-  pendingConsent.set(requestId, resolve);
-  emit({ credential, requestId, type: 'consent-request', viewerName });
+  pendingConsent.set(requestId, { onCode: request.onCode, resolve });
+  emit({
+    ...(request.confirmCode && { confirmCode: true }),
+    credential,
+    requestId,
+    type: 'consent-request',
+    viewerName,
+  });
   return promise;
 };
 
 const startPublisher = (
   signaling: SignalingChannel,
   iceServers: IceServerInput[],
-  requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
+  requestConsent: (
+    viewerName: string,
+    credential: string | undefined,
+    request: ConsentRequest,
+  ) => Promise<ConsentAnswer>,
   relayQuota?: StreamRelayQuota,
 ) => {
   const controller = new PublisherController({
@@ -145,6 +168,7 @@ const startViewer = (
     signaling,
     unattendedCredential,
   });
+  viewerBridge = bridge;
   resources.push(bridge);
 
   viewerPort.on('message', (event) => {
@@ -242,11 +266,20 @@ async function handleCommand(event: Electron.MessageEvent) {
         break;
       }
       case 'consent-result': {
-        pendingConsent.get(command.requestId)?.({
+        pendingConsent.get(command.requestId)?.resolve({
           credential: command.credential,
           granted: command.granted,
         });
         pendingConsent.delete(command.requestId);
+        break;
+      }
+      case 'consent-progress': {
+        pendingConsent.get(command.requestId)?.onCode();
+        break;
+      }
+      case 'identity': {
+        if (command.unattendedCredential)
+          viewerBridge?.setUnattendedCredential(command.unattendedCredential);
         break;
       }
       case 'signal': {

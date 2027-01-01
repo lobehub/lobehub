@@ -242,6 +242,11 @@ const controlSchema = z.discriminatedUnion('type', [
      * installed runs nothing new for a viewer that predates Android sources.
      */
     android: z.boolean().optional(),
+    /**
+     * The viewer is trusting this Mac's changed identity key again: the person here is asked with
+     * the six digits to compare, even when the viewer holds an unattended credential.
+     */
+    confirmCode: z.boolean().optional(),
     decoders: z.object({ h264: z.boolean(), hevc: z.boolean() }),
     protocol: z.number().int(),
     type: z.literal('hello'),
@@ -323,7 +328,14 @@ const controlSchema = z.discriminatedUnion('type', [
     link: streamLinkSchema.optional(),
     type: z.literal('encoder'),
   }),
-  z.object({ state: z.enum(['pending', 'granted', 'denied']), type: z.literal('consent') }),
+  /**
+   * `confirm-code`: still pending, and the person at the Mac is comparing the six digits; the
+   * viewer shows its own. Sent only to a viewer that signed its session.
+   */
+  z.object({
+    state: z.enum(['pending', 'confirm-code', 'granted', 'denied']),
+    type: z.literal('consent'),
+  }),
   z.object({
     type: z.literal('boot-progress'),
     udid: z.string(),
