@@ -489,17 +489,17 @@ describe('CodexQuotaMenu', () => {
       );
 
     render(<CodexQuotaMenu />);
-    expect(await screen.findByText('1250.75')).toBeTruthy();
+    expect(await screen.findByText('1,250.75')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
     expect(await screen.findByText('heteroAgent.quota.refreshFailed')).toBeTruthy();
     expect(screen.getAllByText('heteroAgent.quota.used:19').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('1250.75')).toBeTruthy();
+    expect(screen.getByText('1,250.75')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
     expect(await screen.findByText('heteroAgent.codexQuota.errorGeneric')).toBeTruthy();
     expect(screen.queryByText('heteroAgent.quota.used:19')).toBeNull();
-    expect(screen.queryByText('1250.75')).toBeNull();
+    expect(screen.queryByText('1,250.75')).toBeNull();
   });
 
   it('opens the usage calendar for the codex account from the header switcher', async () => {
@@ -626,14 +626,40 @@ describe('CodexQuotaMenu', () => {
     expect(screen.queryByText('heteroAgent.quota.used:40')).toBeNull();
   });
 
-  it('renders the credits-unavailable footer when the RPC omits credits', async () => {
+  it('shows only the window when resets and credits have nothing to offer', async () => {
     mockService.getCodexQuota.mockResolvedValue(
-      codexSnapshot({ session: { resetsAt: null, usedPercent: 5, windowMinutes: 300 } }),
+      codexSnapshot({
+        credits: { balance: '0E-10', unlimited: false },
+        identity: null,
+        rateLimitResetCredits: { availableCount: 0, credits: [], totalEarnedCount: 0 },
+        weekly: { resetsAt: null, usedPercent: 3, windowMinutes: 10_080 },
+      }),
     );
 
     render(<CodexQuotaMenu />);
 
-    expect(await screen.findByText('heteroAgent.codexQuota.resetCreditsUnavailable')).toBeTruthy();
+    expect(await screen.findByText('heteroAgent.quota.weekly')).toBeTruthy();
+    // Without a signed-in name the panel keeps its own title, not "Accounts".
+    expect(screen.getByText('heteroAgent.codexQuota.title')).toBeTruthy();
+    expect(screen.queryByText('heteroAgent.claudeQuota.accounts')).toBeNull();
+    expect(screen.queryByText(/heteroAgent\.codexQuota\.resetCredits/)).toBeNull();
+    expect(screen.queryByText('heteroAgent.codexQuota.creditsBalance')).toBeNull();
+    expect(screen.queryByText('0E-10')).toBeNull();
+  });
+
+  it('shows a zero credit balance as 0 once a limit is used up', async () => {
+    mockService.getCodexQuota.mockResolvedValue(
+      codexSnapshot({
+        credits: { balance: '0E-10', unlimited: false },
+        weekly: { resetsAt: null, usedPercent: 100, windowMinutes: 10_080 },
+      }),
+    );
+
+    render(<CodexQuotaMenu />);
+
+    expect(await screen.findByText('heteroAgent.codexQuota.creditsBalance')).toBeTruthy();
+    expect(screen.getByText('0')).toBeTruthy();
+    expect(screen.queryByText('0E-10')).toBeNull();
   });
 
   it('renders every available reset with relative expiry only', async () => {

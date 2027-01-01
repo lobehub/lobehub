@@ -1732,7 +1732,6 @@
   "heteroAgent.codexQuota.resetConfirmTitle": "重置 Codex 使用限额？",
   "heteroAgent.codexQuota.resetCreditDetailsUnavailable": "暂无详细信息",
   "heteroAgent.codexQuota.resetCreditTitle": "Codex 额度重置",
-  "heteroAgent.codexQuota.resetCreditsUnavailable": "额度重置次数不可用",
   "heteroAgent.codexQuota.resetCredits_one": "1 次可用额度重置",
   "heteroAgent.codexQuota.resetCredits_other": "{{count}} 次可用额度重置",
   "heteroAgent.codexQuota.resetCredits_zero": "暂无可用额度重置",

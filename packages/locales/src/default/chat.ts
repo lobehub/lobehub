@@ -1011,7 +1011,6 @@ export default {
   'heteroAgent.codexQuota.resetCredits_one': '1 rate-limit reset available',
   'heteroAgent.codexQuota.resetCredits_other': '{{count}} rate-limit resets available',
   'heteroAgent.codexQuota.resetCredits_zero': 'No rate-limit resets available',
-  'heteroAgent.codexQuota.resetCreditsUnavailable': 'Reset credits unavailable',
   'heteroAgent.codexQuota.resetFailed': "Couldn't reset Codex usage. Try again.",
   'heteroAgent.codexQuota.resetNoCredit':
     'No reset credits are available. Quota has been refreshed.',
