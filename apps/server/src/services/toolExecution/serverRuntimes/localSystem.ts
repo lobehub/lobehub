@@ -41,6 +41,8 @@ import { withoutDeviceReplay } from './withoutDeviceReplay';
  *
  * - `runCommand → cwd`: the manifest deliberately hides `cwd`, but the daemon
  *   spawns in `params.cwd`.
+ * - `executeCode → cwd`: the interpreter is spawned through the same shell, so
+ *   the snippet's relative paths resolve in the bound directory rather than `/`.
  * - file ops (`readFile`/`writeFile`/`editFile`/`moveFiles`) → `cwd`:
  *   the daemon resolves a relative `path`/`file_path`/move item against
  *   `params.cwd` (see `resolveAgainstCwd`), so a model-supplied relative path
@@ -53,6 +55,7 @@ import { withoutDeviceReplay } from './withoutDeviceReplay';
  */
 const WORKING_DIR_ARG: Partial<Record<string, 'cwd' | 'scope'>> = {
   [LocalSystemApiName.editFile]: 'cwd',
+  [LocalSystemApiName.executeCode]: 'cwd',
   [LocalSystemApiName.globFiles]: 'scope',
   [LocalSystemApiName.grepContent]: 'scope',
   [LocalSystemApiName.moveFiles]: 'cwd',
@@ -172,7 +175,11 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // script, a Makefile) inherits the scope too. The run id travels with
         // it: `lh goal plan` and the other run-attributed commands need it. The
         // model's own `env` wins: it may be deliberately overriding the scope.
-        if (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string') {
+        // A snippet starts through the same shell and can call `lh` as well.
+        if (
+          api.name === LocalSystemApiName.executeCode ||
+          (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string')
+        ) {
           // `sandboxRoot` moves the fence; like `sandbox` below it is host-owned
           // (only the skills runtime sets it), so a model-supplied one is dropped.
           const { sandboxRoot: _offContractSandboxRoot, ...commandArgs } = finalArgs as Record<
@@ -237,7 +244,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         finalArgs = withScanRequest(finalArgs, scanRequest);
 
         const deviceWorkspaceId = await getDeviceWorkspaceId();
-        // Only a command can outlive its call. The device may keep watching it
+        // A command can outlive its call. The device may keep watching it
         // and report the final result later, which lets the transport park the
         // run instead of the model polling. A background start is answered with
         // its `shell_id` at once, so nothing waits for its end.

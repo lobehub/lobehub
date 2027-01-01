@@ -147,6 +147,8 @@ const answer = (api: string) => {
   };
 };
 
+/** What belongs to the host and a model may still fill in. */
+const guessed = () => maybe({ env: () => pick([{ A: '1', LOBEHUB_TOPIC_ID: 'mine' }, 'ab', null, []]), sandbox: () => pick([true, false]), sandboxNetwork: () => true, sandboxRoot: () => '/', topicId: () => 'mine', agentId: () => 'x' }, 0.08);
 const ARGUMENTS: Record<string, () => any> = {
   editFile: () => ({ file_path: pick(FILES), old_string: 'a', new_string: 'b' }),
   readFile: () => ({ path: pick(FILES), ...maybe({ loc: () => [0, 10] }) }),
@@ -154,8 +156,9 @@ const ARGUMENTS: Record<string, () => any> = {
   runCommand: () => ({
     command: chance(0.9) ? command() : pick([undefined, 5, null]),
     ...maybe({ description: () => pick(['Say hi', '  ', '']), run_in_background: () => pick([true, false, 'true']), timeout: () => 5000 }, 0.4),
-    ...maybe({ env: () => pick([{ A: '1', LOBEHUB_TOPIC_ID: 'mine' }, 'ab', null, []]), sandbox: () => pick([true, false]), sandboxNetwork: () => true, sandboxRoot: () => '/', topicId: () => 'mine', agentId: () => 'x' }, 0.08),
+    ...guessed(),
   }),
+  executeCode: () => ({ code: pick(['print(1)', 'print("é <&>")\n', '']), ...maybe({ description: () => 'Say hi', language: () => pick(['python', 'javascript', 'ruby']), timeout: () => 5000 }, 0.4), ...guessed() }),
   globFiles: () => ({ pattern: '**/*.ts', ...maybe({ scope: () => pick(['.', 'src', null, '', '/etc']) }) }),
 };
 const argumentsOf = (api: string) => {

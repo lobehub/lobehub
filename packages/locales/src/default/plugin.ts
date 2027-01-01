@@ -742,6 +742,7 @@ export default {
   'builtins.builtin-knowledge-base.render.relevance': '{{score}}% match',
   'builtins.builtin-knowledge-base.title': 'Knowledge base',
   'builtins.lobe-local-system.apiName.editFile': 'Edit file',
+  'builtins.lobe-local-system.apiName.executeCode': 'Execute code',
   'builtins.lobe-local-system.apiName.getCommandOutput': 'Get command output',
   'builtins.lobe-local-system.apiName.globFiles': 'Glob search files',
   'builtins.lobe-local-system.apiName.grepContent': 'Search content',

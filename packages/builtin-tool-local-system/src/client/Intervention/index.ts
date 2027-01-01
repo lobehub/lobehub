@@ -1,5 +1,6 @@
 import { LocalSystemApiName } from '../..';
 import EditLocalFile from './EditLocalFile';
+import { ExecuteCode } from './ExecuteCode';
 import GlobLocalFiles from './GlobLocalFiles';
 import GrepContent from './GrepContent';
 import ListLocalFiles from './ListLocalFiles';
@@ -18,6 +19,7 @@ import WriteFile from './WriteFile';
  */
 export const LocalSystemInterventions = {
   [LocalSystemApiName.editFile]: EditLocalFile,
+  [LocalSystemApiName.executeCode]: ExecuteCode,
   [LocalSystemApiName.globFiles]: GlobLocalFiles,
   [LocalSystemApiName.grepContent]: GrepContent,
   [LocalSystemApiName.listFiles]: ListLocalFiles,

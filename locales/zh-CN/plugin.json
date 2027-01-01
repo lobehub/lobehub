@@ -828,6 +828,7 @@
   "builtins.lobe-image-generation.title": "图片生成",
   "builtins.lobe-local-system.apiName.editFile": "编辑文件",
   "builtins.lobe-local-system.apiName.editLocalFile": "编辑文件",
+  "builtins.lobe-local-system.apiName.executeCode": "执行代码",
   "builtins.lobe-local-system.apiName.getCommandOutput": "获取代码输出",
   "builtins.lobe-local-system.apiName.globFiles": "全局搜索文件",
   "builtins.lobe-local-system.apiName.globLocalFiles": "匹配搜索文件",
