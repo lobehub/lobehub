@@ -40,6 +40,16 @@ class ProviderVariables(unittest.TestCase):
         self.assertEqual(env, {"DEEPSEEK_API_KEY": "b"})
 
 
+class LocalSystemSwitch(unittest.TestCase):
+    def test_switches_the_server_only_when_it_is_used(self):
+        self.assertEqual(forwarded("deepseek/m", {}), {})
+        self.assertEqual(forwarded("deepseek/m", {}, tools=["lobe-local-system"]), {"EVAL_LOCAL_SYSTEM": "1"})
+
+    def test_refuses_both_places_at_once(self):
+        with self.assertRaises(ValueError):
+            forwarded("deepseek/m", {}, tools=["lobe-local-system", "lobe-cloud-sandbox"])
+
+
 class Request(unittest.TestCase):
     def request(self, **options) -> dict:
         with tempfile.TemporaryDirectory() as task:
