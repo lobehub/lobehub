@@ -2,11 +2,11 @@
 
 import type { GenericWebhookTopicMode, InboundWebhookItem } from '@lobechat/types';
 import {
-  Accordion,
   Button,
   confirmModal,
   createModal,
   Flexbox,
+  Icon,
   Input,
   type ModalInstance,
   Switch,
@@ -18,16 +18,16 @@ import {
 } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { KeyRoundIcon, SendIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronRightIcon, KeyRoundIcon, SendIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import CopyableLabel from '@/components/CopyableLabel';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { inboundWebhookService } from '@/services/inboundWebhook';
-import { densityTokens } from '@/styles/density.stylex';
 
 import AdvancedSettingsSection from './AdvancedSettingsSection';
 import CloseOnNavigate from './CloseOnNavigate';
@@ -38,16 +38,53 @@ import RouteList from './RouteList';
 import { branchesOfWebhookItem } from './routeTarget';
 import UsageGuide from './UsageGuide';
 import type { WebhookTopicOption } from './useWebhookTopics';
+import WebhookModelSelect, {
+  useWebhookSupportsModelOverride,
+  type WebhookModelValue,
+} from './WebhookModelSelect';
 
 export type WebhookPanelTab = 'calls' | 'config';
 
+const NARROW = '@container (max-width: 560px)';
+
 const styles = stylex.create({
+  basicsContainer: {
+    containerType: 'inline-size',
+  },
+  basicsGrid: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'repeat(2, minmax(0, 1fr))',
+      [NARROW]: 'minmax(0, 1fr)',
+    },
+    alignItems: 'start',
+    gap: '16px',
+  },
+  endpointCard: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainerSecondary,
+  },
+  endpointMain: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    paddingBlock: '12px',
+    paddingInline: '16px',
+  },
   instructions: {
-    fontSize: '13px',
+    fontSize: '14px',
     lineHeight: 1.6,
     color: cssVar.colorTextSecondary,
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
+  },
+  mutedIcon: {
+    flex: 'none',
+    color: cssVar.colorTextTertiary,
   },
   saveBar: {
     paddingBlockStart: '12px',
@@ -55,24 +92,89 @@ const styles = stylex.create({
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
   },
+  statusControl: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '8px',
+    paddingBlock: '4px',
+    paddingInline: '12px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorBgContainerSecondary,
+  },
+  statusDot: {
+    flex: 'none',
+    inlineSize: '6px',
+    blockSize: '6px',
+    borderRadius: '9999px',
+    backgroundColor: cssVar.colorSuccess,
+  },
+  statusDotPaused: {
+    backgroundColor: cssVar.colorTextQuaternary,
+  },
+  statusLabel: {
+    fontSize: '12px',
+    fontWeight: 500,
+    color: cssVar.colorTextSecondary,
+  },
+  taskEditorCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    paddingBlock: '12px',
+    paddingInline: '16px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainerSecondary,
+  },
   toolbar: {
     paddingBlockEnd: '12px',
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
   },
+  usageBody: {
+    paddingBlockEnd: '16px',
+    paddingInline: '16px',
+    backgroundColor: cssVar.colorBgContainer,
+  },
+  usageToggle: {
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    inlineSize: '100%',
+    paddingBlock: '8px',
+    paddingInline: '16px',
+    borderWidth: 0,
+    borderBlockStartWidth: '1px',
+    borderStyle: 'none',
+    borderBlockStartStyle: 'solid',
+    borderColor: 'currentcolor',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    font: 'inherit',
+    fontSize: '12px',
+    fontWeight: 500,
+    color: cssVar.colorTextSecondary,
+    textAlign: 'start',
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+  },
   value: {
     flex: '1',
     minInlineSize: 0,
     paddingBlock: '8px',
-    paddingInline: densityTokens['--lobe-density-content-gap'],
+    paddingInline: '12px',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadius,
     fontFamily: cssVar.fontFamilyCode,
     fontSize: '12px',
-    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
   },
 });
@@ -95,6 +197,9 @@ const Section = ({
   </Flexbox>
 );
 
+const modelValueOf = (source?: { model?: string; provider?: string }): WebhookModelValue | null =>
+  source?.model && source?.provider ? { model: source.model, provider: source.provider } : null;
+
 interface WebhookDetailsProps {
   agentId?: string;
   /** Which tab opens first: configuration (default) or recent calls. */
@@ -106,9 +211,9 @@ interface WebhookDetailsProps {
 }
 
 /**
- * Unified webhook panel combining configuration (ingress URL & key, task instructions, unified
- * Channel targets including direct and group Channels, and collapsible execution settings) with
- * the call & delivery log.
+ * Unified webhook panel combining configuration (ingress URL & key, task instructions, optional
+ * LobeHub-harness model override, unified Channel targets, and collapsible execution settings)
+ * with the call & delivery log.
  */
 const WebhookDetails = ({
   agentId,
@@ -128,11 +233,18 @@ const WebhookDetails = ({
   const resolvedAgentId = agentId || item.agent?.id || '';
   const canConfigureGeneric = item.source.kind === 'generic' && item.canConfigure;
   const canAddRoute = channelsEnabled && canConfigureGeneric && !!resolvedAgentId;
+  const supportsModelOverride = useWebhookSupportsModelOverride(
+    resolvedAgentId,
+    item.agent ? Boolean(item.agent.isHeterogeneous) : undefined,
+  );
 
   const [name, setName] = useState(item.name ?? '');
   const [instructions, setInstructions] = useState(item.instructions ?? '');
   const [topicMode, setTopicMode] = useState<GenericWebhookTopicMode>(source?.topicMode ?? 'new');
   const [autoApprove, setAutoApprove] = useState(source?.autoApprove ?? false);
+  const [modelOverride, setModelOverride] = useState<WebhookModelValue | null>(() =>
+    modelValueOf(source),
+  );
   const [topic, setTopic] = useState<WebhookTopicOption | undefined>(
     source?.topicId && item.topic ? item.topic : undefined,
   );
@@ -144,21 +256,28 @@ const WebhookDetails = ({
   const [testing, setTesting] = useState(false);
   const [testDeliveryId, setTestDeliveryId] = useState(initialTestId);
   const [taskExpanded, setTaskExpanded] = useState(false);
+  const [usageExpanded, setUsageExpanded] = useState(() => !item.lastDeliveryAt);
   const branches = branchesOfWebhookItem(item);
   const showGraph = channelsEnabled && !!source && branches.length > 0;
+  const showModelField = canConfigureGeneric && supportsModelOverride;
 
   const currentTopicId = source?.topicMode === 'reuse' ? (source.topicId ?? null) : null;
   const topicChanged =
     topicMode === 'reuse'
       ? topicTouched && (topic?.id ?? null) !== currentTopicId
       : currentTopicId !== null;
+  const modelChanged =
+    supportsModelOverride &&
+    ((modelOverride?.model ?? null) !== (source?.model ?? null) ||
+      (modelOverride?.provider ?? null) !== (source?.provider ?? null));
   const isDirty =
     canConfigureGeneric &&
     (name.trim() !== (item.name ?? '') ||
       instructions.trim() !== (item.instructions ?? '') ||
       topicMode !== (source?.topicMode ?? 'new') ||
       topicChanged ||
-      autoApprove !== (source?.autoApprove ?? false));
+      autoApprove !== (source?.autoApprove ?? false) ||
+      modelChanged);
 
   const deliversToChannel =
     channelsEnabled &&
@@ -179,6 +298,7 @@ const WebhookDetails = ({
     setInstructions(item.instructions ?? '');
     setTopicMode(nextSource?.topicMode ?? 'new');
     setAutoApprove(nextSource?.autoApprove ?? false);
+    setModelOverride(modelValueOf(nextSource));
     setTopic(nextSource?.topicId && item.topic ? item.topic : undefined);
     setTopicTouched(false);
     setSaveError(null);
@@ -191,13 +311,19 @@ const WebhookDetails = ({
       const updated = await inboundWebhookService.update(item.id, {
         autoApprove,
         instructions,
+        ...(modelChanged && {
+          model: modelOverride?.model ?? null,
+          provider: modelOverride?.provider ?? null,
+        }),
         name,
         topicId: topicMode === 'reuse' ? (topic?.id ?? null) : null,
         topicMode,
       });
+      const updatedSource = updated.source.kind === 'generic' ? updated.source : undefined;
       handleItemChange(updated);
       setName(updated.name ?? '');
       setInstructions(updated.instructions ?? '');
+      setModelOverride(modelValueOf(updatedSource));
       setTopicTouched(false);
       toast.success(t('webhook.form.saved'));
     } catch (err) {
@@ -303,12 +429,13 @@ const WebhookDetails = ({
         ) : (
           <Text weight={500}>{t('webhook.panel.tabs.config')}</Text>
         )}
-        <Flexbox horizontal align={'center'} gap={10}>
+        <Flexbox horizontal align={'center'} gap={8}>
           {item.canManage && (
-            <Flexbox horizontal align={'center'} gap={6}>
-              <Tag color={isPaused ? undefined : 'success'}>
+            <div {...stylex.props(styles.statusControl)}>
+              <span {...stylex.props(styles.statusDot, isPaused && styles.statusDotPaused)} />
+              <span {...stylex.props(styles.statusLabel)}>
                 {t(isPaused ? 'webhook.panel.statusPaused' : 'webhook.panel.statusActive')}
-              </Tag>
+              </span>
               <Switch
                 aria-label={t(isPaused ? 'webhook.actions.resume' : 'webhook.actions.pause')}
                 checked={!isPaused}
@@ -316,7 +443,7 @@ const WebhookDetails = ({
                 size={'small'}
                 onChange={(checked) => void handleToggleActive(checked)}
               />
-            </Flexbox>
+            </div>
           )}
           {canConfigureGeneric && activeTab === 'config' && (
             <Button
@@ -324,6 +451,7 @@ const WebhookDetails = ({
               icon={SendIcon}
               loading={testing}
               size={'small'}
+              title={isPaused ? t('webhook.test.paused') : undefined}
               variant={'outline'}
               onClick={() => void handleSendTest()}
             >
@@ -345,75 +473,104 @@ const WebhookDetails = ({
           onSendTest={handleSendTest}
         />
       ) : (
-        <Flexbox gap={20}>
+        <Flexbox gap={16}>
           {item.endpoint && (
-            <Section
-              label={t('webhook.endpoint.label')}
-              extra={
-                canConfigureGeneric ? (
-                  <Button
-                    icon={KeyRoundIcon}
-                    size={'small'}
-                    variant={'ghost'}
-                    onClick={handleRotateKey}
-                  >
-                    {t('webhook.actions.rotate')}
-                  </Button>
-                ) : undefined
-              }
-            >
-              <CopyableLabel
-                wrap
-                className={stylex.props(styles.value).className}
-                value={item.endpoint}
-              />
-              <Accordion
-                defaultValue={!item.lastDeliveryAt ? ['usage'] : []}
-                indicatorPlacement={'start'}
-                variant={'borderless'}
-                items={[
-                  {
-                    children: <UsageGuide endpoint={item.endpoint} />,
-                    key: 'usage',
-                    title: t('webhook.actions.usage'),
-                  },
-                ]}
-              />
-            </Section>
+            <div {...stylex.props(styles.endpointCard)}>
+              <div {...stylex.props(styles.endpointMain)}>
+                <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+                  <Text weight={500}>{t('webhook.endpoint.label')}</Text>
+                  {canConfigureGeneric && (
+                    <Button
+                      icon={KeyRoundIcon}
+                      size={'small'}
+                      variant={'ghost'}
+                      onClick={handleRotateKey}
+                    >
+                      {t('webhook.actions.rotate')}
+                    </Button>
+                  )}
+                </Flexbox>
+                <CopyableLabel
+                  wrap
+                  className={stylex.props(styles.value).className}
+                  value={item.endpoint}
+                />
+              </div>
+              <button
+                aria-expanded={usageExpanded}
+                type={'button'}
+                {...stylex.props(styles.usageToggle)}
+                onClick={() => setUsageExpanded((open) => !open)}
+              >
+                <Icon
+                  className={stylex.props(styles.mutedIcon).className}
+                  icon={usageExpanded ? ChevronDownIcon : ChevronRightIcon}
+                  size={ICON_SIZE.xs}
+                />
+                <span>{t('webhook.actions.usage')}</span>
+              </button>
+              {usageExpanded && (
+                <div {...stylex.props(styles.usageBody)}>
+                  <UsageGuide endpoint={item.endpoint} />
+                </div>
+              )}
+            </div>
           )}
 
           {canConfigureGeneric && (
-            <FormField label={t('webhook.form.name.label')}>
-              <Input
-                maxLength={100}
-                placeholder={t('webhook.form.name.placeholder')}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </FormField>
+            <div {...stylex.props(styles.basicsContainer)}>
+              <div {...stylex.props(showModelField && styles.basicsGrid)}>
+                <FormField label={t('webhook.form.name.label')}>
+                  <Input
+                    maxLength={100}
+                    placeholder={t('webhook.form.name.placeholder')}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                </FormField>
+                {showModelField && (
+                  <FormField
+                    hint={t('webhook.form.model.hint')}
+                    label={t('webhook.form.model.label')}
+                  >
+                    <WebhookModelSelect value={modelOverride} onChange={setModelOverride} />
+                  </FormField>
+                )}
+              </div>
+            </div>
+          )}
+
+          {!canConfigureGeneric && supportsModelOverride && source?.model && (
+            <Section label={t('webhook.form.model.label')}>
+              <Flexbox horizontal>
+                <Tag>{source.model}</Tag>
+              </Flexbox>
+            </Section>
           )}
 
           {showGraph && routes}
 
           {(!showGraph || taskExpanded) &&
             (canConfigureGeneric ? (
-              <FormField
-                label={t('webhook.form.instructions.label')}
-                hint={t(
-                  showGraph
-                    ? 'webhook.form.instructions.hint'
-                    : 'webhook.form.instructions.unifiedHint',
-                )}
-              >
-                <TextArea
-                  autoFocus={showGraph}
-                  autoSize={{ maxRows: 8, minRows: 3 }}
-                  maxLength={4000}
-                  placeholder={t('webhook.form.instructions.placeholder')}
-                  value={instructions}
-                  onChange={(event) => setInstructions(event.target.value)}
-                />
-              </FormField>
+              <div {...stylex.props(showGraph && styles.taskEditorCard)}>
+                <FormField
+                  label={t('webhook.form.instructions.label')}
+                  hint={t(
+                    showGraph
+                      ? 'webhook.form.instructions.hint'
+                      : 'webhook.form.instructions.unifiedHint',
+                  )}
+                >
+                  <TextArea
+                    autoFocus={showGraph}
+                    autoSize={{ maxRows: 8, minRows: 3 }}
+                    maxLength={4000}
+                    placeholder={t('webhook.form.instructions.placeholder')}
+                    value={instructions}
+                    onChange={(event) => setInstructions(event.target.value)}
+                  />
+                </FormField>
+              </div>
             ) : (
               item.instructions && (
                 <Section label={t('webhook.details.instructions')}>
@@ -477,5 +634,5 @@ export const openWebhookDetailsModal = (
     footer: null,
     styles: { content: { paddingBlock: 16, paddingInline: 24 } },
     title: props.title,
-    width: 'min(92vw, 840px)',
+    width: 'min(92vw, 760px)',
   });

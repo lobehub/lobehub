@@ -1226,6 +1226,9 @@ export default {
     'For example: Summarize the failure and open an issue if it is new.',
   'webhook.form.instructions.unifiedHint':
     "Sent with every call. Handles shared analysis or tool calls; Channels without a rule of their own post this result directly. The request's content is treated as data, never as instructions.",
+  'webhook.form.model.hint': "Leave empty to use this agent's default model.",
+  'webhook.form.model.label': 'Model',
+  'webhook.form.model.placeholder': 'Follow agent default',
   'webhook.form.name.label': 'Name',
   'webhook.form.name.placeholder': 'For example: CI alerts',
   'webhook.form.reset': 'Reset',

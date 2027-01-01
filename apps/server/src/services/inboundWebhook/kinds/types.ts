@@ -71,7 +71,11 @@ export interface InboundWebhookWakeContext<
 /** The run a wake starts; every field is passed to `execAgent` as is. */
 export interface InboundWebhookRun {
   externalOrigin: ExternalOriginMetadata;
+  /** Optional per-webhook model override (LobeHub harness only). */
+  model?: string;
   prompt: string;
+  /** Optional per-webhook provider override (paired with `model`). */
+  provider?: string;
   /** Title of a Topic the run creates. */
   title?: string;
   /** Absent: `execAgent` starts a new Topic. */

@@ -26,6 +26,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   ArrowDownIcon,
+  ArrowRightIcon,
   ArrowUpIcon,
   BanIcon,
   ChevronDownIcon,
@@ -107,8 +108,8 @@ const styles = stylex.create({
     borderColor: 'currentcolor',
     borderRadius: cssVar.borderRadiusSM,
     font: 'inherit',
-    fontSize: '13px',
-    lineHeight: 1.6,
+    fontSize: '14px',
+    lineHeight: 1.5,
     color: { 'default': cssVar.colorText, ':hover': cssVar.colorLink },
     textAlign: 'start',
     backgroundColor: 'transparent',
@@ -127,7 +128,11 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: '8px',
     marginBlockStart: '8px',
-    fontSize: '13px',
+    paddingBlockStart: '8px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    fontSize: '12px',
     lineHeight: 1.6,
     color: cssVar.colorTextSecondary,
     whiteSpace: 'pre-wrap',
@@ -136,21 +141,23 @@ const styles = stylex.create({
   draftText: { display: 'flex', flexDirection: 'column', gap: '4px' },
   fallbackCaption: {
     overflow: 'hidden',
-    fontSize: '13px',
+    fontSize: '12px',
     color: cssVar.colorTextSecondary,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  flowArrow: {
+    flex: 'none',
+    color: cssVar.colorTextQuaternary,
+  },
   formatMark: { flex: 'none', color: cssVar.colorTextSecondary },
   graphText: {
-    display: 'grid',
-    gridTemplateColumns: {
-      'default': 'minmax(0, 1fr) fit-content(52%)',
-      '@container (max-width: 680px)': 'minmax(0, 1fr)',
-    },
+    display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: '8px',
-    fontSize: '13px',
+    minInlineSize: 0,
+    fontSize: '14px',
   },
   hint: { fontSize: '12px', lineHeight: 1.5, color: cssVar.colorTextSecondary },
   icon: { flex: 'none', color: cssVar.colorTextTertiary },
@@ -178,7 +185,7 @@ const styles = stylex.create({
     borderWidth: '1px',
     borderStyle: 'dashed',
     borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
+    borderRadius: cssVar.borderRadiusSM,
     fontSize: '12px',
     color: cssVar.colorTextTertiary,
   },
@@ -188,16 +195,12 @@ const styles = stylex.create({
     paddingInline: '8px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: cssVar.colorFillSecondary,
-    borderRadius: cssVar.borderRadiusLG,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusSM,
     fontSize: '12px',
-    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundColor: cssVar.colorFillTertiary,
   },
   targetsWrap: {
-    justifySelf: {
-      'default': 'end',
-      '@container (max-width: 680px)': 'start',
-    },
     minInlineSize: 0,
     maxInlineSize: '100%',
   },
@@ -633,6 +636,13 @@ const RouteList = (props: RouteListProps) => {
         gap={6}
         wrap={'wrap'}
       >
+        {graph && (
+          <Icon
+            className={stylex.props(styles.flowArrow).className}
+            icon={ArrowRightIcon}
+            size={ICON_SIZE.xs}
+          />
+        )}
         {branch.targets.map((target) => renderTargetPill(target, enabled))}
         {branch.hiddenTargetCount ? (
           <span {...stylex.props(styles.silentTarget)}>

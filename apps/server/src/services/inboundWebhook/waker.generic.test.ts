@@ -826,4 +826,31 @@ describe('generic webhook wakes', () => {
     expect(branchXml).toContain('channel="Support &amp; &lt;VIP&gt;"');
     expect(branchXml).toContain('>Format as &lt;ticket&gt; &amp; tag</target>');
   });
+
+  it('passes per-webhook model and provider to execAgent for LobeHub-harness agents', async () => {
+    await seedWebhook({ model: 'gpt-5.4-mini', provider: 'openai' });
+    await seedSignal();
+
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0][0]).toMatchObject({
+      agentId,
+      model: 'gpt-5.4-mini',
+      provider: 'openai',
+    });
+  });
+
+  it('ignores saved webhook model override if the agent was switched to a heterogeneous harness', async () => {
+    await db
+      .update(agents)
+      .set({ agencyConfig: { heterogeneousProvider: { type: 'claude-code' } } })
+      .where(eq(agents.id, agentId));
+    await seedWebhook({ model: 'gpt-5.4-mini', provider: 'openai' });
+    await seedSignal();
+
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0][0].model).toBeUndefined();
+    expect(execute.mock.calls[0][0].provider).toBeUndefined();
+  });
 });

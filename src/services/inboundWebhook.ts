@@ -13,7 +13,11 @@ export interface GenericWebhookSettings {
   branches?: InboundWebhookBranchInput[];
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
+  /** Optional model override for LobeHub-harness agents; pass null to follow the agent default. */
+  model?: string | null;
   name?: string | null;
+  /** Provider for `model`; must be supplied whenever `model` is set. */
+  provider?: string | null;
   /** `reuse` only: an existing topic of the agent to continue; null clears it. */
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;

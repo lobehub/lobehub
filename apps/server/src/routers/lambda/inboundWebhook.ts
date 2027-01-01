@@ -78,7 +78,9 @@ const genericSettings = {
     .nullable()
     .optional(),
   instructions: z.string().max(4000).nullable().optional(),
+  model: z.string().max(200).nullable().optional(),
   name: z.string().max(100).nullable().optional(),
+  provider: z.string().max(100).nullable().optional(),
   topicId: z.string().min(1).nullable().optional(),
   topicMode: z.enum(GENERIC_WEBHOOK_TOPIC_MODES).optional(),
 };

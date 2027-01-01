@@ -41,6 +41,10 @@ import { planLimitTitle, readPlanLimit } from './planLimit';
 import RouteList from './RouteList';
 import { defaultDraftBranches } from './routeTarget';
 import type { WebhookTopicOption } from './useWebhookTopics';
+import WebhookModelSelect, {
+  useWebhookSupportsModelOverride,
+  type WebhookModelValue,
+} from './WebhookModelSelect';
 
 const styles = stylex.create({
   successIcon: { color: cssVar.colorSuccess },
@@ -62,8 +66,10 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
   );
   const [name, setName] = useState('');
   const [instructions, setInstructions] = useState('');
+  const [modelOverride, setModelOverride] = useState<WebhookModelValue | null>(null);
   const [topicMode, setTopicMode] = useState<GenericWebhookTopicMode>('new');
   const [autoApprove, setAutoApprove] = useState(false);
+  const supportsModelOverride = useWebhookSupportsModelOverride(agentId);
   const { channelsEnabled, targets } = useWebhookDeliveryTargets(agentId);
 
   const draftBranches = editedDraftBranches ?? defaultDraftBranches(targets.data);
@@ -102,6 +108,9 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
         autoApprove,
         ...(initialBranches !== undefined && { branches: initialBranches }),
         instructions,
+        ...(supportsModelOverride && modelOverride
+          ? { model: modelOverride.model, provider: modelOverride.provider }
+          : {}),
         name,
         topicId: topicMode === 'reuse' ? (topic?.id ?? null) : null,
         topicMode,
@@ -145,6 +154,11 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
           onChange={(event) => setName(event.target.value)}
         />
       </FormField>
+      {supportsModelOverride && (
+        <FormField hint={t('webhook.form.model.hint')} label={t('webhook.form.model.label')}>
+          <WebhookModelSelect value={modelOverride} onChange={setModelOverride} />
+        </FormField>
+      )}
       <FormField
         hint={t('webhook.form.instructions.unifiedHint')}
         label={t('webhook.form.instructions.label')}
