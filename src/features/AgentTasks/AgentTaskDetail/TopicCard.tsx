@@ -15,6 +15,7 @@ import {
   Text,
   toast,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import {
   Braces,
   ChevronDown,
@@ -296,7 +297,7 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
   ) : activity.author?.avatar ? (
     <Avatar avatar={activity.author.avatar} size={24} />
   ) : (
-    <div className={styles.activityAvatar}>
+    <div {...stylex.props(styles.activityAvatar)}>
       <CircleDot size={ICON_SIZE.xs} />
     </div>
   );

@@ -173,10 +173,6 @@ vi.mock('../shared/AccordionArrowIcon', () => ({
   default: () => <span>arrow</span>,
 }));
 
-vi.mock('../shared/style', () => ({
-  styles: { subtaskTreeTitle: 'subtask-tree-title' },
-}));
-
 vi.mock('./RunSubtasksPreview', () => ({
   default: () => <div>preview</div>,
 }));

@@ -5,7 +5,8 @@ import {
   isManagedCloudDevice,
   isWakeableManagedDevice,
 } from '@lobechat/types';
-import { Block, cssVar, cx, Flexbox, Icon, Popover, Switch, Text, Tooltip } from '@lobehub/ui';
+import { Block, cssVar, Flexbox, Icon, Popover, Switch, Text, Tooltip } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronDownIcon, FolderIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,7 @@ import {
 } from '@/features/DeviceManager/devicePicker';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
 import { ExecutionTargetDeviceStatus, ExecutionTargetIcon } from '@/features/ExecutionTargetPicker';
+import { sx } from '@/styles/sx';
 
 import { taskExecutionStyles as styles } from './taskExecutionStyles';
 import TaskPickerOption from './TaskPickerOption';
@@ -173,15 +175,17 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
           />
           <Flexbox flex={1} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={6}>
-              <div className={styles.rowTitle}>{deviceLabel(device, unknownLabel)}</div>
+              <div {...stylex.props(styles.rowTitle)}>{deviceLabel(device, unknownLabel)}</div>
               {isCurrentMachineDevice(device, currentMachine) && (
-                <span className={styles.badge}>{t('picker.thisDevice', { ns: 'device' })}</span>
+                <span {...stylex.props(styles.badge)}>
+                  {t('picker.thisDevice', { ns: 'device' })}
+                </span>
               )}
               {device.deviceId === inheritedDeviceId && (
-                <span className={styles.badge}>{t('taskExecution.agentDefault')}</span>
+                <span {...stylex.props(styles.badge)}>{t('taskExecution.agentDefault')}</span>
               )}
             </Flexbox>
-            <div className={styles.rowDesc}>
+            <div {...stylex.props(styles.rowDesc)}>
               <ExecutionTargetDeviceStatus
                 offlineLabel={t('heteroAgent.executionTarget.offline')}
                 online={device.online}
@@ -193,25 +197,41 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
               />
             </div>
           </Flexbox>
-          {isActive && <Icon className={styles.check} icon={CheckIcon} size={ICON_SIZE.xs} />}
+          {isActive && (
+            <Icon
+              className={stylex.props(styles.check).className}
+              icon={CheckIcon}
+              size={ICON_SIZE.xs}
+            />
+          )}
         </TaskPickerOption>
       );
     };
 
     const followRow = (
-      <Flexbox horizontal align={'center'} className={styles.switchRow} gap={12}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.switchRow).className}
+        gap={12}
+      >
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-          <div className={styles.rowTitle}>{t('taskExecution.followAgent')}</div>
-          <div className={styles.rowDesc}>{t('taskExecution.followAgentDesc')}</div>
+          <div {...stylex.props(styles.rowTitle)}>{t('taskExecution.followAgent')}</div>
+          <div {...stylex.props(styles.rowDesc)}>{t('taskExecution.followAgentDesc')}</div>
           {following && (
-            <Flexbox horizontal align={'center'} className={styles.followSummary} gap={4}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.followSummary).className}
+              gap={4}
+            >
               <ExecutionTargetIcon target={inheritedTarget} />
-              <span className={styles.hintValue}>{inheritedLabel}</span>
+              <span {...stylex.props(styles.hintValue)}>{inheritedLabel}</span>
               {followDirectory && (
                 <>
                   <span>·</span>
                   <Icon icon={FolderIcon} />
-                  <span className={styles.hintValue}>{followDirectory}</span>
+                  <span {...stylex.props(styles.hintValue)}>{followDirectory}</span>
                 </>
               )}
             </Flexbox>
@@ -228,7 +248,7 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
 
     const deviceSection = (
       <>
-        <div className={styles.sectionTitle}>{t('taskExecution.runLocation')}</div>
+        <div {...stylex.props(styles.sectionTitle)}>{t('taskExecution.runLocation')}</div>
         {showAgentTargetRow && (
           <TaskPickerOption
             checked={!pinnedDeviceId}
@@ -237,13 +257,17 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
           >
             <ExecutionTargetIcon target={inheritedTarget} />
             <Flexbox flex={1} style={{ minWidth: 0 }}>
-              <div className={styles.rowTitle}>{inheritedLabel}</div>
-              <div className={styles.rowDesc}>
+              <div {...stylex.props(styles.rowTitle)}>{inheritedLabel}</div>
+              <div {...stylex.props(styles.rowDesc)}>
                 {canSelect ? t('taskExecution.agentDefault') : t('taskExecution.fixedTip')}
               </div>
             </Flexbox>
             {!pinnedDeviceId && (
-              <Icon className={styles.check} icon={CheckIcon} size={ICON_SIZE.xs} />
+              <Icon
+                className={stylex.props(styles.check).className}
+                icon={CheckIcon}
+                size={ICON_SIZE.xs}
+              />
             )}
           </TaskPickerOption>
         )}
@@ -251,10 +275,12 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
         {canSelect && (
           <>
             {isPending && (
-              <div className={styles.sectionTitle}>{t('heteroAgent.executionTarget.loading')}</div>
+              <div {...stylex.props(styles.sectionTitle)}>
+                {t('heteroAgent.executionTarget.loading')}
+              </div>
             )}
             {devicesFailed && (
-              <div className={styles.emptyHint}>
+              <div {...stylex.props(styles.emptyHint)}>
                 {t('heteroAgent.executionTarget.loadFailed')}{' '}
                 <a role="button" onClick={retryDevices}>
                   {t('retry', { ns: 'common' })}
@@ -262,7 +288,7 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
               </div>
             )}
             {!isPending && !devicesFailed && devices && devices.length > 0 && (
-              <div className={styles.scroll}>
+              <div {...stylex.props(styles.scroll)}>
                 {visibleDevices.map(renderDeviceRow)}
                 {foldedDevices.length > 0 && (
                   <OfflineDevicesToggle
@@ -275,7 +301,9 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
               </div>
             )}
             {!isPending && !devicesFailed && devices?.length === 0 && (
-              <div className={styles.emptyHint}>{t('heteroAgent.executionTarget.noDevices')}</div>
+              <div {...stylex.props(styles.emptyHint)}>
+                {t('heteroAgent.executionTarget.noDevices')}
+              </div>
             )}
           </>
         )}
@@ -289,7 +317,7 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
         role={'group'}
         style={{ minWidth: 280 }}
       >
-        <div className={styles.sectionTitle}>{t('taskExecution.environment')}</div>
+        <div {...stylex.props(styles.sectionTitle)}>{t('taskExecution.environment')}</div>
         {followRow}
         {!following && deviceSection}
       </Flexbox>
@@ -307,7 +335,7 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
         clickable
         horizontal
         align="center"
-        className={cx(className ?? styles.chip, isLocked && styles.triggerDisabled)}
+        {...sx(className ?? styles.chip, isLocked && styles.triggerDisabled)}
         gap={isRow ? 8 : 6}
         variant={'borderless'}
       >
@@ -329,7 +357,7 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
         )}
         <Text
           ellipsis
-          className={isRow ? undefined : styles.chipLabel}
+          className={isRow ? undefined : stylex.props(styles.chipLabel).className}
           fontSize={isRow ? undefined : 12}
           style={isRow ? { flex: 1, fontSize: 'inherit', minWidth: 0 } : undefined}
           weight={isRow ? 500 : undefined}

@@ -14,6 +14,7 @@ import {
   Markdown,
   Text,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { MessageCircle, MoreHorizontal, Pencil, Trash } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,7 +36,9 @@ import { useWorkspaceCommentMentionOption } from '@/features/Portal/TopicComment
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useTaskStore } from '@/store/task';
 import { isOptimisticActivityId } from '@/store/task/slices/detail/optimisticActivity';
+import { sx } from '@/styles/sx';
 
+import { commentCardMarker } from '../shared/markers.stylex';
 import { styles } from '../shared/style';
 import ActivityAuthorProfile from './ActivityAuthorProfile';
 import { commentMarkdownProps } from './commentMarkdown';
@@ -165,12 +168,11 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
 
   return (
     <Block
-      className={styles.commentCard}
       gap={8}
       paddingBlock={10}
       paddingInline={12}
-      style={{ borderRadius: cssVar.borderRadiusLG }}
       variant={'outlined'}
+      {...sx(styles.commentCard, commentCardMarker, { borderRadius: cssVar.borderRadiusLG })}
     >
       <Flexbox horizontal align={'center'} gap={8}>
         {activity.author?.avatar ? (
@@ -178,7 +180,7 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
             <Avatar avatar={activity.author.avatar} size={24} />
           </ActivityAuthorProfile>
         ) : (
-          <div className={styles.activityAvatar}>
+          <div {...stylex.props(styles.activityAvatar)}>
             <MessageCircle size={ICON_SIZE.xs} />
           </div>
         )}
@@ -242,7 +244,7 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
       )}
 
       {!isEditing && commentId && !isOptimisticActivityId(commentId) && (
-        <div className={`${styles.commentActions} comment-actions`}>
+        <div {...stylex.props(styles.commentActions)}>
           <DropdownMenu items={menuItems}>
             <ActionIcon
               aria-label={t('taskDetail.comment.edit')}
