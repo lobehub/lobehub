@@ -98,11 +98,11 @@ final class ComputerTile: NSView {
     picture.layer?.borderWidth = 0.5
     picture.layer?.borderColor = NSColor.separatorColor.cgColor
     let name = HomeStyle.label(computer.device.name, weight: .semibold)
-    let status = HomeStyle.label(HomeStyle.status(computer.device, connection: computer.lastConnection), size: 11, color: .secondaryLabelColor)
-    // A long "Last time" line truncates; it never widens the sidebar.
+    let status = HomeStyle.label(HomeStyle.status(computer.device), size: 11, color: .secondaryLabelColor)
     status.lineBreakMode = .byTruncatingTail
     status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    status.toolTip = status.stringValue
+    // How the last session went (route, latency) is there on hover, not printed on every row.
+    status.toolTip = HomeStyle.status(computer.device, connection: computer.lastConnection)
     // The dot leads the status line, so the name and the status start on the picture's edge.
     let statusRow = NSStackView(views: [HomeStyle.dot(online: computer.device.online), status])
     statusRow.spacing = 5

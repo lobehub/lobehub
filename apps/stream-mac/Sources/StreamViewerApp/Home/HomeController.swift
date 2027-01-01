@@ -27,7 +27,6 @@ public final class HomeController: NSObject {
       highPerformance: { [weak self] in self?.open($0, rdp: true) },
       openApp: { url in NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) },
       openLobeHub: { [weak self] in self?.openLobeHub() },
-      showAppsFolder: { NSWorkspace.shared.activateFileViewerSelecting([ProxyAppScan.defaultRoot]) },
       retry: { [weak self] in self?.retry() })
     actions.pair = { [weak self] device in
       guard let link = self?.link else {

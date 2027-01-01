@@ -95,7 +95,7 @@ enum HomeStyle {
 
   /// A capsule button: the accent-tinted one for the main action, plain for the others. Every button
   /// of a row is this one bezel at one control size, so they share a height.
-  static func button(_ title: String, symbol: String?, primary: Bool = false, size: NSControl.ControlSize = .large,
+  static func button(_ title: String, symbol: String?, primary: Bool = false, size: NSControl.ControlSize = .regular,
                      target: AnyObject?, action: Selector?) -> NSButton {
     let button = NSButton(title: title, target: target, action: action)
     if let symbol { button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil); button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading }

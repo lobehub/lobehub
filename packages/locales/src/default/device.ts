@@ -305,11 +305,8 @@ export default {
   'streaming.files.revealPc': 'Show in File Explorer',
   'streaming.files.title': 'File transfer',
   'streaming.home.cancel': 'Cancel',
-  'streaming.home.dismiss': 'Dismiss',
   'streaming.home.noPicture': 'A picture shows here after the first session',
   'streaming.home.pair': 'Pair…',
-  'streaming.home.pairBanner':
-    'Pair while someone is at {{name}}, so it opens later with nobody there.',
   'streaming.home.pairCodeNote': 'Allow it on {{name}} when it shows these digits.',
   'streaming.home.pairConnecting': 'Connecting to {{name}}…',
   'streaming.home.pairFailedDenied': 'It was declined on {{name}}.',
@@ -329,7 +326,6 @@ export default {
   'streaming.home.addComputerNote':
     "Install LobeHub on another Mac or Windows PC and sign in with the same account. It shows up here once it's online.",
   'streaming.home.apps': 'Apps',
-  'streaming.home.appsHint': 'Each app opens as its own Mac window',
   'streaming.home.appsOffline': "Offline · its apps open when it's back",
   'streaming.home.computers': 'Computers',
   'streaming.home.connecting': 'Connecting to LobeHub…',
@@ -343,7 +339,6 @@ export default {
   'streaming.home.lastConnectionRoute': 'Last time: {{route}}',
   'streaming.home.lastSeen': 'Offline · {{time}}',
   'streaming.home.loading': 'Loading your computers…',
-  'streaming.home.noApps': 'Apps you pop out of {{name}} show up here.',
   'streaming.home.noAppsYet':
     'No apps yet. Pop a window out of a computer and its app shows up here.',
   'streaming.home.noHostNote':
@@ -365,7 +360,6 @@ export default {
   'streaming.home.route.lan': 'Local network',
   'streaming.home.route.relay': 'Relay',
   'streaming.home.search': 'Search',
-  'streaming.home.showAppsInFinder': 'Show Apps in Finder',
   'streaming.home.signedOutNote':
     "LobeHub Remote shows the computers on your LobeHub account. Sign in there and they'll appear here.",
   'streaming.home.signedOutTitle': 'Sign in to LobeHub',

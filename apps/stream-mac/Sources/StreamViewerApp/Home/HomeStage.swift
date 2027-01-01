@@ -7,12 +7,8 @@ final class HomeStage: NSView {
   var onOpenDesktop: ((HomeDevice) -> Void)?
   var onHighPerformance: ((HomeDevice) -> Void)?
   var onOpenApp: ((HomeApp) -> Void)?
-  var onShowAppsFolder: (() -> Void)?
-  /// The pairing banner: pair now, or never show it again for this computer.
+  /// Pairs with a computer not paired yet, beside Open Desktop.
   var onPair: ((HomeDevice) -> Void)?
-  var onDismissPair: ((String) -> Void)?
-  /// Whether the person dismissed the pairing banner of that computer.
-  var pairDismissed: (String) -> Bool = { _ in false }
   /// Leading and trailing distance from the window's content edge.
   var insets: (leading: CGFloat, trailing: CGFloat) = (32, 32) {
     didSet { leadingEdge.constant = insets.leading; trailingEdge.constant = -insets.trailing }
@@ -48,7 +44,7 @@ final class HomeStage: NSView {
 
     let name = HomeStyle.label(device.name, size: 24, weight: .bold)
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let line = [HomeStyle.status(device, connection: computer.lastConnection), HomeStyle.platformName(device.platform)]
+    let line = [HomeStyle.status(device), HomeStyle.platformName(device.platform)]
       .compactMap { $0 }.joined(separator: " · ")
     let statusRow = NSStackView(views: [HomeStyle.dot(online: device.online), HomeStyle.label(line, color: .secondaryLabelColor)])
     statusRow.spacing = 6
@@ -58,17 +54,6 @@ final class HomeStage: NSView {
     header.alignment = .leading
     header.spacing = 4
     stack.addArrangedSubview(header)
-
-    if device.canStream, device.paired == false, !pairDismissed(device.id) {
-      let banner = PairBanner(name: device.name)
-      banner.onPair = { [weak self] in self?.onPair?(device) }
-      banner.onDismiss = { [weak self] in
-        self?.onDismissPair?(device.id)
-        banner.removeFromSuperview()
-      }
-      stack.addArrangedSubview(banner)
-      banner.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-    }
 
     let picture = PictureView(cornerRadius: 12)
     picture.image = HomeStyle.picture(computer.thumbnail, platform: device.platform, name: device.name)
@@ -104,23 +89,10 @@ final class HomeStage: NSView {
       fast.isEnabled = device.canStream
       actions.addArrangedSubview(fast)
     }
-    let more = HomeStyle.button("", symbol: "ellipsis", target: self, action: #selector(showMore(_:)))
-    more.setAccessibilityLabel(T("streaming.home.showAppsInFinder"))
-    actions.addArrangedSubview(more)
-    // An icon-only button is a circle the row's height.
-    NSLayoutConstraint.activate([
-      more.heightAnchor.constraint(equalTo: open.heightAnchor),
-      more.widthAnchor.constraint(equalTo: more.heightAnchor),
-    ])
-    let spacer = NSView()
-    spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-    actions.addArrangedSubview(spacer)
-    let note = HomeStyle.unavailableNote(device)
-    if note == nil, computer.apps.isEmpty {
-      let hint = HomeStyle.label(T("streaming.home.noApps", ["name": device.name]), size: 12, color: .tertiaryLabelColor)
-      hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-      actions.addArrangedSubview(hint)
+    if device.canStream, device.paired == false {
+      actions.addArrangedSubview(HomeStyle.button(T("streaming.home.pair"), symbol: "key", target: self, action: #selector(pair)))
     }
+    let note = HomeStyle.unavailableNote(device)
     stack.addArrangedSubview(actions)
     actions.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     header.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -129,7 +101,6 @@ final class HomeStage: NSView {
       stack.addArrangedSubview(HomeStyle.label(note, color: .secondaryLabelColor))
     } else if !computer.apps.isEmpty {
       stack.addArrangedSubview(dock(computer.apps))
-      stack.addArrangedSubview(HomeStyle.label(T("streaming.home.appsHint"), size: 11, color: .tertiaryLabelColor))
     }
   }
 
@@ -148,74 +119,7 @@ final class HomeStage: NSView {
   @objc private func openDesktop() { computer.map { onOpenDesktop?($0.device) } }
   @objc private func highPerformance() { computer.map { onHighPerformance?($0.device) } }
 
-  @objc private func showMore(_ sender: NSButton) {
-    let menu = NSMenu()
-    menu.addItem(withTitle: T("streaming.home.showAppsInFinder"), action: #selector(showAppsFolder), keyEquivalent: "").target = self
-    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
-  }
-
-  @objc private func showAppsFolder() { onShowAppsFolder?() }
-}
-
-/// "Pair while someone is at …": the one place this page asks for pairing, until paired or dismissed.
-final class PairBanner: NSView {
-  var onPair: (() -> Void)?
-  var onDismiss: (() -> Void)?
-
-  init(name: String) {
-    super.init(frame: .zero)
-    wantsLayer = true
-    layer?.cornerRadius = 10
-    layer?.cornerCurve = .continuous
-    translatesAutoresizingMaskIntoConstraints = false
-    let icon = NSImageView(image: NSImage(systemSymbolName: "key", accessibilityDescription: nil) ?? NSImage())
-    icon.contentTintColor = .controlAccentColor
-    icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
-    icon.translatesAutoresizingMaskIntoConstraints = false
-    let text = HomeStyle.label(T("streaming.home.pairBanner", ["name": name]))
-    text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    // A solid accent button inside the tinted banner, not glass on glass.
-    let pair = NSButton(title: T("streaming.home.pair"), target: self, action: #selector(pairPressed))
-    pair.bezelStyle = .push
-    pair.controlSize = .regular
-    pair.bezelColor = .controlAccentColor
-    if #available(macOS 26.0, *) { pair.tintProminence = .primary }
-    pair.translatesAutoresizingMaskIntoConstraints = false
-    let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: T("streaming.home.dismiss")) ?? NSImage(),
-                         target: self, action: #selector(dismissPressed))
-    close.isBordered = false
-    close.contentTintColor = .tertiaryLabelColor
-    close.translatesAutoresizingMaskIntoConstraints = false
-    for view in [icon, text, pair, close] { addSubview(view) }
-    NSLayoutConstraint.activate([
-      heightAnchor.constraint(equalToConstant: 44),
-      icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-      text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10), text.centerYAnchor.constraint(equalTo: centerYAnchor),
-      pair.leadingAnchor.constraint(greaterThanOrEqualTo: text.trailingAnchor, constant: 12), pair.centerYAnchor.constraint(equalTo: centerYAnchor),
-      close.leadingAnchor.constraint(equalTo: pair.trailingAnchor, constant: 8), close.centerYAnchor.constraint(equalTo: centerYAnchor),
-      close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-      close.widthAnchor.constraint(equalToConstant: 20), close.heightAnchor.constraint(equalToConstant: 20),
-    ])
-    setAccessibilityElement(false)
-  }
-
-  required init?(coder: NSCoder) { fatalError() }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
-  }
-
-  override func updateLayer() {
-    effectiveAppearance.performAsCurrentDrawingAppearance {
-      layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.1).cgColor
-    }
-  }
-
-  override var wantsUpdateLayer: Bool { true }
-
-  @objc private func pairPressed() { onPair?() }
-  @objc private func dismissPressed() { onDismiss?() }
+  @objc private func pair() { computer.map { onPair?($0.device) } }
 }
 
 /// An app of a remote computer: its icon here, its name, and a dot while it is open.

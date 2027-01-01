@@ -7,17 +7,16 @@ public struct HomeActions {
   public var highPerformance: (HomeDevice) -> Void
   public var openApp: (URL) -> Void
   public var openLobeHub: () -> Void
-  public var showAppsFolder: () -> Void
   /// Read the computers again (after "Couldn't load").
   public var retry: () -> Void
-  /// Pair this device with a computer (the banner's Pair…, the sheet's Try Again); cancel that pairing.
+  /// Pair this device with a computer (the stage's Pair…, the sheet's Try Again); cancel that pairing.
   public var pair: (HomeDevice) -> Void = { _ in }
   public var cancelPair: (String) -> Void = { _ in }
 
   public init(openDesktop: @escaping (HomeDevice) -> Void, highPerformance: @escaping (HomeDevice) -> Void, openApp: @escaping (URL) -> Void,
-              openLobeHub: @escaping () -> Void, showAppsFolder: @escaping () -> Void, retry: @escaping () -> Void) {
+              openLobeHub: @escaping () -> Void, retry: @escaping () -> Void) {
     self.openDesktop = openDesktop; self.highPerformance = highPerformance; self.openApp = openApp
-    self.openLobeHub = openLobeHub; self.showAppsFolder = showAppsFolder; self.retry = retry
+    self.openLobeHub = openLobeHub; self.retry = retry
   }
 }
 
@@ -44,7 +43,6 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
   private var query = ""
   private var pairSheet: HomePairSheet?
   private weak var stage: HomeStage?
-  private static let pairDismissedKey = "LHPairBannerDismissed"
 
   public init(actions: HomeActions) {
     self.actions = actions
@@ -161,11 +159,6 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     return window.contentView?.superview.flatMap(find)
   }
 
-  private static var dismissedPairs: Set<String> {
-    get { Set(UserDefaults.standard.stringArray(forKey: pairDismissedKey) ?? []) }
-    set { UserDefaults.standard.set(Array(newValue), forKey: pairDismissedKey) }
-  }
-
   private func filtered(_ computers: [HomeComputer]) -> [HomeComputer] {
     guard !query.isEmpty else { return computers }
     return computers.compactMap { computer in
@@ -234,13 +227,10 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
       return page
     default:
       let stage = HomeStage()
-      stage.pairDismissed = { Self.dismissedPairs.contains($0) }
       stage.onOpenDesktop = actions.openDesktop
       stage.onHighPerformance = actions.highPerformance
       stage.onOpenApp = { [actions] in actions.openApp($0.url) }
-      stage.onShowAppsFolder = actions.showAppsFolder
       stage.onPair = { [weak self] in self?.startPair($0) }
-      stage.onDismissPair = { Self.dismissedPairs.insert($0) }
       if let computer = model.computers.first(where: { $0.device.id == selected }) { stage.show(computer) }
       self.stage = stage
       DispatchQueue.main.async { [weak self] in self?.alignStage() }
