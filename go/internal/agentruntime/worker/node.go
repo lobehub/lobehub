@@ -237,7 +237,7 @@ const (
 const memoryPerByte = 4
 
 // LargeStates is the room for the states of large turns. It is two thirds of
-// GOMEMLIMIT, or of 2 GiB when that is not set.
+// what the process should stay below.
 func LargeStates() int {
 	return int(procmem.Limit() / 3 * 2 / memoryPerByte)
 }
@@ -345,7 +345,7 @@ func (n *Node) measure(to prometheus.Registerer) {
 		return 0
 	})
 	gauge("memory_used_bytes", "What this process takes, as Kubernetes counts it. It takes turns on until this is about 82% of memory_limit_bytes.", func() float64 { return float64(procmem.Used()) })
-	gauge("memory_limit_bytes", "What this process should stay below, GOMEMLIMIT.", func() float64 { return float64(procmem.Limit()) })
+	gauge("memory_limit_bytes", "What this process should stay below: GOMEMLIMIT, or less in a container with too little for that.", func() float64 { return float64(procmem.Limit()) })
 	gauge("draining", "1 while this process leaves.", func() float64 {
 		if n.draining.Load() {
 			return 1
