@@ -59,7 +59,7 @@ describe('Go turn host observation', () => {
           `lobehub_agent_runtime_rollout_fallbacks_total{reason="${reason}"} ${count}`,
         );
       // The labels are fixed lists: no topic and no user.
-      expect(metrics.match(/rollout_fallbacks_total\{[^}]*\}/g)).toHaveLength(10);
+      expect(metrics.match(/rollout_fallbacks_total\{[^}]*\}/g)).toHaveLength(9);
     } finally {
       uninstall();
     }

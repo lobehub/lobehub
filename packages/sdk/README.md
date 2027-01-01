@@ -200,7 +200,7 @@ console.log(response.output_text);
 
 `runs.create` starts an agent run in the background (`202`, with the run id); `runs.get` reads its status, usage and result. The id is the same `operationId` that `im.send` and `tasks.run` return. Three helpers sit on top:
 
-- `runs.stream(id)` yields typed run events (`RunEvent`: `message.delta`, `tool_call.started`, `intervention.requested`, `run.completed`, …). It replays the run from its first event (or `after`), reconnects with `Last-Event-ID` when the server closes the connection early, and ends at `run.completed`, `run.failed`, `run.cancelled` or `run.waiting`. `finalEvent()` drains it.
+- `runs.stream(id)` yields typed run events (`RunEvent`: `message.delta`, `tool_call.started`, `intervention.requested`, `run.completed`, …). It replays the run from its first event (or `after`, or from where the run went on after an intervention), reconnects with `Last-Event-ID` when the server closes the connection early, and ends at `run.completed`, `run.failed`, `run.cancelled` or `run.waiting`. `finalEvent()` drains it.
 - `runs.createAndStream(body)` starts a run and returns its stream (with the created run as `stream.run`).
 - `runs.wait(id)` polls until the run finishes or waits on you, following `continuedByRunId` into the run that continues after an intervention.
 

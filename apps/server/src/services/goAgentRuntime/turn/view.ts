@@ -1,3 +1,4 @@
+import type { GetViewResponse } from '@lobechat/proto/agent-runtime/turn';
 import type {
   ModelWait,
   TurnOpenCall,
@@ -40,10 +41,13 @@ export async function readView(
   turnId: string,
   visibility: 'owner' | 'visitor' = 'owner',
 ) {
-  const found = await view({ turnId, visibility });
-  if (!found.found) return;
-  const live: Partial<TurnView> = found.viewJson ? JSON.parse(found.viewJson) : {};
-  return { ...live, epoch: Number(found.epoch), viewSeq: Number(found.viewSeq) };
+  return shownView(await view({ turnId, visibility }));
+}
+
+export function shownView({ epoch, found, viewJson, viewSeq }: GetViewResponse) {
+  if (!found) return;
+  const live: Partial<TurnView> = viewJson ? JSON.parse(viewJson) : {};
+  return { ...live, epoch: Number(epoch), viewSeq: Number(viewSeq) };
 }
 
 /** The newest answer Go stored. It writes no text before an answer is complete. */

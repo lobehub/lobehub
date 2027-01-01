@@ -361,7 +361,7 @@ describe('run protocol negotiation', () => {
     expect(fresh?.metadata?.harness).toBeUndefined();
   });
 
-  it('keeps an authorized Go operation readable but refuses legacy interventions and stream', async () => {
+  it('tells of a run of the Go engine that has ended, also when that engine is gone', async () => {
     const topicId = 'tpc_bound_operation';
     const id = 'op_1798459200000_agt_a_tpc_b_go_860b5642e5a04b7e9c117516831b81d3';
     await db.delete(agentOperations).where(eq(agentOperations.id, id));
@@ -373,15 +373,25 @@ describe('run protocol negotiation', () => {
       agentId,
       topicId,
       userId: USER,
-      status: 'running',
-      metadata: { loop: { phase: 'working' } },
+      status: 'interrupted',
     });
-    expect((await request('/' + id)).status).toBe(200);
-    expect((await request('/' + id + '/interventions')).status).toBe(412);
+    vi.unstubAllEnvs();
+    expect(await json(await request('/' + id))).toMatchObject({ id, status: 'cancelled' });
+    expect(await json(await request('/' + id + '/interventions'))).toEqual({ items: [] });
     // Not refused: it reaches the queue, which this suite has no Redis for.
     expect((await request('/' + id + '/messages')).status).toBe(503);
-    expect((await request('/' + id + '/events')).status).toBe(412);
-    expect((await request('/' + id + '/events', { as: STRANGER })).status).toBe(404);
+    const events = await readEvents(await request('/' + id + '/events'));
+    expect(events.map(({ event }) => event)).toEqual(['run.started', 'run.cancelled']);
+    const late = await request('/' + id + '/tool-results', {
+      body: { results: [{ callId: 'call_1', output: 'Late' }] },
+      method: 'POST',
+    });
+    expect(late.status).toBe(409);
+    expect(await late.text()).toContain('not waiting for results of your tools');
+    const context = await request('/' + id + '/context', { body: { contexts: [] }, method: 'PUT' });
+    expect(context.status).toBe(409);
+    for (const path of ['', '/events', '/interventions'])
+      expect((await request('/' + id + path, { as: STRANGER })).status).toBe(404);
     expect(modelCall).not.toHaveBeenCalled();
   });
 });

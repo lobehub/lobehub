@@ -168,7 +168,7 @@ curl -X POST https://app.lobehub.com/api/v1/runs \
 
 - 服务端在 `run.completed`、`run.failed`、`run.cancelled` 或 `run.waiting` 之后关闭流。`abandoned` 的运行以 `run.failed` 结束，`error.type` 为 `"abandoned"`。处于 `waiting_for_async_tool` 的运行不会关闭流。
 - `intervention.requested` 和 `tool_results.required` 由运行落定后的状态生成，不带 `id`。
-- 连接中断后，使用 `Last-Event-ID` 请求头（或 `?after=<id>`，两者同时提供时以请求头为准）**恢复**，值为你收到的最后一个 `id`。不带它时，流会从第一个事件开始重放。`Last-Event-ID` 不是该流的事件 id 时返回 `400`。
+- 连接中断后，使用 `Last-Event-ID` 请求头（或 `?after=<id>`，两者同时提供时以请求头为准）**恢复**，值为你收到的最后一个 `id`。不带它时，流会从第一个事件开始重放；如果运行在介入处理后以原 id 继续，则从继续的位置开始。`?after=0` 始终重放全部事件。`Last-Event-ID` 不是该流的事件 id 时返回 `400`。
 - 流也会在 5 分钟后关闭；使用 `Last-Event-ID` 重新连接即可继续。空闲期间，服务端每 15 秒发送一次 `: ping` 注释。
 
 <a id="run-contexts" />
@@ -246,7 +246,7 @@ curl -X POST https://app.lobehub.com/api/v1/runs/$RUN_ID/messages \
      -d '{"action":"approve"}'
    ```
 
-4. 响应包含 `continuedByRunId`。Agent 在这个**新运行**中继续：订阅 `GET /runs/{continuedByRunId}/events` 跟踪它。等待中的运行不会以原 id 恢复。
+4. 响应包含 `continuedByRunId`。Agent 在这个运行中继续，它可能是一个**新运行**，也可能是以原 id 继续的**同一个运行**：订阅 `GET /runs/{continuedByRunId}/events` 跟踪它。两种情况都使用返回的 id，并且重新打开事件流时不要带上一个流的最后事件 id。
 
 <a id="client-tool-results" />
 

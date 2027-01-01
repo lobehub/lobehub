@@ -9,6 +9,7 @@ import { resolveRunAgent, type RunTurn } from '@/server/services/aiAgent/pipelin
 import { resolveTurnTarget } from '@/server/services/aiAgent/pipeline/turnSetup';
 import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { redisService } from '@/server/services/redis';
 
 import type { HostOperation } from '../host/operation';
 import { askOf, openAsk, type TurnAsk, turnDeps, updateAsk } from './ask';
@@ -52,6 +53,10 @@ async function renewedSource(
     acceptsArtboardWorks: request.acceptsArtboardWorks ?? first.acceptsArtboardWorks,
     acceptsFileWorks: request.acceptsFileWorks ?? first.acceptsFileWorks,
     acceptsImageToolErrorCard: request.acceptsImageToolErrorCard ?? first.acceptsImageToolErrorCard,
+    // The caller of an API run may replace them at any time, also when a person answered elsewhere.
+    additionalContexts:
+      request.additionalContexts ??
+      (first.additionalContexts && ((await redisService.agentRunContext.get(operation.id)) ?? [])),
     agentId: first.agentId ?? operation.agentId ?? undefined,
     appContext: {
       ...request.appContext,

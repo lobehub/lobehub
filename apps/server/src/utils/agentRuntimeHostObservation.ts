@@ -71,11 +71,9 @@ export const rolloutFallbacks = [
   'switch_off',
   'switch_unreadable',
   'client_relay',
-  /** The public API started the round. */
-  'api',
   /** The client runs the round itself. */
   'client_run',
-] as const satisfies readonly ('api' | 'client_run' | NewTopicOutcome)[];
+] as const satisfies readonly ('client_run' | NewTopicOutcome)[];
 
 export type RolloutFallback = (typeof rolloutFallbacks)[number];
 
