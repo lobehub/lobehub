@@ -710,7 +710,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           <Tooltip title={t('devices.sections.codingPlanHint')}>
             <Flexbox horizontal align={'center'} gap={6}>
               {t('devices.sections.codingPlan')}
-              <span className={styles.sectionCount}>{codingPlanDevices.length}</span>
+              <span {...stylex.props(styles.sectionCount)}>{codingPlanDevices.length}</span>
             </Flexbox>
           </Tooltip>
         ),
