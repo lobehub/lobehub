@@ -57,8 +57,9 @@ type NativePublisher = Pick<
   NativeStreaming,
   'follow' | 'peersChanged' | 'supervisor' | 'viewersChanged'
 > &
-  // Only the Mac helper runs viewer apps that present this device's credentials.
-  Partial<Pick<NativeStreaming, 'credentialsChanged'>>;
+  // Only the Mac helper runs viewer apps (they present this device's credentials, and LobeHub
+  // Remote pairs through this app).
+  Partial<Pick<NativeStreaming, 'credentialsChanged' | 'pairStateChanged'>>;
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -271,7 +272,17 @@ export class StreamingRuntime {
       pairing: this.pairing,
     } = createPairing({
       askPanel: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
-      broadcast: (state) => app.browserManager.broadcastToAllWindows('streamPairingChanged', state),
+      broadcast: (state) => {
+        app.browserManager.broadcastToAllWindows('streamPairingChanged', state);
+        if (state.role === 'viewer' && state.stage !== 'waiting' && state.stage !== 'confirm')
+          this.native?.pairStateChanged?.({
+            ...(state.code && { code: state.code }),
+            deviceId: state.deviceId,
+            ...(state.reason && { reason: state.reason }),
+            sessionId: state.sessionId,
+            stage: state.stage,
+          });
+      },
       peers: this.peerIdentities,
       sessions: this.sessions,
       showPanel: (content, signal) =>

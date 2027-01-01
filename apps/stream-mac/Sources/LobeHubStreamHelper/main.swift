@@ -179,6 +179,13 @@ let homeFeed = HomeFeed()
 viewers.home = homeFeed
 runtime.onGatewayConfig = { homeFeed.setConfig($0) }
 viewers.onOpenViewer = { deviceId, name, rdp in openViewer(deviceId, name: name, relayOnly: false, udid: nil, rdp: rdp) }
+// Pairing from LobeHub Remote runs in the app; the pages follow it and see which computers are paired.
+viewers.onPairStart = { runtime.startPair(deviceId: $0) }
+viewers.onPairCancel = { runtime.cancelPair(sessionId: $0) }
+runtime.onPairState = { deviceId, sessionId, stage, code, reason in
+  homeFeed.pairState(deviceId: deviceId, sessionId: sessionId, stage: stage, code: code, reason: reason)
+}
+runtime.onCredentialsChanged = { homeFeed.setPaired($0) }
 viewers.onPopOut = { request in
   DispatchQueue.main.async {
     do {

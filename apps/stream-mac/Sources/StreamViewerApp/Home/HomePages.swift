@@ -90,6 +90,7 @@ final class DesktopTile: NSView {
     translatesAutoresizingMaskIntoConstraints = false
     let picture = PictureView(cornerRadius: 14)
     picture.image = HomeStyle.picture(computer.thumbnail, platform: computer.device.platform)
+    picture.placeholder(symbol: HomeStyle.symbol(platform: computer.device.platform, name: computer.device.name), pointSize: 24)
     let name = HomeStyle.label(T("streaming.home.desktop"), size: 11, color: .secondaryLabelColor)
     name.alignment = .center
     addSubview(picture)
@@ -122,7 +123,7 @@ final class DesktopTile: NSView {
 final class HomeRecentPage: HomeScrollPage {
   var onOpen: ((RecentEntry) -> Void)?
   /// The picture a row shows: a computer's last frame, an app's icon.
-  var picture: ((RecentEntry) -> NSImage)?
+  var picture: ((RecentEntry) -> NSImage?)?
 
   func show(_ sections: [RecentSection]) {
     clear()
@@ -161,7 +162,8 @@ final class RecentRowView: NSView {
     translatesAutoresizingMaskIntoConstraints = false
     let thumb = PictureView(cornerRadius: 8)
     thumb.image = picture
-    if entry.bundleId != nil { thumb.layer?.contentsGravity = .resizeAspect; thumb.layer?.backgroundColor = NSColor.clear.cgColor }
+    thumb.placeholder(symbol: "desktopcomputer", pointSize: 18)
+    if entry.bundleId != nil { thumb.layer?.contentsGravity = .resizeAspect; thumb.fill = false }
     let title = HomeStyle.label(entry.appName ?? T("streaming.home.recentDesktop", ["name": entry.name]), weight: .semibold)
     var parts = [entry.name, HomeStyle.relative(entry.at)]
     if entry.highPerformance { parts.append(T("streaming.home.highPerformance")) }

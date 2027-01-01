@@ -162,11 +162,33 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
 
   /// That Mac issued this device a credential: used from now on, and handed to the app to keep.
   public func saveViewerCredential(deviceId: String, credential: String) {
-    credentialLock.withLock {
+    let ids = credentialLock.withLock {
       credentials[deviceId] = credential
       issuedHere.insert(deviceId)
+      return Set(credentials.keys)
     }
+    onCredentialsChanged?(ids)
     queue.async { if let app = self.app { self.send(.viewerCredential(deviceId: deviceId, credential: credential), to: app) } }
+  }
+
+  /// The computers this device holds a credential from changed; any queue.
+  public var onCredentialsChanged: (@Sendable (Set<String>) -> Void)?
+  /// How a pairing of this device goes (pair-state from the app, or one that could not start); any queue.
+  public var onPairState: (@Sendable (_ deviceId: String, _ sessionId: String, _ stage: String, _ code: String?, _ reason: String?) -> Void)?
+
+  /// LobeHub Remote asks to pair with `deviceId`: the app runs the pairing. Without the app it fails at once.
+  public func startPair(deviceId: String) {
+    queue.async {
+      guard let app = self.app else {
+        self.onPairState?(deviceId, "failed:\(deviceId)", "failed", nil, "no_app")
+        return
+      }
+      self.send(.pairStart(deviceId: deviceId), to: app)
+    }
+  }
+
+  public func cancelPair(sessionId: String) {
+    queue.async { if let app = self.app { self.send(.pairCancel(sessionId: sessionId), to: app) } }
   }
 
   public func takeBackWindows() { queue.async { self.sessions.takeBackWindows() } }
@@ -323,11 +345,12 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
     case let .viewers(next): viewers = next
     case let .viewerCredentials(next):
       // Issued while the app was away: newer than what it kept, and it has yet to hear of them.
-      let unsent = credentialLock.withLock {
+      let (unsent, ids) = credentialLock.withLock {
         let unsent = credentials.filter { issuedHere.contains($0.key) && next[$0.key] != $0.value }
         credentials = next.merging(unsent) { _, issued in issued }
-        return unsent
+        return (unsent, Set(credentials.keys))
       }
+      onCredentialsChanged?(ids)
       for (deviceId, credential) in unsent { send(.viewerCredential(deviceId: deviceId, credential: credential), to: link) }
     case let .consentResult(id, granted, credential):
       pendingViewers[id] = nil
@@ -341,6 +364,7 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
     case let .showPermissions(locale): onShowPermissions?(locale)
     case let .consentShow(id, content): onConsentPanel?(.show(requestId: id, content: content))
     case let .consentDismiss(id): onConsentPanel?(.dismiss(requestId: id))
+    case let .pairState(deviceId, sessionId, stage, code, reason): onPairState?(deviceId, sessionId, stage, code, reason)
     case .keep: break // The app is restarting; the grace period covers its absence.
     case .stop:
       sessions.endAll(reason: "app_quit")

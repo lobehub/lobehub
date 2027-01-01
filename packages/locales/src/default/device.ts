@@ -304,6 +304,27 @@ export default {
   'streaming.files.reveal': 'Show in Finder',
   'streaming.files.revealPc': 'Show in File Explorer',
   'streaming.files.title': 'File transfer',
+  'streaming.home.cancel': 'Cancel',
+  'streaming.home.dismiss': 'Dismiss',
+  'streaming.home.noPicture': 'A picture shows here after the first session',
+  'streaming.home.pair': 'Pair…',
+  'streaming.home.pairBanner':
+    'Pair while someone is at {{name}}, so it opens later with nobody there.',
+  'streaming.home.pairCodeNote': 'Allow it on {{name}} when it shows these digits.',
+  'streaming.home.pairConnecting': 'Connecting to {{name}}…',
+  'streaming.home.pairFailedDenied': 'It was declined on {{name}}.',
+  'streaming.home.pairFailedIdentity':
+    "{{name}}'s identity key changed, so it can't pair from here. Check it in LobeHub's Devices page.",
+  'streaming.home.pairFailedOther':
+    "The pairing didn't finish. Try again while someone is at {{name}}.",
+  'streaming.home.pairFailedOutdated': 'Update LobeHub on {{name}}, then try again.',
+  'streaming.home.pairFailedTitle': "Couldn't pair with {{name}}",
+  'streaming.home.pairPairedNote':
+    'It opens from here with nobody there. Someone at {{name}} can revoke this under Unattended Access.',
+  'streaming.home.pairPairedTitle': 'Paired with {{name}}',
+  'streaming.home.pairTitle': 'Pair with {{name}}',
+  'streaming.home.pairWaiting': 'Waiting for {{name}}…',
+  'streaming.home.unattended': 'Unattended',
   'streaming.home.addComputer': 'Add Computer',
   'streaming.home.addComputerNote':
     "Install LobeHub on another Mac or Windows PC and sign in with the same account. It shows up here once it's online.",

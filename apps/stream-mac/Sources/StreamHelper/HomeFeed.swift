@@ -23,6 +23,8 @@ public final class HomeFeed: @unchecked Sendable {
   private var grace: DispatchWorkItem?
   /// Answers of reads started before the sign-in changed are dropped.
   private var generation = 0
+  /// The computers this device holds a credential from (it paired with them).
+  private var paired: Set<String> = []
 
   public init(interval: TimeInterval = 30, signInGrace: TimeInterval = 8, fetch: @escaping Fetch = HomeFeed.urlSession) {
     self.interval = interval
@@ -77,6 +79,25 @@ public final class HomeFeed: @unchecked Sendable {
     }
   }
 
+  /// The computers this device holds a credential from changed (a pairing, a revoke seen): the pages
+  /// hear it at once.
+  public func setPaired(_ ids: Set<String>) {
+    queue.async {
+      guard ids != self.paired else { return }
+      self.paired = ids
+      if self.devices != nil { self.broadcast() }
+    }
+  }
+
+  /// How a pairing of this device goes, for the pages' pair sheet.
+  public func pairState(deviceId: String, sessionId: String, stage: String, code: String?, reason: String?) {
+    queue.async {
+      let message = ViewerLinkMessage(type: "pair-state", deviceId: deviceId, state: stage, reason: reason, sessionId: sessionId,
+                                      pairingCode: code)
+      for send in self.subscribers.values { send(message) }
+    }
+  }
+
   /// Reads the list again now (the timer, a page that asks).
   public func refresh() { queue.async { self.read() } }
 
@@ -116,7 +137,12 @@ public final class HomeFeed: @unchecked Sendable {
   }
 
   private func message(reason: String? = nil) -> ViewerLinkMessage {
-    ViewerLinkMessage(type: "devices", reason: reason, devices: config == nil ? [] : devices, signedIn: config != nil)
+    let shown = devices?.map { device in
+      var device = device
+      device.paired = paired.contains(device.id)
+      return device
+    }
+    return ViewerLinkMessage(type: "devices", reason: reason, devices: config == nil ? [] : shown, signedIn: config != nil)
   }
 
   private func broadcast(reason: String? = nil) {

@@ -19,6 +19,7 @@ import {
   type HelperToApp,
   NATIVE_HELPER_PROTOCOL,
   parseHelperMessage,
+  REMOTE_PAIR_FEATURE,
 } from './protocol';
 
 type HelperLink = JsonLink<HelperToApp, AppToHelper>;
@@ -65,6 +66,10 @@ export interface NativeHelperSupervisorDeps {
   locale?: () => string | undefined;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
+  /** LobeHub Remote's pair sheet was cancelled (the session it named). */
+  onPairCancel?: (sessionId: string) => void;
+  /** LobeHub Remote asks to pair this device with another computer. */
+  onPairStart?: (deviceId: string) => void;
   /**
    * The helper met a device's identity key for the first time and pinned it; `verified: 'code'`:
    * its viewer trusted a Mac's changed key again after the digits were compared, replacing the old.
@@ -215,6 +220,13 @@ export class NativeHelperSupervisor {
       signal.addEventListener('abort', onAbort);
       link.send({ content, requestId, type: 'consent-show' });
     });
+  }
+
+  /** How a pairing of this device goes, for LobeHub Remote's pair sheet; only a helper that shows it hears. */
+  pairStateChanged(state: Omit<Extract<AppToHelper, { type: 'pair-state' }>, 'type'>) {
+    if (!this.link || this.incompatible || !this.helperFeatures.includes(REMOTE_PAIR_FEATURE))
+      return;
+    this.link.send({ ...state, type: 'pair-state' });
   }
 
   /** On quit: `restarting` keeps the helper's sessions for the app that comes back. */
@@ -383,6 +395,14 @@ export class NativeHelperSupervisor {
       }
       case 'consent-answer': {
         this.panels.get(message.requestId)?.(message.choice);
+        return;
+      }
+      case 'pair-start': {
+        this.deps.onPairStart?.(message.deviceId);
+        return;
+      }
+      case 'pair-cancel': {
+        this.deps.onPairCancel?.(message.sessionId);
         return;
       }
       case 'publishing': {

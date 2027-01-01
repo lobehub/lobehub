@@ -695,3 +695,55 @@ describe('NativeHelperSupervisor consent panel', () => {
     expect(supervisor.showConsentPanel(content, new AbortController().signal)).toBeUndefined();
   });
 });
+
+describe('NativeHelperSupervisor pairing from LobeHub Remote', () => {
+  const attached = async (features?: string[]) => {
+    const link = fakeLink();
+    connect.mockResolvedValueOnce(link);
+    const onPairStart = vi.fn();
+    const onPairCancel = vi.fn();
+    const supervisor = new NativeHelperSupervisor({
+      appVersion: 'core-2',
+      authorize,
+      connect,
+      log: () => {},
+      onLocalNetworkDenied: vi.fn(),
+      onPairCancel,
+      onPairStart,
+      onPermissionNeeded,
+      onPublishing,
+      onViewerCredential,
+      spawn,
+    });
+    supervisor.start();
+    await flush();
+    link.say({
+      features,
+      helperVersion: 'core-2',
+      pid: 1,
+      protocol: NATIVE_HELPER_PROTOCOL,
+      type: 'welcome',
+    });
+    return { link, onPairCancel, onPairStart, supervisor };
+  };
+  const state = { code: '110215', deviceId: 'air', sessionId: 's1', stage: 'code' as const };
+
+  it('starts and cancels the pairings LobeHub Remote asks for', async () => {
+    const { link, onPairCancel, onPairStart } = await attached(['remote-pair']);
+    link.say({ deviceId: 'air', type: 'pair-start' });
+    link.say({ sessionId: 's1', type: 'pair-cancel' });
+    expect(onPairStart).toHaveBeenCalledWith('air');
+    expect(onPairCancel).toHaveBeenCalledWith('s1');
+  });
+
+  it('tells a helper that shows pairings how they go, and no other', async () => {
+    const { link, supervisor } = await attached(['remote-pair']);
+    supervisor.pairStateChanged(state);
+    expect(link.sent.at(-1)).toEqual({ ...state, type: 'pair-state' });
+
+    const older = await attached(['stream-identity', 'consent-panel']);
+    const before = older.link.sent.length;
+    older.supervisor.pairStateChanged(state);
+    expect(older.link.sent).toHaveLength(before);
+  });
+});

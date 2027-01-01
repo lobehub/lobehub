@@ -11,7 +11,8 @@ public enum HelperProtocol {
   /// What this helper does on top of the protocol, said in its welcome (protocol.ts HELPER_FEATURES).
   /// `stream-identity`: it asks the app to sign each description and checks the peer's.
   /// `consent-panel`: it draws LobeHub's consent panel natively (consent-show) and answers with the choice.
-  public static let features = ["stream-identity", "consent-panel"]
+  /// `remote-pair`: LobeHub Remote pairs through the app (pair-start, pair-cancel) and follows it (pair-state).
+  public static let features = ["stream-identity", "consent-panel", "remote-pair"]
 }
 
 /// The fields of one end of a stream session that the helper asks the app to sign; the app adds its
@@ -112,13 +113,15 @@ public enum AppToHelper: Codable, Equatable, Sendable {
   case consentShow(requestId: Int, content: ConsentPanelContent)
   /// Close a consent panel: no answer follows.
   case consentDismiss(requestId: Int)
+  /// How a pairing of this device goes: `stage` connecting, code (with the six digits), paired or failed (why).
+  case pairState(deviceId: String, sessionId: String, stage: String, code: String?, reason: String?)
   case keep
   case stop
   case retire
 
   private enum Keys: String, CodingKey {
     case type, appVersion, `protocol`, config, viewers, requestId, granted, credential, sessionId, deviceId, name, relayOnly, udid, credentials, locale
-    case features, state, identities, identity, error, retrust, content
+    case features, state, identities, identity, error, retrust, content, stage, code, reason
   }
 
   public init(from decoder: Decoder) throws {
@@ -149,6 +152,10 @@ public enum AppToHelper: Codable, Equatable, Sendable {
     case "consent-show":
       self = .consentShow(requestId: try c.decode(Int.self, forKey: .requestId), content: try c.decode(ConsentPanelContent.self, forKey: .content))
     case "consent-dismiss": self = .consentDismiss(requestId: try c.decode(Int.self, forKey: .requestId))
+    case "pair-state":
+      self = .pairState(deviceId: try c.decode(String.self, forKey: .deviceId), sessionId: try c.decode(String.self, forKey: .sessionId),
+                        stage: try c.decode(String.self, forKey: .stage), code: try c.decodeIfPresent(String.self, forKey: .code),
+                        reason: try c.decodeIfPresent(String.self, forKey: .reason))
     case "keep": self = .keep
     case "stop": self = .stop
     case "retire": self = .retire
@@ -183,6 +190,9 @@ public enum AppToHelper: Codable, Equatable, Sendable {
     case let .consentShow(requestId, content):
       try c.encode("consent-show", forKey: .type); try c.encode(requestId, forKey: .requestId); try c.encode(content, forKey: .content)
     case let .consentDismiss(requestId): try c.encode("consent-dismiss", forKey: .type); try c.encode(requestId, forKey: .requestId)
+    case let .pairState(deviceId, sessionId, stage, code, reason):
+      try c.encode("pair-state", forKey: .type); try c.encodeIfPresent(code, forKey: .code); try c.encode(deviceId, forKey: .deviceId)
+      try c.encodeIfPresent(reason, forKey: .reason); try c.encode(sessionId, forKey: .sessionId); try c.encode(stage, forKey: .stage)
     case .keep: try c.encode("keep", forKey: .type)
     case .stop: try c.encode("stop", forKey: .type)
     case .retire: try c.encode("retire", forKey: .type)
@@ -211,10 +221,13 @@ public enum HelperToApp: Codable, Equatable, Sendable {
   case viewerCredential(deviceId: String, credential: String)
   /// What the person pressed in a consent panel; nil: it was closed.
   case consentAnswer(requestId: Int, choice: String?)
+  /// LobeHub Remote asks to pair this device with a computer, or cancels that pairing.
+  case pairStart(deviceId: String)
+  case pairCancel(sessionId: String)
 
   private enum Keys: String, CodingKey {
     case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions, permission, deviceId
-    case features, identity, fields, publicKey, scope, verified, choice
+    case features, identity, fields, publicKey, scope, verified, choice, sessionId
   }
 
   public init(from decoder: Decoder) throws {
@@ -242,6 +255,8 @@ public enum HelperToApp: Codable, Equatable, Sendable {
       self = .viewerCredential(deviceId: try c.decode(String.self, forKey: .deviceId), credential: try c.decode(String.self, forKey: .credential))
     case "consent-answer":
       self = .consentAnswer(requestId: try c.decode(Int.self, forKey: .requestId), choice: try c.decodeIfPresent(String.self, forKey: .choice))
+    case "pair-start": self = .pairStart(deviceId: try c.decode(String.self, forKey: .deviceId))
+    case "pair-cancel": self = .pairCancel(sessionId: try c.decode(String.self, forKey: .sessionId))
     case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown \(other)")
     }
   }
@@ -271,6 +286,8 @@ public enum HelperToApp: Codable, Equatable, Sendable {
       try c.encode("viewer-credential", forKey: .type); try c.encode(deviceId, forKey: .deviceId); try c.encode(credential, forKey: .credential)
     case let .consentAnswer(requestId, choice):
       try c.encode("consent-answer", forKey: .type); try c.encode(requestId, forKey: .requestId); try c.encodeIfPresent(choice, forKey: .choice)
+    case let .pairStart(deviceId): try c.encode("pair-start", forKey: .type); try c.encode(deviceId, forKey: .deviceId)
+    case let .pairCancel(sessionId): try c.encode("pair-cancel", forKey: .type); try c.encode(sessionId, forKey: .sessionId)
     }
   }
 }

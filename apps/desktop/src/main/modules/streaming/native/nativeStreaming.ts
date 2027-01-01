@@ -43,6 +43,9 @@ export interface NativeStreamingDeps {
   env?: NodeJS.ProcessEnv;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
+  /** LobeHub Remote's pair sheet: start pairing with a computer, or cancel a pairing. */
+  onPairCancel?: NativeHelperSupervisorDeps['onPairCancel'];
+  onPairStart?: NativeHelperSupervisorDeps['onPairStart'];
   /**
    * The helper pinned a device's key the first time it signed: keep it, unless one is kept (or it
    * was trusted again after the digits were compared: `verified: 'code'`).
@@ -106,6 +109,8 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
     connect: () => connectJson<HelperToApp, AppToHelper>(socket),
     log: deps.log,
     onLocalNetworkDenied: deps.onLocalNetworkDenied,
+    onPairCancel: deps.onPairCancel,
+    onPairStart: deps.onPairStart,
     onPermissionNeeded: deps.onPermissionNeeded,
     onPeerIdentity: deps.onPeerIdentity,
     onPublishing: deps.onPublishing,
@@ -162,6 +167,9 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
      * so the computer it is for lets them in without asking.
      */
     credentialsChanged: () => supervisor.setViewerCredentials(deps.viewerCredentials()),
+    /** How a pairing of this device goes: LobeHub Remote's pair sheet follows it. */
+    pairStateChanged: (state: Parameters<NativeHelperSupervisor['pairStateChanged']>[0]) =>
+      supervisor.pairStateChanged(state),
     /** A pinned key came, went or changed: the helper checks descriptions with the new set. */
     peersChanged: () => supervisor.setPeerIdentities(deps.peerIdentities()),
     supervisor,

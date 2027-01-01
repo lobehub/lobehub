@@ -35,6 +35,9 @@ public final class HelperViewers: @unchecked Sendable {
   public var home: HomeFeed?
   /// A home page asked to open a computer ("open-viewer"); `rdp`: straight into High Performance.
   public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ rdp: Bool) -> Void)?
+  /// A home page asked to pair this device with a computer ("pair"), or cancelled its pairing ("pair-cancel").
+  public var onPairStart: (@Sendable (_ deviceId: String) -> Void)?
+  public var onPairCancel: (@Sendable (_ sessionId: String) -> Void)?
   /// Called on the viewers' queue once the icon arrived or the wait ended.
   public var onPopOut: (@Sendable (PopOut) -> Void)?
   /// How long a pop-out waits for the remote app's icon.
@@ -129,6 +132,14 @@ public final class HelperViewers: @unchecked Sendable {
       }
       if message.type == "open-viewer", let deviceId = message.deviceId {
         onOpenViewer?(deviceId, message.name ?? deviceId, message.rdp ?? false)
+        return
+      }
+      if message.type == "pair", let deviceId = message.deviceId, !deviceId.isEmpty {
+        onPairStart?(deviceId)
+        return
+      }
+      if message.type == "pair-cancel", let sessionId = message.sessionId {
+        onPairCancel?(sessionId)
         return
       }
       if message.type == "allow-system-keys" {

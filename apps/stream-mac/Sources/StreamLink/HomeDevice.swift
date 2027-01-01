@@ -13,10 +13,12 @@ public struct HomeDevice: Codable, Equatable, Sendable {
   public var canStream: Bool
   /// A Windows PC's remote control state when it is not on (`off`, `otherUser`…), for the reason shown.
   public var remoteControl: String?
+  /// This device holds a credential from it: it opens with nobody there. Nil from a helper before pairing.
+  public var paired: Bool?
 
   public init(id: String, name: String, platform: String?, online: Bool, lastSeen: Date?, canStream: Bool = false,
-              remoteControl: String? = nil) {
+              remoteControl: String? = nil, paired: Bool? = nil) {
     self.id = id; self.name = name; self.platform = platform; self.online = online; self.lastSeen = lastSeen
-    self.canStream = canStream; self.remoteControl = remoteControl
+    self.canStream = canStream; self.remoteControl = remoteControl; self.paired = paired
   }
 }

@@ -162,7 +162,7 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
   let app = try #require(AppClient(path: h.path))
   app.send(#"{"type":"hello","appVersion":"2.4.0","protocol":\#(HelperProtocol.version),"features":["stream-identity"]}"#)
   try await eventually { !app.received("welcome").isEmpty }
-  #expect(app.received("welcome").first?["features"] as? [String] == ["stream-identity", "consent-panel"])
+  #expect(app.received("welcome").first?["features"] as? [String] == ["stream-identity", "consent-panel", "remote-pair"])
   app.send(config)
   try await eventually { h.runtime.ownDeviceId == "studio" }
   #expect(h.runtime.signs && h.runtime.appPresent)

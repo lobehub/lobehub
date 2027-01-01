@@ -24,6 +24,8 @@ export const HELPER_FEATURES = ['stream-identity'] as const;
  * answer means; without it, the app shows its own window.
  */
 export const CONSENT_PANEL_FEATURE = 'consent-panel';
+/** The helper's LobeHub Remote pairs with other computers through the app (pair-start, pair-state). */
+export const REMOTE_PAIR_FEATURE = 'remote-pair';
 const featuresSchema = z.array(z.string().max(64)).max(16).optional();
 
 const gatewayConfigSchema = z.object({
@@ -200,6 +202,21 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
   }),
   /** Close a consent panel (the viewer left, or time ran out): no answer follows. */
   z.object({ requestId: z.number().int(), type: z.literal('consent-dismiss') }),
+  /**
+   * How a pairing of this device goes (one LobeHub Remote asked for, or any other): the six digits
+   * once both ends signed, then paired or failed and why. For LobeHub Remote's pair sheet.
+   */
+  z.object({
+    code: z
+      .string()
+      .regex(/^\d{6}$/)
+      .optional(),
+    deviceId: z.string().min(1),
+    reason: z.string().max(64).optional(),
+    sessionId: z.string().min(1),
+    stage: z.enum(['connecting', 'code', 'paired', 'failed']),
+    type: z.literal('pair-state'),
+  }),
   /** The app is restarting (update, relaunch): keep the sessions until it is back. */
   z.object({ type: z.literal('keep') }),
   /** The user quit the app: end every session and exit. */
@@ -281,6 +298,10 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
     requestId: z.number().int(),
     type: z.literal('consent-answer'),
   }),
+  /** LobeHub Remote asks to pair this device with another computer of the account. */
+  z.object({ deviceId: z.string().min(1).max(128), type: z.literal('pair-start') }),
+  /** LobeHub Remote's pair sheet was cancelled. */
+  z.object({ sessionId: z.string().min(1).max(128), type: z.literal('pair-cancel') }),
   /**
    * Publishing lacks a permission, a viewer window asked for the system shortcuts without one, or
    * the permissions window's "Allow…" was pressed: guide the person at this Mac to it.

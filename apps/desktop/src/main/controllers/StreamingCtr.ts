@@ -96,6 +96,21 @@ export default class StreamingCtr extends ControllerModule {
       authorizeSimulator: this.streaming.authorizeSimulator,
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
+      // LobeHub Remote's pair sheet; its progress comes back through the pairing's broadcast.
+      onPairCancel: (sessionId) => this.streaming.pairing.cancel(sessionId),
+      onPairStart: (deviceId) => {
+        try {
+          this.streaming.pairing.pairWith(deviceId);
+        } catch (error) {
+          logger.warn(`pairing from LobeHub Remote failed to start: ${(error as Error).message}`);
+          this.native?.pairStateChanged({
+            deviceId,
+            reason: 'not_started',
+            sessionId: `failed:${deviceId}`,
+            stage: 'failed',
+          });
+        }
+      },
       onPeerIdentity: (deviceId, publicKey, verified) =>
         this.streaming.pinPeerFromHelper(deviceId, publicKey, verified),
       // The helper picks up a new grant in a new helper process: LobeHub need not restart.

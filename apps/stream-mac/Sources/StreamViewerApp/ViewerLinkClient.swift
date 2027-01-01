@@ -38,6 +38,11 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public func openViewer(deviceId: String, name: String, rdp: Bool) {
     socket.send(ViewerLinkMessage(type: "open-viewer", deviceId: deviceId, name: name, rdp: rdp ? true : nil).frame())
   }
+  /// How a pairing of this device goes (one started here, or any LobeHub runs): connecting, code, paired or failed.
+  public var onPairState: ((_ deviceId: String, _ sessionId: String, _ stage: String, _ code: String?, _ reason: String?) -> Void)?
+  /// The home page pairs this device with a computer: LobeHub runs it and the helper reports pair-state.
+  public func startPair(deviceId: String) { socket.send(ViewerLinkMessage(type: "pair", deviceId: deviceId).frame()) }
+  public func cancelPair(sessionId: String) { socket.send(ViewerLinkMessage(type: "pair-cancel", sessionId: sessionId).frame()) }
   /// The stream session the helper last said this app is in; the ended card shows it.
   public private(set) var sessionId: String?
 
@@ -108,6 +113,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
       case "identity": onIdentity?(message.state ?? "", message.pairingCode)
       case "stats": if let rtt = message.rttMs { onRtt?(rtt) }
       case "devices": onDevices?(message.devices, message.signedIn ?? true, message.reason)
+      case "pair-state":
+        if let deviceId = message.deviceId, let sessionId = message.sessionId, let stage = message.state {
+          onPairState?(deviceId, sessionId, stage, message.pairingCode, message.reason)
+        }
       case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
       case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }
       default: break

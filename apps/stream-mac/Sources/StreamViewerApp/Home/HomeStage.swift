@@ -2,26 +2,39 @@ import AppKit
 import StreamLink
 
 /// The Computers tab: the selected computer on stage, its picture large, what opens it, and its apps.
+/// Everything sits on one leading edge, the toolbar's tabs' (`insets`), so the page reads down one line.
 final class HomeStage: NSView {
   var onOpenDesktop: ((HomeDevice) -> Void)?
   var onHighPerformance: ((HomeDevice) -> Void)?
   var onOpenApp: ((HomeApp) -> Void)?
   var onShowAppsFolder: (() -> Void)?
+  /// The pairing banner: pair now, or never show it again for this computer.
+  var onPair: ((HomeDevice) -> Void)?
+  var onDismissPair: ((String) -> Void)?
+  /// Whether the person dismissed the pairing banner of that computer.
+  var pairDismissed: (String) -> Bool = { _ in false }
+  /// Leading and trailing distance from the window's content edge.
+  var insets: (leading: CGFloat, trailing: CGFloat) = (32, 32) {
+    didSet { leadingEdge.constant = insets.leading; trailingEdge.constant = -insets.trailing }
+  }
 
   private var computer: HomeComputer?
   private let stack = NSStackView()
+  private var leadingEdge: NSLayoutConstraint!
+  private var trailingEdge: NSLayoutConstraint!
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     stack.orientation = .vertical
-    stack.alignment = .centerX
-    stack.spacing = 18
+    stack.alignment = .leading
+    stack.spacing = 16
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
+    leadingEdge = stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: insets.leading)
+    trailingEdge = stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -insets.trailing)
     NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 18),
-      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 44),
-      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44),
+      stack.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 20),
+      leadingEdge, trailingEdge,
       stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -20),
     ])
   }
@@ -32,33 +45,57 @@ final class HomeStage: NSView {
     self.computer = computer
     stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     let device = computer.device
-    let width = stack.widthAnchor
 
-    let header = NSStackView()
-    header.orientation = .horizontal
-    header.alignment = .lastBaseline
-    header.spacing = 10
-    let name = HomeStyle.label(device.name, size: 26, weight: .bold)
+    let name = HomeStyle.label(device.name, size: 24, weight: .bold)
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     let line = [HomeStyle.status(device, connection: computer.lastConnection), HomeStyle.platformName(device.platform)]
       .compactMap { $0 }.joined(separator: " · ")
-    let status = HomeStyle.label(line, color: .secondaryLabelColor)
-    let dot = HomeStyle.dot(online: device.online)
-    let statusRow = NSStackView(views: [dot, status])
+    let statusRow = NSStackView(views: [HomeStyle.dot(online: device.online), HomeStyle.label(line, color: .secondaryLabelColor)])
     statusRow.spacing = 6
     statusRow.alignment = .centerY
-    header.addArrangedSubview(name)
-    header.addArrangedSubview(statusRow)
-    header.addArrangedSubview(NSView())
+    let header = NSStackView(views: [name, statusRow])
+    header.orientation = .vertical
+    header.alignment = .leading
+    header.spacing = 4
+    stack.addArrangedSubview(header)
+
+    if device.canStream, device.paired == false, !pairDismissed(device.id) {
+      let banner = PairBanner(name: device.name)
+      banner.onPair = { [weak self] in self?.onPair?(device) }
+      banner.onDismiss = { [weak self] in
+        self?.onDismissPair?(device.id)
+        banner.removeFromSuperview()
+      }
+      stack.addArrangedSubview(banner)
+      banner.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
 
     let picture = PictureView(cornerRadius: 12)
-    picture.image = HomeStyle.picture(computer.thumbnail, platform: device.platform)
+    picture.image = HomeStyle.picture(computer.thumbnail, platform: device.platform, name: device.name)
+    picture.placeholder(symbol: HomeStyle.symbol(platform: device.platform, name: device.name), pointSize: 56, offsetY: -12)
     picture.dimmed = !device.canStream
     picture.layer?.borderWidth = 0.5
     picture.layer?.borderColor = NSColor.separatorColor.cgColor
+    if computer.thumbnail == nil {
+      let caption = HomeStyle.label(T("streaming.home.noPicture"), size: 12, color: .tertiaryLabelColor)
+      picture.addSubview(caption)
+      NSLayoutConstraint.activate([
+        caption.centerXAnchor.constraint(equalTo: picture.centerXAnchor),
+        caption.topAnchor.constraint(equalTo: picture.centerYAnchor, constant: 30),
+      ])
+    }
+    stack.addArrangedSubview(picture)
+    let fill = picture.widthAnchor.constraint(equalTo: stack.widthAnchor)
+    fill.priority = .defaultHigh
+    let fit = picture.heightAnchor.constraint(lessThanOrEqualTo: heightAnchor, multiplier: 0.56)
+    NSLayoutConstraint.activate([
+      fill, fit, picture.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+      picture.heightAnchor.constraint(equalTo: picture.widthAnchor, multiplier: 9.0 / 16.0),
+    ])
 
     let actions = NSStackView()
-    actions.spacing = 10
+    actions.spacing = 8
+    actions.alignment = .centerY
     let open = HomeStyle.button(T("streaming.home.openDesktop"), symbol: "display", primary: true, target: self, action: #selector(openDesktop))
     open.isEnabled = device.canStream
     actions.addArrangedSubview(open)
@@ -70,26 +107,29 @@ final class HomeStage: NSView {
     let more = HomeStyle.button("", symbol: "ellipsis", target: self, action: #selector(showMore(_:)))
     more.setAccessibilityLabel(T("streaming.home.showAppsInFinder"))
     actions.addArrangedSubview(more)
-
-    for view in [header, picture, actions] as [NSView] { stack.addArrangedSubview(view) }
-    header.widthAnchor.constraint(equalTo: picture.widthAnchor).isActive = true
-    let fill = picture.widthAnchor.constraint(equalTo: width)
-    fill.priority = .defaultHigh
+    // An icon-only button is a circle the row's height.
     NSLayoutConstraint.activate([
-      fill, picture.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
-      picture.heightAnchor.constraint(equalTo: picture.widthAnchor, multiplier: 9.0 / 16.0),
+      more.heightAnchor.constraint(equalTo: open.heightAnchor),
+      more.widthAnchor.constraint(equalTo: more.heightAnchor),
     ])
-    stack.setCustomSpacing(14, after: header)
+    let spacer = NSView()
+    spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+    actions.addArrangedSubview(spacer)
+    let note = HomeStyle.unavailableNote(device)
+    if note == nil, computer.apps.isEmpty {
+      let hint = HomeStyle.label(T("streaming.home.noApps", ["name": device.name]), size: 12, color: .tertiaryLabelColor)
+      hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      actions.addArrangedSubview(hint)
+    }
+    stack.addArrangedSubview(actions)
+    actions.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    header.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-    if let note = HomeStyle.unavailableNote(device) {
+    if let note {
       stack.addArrangedSubview(HomeStyle.label(note, color: .secondaryLabelColor))
-    } else {
-      if computer.apps.isEmpty {
-        stack.addArrangedSubview(HomeStyle.label(T("streaming.home.noApps", ["name": device.name]), size: 12, color: .tertiaryLabelColor))
-      } else {
-        stack.addArrangedSubview(dock(computer.apps))
-        stack.addArrangedSubview(HomeStyle.label(T("streaming.home.appsHint"), size: 11, color: .tertiaryLabelColor))
-      }
+    } else if !computer.apps.isEmpty {
+      stack.addArrangedSubview(dock(computer.apps))
+      stack.addArrangedSubview(HomeStyle.label(T("streaming.home.appsHint"), size: 11, color: .tertiaryLabelColor))
     }
   }
 
@@ -115,6 +155,67 @@ final class HomeStage: NSView {
   }
 
   @objc private func showAppsFolder() { onShowAppsFolder?() }
+}
+
+/// "Pair while someone is at …": the one place this page asks for pairing, until paired or dismissed.
+final class PairBanner: NSView {
+  var onPair: (() -> Void)?
+  var onDismiss: (() -> Void)?
+
+  init(name: String) {
+    super.init(frame: .zero)
+    wantsLayer = true
+    layer?.cornerRadius = 10
+    layer?.cornerCurve = .continuous
+    translatesAutoresizingMaskIntoConstraints = false
+    let icon = NSImageView(image: NSImage(systemSymbolName: "key", accessibilityDescription: nil) ?? NSImage())
+    icon.contentTintColor = .controlAccentColor
+    icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
+    icon.translatesAutoresizingMaskIntoConstraints = false
+    let text = HomeStyle.label(T("streaming.home.pairBanner", ["name": name]))
+    text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    // A solid accent button inside the tinted banner, not glass on glass.
+    let pair = NSButton(title: T("streaming.home.pair"), target: self, action: #selector(pairPressed))
+    pair.bezelStyle = .push
+    pair.controlSize = .regular
+    pair.bezelColor = .controlAccentColor
+    if #available(macOS 26.0, *) { pair.tintProminence = .primary }
+    pair.translatesAutoresizingMaskIntoConstraints = false
+    let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: T("streaming.home.dismiss")) ?? NSImage(),
+                         target: self, action: #selector(dismissPressed))
+    close.isBordered = false
+    close.contentTintColor = .tertiaryLabelColor
+    close.translatesAutoresizingMaskIntoConstraints = false
+    for view in [icon, text, pair, close] { addSubview(view) }
+    NSLayoutConstraint.activate([
+      heightAnchor.constraint(equalToConstant: 44),
+      icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+      text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10), text.centerYAnchor.constraint(equalTo: centerYAnchor),
+      pair.leadingAnchor.constraint(greaterThanOrEqualTo: text.trailingAnchor, constant: 12), pair.centerYAnchor.constraint(equalTo: centerYAnchor),
+      close.leadingAnchor.constraint(equalTo: pair.trailingAnchor, constant: 8), close.centerYAnchor.constraint(equalTo: centerYAnchor),
+      close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      close.widthAnchor.constraint(equalToConstant: 20), close.heightAnchor.constraint(equalToConstant: 20),
+    ])
+    setAccessibilityElement(false)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+
+  override func updateLayer() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.1).cgColor
+    }
+  }
+
+  override var wantsUpdateLayer: Bool { true }
+
+  @objc private func pairPressed() { onPair?() }
+  @objc private func dismissPressed() { onDismiss?() }
 }
 
 /// An app of a remote computer: its icon here, its name, and a dot while it is open.
