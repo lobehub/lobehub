@@ -106,6 +106,16 @@ Result FromError(const Library &library, const char *action, GError *error) {
   return Result::Error("FAILED", message);
 }
 
+// An item can be found without unlocking it, and then it is locked, not gone.
+Result StillStored(const Library &library, const std::string &keyId, Result gone) {
+  GError *error = nullptr;
+  void *items = library.search(Schema(), 0, nullptr, &error, kAttribute, keyId.c_str(), nullptr);
+  if (error) return FromError(library, "Searching the keyring", error);
+  if (!items) return gone;
+  library.freeList(items, library.unref);
+  return Locked();
+}
+
 }  // namespace
 
 Result ReadSecret(const std::string &keyId) {
@@ -120,15 +130,8 @@ Result ReadSecret(const std::string &keyId) {
     library.freePassword(secret);
     return result;
   }
-  // A dismissed unlock prompt also ends with no secret and no error. The item can still be found
-  // without unlocking it, and then it is locked, not gone.
-  void *items = library.search(Schema(), 0, nullptr, &error, kAttribute, keyId.c_str(), nullptr);
-  if (error) return FromError(library, "Searching the keyring", error);
-  if (items) {
-    library.freeList(items, library.unref);
-    return Locked();
-  }
-  return Result::Error("NOT_FOUND", "The key is not in the keyring");
+  // A dismissed unlock prompt also ends with no secret and no error.
+  return StillStored(library, keyId, Result::Error("NOT_FOUND", "The key is not in the keyring"));
 }
 
 Result WriteSecret(const std::string &keyId, const std::string &secret) {
@@ -146,9 +149,12 @@ Result DeleteSecret(const std::string &keyId) {
   const Library &library = Load();
   if (!library.loaded) return NoLibrary();
   GError *error = nullptr;
-  library.clear(Schema(), nullptr, &error, kAttribute, keyId.c_str(), nullptr);
+  const int removed =
+      library.clear(Schema(), nullptr, &error, kAttribute, keyId.c_str(), nullptr);
   if (error) return FromError(library, "Deleting from the keyring", error);
-  return Result::Ok();
+  if (removed) return Result::Ok();
+  // Only unlocked items are deleted, and a locked one is no error: look whether it is still there.
+  return StillStored(library, keyId, Result::Ok());
 }
 
 Result CreateKey(const std::string &, const std::string &) { return Result::Unsupported(); }

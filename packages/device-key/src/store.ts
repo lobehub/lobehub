@@ -93,6 +93,9 @@ const parseRecord = (text: string): DeviceKeyRecord | null => {
   }
 };
 
+const recordId = (record: 'invalid' | DeviceKeyRecord | null) =>
+  typeof record === 'object' ? record?.keyId : record;
+
 export interface DeviceKeyStoreOptions {
   /** Shared by every app that uses this computer's key. */
   directory: string;
@@ -152,7 +155,10 @@ export class DeviceKeyStore {
           keyDeleted = error.code === 'NOT_FOUND';
         }
       }
-      await rm(this.recordPath, { force: true });
+      // Deleting the key can take a while. If the other app removed this device and enrolled it
+      // again in that time, the file is now about the new key and has to stay.
+      const current = await this.read();
+      if (recordId(current) === recordId(record)) await rm(this.recordPath, { force: true });
       return { keyDeleted };
     });
   }

@@ -200,6 +200,30 @@ describe('DeviceKeyStore', () => {
     expect(second.securityCode).not.toBe(first.securityCode);
   });
 
+  it('should keep a new key enrolled by the other app while the old one is being deleted', async () => {
+    let started = () => {};
+    let finish = () => {};
+    const deleting = new Promise<void>((resolve) => (started = resolve));
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const slow = open('darwin', {
+      ...machine.native,
+      deleteKey: async () => {
+        started();
+        await finished;
+      },
+    });
+    const other = open('darwin');
+    await slow.enroll();
+    const removing = slow.remove();
+    await deleting;
+    await other.remove();
+    const replacement = await other.enroll();
+    finish();
+    await removing;
+    expect(await slow.status()).toEqual(replacement);
+    expect(replacement).toMatchObject({ state: 'enrolled' });
+  });
+
   it('should let a dead chip be removed, and say the key was not deleted', async () => {
     const store = open('win32');
     await store.enroll();
