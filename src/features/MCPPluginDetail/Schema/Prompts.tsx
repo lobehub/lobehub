@@ -1,9 +1,11 @@
-import { cssVar, Flexbox, Highlighter, Icon, Markdown } from '@lobehub/ui';
+import { Flexbox, Highlighter, Icon, Markdown } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { CheckIcon, MinusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import InlineTable from '@/components/InlineTable';
+import { sx } from '@/styles/sx';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import { useDetailContext } from '../DetailProvider';
@@ -46,9 +48,7 @@ const Prompts = memo<PromptsProps>(({ mode, activeKey = [], setActiveKey }) => {
                   {
                     dataIndex: 'name',
                     render: (_, record) => (
-                      <span className={styles.code} style={{ color: cssVar.gold }}>
-                        {record.name}
-                      </span>
+                      <span {...sx(styles.code, { color: cssVar.gold })}>{record.name}</span>
                     ),
                     title: t('mcp.details.schema.prompts.table.name'),
                   },

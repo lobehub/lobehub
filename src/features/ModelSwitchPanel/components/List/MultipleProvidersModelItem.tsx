@@ -1,5 +1,4 @@
 import {
-  cx,
   DropdownMenuGroup,
   DropdownMenuGroupLabel,
   DropdownMenuItem,
@@ -14,12 +13,14 @@ import {
   menuSharedStyles,
   Tag,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Check } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderItemRender } from '@/components/ModelSelect';
 import { useDensityTokens } from '@/styles/density';
+import { sx } from '@/styles/sx';
 
 import { styles } from '../../styles';
 import { type ModelWithProviders } from '../../types';
@@ -115,12 +116,12 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
         <DropdownMenuSubmenuTrigger
           aria-description={defaultDisabledReason}
           aria-disabled={allDisabled ? true : undefined}
-          className={cx(
-            menuSharedStyles.item,
+          {...sx(
             styles.rowTrigger,
-            FAVORITE_ROW_MARKER,
             isActive && styles.menuItemActive,
             allDisabled && styles.rowDisabled,
+            menuSharedStyles.item,
+            FAVORITE_ROW_MARKER,
           )}
           onClick={() => {
             // Inert: the hover panel says why; another provider can still be picked there.
@@ -156,7 +157,9 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
         </DropdownMenuSubmenuTrigger>
         <DropdownMenuPortal>
           <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
-            <DropdownMenuPopup className={cx(styles.detailPopup, styles.dropdownMenu)}>
+            <DropdownMenuPopup
+              className={stylex.props(styles.detailPopup, styles.dropdownMenu).className}
+            >
               {/* The reason of the provider whose details this popup shows. */}
               {popupDisabledReason && <DisabledModelReason reason={popupDisabledReason} />}
               <ModelDetailPanel model={data.model.id} provider={popupProvider.id} />
@@ -174,6 +177,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
                   return (
                     <DropdownMenuItem
                       aria-description={providerDisabledReason}
+                      className={stylex.props(styles.dropdownMenuItem).className}
                       disabled={providerDisabled}
                       key={key}
                       title={providerDisabledReason}
