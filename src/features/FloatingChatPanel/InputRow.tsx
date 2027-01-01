@@ -1,5 +1,6 @@
 'use client';
 
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- ::view-transition-* pseudo-elements hang off the document root; no element's className reaches them
 import { createGlobalStyle } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { type FocusEvent, memo, useCallback, useEffect, useRef, useState } from 'react';
