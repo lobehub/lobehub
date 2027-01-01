@@ -18,6 +18,7 @@ import {
   getLocalImageMimeType,
   getShellInfo,
   listLocalFiles,
+  moveLocalFiles,
   readLocalFile,
   readLocalImageFile,
   runCommand,
@@ -56,7 +57,7 @@ const runtime = new LocalSystemExecutionRuntime({
     contentSearch.grep({ ...params, glob: params.glob ?? params.filePattern }),
   killCommand: async ({ shell_id }) => shells.kill(shell_id),
   listLocalFiles,
-  moveLocalFiles: unsupported,
+  moveLocalFiles,
   readLocalFile: async (params) => {
     const imageType = getLocalImageMimeType(params.path);
     if (!imageType) return readLocalFile(params);

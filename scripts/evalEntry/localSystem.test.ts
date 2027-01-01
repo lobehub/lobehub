@@ -45,6 +45,16 @@ describe('local-system', () => {
     expect(body.content).toContain('hello');
   });
 
+  it('moves files', async () => {
+    const ask = await open();
+    const [oldPath, newPath] = ['a.txt', 'b.txt'].map((name) => path.join(cwd, name));
+    await ask('/tool-call', tool('writeFile', { content: 'hello', path: oldPath }));
+
+    const { body } = await ask('/tool-call', tool('moveFiles', { items: [{ newPath, oldPath }] }));
+    expect(body).toMatchObject({ state: { successCount: 1 }, success: true });
+    expect(readFileSync(newPath, 'utf8')).toBe('hello');
+  });
+
   it('says where it works', async () => {
     const ask = await open();
     const { body } = await ask('/system-info');
