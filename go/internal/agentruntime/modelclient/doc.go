@@ -59,7 +59,6 @@
 //	Agent-Runtime-Trigger                 what the legacy metadata.trigger said:
 //	                             context_compression for a summary, agent_share
 //	                             for a visitor, otherwise the turn's trigger
-//	Agent-Runtime-Estimated-Input-Tokens  tokens of messages and tools
 //	Agent-Runtime-Route-Revision          revision of the route the body was built for
 //	Agent-Runtime-Router-Id, Agent-Runtime-Channel-Id
 //	Agent-Runtime-Model                   the model of the route

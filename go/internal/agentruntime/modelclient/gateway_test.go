@@ -48,9 +48,6 @@ func TestBilledRequest(t *testing.T) {
 			t.Errorf("%s is %q, not %q", name, got, want)
 		}
 	}
-	if tokens := sent.header.Get("Agent-Runtime-Estimated-Input-Tokens"); tokens == "" || tokens == "0" {
-		t.Errorf("%q tokens", tokens)
-	}
 	// The body is the one a vendor would get.
 	direct, there, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { greet(out) })
 	route := direct.route("openai", "", js.Obj("apiKey", "k"))
