@@ -14,14 +14,13 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/oidc/business"
 	"github.com/lobehub/lobehub/go/pkg/oidc/internal/apps"
 	"github.com/lobehub/lobehub/go/pkg/oidc/internal/metrics"
-	"github.com/lobehub/lobehub/go/pkg/oidc/internal/website"
 	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
 	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 	"github.com/lobehub/lobehub/go/pkg/oidc/tokens"
 )
 
 // Mount adds the services to a mux that has identified the caller.
-func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, config provider.Config, registry *tokens.Registry, cookie website.Cookie, usage func(context.Context, business.Usage), options ...connect.HandlerOption) {
+func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, config provider.Config, registry *tokens.Registry, usage func(context.Context, business.Usage), options ...connect.HandlerOption) {
 	options = append(options, connect.WithInterceptors(unexpected()))
 	mux.Handle(oidcv1connect.NewTokenServiceHandler(&tokenService{oidc: oidc, registry: registry, usage: usage}, options...))
 	// They act for any user the caller names, so only the main service may.
@@ -31,8 +30,6 @@ func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, conf
 	}, trusted...))
 	mux.Handle(oidcv1connect.NewGrantServiceHandler(&grants{store: state}, trusted...))
 	mux.Handle(oidcv1connect.NewInteractionServiceHandler(&interactions{oidc: oidc}, trusted...))
-	// The one service besides the main one that browsers ask.
-	mux.Handle(oidcv1connect.NewSessionServiceHandler(&sessions{cookie: cookie, store: state}, append([]connect.HandlerOption{connect.WithInterceptors(caller.Only(caller.APIService))}, options...)...))
 }
 
 // unexpected turns an error of the database or of the main service into one

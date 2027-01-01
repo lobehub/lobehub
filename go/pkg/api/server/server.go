@@ -68,7 +68,7 @@ func run(stop *shutdown.Stop) error {
 
 	measured := newMetrics(pool)
 	transport := shutdown.Transport()
-	who := identity.New(&http.Client{Transport: transport, Timeout: 10 * time.Second}, config.OIDCURL, config.OIDCToken, pool)
+	who := identity.New(&http.Client{Transport: transport, Timeout: 10 * time.Second}, config.OIDCURL, config.OIDCToken, config.Website, pool)
 	health := untilTold(stop, map[string]check{"the database": pool.Ping, "the OIDC service": who.Ready})
 	if config.MetricsAddr != "" {
 		listener, err := net.Listen("tcp", config.MetricsAddr)

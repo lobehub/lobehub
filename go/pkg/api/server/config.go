@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lobehub/lobehub/go/pkg/api/identity"
 )
 
 // Config is read from the environment.
@@ -18,9 +20,11 @@ type Config struct {
 	MetricsAddr string
 	DatabaseURL string
 	// OIDCURL and OIDCToken reach the internal port of the OIDC service, which
-	// has the keys that tokens are checked with, and knows the website's sessions.
+	// has the keys that tokens are checked with.
 	OIDCURL   string
 	OIDCToken string
+	// Website is how browsers show who has signed in.
+	Website identity.Website
 	// KeepAlive is how long a connection may wait for its next request.
 	KeepAlive time.Duration
 }
@@ -43,7 +47,18 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		DatabaseURL: first(getenv("API_DATABASE_URL"), getenv("DATABASE_URL")),
 		OIDCURL:     strings.TrimSuffix(first(getenv("OIDC_SERVICE_URL")), "/"),
 		OIDCToken:   first(getenv("OIDC_SERVICE_TOKEN")),
-		KeepAlive:   defaultTimeouts.idle,
+		Website: identity.Website{
+			Secret: getenv("AUTH_SECRET"),
+			Prefix: getenv("AUTH_COOKIE_PREFIX"),
+			Secure: strings.HasPrefix(getenv("APP_URL"), "https://"),
+		},
+		KeepAlive: defaultTimeouts.idle,
+	}
+	// Without them it would sign out everybody who uses a browser.
+	for _, name := range []string{"APP_URL", "AUTH_SECRET"} {
+		if first(getenv(name)) == "" {
+			problems = append(problems, errors.New("set "+name+" as in the main server"))
+		}
 	}
 	if c.DatabaseURL == "" {
 		problems = append(problems, errors.New("set API_DATABASE_URL or DATABASE_URL"))

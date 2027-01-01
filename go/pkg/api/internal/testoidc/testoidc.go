@@ -2,18 +2,13 @@
 package testoidc
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/pkg/oidc/business"
 	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
@@ -27,7 +22,6 @@ const (
 	Token = "test-token-of-the-api-service-in-go"
 
 	mainToken = "test-token-of-the-main-server-itself"
-	secret    = "secret-of-the-website-for-tests-only"
 )
 
 // Service is the OIDC service.
@@ -36,8 +30,8 @@ type Service struct {
 	keys *keys.Set
 }
 
-// New starts it. The database is for sessions, and can be nil in a test without.
-func New(t *testing.T, pool *pgxpool.Pool) *Service {
+// New starts it. It has no database, because nobody here asks for more than keys.
+func New(t *testing.T) *Service {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -53,7 +47,6 @@ func New(t *testing.T, pool *pgxpool.Pool) *Service {
 	}
 	env := map[string]string{
 		"APP_URL":             "https://lobehub.test",
-		"AUTH_SECRET":         secret,
 		"DATABASE_URL":        "postgres://unused",
 		"JWKS_KEY":            string(raw),
 		"KEY_VAULTS_SECRET":   "a2V5LXZhdWx0cy1zZWNyZXQtZm9yLXRlc3RzLW9ubHk=",
@@ -65,20 +58,13 @@ func New(t *testing.T, pool *pgxpool.Pool) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handlers, err := server.New(business.Default(), config, pool)
+	handlers, err := server.New(business.Default(), config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := httptest.NewServer(handlers.Internal)
 	t.Cleanup(s.Close)
 	return &Service{s, set}
-}
-
-// Cookie is what the browser sends for the session with this token.
-func Cookie(token string) string {
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(token))
-	return "__Secure-better-auth.session_token=" + url.QueryEscape(token+"."+base64.StdEncoding.EncodeToString(mac.Sum(nil)))
 }
 
 // Sign makes any token with the key of the service.

@@ -10,7 +10,6 @@ import (
 
 	"github.com/lobehub/lobehub/go/pkg/caller"
 	"github.com/lobehub/lobehub/go/pkg/oidc/business"
-	"github.com/lobehub/lobehub/go/pkg/oidc/internal/website"
 	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
 	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
 )
@@ -34,9 +33,6 @@ type Config struct {
 	// KeepAlive is how long a connection may wait for its next request.
 	KeepAlive time.Duration
 	Provider  provider.Config
-	// Website checks who has signed in there. Its secret can be empty, and then
-	// nobody can ask that.
-	Website website.Cookie
 }
 
 // ConfigFromEnv reads the configuration through getenv, usually os.Getenv. An
@@ -110,11 +106,6 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 			Registration:         on("OIDC_ENABLE_DYNAMIC_REGISTRATION"),
 			RegistrationApproval: on("OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL"),
 		},
-	}
-	c.Website = website.Cookie{
-		Secret: getenv("AUTH_SECRET"),
-		Prefix: getenv("AUTH_COOKIE_PREFIX"),
-		Secure: strings.HasPrefix(getenv("APP_URL"), "https://"),
 	}
 	if strings.TrimSpace(fallback) != "" {
 		c.Provider.Cookies = append(c.Provider.Cookies, fallback)

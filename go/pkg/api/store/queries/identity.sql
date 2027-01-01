@@ -9,3 +9,8 @@ SELECT
   )::boolean AS is_member
 FROM users u
 WHERE u.id = @user_id;
+
+-- name: GetSessionUser :one
+-- Who has signed in to the website. The column has no time zone; Better Auth writes UTC.
+SELECT user_id FROM auth_sessions
+WHERE token = @token AND expires_at > now() AT TIME ZONE 'UTC';

@@ -6,9 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { cases, secret, sessions } from './bothLanguages/session.json';
 
 /**
- * The OIDC service in Go reads this cookie too, for the API service
- * (`go/pkg/oidc/internal/website/session.go`, tested with the same cases). This is Better Auth
- * itself, so an upgrade that changes the cookie fails here.
+ * The API service in Go reads this cookie too (`go/pkg/api/identity/website.go`, tested with the
+ * same cases). This is Better Auth itself, so an upgrade that changes the cookie fails here.
  */
 describe('the cookie of a session, in both languages', () => {
   it.each(cases)('$name', async ({ appUrl, cookie, prefix, user }) => {

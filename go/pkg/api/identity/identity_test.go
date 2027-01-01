@@ -59,8 +59,8 @@ func start(t *testing.T, statements ...string) (*testoidc.Service, *identity.Int
 			t.Fatal(err)
 		}
 	}
-	oidc := testoidc.New(t, database.Owner)
-	return oidc, identity.New(http.DefaultClient, oidc.URL, testoidc.Token, database.Service(t)), database
+	oidc := testoidc.New(t)
+	return oidc, identity.New(http.DefaultClient, oidc.URL, testoidc.Token, website, database.Service(t)), database
 }
 
 const sessions = `INSERT INTO auth_sessions (id, token, user_id, updated_at, expires_at)
@@ -87,7 +87,7 @@ func TestTokens(t *testing.T) {
 		"no issuer":                       {login(t, oidc, claims{"iss": nil}), false},
 		"bound to a key":                  {login(t, oidc, claims{"cnf": claims{"jkt": "a"}}), false},
 		"a purpose of its own":            {login(t, oidc, claims{"purpose": "cli-sandbox"}), false},
-		"somebody else's key":             {login(t, testoidc.New(t, nil), nil), false},
+		"somebody else's key":             {login(t, testoidc.New(t), nil), false},
 		"a user who is gone":              {login(t, oidc, claims{"sub": "bob"}), false},
 		"nonsense":                        {"nonsense", false},
 		"nothing":                         {"", false},
@@ -111,7 +111,7 @@ func TestTokens(t *testing.T) {
 	if err := who.Ready(t.Context()); err != nil {
 		t.Errorf("not ready any more: %v", err)
 	}
-	fresh := identity.New(http.DefaultClient, oidc.URL, testoidc.Token, database.Service(t))
+	fresh := identity.New(http.DefaultClient, oidc.URL, testoidc.Token, website, database.Service(t))
 	if _, err := ask(t, fresh, map[string]string{"Oidc-Auth": token}); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Errorf("without keys: %v", err)
 	}
@@ -120,16 +120,16 @@ func TestTokens(t *testing.T) {
 	}
 }
 
-// Which cookies are good is tested with the OIDC service, which decides it.
+// Which cookies are good is in website_test.go.
 func TestSessions(t *testing.T) {
 	oidc, who, database := start(t, `INSERT INTO users (id) VALUES ('ada'), ('bob')`, sessions)
-	ada := testoidc.Cookie("session-of-ada")
+	ada := cookie("session-of-ada")
 	for name, it := range map[string]struct {
 		headers map[string]string
 		user    string
 	}{
 		"a session":             {map[string]string{"Cookie": "theme=dark; " + ada + "; a=b"}, "ada"},
-		"no session":            {map[string]string{"Cookie": testoidc.Cookie("session-of-nobody")}, ""},
+		"no session":            {map[string]string{"Cookie": cookie("session-of-nobody")}, ""},
 		"another cookie":        {map[string]string{"Cookie": "theme=dark"}, ""},
 		"the token comes first": {map[string]string{"Cookie": ada, "Oidc-Auth": login(t, oidc, claims{"sub": "bob"})}, "bob"},
 		// The same as with tRPC.
@@ -150,15 +150,22 @@ func TestSessions(t *testing.T) {
 		t.Errorf("after signing out: %v", err)
 	}
 	oidc.Close()
-	if _, err := ask(t, who, map[string]string{"Cookie": testoidc.Cookie("session-of-bob")}); connect.CodeOf(err) != connect.CodeUnavailable {
-		t.Errorf("while the OIDC service is down: %v", err)
+	if found, err := ask(t, who, map[string]string{"Cookie": cookie("session-of-bob")}); err != nil || found.UserID != "bob" {
+		t.Errorf("while the OIDC service is down: got %v, %v", found, err)
+	}
+	// Nobody is signed out because the database fails.
+	if _, err := database.Owner.Exec(t.Context(), `REVOKE SELECT (token) ON auth_sessions FROM lobehub_api`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask(t, who, map[string]string{"Cookie": cookie("session-of-bob")}); err == nil || signedOut(err) {
+		t.Errorf("while the database fails: %v", err)
 	}
 }
 
 func TestAnAPIKeyIsNobodyElse(t *testing.T) {
 	oidc, who, _ := start(t, `INSERT INTO users (id) VALUES ('ada')`, sessions)
 	_, err := ask(t, who, map[string]string{
-		"Cookie": testoidc.Cookie("session-of-ada"), "Oidc-Auth": login(t, oidc, nil), "X-API-Key": "sk-lh-key",
+		"Cookie": cookie("session-of-ada"), "Oidc-Auth": login(t, oidc, nil), "X-API-Key": "sk-lh-key",
 	})
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("got %v", err)
@@ -196,7 +203,7 @@ func TestAccountsAndWorkspaces(t *testing.T) {
 			ok            bool
 		}{
 			"token":   {"Oidc-Auth", login(t, oidc, claims{"sub": it.user, "iat": now.Unix()}), it.token},
-			"session": {"Cookie", testoidc.Cookie("session-of-" + it.user), it.session},
+			"session": {"Cookie", cookie("session-of-" + it.user), it.session},
 		} {
 			found, err := ask(t, who, map[string]string{by.header: by.value, "X-Workspace-Id": it.asked})
 			if by.ok && (err != nil || found != identity.Identity{UserID: it.user, WorkspaceID: it.workspace}) || !by.ok && !signedOut(err) {
@@ -208,11 +215,9 @@ func TestAccountsAndWorkspaces(t *testing.T) {
 
 // The OIDC service refuses this service itself then, which is not about the user.
 func TestAWrongCredentialSignsNobodyOut(t *testing.T) {
-	oidc := testoidc.New(t, nil)
-	who := identity.New(http.DefaultClient, oidc.URL, "not-the-credential-of-this-service", nil)
-	for header, value := range map[string]string{"Oidc-Auth": login(t, oidc, nil), "Cookie": testoidc.Cookie("any")} {
-		if _, err := ask(t, who, map[string]string{header: value}); connect.CodeOf(err) != connect.CodeUnavailable {
-			t.Errorf("%s: got %v", header, err)
-		}
+	oidc := testoidc.New(t)
+	who := identity.New(http.DefaultClient, oidc.URL, "not-the-credential-of-this-service", website, nil)
+	if _, err := ask(t, who, map[string]string{"Oidc-Auth": login(t, oidc, nil)}); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("got %v", err)
 	}
 }

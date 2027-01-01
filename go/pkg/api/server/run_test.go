@@ -9,12 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lobehub/lobehub/go/pkg/api/identity"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 func TestConfigFromEnv(t *testing.T) {
 	valid := map[string]string{
 		"OIDC_SERVICE_TOKEN": "token", "OIDC_SERVICE_URL": "http://oidc:3311/", "DATABASE_URL": "postgres://db",
+		"APP_URL": "https://lobehub.test", "AUTH_SECRET": "of the website",
 	}
 	read := func(change map[string]string) (Config, error) {
 		return ConfigFromEnv(func(name string) string {
@@ -28,12 +30,19 @@ func TestConfigFromEnv(t *testing.T) {
 	if err != nil || config.Addr != "127.0.0.1:3314" || config.DatabaseURL != "postgres://db" || config.OIDCURL != "http://oidc:3311" || config.KeepAlive != 2*time.Minute {
 		t.Errorf("got %+v, %v", config, err)
 	}
+	if want := (identity.Website{Secret: "of the website", Secure: true}); config.Website != want {
+		t.Errorf("got %+v", config.Website)
+	}
+	config, err = read(map[string]string{"APP_URL": "http://localhost:3010", "AUTH_COOKIE_PREFIX": "cloud"})
+	if want := (identity.Website{Secret: "of the website", Prefix: "cloud"}); err != nil || config.Website != want {
+		t.Errorf("got %+v, %v", config.Website, err)
+	}
 	config, err = read(map[string]string{"API_DATABASE_URL": "postgres://own", "KEEP_ALIVE_TIMEOUT": "5000"})
 	if err != nil || config.DatabaseURL != "postgres://own" || config.KeepAlive != 5*time.Second {
 		t.Errorf("got %+v, %v", config, err)
 	}
 	for name, value := range map[string]string{
-		"DATABASE_URL": "", "OIDC_SERVICE_TOKEN": "", "OIDC_SERVICE_URL": "secret", "KEEP_ALIVE_TIMEOUT": "secret",
+		"APP_URL": "", "AUTH_SECRET": "", "DATABASE_URL": "", "OIDC_SERVICE_TOKEN": "", "OIDC_SERVICE_URL": "secret", "KEEP_ALIVE_TIMEOUT": "secret",
 	} {
 		if _, err := read(map[string]string{name: value}); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s=%s: got %v", name, value, err)

@@ -1,7 +1,8 @@
 // Package identity finds out who sent a request, by what LobeHub's apps show tRPC
-// too: the access token of a login, or the cookie of the website. The OIDC service
-// has the keys of the one and knows the sessions of the other. The account and the
-// workspace are in the database. The main server has no part in it.
+// too: the access token of a login, which it checks with the keys of the OIDC
+// service, or the cookie of a session on the website, which it checks with the
+// secret of Better Auth. Sessions, accounts and workspaces are in the database.
+// The main server has no part in it.
 package identity
 
 import (
@@ -16,8 +17,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
 	"github.com/lobehub/lobehub/go/pkg/api/store/db"
 	"github.com/lobehub/lobehub/go/pkg/verify"
 )
@@ -54,8 +53,8 @@ func Of(ctx context.Context) Identity {
 	return who
 }
 
-// maxCredential is far more than any token or cookie of a session has.
-const maxCredential = 8 << 10
+// maxToken is far more than any token of a login has.
+const maxToken = 8 << 10
 
 // login is an access token for all of LobeHub's API, which is what tRPC takes. One
 // that is limited to some scopes is for the public API, which knows them.
@@ -83,18 +82,18 @@ var login = verify.Expect{
 
 // Interceptor refuses every request whose sender is not known.
 type Interceptor struct {
-	logins   *verify.Logins
-	sessions oidcv1connect.SessionServiceClient
-	queries  *db.Queries
+	logins  *verify.Logins
+	website Website
+	queries *db.Queries
 }
 
-// New asks the OIDC service at this address, with the credential of the API
-// service.
-func New(http connect.HTTPClient, address, credential string, pool *pgxpool.Pool) *Interceptor {
+// New gets the keys from the OIDC service at this address, with the credential of
+// the API service.
+func New(http connect.HTTPClient, address, credential string, website Website, pool *pgxpool.Pool) *Interceptor {
 	return &Interceptor{
-		logins:   verify.NewLogins(verify.Client(http, address, credential)),
-		sessions: oidcv1connect.NewSessionServiceClient(http, address, verify.Credential(credential)),
-		queries:  db.New(pool),
+		logins:  verify.NewLogins(verify.Client(http, address, credential)),
+		website: website,
+		queries: db.New(pool),
 	}
 }
 
@@ -110,11 +109,11 @@ func signIn(reason string) error {
 	return refused
 }
 
-// unknown is for when the OIDC service does not answer. It is never
+// unknown is for when there are no keys to check a token with. It is never
 // "unauthenticated", which would sign the user out.
 func unknown(ctx context.Context, err error) error {
 	if ctx.Err() == nil {
-		slog.ErrorContext(ctx, "the OIDC service does not say who sent a request", "error", err)
+		slog.ErrorContext(ctx, "the OIDC service does not give the keys of logins", "error", err)
 	}
 	return connect.NewError(connect.CodeUnavailable, errors.New("cannot check who you are right now, try again"))
 }
@@ -134,7 +133,7 @@ func (i *Interceptor) find(ctx context.Context, headers http.Header) (sender, er
 		return sender{}, connect.NewError(connect.CodePermissionDenied, errors.New("API keys are not accepted here, use them with the other APIs of LobeHub"))
 	}
 	reason := "sign in to use this"
-	if token := strings.TrimSpace(headers.Get("Oidc-Auth")); token != "" && len(token) <= maxCredential {
+	if token := strings.TrimSpace(headers.Get("Oidc-Auth")); token != "" && len(token) <= maxToken {
 		claims, err := i.logins.Verify(ctx, token, login)
 		if err == nil {
 			seconds, _ := claims["iat"].(float64)
@@ -146,31 +145,17 @@ func (i *Interceptor) find(ctx context.Context, headers http.Header) (sender, er
 		}
 		reason = err.Error()
 	}
-	if cookie := sessionCookie(headers); cookie != "" {
-		answer, err := i.sessions.CheckSession(ctx, &oidcv1.CheckSessionRequest{Cookie: cookie})
-		if err != nil {
-			return sender{}, unknown(ctx, err)
-		}
-		if user := answer.GetUserId(); user != "" {
+	if token := i.website.session(headers); token != "" {
+		// Every time, so that a session ends at once.
+		user, err := i.queries.GetSessionUser(ctx, token)
+		if err == nil {
 			return sender{user: user}, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return sender{}, err
 		}
 	}
 	return sender{}, signIn(reason)
-}
-
-// sessionCookie leaves out every cookie that is about something else. The OIDC
-// service knows the full name.
-func sessionCookie(headers http.Header) string {
-	var found []string
-	for _, it := range (&http.Request{Header: headers}).Cookies() {
-		if strings.HasSuffix(it.Name, ".session_token") {
-			found = append(found, it.Name+"="+it.Value)
-		}
-	}
-	if cookie := strings.Join(found, "; "); len(cookie) <= maxCredential {
-		return cookie
-	}
-	return ""
 }
 
 func (i *Interceptor) authenticate(ctx context.Context, headers http.Header) (context.Context, error) {

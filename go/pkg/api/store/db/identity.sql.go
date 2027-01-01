@@ -40,3 +40,16 @@ func (q *Queries) GetSender(ctx context.Context, arg GetSenderParams) (GetSender
 	err := row.Scan(&i.Banned, &i.SessionsRevokedAt, &i.IsMember)
 	return i, err
 }
+
+const getSessionUser = `-- name: GetSessionUser :one
+SELECT user_id FROM auth_sessions
+WHERE token = $1 AND expires_at > now() AT TIME ZONE 'UTC'
+`
+
+// Who has signed in to the website. The column has no time zone; Better Auth writes UTC.
+func (q *Queries) GetSessionUser(ctx context.Context, token string) (string, error) {
+	row := q.db.QueryRow(ctx, getSessionUser, token)
+	var user_id string
+	err := row.Scan(&user_id)
+	return user_id, err
+}
