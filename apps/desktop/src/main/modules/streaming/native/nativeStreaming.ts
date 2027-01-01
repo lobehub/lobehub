@@ -157,6 +157,11 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
       );
       return { sessionId: `native:${params.deviceId}` };
     },
+    /**
+     * This device was issued a credential (a pairing, say): the helper's viewer apps present it,
+     * so the computer it is for lets them in without asking.
+     */
+    credentialsChanged: () => supervisor.setViewerCredentials(deps.viewerCredentials()),
     /** A pinned key came, went or changed: the helper checks descriptions with the new set. */
     peersChanged: () => supervisor.setPeerIdentities(deps.peerIdentities()),
     supervisor,

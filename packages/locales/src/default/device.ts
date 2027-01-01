@@ -104,7 +104,8 @@ export default {
   'streaming.access.simulators.title': 'Simulators',
   'streaming.access.title': 'Unattended Access',
   'streaming.access.unattended': 'Unattended',
-  'streaming.access.unattendedTip': 'This device can view it with nobody there to allow it.',
+  'streaming.access.unattendedTip':
+    'This device can view it with nobody there to allow it. Click to pair again.',
   'streaming.access.unpaired': 'Not paired',
   'streaming.pair.cancel': 'Cancel',
   'streaming.pair.confirmNote':

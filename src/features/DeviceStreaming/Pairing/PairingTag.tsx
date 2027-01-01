@@ -26,10 +26,21 @@ const PairingTag = memo<{ device: DeviceListItem; isCurrent?: boolean }>(
     if (!isDesktop || !labEnabled || isCurrent || device.scope !== 'personal' || !status)
       return null;
 
+    const pair = () =>
+      showPairDialog({ deviceId: device.deviceId, mode: 'viewer', name: deviceName(device) });
+    // Revoked over there, the credential kept here no longer works: it can be paired again.
     if (status.hosts.includes(device.deviceId))
       return (
         <Tooltip title={t('streaming.access.unattendedTip')}>
-          <Tag color={'success'} size={'small'} style={{ flex: 'none' }}>
+          <Tag
+            color={'success'}
+            size={'small'}
+            style={{ cursor: canHostStream(device) ? 'pointer' : undefined, flex: 'none' }}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (canHostStream(device)) pair();
+            }}
+          >
             {t('streaming.access.unattended')}
           </Tag>
         </Tooltip>
@@ -41,7 +52,7 @@ const PairingTag = memo<{ device: DeviceListItem; isCurrent?: boolean }>(
         style={{ flex: 'none' }}
         onClick={(event) => {
           event.stopPropagation();
-          showPairDialog({ deviceId: device.deviceId, mode: 'viewer', name: deviceName(device) });
+          pair();
         }}
       >
         {t('streaming.access.pair')}

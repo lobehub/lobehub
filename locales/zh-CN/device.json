@@ -96,7 +96,7 @@
   "streaming.access.simulators.title": "模拟器",
   "streaming.access.title": "无人值守访问",
   "streaming.access.unattended": "可无人值守",
-  "streaming.access.unattendedTip": "从这台设备连它不用那边有人确认。",
+  "streaming.access.unattendedTip": "从这台设备连它不用那边有人确认。点击可重新配对。",
   "streaming.access.unpaired": "未配对",
   "streaming.body.faceFront": "转回正面",
   "streaming.body.hide": "隐藏机壳",

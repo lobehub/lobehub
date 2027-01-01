@@ -56,7 +56,9 @@ const logger = createLogger('streaming:sessions');
 type NativePublisher = Pick<
   NativeStreaming,
   'follow' | 'peersChanged' | 'supervisor' | 'viewersChanged'
->;
+> &
+  // Only the Mac helper runs viewer apps that present this device's credentials.
+  Partial<Pick<NativeStreaming, 'credentialsChanged'>>;
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -125,7 +127,10 @@ export class StreamingRuntime {
     const viewerCredentials = (this.viewerCredentials = new ViewerCredentials(
       {
         read: () => store.get('streamingViewerCredentials', {}),
-        write: (value) => store.set('streamingViewerCredentials', value),
+        write: (value) => {
+          store.set('streamingViewerCredentials', value);
+          this.native?.credentialsChanged?.();
+        },
       },
       {
         decrypt: (encrypted) => safeStorage.decryptString(encrypted),

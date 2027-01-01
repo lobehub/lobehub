@@ -128,7 +128,11 @@ export class StreamPairing {
   /** Host side: the pairing from `viewerDeviceId` was decided. */
   settled(viewerDeviceId: string, granted: boolean) {
     const asked = this.asked.get(viewerDeviceId);
-    if (!asked) return;
+    if (!asked) {
+      // Asked in the consent panel: the windows still refresh who is paired.
+      if (granted) this.hostState(viewerDeviceId, '', { stage: 'paired' });
+      return;
+    }
     this.asked.delete(viewerDeviceId);
     this.hostState(
       viewerDeviceId,

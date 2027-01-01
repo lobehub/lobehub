@@ -163,6 +163,14 @@ describe('createNativeStreaming', () => {
     expect(setViewers).toHaveBeenLastCalledWith({});
   });
 
+  it('hands the helper the credentials this device keeps now, as a pairing saves one', () => {
+    const { deps, native } = make();
+    const setViewerCredentials = vi.spyOn(native.supervisor, 'setViewerCredentials');
+    deps.viewerCredentials.mockReturnValue({ studio: 'paired' });
+    native.credentialsChanged();
+    expect(setViewerCredentials).toHaveBeenLastCalledWith({ studio: 'paired' });
+  });
+
   it('follows the personal connection sign-in', () => {
     const { native } = make();
     const setGateway = vi.spyOn(native.supervisor, 'setGateway');

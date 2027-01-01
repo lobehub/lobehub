@@ -97,6 +97,9 @@ describe('StreamPairing, inviting', () => {
     expect(askPanel).toHaveBeenCalledWith(prompt, undefined);
     pairing.settled('air', false);
     expect(states).toEqual([]);
+    // Allowed there: the windows refresh who is paired.
+    pairing.settled('air', true);
+    expect(states).toEqual([{ deviceId: 'air', role: 'host', sessionId: '', stage: 'paired' }]);
   });
 
   it('gives up an invite nobody answered, and one the person here cancelled', async () => {
