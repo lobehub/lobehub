@@ -241,7 +241,7 @@ describe('MacOSMenu', () => {
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
       const checkUpdatesItem = appMenu.submenu.find(
-        (item: any) => item.label === 'Check for updates...',
+        (item: any) => item.label === 'Check for Updates…',
       );
 
       expect(checkUpdatesItem).toBeDefined();
@@ -262,7 +262,7 @@ describe('MacOSMenu', () => {
       const appMenu = (Menu.buildFromTemplate as any).mock.calls[0][0][0];
       const labels = appMenu.submenu.map((item: any) => item.label ?? item.type);
       const remote = appMenu.submenu.find((item: any) => item.label === 'Open LobeHub Remote');
-      expect(labels.indexOf('Open LobeHub Remote')).toBe(labels.indexOf('Preferences...') + 1);
+      expect(labels.indexOf('Open LobeHub Remote')).toBe(labels.indexOf('Settings…') + 1);
       remote.click();
       expect(remoteApp.opened).toEqual([
         ['/Applications/LobeHub.app/Contents/Helpers/LobeHub Remote.app'],
@@ -289,7 +289,7 @@ describe('MacOSMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
-      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Preferences...');
+      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Settings…');
 
       expect(preferencesItem).toBeDefined();
       await preferencesItem.click();
@@ -386,7 +386,7 @@ describe('MacOSMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
-      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Preferences...');
+      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Settings…');
 
       expect(preferencesItem.accelerator).toBe('Command+,');
     });
