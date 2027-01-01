@@ -1,3 +1,4 @@
+import { mapQueryMemoriesToListResult } from '@lobechat/builtin-tool-memory/executionRuntime';
 import {
   type ActivityMemoryItemSchema,
   type AddIdentityActionSchema,
@@ -20,6 +21,8 @@ import {
   type IdentityListParams,
   type IdentityListResult,
   type LayersEnum,
+  type ListMemoriesParams,
+  type ListMemoriesResult,
   type QueryTaxonomyOptionsParams,
   type QueryTaxonomyOptionsResult,
   type RemoveActivityMemoryResult,
@@ -121,6 +124,23 @@ class UserMemoryService {
    */
   queryIdentitiesForInjection = async (params?: { limit?: number }) => {
     return lambdaClient.userMemories.queryIdentitiesForInjection.query(params);
+  };
+
+  listMemories = async (params: ListMemoriesParams): Promise<ListMemoriesResult> => {
+    const result = await this.queryMemories({
+      categories: params.categories,
+      layer: params.layer,
+      order: params.order ?? 'desc',
+      page: params.page ?? 1,
+      pageSize: Math.min(Math.max(params.pageSize ?? 20, 1), 50),
+      q: params.q,
+      sort: params.sort,
+      status: params.status,
+      tags: params.tags,
+      types: params.types as TypesEnum[] | undefined,
+    });
+
+    return mapQueryMemoriesToListResult(params.layer, result);
   };
 
   queryMemories = async (params?: {

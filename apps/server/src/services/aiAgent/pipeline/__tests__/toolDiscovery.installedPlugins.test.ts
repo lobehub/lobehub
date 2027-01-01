@@ -174,17 +174,17 @@ const MANUAL = { chatConfig: { skillActivateMode: 'manual' } };
 describe('Agent first-turn tool payload', () => {
   it.each([
     {
-      discoverable: ['lobe-user-memory'],
+      discoverable: ['builtin-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
-      explicitlyActivatable: ['lobe-agent-documents', 'lobe-user-memory', 'lobe-web-browsing'],
+      explicitlyActivatable: ['builtin-user-memory', 'lobe-agent-documents', 'lobe-web-browsing'],
       memory: true,
       offeredCount: 14,
       search: true,
     },
     {
-      discoverable: ['lobe-user-memory'],
+      discoverable: ['builtin-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator'],
-      explicitlyActivatable: ['lobe-agent-documents', 'lobe-user-memory'],
+      explicitlyActivatable: ['builtin-user-memory', 'lobe-agent-documents'],
       memory: true,
       offeredCount: 11,
       search: false,
@@ -212,7 +212,7 @@ describe('Agent first-turn tool payload', () => {
         chatConfig: { searchMode: search ? 'auto' : 'off' },
         memoryEnabled: memory,
       });
-      const capabilities = ['lobe-user-memory', 'lobe-web-browsing'];
+      const capabilities = ['builtin-user-memory', 'lobe-web-browsing'];
       expect(result.toolsResult.enabledToolIds.toSorted()).toEqual(enabled);
       expect(offeredToolNames(result)).toHaveLength(offeredCount);
       expect(

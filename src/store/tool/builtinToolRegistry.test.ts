@@ -24,6 +24,11 @@ import {
   LocalSystemRenders,
   LocalSystemStreamings,
 } from '@lobechat/builtin-tool-local-system/client';
+import {
+  LegacyMemoryIdentifier,
+  MemoryApiName,
+  MemoryIdentifier,
+} from '@lobechat/builtin-tool-memory';
 import { RemoteDeviceApiName, RemoteDeviceIdentifier } from '@lobechat/builtin-tool-remote-device';
 import { SkillStoreApiName, SkillStoreIdentifier } from '@lobechat/builtin-tool-skill-store';
 import { SkillStoreInspectors, SkillStoreRenders } from '@lobechat/builtin-tool-skill-store/client';
@@ -93,6 +98,27 @@ describe('builtin tool registry', () => {
     const render = getBuiltinRender(SkillsIdentifier, SkillsApiName.activateSkill);
     expect(render).toBeDefined();
     expect(getBuiltinRender(LegacySkillsIdentifier, SkillsApiName.activateSkill)).toBe(render);
+  });
+
+  it('renders memory calls persisted under the pre-rename identifier like current ones', () => {
+    expect(builtinToolIdentifiers).toContain(MemoryIdentifier);
+    expect(builtinToolIdentifiers).not.toContain(LegacyMemoryIdentifier);
+
+    for (const apiName of [
+      MemoryApiName.searchUserMemory,
+      MemoryApiName.listUserMemories,
+      MemoryApiName.removeContextMemory,
+    ]) {
+      const inspector = getBuiltinInspector(MemoryIdentifier, apiName);
+      expect(inspector, apiName).toBeDefined();
+      expect(getBuiltinInspector(LegacyMemoryIdentifier, apiName)).toBe(inspector);
+    }
+
+    for (const apiName of [MemoryApiName.searchUserMemory, MemoryApiName.listUserMemories]) {
+      const render = getBuiltinRender(MemoryIdentifier, apiName);
+      expect(render, apiName).toBeDefined();
+      expect(getBuiltinRender(LegacyMemoryIdentifier, apiName)).toBe(render);
+    }
   });
 
   it('shows the exact device credential reference and blocks approval without a scope', () => {
