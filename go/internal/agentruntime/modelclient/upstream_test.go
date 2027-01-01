@@ -228,6 +228,8 @@ func TestNextChannel(t *testing.T) {
 		{"refused", func(out http.ResponseWriter) { refuse(out, 401, "bad key") }, "one two", "hello"},
 		{"unknown", func(out http.ResponseWriter) { refuse(out, 400, "nothing we know") }, "one two", "hello"},
 		{"its own fault", func(out http.ResponseWriter) { refuse(out, 400, "prompt is too long") }, "one", ""},
+		{"bad image", func(out http.ResponseWriter) { refuse(out, 400, "Unsupported image format or invalid image data.") }, "one", ""},
+		{"google bad image", func(out http.ResponseWriter) { refuse(out, 400, "Invalid image or video input") }, "one", ""},
 		{"begun", func(out http.ResponseWriter) {
 			_, _ = io.WriteString(out, `data: {"id":"c","choices":[{"index":0,"delta":{"content":"hel"}}]}`+"\n\n"+`data: {"error":{"message":"quota"}}`+"\n\n")
 		}, "one", "hel"},

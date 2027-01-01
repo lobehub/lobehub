@@ -1053,6 +1053,18 @@
 {"failure":{"error":{"message":"Failed to decode image data"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
 {"failure":{"error":{"message":"Failed to decode image data","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
 {"failure":{"error":{"message":"Failed to decode image data","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"image_decode_failed"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"image_decode_failed","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"image_decode_failed","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Unsupported image format or invalid image data."},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Unsupported image format or invalid image data.","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Unsupported image format or invalid image data.","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"Invalid image or video input"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Invalid image or video input","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"Invalid image or video input","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
+{"failure":{"error":{"message":"The image format could not be determined"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"The image format could not be determined","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
+{"failure":{"error":{"message":"The image format could not be determined","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
 {"failure":{"error":{"message":"prompt is too long: 9 tokens"},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
 {"failure":{"error":{"message":"prompt is too long: 9 tokens","status":400},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":true}
 {"failure":{"error":{"message":"prompt is too long: 9 tokens","status":429},"errorType":"ProviderBizError","provider":"openai"},"kind":"fallback","stop":false}
