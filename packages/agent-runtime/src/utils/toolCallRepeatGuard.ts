@@ -1,4 +1,9 @@
-import type { ChatToolPayload } from '@lobechat/types';
+import {
+  type ChatToolPayload,
+  type RuntimeAdditionalContextFragment,
+  TOOL_REPEAT_SIGNAL_STATE_KEY,
+  type ToolRepeatSignal,
+} from '@lobechat/types';
 
 import type { AgentState } from '../types';
 import { selectEffectiveToolManifestMap } from './operationToolSet';
@@ -149,6 +154,23 @@ export const updateToolCallBudget = (state: AgentState, toolsCalling: ChatToolPa
  */
 export const TOOL_CALL_STALE_LIMIT = TOOL_CALL_REPEAT_LIMIT;
 
+/**
+ * Same-result re-runs after context compression folded the prior result before
+ * injecting a soft `virtual_tail` reminder, and before hard-stopping.
+ */
+export const TOOL_CALL_CROSS_COMPRESSION_FEEDBACK_LIMIT = 3;
+export const TOOL_CALL_CROSS_COMPRESSION_STOP_LIMIT = 5;
+
+/** Repeat counts at which a soft `virtual_tail` unchanged-result reminder fires. */
+export const TOOL_CALL_UNCHANGED_HINT_THRESHOLDS = [3, 6, 10] as const;
+
+/** Shared thresholds read by both `toolErrorStreak` and post-compression reminders. */
+export const TOOL_ERROR_FEEDBACK_LIMIT = 3;
+export const TOOL_VARYING_ERROR_FEEDBACK_LIMIT = 5;
+export const TOOL_NOOP_FEEDBACK_LIMIT = 3;
+
+export const REPEAT_GUARD_REMINDER_TAG = 'repeat_guard_reminder';
+
 /** Different results remembered per call, the latest ones; the state is saved every step. */
 const MAX_SEEN_RESULTS = 20;
 
@@ -192,7 +214,7 @@ const dropLabelArguments = (argumentsValue: string) => {
   }
 };
 
-const hashCallSignature = (
+export const hashCallSignature = (
   toolCalling: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>,
 ) =>
   hashString(
@@ -202,12 +224,69 @@ const hashCallSignature = (
     } as ChatToolPayload),
   );
 
+export const hashActionKey = (
+  plugin: Pick<ChatToolPayload, 'apiName' | 'identifier'>,
+  actionKey: string,
+) => hashString(JSON.stringify([plugin.identifier, plugin.apiName, 'actionKey', actionKey]));
+
+export const readToolRepeatSignal = (
+  state: unknown,
+  explicit?: ToolRepeatSignal,
+): ToolRepeatSignal | undefined => {
+  const raw =
+    explicit ??
+    (state && typeof state === 'object'
+      ? (state as Record<string, unknown>)[TOOL_REPEAT_SIGNAL_STATE_KEY]
+      : undefined);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+
+  const record = raw as Record<string, unknown>;
+  const actionKey =
+    typeof record.actionKey === 'string' && record.actionKey ? record.actionKey : undefined;
+  const effect =
+    record.effect === 'noop' || record.effect === 'polling' || record.effect === 'progress'
+      ? record.effect
+      : undefined;
+  const hint = typeof record.hint === 'string' && record.hint ? record.hint : undefined;
+  const resultKey =
+    typeof record.resultKey === 'string' && record.resultKey ? record.resultKey : undefined;
+  const scope = typeof record.scope === 'string' && record.scope ? record.scope : undefined;
+
+  if (!actionKey && !effect && !hint && !resultKey && !scope) return undefined;
+  return {
+    ...(actionKey && { actionKey }),
+    ...(effect && { effect }),
+    ...(hint && { hint }),
+    ...(resultKey && { resultKey }),
+    ...(scope && { scope }),
+  };
+};
+
+const containsStringValue = (value: unknown, target: string): boolean => {
+  if (typeof value === 'string') return value === target;
+  if (Array.isArray(value)) return value.some((item) => containsStringValue(item, target));
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((item) =>
+      containsStringValue(item, target),
+    );
+  }
+  return false;
+};
+
+const argumentsContainValue = (argumentsValue: string, target: string): boolean => {
+  try {
+    return containsStringValue(JSON.parse(argumentsValue), target);
+  } catch {
+    return argumentsValue.includes(target);
+  }
+};
+
 /**
  * Image URLs attached to a result (`pluginState.images`). The context engine
  * sends them to the model as image parts, so they are part of what it reads:
  * a browser screenshot returns fixed text with a new image every time.
  */
-const getResultImageUrls = (state: unknown): string[] => {
+export const getResultImageUrls = (state: unknown): string[] => {
   const images = (state as { images?: unknown } | undefined)?.images;
   if (!Array.isArray(images)) return [];
   return images.flatMap((image) => (typeof image?.url === 'string' ? [image.url] : []));
@@ -223,7 +302,7 @@ const roundDecimals = (text: string) =>
     String(Math.round(Number(value) * 10) / 10),
   );
 
-const hashResultContent = (content: unknown, imageUrls: string[]) => {
+export const hashResultContent = (content: unknown, imageUrls: string[]) => {
   const text = roundDecimals(
     typeof content === 'string' ? content : JSON.stringify(content ?? null),
   );
@@ -249,8 +328,24 @@ interface VisibleToolResult {
    */
   key: string;
   plugin: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>;
+  signal?: ToolRepeatSignal;
   toolCallId: string;
 }
+
+const hasCompressionSummary = (messages: unknown[] | undefined): boolean =>
+  (messages ?? []).some(
+    (message: any) =>
+      message?.role === 'compressedGroup' || message?.messageGroupType === 'compression',
+  );
+
+const parseApiName = (apiKey: string): string => {
+  try {
+    const parsed = JSON.parse(apiKey);
+    return typeof parsed?.[1] === 'string' ? parsed[1] : apiKey;
+  } catch {
+    return apiKey;
+  }
+};
 
 /**
  * Tool results the model can still read, in conversation order.
@@ -274,6 +369,7 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
         imageUrls: getResultImageUrls(message.pluginState),
         key: message.id ?? message.tool_call_id,
         plugin: message.plugin,
+        signal: readToolRepeatSignal(message.pluginState),
         toolCallId: message.tool_call_id,
       });
       continue;
@@ -285,11 +381,13 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
         const result = tool?.result;
         if (!tool?.id || !result) continue;
         if (typeof result.contentLength === 'number' && !result.content) continue;
+        const resultState = result.state ?? result.pluginState;
         results.push({
           content: result.content,
-          imageUrls: getResultImageUrls(result.state ?? result.pluginState),
+          imageUrls: getResultImageUrls(resultState),
           key: tool.result_msg_id ?? result.id ?? tool.id,
           plugin: { apiName: tool.apiName, arguments: tool.arguments, identifier: tool.identifier },
+          signal: readToolRepeatSignal(resultState),
           toolCallId: tool.id,
         });
       }
@@ -298,40 +396,26 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
   return results;
 };
 
-/**
- * Catch a call the model keeps repeating although it learns nothing new.
- *
- * `updateToolCallRepeatGuard` only counts a call in consecutive turns, so a
- * model alternating between two reads (A, B, A, B…) resets it every turn and
- * runs for hundreds of steps. This check spans the operation and keys on
- * results instead: a repeat is stale only when it returned a result it had
- * returned before and no other call brought anything new since. Any earlier
- * result counts, not just the last one, or a value flipping between two
- * readings would look new every time. Re-running tests
- * after an edit, or polling a job whose output changes, keeps resetting it;
- * reading the same two unchanged documents in turn does not.
- *
- * Results of the previous turn's calls are read back from `state.messages`
- * (see {@link collectVisibleToolResults}); a call whose result is gone, e.g.
- * folded by compression, is just not counted.
- */
-export const updateStaleToolCallGuard = (
-  state: Pick<AgentState, 'messages' | 'toolCallRepeatGuard'>,
-  toolsCalling: ChatToolPayload[],
-  rejectedCallIds: ReadonlySet<string> = new Set(),
+interface IngestedPendingResult {
+  plugin: VisibleToolResult['plugin'];
+  signature: string;
+}
+
+const ingestPendingResults = (
+  previousGuard: AgentState['toolCallRepeatGuard'],
+  messages: unknown[] | undefined,
 ) => {
-  const previousGuard = state.toolCallRepeatGuard;
   const staleResults = { ...previousGuard?.staleResults };
   let novelResults = previousGuard?.novelResults ?? 0;
+  let imageEpoch = previousGuard?.imageEpoch ?? 0;
 
-  // Results the model can still read. Compression folds tool rows into a
-  // summary, so a result that left the context must not count: re-reading it
-  // is how the model gets the exact content back.
-  const visibleResults = collectVisibleToolResults(state.messages);
+  const visibleResults = collectVisibleToolResults(messages);
   const visibleKeys = new Set(visibleResults.map(({ key }) => key));
+  const hasCompression = hasCompressionSummary(messages);
   const isVisible = (entry: { resultKey?: string } | undefined) =>
     !!entry?.resultKey && visibleKeys.has(entry.resultKey);
 
+  const ingested: IngestedPendingResult[] = [];
   const pending = new Set(previousGuard?.pendingCallIds ?? []);
   if (pending.size > 0) {
     // The previous turn's results are the latest ones carrying its call ids.
@@ -347,51 +431,243 @@ export const updateStaleToolCallGuard = (
       if (!recorded.has(result.key)) latest.unshift(result);
     }
 
-    for (const { content, imageUrls, key, plugin } of latest) {
-      const signature = hashCallSignature(plugin);
-      const hash = hashResultContent(content, imageUrls);
+    for (const { content, imageUrls, key, plugin, signal } of latest) {
+      const actionKeyed = !!signal?.actionKey;
+      const polling = signal?.effect === 'polling';
+      const signature = actionKeyed
+        ? hashActionKey(plugin, signal!.actionKey!)
+        : hashCallSignature(plugin);
+      const hash = hashResultContent(signal?.resultKey ?? content, imageUrls);
       const previous = staleResults[signature];
-      // A repeat only adds nothing when the earlier result is still in view.
       const seen = previous?.seen ?? (previous ? [previous.hash] : []);
       const known = seen.includes(hash);
-      const unchanged = known && isVisible(previous);
-      const stale = unchanged && previous!.novel === novelResults ? previous!.stale + 1 : 0;
-      if (!known) novelResults += 1;
+      const wasVisible = isVisible(previous);
+      const unchangedVisible = known && wasVisible;
+      const stale = unchangedVisible && previous!.novel === novelResults ? previous!.stale + 1 : 0;
+      const sameImageEpoch = (previous?.imageEpoch ?? 0) === imageEpoch;
+      const unchanged =
+        actionKeyed && !polling && unchangedVisible && sameImageEpoch
+          ? (previous!.unchanged ?? 0) + 1
+          : 0;
+      const folded =
+        !known || polling
+          ? 0
+          : !wasVisible && hasCompression
+            ? (previous?.folded ?? 0) + 1
+            : (previous?.folded ?? 0);
+      if (!known) {
+        novelResults += 1;
+        if (imageUrls.length > 0) imageEpoch += 1;
+      }
 
       const distinct = [...seen.filter((item) => item !== hash), hash].slice(-MAX_SEEN_RESULTS);
       staleResults[signature] = {
+        ...(actionKeyed && {
+          actionKeyed: true,
+          apiKey: getApiKey(plugin as ChatToolPayload),
+          ...(imageEpoch > 0 && { imageEpoch }),
+          ...(unchanged > 0 && { unchanged }),
+        }),
+        ...(folded > 0 && { folded }),
         hash,
+        ...(signal?.hint && { hint: signal.hint }),
         novel: novelResults,
+        ...(polling && { polling: true }),
         resultKey: key,
+        ...(signal?.scope && { scope: signal.scope }),
         ...(distinct.length > 1 && { seen: distinct }),
         stale,
       };
+      ingested.push({ plugin, signature });
     }
   }
 
+  return {
+    hasCompression,
+    imageEpoch,
+    ingested,
+    isVisible,
+    novelResults,
+    staleResults,
+    visibleResults,
+  };
+};
+
+/**
+ * Catch a call the model keeps repeating although it learns nothing new.
+ *
+ * `updateToolCallRepeatGuard` only counts a call in consecutive turns, so a
+ * model alternating between two reads (A, B, A, B…) resets it every turn and
+ * runs for hundreds of steps. This check spans the operation and keys on
+ * results instead: a repeat is stale only when it returned a result it had
+ * returned before and no other call brought anything new since. Any earlier
+ * result counts, not just the last one, or a value flipping between two
+ * readings would look new every time. Re-running tests after an edit, or
+ * polling a job whose output changes, keeps resetting it; reading the same two
+ * unchanged documents in turn does not.
+ *
+ * Results of the previous turn's calls are read back from `state.messages`
+ * (see {@link collectVisibleToolResults}). When compression folds a prior
+ * result out of context, a few re-reads are allowed; repeating the exact same
+ * call across many compressions hits {@link TOOL_CALL_CROSS_COMPRESSION_STOP_LIMIT}.
+ */
+export const updateStaleToolCallGuard = (
+  state: Pick<AgentState, 'messages' | 'toolCallRepeatGuard'>,
+  toolsCalling: ChatToolPayload[],
+  rejectedCallIds: ReadonlySet<string> = new Set(),
+) => {
+  const { hasCompression, imageEpoch, ingested, isVisible, novelResults, staleResults } =
+    ingestPendingResults(state.toolCallRepeatGuard, state.messages);
+
   const staleCalls: Array<{ limit: number; toolCalling: ChatToolPayload }> = [];
+  let crossCompressionRepeat: { apiName: string; count: number } | undefined;
+
   for (const toolCalling of toolsCalling) {
     if (rejectedCallIds.has(toolCalling.id)) continue;
 
     const entry = staleResults[hashCallSignature(toolCalling)];
+    if (!entry) continue;
+
     if (
-      entry &&
+      hasCompression &&
+      !entry.polling &&
+      !isVisible(entry) &&
+      (entry.folded ?? 0) + 1 >= TOOL_CALL_CROSS_COMPRESSION_STOP_LIMIT
+    ) {
+      crossCompressionRepeat ??= {
+        apiName: toolCalling.apiName,
+        count: (entry.folded ?? 0) + 1,
+      };
+      continue;
+    }
+
+    if (
       isVisible(entry) &&
       entry.novel === novelResults &&
       entry.stale + 1 >= TOOL_CALL_STALE_LIMIT
-    )
+    ) {
       staleCalls.push({ limit: entry.stale + 1, toolCalling });
+    }
+  }
+
+  let stuckActionKey: { apiName: string; count: number } | undefined;
+  if (toolsCalling.length > 0 && ingested.length > 0) {
+    const ingestedSignatures = new Set(ingested.map((item) => item.signature));
+    for (const [signature, entry] of Object.entries(staleResults)) {
+      if (
+        entry.actionKeyed &&
+        !entry.polling &&
+        entry.apiKey &&
+        ingestedSignatures.has(signature) &&
+        (entry.imageEpoch ?? 0) === imageEpoch &&
+        (entry.unchanged ?? 0) >= TOOL_CALL_STALE_LIMIT &&
+        toolsCalling.every(
+          (toolCalling) =>
+            getApiKey(toolCalling) === entry.apiKey &&
+            (!entry.scope || argumentsContainValue(toolCalling.arguments, entry.scope)),
+        )
+      ) {
+        stuckActionKey = {
+          apiName: toolsCalling[0].apiName,
+          count: (entry.unchanged ?? 0) + 1,
+        };
+        break;
+      }
+    }
   }
 
   const staleCallIds = new Set(staleCalls.map(({ toolCalling }) => toolCalling.id));
 
   return {
+    crossCompressionRepeat,
+    imageEpoch,
     novelResults,
     pendingCallIds: toolsCalling
       .map(({ id }) => id)
       .filter((id) => !rejectedCallIds.has(id) && !staleCallIds.has(id)),
     staleCalls,
     staleResults,
+    stuckActionKey,
+  };
+};
+
+/**
+ * Builds an ephemeral `virtual_tail` reminder before an LLM call when the
+ * previous turn's results crossed a soft repeat threshold or when context
+ * compression folded active error/no-op streak notes out of view.
+ */
+export const buildRepeatGuardReminder = (
+  guard: AgentState['toolCallRepeatGuard'],
+  messages: unknown[] | undefined,
+): RuntimeAdditionalContextFragment | undefined => {
+  if (!guard) return undefined;
+
+  const { hasCompression, ingested, staleResults, visibleResults } = ingestPendingResults(
+    guard,
+    messages,
+  );
+  const lines: string[] = [];
+  const seenSignatures = new Set<string>();
+
+  for (const { plugin, signature } of ingested) {
+    if (seenSignatures.has(signature)) continue;
+    seenSignatures.add(signature);
+
+    const entry = staleResults[signature];
+    if (!entry || entry.polling) continue;
+
+    if ((entry.folded ?? 0) >= TOOL_CALL_CROSS_COMPRESSION_FEEDBACK_LIMIT) {
+      lines.push(
+        `[Repeated after compression] ${plugin.apiName} has now been re-run ${entry.folded} times after context compression with the exact same result.${entry.hint ? ` ${entry.hint}` : ''} Do not keep re-reading static context after every compression; preserve only the key facts you still need and move forward with the remaining work.`,
+      );
+      continue;
+    }
+
+    if (entry.actionKeyed && (entry.folded ?? 0) === 0) {
+      const repeats = (entry.unchanged ?? 0) + 1;
+      if ((TOOL_CALL_UNCHANGED_HINT_THRESHOLDS as readonly number[]).includes(repeats)) {
+        lines.push(
+          `[Unchanged repeat] ${plugin.apiName} has now returned an unchanged result ${repeats} times in a row.${entry.hint ? ` ${entry.hint}` : ''} Repeating the same action is unlikely to change the outcome; verify the current state, change approach, or answer with what you have.`,
+        );
+      }
+    }
+  }
+
+  if (hasCompression && (guard.errorStreaks || guard.noopStreaks)) {
+    const hasVisibleNote = (apiKey: string, marker: string) =>
+      visibleResults.some(
+        (result) =>
+          getApiKey(result.plugin as ChatToolPayload) === apiKey &&
+          typeof result.content === 'string' &&
+          result.content.includes(marker),
+      );
+
+    for (const [apiKey, streak] of Object.entries(guard.errorStreaks ?? {})) {
+      const anyCount = streak.anyCount ?? streak.count;
+      if (streak.count < TOOL_ERROR_FEEDBACK_LIMIT && anyCount < TOOL_VARYING_ERROR_FEEDBACK_LIMIT)
+        continue;
+      if (hasVisibleNote(apiKey, '[Repeated failure]')) continue;
+      const count = streak.count >= TOOL_ERROR_FEEDBACK_LIMIT ? streak.count : anyCount;
+      lines.push(
+        `[Repeated failure] ${parseApiName(apiKey)} has failed ${count} times in a row (earlier error notes were folded by context compression). Change approach or stop and explain the blocker instead of retrying the same failing call.`,
+      );
+    }
+
+    for (const [apiKey, streak] of Object.entries(guard.noopStreaks ?? {})) {
+      if (streak.count < TOOL_NOOP_FEEDBACK_LIMIT) continue;
+      if (hasVisibleNote(apiKey, '[Repeated no-op]')) continue;
+      lines.push(
+        `[Repeated no-op] ${parseApiName(apiKey)} has succeeded ${streak.count} times in a row without changing anything (earlier notes were folded by context compression).${streak.hint ? ` ${streak.hint}` : ''} Move on to the next step or answer now.`,
+      );
+    }
+  }
+
+  if (lines.length === 0) return undefined;
+
+  return {
+    content: { text: lines.join('\n'), type: 'text' },
+    placement: 'virtual_tail',
+    wrapper: { tag: REPEAT_GUARD_REMINDER_TAG },
   };
 };
 

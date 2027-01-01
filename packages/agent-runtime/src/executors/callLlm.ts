@@ -29,6 +29,7 @@ import {
   getCompressibleTokensBeyondTail,
   shouldCompressAfterContextBuild,
 } from '../utils/tokenCounter';
+import { buildRepeatGuardReminder } from '../utils/toolCallRepeatGuard';
 import { finalizeCallLlmTurn, persistInterruptedCallLlmResult } from './callLlmFinalizer';
 
 const CONVERSATION_PARENT_MISSING_ERROR_TYPE = 'ConversationParentMissing';
@@ -418,11 +419,20 @@ export const callLlm =
       invocationId: assistantMessage.id,
       committedSnapshot: persistedSnapshot,
     };
+    const repeatReminder = state.forceFinish
+      ? undefined
+      : buildRepeatGuardReminder(state.toolCallRepeatGuard, state.messages);
+    const contextPayload = repeatReminder
+      ? {
+          ...llmPayload,
+          additionalContexts: [...(llmPayload.additionalContexts ?? []), repeatReminder],
+        }
+      : llmPayload;
     let context = await contextBuilder
       .build({
         contextReplay,
         model,
-        payload: llmPayload,
+        payload: contextPayload,
         provider,
         state,
       })
@@ -535,7 +545,7 @@ export const callLlm =
         if (!isEqual(winner, { ...context.contextReplaySnapshot, createdBy: winner.createdBy })) {
           context = await contextBuilder.build({
             model,
-            payload: llmPayload,
+            payload: contextPayload,
             provider,
             state,
             contextReplay: { invocationId: assistantMessage.id, committedSnapshot: winner },

@@ -28,6 +28,7 @@ export * from './error';
 export * from './intervention';
 export * from './manifest';
 export * from './plugin';
+export * from './repeatSignal';
 export * from './resolveContext';
 export * from './search';
 export * from './tool';

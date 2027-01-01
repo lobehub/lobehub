@@ -46,6 +46,7 @@ import { persistActivatedTools } from './persistActivatedTools';
 import { rereadMessages } from './rereadMessages';
 import { resetUnresolvedToolFeedback } from './resolveTools';
 import {
+  createInMemoryToolMessage,
   createToolMessage,
   isBlockedBeforeExecution,
   isPersistFatal,
@@ -536,7 +537,7 @@ export const callTool =
       const newState = structuredClone(state);
       if (countsAsError) {
         newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, [
-          { outcome: execution.result, tool },
+          { outcome: executionResult.success ? executionResult : execution.result, tool },
         ]);
       }
       newState.failedCredentialInjections = updateFailedCredentialInjections(
@@ -557,14 +558,7 @@ export const callTool =
          * and an id-less tool result makes that safety gate keep the stale
          * snapshot instead.
          */
-        const toolMessage = {
-          content: executionResult.content,
-          id: toolMessageId,
-          plugin: tool,
-          pluginState: executionResult.state,
-          role: 'tool',
-          tool_call_id: tool.id,
-        };
+        const toolMessage = createInMemoryToolMessage(toolMessageId, tool, executionResult);
         const existingIndex = newState.messages.findIndex(
           (message) => message.id === toolMessageId,
         );
@@ -894,7 +888,12 @@ export const callToolsBatch =
             skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
           },
         );
-        if (countsAsError) outcomes.push({ outcome: execution.result, tool });
+        if (countsAsError) {
+          outcomes.push({
+            outcome: executionResult.success ? executionResult : execution.result,
+            tool,
+          });
+        }
         const executionTime = executionResult.executionTime ?? 0;
         const isSuccess = executionResult.success;
         if (isCredentialInjectionCall(tool)) {

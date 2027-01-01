@@ -13,7 +13,6 @@ import {
   ArtboardApiName,
   type ArtboardCheckState,
   type ArtboardToolFailure,
-  type ArtboardToolFile,
   type ArtboardToolService,
   type ArtboardToolSnapshot,
   type ArtboardToolState,
@@ -213,8 +212,15 @@ export class ArtboardExecutionRuntime {
       this.registerFileChange(artboard, ArtboardApiName.updateArtboard, context);
     }
 
+    const isNoop = changedIds.length === 0 && changedPaths.length === 0;
     return {
       content: `Updated artboard ${artboard.id} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. Changed: ${[...changedIds, ...changedPaths].join(', ') || 'nothing'}.${checkNote(artboard)}`,
+      ...(isNoop && {
+        repeatSignal: {
+          effect: 'noop',
+          hint: 'Every requested artboard patch already matched the current board state.',
+        },
+      }),
       state: toState(artboard, changedIds),
       success: true,
     };
@@ -270,6 +276,12 @@ export class ArtboardExecutionRuntime {
       content: paths.length
         ? `Saved ${count} on artboard ${params.id}: ${paths.join(', ')}.`
         : `Saved no new content on artboard ${params.id}.`,
+      ...(paths.length === 0 && {
+        repeatSignal: {
+          effect: 'noop',
+          hint: 'All requested artboard files already matched their current content.',
+        },
+      }),
       state: { artboardId: params.id, paths },
       success: true,
     };

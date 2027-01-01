@@ -63,13 +63,23 @@ func TestReplies(t *testing.T) {
 			for _, item := range array(in.Get("results")) {
 				call, result := js.AsObject(get(item, "call")), js.AsObject(get(item, "result"))
 				noted = append(noted, NoteFailure(guard, call, result))
-				step = append(step, ToolOutcome{Call: call, Success: result.Get("success") == true, Error: ErrorOf(result)})
+				step = append(step, ToolOutcome{
+					Call:         call,
+					Content:      result.Get("content"),
+					Error:        ErrorOf(result),
+					RepeatSignal: js.AsObject(result.Get("repeatSignal")),
+					State:        js.AsObject(result.Get("state")),
+					Success:      result.Get("success") == true,
+				})
 			}
 			after := any(CountFailures(guard, step))
 			if js.AsObject(after) == nil {
 				after = nil
 			}
 			return js.Obj("guard", after, "noted", noted), nil
+		},
+		"reminder": func(in *js.Object) (any, error) {
+			return orUndefined(RepeatGuardReminder(js.AsObject(in.Get("guard")), array(in.Get("messages")))), nil
 		},
 		"signature":   func(in *js.Object) (any, error) { return signature(in), nil },
 		"resetLimits": func(in *js.Object) (any, error) { return orUndefined(ResetLimits(js.AsObject(in.Get("guard")))), nil },

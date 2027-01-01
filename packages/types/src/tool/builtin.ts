@@ -6,10 +6,12 @@ import { type RuntimeStepContext } from '../stepContext';
 import { type PluginApiWorkConfig, PluginApiWorkConfigSchema } from './builtinWork';
 import { type HumanInterventionConfig, type HumanInterventionPolicy } from './intervention';
 import { HumanInterventionConfigSchema, HumanInterventionPolicySchema } from './intervention';
+import type { ToolRepeatSignal } from './repeatSignal';
 import type { BuiltinToolResolveContext } from './resolveContext';
 
 export * from './builtinIntervention';
 export * from './builtinWork';
+export * from './repeatSignal';
 
 export interface Meta {
   /**
@@ -528,6 +530,8 @@ export interface BuiltinServerRuntimeOutput {
   error?: any;
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
+  /** Optional repeat/progress hint for the runtime repeat guard. */
+  repeatSignal?: ToolRepeatSignal;
   state?: any;
   /**
    * Whether to stop the current agent execution loop after this tool result instead
@@ -569,6 +573,11 @@ export interface BuiltinToolResult {
    * Used to mark messages for special handling (e.g., agentCouncil for parallel display)
    */
   metadata?: Record<string, any>;
+
+  /**
+   * Optional repeat/progress hint for the runtime repeat guard
+   */
+  repeatSignal?: ToolRepeatSignal;
 
   /**
    * Plugin state for UI rendering
