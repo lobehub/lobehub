@@ -1,7 +1,9 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- anchors inside caller-supplied title / extraItems nodes (GoalDetailPage passes a Link) get no className
 import { Breadcrumb, createStaticStyles, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronRight } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +17,14 @@ import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useAgentRoutePath } from './useAgentRoutePath';
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
+  link: {
+    alignItems: 'center',
+    display: 'flex',
+  },
+});
+
+const fallback = createStaticStyles(({ css }) => ({
   breadcrumb: css`
     a {
       display: flex;
@@ -62,12 +71,12 @@ const AgentBreadcrumb = memo<AgentBreadcrumbProps>(({ agentId, extraItems, title
 
   return (
     <Breadcrumb
-      className={styles.breadcrumb}
+      className={fallback.breadcrumb}
       separator={<Icon icon={ChevronRight} />}
       items={[
         {
           title: (
-            <Link to={agentHomePath}>
+            <Link {...stylex.props(styles.link)} to={agentHomePath}>
               {/* Viewport-capped so the section crumb keeps its line on a phone. */}
               <Text
                 ellipsis
