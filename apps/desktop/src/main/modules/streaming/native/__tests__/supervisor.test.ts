@@ -51,12 +51,22 @@ let authorizeSimulator: Mock<
     ended: AbortSignal,
   ) => Promise<{ granted: boolean }>
 >;
+let authorizePair: Mock<
+  (
+    id: string,
+    name: string,
+    identity: unknown,
+    onCode: () => void,
+    ended: AbortSignal,
+  ) => Promise<DesktopConsentResult>
+>;
 let signStreamIdentity: Mock<(fields: StreamIdentityFields) => StreamIdentity | undefined>;
 
 const make = () =>
   new NativeHelperSupervisor({
     appVersion: 'core-2',
     authorize,
+    authorizePair,
     authorizeSimulator,
     connect,
     log: () => {},
@@ -85,6 +95,7 @@ beforeEach(() => {
   onViewerCredential = vi.fn();
   onPeerIdentity = vi.fn();
   authorizeSimulator = vi.fn(async () => ({ granted: true }));
+  authorizePair = vi.fn(async () => ({ credential: 'paired', granted: true }));
   signStreamIdentity = vi.fn(() => ({
     publicKey: 'K'.repeat(43),
     sig: 'S'.repeat(86),
@@ -251,6 +262,39 @@ describe('NativeHelperSupervisor stream identity', () => {
       expect.any(AbortSignal),
     );
     expect(link.sent).toContainEqual({ granted: false, requestId: 8, type: 'consent-result' });
+  });
+
+  it('asks to pair when the helper asks for a pairing, and hands the viewer its credential', async () => {
+    const { link } = await attached();
+    const identity = {
+      pairingCode: '503091',
+      peerKey: 'P'.repeat(43),
+      status: 'verified' as const,
+    };
+    link.say({
+      identity,
+      requestId: 9,
+      scope: 'pair',
+      type: 'consent-request',
+      viewerDeviceId: 'air',
+      viewerName: 'Air',
+    });
+    await flush();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(authorizeSimulator).not.toHaveBeenCalled();
+    expect(authorizePair).toHaveBeenCalledWith(
+      'air',
+      'Air',
+      identity,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(link.sent).toContainEqual({
+      credential: 'paired',
+      granted: true,
+      requestId: 9,
+      type: 'consent-result',
+    });
   });
 
   it('keeps the key a viewer of the helper trusted again after the digits were compared', async () => {

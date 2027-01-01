@@ -36,6 +36,8 @@ export interface NativeStreamingDeps {
   appVersion: string;
   /** The app's desktop consent: the dialog, or a known unattended viewer. */
   authorize: NativeHelperSupervisorDeps['authorize'];
+  /** The app's pairing consent, for a helper whose viewer only pairs. */
+  authorizePair?: NativeHelperSupervisorDeps['authorizePair'];
   /** The app's Simulator consent, for a helper asking about this Mac's Simulators. */
   authorizeSimulator?: NativeHelperSupervisorDeps['authorizeSimulator'];
   env?: NodeJS.ProcessEnv;
@@ -85,6 +87,19 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
       );
       // Allowing from now on issued a credential: the helper must know it when the app is away.
       supervisor.setViewers(deps.viewers());
+      return result;
+    },
+    authorizePair: async (viewerDeviceId, viewerName, identity, onCode, ended) => {
+      const result = (await deps.authorizePair?.(
+        viewerDeviceId,
+        viewerName,
+        identity,
+        onCode,
+        ended,
+      )) ?? { granted: false };
+      // The credential and the key compared: the helper checks them when the app is away.
+      supervisor.setViewers(deps.viewers());
+      supervisor.setPeerIdentities(deps.peerIdentities());
       return result;
     },
     authorizeSimulator: deps.authorizeSimulator,

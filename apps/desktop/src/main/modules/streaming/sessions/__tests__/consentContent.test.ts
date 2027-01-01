@@ -29,4 +29,32 @@ describe('consentContent', () => {
     expect(content.code).toBe('123 456');
     expect(content.actions.map((action) => action.choice)).toEqual(['always', 'allow', 'deny']);
   });
+
+  it('asks to pair with the pairing copy, and allows only as "they match, pair"', () => {
+    const t = (key: string, options?: Record<string, unknown>) =>
+      options?.viewer ? `${key}(${options.viewer})` : key;
+    const content = consentContent(
+      t,
+      {
+        code: '503091',
+        kind: 'ask',
+        offerAlways: false,
+        scope: 'pair',
+        unverified: false,
+        viewerName: 'Air',
+      },
+      { expiresAt: 1, platform: 'win' },
+    );
+    expect(content).toMatchObject({
+      code: '503 091',
+      detail: 'streamingConsent.pairDetailPc(Air)',
+      eyebrow: 'streamingConsent.pairEyebrow',
+      message: 'streamingConsent.pairMessagePc(Air)',
+      windowTitle: 'streamingConsent.pairTitle',
+    });
+    expect(content.actions).toEqual([
+      { choice: 'allow', label: 'streamingConsent.pairMatch', tone: 'primary' },
+      { choice: 'deny', label: 'streamingConsent.deny', tone: 'quiet' },
+    ]);
+  });
 });

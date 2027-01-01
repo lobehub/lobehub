@@ -92,6 +92,7 @@ export default class StreamingCtr extends ControllerModule {
     const native = createNativeStreaming({
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
+      authorizePair: this.streaming.authorizePair,
       authorizeSimulator: this.streaming.authorizeSimulator,
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
@@ -143,6 +144,7 @@ export default class StreamingCtr extends ControllerModule {
     const remote = createWindowsRemoteControl({
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
+      authorizePair: this.streaming.authorizePair,
       locale: () => resolveUILocale(store.get('locale', 'auto') as string),
       log: (message) => logger.info(message),
       onPeerIdentity: (deviceId, publicKey) =>

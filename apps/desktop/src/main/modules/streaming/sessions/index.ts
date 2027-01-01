@@ -26,6 +26,7 @@ import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
 import { createDesktopAuthorizer } from '../consent/desktopConsent';
+import { createPairAuthorizer } from '../consent/pairConsent';
 import {
   type PresenceTray,
   PublishingPresence,
@@ -162,6 +163,8 @@ export class StreamingRuntime {
   readonly authorizeDesktop: ReturnType<typeof createDesktopAuthorizer>;
   /** May a viewer stream this Mac's Simulators (asked once per session, remembered on "always")? */
   readonly authorizeSimulator: ReturnType<typeof createSimulatorAuthorizer>;
+  /** Publisher role: a viewer that only pairs, asked with the digits (see consent/pairConsent). */
+  readonly authorizePair: ReturnType<typeof createPairAuthorizer>;
   private readonly viewerCredentials: ViewerCredentials;
   private readonly portalViewers: PortalViewers;
   private readonly presence: PublishingPresence;
@@ -255,6 +258,11 @@ export class StreamingRuntime {
       trustAccountDevices: () => store.get('streamingSimulatorsTrustAccount', true),
     });
     this.authorizeSimulator = authorizeSimulator;
+    this.authorizePair = createPairAuthorizer({
+      ask: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
+      peers: this.peerIdentities,
+      viewers: this.unattendedViewers,
+    });
     // A viewer the person at this PC just turned remote control on for is not asked a second time.
     this.authorizeDesktop = async (
       viewerDeviceId,
@@ -275,6 +283,7 @@ export class StreamingRuntime {
     const deviceSecret = () => app.getService(DeviceSecretSrv);
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
+      authorizePair: this.authorizePair,
       authorizeSimulator,
       canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,

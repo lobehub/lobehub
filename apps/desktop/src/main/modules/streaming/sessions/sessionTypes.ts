@@ -79,6 +79,14 @@ export interface StreamingSessionDeps {
     /** Fires when the session ends: the dialog closes and the answer trusts nothing. */
     ended: AbortSignal,
   ) => Promise<DesktopConsentResult>;
+  /** Publisher role: may `viewerDeviceId` pair (see consent/pairConsent)? Absent: refused. */
+  authorizePair?: (
+    viewerDeviceId: string,
+    viewerName: string,
+    identity: ConsentIdentity,
+    onCode: () => void,
+    ended: AbortSignal,
+  ) => Promise<DesktopConsentResult>;
   /** Publisher role: may `viewerDeviceId` stream this Mac's Simulators? Absent: always. */
   authorizeSimulator?: (
     viewerDeviceId: string,

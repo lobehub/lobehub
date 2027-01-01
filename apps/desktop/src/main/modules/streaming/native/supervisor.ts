@@ -36,6 +36,17 @@ export interface NativeHelperSupervisorDeps {
     /** The helper cancelled the request (its session ended) or went away: close the dialog. */
     ended: AbortSignal,
   ) => Promise<DesktopConsentResult>;
+  /**
+   * May the viewer pair, allowed from now on without streaming now (see consent/pairConsent)?
+   * Absent: a helper asking is refused.
+   */
+  authorizePair?: (
+    viewerDeviceId: string,
+    viewerName: string,
+    identity: ConsentIdentity,
+    onCode: () => void,
+    ended: AbortSignal,
+  ) => Promise<DesktopConsentResult>;
   /** May the viewer stream this Mac's Simulators? Absent: a helper asking is refused. */
   authorizeSimulator?: (
     viewerDeviceId: string,
@@ -330,23 +341,33 @@ export class NativeHelperSupervisor {
         const identity = message.identity ?? { status: 'unsigned' as const };
         const ended = new AbortController();
         this.consents.set(requestId, ended);
+        const showCode = () =>
+          link.send({ requestId, state: 'confirm-code', type: 'consent-progress' });
         const asking: Promise<DesktopConsentResult> =
-          message.scope === 'simulator'
-            ? (this.deps.authorizeSimulator?.(
+          message.scope === 'pair'
+            ? (this.deps.authorizePair?.(
                 message.viewerDeviceId,
                 message.viewerName,
                 identity,
-                () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
+                showCode,
                 ended.signal,
               ) ?? Promise.resolve({ granted: false }))
-            : this.deps.authorize(
-                message.viewerDeviceId,
-                message.viewerName,
-                message.credential,
-                identity,
-                () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
-                ended.signal,
-              );
+            : message.scope === 'simulator'
+              ? (this.deps.authorizeSimulator?.(
+                  message.viewerDeviceId,
+                  message.viewerName,
+                  identity,
+                  () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
+                  ended.signal,
+                ) ?? Promise.resolve({ granted: false }))
+              : this.deps.authorize(
+                  message.viewerDeviceId,
+                  message.viewerName,
+                  message.credential,
+                  identity,
+                  () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
+                  ended.signal,
+                );
         void asking
           .catch(() => ({ granted: false }) as DesktopConsentResult)
           .then((result) => {

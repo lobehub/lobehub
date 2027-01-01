@@ -61,8 +61,11 @@ export interface ConsentPrompt {
   kind: 'ask' | 'changed' | 'confirm';
   /** "Always allow" is offered only to a viewer both screens can compare digits with. */
   offerAlways: boolean;
-  /** What the viewer wants: the desktop (absent) or only this Mac's Simulators. */
-  scope?: 'simulator';
+  /**
+   * What the viewer wants: the desktop (absent), only this Mac's Simulators, or to be paired (allowed
+   * from now on, streaming nothing now).
+   */
+  scope?: 'pair' | 'simulator';
   /**
    * The viewer did not sign its session (an older LobeHub, or someone stripping its signature), or
    * its key changed and there are no digits to compare.

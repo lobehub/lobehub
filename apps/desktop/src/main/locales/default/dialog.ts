@@ -86,6 +86,15 @@ const dialog = {
   'streamingConsent.eyebrowConfirm': 'It is checking this device',
   'streamingConsent.message': '{{viewer}} wants to view and control this Mac',
   'streamingConsent.messagePc': '{{viewer}} wants to view and control this PC',
+  'streamingConsent.pairDetail':
+    'Once paired, {{viewer}} can view and control this Mac at any time, with nobody here to allow it. Nothing is streamed now.',
+  'streamingConsent.pairDetailPc':
+    'Once paired, {{viewer}} can view and control this PC at any time, with nobody here to allow it. Nothing is streamed now.',
+  'streamingConsent.pairEyebrow': 'LobeHub Unattended Pairing',
+  'streamingConsent.pairMatch': 'They Match, Pair',
+  'streamingConsent.pairMessage': '{{viewer}} wants to pair with this Mac',
+  'streamingConsent.pairMessagePc': '{{viewer}} wants to pair with this PC',
+  'streamingConsent.pairTitle': 'LobeHub · Pairing Request',
   'streamingConsent.simulatorDetail':
     'They will see and use only the Simulators, not the rest of your screen.',
   'streamingConsent.simulatorMessage': '{{viewer}} wants to view and control this Mac’s Simulators',

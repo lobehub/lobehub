@@ -29,13 +29,34 @@ export const consentIdentity = (
  * it closes the dialogs (`session.consentEnded`).
  */
 export const answerConsent = async (
-  deps: Pick<StreamingSessionDeps, 'authorizeDesktop' | 'authorizeSimulator'>,
+  deps: Pick<StreamingSessionDeps, 'authorizeDesktop' | 'authorizePair' | 'authorizeSimulator'>,
   session: Session,
   request: Extract<HostEvent, { type: 'consent-request' }>,
   context: { live: () => boolean; ownKey: string | undefined },
 ) => {
   const { requestId } = request;
   const ended = session.consentEnded.signal;
+  const showCode = () => {
+    if (context.live())
+      session.host.send({ requestId, state: 'confirm-code', type: 'consent-progress' });
+  };
+  if (request.scope === 'pair') {
+    const result =
+      session.role === 'publisher' && deps.authorizePair
+        ? await deps
+            .authorizePair(
+              session.peer,
+              request.viewerName,
+              consentIdentity(session, undefined, context.ownKey),
+              showCode,
+              ended,
+            )
+            .catch(() => ({ granted: false }))
+        : { granted: false };
+    if (!context.live()) return;
+    session.host.send({ ...result, requestId, type: 'consent-result' });
+    return;
+  }
   if (request.scope === 'simulator') {
     const answer =
       session.role !== 'publisher'

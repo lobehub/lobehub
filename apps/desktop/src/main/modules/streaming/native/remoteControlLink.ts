@@ -75,6 +75,7 @@ export const connectRemoteControl = async (
 export interface WindowsRemoteControlDeps {
   appVersion: string;
   authorize: NativeHelperSupervisorDeps['authorize'];
+  authorizePair?: NativeHelperSupervisorDeps['authorizePair'];
   connect?: (secretHex: string) => Promise<PublisherLink | undefined>;
   locale: () => string | undefined;
   log: (message: string) => void;
@@ -116,6 +117,18 @@ export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
         ended,
       );
       supervisor.setViewers(deps.viewers());
+      return result;
+    },
+    authorizePair: async (viewerDeviceId, viewerName, identity, onCode, ended) => {
+      const result = (await deps.authorizePair?.(
+        viewerDeviceId,
+        viewerName,
+        identity,
+        onCode,
+        ended,
+      )) ?? { granted: false };
+      supervisor.setViewers(deps.viewers());
+      supervisor.setPeerIdentities(deps.peerIdentities());
       return result;
     },
     checkHelperVersion: false,

@@ -30,6 +30,7 @@ export const consentContent = (
 ): ConsentWindowContent => {
   const viewer = prompt.viewerName;
   const simulator = prompt.scope === 'simulator';
+  const pair = prompt.scope === 'pair';
   const pc = options.platform === 'win';
   const code = prompt.code;
   const note = (() => {
@@ -65,57 +66,70 @@ export const consentContent = (
       }
     }
   })();
-  const actions: ConsentWindowContent['actions'] = code
+  const actions: ConsentWindowContent['actions'] = pair
     ? [
-        ...(prompt.offerAlways
-          ? [
-              {
-                choice: 'always' as const,
-                label: t('streamingConsent.alwaysMatch'),
-                tone: 'primary' as const,
-              },
-            ]
-          : []),
-        {
-          choice: 'allow',
-          label: t('streamingConsent.allowMatch'),
-          tone: prompt.offerAlways ? 'secondary' : 'primary',
-        },
+        { choice: 'allow', label: t('streamingConsent.pairMatch'), tone: 'primary' },
         { choice: 'deny', label: t('streamingConsent.deny'), tone: 'quiet' },
       ]
-    : [
-        { choice: 'allow', label: t('streamingConsent.allowOnce'), tone: 'primary' },
-        { choice: 'deny', label: t('streamingConsent.deny'), tone: 'quiet' },
-      ];
+    : code
+      ? [
+          ...(prompt.offerAlways
+            ? [
+                {
+                  choice: 'always' as const,
+                  label: t('streamingConsent.alwaysMatch'),
+                  tone: 'primary' as const,
+                },
+              ]
+            : []),
+          {
+            choice: 'allow',
+            label: t('streamingConsent.allowMatch'),
+            tone: prompt.offerAlways ? 'secondary' : 'primary',
+          },
+          { choice: 'deny', label: t('streamingConsent.deny'), tone: 'quiet' },
+        ]
+      : [
+          { choice: 'allow', label: t('streamingConsent.allowOnce'), tone: 'primary' },
+          { choice: 'deny', label: t('streamingConsent.deny'), tone: 'quiet' },
+        ];
   return {
     actions,
     ...(code && {
       code: grouped(code),
       codeQuestion: t('streamingConsent.codeQuestion', { viewer }),
     }),
-    detail: t(
-      simulator
-        ? 'streamingConsent.simulatorDetail'
-        : pc
-          ? 'streamingConsent.detailPc'
-          : 'streamingConsent.detail',
-    ),
+    detail: pair
+      ? t(pc ? 'streamingConsent.pairDetailPc' : 'streamingConsent.pairDetail', { viewer })
+      : t(
+          simulator
+            ? 'streamingConsent.simulatorDetail'
+            : pc
+              ? 'streamingConsent.detailPc'
+              : 'streamingConsent.detail',
+        ),
     expiresAt: options.expiresAt,
     eyebrow: t(
       prompt.kind === 'changed'
         ? 'streamingConsent.eyebrowChanged'
         : prompt.kind === 'confirm'
           ? 'streamingConsent.eyebrowConfirm'
-          : 'streamingConsent.eyebrow',
+          : pair
+            ? 'streamingConsent.pairEyebrow'
+            : 'streamingConsent.eyebrow',
     ),
     ...(prompt.kind === 'changed' && { eyebrowTone: 'warning' as const }),
     here: simulator ? 'smartphone' : pc ? 'monitor' : 'laptop',
     message: t(
-      simulator
-        ? 'streamingConsent.simulatorMessage'
-        : pc
-          ? 'streamingConsent.messagePc'
-          : 'streamingConsent.message',
+      pair
+        ? pc
+          ? 'streamingConsent.pairMessagePc'
+          : 'streamingConsent.pairMessage'
+        : simulator
+          ? 'streamingConsent.simulatorMessage'
+          : pc
+            ? 'streamingConsent.messagePc'
+            : 'streamingConsent.message',
       { viewer },
     ),
     ...(note && { note: titled(note) }),
@@ -123,7 +137,11 @@ export const consentContent = (
     timer: t('streamingConsent.timer', { seconds: '{s}' }),
     viewerChanged: prompt.kind === 'changed',
     windowTitle: t(
-      prompt.kind === 'changed' ? 'streamingConsent.changedTitle' : 'streamingConsent.title',
+      pair
+        ? 'streamingConsent.pairTitle'
+        : prompt.kind === 'changed'
+          ? 'streamingConsent.changedTitle'
+          : 'streamingConsent.title',
     ),
   };
 };
