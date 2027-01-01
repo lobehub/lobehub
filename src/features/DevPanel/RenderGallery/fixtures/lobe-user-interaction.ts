@@ -3,7 +3,7 @@
 import { defineFixtures, variants } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-user-interaction',
+  identifier: 'builtin-user-interaction',
   meta: {
     description: 'User Interaction intervention previews.',
     title: 'User Interaction',

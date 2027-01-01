@@ -52,10 +52,6 @@ export const AgentPluginEntrySchema: z.ZodType<AgentPluginEntry> = z.union([
  * message history. The goal and dashboard renames keep their own handling.
  */
 const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
-  // Reversed on purpose: the tool is not renamed yet. A client that does not know the
-  // new name shows its question as approve / reject, so released clients must learn it
-  // first. Swap the pair when the tool itself is renamed.
-  ['builtin-user-interaction', 'lobe-user-interaction'],
   ['lobe-acceptance-evidence', 'builtin-acceptance-evidence'],
   ['lobe-agent-builder', 'builtin-agent-builder'],
   ['lobe-agent-database', 'builtin-agent-database'],
@@ -75,6 +71,7 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['lobe-skill-maintainer', 'builtin-skill-maintainer'],
   ['lobe-skill-store', 'builtin-skill-store'],
   ['lobe-skills', 'builtin-skills'],
+  ['lobe-user-interaction', 'builtin-user-interaction'],
   ['lobe-verify', 'builtin-verify'],
   ['lobe-video-generation', 'builtin-video-generation'],
   ['lobe-webhook', 'builtin-webhook'],

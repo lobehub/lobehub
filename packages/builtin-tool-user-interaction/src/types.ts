@@ -1,6 +1,6 @@
 import type { AskUserQuestionArgs } from '@lobechat/shared-tool-ui/ask-user';
 
-export const UserInteractionIdentifier = 'lobe-user-interaction';
+export const UserInteractionIdentifier = 'builtin-user-interaction';
 
 export const UserInteractionApiName = {
   askUserQuestion: 'askUserQuestion',

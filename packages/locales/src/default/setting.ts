@@ -5512,9 +5512,9 @@ When I am ___, I need ___
   'tools.builtins.lobe-task.description':
     'Create, schedule, list, edit, and delete tasks with dependencies and review configuration',
   'tools.builtins.lobe-task.title': 'Task tools',
-  'tools.builtins.lobe-user-interaction.description':
+  'tools.builtins.builtin-user-interaction.description':
     'Ask users questions through UI interactions and observe their lifecycle outcomes',
-  'tools.builtins.lobe-user-interaction.title': 'User interaction',
+  'tools.builtins.builtin-user-interaction.title': 'User interaction',
   'tools.builtins.lobe-web-browsing.description':
     'Search the web for current information and crawl web pages to extract content. Supports multiple search engines, categories, and time ranges.',
   'tools.builtins.lobe-web-browsing.readme':

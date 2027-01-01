@@ -376,7 +376,11 @@ describe('RunRestService.resolveIntervention', () => {
     ).rejects.toMatchObject({ name: 'ValidationError' });
   });
 
-  it('answers a question with the tool result', async () => {
+  it.each([
+    'builtin-user-interaction',
+    // A question asked before the rename.
+    'lobe-user-interaction',
+  ])('answers a %s question with the tool result', async (identifier) => {
     mocks.loadAgentState.mockResolvedValue({
       ...approvalState,
       pendingToolsCalling: [
@@ -384,7 +388,7 @@ describe('RunRestService.resolveIntervention', () => {
           apiName: 'askUserQuestion',
           arguments: '{}',
           id: 'call-1',
-          identifier: 'lobe-user-interaction',
+          identifier,
         },
       ],
     });
