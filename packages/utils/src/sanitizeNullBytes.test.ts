@@ -114,6 +114,15 @@ describe('sanitizeNullBytes', () => {
 
     expect(sanitizeNullBytes(state)).toEqual({ items: ['好\uFFFD', '\uFFFDb'], ok: '😀👨‍👩‍👧' });
   });
+
+  it('should preserve non-plain objects such as Date instances', () => {
+    const createdAt = new Date('2026-06-01T00:00:00.000Z');
+    const row = { content: 'a\u0000b', createdAt };
+
+    const result = sanitizeNullBytes(row);
+    expect(result.content).toBe('ab');
+    expect(result.createdAt).toBe(createdAt);
+  });
 });
 
 describe('sanitizeCheckedNullBytes', () => {

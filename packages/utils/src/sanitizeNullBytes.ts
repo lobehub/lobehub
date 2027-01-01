@@ -26,22 +26,29 @@ const sanitizeString = (value: string): string =>
       : value,
   );
 
+const isPlainObject = (value: object): boolean => {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
 /**
  * Rewrites every string in the value, keys included. A key for which `rewriteKey`
- * gives nothing is left out. Dates stay dates.
+ * gives nothing is left out. Non-plain objects such as Dates stay as they are.
  */
 const mapStrings = <T>(
   val: T,
   rewrite: (value: string) => string,
   rewriteKey: (key: string) => string | undefined = rewrite,
 ): T => {
-  if (val == null || val instanceof Date) return val;
+  if (val == null) return val;
 
   if (typeof val === 'string') return rewrite(val) as T;
 
   if (Array.isArray(val)) return val.map((item) => mapStrings(item, rewrite, rewriteKey)) as T;
 
   if (typeof val === 'object') {
+    if (!isPlainObject(val)) return val;
+
     return Object.fromEntries(
       Object.entries(val).flatMap(([key, value]) => {
         const name = rewriteKey(key);

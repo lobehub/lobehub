@@ -161,7 +161,7 @@ export class MessageWriteMutations extends MessageScope {
   updateContent = async (id: string, content: string): Promise<boolean> => {
     const [updated] = await this.db
       .update(messages)
-      .set({ content })
+      .set({ content: sanitizeCheckedNullBytes(content) })
       .where(and(eq(messages.id, id), this.ownership()))
       .returning({ id: messages.id });
     return Boolean(updated);
@@ -254,14 +254,14 @@ export class MessageWriteMutations extends MessageScope {
       await runTimedStage(timing, `${timingPrefix}.plugin.insert`, async () => {
         try {
           await trx.insert(messagePlugins).values({
-            apiName: clampToolIdentifier(plugin?.apiName),
+            apiName: clampToolIdentifier(sanitizeNullBytes(plugin?.apiName)),
             arguments: sanitizeNullBytes(plugin?.arguments),
             // A tool that fails on its first write only has pluginError to explain
             // itself; without it the model reads an empty tool result.
             error: sanitizeNullBytes(pluginError),
             id,
-            identifier: clampToolIdentifier(plugin?.identifier),
-            intervention: pluginIntervention,
+            identifier: clampToolIdentifier(sanitizeNullBytes(plugin?.identifier)),
+            intervention: sanitizeCheckedNullBytes(pluginIntervention),
             state: sanitizeNullBytes(pluginState),
             toolCallId: message.tool_call_id,
             type: plugin?.type,
@@ -476,17 +476,18 @@ export class MessageWriteMutations extends MessageScope {
   };
 
   batchCreate = async (newMessages: DBMessageItem[]) => {
-    const messagesToInsert = newMessages.map((m) =>
-      buildWorkspacePayload(
+    const messagesToInsert = newMessages.map((m) => {
+      const sanitized = withoutNullBytes(m);
+      return buildWorkspacePayload(
         { userId: this.userId, workspaceId: this.workspaceId },
         // TODO: need a better way to handle this
         {
-          ...m,
-          metadata: m.metadata && withoutTurnFields(m.metadata),
-          role: m.role as any,
+          ...sanitized,
+          metadata: sanitized.metadata && withoutTurnFields(sanitized.metadata),
+          role: sanitized.role as any,
         },
-      ),
-    );
+      );
+    });
 
     return this.db.transaction(async (trx) => {
       const result = await trx.insert(messages).values(messagesToInsert);
@@ -498,7 +499,13 @@ export class MessageWriteMutations extends MessageScope {
   createMessageQuery = async (params: NewMessageQueryParams) => {
     const result = await this.db
       .insert(messageQueries)
-      .values({ ...params, userId: this.userId, workspaceId: this.workspaceId ?? null })
+      .values({
+        ...params,
+        rewriteQuery: sanitizeCheckedNullBytes(params.rewriteQuery),
+        userId: this.userId,
+        userQuery: sanitizeCheckedNullBytes(params.userQuery),
+        workspaceId: this.workspaceId ?? null,
+      })
       .returning();
 
     return result[0];
@@ -662,7 +669,12 @@ export class MessageWriteMutations extends MessageScope {
       textSeq?: number;
     },
   ): Promise<{ applied: boolean }> => {
-    const { usage, ...metadataPatch } = withoutTurnFields(metadata ?? {});
+    const { usage: rawUsage, ...rawMetadataPatch } = withoutTurnFields(metadata ?? {});
+    const usage = sanitizeCheckedNullBytes(rawUsage);
+    const metadataPatch = sanitizeCheckedNullBytes(rawMetadataPatch);
+    const sanitizedContent = content !== undefined ? sanitizeCheckedNullBytes(content) : undefined;
+    const sanitizedReasoning =
+      reasoning !== undefined ? sanitizeCheckedNullBytes(reasoning) : undefined;
 
     const storedSeq = (key: string): SQL =>
       sql`(CASE WHEN jsonb_typeof(${messages.metadata} -> ${key}) = 'number' THEN (${messages.metadata} ->> ${key})::numeric ELSE 0 END)`;
@@ -685,14 +697,14 @@ export class MessageWriteMutations extends MessageScope {
     const set: Record<string, SQL | number | object> = {
       metadata: sql`${usage ? sql`(COALESCE(${messages.metadata}, '{}'::jsonb) - 'usage')` : sql`COALESCE(${messages.metadata}, '{}'::jsonb)`} || ${JSON.stringify(metadataPatch)}::jsonb || ${seqStamp('heteroTextSnapshotSeq', textSeq, textStale)} || ${seqStamp('heteroReasoningSnapshotSeq', reasoningSeq, reasoningStale)}`,
     };
-    if (content !== undefined) {
-      set.content = guarded(textStale, sql`${messages.content}`, sql`${content}`);
+    if (sanitizedContent !== undefined) {
+      set.content = guarded(textStale, sql`${messages.content}`, sql`${sanitizedContent}`);
     }
-    if (reasoning !== undefined) {
+    if (sanitizedReasoning !== undefined) {
       set.reasoning = guarded(
         reasoningStale,
         sql`${messages.reasoning}`,
-        sql`${JSON.stringify(reasoning)}::jsonb`,
+        sql`${JSON.stringify(sanitizedReasoning)}::jsonb`,
       );
     }
     if (usage) set.usage = usage;
@@ -728,8 +740,9 @@ export class MessageWriteMutations extends MessageScope {
 
     if (!item) return;
 
-    const { usage: usageToWrite, ...metadataPatch } = withoutTurnFields(metadata);
-    const mergedMetadata = merge(item.metadata || {}, metadataPatch);
+    const { usage: rawUsage, ...rawMetadataPatch } = withoutTurnFields(metadata);
+    const usageToWrite = sanitizeCheckedNullBytes(rawUsage);
+    const mergedMetadata = merge(item.metadata || {}, sanitizeCheckedNullBytes(rawMetadataPatch));
     if (usageToWrite) delete mergedMetadata.usage;
 
     return this.db
