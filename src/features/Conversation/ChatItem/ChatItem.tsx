@@ -41,6 +41,19 @@ const locateHighlight = stylex.keyframes({
 });
 
 const styles = stylex.create({
+  // The user row's toolbar only shows on hover, so it hangs below the bubble instead
+  // of holding an empty line under every message.
+  floatingActions: {
+    position: 'relative',
+    zIndex: 1,
+    alignSelf: 'stretch',
+    blockSize: 0,
+  },
+  floatingActionsInner: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetInlineEnd: 0,
+  },
   container: {
     position: 'relative',
     maxWidth: '100%',
@@ -115,13 +128,23 @@ const ChatItem = memo<ChatItemProps>(
     // closer than the item's regular gap.
     const bubbleLinePull = isUser ? spacing - (compact ? 2 : 4) : 0;
     const timeInActions = shouldInlineTimeInActions({
-      compact,
       hasHeaderAddon: !!headerAddon,
       isUser,
       showAvatar,
       showTitle: !!showTitle,
     });
     const conversationKey = useConversationStore(contextSelectors.conversationKey);
+    // An addon (upload progress, comment count, a pending steer) is visible without
+    // hover, so a row that has one keeps the toolbar in the flow.
+    const floatActions = isUser && !actionAddon && !afterActions;
+    const actionsNode = (
+      <Actions
+        actionAddon={actionAddon}
+        actions={actions}
+        leading={timeInActions ? <Title avatar={avatar} time={time} /> : undefined}
+        placement={placement}
+      />
+    );
     const isEmptyMessage =
       !message || String(message).trim() === '' || message === placeholderMessage;
     const errorContent = error && (
@@ -157,7 +180,8 @@ const ChatItem = memo<ChatItemProps>(
         alt={avatarProps?.alt || agentDisplayName(avatar, 'avatar')}
         loading={loading}
         shape={'square'}
-        size={tokens.headerAvatarSize}
+        // A user row's sender sits quieter than the agent's, a step smaller.
+        size={isUser ? tokens.headerAvatarSize - 4 : tokens.headerAvatarSize}
         onClick={onAvatarClick}
         {...avatarProps}
         avatar={avatar}
@@ -194,7 +218,7 @@ const ChatItem = memo<ChatItemProps>(
             {headerAddon}
             <Title
               avatar={avatar}
-              quiet={quietHeader}
+              quiet={quietHeader || isUser}
               showTitle={showTitle}
               time={time}
               titleAddon={titleAddon}
@@ -237,14 +261,14 @@ const ChatItem = memo<ChatItemProps>(
         {id && conversationKey && (
           <FollowUpChips conversationKey={conversationKey} messageId={id} />
         )}
-        {(actionAddon || actions || timeInActions) && (
-          <Actions
-            actionAddon={actionAddon}
-            actions={actions}
-            leading={timeInActions ? <Title avatar={avatar} time={time} /> : undefined}
-            placement={placement}
-          />
-        )}
+        {(actionAddon || actions || timeInActions) &&
+          (floatActions ? (
+            <div {...stylex.props(styles.floatingActions)}>
+              <div {...stylex.props(styles.floatingActionsInner)}>{actionsNode}</div>
+            </div>
+          ) : (
+            actionsNode
+          ))}
         {afterActions && (
           <Flexbox
             style={{
