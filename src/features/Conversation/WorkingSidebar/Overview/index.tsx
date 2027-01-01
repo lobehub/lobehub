@@ -205,14 +205,14 @@ const Overview = memo<OverviewProps>(
                     icon={LinkIcon}
                     size={'small'}
                     title={t('workingPanel.overview.pr.link')}
-                    variant={'ghost'}
+                    variant={'text'}
                     onClick={() => openLinkPullRequestModal(onLinkPullRequest!)}
                   >
                     {t('workingPanel.overview.pr.linkAction')}
                   </Button>
                 )}
                 {works.length > 0 && (
-                  <Button size={'small'} variant={'ghost'} onClick={() => onOpenTab('works')}>
+                  <Button size={'small'} variant={'text'} onClick={() => onOpenTab('works')}>
                     {t('workingPanel.overview.viewAll')}
                   </Button>
                 )}

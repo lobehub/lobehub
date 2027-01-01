@@ -44,7 +44,6 @@ const styles = stylex.create({
     lineHeight: 1.25,
     color: cssVar.colorText,
   },
-  more: { display: 'flex', alignItems: 'center', color: cssVar.colorTextSecondary },
   summary: { fontSize: '15px', lineHeight: 1.7, color: cssVar.colorTextSecondary },
   tag: {
     borderColor: `color-mix(in srgb, ${cssVar.colorBorderSecondary} 84%, transparent)`,
@@ -175,12 +174,7 @@ const Overview = memo(() => {
         <Flexbox gap={12}>
           <Flexbox horizontal align={'center'} justify={'space-between'}>
             <SectionLabel>{t('skills.details.related.listTitle')}</SectionLabel>
-            <Button
-              className={stylex.props(styles.more).className}
-              style={{ paddingInline: 6 }}
-              variant={'ghost'}
-              onClick={handleMoreRelated}
-            >
+            <Button variant={'text'} onClick={handleMoreRelated}>
               <span>{t('skills.details.related.more')}</span>
               <Icon icon={ChevronRight} />
             </Button>

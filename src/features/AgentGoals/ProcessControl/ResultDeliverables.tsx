@@ -229,7 +229,7 @@ const ResultDeliverables = ({
           <Button
             icon={ArrowRight}
             size={'small'}
-            variant={'ghost'}
+            variant={'text'}
             onClick={() => setReaderIndex(0)}
           >
             {t('goalProcess.result.deliverables.viewAll', { count: items.length })}
