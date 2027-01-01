@@ -75,6 +75,7 @@ vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
 vi.mock('@/server/services/redis', async (orig) => ({
   ...(await orig<object>()),
   redisService: {
+    agentRunContext: { discard: async () => {} },
     contextReplay: {
       commit: async (_userId: string, snapshot: unknown) => snapshot,
       getMany: async () => ({ snapshots: {}, storeFailed: false }),

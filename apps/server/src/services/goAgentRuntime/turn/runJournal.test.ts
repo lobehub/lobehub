@@ -9,7 +9,7 @@ import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from '../host/host.testHelper';
-import { runJournal } from './runJournal';
+import { runJournal, sharedView } from './runJournal';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
@@ -61,6 +61,31 @@ describe('a reader that stays with a run', () => {
     await journal.readEventsOnce(ids.turn, cursor, 1500);
     expect(view.mock.calls.length).toBeGreaterThan(5);
     expect(select).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('asks the engine once for everybody who reads the same run', async () => {
+    const view = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return holds('One');
+    });
+    const readers = Array.from({ length: 20 }, () => runJournal(db, ids.turn, sharedView(view)));
+    const read = await Promise.all(
+      readers.map(async (journal) => {
+        const { nextCursor } = await journal.getStreamHistoryPage(ids.turn);
+        return journal.readEventsOnce(ids.turn, nextCursor!, 1500);
+      }),
+    );
+    expect(read.every(({ events }) => events.length === 0)).toBe(true);
+    // One reader alone asks about as often.
+    expect(view.mock.calls.length).toBeLessThan(15);
+
+    // A failure is not kept for the next one who asks.
+    view.mockRejectedValueOnce(new Error('gone'));
+    const ask = sharedView(view);
+    const another = { turnId: 'another', visibility: 'owner' };
+    await expect(ask(another)).rejects.toThrow('gone');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await expect(ask(another)).resolves.toMatchObject({ found: true });
   }, 20_000);
 
   it('reads the database less and less while the engine does not answer', async () => {

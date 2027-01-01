@@ -25,6 +25,31 @@ const readAfterMs = [0, 300, 1000, 3000];
 const quietMs = 30_000;
 const lostMs = 3000;
 
+/** The last question about each turn that somebody reads. */
+const asked = new Map<string, { answer: Promise<GetViewResponse>; at: number; isOpen: boolean }>();
+
+/**
+ * However many connections read a run, the engine is asked once for all of them. Whether one may
+ * read the run was decided before, and they all see the same.
+ */
+export const sharedView =
+  (view: View): View =>
+  (init) => {
+    const { turnId } = init;
+    const last = asked.get(turnId);
+    if (last && (last.isOpen || Date.now() - last.at < lookMs)) return last.answer;
+    const question = { answer: view(init), at: Date.now(), isOpen: true };
+    asked.set(turnId, question);
+    const close = () => {
+      question.isOpen = false;
+      setTimeout(() => {
+        if (asked.get(turnId) === question) asked.delete(turnId);
+      }, lookMs);
+    };
+    question.answer.then(close, close);
+    return question.answer;
+  };
+
 const sleep = (ms: number) => new Promise<void>((resolve) => void setTimeout(resolve, ms));
 
 /** What changes whenever there is more to read than another piece of a text. */
@@ -57,7 +82,9 @@ const brief = (row: WrittenRow): WrittenRow => ({
 export function runJournal(
   db: LobeChatDatabase,
   turnId: string,
-  view: View | undefined = readGoAgentRuntimeDeployment() ? turnServices(db).view : undefined,
+  view: View | undefined = readGoAgentRuntimeDeployment()
+    ? sharedView(turnServices(db).view)
+    : undefined,
 ) {
   let stored: { operation: HostOperation; rows: WrittenRow[] } | undefined;
   let readAt = 0;
