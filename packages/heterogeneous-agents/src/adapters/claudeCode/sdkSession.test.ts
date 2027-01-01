@@ -562,6 +562,110 @@ describe('ClaudeAgentSdkSession input lifetime', () => {
     await session.run();
     expect(seen).toEqual([false, true]);
   });
+
+  it('closes input and force-closes the query after a terminal error even while a background task lingers', async () => {
+    let inputEnded = false;
+    let releaseQuery!: () => void;
+    const queryClosed = new Promise<void>((resolve) => {
+      releaseQuery = resolve;
+    });
+    const closeSpy = vi.fn(() => releaseQuery());
+    const emitted: any[] = [];
+
+    sdkQueryMock.mockImplementation(({ prompt }: { prompt: AsyncIterable<unknown> }) => {
+      void (async () => {
+        for await (const _ of prompt) {
+          // drain
+        }
+        inputEnded = true;
+      })();
+      async function* messages() {
+        yield { model: 'claude-opus', session_id: 'cc-session', subtype: 'init', type: 'system' };
+        yield taskStarted('b1');
+        yield {
+          rate_limit_info: {
+            rateLimitType: 'five_hour',
+            resetsAt: 1_798_822_800,
+            status: 'rejected',
+          },
+          type: 'rate_limit_event',
+        };
+        yield result({
+          api_error: 'usage_limit_reached',
+          is_error: true,
+          result: "You've hit your 5-hour limit · resets 1am (Asia/Singapore)",
+          terminal_reason: 'api_error',
+        });
+        // Simulate CC keeping stdout alive with keep_alive while b1 runs.
+        yield { type: 'keep_alive' };
+        await queryClosed;
+      }
+      return { [Symbol.asyncIterator]: () => messages(), close: closeSpy, stopTask: vi.fn() };
+    });
+
+    const session = new ClaudeAgentSdkSession({
+      args: [],
+      commandPath: 'claude',
+      cwd: os.tmpdir(),
+      env: {} as NodeJS.ProcessEnv,
+      onEvents: (events) => {
+        emitted.push(...events);
+      },
+      onRawMessage: () => {},
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: () => {},
+      operationId: 'op-sdk-rate-limit',
+      sessionId: 'session-1',
+      stdinPayload: `${JSON.stringify({ message: { content: 'hi', role: 'user' }, type: 'user' })}\n`,
+      terminalErrorGraceMs: 50,
+    });
+
+    await session.run();
+
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(emitted.some((e) => e.type === 'error' && e.data?.code === 'rate_limit')).toBe(true);
+    expect(emitted.some((e) => e.type === 'visible_output_end')).toBe(true);
+    expect(emitted.some((e) => e.type === 'agent_runtime_end')).toBe(false);
+    await vi.waitFor(() => expect(inputEnded).toBe(true));
+  });
+
+  it('does not force-close the query when it exits naturally right after a terminal error', async () => {
+    const closeSpy = vi.fn();
+
+    sdkQueryMock.mockImplementation(() => {
+      async function* messages() {
+        yield { model: 'claude-opus', session_id: 'cc-session', subtype: 'init', type: 'system' };
+        yield result({
+          is_error: true,
+          result: "You've hit your 5-hour limit · resets 1am (Asia/Singapore)",
+          terminal_reason: 'api_error',
+        });
+      }
+      return { [Symbol.asyncIterator]: () => messages(), close: closeSpy, stopTask: vi.fn() };
+    });
+
+    const session = new ClaudeAgentSdkSession({
+      args: [],
+      commandPath: 'claude',
+      cwd: os.tmpdir(),
+      env: {} as NodeJS.ProcessEnv,
+      onEvents: () => {},
+      onRawMessage: () => {},
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: () => {},
+      operationId: 'op-sdk-rate-limit-fast',
+      sessionId: 'session-1',
+      stdinPayload: `${JSON.stringify({ message: { content: 'hi', role: 'user' }, type: 'user' })}\n`,
+      terminalErrorGraceMs: 50,
+    });
+
+    await session.run();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(closeSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe('ClaudeAgentSdkSession steer', () => {

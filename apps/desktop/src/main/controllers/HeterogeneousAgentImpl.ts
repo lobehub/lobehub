@@ -167,7 +167,12 @@ import { createLogger } from '@/utils/logger';
 import BrowserControlCtr from './BrowserControlCtr';
 import { type ClaudeCodeSdkHost, sendPromptWithClaudeCodeSdk } from './claudeCodeSdk';
 import { type CodexAppServerHost, dispatchCodexPrompt } from './codexAppServer';
-import { createLiveCliAdapter, endLiveCliRun, writeCliPrompt } from './heterogeneousAgentLiveInput';
+import {
+  createLiveCliAdapter,
+  createLiveCliTerminalErrorGuard,
+  endLiveCliRun,
+  writeCliPrompt,
+} from './heterogeneousAgentLiveInput';
 import {
   attachCliPermissionPrompts,
   setSessionPermissionMode,
@@ -2220,14 +2225,21 @@ export default class HeterogeneousAgentCtr {
     });
     let stdoutBroadcastQueue: Promise<void> = Promise.resolve();
     let sawError = false;
+    const terminalErrorStop = createLiveCliTerminalErrorGuard({
+      isCancelled: () => Boolean(session.cancelledByUs),
+      killProcessTree: (child, signal) => this.killProcessTree(child, signal),
+      logger,
+      proc,
+      sessionId: session.sessionId,
+    });
 
     const broadcastStreamEvents = (events: AgentStreamEvent[]) => {
       for (const event of events) {
-        if (event.type === 'error') sawError = true;
-        this.broadcast('heteroAgentEvent', {
-          event,
-          sessionId: session.sessionId,
-        });
+        if (event.type === 'error') {
+          sawError = true;
+          terminalErrorStop.schedule();
+        }
+        this.broadcast('heteroAgentEvent', { event, sessionId: session.sessionId });
       }
     };
 
@@ -2380,7 +2392,11 @@ export default class HeterogeneousAgentCtr {
           session.liveInput = undefined;
           if (code === 0) broadcastStreamEvents(pipeline.validateCompletion());
           const liveEnd = endLiveCliRun(pipeline, liveInput, { code, sawError, signal });
-          if (pipeline.resolveExitCode(code) === 0 || liveEnd.length > 0) {
+          if (
+            pipeline.resolveExitCode(code) === 0 ||
+            liveEnd.length > 0 ||
+            terminalErrorStop.triggered
+          ) {
             broadcastStreamEvents(liveEnd);
             this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
             resolve();

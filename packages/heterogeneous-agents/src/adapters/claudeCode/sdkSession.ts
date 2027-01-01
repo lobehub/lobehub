@@ -45,6 +45,7 @@ import {
 import { readClaudeCodeSessionCost } from './sessionCost';
 
 const DEFAULT_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
+const DEFAULT_TERMINAL_ERROR_CLOSE_GRACE_MS = 5 * 1000;
 const INPUT_CLOSE_POLL_MS = 1000;
 /** How often the input stream checks for a steered message to hand over. */
 const STEER_POLL_MS = 100;
@@ -204,6 +205,11 @@ export interface ClaudeAgentSdkSessionOptions {
   resumeSessionId?: string;
   sessionId: string;
   stdinPayload: string;
+  /**
+   * Grace window before force-closing the query after a terminal `error` event
+   * (e.g. quota exhaustion while a background shell task keeps the CLI alive).
+   */
+  terminalErrorGraceMs?: number;
   /** Uploader for base64 tool_result images; see `AgentStreamPipelineOptions`. */
   uploadImage?: UploadHeterogeneousImage;
 }
@@ -266,6 +272,7 @@ export class ClaudeAgentSdkSession {
   private pipeline: AgentStreamPipeline;
   private queryHandle: ClaudeAgentSdkQuery | undefined;
   private sawErrorEvent = false;
+  private terminalErrorCloseTimer: NodeJS.Timeout | undefined;
   /** Permission requests waiting for the user: no inactivity timeout meanwhile. */
   private pendingPermissions = 0;
   private readonly isRoot = isRunningAsRoot();
@@ -360,6 +367,7 @@ export class ClaudeAgentSdkSession {
       throw normalizedError;
     } finally {
       this.clearInactivityTimer();
+      this.clearTerminalErrorCloseTimer();
       this.closeInput = true;
       this.queryHandle = undefined;
     }
@@ -445,6 +453,7 @@ export class ClaudeAgentSdkSession {
   close(): void {
     this.closedByHost = true;
     this.closeInput = true;
+    this.clearTerminalErrorCloseTimer();
     this.emitStatus('closing');
     this.abortController.abort();
     this.queryHandle?.close();
@@ -559,13 +568,22 @@ export class ClaudeAgentSdkSession {
     const events = await this.pipeline.push(line);
     const modeReport = this.modeReporter?.observe(message);
     if (modeReport) events.unshift(modeReport);
-    this.sawErrorEvent ||= events.some((event) => event.type === 'error');
+    const emittedError = events.some((event) => event.type === 'error');
+    this.sawErrorEvent ||= emittedError;
     await this.options.onEvents(events);
 
     if (this.pipeline.sessionId) this.options.onSessionId(this.pipeline.sessionId);
     this.trackTurn(message);
-    this.maybeCloseInputAfterResult(message);
-    this.maybeCloseInputAfterStop(message);
+    if (emittedError) {
+      // A failed turn ends the run for the host even while background tasks or
+      // unconsumed steers remain: close input immediately and force-close the
+      // query if the CLI lingers (e.g. emitting keep_alive for a background shell).
+      this.closeInput = true;
+      this.armTerminalErrorCloseTimer();
+    } else {
+      this.maybeCloseInputAfterResult(message);
+      this.maybeCloseInputAfterStop(message);
+    }
     this.emitStatus(this.resolveRuntimeState());
   }
 
@@ -652,6 +670,10 @@ export class ClaudeAgentSdkSession {
    */
   private maybeCloseInputAfterResult(message: SDKMessage): void {
     if (message.type !== 'result') return;
+    if (this.sawErrorEvent) {
+      this.closeInput = true;
+      return;
+    }
     const notificationTurn = message.origin?.kind === 'task-notification';
     // The notification's turn is over, whether or not input closes now.
     if (notificationTurn) this.taskNotificationPending = false;
@@ -725,5 +747,29 @@ export class ClaudeAgentSdkSession {
 
     clearTimeout(this.inactivityTimer);
     this.inactivityTimer = undefined;
+  }
+
+  private get terminalErrorGraceMs(): number {
+    if (this.options.terminalErrorGraceMs !== undefined) return this.options.terminalErrorGraceMs;
+    return readTimeoutMs(
+      'LOBE_CLAUDE_CODE_SDK_ERROR_CLOSE_GRACE_MS',
+      DEFAULT_TERMINAL_ERROR_CLOSE_GRACE_MS,
+    );
+  }
+
+  private armTerminalErrorCloseTimer(): void {
+    if (this.terminalErrorCloseTimer || this.closedByHost) return;
+    this.terminalErrorCloseTimer = setTimeout(() => {
+      this.terminalErrorCloseTimer = undefined;
+      this.close();
+    }, this.terminalErrorGraceMs);
+    this.terminalErrorCloseTimer.unref?.();
+  }
+
+  private clearTerminalErrorCloseTimer(): void {
+    if (!this.terminalErrorCloseTimer) return;
+
+    clearTimeout(this.terminalErrorCloseTimer);
+    this.terminalErrorCloseTimer = undefined;
   }
 }
