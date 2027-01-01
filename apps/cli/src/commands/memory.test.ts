@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,6 +37,7 @@ const { mockTrpcClient } = vi.hoisted(() => ({
       listPersonaVersions: { query: vi.fn() },
       requestMemoryFromChatTopic: { mutate: vi.fn() },
       restorePersonaVersion: { mutate: vi.fn() },
+      updatePersona: { mutate: vi.fn() },
     },
   },
 }));
@@ -262,6 +267,7 @@ describe('memory command', () => {
       await createProgram().parseAsync(['node', 'test', 'memory', 'search', 'Alice']);
 
       expect(mockTrpcClient.userMemories.searchMemory.query).toHaveBeenCalledWith({
+        layers: ['identity', 'activity', 'context', 'preference'],
         queries: ['Alice'],
       });
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Identity'));
@@ -818,6 +824,14 @@ describe('memory command', () => {
   });
 
   describe('persona', () => {
+    beforeEach(() => {
+      vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
     it('should display persona', async () => {
       mockTrpcClient.userMemory.getPersona.query.mockResolvedValue('You are a developer.');
 
@@ -837,6 +851,160 @@ describe('memory command', () => {
       expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(persona, null, 2));
     });
 
+    it('should edit persona with --body and --summary', async () => {
+      mockTrpcClient.userMemory.updatePersona.mutate.mockResolvedValue({
+        content: 'Updated persona',
+        documentId: 'doc_1',
+        historyId: 'hist_1',
+        summary: 'Builder',
+        version: 2,
+      });
+
+      await createProgram().parseAsync([
+        'node',
+        'test',
+        'memory',
+        'persona',
+        'edit',
+        '-b',
+        'Updated persona',
+        '-s',
+        'Builder',
+      ]);
+
+      expect(mockTrpcClient.userMemory.updatePersona.mutate).toHaveBeenCalledWith({
+        content: 'Updated persona',
+        summary: 'Builder',
+      });
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Updated user persona'));
+    });
+
+    it('should forward LOBEHUB_OPERATION_ID on persona edit', async () => {
+      vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_test_123');
+      mockTrpcClient.userMemory.updatePersona.mutate.mockResolvedValue({
+        content: 'Updated persona',
+        documentId: 'doc_1',
+        historyId: 'hist_1',
+        summary: '',
+        version: 2,
+      });
+
+      await createProgram().parseAsync([
+        'node',
+        'test',
+        'memory',
+        'persona',
+        'edit',
+        '-b',
+        'Updated persona',
+      ]);
+
+      expect(mockTrpcClient.userMemory.updatePersona.mutate).toHaveBeenCalledWith({
+        content: 'Updated persona',
+        operationId: 'op_test_123',
+      });
+    });
+
+    it('should edit persona from --body-file and output JSON', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-persona-test-'));
+      const filePath = path.join(tmpDir, 'persona.md');
+      fs.writeFileSync(filePath, '# Persona from file\n', 'utf8');
+
+      const response = {
+        content: '# Persona from file\n',
+        documentId: 'doc_2',
+        historyId: 'hist_2',
+        summary: '',
+        version: 3,
+      };
+      mockTrpcClient.userMemory.updatePersona.mutate.mockResolvedValue(response);
+
+      try {
+        await createProgram().parseAsync([
+          'node',
+          'test',
+          'memory',
+          'persona',
+          'edit',
+          '-F',
+          filePath,
+          '--json',
+        ]);
+      } finally {
+        fs.rmSync(tmpDir, { force: true, recursive: true });
+      }
+
+      expect(mockTrpcClient.userMemory.updatePersona.mutate).toHaveBeenCalledWith({
+        content: '# Persona from file\n',
+      });
+      expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify(response, null, 2));
+    });
+
+    it('should fail persona edit when neither body nor summary is provided', async () => {
+      await createProgram().parseAsync(['node', 'test', 'memory', 'persona', 'edit']);
+
+      expect(log.error).toHaveBeenCalledWith(expect.stringContaining('No changes specified'));
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(mockTrpcClient.userMemory.updatePersona.mutate).not.toHaveBeenCalled();
+    });
+
+    it('should fail persona edit when both --body and --body-file are provided', async () => {
+      await createProgram().parseAsync([
+        'node',
+        'test',
+        'memory',
+        'persona',
+        'edit',
+        '-b',
+        'inline',
+        '-F',
+        '/tmp/nonexistent.md',
+      ]);
+
+      expect(log.error).toHaveBeenCalledWith('Cannot specify both --body and --body-file.');
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(mockTrpcClient.userMemory.updatePersona.mutate).not.toHaveBeenCalled();
+    });
+
+    it('should fail persona edit when --body-file does not exist', async () => {
+      await createProgram().parseAsync([
+        'node',
+        'test',
+        'memory',
+        'persona',
+        'edit',
+        '-F',
+        '/tmp/definitely-missing-persona-file.md',
+      ]);
+
+      expect(log.error).toHaveBeenCalledWith(
+        'File not found: /tmp/definitely-missing-persona-file.md',
+      );
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(mockTrpcClient.userMemory.updatePersona.mutate).not.toHaveBeenCalled();
+    });
+
+    it('should report error when persona edit fails', async () => {
+      mockTrpcClient.userMemory.updatePersona.mutate.mockRejectedValue(
+        new Error('Persona is available only in personal scope'),
+      );
+
+      await createProgram().parseAsync([
+        'node',
+        'test',
+        'memory',
+        'persona',
+        'edit',
+        '-b',
+        'Blocked',
+      ]);
+
+      expect(log.error).toHaveBeenCalledWith(
+        'Failed to update user persona: Persona is available only in personal scope',
+      );
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
     it('should delete persona with --yes and --json', async () => {
       mockTrpcClient.userMemory.deletePersona.mutate.mockResolvedValue({ success: true });
 
@@ -852,6 +1020,19 @@ describe('memory command', () => {
 
       expect(mockTrpcClient.userMemory.deletePersona.mutate).toHaveBeenCalled();
       expect(consoleSpy).toHaveBeenCalledWith(JSON.stringify({ success: true }, null, 2));
+    });
+
+    it('should report error when persona delete fails', async () => {
+      mockTrpcClient.userMemory.deletePersona.mutate.mockRejectedValue(
+        new Error('Persona is available only in personal scope'),
+      );
+
+      await createProgram().parseAsync(['node', 'test', 'memory', 'persona', 'delete', '--yes']);
+
+      expect(log.error).toHaveBeenCalledWith(
+        'Failed to delete user persona: Persona is available only in personal scope',
+      );
+      expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
     it('should list persona versions', async () => {

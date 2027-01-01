@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -342,11 +344,13 @@ export function registerMemoryCommand(program: Command) {
         }
 
         const client = await getTrpcClient();
-        const input: Record<string, any> = { queries: [query] };
+        // Explicitly request all four layers when unfiltered so the server's
+        // default medium-effort cap does not clamp `contexts` to 0.
+        const input: Record<string, any> = {
+          layers: options.category ? [options.category] : [...CATEGORIES],
+          queries: [query],
+        };
 
-        if (options.category) {
-          input.layers = [options.category];
-        }
         if (limit !== undefined) {
           if (options.category) {
             const plural = CATEGORY_PLURALS[options.category as Category];
@@ -612,6 +616,72 @@ export function registerMemoryCommand(program: Command) {
     });
 
   persona
+    .command('edit')
+    .description('Update your user persona content or summary')
+    .option('-b, --body <content>', 'New persona content')
+    .option('-F, --body-file <path>', 'Read new persona content from file')
+    .option('-s, --summary <summary>', 'New persona summary/tagline')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      async (
+        options: {
+          body?: string;
+          bodyFile?: string;
+          json?: string | boolean;
+          summary?: string;
+        },
+        cmd: Command,
+      ) => {
+        const jsonOption = options.json ?? cmd.parent?.opts<{ json?: string | boolean }>().json;
+
+        if (options.body !== undefined && options.bodyFile !== undefined) {
+          log.error('Cannot specify both --body and --body-file.');
+          process.exit(1);
+          return;
+        }
+
+        let content: string | undefined = options.body;
+        if (options.bodyFile !== undefined) {
+          if (!fs.existsSync(options.bodyFile)) {
+            log.error(`File not found: ${options.bodyFile}`);
+            process.exit(1);
+            return;
+          }
+          content = fs.readFileSync(options.bodyFile, 'utf8');
+        }
+
+        if (content === undefined && options.summary === undefined) {
+          log.error('No changes specified. Use --body, --body-file, or --summary.');
+          process.exit(1);
+          return;
+        }
+
+        const client = await getTrpcClient();
+        const input: { content?: string; operationId?: string; summary?: string } = {};
+        if (content !== undefined) input.content = content;
+        if (options.summary !== undefined) input.summary = options.summary;
+        if (process.env.LOBEHUB_OPERATION_ID) input.operationId = process.env.LOBEHUB_OPERATION_ID;
+
+        try {
+          const result = await client.userMemory.updatePersona.mutate(input);
+
+          if (jsonOption !== undefined) {
+            outputJsonFields(result, jsonOption);
+            return;
+          }
+
+          const versionLabel =
+            result?.version !== undefined ? ` (version: ${pc.bold(String(result.version))})` : '';
+          console.log(`${pc.green('✓')} Updated user persona${versionLabel}`);
+        } catch (error: any) {
+          log.error(`Failed to update user persona: ${error.message}`);
+          process.exit(1);
+          return;
+        }
+      },
+    );
+
+  persona
     .command('delete')
     .description('Delete your user persona without removing memory entries')
     .option('-y, --yes', 'Skip confirmation prompt')
@@ -628,14 +698,20 @@ export function registerMemoryCommand(program: Command) {
       }
 
       const client = await getTrpcClient();
-      const result = await client.userMemory.deletePersona.mutate();
+      try {
+        const result = await client.userMemory.deletePersona.mutate();
 
-      if (jsonOption !== undefined) {
-        outputJsonFields(result, jsonOption);
+        if (jsonOption !== undefined) {
+          outputJsonFields(result, jsonOption);
+          return;
+        }
+
+        console.log(`${pc.green('✓')} Deleted user persona`);
+      } catch (error: any) {
+        log.error(`Failed to delete user persona: ${error.message}`);
+        process.exit(1);
         return;
       }
-
-      console.log(`${pc.green('✓')} Deleted user persona`);
     });
 
   persona
