@@ -85,6 +85,8 @@ export class ViewerBridge {
       /** Asks the publisher to compare digits: trusting its changed key again. */
       confirmCode?: boolean;
       iceServers: IceServerInput[];
+      /** The person at the publisher allowed this session (a retrust session keeps its key then). */
+      onConsentGranted?: () => void;
       onPeerState?: (state: string) => void;
       /** The publisher allowed this device unattended desktop access; keep this credential. */
       onUnattendedCredential?: (credential: string) => void;
@@ -117,6 +119,8 @@ export class ViewerBridge {
         if (message.type === 'unattended-credential')
           options.onUnattendedCredential?.(message.credential);
         else {
+          if (message.type === 'consent' && message.state === 'granted')
+            options.onConsentGranted?.();
           // A PC pastes with Ctrl+V: the paste hold waits for the clipboard behind that instead.
           if (message.type === 'sources') this.input.setRemotePlatform(message.platform);
           this.post({ message, type: 'control' });

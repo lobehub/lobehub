@@ -21,7 +21,7 @@ describe('createSimulatorAuthorizer', () => {
     await expect(authorize('laptop', 'Air', { peerKey: KEY, status: 'verified' })).resolves.toEqual(
       { granted: true },
     );
-    expect(ask).toHaveBeenCalledWith({ offerAlways: true, viewerName: 'Air' });
+    expect(ask).toHaveBeenCalledWith({ offerAlways: true, viewerName: 'Air' }, undefined);
     expect(peers.get('laptop')?.simulatorAllowed).toBe(true);
 
     await expect(authorize('laptop', 'Air', { peerKey: KEY, status: 'verified' })).resolves.toEqual(
@@ -37,7 +37,7 @@ describe('createSimulatorAuthorizer', () => {
     await expect(
       authorize('laptop', 'Air', { peerKey: OTHER_KEY, status: 'changed' }),
     ).resolves.toEqual({ granted: false });
-    expect(ask).toHaveBeenCalledWith({ offerAlways: false, viewerName: 'Air' });
+    expect(ask).toHaveBeenCalledWith({ offerAlways: false, viewerName: 'Air' }, undefined);
   });
 
   it('asks a viewer that did not sign every time, and never remembers it', async () => {
@@ -45,7 +45,7 @@ describe('createSimulatorAuthorizer', () => {
     await expect(authorize('old-mac', 'Old Mac', { status: 'unsigned' })).resolves.toEqual({
       granted: true,
     });
-    expect(ask).toHaveBeenCalledWith({ offerAlways: false, viewerName: 'Old Mac' });
+    expect(ask).toHaveBeenCalledWith({ offerAlways: false, viewerName: 'Old Mac' }, undefined);
     expect(peers.get('old-mac')).toBeUndefined();
     await authorize('old-mac', 'Old Mac', { status: 'unsigned' });
     expect(ask).toHaveBeenCalledTimes(2);
@@ -58,5 +58,23 @@ describe('createSimulatorAuthorizer', () => {
       { granted: true },
     );
     expect(peers.get('laptop')?.simulatorAllowed).toBeUndefined();
+  });
+
+  it('remembers a viewer met for the first time once allowed, and nothing when its session ended', async () => {
+    const { authorize, peers } = setup('always');
+    await authorize('laptop', 'Air', { peerKey: KEY, status: 'verified' });
+    expect(peers.get('laptop')).toMatchObject({ publicKey: KEY, simulatorAllowed: true });
+
+    const ended = setup('always');
+    const controller = new AbortController();
+    const asking = ended.authorize(
+      'laptop',
+      'Air',
+      { peerKey: KEY, status: 'verified' },
+      controller.signal,
+    );
+    controller.abort();
+    await expect(asking).resolves.toEqual({ granted: false });
+    expect(ended.peers.get('laptop')).toBeUndefined();
   });
 });

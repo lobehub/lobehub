@@ -52,6 +52,20 @@ describe('askDesktopConsent', () => {
     await expect(askDesktopConsent(async () => 2, ['deny', 'allow'])).resolves.toBe('deny');
   });
 
+  it('closes the dialog and refuses when the session it asks for ends', async () => {
+    const dialog = fakeDialog();
+    const ended = new AbortController();
+    const asking = askDesktopConsent(
+      dialog.show,
+      CONSENT_BUTTONS,
+      CONSENT_TIMEOUT_MS,
+      ended.signal,
+    );
+    ended.abort();
+    await expect(asking).resolves.toBe('deny');
+    expect(dialog.show.mock.calls[0][0].aborted).toBe(true);
+  });
+
   it('refuses when the dialog fails to open', async () => {
     await expect(askDesktopConsent(() => Promise.reject(new Error('no display')))).resolves.toBe(
       'deny',
@@ -85,12 +99,15 @@ describe('createDesktopAuthorizer', () => {
       granted: true,
     });
     expect(once.viewers.list()).toEqual([]);
-    expect(once.ask).toHaveBeenCalledWith({
-      kind: 'ask',
-      offerAlways: true,
-      unverified: false,
-      viewerName: 'MacBook Air',
-    });
+    expect(once.ask).toHaveBeenCalledWith(
+      {
+        kind: 'ask',
+        offerAlways: true,
+        unverified: false,
+        viewerName: 'MacBook Air',
+      },
+      undefined,
+    );
 
     const denied = setup('deny');
     await expect(denied.authorize('laptop', 'MacBook Air', undefined, verified)).resolves.toEqual({
@@ -109,7 +126,7 @@ describe('createDesktopAuthorizer', () => {
       always.onCode,
     );
     expect(always.onCode).toHaveBeenCalledOnce();
-    expect(always.confirmCode).toHaveBeenCalledWith('MacBook Air', '123456');
+    expect(always.confirmCode).toHaveBeenCalledWith('MacBook Air', '123456', undefined);
     expect(result.granted).toBe(true);
     expect(always.viewers.verify('laptop', result.credential, KEY)).toBe(true);
     expect(always.peers.get('laptop')?.verified).toBe('code');
@@ -145,12 +162,15 @@ describe('createDesktopAuthorizer', () => {
   it('never offers "always allow" to a viewer that did not sign, and issues nothing', async () => {
     const { ask, authorize, viewers } = setup('always');
     const result = await authorize('old-mac', 'Old Mac', undefined, { status: 'unsigned' });
-    expect(ask).toHaveBeenCalledWith({
-      kind: 'ask',
-      offerAlways: false,
-      unverified: true,
-      viewerName: 'Old Mac',
-    });
+    expect(ask).toHaveBeenCalledWith(
+      {
+        kind: 'ask',
+        offerAlways: false,
+        unverified: true,
+        viewerName: 'Old Mac',
+      },
+      undefined,
+    );
     expect(result).toEqual({ granted: true });
     expect(viewers.list()).toEqual([]);
   });
@@ -165,13 +185,16 @@ describe('createDesktopAuthorizer', () => {
       { pairingCode: '654321', peerKey: OTHER_KEY, status: 'changed' },
       onCode,
     );
-    expect(ask).toHaveBeenCalledWith({
-      code: '654321',
-      kind: 'changed',
-      offerAlways: true,
-      unverified: false,
-      viewerName: 'MacBook Air',
-    });
+    expect(ask).toHaveBeenCalledWith(
+      {
+        code: '654321',
+        kind: 'changed',
+        offerAlways: true,
+        unverified: false,
+        viewerName: 'MacBook Air',
+      },
+      undefined,
+    );
     expect(onCode).toHaveBeenCalledOnce();
     expect(confirmCode).not.toHaveBeenCalled();
     expect(result).toEqual({ granted: true });
@@ -200,15 +223,79 @@ describe('createDesktopAuthorizer', () => {
       { ...verified, confirmCode: true },
       onCode,
     );
-    expect(ask).toHaveBeenCalledWith({
-      code: '123456',
-      kind: 'confirm',
-      offerAlways: true,
-      unverified: false,
-      viewerName: 'MacBook Air',
-    });
+    expect(ask).toHaveBeenCalledWith(
+      {
+        code: '123456',
+        kind: 'confirm',
+        offerAlways: true,
+        unverified: false,
+        viewerName: 'MacBook Air',
+      },
+      undefined,
+    );
     expect(onCode).toHaveBeenCalledOnce();
     expect(result).toEqual({ granted: true });
     expect(peers.get('laptop')?.verified).toBe('code');
+  });
+
+  it('remembers a viewer met for the first time only once the person here allows it', async () => {
+    const denied = setup('deny');
+    await denied.authorize('laptop', 'MacBook Air', undefined, verified);
+    expect(denied.peers.get('laptop')).toBeUndefined();
+
+    const allowed = setup('allow');
+    await expect(allowed.authorize('laptop', 'MacBook Air', undefined, verified)).resolves.toEqual({
+      granted: true,
+    });
+    expect(allowed.peers.get('laptop')).toMatchObject({ publicKey: KEY, verified: 'tofu' });
+
+    // "Always allow" with matching digits: pinned as compared, and the credential works.
+    const always = setup('always');
+    const result = await always.authorize('laptop', 'MacBook Air', undefined, verified);
+    expect(always.peers.get('laptop')).toMatchObject({ publicKey: KEY, verified: 'code' });
+    expect(always.viewers.verify('laptop', result.credential, KEY)).toBe(true);
+  });
+
+  it('trusts nothing when the session ended while the person here was deciding', async () => {
+    for (const identity of [
+      verified,
+      { pairingCode: '654321', peerKey: OTHER_KEY, status: 'changed' as const },
+      { ...verified, confirmCode: true },
+    ]) {
+      const { authorize, peers, viewers } = setup('always');
+      peers.pin('laptop', KEY, 1);
+      const ended = new AbortController();
+      const asking = authorize(
+        'laptop',
+        'MacBook Air',
+        undefined,
+        identity,
+        undefined,
+        ended.signal,
+      );
+      ended.abort();
+      await expect(asking).resolves.toEqual({ granted: false });
+      expect(peers.get('laptop')).toMatchObject({ publicKey: KEY, verified: 'tofu' });
+      expect(viewers.list()).toEqual([]);
+    }
+  });
+
+  it('says there are no digits to compare when a changed viewer did not sign this time', async () => {
+    const { ask, authorize, onCode, peers } = setup('allow');
+    peers.pin('laptop', KEY, 1);
+    await expect(
+      authorize('laptop', 'MacBook Air', undefined, { status: 'changed' }, onCode),
+    ).resolves.toEqual({ granted: true });
+    expect(ask).toHaveBeenCalledWith(
+      {
+        kind: 'changed',
+        offerAlways: false,
+        unverified: true,
+        viewerName: 'MacBook Air',
+      },
+      undefined,
+    );
+    expect(onCode).not.toHaveBeenCalled();
+    expect(peers.get('laptop')?.publicKey).toBe(KEY);
   });
 });

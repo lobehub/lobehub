@@ -92,10 +92,11 @@ export default class StreamingCtr extends ControllerModule {
     const native = createNativeStreaming({
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
+      authorizeSimulator: this.streaming.authorizeSimulator,
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
-      onPeerIdentity: (deviceId, publicKey) =>
-        this.streaming.pinPeerFromHelper(deviceId, publicKey),
+      onPeerIdentity: (deviceId, publicKey, verified) =>
+        this.streaming.pinPeerFromHelper(deviceId, publicKey, verified),
       // The helper picks up a new grant in a new helper process: LobeHub need not restart.
       // Local Network has no guide: macOS lists LobeHub there already, so its pane is enough.
       onPermissionNeeded: (permission) =>

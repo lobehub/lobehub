@@ -107,3 +107,11 @@ describe('the identity in a description payload', () => {
     ).toBe(false);
   });
 });
+
+describe('sdpFingerprint on unusual lines', () => {
+  it.each(
+    vectors.fingerprintCases.map((c) => [JSON.stringify(c.sdp), c.sdp, c.fingerprint] as const),
+  )('reads %s as every engine does', (_name, sdp, fingerprint) => {
+    expect(sdpFingerprint(sdp) ?? null).toBe(fingerprint);
+  });
+});

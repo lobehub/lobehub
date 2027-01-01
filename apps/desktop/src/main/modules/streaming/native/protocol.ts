@@ -186,21 +186,30 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
     /** Absent: the helper checks no identities, and the viewer counts as unsigned. */
     identity: consentIdentitySchema.optional(),
     requestId: z.number().int(),
+    /** What the viewer wants to see: the desktop (absent) or this Mac's Simulators. */
+    scope: z.literal('simulator').optional(),
     type: z.literal('consent-request'),
     viewerDeviceId: z.string(),
     viewerName: z.string(),
   }),
+  /** The session a consent request was for ended: close its dialog; an answer now trusts nothing. */
+  z.object({ requestId: z.number().int(), type: z.literal('consent-cancel') }),
   /** Sign this end of a stream session with the app's device identity. */
   z.object({
     fields: signFieldsSchema,
     requestId: z.number().int(),
     type: z.literal('sign-request'),
   }),
-  /** The helper met a device's key for the first time and pinned it: keep it. */
+  /**
+   * The helper met a device's key for the first time and pinned it: keep it. `verified: 'code'`:
+   * its viewer trusted a Mac's changed key again once the person there compared the six digits and
+   * allowed it; this key replaces the one kept.
+   */
   z.object({
     deviceId: z.string().min(1),
     publicKey: z.string().regex(/^[\w-]{43}$/),
     type: z.literal('peer-identity'),
+    verified: z.literal('code').optional(),
   }),
   z.object({
     sessions: z.array(

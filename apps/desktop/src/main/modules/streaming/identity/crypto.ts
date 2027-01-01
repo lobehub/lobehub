@@ -31,15 +31,25 @@ export const signStreamIdentity = (
   };
 };
 
-/** Whether `identity` signs `fields` (the peer's view of the session). Never throws. */
+/** The bytes of base64url text written the one way an encoder writes them; undefined otherwise. */
+const canonicalBytes = (text: string) => {
+  const bytes = Buffer.from(text, 'base64url');
+  return bytes.toString('base64url') === text ? bytes : undefined;
+};
+
+/**
+ * Whether `identity` signs `fields` (the peer's view of the session). Never throws. A key or
+ * signature written another way than its bytes encode to is refused: keys are compared as text, so
+ * a re-encoded key would otherwise pass for another device's.
+ */
 export const verifyStreamIdentity = (
   fields: StreamIdentityFields,
   identity: StreamIdentity,
 ): boolean => {
   try {
-    const raw = Buffer.from(identity.publicKey, 'base64url');
-    const signature = Buffer.from(identity.sig, 'base64url');
-    if (raw.length !== 32 || signature.length !== 64) return false;
+    const raw = canonicalBytes(identity.publicKey);
+    const signature = canonicalBytes(identity.sig);
+    if (raw?.length !== 32 || signature?.length !== 64) return false;
     return verify(
       null,
       Buffer.from(streamIdentityMessage(fields), 'utf8'),

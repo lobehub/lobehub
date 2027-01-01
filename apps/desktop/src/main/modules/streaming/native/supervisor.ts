@@ -27,7 +27,16 @@ export interface NativeHelperSupervisorDeps {
     identity: ConsentIdentity,
     /** Tells the helper the person here compares digits, so the viewer shows its own. */
     onCode: () => void,
+    /** The helper cancelled the request (its session ended) or went away: close the dialog. */
+    ended: AbortSignal,
   ) => Promise<DesktopConsentResult>;
+  /** May the viewer stream this Mac's Simulators? Absent: a helper asking is refused. */
+  authorizeSimulator?: (
+    viewerDeviceId: string,
+    viewerName: string,
+    identity: ConsentIdentity,
+    ended: AbortSignal,
+  ) => Promise<{ granted: boolean }>;
   /**
    * Whether a helper of another version is retired. The Windows service keeps its publisher up to
    * date itself (from this app's folder), so there the app takes whichever runs.
@@ -38,8 +47,11 @@ export interface NativeHelperSupervisorDeps {
   locale?: () => string | undefined;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
-  /** The helper met a device's identity key for the first time and pinned it. */
-  onPeerIdentity?: (deviceId: string, publicKey: string) => void;
+  /**
+   * The helper met a device's identity key for the first time and pinned it; `verified: 'code'`:
+   * its viewer trusted a Mac's changed key again after the digits were compared, replacing the old.
+   */
+  onPeerIdentity?: (deviceId: string, publicKey: string, verified?: 'code') => void;
   onPermissionNeeded: (permission: HelperPermission) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** Ready or not, detached, or found speaking another protocol. */
@@ -66,6 +78,8 @@ export interface NativeHelperSupervisorDeps {
  */
 export class NativeHelperSupervisor {
   private config?: HelperGatewayConfig;
+  /** Consent requests still open, by request id: cancelling one closes its dialog. */
+  private readonly consents = new Map<number, AbortController>();
   private link?: HelperLink;
   private quitting = false;
   /** The last helper that answered spoke another protocol (it retired). */
@@ -269,18 +283,36 @@ export class NativeHelperSupervisor {
       }
       case 'consent-request': {
         const { requestId } = message;
-        void this.deps
-          .authorize(
-            message.viewerDeviceId,
-            message.viewerName,
-            message.credential,
-            message.identity ?? { status: 'unsigned' },
-            () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
-          )
+        const identity = message.identity ?? { status: 'unsigned' as const };
+        const ended = new AbortController();
+        this.consents.set(requestId, ended);
+        const asking: Promise<DesktopConsentResult> =
+          message.scope === 'simulator'
+            ? (this.deps.authorizeSimulator?.(
+                message.viewerDeviceId,
+                message.viewerName,
+                identity,
+                ended.signal,
+              ) ?? Promise.resolve({ granted: false }))
+            : this.deps.authorize(
+                message.viewerDeviceId,
+                message.viewerName,
+                message.credential,
+                identity,
+                () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
+                ended.signal,
+              );
+        void asking
           .catch(() => ({ granted: false }) as DesktopConsentResult)
-          .then((result) =>
-            link.send({ ...result, requestId: message.requestId, type: 'consent-result' }),
-          );
+          .then((result) => {
+            this.consents.delete(requestId);
+            if (!ended.signal.aborted) link.send({ ...result, requestId, type: 'consent-result' });
+          });
+        return;
+      }
+      case 'consent-cancel': {
+        this.consents.get(message.requestId)?.abort();
+        this.consents.delete(message.requestId);
         return;
       }
       case 'publishing': {
@@ -308,7 +340,7 @@ export class NativeHelperSupervisor {
         return;
       }
       case 'peer-identity': {
-        this.deps.onPeerIdentity?.(message.deviceId, message.publicKey);
+        this.deps.onPeerIdentity?.(message.deviceId, message.publicKey, message.verified);
       }
     }
   }
@@ -332,6 +364,9 @@ export class NativeHelperSupervisor {
   private detach(link: HelperLink) {
     if (link !== this.link) return;
     this.link = undefined;
+    // Nobody is left to hear an answer, and the sessions they were for are gone with the helper.
+    for (const ended of this.consents.values()) ended.abort();
+    this.consents.clear();
     this.ready = false;
     this.deps.onPublishing([]);
     this.deps.onStateChange?.();

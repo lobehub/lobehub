@@ -506,6 +506,7 @@ describe('StreamingSessionManager', () => {
         'old',
         { status: 'unsigned' },
         expect.any(Function),
+        expect.any(AbortSignal),
       );
       expect(hosts[0].commands.at(-1)).toEqual({
         credential: 'cred',

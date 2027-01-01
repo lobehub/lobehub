@@ -15,15 +15,19 @@ export const CONSENT_BUTTONS: readonly ConsentChoice[] = ['deny', 'allow', 'alwa
 /**
  * Asks the person at this Mac. `show` opens the dialog with `choices` as its buttons and resolves
  * with the clicked one's index; aborting its signal closes the dialog, which then resolves as
- * cancelled.
+ * cancelled. `ended`: the session it asks for ended, which closes the dialog too.
  */
 export const askDesktopConsent = async (
   show: (signal: AbortSignal) => Promise<number>,
   choices: readonly ConsentChoice[] = CONSENT_BUTTONS,
   timeoutMs = CONSENT_TIMEOUT_MS,
+  ended?: AbortSignal,
 ): Promise<ConsentChoice> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const close = () => controller.abort();
+  ended?.addEventListener('abort', close);
+  if (ended?.aborted) close();
   try {
     const index = await show(controller.signal);
     if (controller.signal.aborted) return 'deny';
@@ -32,6 +36,7 @@ export const askDesktopConsent = async (
     return 'deny';
   } finally {
     clearTimeout(timer);
+    ended?.removeEventListener('abort', close);
   }
 };
 
@@ -63,7 +68,10 @@ export interface ConsentPrompt {
   kind: 'ask' | 'changed' | 'confirm';
   /** "Always allow" is offered only to a viewer both screens can compare digits with. */
   offerAlways: boolean;
-  /** The viewer did not sign its session: an older LobeHub, or someone stripping its signature. */
+  /**
+   * The viewer did not sign its session (an older LobeHub, or someone stripping its signature), or
+   * its key changed and there are no digits to compare.
+   */
   unverified: boolean;
   viewerName: string;
 }
@@ -73,14 +81,15 @@ export interface ConsentPrompt {
  * once, if it presents its credential in a session it signed with the key it was allowed with;
  * anyone else is asked. Whenever the answer trusts a key (always allow, a key that changed, or a
  * viewer comparing digits), both screens show the same six digits first, and `onCode` tells the
- * viewer to show its own.
+ * viewer to show its own. A key met for the first time is remembered only once the person allowed
+ * it. `ended`: the session ended; its dialogs close and nothing is trusted after that.
  */
 export const createDesktopAuthorizer =
   (deps: {
-    ask: (prompt: ConsentPrompt) => Promise<ConsentChoice>;
+    ask: (prompt: ConsentPrompt, ended?: AbortSignal) => Promise<ConsentChoice>;
     /** After "always allow" on the usual question: were the digits on both screens the same? */
-    confirmCode: (viewerName: string, code: string) => Promise<boolean>;
-    peers?: Pick<PeerIdentities, 'pin' | 'upgrade'>;
+    confirmCode: (viewerName: string, code: string, ended?: AbortSignal) => Promise<boolean>;
+    peers?: Pick<PeerIdentities, 'get' | 'pin' | 'upgrade'>;
     viewers: UnattendedViewers;
   }) =>
   async (
@@ -89,6 +98,7 @@ export const createDesktopAuthorizer =
     credential: string | undefined,
     identity: ConsentIdentity = { status: 'unsigned' },
     onCode?: () => void,
+    ended?: AbortSignal,
   ): Promise<DesktopConsentResult> => {
     const key = identity.status === 'unsigned' ? undefined : identity.peerKey;
     if (
@@ -107,25 +117,34 @@ export const createDesktopAuthorizer =
           : 'ask';
     const codeShown = kind !== 'ask' && !!code;
     if (codeShown) onCode?.();
-    const choice = await deps.ask({
-      ...(codeShown && { code }),
-      kind,
-      offerAlways: !!code,
-      unverified: identity.status === 'unsigned',
-      viewerName,
-    });
-    if (choice === 'deny') return { granted: false };
+    const choice = await deps.ask(
+      {
+        ...(codeShown && { code }),
+        kind,
+        offerAlways: !!code,
+        unverified: identity.status === 'unsigned' || (kind === 'changed' && !code),
+        viewerName,
+      },
+      ended,
+    );
+    if (choice === 'deny' || ended?.aborted) return { granted: false };
 
-    if (codeShown) {
-      // Allowing after seeing the digits says they matched: trust the key they were made from.
-      if (kind === 'changed') deps.peers?.pin(viewerDeviceId, key!, Date.now(), 'code');
-      else deps.peers?.upgrade(viewerDeviceId, key!);
-    } else if (choice === 'always') {
-      if (!code) return { granted: true };
+    // Allowing after seeing the digits says they matched: trust the key they were made from.
+    let compared = codeShown;
+    if (!codeShown && choice === 'always' && code) {
       onCode?.();
-      if (!(await deps.confirmCode(viewerName, code))) return { granted: false };
-      deps.peers?.upgrade(viewerDeviceId, key!);
+      if (!(await deps.confirmCode(viewerName, code, ended)) || ended?.aborted)
+        return { granted: false };
+      compared = true;
     }
-    if (choice !== 'always' || !key) return { granted: true };
+    if (kind === 'changed') {
+      if (compared) deps.peers?.pin(viewerDeviceId, key!, Date.now(), 'code');
+    } else {
+      // Pinned only now: a key nobody allowed is not remembered (it would later read as "changed").
+      if (identity.status === 'verified' && key && !deps.peers?.get(viewerDeviceId))
+        deps.peers?.pin(viewerDeviceId, key);
+      if (compared) deps.peers?.upgrade(viewerDeviceId, key!);
+    }
+    if (choice !== 'always' || !key || !compared) return { granted: true };
     return { credential: deps.viewers.issue(viewerDeviceId, viewerName, key), granted: true };
   };

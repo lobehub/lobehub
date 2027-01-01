@@ -74,8 +74,12 @@ const consentText = (t: Translate, prompt: ConsentPrompt) => {
   const asks = t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', { viewer });
   switch (prompt.kind) {
     case 'changed': {
+      // No digits: it stopped signing, or this Mac could not sign. Nothing to compare.
+      const changed = prompt.code
+        ? t('streamingConsent.changedDetail', { code: prompt.code })
+        : t('streamingConsent.changedUnverifiedDetail');
       return {
-        detail: [t('streamingConsent.changedDetail', { code: prompt.code }), access].join('\n\n'),
+        detail: [changed, access].join('\n\n'),
         message: t('streamingConsent.changedMessage', { viewer }),
       };
     }
@@ -123,8 +127,12 @@ const showChoices = async (
   }
 };
 
-/** Asks the person here whether a viewer may stream the desktop. */
-export const askDesktopConsentDialog = (t: Translate, prompt: ConsentPrompt) => {
+/** Asks the person here whether a viewer may stream the desktop, until `ended` closes it. */
+export const askDesktopConsentDialog = (
+  t: Translate,
+  prompt: ConsentPrompt,
+  ended?: AbortSignal,
+) => {
   const choices = consentChoices(prompt.offerAlways);
   const title = t(
     prompt.kind === 'changed' ? 'streamingConsent.changedTitle' : 'streamingConsent.title',
@@ -132,6 +140,8 @@ export const askDesktopConsentDialog = (t: Translate, prompt: ConsentPrompt) => 
   return askDesktopConsent(
     (signal) => showChoices(t, choices, { ...consentText(t, prompt), title }, signal),
     choices,
+    CONSENT_TIMEOUT_MS,
+    ended,
   );
 };
 
@@ -139,6 +149,7 @@ export const askDesktopConsentDialog = (t: Translate, prompt: ConsentPrompt) => 
 export const askSimulatorConsentDialog = (
   t: Translate,
   prompt: { offerAlways: boolean; viewerName: string },
+  ended?: AbortSignal,
 ) => {
   const choices = consentChoices(prompt.offerAlways);
   const text = {
@@ -146,16 +157,29 @@ export const askSimulatorConsentDialog = (
     message: t('streamingConsent.simulatorMessage', { viewer: prompt.viewerName }),
     title: t('streamingConsent.title'),
   };
-  return askDesktopConsent((signal) => showChoices(t, choices, text, signal), choices);
+  return askDesktopConsent(
+    (signal) => showChoices(t, choices, text, signal),
+    choices,
+    CONSENT_TIMEOUT_MS,
+    ended,
+  );
 };
 
 /**
  * After "always allow": do the six digits here match the viewer's screen? Only then is the viewer
  * allowed from now on. Not matching is the default, and closing it or no answer refuses.
  */
-export const confirmPairingCode = async (t: Translate, viewerName: string, code: string) => {
+export const confirmPairingCode = async (
+  t: Translate,
+  viewerName: string,
+  code: string,
+  ended?: AbortSignal,
+) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CONSENT_TIMEOUT_MS);
+  const close = () => controller.abort();
+  ended?.addEventListener('abort', close);
+  if (ended?.aborted) close();
   const host = dialogHost(t('streamingConsent.title'), { allSpaces: true });
   try {
     const { response } = await dialog.showMessageBox(host, {
@@ -174,6 +198,7 @@ export const confirmPairingCode = async (t: Translate, viewerName: string, code:
     return false;
   } finally {
     clearTimeout(timer);
+    ended?.removeEventListener('abort', close);
     host.destroy();
   }
 };

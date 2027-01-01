@@ -350,6 +350,7 @@ describe('StreamingSessionManager device identity', () => {
           status: 'verified',
         },
         expect.any(Function),
+        expect.any(AbortSignal),
       );
       expect(hosts[0].commands).toContainEqual({
         requestId: 7,
@@ -393,6 +394,7 @@ describe('StreamingSessionManager device identity', () => {
         VIEWER,
         'Air',
         expect.objectContaining({ peerKey: vectors.viewer.publicKey, status: 'verified' }),
+        expect.any(AbortSignal),
       );
       expect(hosts[0].commands.at(-1)).toEqual({
         granted: true,
@@ -405,6 +407,125 @@ describe('StreamingSessionManager device identity', () => {
       const { sessionId } = open();
       gateway.deliver(description('viewer', sessionId, { sdp: vectors.publisher.sdp }));
       expect(ended).toEqual([{ reason: 'identity_invalid', sessionId }]);
+    });
+  });
+
+  describe('after a key change, an abandoned dialog and an early offer', () => {
+    const viewerOpen = (options: { iceFirst?: boolean; retrust?: boolean } = {}) => {
+      const manager = managerAs('viewer');
+      const { sessionId } = manager.openViewer(PUBLISHER, options);
+      if (options.iceFirst !== false)
+        gateway.deliver({
+          fromDeviceId: PUBLISHER,
+          iceServers: ICE,
+          kind: 'ice_servers',
+          sessionId,
+        });
+      return sessionId;
+    };
+
+    it('keeps a publisher key it trusted again once the person there allowed the session', () => {
+      peers.pin(PUBLISHER, vectors.publisher.publicKey, 1);
+      const sessionId = viewerOpen({ retrust: true });
+      gateway.deliver(description('publisher', sessionId, { seedHex: OTHER_SEED }));
+      const newKey = (
+        description('publisher', sessionId, { seedHex: OTHER_SEED }).payload.identity as {
+          publicKey: string;
+        }
+      ).publicKey;
+      hosts[0].emit({ type: 'consent-granted' });
+      expect(peers.get(PUBLISHER)).toMatchObject({ publicKey: newKey, verified: 'code' });
+      expect(identityOf(hosts[0])).toMatchObject({ identity: { status: 'verified' } });
+      hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
+      expect(saved).toEqual([[PUBLISHER, 'fresh']]);
+    });
+
+    it('trusts nothing new on a grant in a session it did not open to trust again', () => {
+      peers.pin(PUBLISHER, vectors.publisher.publicKey, 1);
+      const sessionId = viewerOpen();
+      gateway.deliver(description('publisher', sessionId));
+      hosts[0].emit({ type: 'consent-granted' });
+      expect(peers.get(PUBLISHER)).toMatchObject({
+        publicKey: vectors.publisher.publicKey,
+        verified: 'tofu',
+      });
+    });
+
+    it('hands the credential to a host started after the offer it checked', () => {
+      const sessionId = viewerOpen({ iceFirst: false });
+      gateway.deliver(description('publisher', sessionId));
+      expect(hosts[0].commands).toEqual([]);
+      gateway.deliver({ fromDeviceId: PUBLISHER, iceServers: ICE, kind: 'ice_servers', sessionId });
+      expect(hosts[0].commands.map((command) => command.type)).toEqual([
+        'start',
+        'identity',
+        'signal',
+      ]);
+      expect(identityOf(hosts[0])).toMatchObject({ unattendedCredential: 'stored' });
+    });
+
+    const publisherWith = (deps: Record<string, unknown>, signs = true) => {
+      const manager = new StreamingSessionManager({
+        createHost: () => {
+          const host = new FakeHost();
+          hosts.push(host);
+          return host;
+        },
+        identity: {
+          ownDeviceId: () => PUBLISHER,
+          ownPublicKey: () => vectors.publisher.publicKey,
+          peers,
+          sign: (fields) =>
+            signs ? signStreamIdentity(fields, seed(vectors.publisher.seed)) : undefined,
+        },
+        ...deps,
+      });
+      manager.attachGateway(gateway);
+      const sessionId = 'session-publisher';
+      gateway.deliver({ fromDeviceId: VIEWER, iceServers: ICE, kind: 'open', sessionId });
+      hosts[0].emit({
+        message: { kind: 'description', sdp: vectors.publisher.sdp, type: 'offer' },
+        type: 'signal',
+      });
+      gateway.deliver(description('viewer', sessionId));
+      return { manager, sessionId };
+    };
+
+    it('remembers no viewer key on its answer alone: only the consent path pins one', () => {
+      publisherWith({});
+      expect(peers.get(VIEWER)).toBeUndefined();
+    });
+
+    it('closes the consent dialog when the session ends, so a late answer trusts nothing', async () => {
+      let signal: AbortSignal | undefined;
+      const authorizeDesktop = vi.fn(
+        (
+          _id: string,
+          _name: string,
+          _credential: unknown,
+          _identity: unknown,
+          _onCode: unknown,
+          ended: AbortSignal,
+        ) => {
+          signal = ended;
+          return new Promise<{ granted: boolean }>(() => {});
+        },
+      );
+      const { manager, sessionId } = publisherWith({ authorizeDesktop });
+      hosts[0].emit({ requestId: 1, type: 'consent-request', viewerName: 'Air' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(signal?.aborted).toBe(false);
+      manager.close(sessionId);
+      expect(signal?.aborted).toBe(true);
+    });
+
+    it('shows no digits when its own offer went out unsigned: the viewer could not show them', async () => {
+      const authorizeDesktop = vi.fn(async () => ({ granted: false }));
+      publisherWith({ authorizeDesktop }, false);
+      hosts[0].emit({ requestId: 1, type: 'consent-request', viewerName: 'Air' });
+      await vi.advanceTimersByTimeAsync(0);
+      const identity = (authorizeDesktop.mock.calls[0] as unknown[])[3] as { pairingCode?: string };
+      expect(identity.pairingCode).toBeUndefined();
     });
   });
 });

@@ -67,6 +67,8 @@ const dialog = {
   'streamingConsent.always': 'Always Allow This Device',
   'streamingConsent.changedDetail':
     'This device now identifies itself with a different key. If it was reinstalled, that is expected; otherwise someone may be pretending to be it. Allow only if the viewer’s screen shows {{code}}.',
+  'streamingConsent.changedUnverifiedDetail':
+    'This device’s identity can’t be checked this time: it didn’t prove who it is, so there are no digits to compare. Someone may be pretending to be it. Allow only if you know it is yours.',
   'streamingConsent.changedMessage': '{{viewer}} has a new identity',
   'streamingConsent.changedTitle': 'Device Identity Changed',
   'streamingConsent.codeDetail':

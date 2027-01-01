@@ -86,8 +86,9 @@ export type IncomingIdentity =
 /**
  * Checks the identity on a description the peer sent, against the pinned key and against what
  * earlier descriptions of the same session showed. A signature that does not verify, a key that
- * changes within a session and a session that stops signing never pass. A key met for the first
- * time is pinned.
+ * changes within a session and a session that stops signing never pass. A viewer pins a publisher
+ * key met for the first time; a publisher pins a viewer's only once the person here allowed it (the
+ * consent path), so a session nobody allowed leaves nothing behind.
  */
 export const checkDescription = (
   deps: StreamIdentityDeps,
@@ -129,7 +130,7 @@ export const checkDescription = (
   const check = deps.peers.check(session.peer, identity?.publicKey);
   switch (check.status) {
     case 'new': {
-      deps.peers.pin(session.peer, identity!.publicKey);
+      if (session.role === 'viewer') deps.peers.pin(session.peer, identity!.publicKey);
       return { identity: { peerKey: identity!.publicKey, status: 'verified' }, ok: true };
     }
     case 'match': {

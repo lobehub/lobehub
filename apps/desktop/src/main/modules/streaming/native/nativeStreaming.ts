@@ -36,11 +36,16 @@ export interface NativeStreamingDeps {
   appVersion: string;
   /** The app's desktop consent: the dialog, or a known unattended viewer. */
   authorize: NativeHelperSupervisorDeps['authorize'];
+  /** The app's Simulator consent, for a helper asking about this Mac's Simulators. */
+  authorizeSimulator?: NativeHelperSupervisorDeps['authorizeSimulator'];
   env?: NodeJS.ProcessEnv;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
-  /** The helper pinned a device's key the first time it signed: keep it, unless one is kept. */
-  onPeerIdentity: (deviceId: string, publicKey: string) => void;
+  /**
+   * The helper pinned a device's key the first time it signed: keep it, unless one is kept (or it
+   * was trusted again after the digits were compared: `verified: 'code'`).
+   */
+  onPeerIdentity: (deviceId: string, publicKey: string, verified?: 'code') => void;
   onPermissionNeeded: (permission: HelperPermission) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** Runs `open` with these arguments. */
@@ -69,12 +74,20 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
   const binary = nativeHelperPath(deps.resourcesPath, deps.env);
   const supervisor: NativeHelperSupervisor = new NativeHelperSupervisor({
     appVersion: deps.appVersion,
-    authorize: async (viewerDeviceId, viewerName, credential, identity, onCode) => {
-      const result = await deps.authorize(viewerDeviceId, viewerName, credential, identity, onCode);
+    authorize: async (viewerDeviceId, viewerName, credential, identity, onCode, ended) => {
+      const result = await deps.authorize(
+        viewerDeviceId,
+        viewerName,
+        credential,
+        identity,
+        onCode,
+        ended,
+      );
       // Allowing from now on issued a credential: the helper must know it when the app is away.
       supervisor.setViewers(deps.viewers());
       return result;
     },
+    authorizeSimulator: deps.authorizeSimulator,
     connect: () => connectJson<HelperToApp, AppToHelper>(socket),
     log: deps.log,
     onLocalNetworkDenied: deps.onLocalNetworkDenied,

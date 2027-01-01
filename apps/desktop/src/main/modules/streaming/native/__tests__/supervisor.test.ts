@@ -41,13 +41,17 @@ let onPermissionNeeded: Mock<
   (permission: 'accessibility' | 'inputMonitoring' | 'localNetwork' | 'screen') => void
 >;
 let onViewerCredential: Mock<(deviceId: string, credential: string) => void>;
-let onPeerIdentity: Mock<(deviceId: string, publicKey: string) => void>;
+let onPeerIdentity: Mock<(deviceId: string, publicKey: string, verified?: 'code') => void>;
+let authorizeSimulator: Mock<
+  (id: string, name: string, identity: unknown, ended: AbortSignal) => Promise<{ granted: boolean }>
+>;
 let signStreamIdentity: Mock<(fields: StreamIdentityFields) => StreamIdentity | undefined>;
 
 const make = () =>
   new NativeHelperSupervisor({
     appVersion: 'core-2',
     authorize,
+    authorizeSimulator,
     connect,
     log: () => {},
     onLocalNetworkDenied: vi.fn(),
@@ -74,6 +78,7 @@ beforeEach(() => {
   onPermissionNeeded = vi.fn();
   onViewerCredential = vi.fn();
   onPeerIdentity = vi.fn();
+  authorizeSimulator = vi.fn(async () => ({ granted: true }));
   signStreamIdentity = vi.fn(() => ({
     publicKey: 'K'.repeat(43),
     sig: 'S'.repeat(86),
@@ -145,7 +150,7 @@ describe('NativeHelperSupervisor stream identity', () => {
   it('keeps the keys the helper pinned, and hands it every pinned key again on reconnect', async () => {
     const { link, supervisor } = await attached();
     link.say({ deviceId: 'air', publicKey: 'P'.repeat(43), type: 'peer-identity' });
-    expect(onPeerIdentity).toHaveBeenCalledWith('air', 'P'.repeat(43));
+    expect(onPeerIdentity).toHaveBeenCalledWith('air', 'P'.repeat(43), undefined);
 
     const identities = {
       air: { pinnedAt: 1, publicKey: 'P'.repeat(43), verified: 'tofu' as const },
@@ -186,12 +191,70 @@ describe('NativeHelperSupervisor stream identity', () => {
       undefined,
       identity,
       expect.any(Function),
+      expect.any(AbortSignal),
     );
     expect(link.sent).toContainEqual({
       requestId: 3,
       state: 'confirm-code',
       type: 'consent-progress',
     });
+  });
+
+  it('closes a consent dialog whose session ended, and every one when the helper goes away', async () => {
+    const signals: AbortSignal[] = [];
+    authorize.mockImplementation((...args: unknown[]) => {
+      signals.push(args[5] as AbortSignal);
+      return new Promise<DesktopConsentResult>(() => {});
+    });
+    const { link } = await attached();
+    const ask = (requestId: number) =>
+      link.say({
+        requestId,
+        type: 'consent-request',
+        viewerDeviceId: 'laptop',
+        viewerName: 'Laptop',
+      });
+    ask(3);
+    ask(4);
+    await flush();
+    link.say({ requestId: 3, type: 'consent-cancel' });
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    link.hangUp();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+  });
+
+  it('asks about Simulators when the helper asks for them, with what the viewer signature showed', async () => {
+    authorizeSimulator.mockResolvedValueOnce({ granted: false });
+    const { link } = await attached();
+    const identity = { peerKey: 'P'.repeat(43), status: 'verified' as const };
+    link.say({
+      identity,
+      requestId: 8,
+      scope: 'simulator',
+      type: 'consent-request',
+      viewerDeviceId: 'air',
+      viewerName: 'Air',
+    });
+    await flush();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(authorizeSimulator).toHaveBeenCalledWith(
+      'air',
+      'Air',
+      identity,
+      expect.any(AbortSignal),
+    );
+    expect(link.sent).toContainEqual({ granted: false, requestId: 8, type: 'consent-result' });
+  });
+
+  it('keeps the key a viewer of the helper trusted again after the digits were compared', async () => {
+    const { link } = await attached();
+    link.say({
+      deviceId: 'studio',
+      publicKey: 'Q'.repeat(43),
+      type: 'peer-identity',
+      verified: 'code',
+    });
+    expect(onPeerIdentity).toHaveBeenCalledWith('studio', 'Q'.repeat(43), 'code');
   });
 });
 
@@ -436,6 +499,7 @@ describe('NativeHelperSupervisor', () => {
       undefined,
       { status: 'unsigned' },
       expect.any(Function),
+      expect.any(AbortSignal),
     );
     expect(link.sent).toContainEqual({
       credential: 'c',

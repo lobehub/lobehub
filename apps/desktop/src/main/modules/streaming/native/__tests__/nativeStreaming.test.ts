@@ -135,8 +135,9 @@ describe('createNativeStreaming', () => {
     const authorize = (native.supervisor as unknown as { deps: NativeHelperSupervisorDeps }).deps
       .authorize;
     const onCode = () => {};
+    const ended = new AbortController().signal;
     await expect(
-      authorize('air', 'Air', undefined, { status: 'unsigned' }, onCode),
+      authorize('air', 'Air', undefined, { status: 'unsigned' }, onCode, ended),
     ).resolves.toEqual({
       credential: 'c',
       granted: true,
@@ -147,6 +148,7 @@ describe('createNativeStreaming', () => {
       undefined,
       { status: 'unsigned' },
       onCode,
+      ended,
     );
     expect(setViewers).toHaveBeenLastCalledWith({
       air: { grantedAt: 1, hash: 'h', name: 'Air', publicKey: 'k' },

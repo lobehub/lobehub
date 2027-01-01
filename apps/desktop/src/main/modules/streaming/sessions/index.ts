@@ -161,6 +161,8 @@ export class StreamingRuntime {
   private client?: GatewayClient;
   /** The desktop consent, shared by the Electron and the native publisher. */
   readonly authorizeDesktop: ReturnType<typeof createDesktopAuthorizer>;
+  /** May a viewer stream this Mac's Simulators (asked once per session, remembered on "always")? */
+  readonly authorizeSimulator: ReturnType<typeof createSimulatorAuthorizer>;
   private readonly viewerCredentials: ViewerCredentials;
   private readonly portalViewers: PortalViewers;
   private readonly presence: PublishingPresence;
@@ -239,23 +241,32 @@ export class StreamingRuntime {
     // Credentials from before they were bound to the viewer's key: every viewer is asked again.
     this.unattendedViewers.pruneLegacy();
     const authorize = createDesktopAuthorizer({
-      ask: (prompt) => askDesktopConsentDialog(dialogT, prompt),
-      confirmCode: (viewerName, code) => confirmPairingCode(dialogT, viewerName, code),
+      ask: (prompt, ended) => askDesktopConsentDialog(dialogT, prompt, ended),
+      confirmCode: (viewerName, code, ended) =>
+        confirmPairingCode(dialogT, viewerName, code, ended),
       peers: this.peerIdentities,
       viewers: this.unattendedViewers,
     });
     const authorizeSimulator = createSimulatorAuthorizer({
-      ask: (prompt) => askSimulatorConsentDialog(dialogT, prompt),
+      ask: (prompt, ended) => askSimulatorConsentDialog(dialogT, prompt, ended),
       peers: this.peerIdentities,
     });
+    this.authorizeSimulator = authorizeSimulator;
     // A viewer the person at this PC just turned remote control on for is not asked a second time.
-    this.authorizeDesktop = async (viewerDeviceId, viewerName, credential, identity, onCode) => {
+    this.authorizeDesktop = async (
+      viewerDeviceId,
+      viewerName,
+      credential,
+      identity,
+      onCode,
+      ended,
+    ) => {
       const until = this.promptApproved.get(viewerDeviceId);
       if (until !== undefined) {
         this.promptApproved.delete(viewerDeviceId);
         if (Date.now() < until) return { granted: true };
       }
-      return authorize(viewerDeviceId, viewerName, credential, identity, onCode);
+      return authorize(viewerDeviceId, viewerName, credential, identity, onCode, ended);
     };
     // Without a keychain there is no identity: sessions then go out unsigned, as an older client's.
     const deviceSecret = () => app.getService(DeviceSecretSrv);
@@ -369,9 +380,14 @@ export class StreamingRuntime {
 
   /**
    * A native helper pinned a device's key the first time it signed. A key this app already keeps
-   * for it stays: only the consent path (after both screens showed the same digits) replaces one.
+   * for it stays, unless `verified` is `code`: the helper's viewer trusted that Mac's changed key
+   * again after the person there compared the six digits and allowed it.
    */
-  pinPeerFromHelper(deviceId: string, publicKey: string) {
+  pinPeerFromHelper(deviceId: string, publicKey: string, verified?: 'code') {
+    if (verified === 'code') {
+      this.peerIdentities.pin(deviceId, publicKey, Date.now(), 'code');
+      return;
+    }
     if (this.peerIdentities.get(deviceId)) return;
     this.peerIdentities.pin(deviceId, publicKey);
   }

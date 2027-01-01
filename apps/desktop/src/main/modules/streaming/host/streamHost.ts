@@ -166,6 +166,7 @@ const startViewer = (
       port.postMessage({ state, type: 'connection' } satisfies HostToViewerMessage);
     },
     confirmCode: hello.confirmCode,
+    onConsentGranted: () => emit({ type: 'consent-granted' }),
     onUnattendedCredential: (credential) => emit({ credential, type: 'unattended-credential' }),
     signaling,
     unattendedCredential: hello.unattendedCredential,

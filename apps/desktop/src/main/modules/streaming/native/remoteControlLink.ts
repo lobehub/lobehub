@@ -106,8 +106,15 @@ export interface WindowsRemoteControlDeps {
 export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
   const supervisor: NativeHelperSupervisor = new NativeHelperSupervisor({
     appVersion: deps.appVersion,
-    authorize: async (viewerDeviceId, viewerName, credential, identity, onCode) => {
-      const result = await deps.authorize(viewerDeviceId, viewerName, credential, identity, onCode);
+    authorize: async (viewerDeviceId, viewerName, credential, identity, onCode, ended) => {
+      const result = await deps.authorize(
+        viewerDeviceId,
+        viewerName,
+        credential,
+        identity,
+        onCode,
+        ended,
+      );
       supervisor.setViewers(deps.viewers());
       return result;
     },

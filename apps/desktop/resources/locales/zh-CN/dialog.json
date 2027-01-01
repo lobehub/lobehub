@@ -63,6 +63,7 @@
   "streamingConsent.changedDetail": "这台设备现在用另一把密钥表明身份。如果它重装过，这是正常的；否则可能有人在冒充它。只有对方屏幕上显示 {{code}} 时才允许。",
   "streamingConsent.changedMessage": "{{viewer}} 的身份变了",
   "streamingConsent.changedTitle": "设备身份已变更",
+  "streamingConsent.changedUnverifiedDetail": "这次无法核对这台设备的身份：它没有证明自己是谁，所以没有可以比对的数字。可能有人在冒充它。只有确定是你自己的设备时才允许。",
   "streamingConsent.codeDetail": "只有 {{viewer}} 的屏幕上显示同样的 6 位数字时，才以后都允许它。",
   "streamingConsent.codeMatch": "一致",
   "streamingConsent.codeMessage": "对方显示的是 {{code}} 吗？",

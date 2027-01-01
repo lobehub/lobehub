@@ -50,6 +50,19 @@ describe('verifyStreamIdentity', () => {
     ).toBe(false);
   });
 
+  it('refuses a key written with its spare bits set, though it decodes to the same bytes', () => {
+    expect(Buffer.from(vectors.nonCanonicalPublisherKey, 'base64url')).toEqual(
+      Buffer.from(vectors.publisher.publicKey, 'base64url'),
+    );
+    expect(
+      verifyStreamIdentity(publisherFields, {
+        publicKey: vectors.nonCanonicalPublisherKey,
+        sig: vectors.publisher.signature,
+        v: 1,
+      }),
+    ).toBe(false);
+  });
+
   it('refuses garbage instead of throwing', () => {
     expect(verifyStreamIdentity(publisherFields, { ...identity, sig: 'A'.repeat(86) })).toBe(false);
   });

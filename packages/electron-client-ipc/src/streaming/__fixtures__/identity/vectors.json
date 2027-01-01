@@ -1,5 +1,64 @@
 {
-  "comment": "Shared by TypeScript, Swift and C++ tests. Seeds are the RFC 8032 test 1 and test 2 secret keys.",
+  "comment": "Shared by TypeScript, Swift and C++ tests. Seeds are the RFC 8032 test 1 and test 2 secret keys. fingerprintCases: what every engine reads from unusual SDP lines (null: none, the SDP is refused). nonCanonicalPublisherKey: the publisher key with its spare bits set; decoders that ignore them read the same 32 bytes, and no engine may accept it.",
+  "fingerprintCases": [
+    {
+      "fingerprint": "sha-256 AB:CD:EF",
+      "sdp": "v=0\r\na=fingerprint:SHA-256 ab:cd:ef\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256  AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint: sha-256 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB:CD\tjunk\r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "a=fingerprint:sha-256 AB:CD\tjunk\r\na=fingerprint:sha-256 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-1 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB:CD\r\na=fingerprint:sha-256 AB:CE\r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "a=fingerprint:sha-256 AB:CD\r\na=fingerprint:SHA-256 ab:cd\r\n"
+    },
+    {
+      "fingerprint": "sha-512 AB:CD",
+      "sdp": "a=fingerprint:sha-512 AB:CD \r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "A=FINGERPRINT:sha-256 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB:CG\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB\r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "v=0\na=fingerprint:sha-256 AB:CD\n"
+    },
+    {
+      "fingerprint": "sha-384 AB:CD",
+      "sdp": "  a=fingerprint:sha-384 AB:CD  \r\n"
+    }
+  ],
+  "nonCanonicalPublisherKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURp",
   "pairingCode": "503091",
   "pairingInput": "lobehub/stream-identity/pairing/v1\nc0ffee00-1234-4abc-8def-0123456789ab\n11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\nPUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
   "publisher": {
