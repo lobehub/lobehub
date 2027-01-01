@@ -124,6 +124,7 @@ Each method has two addresses on the same port:
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `API_ADDR`                               | Where it listens, `127.0.0.1:3314` by default                                                                                                     |
 | `API_DATABASE_URL`, else `DATABASE_URL`  | LobeHub's database. Use an account with the rights in [`grants.sql`](pkg/api/store/grants.sql)                                                    |
+| `CONFIG_REDIS_URL`                       | The same value as in the main server. `DeviceKeyService` keeps its data there, below `device-keys:`, and is not offered without it                |
 | `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN` | Required. The address of the OIDC service's internal port, and the credential for it, which is the one named `api` in `OIDC_SERVICE_TOKENS` there |
 | `APP_URL`, `AUTH_SECRET`                 | Required. The same values as in the main server, to read the cookie of a session. Also `AUTH_COOKIE_PREFIX`, if the main server has it            |
 | `API_METRICS_ADDR`                       | Where Prometheus reads `/metrics`. It asks for no credential, so do not expose it. Off when empty                                                 |
@@ -135,7 +136,7 @@ The service checks by itself who sent a request, and takes what tRPC takes from 
 
 It keeps the keys in memory, so it goes on answering while the OIDC service is down. A process that never got them answers a token with `unavailable`, which signs nobody out. The main server and the OIDC service need the same `JWKS_KEY`, unless the main server has `OIDC_SERVICE_URL` and lets that one sign.
 
-`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the port of `API_ADDR`, outside of `/rpc`, so clients do not reach them through a gateway, and on that of `API_METRICS_ADDR`, which stays open until the process ends.
+`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. Redis is not asked, because only `DeviceKeyService` needs it. They are on the port of `API_ADDR`, outside of `/rpc`, so clients do not reach them through a gateway, and on that of `API_METRICS_ADDR`, which stays open until the process ends.
 
 ## How a service stops
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
 )
 
@@ -19,6 +21,9 @@ type Config struct {
 	// for none.
 	MetricsAddr string
 	DatabaseURL string
+	// Redis is where DeviceKeyService keeps its data. Nil for none, and then the
+	// service does not offer it.
+	Redis *redis.Options
 	// OIDCURL and OIDCToken reach the internal port of the OIDC service, which
 	// has the keys that tokens are checked with.
 	OIDCURL   string
@@ -62,6 +67,14 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.DatabaseURL == "" {
 		problems = append(problems, errors.New("set API_DATABASE_URL or DATABASE_URL"))
+	}
+	// INTERNAL_REDIS_URL is the former name, which the main server still reads too.
+	if value := first(getenv("CONFIG_REDIS_URL"), getenv("INTERNAL_REDIS_URL")); value != "" {
+		var err error
+		if c.Redis, err = redis.ParseURL(value); err != nil {
+			// The cause can repeat the password.
+			problems = append(problems, errors.New("CONFIG_REDIS_URL is not a redis or rediss address"))
+		}
 	}
 	if c.OIDCToken == "" {
 		problems = append(problems, errors.New("set OIDC_SERVICE_TOKEN"))

@@ -30,7 +30,6 @@ export * from './contact';
 export * from './dashboard';
 export * from './device';
 export * from './deviceExecGrant';
-export * from './deviceKey';
 export * from './deviceWorkspaceBinding';
 export * from './documentComment';
 export * from './documentHistory';

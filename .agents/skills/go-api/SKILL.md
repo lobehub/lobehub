@@ -82,7 +82,7 @@ Only when the owner of the feature has decided that it needs no tRPC: without `G
 
 - **Calling it:** `createGoApiClient` (`packages/trpc/src/goApi/client.ts`), in a file in `src/services`. It does not ask for the choice in Labs, and there is nothing to fall back to. Nothing goes into `GO_API_METHODS`, `calls.ts` or `PAIRS`.
 - **Without the service:** ask `serverConfigSelectors.enableGoApi`, and say on the page that the feature is not available.
-- **Writing:** the tables are still defined and migrated in Drizzle, with a comment that Go writes them. Grant each right by itself in `grants.sql`. Change what belongs together in one statement or transaction, and make a repeated call harmless, because a client repeats what it got no answer for. Connect never takes a write as `GET`, and a page of another site cannot send its content types, so the cookie needs no further protection; do not mark a method that writes with `NO_SIDE_EFFECTS`.
+- **Writing:** tables are still defined and migrated in Drizzle, with a comment that Go writes them. What is only tried out can be in Redis instead, below a prefix of its own, as `DeviceKeyService` does. Grant each right by itself in `grants.sql`. Change what belongs together in one statement or transaction, and make a repeated call harmless, because a client repeats what it got no answer for. Connect never takes a write as `GET`, and a page of another site cannot send its content types, so the cookie needs no further protection; do not mark a method that writes with `NO_SIDE_EFFECTS`.
 - **The map:** list it under "Only in Go".
 
 ## Running it

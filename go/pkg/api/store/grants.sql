@@ -10,7 +10,3 @@ GRANT SELECT (workspace_id, user_id, deleted_at) ON workspace_members TO lobehub
 
 -- Who has signed in to the website. Nothing here can begin, prolong or end that.
 GRANT SELECT (token, user_id, expires_at) ON auth_sessions TO lobehub_api;
-
--- The keys of devices, which only this service writes.
-GRANT SELECT, INSERT, UPDATE, DELETE ON device_keys TO lobehub_api;
-GRANT SELECT, INSERT, DELETE ON device_key_challenges TO lobehub_api;

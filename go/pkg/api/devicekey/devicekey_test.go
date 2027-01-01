@@ -6,15 +6,18 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 
 	apiv1 "github.com/lobehub/lobehub/go/gen/lobehub/api/v1"
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
-	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 
 // The cases are those of packages/device-key, which signs.
@@ -93,13 +96,16 @@ func as(t *testing.T, user string) context.Context {
 	return identity.With(t.Context(), identity.Identity{UserID: user})
 }
 
-func open(t *testing.T) (*Service, testdb.DB) {
+func open(t *testing.T) (*Service, *miniredis.Miniredis) {
 	t.Helper()
-	database := testdb.Open(t, "../store/grants.sql", "lobehub_api")
-	if _, err := database.Owner.Exec(t.Context(), `INSERT INTO users (id) VALUES ('ada'), ('bob')`); err != nil {
-		t.Fatal(err)
-	}
-	return New(database.Service(t)), database
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	return New(client, func() time.Time {
+		now = now.Add(time.Second)
+		return now
+	}).(*Service), server
 }
 
 func challengeFor(t *testing.T, s *Service, user string) string {
@@ -128,7 +134,7 @@ func refused(t *testing.T, name string, err error, code connect.Code) {
 }
 
 func TestRegisterListRemove(t *testing.T) {
-	s, _ := open(t)
+	s, server := open(t)
 	first, second := newDevice(t), newDevice(t)
 	for _, it := range []device{first, second} {
 		if _, err := s.RegisterDeviceKey(as(t, "ada"), it.request(t, challengeFor(t, s, "ada"))); err != nil {
@@ -143,7 +149,7 @@ func TestRegisterListRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := answer.Key; got.Name != "Desk" || got.Level != levelHardware || got.DegradedReason != "" || got.RegisteredAt == nil {
+	if got := answer.Key; got.Name != "Desk" || got.Level != levelHardware || got.DegradedReason != "" || got.RegisteredAt.AsTime().Second() != 1 {
 		t.Errorf("got %v", got)
 	}
 	if _, err := s.RegisterDeviceKey(as(t, "bob"), first.request(t, challengeFor(t, s, "bob"))); err != nil {
@@ -165,10 +171,51 @@ func TestRegisterListRemove(t *testing.T) {
 	if got := keysOf(t, s, "bob"); len(got) != 1 {
 		t.Errorf("removed the key of another account: %v", got)
 	}
+
+	// What the comment on prefix says about starting over.
+	for _, key := range server.Keys() {
+		if !strings.HasPrefix(key, "device-keys:") {
+			t.Errorf("%s is not below the prefix", key)
+		}
+		if ttl := server.TTL(key); ttl != 0 {
+			t.Errorf("%s is dropped after %s", key, ttl)
+		}
+	}
+	server.FlushAll()
+	if got := keysOf(t, s, "ada"); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestTooManyKeys(t *testing.T) {
+	s, server := open(t)
+	for i := range maxKeys {
+		server.HSet(registered+"ada", fmt.Sprint(i), "{}")
+	}
+	it := newDevice(t)
+	_, err := s.RegisterDeviceKey(as(t, "ada"), it.request(t, challengeFor(t, s, "ada")))
+	refused(t, "one more", err, connect.CodeResourceExhausted)
+
+	server.HSet(registered+"ada", it.public, "{}")
+	if _, err := s.RegisterDeviceKey(as(t, "ada"), it.request(t, challengeFor(t, s, "ada"))); err != nil {
+		t.Errorf("an update: %v", err)
+	}
+}
+
+func TestWithoutRedis(t *testing.T) {
+	_, err := New(nil, time.Now).ListDeviceKeys(as(t, "ada"), nil)
+	refused(t, "none", err, connect.CodeUnimplemented)
+
+	s, server := open(t)
+	server.Close()
+	// Never an empty list: the app would take the device for one that is not registered.
+	if answer, err := s.ListDeviceKeys(as(t, "ada"), nil); err == nil {
+		t.Errorf("got %v", answer)
+	}
 }
 
 func TestChallengeIsForOneUseOfOneUser(t *testing.T) {
-	s, database := open(t)
+	s, server := open(t)
 	it := newDevice(t)
 
 	used := it.request(t, challengeFor(t, s, "ada"))
@@ -182,25 +229,17 @@ func TestChallengeIsForOneUseOfOneUser(t *testing.T) {
 	refused(t, "of another user", err, connect.CodeFailedPrecondition)
 
 	expired := it.request(t, challengeFor(t, s, "bob"))
-	if _, err := database.Owner.Exec(t.Context(), `UPDATE device_key_challenges SET expires_at = now() WHERE user_id = 'bob'`); err != nil {
-		t.Fatal(err)
-	}
+	server.FastForward(validity)
 	_, err = s.RegisterDeviceKey(as(t, "bob"), expired)
 	refused(t, "expired", err, connect.CodeFailedPrecondition)
 
-	// The next one clears those that are over.
-	challengeFor(t, s, "bob")
-	var left int
-	if err := database.Owner.QueryRow(t.Context(), `SELECT count(*) FROM device_key_challenges WHERE user_id = 'bob'`).Scan(&left); err != nil || left != 1 {
-		t.Errorf("%d challenges are left: %v", left, err)
-	}
 	if got := keysOf(t, s, "bob"); len(got) != 0 {
 		t.Errorf("got %v", got)
 	}
 }
 
 func TestWhatIsNotAccepted(t *testing.T) {
-	// Refused before the database is asked.
+	// Refused before Redis is asked.
 	s, it := &Service{}, newDevice(t)
 	challenge := encoding.EncodeToString(make([]byte, challengeBytes))
 	for name, change := range map[string]func(*apiv1.RegisterDeviceKeyRequest){

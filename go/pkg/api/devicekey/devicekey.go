@@ -1,27 +1,31 @@
 // Package devicekey keeps the public keys of devices that were added for enhanced
 // account security. packages/device-key makes the keys and signs with them.
 //
+// They are in Redis and not in the database as long as the feature is tried out:
+// then there is no table to migrate, and all of it can be thrown away. See store.go.
+//
 // It has no counterpart in tRPC. It only needs to know who sent a request, so that
 // it can move to a service of its own.
 package devicekey
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	apiv1 "github.com/lobehub/lobehub/go/gen/lobehub/api/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/api/v1/apiv1connect"
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
-	"github.com/lobehub/lobehub/go/pkg/api/store/db"
 )
 
 const (
@@ -29,6 +33,8 @@ const (
 	// validity is enough for a person to unlock a keyring in between.
 	validity = 5 * time.Minute
 	maxName  = 255
+	// maxKeys keeps one account from filling a Redis that holds other things too.
+	maxKeys = 100
 	// levelHardware is the one that needs no reason.
 	levelHardware = "hardware"
 )
@@ -42,23 +48,24 @@ var (
 
 // Service implements DeviceKeyService.
 type Service struct {
-	queries *db.Queries
+	store store
+	now   func() time.Time
 }
 
-func New(pool *pgxpool.Pool) *Service {
-	return &Service{queries: db.New(pool)}
+// New keeps the keys in client. Without one, every method says that it is not
+// offered here.
+func New(client *redis.Client, now func() time.Time) apiv1connect.DeviceKeyServiceHandler {
+	if client == nil {
+		return apiv1connect.UnimplementedDeviceKeyServiceHandler{}
+	}
+	return &Service{store: store{client}, now: now}
 }
 
 func (s *Service) CreateDeviceKeyChallenge(ctx context.Context, _ *apiv1.CreateDeviceKeyChallengeRequest) (*apiv1.CreateDeviceKeyChallengeResponse, error) {
-	user := identity.Of(ctx).UserID
-	if err := s.queries.DeleteExpiredChallenges(ctx, user); err != nil {
-		return nil, err
-	}
 	random := make([]byte, challengeBytes)
 	_, _ = rand.Read(random) // never fails
 	challenge := encoding.EncodeToString(random)
-	err := s.queries.CreateChallenge(ctx, db.CreateChallengeParams{UserID: user, Challenge: challenge, Seconds: validity.Seconds()})
-	if err != nil {
+	if err := s.store.addChallenge(ctx, identity.Of(ctx).UserID, challenge); err != nil {
 		return nil, err
 	}
 	return &apiv1.CreateDeviceKeyChallengeResponse{Challenge: challenge}, nil
@@ -73,36 +80,51 @@ func (s *Service) RegisterDeviceKey(ctx context.Context, r *apiv1.RegisterDevice
 	if err != nil || len(challenge) != challengeBytes {
 		return nil, invalid("challenge is not one of this service")
 	}
-	why, err := describe(r)
-	if err != nil {
+	if err := describe(r); err != nil {
 		return nil, err
 	}
 	if !signed(key, registering, challenge, r.Signature) {
 		return nil, invalid("the signature is not of this key for this challenge")
 	}
-	row, err := s.queries.RegisterDeviceKey(ctx, db.RegisterDeviceKeyParams{
-		Challenge: r.Challenge, UserID: identity.Of(ctx).UserID,
-		Algorithm: algorithm, PublicKey: r.PublicKey,
-		Name: strings.TrimSpace(r.Name), Platform: r.Platform, Level: r.Level, DegradedReason: why,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the challenge has expired or was used, ask for another"))
-	}
+	user := identity.Of(ctx).UserID
+	known, err := s.store.takeChallenge(ctx, user, r.Challenge)
 	if err != nil {
 		return nil, err
 	}
-	return &apiv1.RegisterDeviceKeyResponse{Key: toKey(db.ListDeviceKeysRow(row))}, nil
+	if !known {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the challenge has expired or was used, ask for another"))
+	}
+	keys, err := s.store.keys(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	it := registration{
+		Name: strings.TrimSpace(r.Name), Platform: r.Platform, Level: r.Level, DegradedReason: r.DegradedReason,
+		RegisteredAt: s.now().UTC(),
+	}
+	if before, again := keys[r.PublicKey]; again {
+		it.RegisteredAt = before.RegisteredAt
+	} else if len(keys) >= maxKeys {
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("the account has too many device keys, remove one first"))
+	}
+	if err := s.store.put(ctx, user, r.PublicKey, it); err != nil {
+		return nil, err
+	}
+	return &apiv1.RegisterDeviceKeyResponse{Key: it.key(r.PublicKey)}, nil
 }
 
 func (s *Service) ListDeviceKeys(ctx context.Context, _ *apiv1.ListDeviceKeysRequest) (*apiv1.ListDeviceKeysResponse, error) {
-	rows, err := s.queries.ListDeviceKeys(ctx, identity.Of(ctx).UserID)
+	keys, err := s.store.keys(ctx, identity.Of(ctx).UserID)
 	if err != nil {
 		return nil, err
 	}
 	out := &apiv1.ListDeviceKeysResponse{}
-	for _, row := range rows {
-		out.Keys = append(out.Keys, toKey(row))
+	for publicKey, it := range keys {
+		out.Keys = append(out.Keys, it.key(publicKey))
 	}
+	slices.SortFunc(out.Keys, func(a, b *apiv1.DeviceKey) int {
+		return cmp.Or(a.RegisteredAt.AsTime().Compare(b.RegisteredAt.AsTime()), cmp.Compare(a.PublicKey, b.PublicKey))
+	})
 	return out, nil
 }
 
@@ -110,43 +132,37 @@ func (s *Service) RemoveDeviceKey(ctx context.Context, r *apiv1.RemoveDeviceKeyR
 	if r.PublicKey == "" {
 		return nil, invalid("public_key is missing")
 	}
-	err := s.queries.RemoveDeviceKey(ctx, db.RemoveDeviceKeyParams{UserID: identity.Of(ctx).UserID, PublicKey: r.PublicKey})
-	if err != nil {
+	if err := s.store.remove(ctx, identity.Of(ctx).UserID, r.PublicKey); err != nil {
 		return nil, err
 	}
 	return &apiv1.RemoveDeviceKeyResponse{}, nil
 }
 
-// describe checks what the device says about itself, as far as that is possible,
-// and returns the reason for a level below hardware.
-func describe(r *apiv1.RegisterDeviceKeyRequest) (*string, error) {
+// describe checks what the device says about itself, as far as that is possible.
+func describe(r *apiv1.RegisterDeviceKeyRequest) error {
 	name := strings.TrimSpace(r.Name)
 	switch {
 	case name == "" || utf8.RuneCountInString(name) > maxName || strings.ContainsRune(name, 0):
-		return nil, invalid("name has to have 1 to 255 characters")
+		return invalid("name has to have 1 to 255 characters")
 	case !platform.MatchString(r.Platform):
-		return nil, invalid("platform is not a name such as darwin")
+		return invalid("platform is not a name such as darwin")
 	case !levels[r.Level]:
-		return nil, invalid("level is none of hardware, system and file")
+		return invalid("level is none of hardware, system and file")
 	case r.DegradedReason == "":
-		return nil, nil
+		return nil
 	case r.Level == levelHardware || !reason.MatchString(r.DegradedReason):
-		return nil, invalid("degraded_reason does not fit")
+		return invalid("degraded_reason does not fit")
 	}
-	return &r.DegradedReason, nil
+	return nil
 }
 
 func invalid(what string) error {
 	return connect.NewError(connect.CodeInvalidArgument, errors.New(what))
 }
 
-func toKey(row db.ListDeviceKeysRow) *apiv1.DeviceKey {
-	key := &apiv1.DeviceKey{
-		PublicKey: row.PublicKey, Name: row.Name, Platform: row.Platform, Level: row.Level,
-		RegisteredAt: timestamppb.New(row.CreatedAt),
+func (it registration) key(publicKey string) *apiv1.DeviceKey {
+	return &apiv1.DeviceKey{
+		PublicKey: publicKey, Name: it.Name, Platform: it.Platform, Level: it.Level,
+		DegradedReason: it.DegradedReason, RegisteredAt: timestamppb.New(it.RegisteredAt),
 	}
-	if row.DegradedReason != nil {
-		key.DegradedReason = *row.DegradedReason
-	}
-	return key
 }
