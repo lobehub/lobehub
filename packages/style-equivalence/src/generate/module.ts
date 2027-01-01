@@ -175,8 +175,13 @@ const preludeNames = (prelude: string) => {
       if (bindings && ts.isNamedImports(bindings))
         bindings.elements.forEach((element) => names.add(element.name.text));
     } else if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations)
-        if (ts.isIdentifier(declaration.name)) names.add(declaration.name.text);
+      const bind = (name: ts.BindingName): void => {
+        if (ts.isIdentifier(name)) names.add(name.text);
+        else
+          for (const element of name.elements)
+            if (!ts.isOmittedExpression(element)) bind(element.name);
+      };
+      for (const declaration of statement.declarationList.declarations) bind(declaration.name);
     } else if (
       (ts.isFunctionDeclaration(statement) ||
         ts.isClassDeclaration(statement) ||

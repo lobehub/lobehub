@@ -1,43 +1,47 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  actionBtn: css`
-    &:hover {
-      border-color: ${cssVar.colorBorder} !important;
-      background: ${cssVar.colorFillQuaternary} !important;
-    }
-  `,
-  actionBtnPrimary: css`
-    width: auto !important;
-    padding-inline: ${densityVars.contentGap} !important;
-  `,
-  expandLink: css`
-    border: 1px solid ${cssVar.colorFillTertiary} !important;
-    font-size: 12px;
-    color: ${cssVar.colorTextDescription};
-  `,
-  resolvedTag: css`
-    font-size: 13px;
-    color: ${cssVar.colorTextQuaternary};
-  `,
-  card: css`
-    .brief-comment-btn,
-    .brief-view-run-btn {
-      opacity: 0;
-    }
+import { briefCardMarker } from './markers.stylex';
 
-    &:hover {
-      border-color: ${cssVar.colorBorder} !important;
+export { briefCardMarker } from './markers.stylex';
 
-      .brief-comment-btn,
-      .brief-view-run-btn {
-        opacity: 1;
-      }
-    }
-  `,
-  clickableHeader: css`
-    cursor: pointer;
-  `,
-}));
+export const styles = stylex.create({
+  actionBtn: {
+    borderColor: { 'default': null, ':hover': `${cssVar.colorBorder} !important` },
+    backgroundColor: { 'default': null, ':hover': `${cssVar.colorFillQuaternary} !important` },
+    backgroundImage: { 'default': null, ':hover': 'none !important' },
+  },
+  actionBtnPrimary: {
+    width: 'auto !important',
+    paddingInline: `${densityTokens['--lobe-density-content-gap']} !important`,
+  },
+  expandLink: {
+    // lobe-ui's Button sets no inline border, so the style needs no !important to win.
+    borderWidth: '1px !important',
+    borderStyle: 'solid',
+    borderColor: `${cssVar.colorFillTertiary} !important`,
+    fontSize: '12px',
+    color: cssVar.colorTextDescription,
+  },
+  resolvedTag: {
+    fontSize: '13px',
+    color: cssVar.colorTextQuaternary,
+  },
+  /** Merge with `briefCardMarker`, which `cardReveal` listens to. */
+  card: {
+    borderColor: { 'default': null, ':hover': `${cssVar.colorBorder} !important` },
+  },
+  /** The card's secondary actions (comment, view run): shown while it is hovered. */
+  cardReveal: {
+    opacity: {
+      default: null,
+      [stylex.when.ancestor(':not(:hover)', briefCardMarker)]: 0,
+      [stylex.when.ancestor(':hover', briefCardMarker)]: 1,
+    },
+  },
+  clickableHeader: {
+    cursor: 'pointer',
+  },
+});

@@ -397,3 +397,22 @@ export const Upload = () => <div className={hotArea} />;
     expect(extractFile(local, 'a.tsx', options).elements).toEqual([]);
   });
 });
+
+describe('extractFile destructured constants', () => {
+  it('keeps a destructured top-level constant the styles read in the prelude', () => {
+    const code = `import { createStaticStyles } from '@lobehub/ui';
+import { METRICS } from './constants';
+
+const { compact, loose } = METRICS;
+
+const styles = createStaticStyles(({ css }) => ({
+  root: css\`height: \${loose.height}px;\`,
+}));
+
+export const A = () => <div className={styles.root} />;
+`;
+    const { prelude } = extractFile(code, 'a.tsx', options);
+    expect(prelude).toContain("import { METRICS } from './constants';");
+    expect(prelude).toContain('const { compact, loose } = METRICS;');
+  });
+});

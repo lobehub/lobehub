@@ -3,7 +3,8 @@ import { PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-const styles = createStaticStyles(({ css }) => ({
+// The glyph's svg sits inside ActionIcon's icon span; no slot reaches it.
+const fallback = createStaticStyles(({ css }) => ({
   root: css`
     &:dir(rtl) svg {
       transform: scaleX(-1);
@@ -25,7 +26,7 @@ const RailToggle = memo<RailToggleProps>(({ onToggle, railVisible }) => {
       aria-controls={'home-rail'}
       aria-expanded={railVisible}
       aria-label={label}
-      className={styles.root}
+      className={fallback.root}
       data-testid={'home-rail-toggle'}
       icon={railVisible ? PanelRightCloseIcon : PanelRightOpenIcon}
       size={'small'}

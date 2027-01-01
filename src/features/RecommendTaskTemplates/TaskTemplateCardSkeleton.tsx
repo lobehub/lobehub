@@ -1,10 +1,12 @@
-import { Block, cssVar, cx, Divider, Flexbox, Skeleton } from '@lobehub/ui';
+import { Block, Divider, Flexbox, Skeleton } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
-import { styles as briefStyles } from '@/features/DailyBrief/style';
+import { briefCardMarker, styles as briefStyles } from '@/features/DailyBrief/style';
 import { RECOMMENDATION_ICON_SIZE } from '@/features/Recommendations/iconSize';
 
-import { styles } from './style';
+import { styles, taskTemplateCardMarker } from './style';
 
 interface TaskTemplateCardSkeletonProps {
   compact?: boolean;
@@ -33,12 +35,15 @@ export const TaskTemplateCardSkeleton = memo<TaskTemplateCardSkeletonProps>(
 
     return (
       <Block
-        className={cx(briefStyles.card, styles.card)}
         data-testid={'task-template-card-skeleton'}
         gap={12}
         padding={12}
         style={{ borderRadius: cssVar.borderRadiusLG }}
         variant={'outlined'}
+        className={
+          stylex.props(briefStyles.card, styles.card, briefCardMarker, taskTemplateCardMarker)
+            .className
+        }
       >
         <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
           <Flexbox
