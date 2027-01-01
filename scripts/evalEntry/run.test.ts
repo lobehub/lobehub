@@ -74,6 +74,34 @@ describe('run', () => {
     });
   });
 
+  it('works on the machine of the task when local-system is switched on', async () => {
+    const calls = stubApi({
+      'agent.createAgent': { agentId: 'agt_1' },
+      'aiAgent.execAgent': { operationId: 'op_1', success: true, topicId: 'tpc_1' },
+      'aiAgent.getOperationStatus': { currentState: { status: 'done' }, isCompleted: true },
+    });
+    const api = globalThis.fetch;
+    vi.stubGlobal('fetch', async (target: string, init?: RequestInit) =>
+      target === 'http://127.0.0.1:9603/system-info'
+        ? Response.json({ hostname: 'main', systemInfo: { workingDirectory: '/app' } })
+        : api(target, init),
+    );
+
+    await run(
+      { instruction: 'Hi', model: 'm', provider: 'p', tools: ['lobe-local-system'] },
+      state,
+      vi.fn(),
+    );
+
+    const input = (path: string) => calls.find((call) => call.path === path)?.input;
+    expect(input('device.updateDevice')).toEqual({
+      defaultCwd: '/app',
+      deviceId: 'eval-local-system',
+    });
+    expect(input('agent.createAgent').config.agencyConfig).toEqual({ executionTarget: 'local' });
+    expect(input('aiAgent.execAgent').localDeviceId).toBe('eval-local-system');
+  });
+
   it('stops waiting when the run is abandoned, which does not count as completed', async () => {
     const calls = stubApi({
       'agent.createAgent': { agentId: 'agt_1' },

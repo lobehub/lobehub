@@ -17,6 +17,10 @@ both again.
   a URL; stdio servers are not supported.
 - **Sandbox**: LobeHub's cloud sandbox is the task's `main` container. Commands run there and files stay
   there, where the verifier finds them.
+- **Local system**: `--agent-kwarg 'tools=["lobe-local-system"]'` makes the `main` container the user's computer
+  instead. LobeHub's local-system tools, the ones of the desktop app and `lh`, run in that container and bring
+  their own Node, so the task's image needs nothing. There is no `lh`, login or device gateway in between, and no
+  sandbox to fall back to. Images the agent reads are not shown to the model.
 - **Model**: `--model <provider>/<model>`, with LobeHub's own variables for the provider, such as
   `DEEPSEEK_API_KEY` and `DEEPSEEK_MODEL_LIST`, or `AWS_*` and `ENABLED_AWS_BEDROCK=1` for `bedrock`. A model that LobeHub does not know has to be described in
   `<PROVIDER>_MODEL_LIST`, or it gets no tools: `+my-model=My Model<128000:fc:reasoning>`.
@@ -76,3 +80,7 @@ docker exec lobehub /bin/node /app/eval.cjs result # status, tokens and the traj
 
 `eval.cjs sandbox` hands the commands of the sandbox to the harness over stdio; `src/lobehub/sandbox.py` is the
 other end of it.
+
+For local-system, start `serve` with `EVAL_LOCAL_SYSTEM=1`. `eval.cjs local-system-runtime` prints a folder to copy
+into the task's container, and `eval.cjs local-system` passes on the calls that the program in it answers;
+`src/lobehub/local_system.py` connects the two.

@@ -14,12 +14,14 @@ from harbor.agents.capabilities import AgentCapabilities
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
+from .local_system import LocalSystem
 from .sandbox import Sandbox
 
 IMAGE = "lobehub/lobehub:latest"
 DATABASE_IMAGE = "paradedb/paradedb:latest-pg17"
 ENTRY = ("/bin/node", "/app/eval.cjs")
 SANDBOX = "lobe-cloud-sandbox"
+LOCAL_SYSTEM = "lobe-local-system"
 # LobeHub's variables of a provider start with its id, except for these.
 PROVIDER_VARIABLES = {
     "bedrock": ("AWS_", "ENABLED_AWS_BEDROCK"),
@@ -53,7 +55,8 @@ class Agent(BaseAgent):
     """Starts LobeHub from its image beside the task, asks it the question, and takes it down again.
 
     LobeHub joins the networks of the task, so it reaches the MCP servers the task declares, and its
-    sandbox is the ``main`` container: commands and files of the agent land there.
+    sandbox is the ``main`` container: commands and files of the agent land there. With ``lobe-local-system``
+    in ``tools`` that container is the user's computer instead.
 
     Options (``--agent-kwarg``):
       account_path        a JSON file with what the user has before the question, relative to the task's folder
@@ -84,6 +87,8 @@ class Agent(BaseAgent):
         self.system_prompt_path = system_prompt_path
         self.title = title
         self.tools = [SANDBOX] if tools is None else tools
+        if {SANDBOX, LOCAL_SYSTEM} <= set(self.tools):
+            raise ValueError(f"LobeHub works either in {SANDBOX} or with {LOCAL_SYSTEM}")
         if not self.model_name or "/" not in self.model_name:
             raise ValueError("LobeHub needs --model <provider>/<model>, such as deepseek/deepseek-chat")
         self.provider, self.model = self.model_name.split("/", 1)
@@ -91,7 +96,7 @@ class Agent(BaseAgent):
         # Not in logs_dir: Harbor mounts that one in the task's container, where the agent works.
         self.compose_dir = tempfile.TemporaryDirectory(prefix="lobehub-")
         self.compose_file = Path(self.compose_dir.name) / "docker-compose.json"
-        self.sandbox: Sandbox | None = None
+        self.sandbox: Sandbox | LocalSystem | None = None
 
     @staticmethod
     def name() -> str:
@@ -105,7 +110,8 @@ class Agent(BaseAgent):
         prefix = re.sub(r"[^A-Z0-9]", "", self.provider.upper())
         prefixes = (f"{prefix}_", *PROVIDER_VARIABLES.get(self.provider, ()))
         settings = {k: v for k, v in os.environ.items() if k.startswith(prefixes) and v}
-        return settings | self._extra_env
+        switch = {"EVAL_LOCAL_SYSTEM": "1"} if LOCAL_SYSTEM in self.tools else {}
+        return settings | switch | self._extra_env
 
     def compose(self, networks: list[str], env: dict[str, str]) -> dict[str, Any]:
         # Only names are written down: docker compose reads the values from its own environment.
@@ -164,6 +170,10 @@ class Agent(BaseAgent):
             if SANDBOX in self.tools:
                 self.sandbox = Sandbox(environment)
                 await self.sandbox.start("docker", "exec", "-i", self.lobehub, *ENTRY, "sandbox")
+            elif LOCAL_SYSTEM in self.tools:
+                main = await self.container(task, "main")
+                self.sandbox = LocalSystem(environment, docker, self.lobehub, main, ENTRY)
+                await self.sandbox.start()
         except BaseException:
             await self.stop()
             raise

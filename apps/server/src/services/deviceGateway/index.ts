@@ -19,6 +19,7 @@ import * as agents from './agents';
 import { resolveDeviceClientKinds } from './clientKinds';
 import * as clientUpdate from './clientUpdate';
 import { classifyCredentialCommandFailure } from './credentialCommandFailure';
+import { EvalLocalSystemClient } from './evalLocalSystem';
 import * as gitRead from './gitRead';
 import * as gitWrite from './gitWrite';
 import { readGoDevices } from './goPresence';
@@ -95,7 +96,7 @@ export class DeviceGateway {
   }
 
   get isConfigured(): boolean {
-    return !!gatewayEnv.DEVICE_GATEWAY_URL;
+    return !!(gatewayEnv.DEVICE_GATEWAY_URL || gatewayEnv.EVAL_LOCAL_SYSTEM_URL);
   }
 
   async queryDeviceStatus(userId: string, workspaceId?: string): Promise<DeviceStatusResult> {
@@ -692,6 +693,11 @@ export class DeviceGateway {
   }
 
   private getClient(): GatewayHttpClient | null {
+    if (gatewayEnv.EVAL_LOCAL_SYSTEM_URL) {
+      this.client ??= new EvalLocalSystemClient(gatewayEnv.EVAL_LOCAL_SYSTEM_URL);
+      return this.client;
+    }
+
     const url = gatewayEnv.DEVICE_GATEWAY_URL;
     const token = gatewayEnv.DEVICE_GATEWAY_SERVICE_TOKEN;
     if (!url || !token) return null;

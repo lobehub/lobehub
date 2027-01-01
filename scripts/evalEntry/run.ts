@@ -1,6 +1,7 @@
 import { toAtif, type TopicTranscript } from '../../apps/cli/src/commands/topic/atif';
 import { type Account, fillAccount, readTables } from './account';
 import { type Api, createApi } from './api';
+import { LOCAL_SYSTEM_URL } from './env';
 import { type EvalState, readState, writeState } from './state';
 
 export interface RunRequest {
@@ -20,12 +21,31 @@ export interface RunRequest {
 }
 
 const ENDED = new Set(['abandoned', 'done', 'error', 'interrupted', 'waiting_for_human']);
+const LOCAL_SYSTEM = 'lobe-local-system';
+/** `EVAL_DEVICE_ID` of the server. */
+const DEVICE_ID = 'eval-local-system';
 const POLL_MS = 1000;
 /** Answers in a row that may fail before the run counts as lost. */
 const MAX_MISSES = 10;
 
 const getStatus = (api: Api, operationId: string) =>
   api('query', 'aiAgent.getOperationStatus', { operationId });
+
+/** Make the task's machine the computer the agent works on, in the directory its commands start in. */
+const connectLocalSystem = async (api: Api) => {
+  const response = await fetch(`${LOCAL_SYSTEM_URL}/system-info`, { body: '{}', method: 'POST' });
+  const { hostname, systemInfo } = await response.json();
+  await api('mutation', 'device.register', {
+    deviceId: DEVICE_ID,
+    hostname,
+    identitySource: 'fallback',
+    platform: 'linux',
+  });
+  await api('mutation', 'device.updateDevice', {
+    defaultCwd: systemInfo.workingDirectory,
+    deviceId: DEVICE_ID,
+  });
+};
 
 /** Ask one question, and return once the agent is done with it. */
 export const run = async (
@@ -46,8 +66,12 @@ export const run = async (
     await api('mutation', 'connector.syncTools', { id });
   }
 
+  const local = request.tools?.includes(LOCAL_SYSTEM);
+  if (local) await connectLocalSystem(api);
+
   const { agentId } = await api('mutation', 'agent.createAgent', {
     config: {
+      ...(local && { agencyConfig: { executionTarget: 'local' } }),
       model: request.model,
       plugins: [...new Set([...(request.tools ?? []), ...servers.map(({ name }) => name)])],
       provider: request.provider,
@@ -58,6 +82,7 @@ export const run = async (
   if (request.account) await fillAccount(api, request.account, agentId);
   const started = await api('mutation', 'aiAgent.execAgent', {
     agentId,
+    ...(local && { localDeviceId: DEVICE_ID }),
     maxSteps: request.maxSteps,
     prompt: request.instruction,
     // Nobody is there to approve a tool call.
