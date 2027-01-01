@@ -418,15 +418,20 @@ describe('Layer 2 webhook routes schema and helpers', () => {
     ]);
   });
 
-  it('keeps scanning for the trailing fallback branch when 19 conditional branches reach the limit', () => {
-    const nineteenConditionals = Array.from({ length: 19 }, (_, i) => ({
+  it('keeps scanning for the trailing fallback branch when 20 conditional branches reach the limit', () => {
+    const twentyConditionals = Array.from({ length: 20 }, (_, i) => ({
       condition: `Rule ${i + 1}`,
       id: `br_${i + 1}`,
       targets: [{ channelId: `chn_${i + 1}`, id: `tg_${i + 1}` }],
     }));
     const normalized = normalizeGenericWebhookBranches({
       branches: [
-        ...nineteenConditionals,
+        ...twentyConditionals,
+        {
+          condition: 'Extra rule 21',
+          id: 'br_21',
+          targets: [{ channelId: 'chn_21', id: 'tg_21' }],
+        },
         {
           fallback: true,
           id: 'br_else',
@@ -435,11 +440,38 @@ describe('Layer 2 webhook routes schema and helpers', () => {
       ],
     });
 
-    expect(normalized).toHaveLength(20);
+    expect(normalized).toHaveLength(21);
     expect(normalized.at(-1)).toEqual({
       fallback: true,
       id: 'br_else',
       targets: [{ channelId: 'chn_fallback', id: 'tg_fallback' }],
+    });
+  });
+
+  it('preserves all 20 legacy conditional routes during compatibility normalization', () => {
+    const twentyConditionalRoutes = Array.from({ length: MAX_INBOUND_WEBHOOK_ROUTES }, (_, i) => ({
+      channelId: `chn_${i + 1}`,
+      id: `rt_${i + 1}`,
+      instructions: `Condition ${i + 1}`,
+    }));
+    const plan = resolveWebhookDeliveryPlan({
+      config: { routes: twentyConditionalRoutes },
+      kind: 'generic',
+    });
+
+    expect(plan.kind).toBe('branches');
+    if (plan.kind !== 'branches') throw new Error('expected branches');
+    const conditionals = plan.branches.filter((b) => !b.fallback);
+    expect(conditionals).toHaveLength(20);
+    expect(conditionals.at(-1)).toEqual({
+      condition: 'Condition 20',
+      id: 'rt_20',
+      targets: [{ channelId: 'chn_20', id: 'rt_20' }],
+    });
+    expect(plan.branches.at(-1)).toEqual({
+      fallback: true,
+      id: DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+      targets: [],
     });
   });
 

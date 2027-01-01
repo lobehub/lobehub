@@ -22,6 +22,7 @@ import {
   LEGACY_DELIVERY_ROUTE_ID,
   MAX_INBOUND_WEBHOOK_BRANCH_TARGETS,
   MAX_INBOUND_WEBHOOK_BRANCHES,
+  MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES,
   MAX_INBOUND_WEBHOOK_ROUTES,
   normalizeGenericWebhookBranches,
   normalizeGenericWebhookRoutes,
@@ -251,10 +252,15 @@ const buildInitialBranches = async (
   if (entries.length > MAX_INBOUND_WEBHOOK_BRANCHES)
     throw new GenericWebhookError(
       'route_limit',
-      `A webhook can have at most ${MAX_INBOUND_WEBHOOK_BRANCHES} delivery branches.`,
+      `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches.`,
     );
   if (entries.filter((entry) => entry.fallback).length > 1)
     throw new GenericWebhookError('invalid_route', 'Only one fallback branch is allowed.');
+  if (entries.filter((entry) => !entry.fallback).length > MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES)
+    throw new GenericWebhookError(
+      'route_limit',
+      `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches.`,
+    );
 
   const built: InboundWebhookBranch[] = [];
   for (const entry of entries) {
@@ -596,14 +602,24 @@ export async function upsertGenericWebhookBranch(
   if (matchIndex >= 0) {
     nextBranches = existing.map((b, i) => (i === matchIndex ? savedBranch : b));
   } else {
-    if (existing.length >= MAX_INBOUND_WEBHOOK_BRANCHES)
+    if (existing.filter((b) => !b.fallback).length >= MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES)
       throw new GenericWebhookError(
         'route_limit',
-        `A webhook can have at most ${MAX_INBOUND_WEBHOOK_BRANCHES} delivery branches.`,
+        `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches.`,
       );
     nextBranches = [...existing.slice(0, elseIndex), savedBranch, ...existing.slice(elseIndex)];
   }
 
+  const updated = await saveBranchesConfig(db, row, nextBranches, autoApprove);
+  return { branch: savedBranch, row: updated };
+}
+
+const saveBranchesConfig = async (
+  db: LobeChatDatabase,
+  row: InboundWebhookViewOf<'generic'>,
+  nextBranches: InboundWebhookBranch[],
+  autoApprove = row.config.autoApprove,
+): Promise<InboundWebhookViewOf<'generic'>> => {
   const {
     branches: _prevBranches,
     delivery: _legacyDelivery,
@@ -616,9 +632,8 @@ export async function upsertGenericWebhookBranch(
     ...(!isEmptyTopicOnlyBranches(nextBranches) ? { branches: nextBranches } : {}),
   };
   const model = await ownerModel(db, row);
-  const updated = await model.update(row.id, { config }, row.config);
-  return { branch: savedBranch, row: asGeneric(updated) };
-}
+  return asGeneric(await model.update(row.id, { config }, row.config));
+};
 
 /**
  * Remove a conditional branch by `branchId` (or clear all targets of the trailing `fallback` branch).
@@ -641,19 +656,7 @@ export async function removeGenericWebhookBranch(
       )
     : existing.filter((_, i) => i !== index);
 
-  const {
-    branches: _prevBranches,
-    delivery: _legacyDelivery,
-    routes: _legacyRoutes,
-    ...restConfig
-  } = row.config;
-  const config = {
-    ...restConfig,
-    ...(!isEmptyTopicOnlyBranches(nextBranches) ? { branches: nextBranches } : {}),
-  };
-  const model = await ownerModel(db, row);
-  const updated = await model.update(row.id, { config }, row.config);
-  return asGeneric(updated);
+  return saveBranchesConfig(db, row, nextBranches);
 }
 
 /**
@@ -681,23 +684,7 @@ export async function reorderGenericWebhookBranches(
   }
 
   const byId = new Map(conditionals.map((b) => [b.id, b]));
-  const nextBranches: InboundWebhookBranch[] = [
-    ...branchIds.map((id) => byId.get(id)!),
-    elseBranch,
-  ];
-  const {
-    branches: _prevBranches,
-    delivery: _legacyDelivery,
-    routes: _legacyRoutes,
-    ...restConfig
-  } = row.config;
-  const config = {
-    ...restConfig,
-    ...(!isEmptyTopicOnlyBranches(nextBranches) ? { branches: nextBranches } : {}),
-  };
-  const model = await ownerModel(db, row);
-  const updated = await model.update(row.id, { config }, row.config);
-  return asGeneric(updated);
+  return saveBranchesConfig(db, row, [...branchIds.map((id) => byId.get(id)!), elseBranch]);
 }
 
 /**
@@ -1105,19 +1092,7 @@ export async function removeGenericWebhookRoute(
       nextBranches.push({ ...branch, targets: filtered });
     }
     if (!changed) throw new GenericWebhookError('not_found', 'Route not found.');
-    const {
-      branches: _prevBranches,
-      delivery: _legacyDelivery,
-      routes: _legacyRoutes,
-      ...restConfig
-    } = row.config;
-    const config = {
-      ...restConfig,
-      ...(!isEmptyTopicOnlyBranches(nextBranches) ? { branches: nextBranches } : {}),
-    };
-    const model = await ownerModel(db, row);
-    const updated = await model.update(row.id, { config }, row.config);
-    return asGeneric(updated);
+    return saveBranchesConfig(db, row, nextBranches);
   }
   const existing = normalizeGenericWebhookRoutes(row.config);
   let targetChannelId = selector.channelId;

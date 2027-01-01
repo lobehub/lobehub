@@ -74,8 +74,10 @@ export interface InboundWebhookChannelDelivery {
 
 /** Maximum Layer 2 Channel routes per webhook (keeps prompt context bounded). */
 export const MAX_INBOUND_WEBHOOK_ROUTES = 20;
-/** Maximum ordered `if / else-if / else` delivery branches per webhook (including trailing `else`). */
-export const MAX_INBOUND_WEBHOOK_BRANCHES = 20;
+/** Maximum conditional (`if / else-if`) branches per webhook (matches legacy 20-route cap). */
+export const MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES = MAX_INBOUND_WEBHOOK_ROUTES;
+/** Maximum ordered `if / else-if / else` delivery branches per webhook (20 conditional + 1 trailing `else`). */
+export const MAX_INBOUND_WEBHOOK_BRANCHES = MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES + 1;
 /** Maximum parallel Channel/Thread targets inside a single delivery branch. */
 export const MAX_INBOUND_WEBHOOK_BRANCH_TARGETS = 20;
 /** Maximum length of a branch's matching condition. */
@@ -305,7 +307,7 @@ export const normalizeGenericWebhookBranches = (
       }
       const condition = branch.condition?.trim();
       if (!condition) continue;
-      if (conditionals.length >= MAX_INBOUND_WEBHOOK_BRANCHES - 1) continue;
+      if (conditionals.length >= MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES) continue;
       conditionals.push({
         condition,
         ...(branch.enabled === false ? { enabled: false } : {}),
@@ -335,21 +337,19 @@ export const normalizeGenericWebhookBranches = (
       ...(r.threadId ? { threadId: r.threadId } : {}),
     }));
 
-  const conditionals: InboundWebhookBranch[] = conditionalRoutes
-    .slice(0, MAX_INBOUND_WEBHOOK_BRANCHES - 1)
-    .map((route) => ({
-      condition: route.instructions!.trim(),
-      ...(route.enabled === false ? { enabled: false } : {}),
-      id: route.id,
-      targets: dedupeBranchTargets([
-        {
-          channelId: route.channelId,
-          id: route.id,
-          ...(route.threadId ? { threadId: route.threadId } : {}),
-        },
-        ...activeAlwaysTargets,
-      ]),
-    }));
+  const conditionals: InboundWebhookBranch[] = conditionalRoutes.map((route) => ({
+    condition: route.instructions!.trim(),
+    ...(route.enabled === false ? { enabled: false } : {}),
+    id: route.id,
+    targets: dedupeBranchTargets([
+      {
+        channelId: route.channelId,
+        id: route.id,
+        ...(route.threadId ? { threadId: route.threadId } : {}),
+      },
+      ...activeAlwaysTargets,
+    ]),
+  }));
 
   // Preserve legacy `config.delivery` whenever all explicit routes are paused and no enabled
   // equivalent `fallback`/`always` route was materialized by `normalizeGenericWebhookRoutes`.
@@ -878,7 +878,18 @@ export const McpEventsWebhookVerificationSchema = z
 export const GenericWebhookConfigSchema = z
   .object({
     autoApprove: z.boolean(),
-    branches: z.array(InboundWebhookBranchSchema).max(MAX_INBOUND_WEBHOOK_BRANCHES).optional(),
+    branches: z
+      .array(InboundWebhookBranchSchema)
+      .max(MAX_INBOUND_WEBHOOK_BRANCHES)
+      .refine(
+        (branches) =>
+          branches.filter((b) => !b.fallback).length <= MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES &&
+          branches.filter((b) => b.fallback).length <= 1,
+        {
+          message: `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches and one fallback branch.`,
+        },
+      )
+      .optional(),
     delivery: InboundWebhookChannelDeliverySchema.optional(),
     identifier: z.string().regex(GENERIC_WEBHOOK_IDENTIFIER_PATTERN).optional(),
     routes: z.array(InboundWebhookChannelRouteSchema).max(MAX_INBOUND_WEBHOOK_ROUTES).optional(),

@@ -7,7 +7,7 @@ import {
   type InboundWebhookBranchItem,
   type InboundWebhookBranchTargetItem,
   type InboundWebhookItem,
-  MAX_INBOUND_WEBHOOK_BRANCHES,
+  MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES,
 } from '@lobechat/types';
 import {
   ActionIcon,
@@ -316,7 +316,7 @@ const RouteList = (props: RouteListProps) => {
     ...(expanded ? fallbacks : fallbacks.slice(0, COLLAPSED_COUNT - visibleConditionals.length)),
   ];
   const hasFoldedBranches = branches.length > COLLAPSED_COUNT;
-  const atLimit = branches.length >= MAX_INBOUND_WEBHOOK_BRANCHES;
+  const atLimit = conditionals.length >= MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES;
   const anyDeliverableActive =
     (isPersisted && Boolean(props.item.hiddenRouteCount)) ||
     branches.some(
@@ -730,7 +730,7 @@ const RouteList = (props: RouteListProps) => {
         {canAdd &&
           (atLimit ? (
             <span {...stylex.props(styles.muted)}>
-              {t('webhook.route.limit', { count: MAX_INBOUND_WEBHOOK_BRANCHES })}
+              {t('webhook.route.limit', { count: MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES })}
             </span>
           ) : (
             <Button icon={PlusIcon} size={'small'} variant={'ghost'} onClick={() => openEditor()}>

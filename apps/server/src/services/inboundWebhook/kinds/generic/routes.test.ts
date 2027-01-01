@@ -719,4 +719,35 @@ describe('Layer 2 generic webhook Channel routes', () => {
       { channelId: 'chn_audit', id: auditTarget.id, instructions: 'Audit log format' },
     ]);
   });
+
+  it('preserves and edits all 20 legacy conditional routes without dropping the twentieth condition', async () => {
+    const twentyRoutes = Array.from({ length: MAX_INBOUND_WEBHOOK_ROUTES }, (_, i) => ({
+      channelId: `chn_${i + 1}`,
+      id: `rt_${i + 1}`,
+      instructions: `Rule ${i + 1}`,
+    }));
+    const seeded = await model.create({
+      agentId,
+      config: { autoApprove: true, routes: twentyRoutes, topicMode: 'new' },
+      kind: 'generic',
+      name: 'Twenty conditional routes',
+      secret: 'token',
+      status: 'active',
+      verification: { scheme: 'bearer_token' },
+    });
+    if (seeded.kind !== 'generic') throw new Error('expected generic');
+
+    const updated = await upsertGenericWebhookBranch(db, seeded, {
+      condition: 'Updated rule 1',
+      id: 'rt_1',
+      targets: [{ channelId: 'chn_1', id: 'rt_1' }],
+    });
+    const conditionals = updated.row.config.branches!.filter((b) => !b.fallback);
+    expect(conditionals).toHaveLength(20);
+    expect(conditionals.at(-1)).toMatchObject({
+      condition: 'Rule 20',
+      id: 'rt_20',
+      targets: [{ channelId: 'chn_20', id: 'rt_20' }],
+    });
+  });
 });
