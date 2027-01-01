@@ -157,6 +157,9 @@ type Claimed struct {
 type Config struct {
 	// Slots is how many turns run here at once.
 	Slots int
+	// Memory lets fewer run when they take much. Without Memory.Used only their
+	// number counts.
+	Memory Memory
 	// Outage is how long the host may be out of reach while it runs a call, 10
 	// minutes by default.
 	Outage time.Duration

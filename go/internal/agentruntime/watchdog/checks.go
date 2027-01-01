@@ -89,14 +89,16 @@ func checkWorkers(ctx context.Context, w *Watchdog) error {
 	if err != nil {
 		return err
 	}
-	var ready, draining, lost, free int
+	var ready, draining, lost, accepting int
 	for _, worker := range workers {
 		switch {
 		case !worker.Alive:
 			lost++
 		case worker.State == fleet.Ready:
 			ready++
-			free += worker.Free
+			if worker.Accepts {
+				accepting++
+			}
 		default:
 			draining++
 		}
@@ -104,7 +106,7 @@ func checkWorkers(ctx context.Context, w *Watchdog) error {
 	w.Gauge("workers_ready", float64(ready))
 	w.Gauge("workers_draining", float64(draining))
 	w.Gauge("workers_lost", float64(lost))
-	w.Gauge("slots_free", float64(free))
+	w.Gauge("workers_accepting", float64(accepting))
 	switch {
 	case ready > 0:
 		w.alone = time.Time{}

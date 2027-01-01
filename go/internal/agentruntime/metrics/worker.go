@@ -22,7 +22,7 @@ type Metrics struct {
 	starts, renewals, breaks, events, traces *prometheus.CounterVec
 	lease                                    prometheus.Histogram
 	redis, database, calls, stored           *prometheus.HistogramVec
-	gaps                                     prometheus.Counter
+	gaps, moves                              prometheus.Counter
 }
 
 var (
@@ -71,7 +71,10 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 	m.gaps = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "agent_runtime_worker_trace_gaps_total", Help: "Saves whose part of the trace was left out because Redis had no room for it.",
 	})
-	worker.MustRegister(m.lease, m.gaps)
+	m.moves = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "agent_runtime_worker_turns_moved_total", Help: "Turns that had to leave because this process took too much memory.",
+	})
+	worker.MustRegister(m.lease, m.gaps, m.moves)
 	// Rates and alerts need the zero before the first one.
 	for _, outcome := range []string{"ok", "error", "lost"} {
 		m.renewals.WithLabelValues(outcome)
@@ -127,6 +130,13 @@ func (m *Metrics) BrokeOff(cause string) {
 func (m *Metrics) Event(kind, outcome string) {
 	if m != nil {
 		m.events.WithLabelValues(kind, outcome).Inc()
+	}
+}
+
+// Moved counts a turn that leaves to free memory.
+func (m *Metrics) Moved() {
+	if m != nil {
+		m.moves.Inc()
 	}
 }
 

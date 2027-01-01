@@ -111,6 +111,7 @@ func TestNothingToCountWith(t *testing.T) {
 	m.BrokeOff("lost")
 	m.Event("finished", "delivered")
 	m.TraceGap()
+	m.Moved()
 	m.Trace("final", 1, nil)
 	m.Called("OnTurnEvent", 1, nil)
 }

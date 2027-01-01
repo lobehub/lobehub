@@ -133,7 +133,7 @@ func newLobehub(t *testing.T) *lobehub {
 	env := map[string]string{"KEY_VAULTS_SECRET": secret}
 	l.config = Config{
 		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(), RPCToken: rand.Text() + rand.Text(),
-		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0", Slots: 4,
+		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0",
 		Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
 	}
@@ -537,7 +537,7 @@ func TestAWorkerThatIsDoneStillAsksTheOthers(t *testing.T) {
 func TestConfig(t *testing.T) {
 	good := Config{
 		HostURL: "http://host", RPCURL: "http://host:3313", GatewayURL: "https://gate",
-		ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), RPCToken: strings.Repeat("c", 32), Slots: 1,
+		ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), RPCToken: strings.Repeat("c", 32),
 	}
 	ok(t, good.check())
 	for name, change := range map[string]func(*Config){
@@ -549,7 +549,6 @@ func TestConfig(t *testing.T) {
 		"short token":   func(c *Config) { c.ServiceToken = "a" },
 		"one token":     func(c *Config) { c.GatewayToken = c.ServiceToken },
 		"a WebSocket":   func(c *Config) { c.GatewayURL = "wss://gate" },
-		"no slots":      func(c *Config) { c.Slots = 0 },
 		"release":       func(c *Config) { c.Release = "a|b" },
 	} {
 		c := good

@@ -149,9 +149,9 @@ func (l *Ledger) pauses() string {
 
 // Report tells the others that this worker lives, and learns the same about
 // them. Leave takes it off the list.
-func (l *Ledger) Report(ctx context.Context, state fleet.State, free int) error {
+func (l *Ledger) Report(ctx context.Context, state fleet.State, accepts bool) error {
 	asked := time.Now()
-	all, err := fleet.Report(ctx, l.db, l.cfg.Deployment, fleet.Worker{ID: l.cfg.Worker, Release: l.cfg.Release, State: state, Free: free})
+	all, err := fleet.Report(ctx, l.db, l.cfg.Deployment, fleet.Worker{ID: l.cfg.Worker, Release: l.cfg.Release, State: state, Accepts: accepts})
 	if err != nil {
 		return err
 	}
