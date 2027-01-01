@@ -294,8 +294,8 @@ describe('OnlyboxesSandboxProvider', () => {
     const secondCallBody = JSON.parse(String(fetchMock.mock.calls[1][1].body)) as {
       command: string;
     };
-    expect(firstCallBody.command).toContain("path.write_bytes(b'')");
-    expect(secondCallBody.command).toContain("path.open('ab')");
+    expect(firstCallBody.command).toBe("mkdir -p '/workspace' && : > '/workspace/report.txt'");
+    expect(secondCallBody.command).toContain("| base64 -d >> '/workspace/report.txt'");
     expect(firstCallBody.command).not.toContain('hello world');
     expect(secondCallBody.command).not.toContain('hello world');
   });

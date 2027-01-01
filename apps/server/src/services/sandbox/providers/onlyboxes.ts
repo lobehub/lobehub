@@ -15,6 +15,13 @@ import type {
   SandboxProviderFileExportResult,
   SandboxServiceOptions,
 } from '../types';
+import {
+  runShellFileTool,
+  type ShellExec,
+  type ShellFileTool,
+  shellQuote,
+  writeFileInShell,
+} from './onlyboxesShell';
 
 const log = debug('lobe-server:sandbox:onlyboxes');
 
@@ -23,7 +30,8 @@ const EXPORT_TASK_WAIT_MS = 60_000;
 const DEFAULT_LEASE_TTL_SEC = 900;
 const DEFAULT_JIT_TTL_SEC = 1800;
 const JIT_TOKEN_PREFIX = 'obx_jit_v1.';
-const WRITE_FILE_CHUNK_BYTES = 48 * 1024;
+/** What a shell answers when it does not find a command. */
+const COMMAND_NOT_FOUND = 127;
 const SKILL_ARCHIVE_CACHE_DIR = '/tmp/lobe-skills';
 
 interface OnlyboxesTaskResponse {
@@ -105,19 +113,19 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
         }
 
         case 'listLocalFiles': {
-          return this.runJsonScript(listFilesScript, params);
+          return this.runFileTool('listFiles', listFilesScript, params);
         }
 
         case 'listFiles': {
-          return this.runJsonScript(listFilesScript, params);
+          return this.runFileTool('listFiles', listFilesScript, params);
         }
 
         case 'readLocalFile': {
-          return this.runJsonScript(readFileScript, params);
+          return this.runFileTool('readFile', readFileScript, params);
         }
 
         case 'readFile': {
-          return this.runJsonScript(readFileScript, params);
+          return this.runFileTool('readFile', readFileScript, params);
         }
 
         case 'writeLocalFile': {
@@ -129,39 +137,39 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
         }
 
         case 'editLocalFile': {
-          return this.runJsonScript(editFileScript, params);
+          return this.runFileTool('editFile', editFileScript, params);
         }
 
         case 'editFile': {
-          return this.runJsonScript(editFileScript, params);
+          return this.runFileTool('editFile', editFileScript, params);
         }
 
         case 'searchLocalFiles': {
-          return this.runJsonScript(searchFilesScript, params);
+          return this.runFileTool('searchFiles', searchFilesScript, params);
         }
 
         case 'searchFiles': {
-          return this.runJsonScript(searchFilesScript, params);
+          return this.runFileTool('searchFiles', searchFilesScript, params);
         }
 
         case 'moveLocalFiles': {
-          return this.runJsonScript(moveFilesScript, params);
+          return this.runFileTool('moveFiles', moveFilesScript, params);
         }
 
         case 'moveFiles': {
-          return this.runJsonScript(moveFilesScript, params);
+          return this.runFileTool('moveFiles', moveFilesScript, params);
         }
 
         case 'grepContent': {
-          return this.runJsonScript(grepContentScript, params);
+          return this.runFileTool('grepContent', grepContentScript, params);
         }
 
         case 'globLocalFiles': {
-          return this.runJsonScript(globFilesScript, params);
+          return this.runFileTool('globFiles', globFilesScript, params);
         }
 
         case 'globFiles': {
-          return this.runJsonScript(globFilesScript, params);
+          return this.runFileTool('globFiles', globFilesScript, params);
         }
 
         default: {
@@ -304,10 +312,7 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
     const runDir = defaultSkillName
       ? `${workspaceDir}/${this.safeSkillDirName(defaultSkillName)}`
       : workspaceDir;
-    const result = await this.execTerminal(
-      `cd ${this.shellQuote(runDir)} && ${command}`,
-      timeoutMs,
-    );
+    const result = await this.execTerminal(`cd ${shellQuote(runDir)} && ${command}`, timeoutMs);
 
     return {
       result: {
@@ -439,21 +444,21 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
     skillZipUrls: Record<string, string>;
     workspaceDir: string;
   }) {
-    const quotedWorkspaceDir = this.shellQuote(workspaceDir);
+    const quotedWorkspaceDir = shellQuote(workspaceDir);
     const setupCommands = Object.entries(skillZipUrls).map(([name, zipUrl]) => {
       const skillDir = `${workspaceDir}/${this.safeSkillDirName(name)}`;
       const markerPath = `${skillDir}/.prepared`;
       const archivePath = `${skillDir}/skill.zip`;
-      const quotedArchivePath = this.shellQuote(archivePath);
-      const quotedDir = this.shellQuote(skillDir);
-      const quotedMarkerPath = this.shellQuote(markerPath);
-      const quotedUrl = this.shellQuote(zipUrl);
+      const quotedArchivePath = shellQuote(archivePath);
+      const quotedDir = shellQuote(skillDir);
+      const quotedMarkerPath = shellQuote(markerPath);
+      const quotedUrl = shellQuote(zipUrl);
 
       return `if [ ! -f ${quotedMarkerPath} ]; then rm -rf ${quotedDir} && mkdir -p ${quotedDir} && curl -fsSL ${quotedUrl} -o ${quotedArchivePath} && unzip -q ${quotedArchivePath} -d ${quotedDir} && printf prepared > ${quotedMarkerPath}; fi`;
     });
 
     return [
-      `mkdir -p ${this.shellQuote(SKILL_ARCHIVE_CACHE_DIR)}`,
+      `mkdir -p ${shellQuote(SKILL_ARCHIVE_CACHE_DIR)}`,
       `mkdir -p ${quotedWorkspaceDir}`,
       ...setupCommands,
     ].join(' && ');
@@ -461,10 +466,6 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
 
   private safeSkillDirName(name: string) {
     return name.replaceAll(/[^\w.-]/g, '-');
-  }
-
-  private shellQuote(value: string) {
-    return `'${value.replaceAll("'", "'\\''")}'`;
   }
 
   private async writeLocalFile(params: Record<string, unknown>): Promise<SandboxCallToolResult> {
@@ -493,41 +494,16 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
     path: string;
     timeoutMs: number;
   }): Promise<SandboxCallToolResult> {
-    const init = await this.runJsonScript(
-      prepareWriteFileScript,
-      { createDirectories, path },
-      timeoutMs,
-    );
-
-    if (!init.success) {
-      return init;
+    try {
+      const bytesWritten = await writeFileInShell(this.shell(timeoutMs), {
+        content,
+        createDirectories,
+        path,
+      });
+      return { result: { bytesWritten, success: true }, success: true };
+    } catch (error) {
+      return this.errorResult((error as Error).message);
     }
-
-    const bytes = Buffer.from(content);
-    let bytesWritten = 0;
-
-    for (let offset = 0; offset < bytes.length; offset += WRITE_FILE_CHUNK_BYTES) {
-      const chunk = bytes.subarray(offset, offset + WRITE_FILE_CHUNK_BYTES).toString('base64');
-      const append = await this.runJsonScript(
-        appendWriteFileChunkScript,
-        { chunk, path },
-        timeoutMs,
-      );
-
-      if (!append.success) {
-        return append;
-      }
-
-      bytesWritten += Number(append.result?.bytesWritten || 0);
-    }
-
-    return {
-      result: {
-        bytesWritten,
-        success: true,
-      },
-      success: true,
-    };
   }
 
   private async getCommandOutput(params: Record<string, unknown>): Promise<SandboxCallToolResult> {
@@ -578,14 +554,24 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
     };
   }
 
-  private async runJsonScript(
+  private shell(timeoutMs: number): ShellExec {
+    return (command) => this.execTerminal(command, timeoutMs);
+  }
+
+  /** Python where the image has it, the shell where not. */
+  private async runFileTool(
+    tool: ShellFileTool,
     script: string,
     params: Record<string, unknown>,
-    timeoutMs = this.timeout(params),
   ): Promise<SandboxCallToolResult> {
+    const timeoutMs = this.timeout(params);
     const encoded = Buffer.from(JSON.stringify(params)).toString('base64');
     const command = `python3 - <<'PY'\n${script}\nmain('${encoded}')\nPY`;
     const terminal = await this.execTerminal(command, timeoutMs);
+
+    if (terminal.exit_code === COMMAND_NOT_FOUND) {
+      return runShellFileTool(this.shell(timeoutMs), tool, params);
+    }
 
     if (terminal.exit_code !== 0) {
       return {
@@ -754,26 +740,6 @@ def main(encoded):
         'totalCharCount': len(text),
         'totalLineCount': len(lines),
     })
-`;
-
-const prepareWriteFileScript = `${scriptPrelude}
-def main(encoded):
-    args = load_args(encoded)
-    path = Path(args.get('path'))
-    if args.get('createDirectories'):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b'')
-    emit({'success': True})
-`;
-
-const appendWriteFileChunkScript = `${scriptPrelude}
-def main(encoded):
-    args = load_args(encoded)
-    path = Path(args.get('path'))
-    chunk = base64.b64decode(args.get('chunk') or '')
-    with path.open('ab') as file:
-        file.write(chunk)
-    emit({'bytesWritten': len(chunk), 'success': True})
 `;
 
 const editFileScript = `${scriptPrelude}
