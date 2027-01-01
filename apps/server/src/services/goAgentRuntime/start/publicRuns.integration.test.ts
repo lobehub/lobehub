@@ -232,8 +232,9 @@ describe.skipIf(!redisUrl)('runs of the public API on both engines', () => {
         const { id } = parts.at(-1)!;
         const answer = await call('POST', `/${id}/interventions/${interventionId}`, body);
         expect(answer.interventionId).toBe(interventionId);
-        // Whoever goes on to wait for the first one does not get the old state again.
-        expect((await getRun(id)).status).not.toBe('waiting_for_human');
+        // Whoever reads the first one again is not asked the same. It may wait for another call by now.
+        const { items } = await call('GET', `/${id}/interventions`);
+        expect(items.map((item: { id: string }) => item.id)).not.toContain(interventionId);
         expect(answer.continuedByRunId === id).toBe(engine === 'go-v1');
         expect((await getRun(id)).continuedByRunId).toBe(
           engine === 'go-v1' ? null : answer.continuedByRunId,
