@@ -92,6 +92,11 @@ public final class DesktopPublisher: @unchecked Sendable {
   var sentPhones: [AndroidEntry]?
   var aimd = AimdController(Bitrate.profile(.display, link: nil))
   var link: StreamLink?
+  /// The ceiling the usual pacing is taken from, the rate last given to the pacer, and the
+  /// viewer's keyframe requests held back while an IDR still leaves it.
+  private var pacingCeiling = 0
+  private var pacing: Double?
+  private let keyframes = KeyframeGate()
   private var lastEncoderReportMs = -Double.infinity
   var closed = false
   /// The viewer's sound switch, once it has used it; until then the desktop has sound.
@@ -122,7 +127,12 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.onControl = { [weak self] message in self?.queue.async { self?.onControl(message) } }
     session.onInput = { [weak self] message in self?.queue.async { self?.applyInput(message) } }
     session.onStats = { [weak self] report in self?.queue.async { self?.onStats(report) } }
-    session.onKeyframeRequest = { [weak self] in self?.queue.async { self?.active?.capture.requestKeyframe() } }
+    session.onKeyframeRequest = { [weak self] in
+      self?.queue.async {
+        guard let self, self.keyframes.admits(nowMs: DispatchTime.now().uptimeNanoseconds.ms) else { return }
+        self.active?.capture.requestKeyframe()
+      }
+    }
     windowStreams = WindowStreams(session: session, queue: queue)
     windowStreams.onMainShare = { [weak self] bitrate in self?.active?.capture.setBitrate(bitrate) }
     windowStreams.onWindowsChanged = { [weak self] titles in
@@ -430,8 +440,9 @@ public final class DesktopPublisher: @unchecked Sendable {
     let selected = SelectedOnce(session: session, codec: codec, source: source)
     let capture = try ScreenCapture(
       target: target, width: size.width, height: size.height, codec: codec, bitrate: aimd.current,
-      onFrame: { [session] frame in
+      onFrame: { [session, keyframes] frame in
         selected.announce(width: frame.width, height: frame.height)
+        if frame.key { keyframes.sent(keyframeBytes: frame.data.count, nowMs: DispatchTime.now().uptimeNanoseconds.ms) }
         session.sendVideo(frame.data, codec: codec, paramSets: frame.key ? frame.paramSets : [], captureUs: frame.captureUs)
       },
       onStopped: { [weak self] message in self?.queue.async { self?.captureStopped(source, message) } },
@@ -609,8 +620,16 @@ public final class DesktopPublisher: @unchecked Sendable {
     let limits = Bitrate.limit(Bitrate.profile(.display, link: link),
                                to: Bitrate.relayedCeiling(link: link, maxBitrate: quality.maxBitrate,
                                                           relayMbps: options.relayBitrateMbps))
-    session.setPacing(bitsPerSecond: Bitrate.pacing(link: link, maxBitrate: limits.max))
+    pacingCeiling = limits.max
+    pace(Bitrate.pacing(link: link, maxBitrate: limits.max))
     return limits
+  }
+
+  private func pace(_ bitsPerSecond: Double) {
+    guard Bitrate.repace(applied: pacing, to: bitsPerSecond) else { return }
+    pacing = bitsPerSecond
+    session.setPacing(bitsPerSecond: bitsPerSecond)
+    keyframes.setPacing(bitsPerSecond)
   }
 
   private func onStats(_ report: StatsReport) {
@@ -621,6 +640,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     let desktop = active?.source.kind == .display || active?.source.kind == .window
     let bytes = link == .lan && desktop && windowStreams.isEmpty ? capture?.takeFeedbackBytes() : nil
     let action = aimd.update(report, lanDesktopBytes: bytes, nowMs: now)
+    pace(Bitrate.pacing(link: link, maxBitrate: pacingCeiling, lossBitrate: aimd.lossBitrate(nowMs: now)))
     if windowStreams.isEmpty {
       active?.capture.setBitrate(action.bitrate)
       if action.refresh { capture?.refreshEncoder() }

@@ -51,6 +51,23 @@ public enum Bitrate {
   public static func pacing(link: StreamLink?, maxBitrate: Int = 0) -> Double {
     Swift.max(link == .lan ? 250_000_000 : 60_000_000, Double(maxBitrate) * pacingHeadroom)
   }
+
+  /// How fast packets may leave: the path's rate, so an IDR goes out in a few ms, except while loss
+  /// is recent. Then a multiple of the target: behind a bottleneck with a shallow queue an IDR sent
+  /// at 250 Mbps overflows it, the viewer asks for another, and that one overflows it too, however
+  /// low the target goes.
+  public static func pacing(link: StreamLink?, maxBitrate: Int, lossBitrate: Int?) -> Double {
+    let usual = pacing(link: link, maxBitrate: maxBitrate)
+    guard let lossBitrate else { return usual }
+    return Swift.min(usual, Double(lossBitrate) * pacingHeadroom)
+  }
+
+  /// Whether a new pacing rate is worth a new pacer, which starts with an empty queue: only when it
+  /// moves by a quarter or more.
+  public static func repace(applied: Double?, to next: Double) -> Bool {
+    guard let applied else { return true }
+    return next >= applied * 1.25 || next <= applied / 1.25
+  }
 }
 
 /// What the viewer's receiver reports say about the path.
@@ -114,6 +131,8 @@ public struct AimdController: Sendable {
   /// clock drift between the Macs and slow shifts in encoding time are forgotten.
   private static let queueWindowMs = 5000.0
   private static let queuedReportsToCut = 3
+  /// How long after the last lossy report the pacer follows the target.
+  private static let lossMemoryMs = 10_000.0
 
   private var desktopLoad = DesktopLoad()
   private var lastRefreshMs = -Double.infinity
@@ -122,6 +141,7 @@ public struct AimdController: Sendable {
   private var lastUpdateMs: Double?
   private var lastDecreaseMs = -Double.infinity
   private var lastCut: (at: Double, gaps: Double?, rise: Double?)?
+  private var lastLossMs = -Double.infinity
   private var risingReports = 0
   /// The delay summed from the reports' gradients, its lows over the last few seconds (oldest
   /// first, each lower than the next), and how many reports in a row it stood over the limit.
@@ -143,6 +163,11 @@ public struct AimdController: Sendable {
   }
 
   public var current: Int { Int(bitrate.rounded()) }
+
+  /// The target while loss is recent, for the pacer to follow; nil on a clean path.
+  public func lossBitrate(nowMs: Double) -> Int? {
+    nowMs - lastLossMs < Self.lossMemoryMs ? current : nil
+  }
 
   func report(link: StreamLink?, nowMs: Double) -> ControlMessage.EncoderReport {
     var report = ControlMessage.EncoderReport(bitrate: current, link: link)
@@ -186,6 +211,7 @@ public struct AimdController: Sendable {
     let total = Double(signal.lost) + Double(signal.receivedPackets)
     let gapFraction = total > 0 ? Double(signal.lost) / total : 0
     let lossy = gapFraction > Self.lossThreshold
+    if lossy { lastLossMs = nowMs }
     risingReports = signal.delayGradientMs > Self.risingDelayMs ? risingReports + 1 : 0
     var delayCut = risingReports >= 2
     if let queueLimitMs {
