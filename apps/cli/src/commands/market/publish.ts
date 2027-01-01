@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import {
   getRequestedPluginOverrides,
+  getUnconfirmedPluginOverrides,
   hasUrlCredentials,
   type PluginOverrideKey,
   publicMcpEndpointSchema,
@@ -133,11 +134,7 @@ const validatePublicEndpointFlag = (value?: string): string | undefined => {
 const stripUndefinedFields = <T extends Record<string, unknown>>(obj: T): T =>
   Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined)) as T;
 
-const assertServerAppliedOverrides = (requested: PluginOverrideKey[], response: unknown): void => {
-  if (requested.length === 0) return;
-  const rawApplied = (response as { appliedOverrides?: unknown } | null)?.appliedOverrides;
-  const applied = Array.isArray(rawApplied) ? new Set(rawApplied) : new Set();
-  const missing = requested.filter((key) => !applied.has(key));
+const assertServerAppliedOverrides = (missing: PluginOverrideKey[]): void => {
   if (missing.length > 0) {
     throw new Error(
       `The server responded without confirming manifest override(s): ${missing.join(', ')}. ` +
@@ -532,10 +529,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         );
       }
       const requestedOverrides = getRequestedPluginOverrides(rawManifest);
-      if (
-        requestedOverrides.length > 0 &&
-        !(ownPlugins as { supportsManifestOverrides?: boolean }).supportsManifestOverrides
-      ) {
+      if (requestedOverrides.length > 0 && !ownPlugins.supportsManifestOverrides) {
         throw new Error(
           `This server does not support manifest overrides (${requestedOverrides.join(', ')}) yet. ` +
             'Upgrade the server before applying these fields.',
@@ -610,6 +604,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
           mode,
           previousStatus: ownedPlugin?.status ?? null,
           previousVersion,
+          ...(requestedOverrides.length > 0 && { requestedOverrides }),
           version: manifest.version,
           warnings: validation.warnings,
         };
@@ -656,7 +651,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
 
       if (payload.mode === 'first') {
         const created = await client.market.mcp.publishPlugin.mutate(payload.input);
-        assertServerAppliedOverrides(requestedOverrides, created);
+        assertServerAppliedOverrides(getUnconfirmedPluginOverrides(requestedOverrides, created));
         publishResult = { ...created, mode: 'first' };
         workflowRunId = created.workflowRunId;
 
@@ -670,7 +665,7 @@ export function registerMarketMcpPublishCommands(mcp: Command, deps: MarketPubli
         }
       } else {
         const updated = await client.market.mcp.publishPluginVersion.mutate(payload.input);
-        assertServerAppliedOverrides(requestedOverrides, updated);
+        assertServerAppliedOverrides(getUnconfirmedPluginOverrides(requestedOverrides, updated));
         publishResult = { ...updated, mode: 'update', previousVersion };
 
         if (!jsonMode) {

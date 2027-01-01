@@ -1,6 +1,7 @@
 import {
   getGithubPublishScopes,
   getRequestedPluginOverrides,
+  getUnconfirmedPluginOverrides,
   GITHUB_PRIVATE_REPO_SCOPE,
   GITHUB_PUBLISHER_PROVIDER_ID,
   type PluginOverrideKey,
@@ -125,11 +126,7 @@ const marketPersonalProcedure = authedProcedure
     });
   });
 
-const assertMarketAppliedOverrides = (requested: PluginOverrideKey[], response: unknown): void => {
-  if (requested.length === 0) return;
-  const rawApplied = (response as { appliedOverrides?: unknown } | null)?.appliedOverrides;
-  const applied = Array.isArray(rawApplied) ? new Set(rawApplied) : new Set();
-  const missing = requested.filter((key) => !applied.has(key));
+const assertMarketAppliedOverrides = (missing: PluginOverrideKey[]): void => {
   if (missing.length > 0) {
     throw new TRPCError({
       code: 'PRECONDITION_FAILED',
@@ -293,7 +290,9 @@ export const mcpRouter = router({
 
       try {
         const result = await ctx.marketService.publishPlugin(input);
-        assertMarketAppliedOverrides(getRequestedPluginOverrides(input), result);
+        assertMarketAppliedOverrides(
+          getUnconfirmedPluginOverrides(getRequestedPluginOverrides(input), result),
+        );
         return result;
       } catch (error) {
         log('Error publishing plugin: %O', error);
@@ -308,7 +307,9 @@ export const mcpRouter = router({
 
       try {
         const result = await ctx.marketService.publishPluginVersion(input.identifier, input.data);
-        assertMarketAppliedOverrides(getRequestedPluginOverrides(input.data), result);
+        assertMarketAppliedOverrides(
+          getUnconfirmedPluginOverrides(getRequestedPluginOverrides(input.data), result),
+        );
         return result;
       } catch (error) {
         log('Error publishing plugin version: %O', error);

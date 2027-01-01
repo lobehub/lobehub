@@ -529,6 +529,24 @@ ${key} = "${gitUrl}"
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('manifest overrides'));
     });
 
+    it('distinguishes clearing the endpoint from leaving it untouched in a JSON dry run', async () => {
+      for (const cloudEndpoint of [undefined, null]) {
+        const dir = await setupPublish({ artifacts: null, cloudEndpoint }, true);
+        mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({
+          data: [{ identifier: 'acme-mcp', latestVersion: '1.0.0', status: 'published' }],
+          supportsManifestOverrides: true,
+          supportsPublishing: true,
+        });
+
+        await run('mcp', 'publish', '--dir', dir, '--dry-run', '--json');
+
+        expect(JSON.parse(String(consoleSpy.mock.calls.at(-1)?.[0])).requestedOverrides).toEqual(
+          cloudEndpoint === null ? ['artifacts', 'cloudEndpoint'] : ['artifacts'],
+        );
+      }
+      expect(mockPersonalClient.market.mcp.publishPluginVersion.mutate).not.toHaveBeenCalled();
+    });
+
     it('fails without printing success when server omits appliedOverrides on a mixed-pod publish', async () => {
       const dir = await setupPublish({ deploymentOptions: [] }, true);
       mockPersonalClient.market.mcp.listOwnPlugins.query.mockResolvedValue({

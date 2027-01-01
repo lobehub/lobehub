@@ -573,8 +573,7 @@ export const publishPluginInputSchema = pluginPublishDataSchema.extend({
   localizations: z.array(firstLocalizationSchema).superRefine(uniqueLocales).optional(),
 });
 
-export const pluginOverrideKeySchema = z.enum(['artifacts', 'cloudEndpoint', 'deploymentOptions']);
-export type PluginOverrideKey = z.infer<typeof pluginOverrideKeySchema>;
+export type PluginOverrideKey = 'artifacts' | 'cloudEndpoint' | 'deploymentOptions';
 
 export const getRequestedPluginOverrides = (manifest: {
   artifacts?: unknown;
@@ -586,6 +585,15 @@ export const getRequestedPluginOverrides = (manifest: {
   if (manifest.cloudEndpoint === null) keys.push('cloudEndpoint');
   if (manifest.deploymentOptions !== undefined) keys.push('deploymentOptions');
   return keys;
+};
+
+// Both hops can reach an older server during a rolling upgrade. Only explicit receipts count.
+export const getUnconfirmedPluginOverrides = (
+  requested: PluginOverrideKey[],
+  response: { appliedOverrides?: PluginOverrideKey[] },
+) => {
+  const applied = response?.appliedOverrides;
+  return Array.isArray(applied) ? requested.filter((key) => !applied.includes(key)) : requested;
 };
 
 export const publishPluginVersionInputSchema = z.object({
