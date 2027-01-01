@@ -13713,6 +13713,8 @@ components:
           type: string
         message:
           type: string
+        liveSteer:
+          type: boolean
         messageId:
           type: string
         operationId:

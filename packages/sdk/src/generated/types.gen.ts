@@ -4382,6 +4382,7 @@ export type TaskRunStarted = {
     historyRev?: number;
     memberOperationId?: string;
     message: string;
+    liveSteer?: boolean;
     messageId?: string;
     /**
      * The started run; follow it with `GET /runs/{id}`.

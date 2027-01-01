@@ -61,10 +61,11 @@ export const probeAgentRunRuntimes = async (
 /** How a connected device runs one Codex turn. */
 export type CodexDeviceRuntime =
   /** Keep the existing `codex exec` path and its transcript recovery. */
-  | { kind: 'exec' }
+  | { appServerLabEnabled?: boolean; kind: 'exec' }
   /** The turn must not run; the caller settles it as a dispatch error. */
   | { kind: 'error'; message: string }
   | {
+      appServerLabEnabled: true;
       /** Extra `lh hetero exec` wrapper flags. */
       args: string[];
       kind: 'native';
@@ -111,16 +112,18 @@ export const resolveCodexDeviceRuntime = async (
 
   // Codex topics keep `codex exec` by default. The app-server runtime is opt-in through
   // the same Labs preference Desktop local runs use; it records native turn IDs.
-  if (!nativeAuth || !(await params.isAppServerLabEnabled())) return { kind: 'exec' };
+  const appServerLabEnabled = nativeAuth && (await params.isAppServerLabEnabled());
+  if (!appServerLabEnabled) return { appServerLabEnabled: false, kind: 'exec' };
   // `codex exec` accepts options (e.g. `--profile`) the native thread contract cannot
   // represent; the device handle rejects them, so keep those configurations on exec.
   const unsupported = getCodexAppServerUnsupportedArgs([...(params.agentArgs ?? [])], {
     resume: params.resume,
   });
-  if (unsupported.length > 0) return { kind: 'exec' };
+  if (unsupported.length > 0) return { appServerLabEnabled, kind: 'exec' };
   const runtimes = await params.querySupportedRuntimes();
-  if (!runtimes?.includes(CODEX_APP_SERVER_RUNTIME)) return { kind: 'exec' };
+  if (!runtimes?.includes(CODEX_APP_SERVER_RUNTIME)) return { appServerLabEnabled, kind: 'exec' };
   return {
+    appServerLabEnabled: true,
     args: ['--codex-app-server'],
     kind: 'native',
     supportsCollaborationMode: runtimes.includes(CODEX_COLLABORATION_MODE_RUNTIME),

@@ -159,6 +159,8 @@ export const dispatchToCliDevice = async (
      * run it has not been told about yet.
      */
     isStopped?: () => Promise<boolean>;
+    /** Reports the runtime-resolved steer capability for this run (e.g. Codex app-server vs exec). */
+    onResolvedLiveSteer?: (liveSteer: boolean) => void;
     prepared: PreparedHeteroRun;
     /** Why the managed device woken for this run is not online, when it is not. */
     wakeFailure?: ManagedDeviceWakeFailureReason;
@@ -172,6 +174,7 @@ export const dispatchToCliDevice = async (
     heteroType,
     heterogeneousProvider,
     isStopped,
+    onResolvedLiveSteer,
     prepared,
     wakeFailure,
   } = params;
@@ -628,6 +631,7 @@ export const dispatchToCliDevice = async (
     : codexRuntime.kind === 'native'
       ? codexRuntime
       : undefined;
+  if (heteroType === 'codex') onResolvedLiveSteer?.(Boolean(nativeCodex));
   const collaborationMode = forDeviceRuntime(heteroParams.collaborationMode, {
     native: !!nativeCodex,
     supportsCollaborationMode: !!nativeCodex?.supportsCollaborationMode,
@@ -763,6 +767,13 @@ export const dispatchToCliDevice = async (
         deviceId: dispatchDeviceId,
         deviceWorkspaceId: dispatchWorkspaceId,
         heteroType,
+        ...(heteroType === 'codex' && {
+          liveSteer: Boolean(nativeCodex),
+          steerScope: {
+            ...(heterogeneousProvider?.authMode && { authMode: heterogeneousProvider.authMode }),
+            codexAppServer: useHostedLogin ? true : Boolean(codexRuntime.appServerLabEnabled),
+          },
+        }),
       }),
     );
     // A background sub-agent outlives its parent's marker; keep the route

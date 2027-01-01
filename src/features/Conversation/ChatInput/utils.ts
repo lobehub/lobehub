@@ -38,6 +38,7 @@ export const getQueuedHintKey = ({
   count,
   mode,
   restartsRun,
+  steerUnsupported,
   waitsForRunEnd,
 }: {
   count: number;
@@ -48,6 +49,13 @@ export const getQueuedHintKey = ({
    * the queue stops it and starts the next turn instead of waiting.
    */
   restartsRun?: boolean;
+  /**
+   * Whether the running agent is confirmed unable to take a steer mid-run.
+   * When `waitsForRunEnd` is true but this is false (capability still unknown,
+   * e.g. a deferred Codex/Devin first turn before its first `stream_start`),
+   * omit the hint instead of falsely claiming steer is unsupported.
+   */
+  steerUnsupported?: boolean;
   waitsForRunEnd: boolean;
 }) => {
   const merged = count > 1;
@@ -58,8 +66,10 @@ export const getQueuedHintKey = ({
   // Steer: joins the running turn, unless this run cannot take one mid-run.
   if (restartsRun)
     return merged ? 'inputQueue.steerRestartMergeHint' : 'inputQueue.steerRestartHint';
-  if (waitsForRunEnd)
+  if (waitsForRunEnd) {
+    if (steerUnsupported === false) return undefined;
     return merged ? 'inputQueue.steerUnsupportedMergeHint' : 'inputQueue.steerUnsupportedHint';
+  }
   return merged ? 'inputQueue.steerMergeHint' : 'inputQueue.steerHint';
 };
 

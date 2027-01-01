@@ -48,20 +48,41 @@ describe('getQueuedHintKey by Follow-up behavior', () => {
   });
 
   it('says a run that cannot take a steer queues it until the end', () => {
-    expect(getQueuedHintKey({ count: 1, mode: 'steer', waitsForRunEnd: true })).toBe(
-      'inputQueue.steerUnsupportedHint',
-    );
-    expect(getQueuedHintKey({ count: 2, mode: 'steer', waitsForRunEnd: true })).toBe(
-      'inputQueue.steerUnsupportedMergeHint',
-    );
+    expect(
+      getQueuedHintKey({ count: 1, mode: 'steer', steerUnsupported: true, waitsForRunEnd: true }),
+    ).toBe('inputQueue.steerUnsupportedHint');
+    expect(
+      getQueuedHintKey({ count: 2, mode: 'steer', steerUnsupported: true, waitsForRunEnd: true }),
+    ).toBe('inputQueue.steerUnsupportedMergeHint');
+  });
+
+  it('omits the unsupported hint while steer capability is still unknown', () => {
+    expect(
+      getQueuedHintKey({ count: 1, mode: 'steer', steerUnsupported: false, waitsForRunEnd: true }),
+    ).toBeUndefined();
+    expect(
+      getQueuedHintKey({ count: 2, mode: 'steer', steerUnsupported: false, waitsForRunEnd: true }),
+    ).toBeUndefined();
   });
 
   it('says a run that cannot take a steer is stopped and restarted, when that is on', () => {
     expect(
-      getQueuedHintKey({ count: 1, mode: 'steer', restartsRun: true, waitsForRunEnd: true }),
+      getQueuedHintKey({
+        count: 1,
+        mode: 'steer',
+        restartsRun: true,
+        steerUnsupported: true,
+        waitsForRunEnd: true,
+      }),
     ).toBe('inputQueue.steerRestartHint');
     expect(
-      getQueuedHintKey({ count: 2, mode: 'steer', restartsRun: true, waitsForRunEnd: true }),
+      getQueuedHintKey({
+        count: 2,
+        mode: 'steer',
+        restartsRun: true,
+        steerUnsupported: true,
+        waitsForRunEnd: true,
+      }),
     ).toBe('inputQueue.steerRestartMergeHint');
   });
 });

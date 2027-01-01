@@ -133,6 +133,8 @@ export const dispatchBrainHandRun = async (
     cliDeviceWorkspaceId?: string;
     handPlan: ExecutionPlan;
     heteroType: HeteroDispatchInput['heteroType'];
+    /** Reports the runtime-resolved steer capability for this run. */
+    onResolvedLiveSteer?: (liveSteer: boolean) => void;
     prepared: PreparedHeteroRun;
     /** Pre-resolved wakeable managed Hand target from `index.ts` when `handPlan.kind === 'device-wakeable'`. */
     wakeableHandDevice?: ManagedDeviceTarget;
@@ -145,9 +147,12 @@ export const dispatchBrainHandRun = async (
     cliDeviceWorkspaceId,
     handPlan,
     heteroType,
+    onResolvedLiveSteer,
     prepared,
     wakeableHandDevice,
   } = params;
+  // Brain-hand runs Codex via `codex exec` (no `--codex-app-server`), which cannot steer live.
+  if (heteroType === 'codex') onResolvedLiveSteer?.(false);
   const {
     agentSystemContext,
     bareRuntime,

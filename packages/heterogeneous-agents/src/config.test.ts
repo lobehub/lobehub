@@ -4,8 +4,9 @@ import {
   buildHeterogeneousAgentAuthRequiredError,
   buildHeterogeneousAgentCliNotFoundError,
   getHeterogeneousAgentConfig,
-  isExternalAgentType,
+  getHeterogeneousAgentSteerCapability,
   getHeterogeneousAgentUpdate,
+  isExternalAgentType,
   isHeterogeneousAgentAuthRequired,
   resolveHeterogeneousAgentCommand,
   usesHeterogeneousAgentSystemRole,
@@ -133,5 +134,18 @@ describe('heterogeneous agent config', () => {
     expect(usesHeterogeneousAgentSystemRole('claude-code')).toBe(true);
     expect(usesHeterogeneousAgentSystemRole('codex')).toBe(false);
     expect(usesHeterogeneousAgentSystemRole(undefined)).toBe(false);
+  });
+
+  it('classifies each agent harness steer capability', () => {
+    expect(getHeterogeneousAgentSteerCapability(null)).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability(undefined)).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('claude-code')).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('antigravity')).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('codex')).toBe('runtime');
+    expect(getHeterogeneousAgentSteerCapability('devin')).toBe('runtime');
+    expect(getHeterogeneousAgentSteerCapability('opencode')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('qoder')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('openclaw')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('unknown')).toBe('unsupported');
   });
 });
