@@ -5,7 +5,10 @@ import {
   ToolResultSection,
 } from '@lobechat/shared-tool-ui/tool-result';
 import type { ReadFileState } from '@lobechat/tool-runtime';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- shiki's highlighted pre / code / .line spans take no className
 import { ActionIcon, createStaticStyles, Flexbox, Markdown, SyntaxHighlighter } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ExternalLink, FolderOpen, SquareArrowOutUpRight } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import React, { memo, useMemo } from 'react';
@@ -15,23 +18,18 @@ import { InlineHtmlPreview, isHtmlFile } from '@/components/HtmlPreview';
 import { useOpenEditedFile } from '@/features/Conversation/Messages/EditedFilesCard/useOpenEditedFile';
 
 import { stripFinalLineTerminator } from './buildReadFileState';
+import { readFileCardMarker } from './markers.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  actions: css`
-    cursor: pointer;
-    color: ${cssVar.colorTextTertiary};
-    opacity: 0;
-    transition: opacity 0.2s ${cssVar.motionEaseInOut};
-  `,
-  container: css`
-    .local-file-actions {
-      opacity: 0;
-    }
+const styles = stylex.create({
+  actions: {
+    cursor: 'pointer',
+    color: cssVar.colorTextTertiary,
+    opacity: { default: 0, [stylex.when.ancestor(':hover', readFileCardMarker)]: 1 },
+    transition: `opacity 0.2s ${cssVar.motionEaseInOut}`,
+  },
+});
 
-    &:hover .local-file-actions {
-      opacity: 1;
-    }
-  `,
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   // Gutter drawn with a CSS counter on shiki's `.line` spans, so the numbers
   // never get copied along with the code. `&&` outranks the highlighter's own
   // `.line` padding.
@@ -126,7 +124,7 @@ const ReadFileView = memo<ReadFileViewProps>(
     const displayPath = displayRelativePath ? displayRelativePath(path) : path;
 
     const actions = (openInPanel || handleOpenFile || handleOpenFolder) && (
-      <Flexbox horizontal className={`${styles.actions} local-file-actions`} flex={'none'} gap={2}>
+      <Flexbox horizontal className={stylex.props(styles.actions).className} flex={'none'} gap={2}>
         {openInPanel && (
           <ActionIcon
             icon={SquareArrowOutUpRight}
@@ -159,10 +157,10 @@ const ReadFileView = memo<ReadFileViewProps>(
 
     // The inspector header already names the file, so the card only carries its path.
     return (
-      <ToolResult className={styles.container}>
+      <ToolResult className={stylex.props(readFileCardMarker).className}>
         <ToolResultSection
-          flush={isHtml}
           action={actions}
+          flush={isHtml}
           label={<span title={path}>{displayPath}</span>}
           maxHeight={isHtml ? false : undefined}
         >
@@ -176,7 +174,7 @@ const ReadFileView = memo<ReadFileViewProps>(
             // The bare highlighter: `Highlighter` trims its input, which would
             // strip the first line's indentation and misalign the gutter.
             <SyntaxHighlighter
-              className={styles.lineNumbers}
+              className={fallback.lineNumbers}
               language={fileType || 'text'}
               style={lineNumberVars}
               variant={'borderless'}
