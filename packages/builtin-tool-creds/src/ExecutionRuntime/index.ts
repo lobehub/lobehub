@@ -5,7 +5,7 @@ import {
 } from '@lobechat/const';
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 
-import { buildInjectCredsResult } from '../injectResult';
+import { buildInjectCredsFailure, buildInjectCredsOutcome } from '../injectResult';
 import { buildRequestCredsInputResult } from '../requestCredsInput';
 import type {
   ConnectComposioServiceParams,
@@ -52,6 +52,7 @@ export interface ICredsService {
     };
     /** Environment variable names each key injected (names only, never values). */
     envVarsByKey?: Record<string, string[]>;
+    error?: unknown;
     notFound?: string[];
     success: boolean;
     unsupportedInSandbox?: string[];
@@ -252,29 +253,9 @@ export class CredsExecutionRuntime {
         userId,
       });
 
-      const summary = buildInjectCredsResult(args.keys, result);
-
-      return {
-        content: summary.content,
-        state: {
-          credentials: summary.credentials,
-          envVarsByKey: summary.envVarsByKey,
-          injected: summary.injected,
-          notFound: summary.notFound,
-          success: summary.notFound.length === 0,
-          unsupportedInSandbox: summary.unsupportedInSandbox,
-        },
-        success: true,
-      };
+      return buildInjectCredsOutcome(args.keys, result);
     } catch (error) {
-      return {
-        content: `Failed to inject credentials: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error: {
-          message: error instanceof Error ? error.message : 'Failed to inject credentials',
-          type: 'InjectCredentialsFailed',
-        },
-        success: false,
-      };
+      return buildInjectCredsFailure(error, args.keys);
     }
   }
 

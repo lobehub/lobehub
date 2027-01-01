@@ -24,6 +24,12 @@ import {
   redactResultForEvents,
 } from '../utils';
 import {
+  getCredentialInjectionBlock,
+  isCredentialGuardedTool,
+  isCredentialInjectionCall,
+  updateFailedCredentialInjections,
+} from '../utils/credentialInjectionGuard';
+import {
   applyAgentFileDiscovery,
   createAgentFileBatchSeen,
   hasSkillsTool,
@@ -455,8 +461,12 @@ export const callTool =
     });
 
     try {
+      const credentialBlock = !replay.execution
+        ? getCredentialInjectionBlock(state.failedCredentialInjections, tool)
+        : undefined;
       const intercepted =
         replay.execution ??
+        credentialBlock ??
         (await raceToolAbort(
           () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
           host.operation.abortSignal,
@@ -588,6 +598,10 @@ export const callTool =
           { outcome: execution.result, tool },
         ]);
       }
+      newState.failedCredentialInjections = updateFailedCredentialInjections(
+        newState.failedCredentialInjections,
+        [{ outcome: execution.result, tool }],
+      );
       if (execution.resultPersisted) {
         newState.messages = await rereadMessages(host, state, {
           agentId: runContext.agentId,
@@ -773,10 +787,13 @@ export const callToolsBatch =
       ),
     );
 
+    const hasCredentialInjectInBatch = toolsCalling.some(isCredentialInjectionCall);
     for (const tool of toolsCalling) {
       if (
         !replays.get(tool.id)?.execution &&
         !tools.beforeToolCall &&
+        !getCredentialInjectionBlock(state.failedCredentialInjections, tool) &&
+        !(hasCredentialInjectInBatch && isCredentialGuardedTool(tool)) &&
         resolveToolSource(state, tool) === 'client' &&
         !tools.canRunClientTools
       )
@@ -848,6 +865,7 @@ export const callToolsBatch =
     // lane, so each reads the list (and streak) the previous one left behind —
     // through both `currentTodos` (server) and `stepContext.todos`, which the
     // client transport hands to the lobe-agent client executor.
+    let batchFailedCreds = state.failedCredentialInjections;
     let batchTodos: ReturnType<typeof normalizeTodosState>;
     // Streak per todo call in emission order: todo siblings before it extend
     // the history streak, any other call before it resets it.
@@ -893,8 +911,12 @@ export const callToolsBatch =
       });
 
       try {
+        const credentialBlock = !replays.get(tool.id)?.execution
+          ? getCredentialInjectionBlock(batchFailedCreds, tool)
+          : undefined;
         const intercepted =
           replays.get(tool.id)?.execution ??
+          credentialBlock ??
           (await raceToolAbort(
             () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
             host.operation.abortSignal,
@@ -936,6 +958,11 @@ export const callToolsBatch =
         if (countsAsError) outcomes.push({ outcome: execution.result, tool });
         const executionTime = executionResult.executionTime ?? 0;
         const isSuccess = executionResult.success;
+        if (isCredentialInjectionCall(tool)) {
+          batchFailedCreds = updateFailedCredentialInjections(batchFailedCreds, [
+            { outcome: execution.result, tool },
+          ]);
+        }
         if (isTodoCall) {
           const todos = normalizeTodosState(executionResult.state?.todos, nowIso());
           if (todos) batchTodos = todos;
@@ -1052,11 +1079,24 @@ export const callToolsBatch =
     // snapshot and keep only the last write, while each call reports success.
     // Each chain runs alongside everything else, so a read-only sibling never
     // waits on it.
-    await Promise.all(
-      planBatchLanes(state, toolsToExecute).map(async (lane) => {
-        for (const tool of lane) await runOne(tool);
-      }),
-    );
+    // Credential injection calls finish first so commands in the same batch
+    // either see the freshly injected credentials or are blocked immediately
+    // when injection fails (preventing silent fallback to stale local tokens).
+    const credentialInjectCalls = toolsToExecute.filter(isCredentialInjectionCall);
+    const remainingCalls =
+      credentialInjectCalls.length > 0
+        ? toolsToExecute.filter((tool) => !isCredentialInjectionCall(tool))
+        : toolsToExecute;
+
+    for (const tool of credentialInjectCalls) await runOne(tool);
+
+    if (remainingCalls.length > 0) {
+      await Promise.all(
+        planBatchLanes(state, remainingCalls).map(async (lane) => {
+          for (const tool of lane) await runOne(tool);
+        }),
+      );
+    }
 
     // Allowed client tools are waiting for the pause below to hand them to the
     // client; they have not launched any work. Once the operation
@@ -1081,6 +1121,7 @@ export const callToolsBatch =
 
     const newState = structuredClone(state);
     newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, outcomes);
+    newState.failedCredentialInjections = batchFailedCreds;
     // Work-registration intents produced by the tool executions, paired with
     // the cumulative cost as of their tool call so the version is inserted ONCE.
     const workRegistrations: ToolWorkRegistration[] = [];
