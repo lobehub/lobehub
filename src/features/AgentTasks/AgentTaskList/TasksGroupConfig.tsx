@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the Form's label nodes and their descendants have no slot
   createStaticStyles,
   Flexbox,
   Icon,
@@ -77,6 +78,7 @@ export const resolveOfferedViewMode = (
   viewModes: readonly TaskPanelViewMode[],
 ): TaskPanelViewMode => (viewModes.includes(viewMode) ? viewMode : 'list');
 
+/** The Form renders each item's <label> (and the nodes inside it) without a slot. */
 const styles = createStaticStyles(({ css, cssVar }) => {
   return {
     form: css`

@@ -429,7 +429,7 @@ const TaskSubtasks = memo(() => {
               <Tree
                 blockNode
                 defaultExpandAll
-                classNames={{ title: styles.subtaskTreeTitle }}
+                classNames={{ title: stylex.props(styles.subtaskTreeTitle).className }}
                 showLine={hasNestedSubtasks}
                 treeData={treeData}
                 styles={{
