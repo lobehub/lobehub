@@ -118,8 +118,8 @@ export interface ConsentRequest {
   confirmCode?: boolean;
   /** The person here is comparing digits: the viewer shows its own. */
   onCode: () => void;
-  /** What the viewer wants to see: the desktop (absent) or this Mac's Simulators. */
-  scope?: 'simulator';
+  /** What the viewer wants: the desktop (absent), this Mac's Simulators, or only to pair. */
+  scope?: 'pair' | 'simulator';
 }
 
 export interface ConsentAnswer {
@@ -308,6 +308,13 @@ export class PublisherController {
   }
 
   private onControl(message: ControlMessage) {
+    // A viewer that only pairs gets its answer and nothing else: no sources, no capture, no input.
+    if (this.hello?.purpose === 'pair') return;
+    if (message.type === 'hello' && message.purpose === 'pair') {
+      this.hello = message;
+      void this.pair();
+      return;
+    }
     if (message.type === 'hello') {
       this.hello = message;
       this.options.onPublishing?.(message.viewerName, undefined);
@@ -479,6 +486,23 @@ export class PublisherController {
     }
     this.desktopAllowed = answer.granted;
     return answer.granted;
+  }
+
+  /**
+   * The viewer only pairs: the person here compares the digits and allows it from now on. It gets
+   * its credential and the answer; nothing is listed or streamed, and the viewer closes the session.
+   */
+  private async pair() {
+    this.session.sendControl({ state: 'pending', type: 'consent' });
+    const answer = await this.options
+      .requestConsent(this.hello?.viewerName ?? '', undefined, {
+        onCode: () => this.session.sendControl({ state: 'confirm-code', type: 'consent' }),
+        scope: 'pair',
+      })
+      .catch(() => ({ granted: false }) as ConsentAnswer);
+    this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
+    if (answer.credential)
+      this.session.sendControl({ credential: answer.credential, type: 'unattended-credential' });
   }
 
   private async authorizeSimulators() {
