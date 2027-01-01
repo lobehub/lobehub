@@ -92,22 +92,47 @@ const WebhookCard = ({ fold, keyAction, webhook }: WebhookCardProps) => {
     </>
   );
 
-  const activeRoutes = webhook.routes?.filter((route) => route.enabled) ?? [];
+  const uniqueActiveTargets = (() => {
+    const seen = new Set<string>();
+    const list: Array<{
+      channelId: string;
+      channelTitle: string | null;
+      isDirect?: boolean;
+      threadId: string | null;
+      threadTitle: string | null;
+    }> = [];
+    if (webhook.branches?.length) {
+      for (const branch of webhook.branches) {
+        if (!branch.enabled) continue;
+        for (const target of branch.targets) {
+          if (target.enabled === false) continue;
+          const key = target.threadId ? `${target.channelId}:${target.threadId}` : target.channelId;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          list.push(target);
+        }
+      }
+    }
+    return list;
+  })();
+  const activeRouteCount = uniqueActiveTargets.length + (webhook.hiddenRouteCount ?? 0);
   const routeSummary =
-    activeRoutes.length === 1
-      ? activeRoutes[0].isDirect
-        ? t('builtins.builtin-webhook.render.deliversToDirect')
-        : deliveryLabel({
-            channelId: activeRoutes[0].channelId,
-            channelTitle: activeRoutes[0].channelTitle,
-            threadId: activeRoutes[0].threadId,
-            threadTitle: activeRoutes[0].threadTitle,
-          })
-      : activeRoutes.length > 1
-        ? t('builtins.builtin-webhook.render.deliversToChannels', { count: activeRoutes.length })
-        : !webhook.routes?.length
-          ? deliveryLabel(webhook.deliversTo)
-          : undefined;
+    activeRouteCount > 1
+      ? t('builtins.builtin-webhook.render.deliversToChannels', { count: activeRouteCount })
+      : uniqueActiveTargets.length === 1
+        ? uniqueActiveTargets[0].isDirect
+          ? t('builtins.builtin-webhook.render.deliversToDirect')
+          : deliveryLabel({
+              channelId: uniqueActiveTargets[0].channelId,
+              channelTitle: uniqueActiveTargets[0].channelTitle,
+              threadId: uniqueActiveTargets[0].threadId,
+              threadTitle: uniqueActiveTargets[0].threadTitle,
+            })
+        : activeRouteCount === 1
+          ? tAgent('webhook.route.target.hidden')
+          : !webhook.branches?.length
+            ? deliveryLabel(webhook.deliversTo)
+            : undefined;
 
   const row = (
     <ToolResultRow

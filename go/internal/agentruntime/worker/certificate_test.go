@@ -74,8 +74,8 @@ func TestWhoMayCallAWorker(t *testing.T) {
 // What the deployment sets, and what is wrong with less.
 func TestWhatACertificateReplaces(t *testing.T) {
 	good := Config{
-		Certificate: newPapers(t).of("agent-runtime"), Slots: 1,
-		RPCURL: "https://rpc.test", GatewayURL: "https://gate.test",
+		Certificate: newPapers(t).of("agent-runtime"),
+		RPCURL:      "https://rpc.test", GatewayURL: "https://gate.test",
 	}
 	ok(t, good.check())
 	tokens := func(c *Config) {

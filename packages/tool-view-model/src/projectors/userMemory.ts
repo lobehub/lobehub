@@ -28,3 +28,31 @@ export const searchUserMemoryProjector: ToolProjector = ({ pluginState }) => {
 
   return { content: null, pluginState: { resultCount }, storedPayloadNeededBy: 'render' };
 };
+
+/**
+ * `listUserMemories`.
+ *
+ * Same strategy as `searchUserMemoryProjector`: the collapsed chip needs only
+ * the layer, page metadata and item count, while the full `items` list is
+ * hydrated when the row expands.
+ */
+export const listUserMemoriesProjector: ToolProjector = ({ pluginState }) => {
+  if (!isRecord(pluginState)) return { content: null, storedPayloadNeededBy: 'render' };
+
+  const items = Array.isArray(pluginState.items) ? pluginState.items : [];
+  const resultCount =
+    typeof pluginState.resultCount === 'number' ? pluginState.resultCount : items.length;
+
+  return {
+    content: null,
+    pluginState: {
+      hasMore: pluginState.hasMore,
+      layer: pluginState.layer,
+      page: pluginState.page,
+      pageSize: pluginState.pageSize,
+      resultCount,
+      total: pluginState.total,
+    },
+    storedPayloadNeededBy: 'render',
+  };
+};

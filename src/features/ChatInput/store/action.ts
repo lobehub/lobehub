@@ -33,6 +33,7 @@ export interface Action {
   /** Drop a send queued for uploads and stop watching them (e.g. the composer unmounts). */
   cancelUploadQueuedSend: () => void;
   clearInputCompletionError: () => void;
+  /** Hide the notice. Suggestions stay paused, or the next failure would bring it right back. */
   dismissInputCompletionError: () => void;
   getJSONState: () => Record<string, any> | undefined;
   getMarkdownContent: () => string;
@@ -80,7 +81,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
   },
 
   dismissInputCompletionError: () => {
-    set({ inputCompletionError: undefined, inputCompletionErrorDismissed: false });
+    set({ inputCompletionErrorDismissed: true });
   },
 
   getJSONState: () => {

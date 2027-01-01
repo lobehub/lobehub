@@ -17,7 +17,7 @@ export interface Reply {
   /** Refuses the request with this status and the text as its message. */
   status?: number;
   text?: string;
-  /** What Claude thinks first, one block for each. */
+  /** What the model thinks first, one block for each. */
   thoughts?: string[];
   /** How long an answer in the format of Anthropic says it is. */
   tokens?: number;
@@ -194,32 +194,30 @@ const claude = ({ calls, text, thoughts, tokens }: Reply) => {
   return events.map((event) => [event.type as string, event] as const);
 };
 
-const gemini = ({ calls, text }: Reply) =>
-  [
-    {
-      candidates: [
-        {
-          content: {
-            parts: [
-              ...(text ? [{ text }] : []),
-              // The vendor signs the first call of an answer.
-              ...(calls ?? []).map(({ args, id, name }, index) => ({
-                functionCall: { args, name },
-                ...(index === 0 && {
-                  thoughtSignature: Buffer.from(`signed ${id}`).toString('base64'),
-                }),
-              })),
-            ],
-            role: 'model',
-          },
-          finishReason: 'STOP',
-          index: 0,
-        },
-      ],
-      modelVersion: 'served',
-      usageMetadata: { candidatesTokenCount: 5, promptTokenCount: 10, totalTokenCount: 15 },
-    },
+const gemini = ({ calls, text, thoughts }: Reply) => {
+  const signed = (what: string) => ({
+    thoughtSignature: Buffer.from(`signed ${what}`).toString('base64'),
+  });
+  const chunk = (parts: unknown[], end: Record<string, unknown> = {}) => ({
+    candidates: [{ content: { parts, role: 'model' }, index: 0, ...end }],
+    modelVersion: 'served',
+    usageMetadata: { candidatesTokenCount: 5, promptTokenCount: 10, totalTokenCount: 15 },
+  });
+  return [
+    ...(thoughts ?? []).map((thought) =>
+      chunk([{ text: thought, thought: true, ...signed(thought) }]),
+    ),
+    ...(text ? [chunk([{ text }])] : []),
+    chunk(
+      // The vendor signs the first call of an answer.
+      (calls ?? []).map(({ args, id, name }, index) => ({
+        functionCall: { args, name },
+        ...(index === 0 && signed(id)),
+      })),
+      { finishReason: 'STOP' },
+    ),
   ].map((item) => ['', item] as const);
+};
 
 const formatOf = (path: string) => {
   if (path.includes('/chat/completions')) return chat;
@@ -364,9 +362,9 @@ export async function openVendor(port?: number) {
     for (const [index, [event, data]] of format(reply).entries()) {
       if (index === 1) await reply.hold;
       if (index === reply.cut) return response.destroy();
-      response.write(
-        `${event ? `event: ${event}\n` : ''}data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`,
-      );
+      const text = `${event ? `event: ${event}\n` : ''}data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`;
+      // On its way before the next, so that an answer that is cut breaks off after this event.
+      await new Promise((sent) => void response.write(text, sent));
     }
     response.end();
   }, port);

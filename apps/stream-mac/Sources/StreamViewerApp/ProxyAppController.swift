@@ -13,6 +13,7 @@ public final class ProxyAppController: NSObject {
   private let deviceId: String
   private let bundleId: String
   private let relayOnly: Bool
+  private let placement: FusionPlacement
   private var fusion: [Int: FusionWindow] = [:]
   private let cursors = FusionCursors()
   private var asked: Set<Int>
@@ -42,6 +43,7 @@ public final class ProxyAppController: NSObject {
   private var activation: NSObjectProtocol?
 
   public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int], at anchors: [Int: CGPoint] = [:]) {
+    placement = FusionPlacement(deviceId: deviceId, bundleId: bundleId)
     self.anchors = anchors
     self.link = link
     self.deviceId = deviceId
@@ -163,22 +165,21 @@ public final class ProxyAppController: NSObject {
       }
     case let .cursor(cursor): cursors.show(cursor, in: fusion.values.map(\.view))
     case let .appMenuData(data) where data.bundleId == bundleId: menuBar.show(data.menus)
+    case let .windowStream(stream):
+      fusion[stream.windowId]?.applyAlpha(stream)
     case let .windowFrame(change):
-      fusion[change.windowId]?.follow(change.frame)
-      fusion[change.windowId]?.showButtons(change.buttons, badge: change.badge)
-      if let radius = change.cornerRadius { fusion[change.windowId]?.setCornerRadius(radius) }
+      fusion[change.windowId]?.follow(change)
       FusionWindow.log.info("frame \(change.windowId) buttons \(String(describing: change.buttons), privacy: .public) background \(change.buttonsBackground ?? "-", privacy: .public) radius \(change.cornerRadius ?? -1)")
     case let .windowPlacement(placement):
       state.limited = placement.mode == .inPlace
-      for window in fusion.values { window.setNotice(notice) }
-    case let .peerActivity(activity):
-      state.busy = activity.active
       for window in fusion.values { window.setNotice(notice) }
     case let .screenLock(lock):
       state.locked = lock.locked
       for window in fusion.values { window.setNotice(notice) }
     case let .windowClosed(ref):
-      fusion.removeValue(forKey: ref.windowId)?.close()
+      for id in FusionWindow.family(of: ref.windowId, parents: fusion.compactMapValues(\.parentId)) {
+        close(id)
+      }
     case let .consent(consent) where consent.state == .denied:
       ended("consent_denied")
     case let .error(error) where error.code == "too_many_windows":
@@ -205,6 +206,9 @@ public final class ProxyAppController: NSObject {
     guard fusion[windowId] == nil else { return }
     let window = FusionWindow(windowId: windowId, title: title)
     window.startAt = anchors.removeValue(forKey: windowId)
+    if parent == nil, window.startAt == nil, !fusion.values.contains(where: { $0.parentId == nil }) {
+      window.restoredFrame = placement.restoredFrame()
+    }
     cursors.apply(to: window.view)
     if let parent { window.attach(to: parent) }
     window.setNotice(notice)
@@ -232,15 +236,33 @@ public final class ProxyAppController: NSObject {
       for id in FusionWindow.family(of: windowId, parents: parents) {
         self.closedHere.insert(id)
         self.send(.closeWindow(.init(windowId: id)))
-        self.fusion.removeValue(forKey: id)?.close()
+        self.close(id)
       }
     }
     fusion[windowId] = window
     lastOpened = windowId
-    send(.openWindow(.init(windowId: windowId)))
+    send(.openWindow(.init(windowId: windowId, alpha: parent == nil ? nil : true)))
+  }
+
+  private func close(_ id: Int) {
+    guard let window = fusion.removeValue(forKey: id) else { return }
+    if lastOpened == id { lastOpened = nil }
+    if window.parentId == nil, window.remoteFrame != nil, !fusion.values.contains(where: { $0.parentId == nil }) {
+      placement.save(window.window)
+    }
+    window.close()
+  }
+
+  /// The Dock's Quit and a lost connection can end the proxy without a window-closed reply.
+  public func rememberPlacement() {
+    let roots = fusion.values.filter { $0.parentId == nil && $0.remoteFrame != nil }
+    if let front = roots.min(by: { $0.window.orderedIndex < $1.window.orderedIndex }) {
+      placement.save(front.window)
+    }
   }
 
   private func ended(_ reason: String?) {
+    rememberPlacement()
     for window in fusion.values { window.close() }
     fusion = [:]
     onEnded?(reason)
@@ -253,8 +275,6 @@ public final class ProxyAppController: NSObject {
 struct ProxyState {
   /// The other Mac has no virtual display for the windows.
   var limited = false
-  /// Someone is using the other Mac.
-  var busy = false
   /// The other Mac is locked: its windows are not shown and typing would reach its password field.
   var locked = false
 
@@ -262,7 +282,6 @@ struct ProxyState {
 
   var notice: String? {
     if locked { return String(localized: "That Mac is locked: unlock it from its own viewer to use its windows") }
-    if busy { return String(localized: "Someone is using that Mac: its windows are not brought forward for you") }
     if limited { return String(localized: "No virtual display there: pointing may reach the window in front") }
     return nil
   }

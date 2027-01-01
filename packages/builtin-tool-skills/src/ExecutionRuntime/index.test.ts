@@ -441,6 +441,131 @@ describe('SkillsExecutionRuntime', () => {
       expect(result.content).toBe('read body');
       expect(result.state).toMatchObject({ contentPrivate: true });
     });
+
+    it('resolves builtin resources when .md extension is added or omitted', async () => {
+      const runtime = new SkillsExecutionRuntime({
+        builtinSkills: [
+          {
+            content: 'main',
+            description: 'desc',
+            identifier: 'lobehub',
+            name: 'lobehub',
+            resources: {
+              'references/topic.md': { content: 'topic body', fileHash: 'h1', size: 10 },
+              'references/trace': { content: 'trace body', fileHash: 'h2', size: 10 },
+            },
+            source: 'builtin',
+          },
+        ],
+        service: createMockService(),
+      });
+
+      const withoutMd = await runtime.readReference({ id: 'lobehub', path: 'references/topic' });
+      expect(withoutMd.success).toBe(true);
+      expect(withoutMd.content).toBe('topic body');
+      expect(withoutMd.state).toMatchObject({ path: 'references/topic.md' });
+
+      const withMd = await runtime.readReference({ id: 'lobehub', path: 'references/trace.md' });
+      expect(withMd.success).toBe(true);
+      expect(withMd.content).toBe('trace body');
+      expect(withMd.state).toMatchObject({ path: 'references/trace' });
+    });
+
+    it('resolves an unambiguous basename when directory prefix is omitted, but rejects ambiguous or cross-extension names', async () => {
+      const runtime = new SkillsExecutionRuntime({
+        builtinSkills: [
+          {
+            content: 'main',
+            description: 'desc',
+            identifier: 'lobehub',
+            name: 'lobehub',
+            resources: {
+              'references/guide.md': { content: 'ref guide', fileHash: 'h1', size: 9 },
+              'references/search.md': { content: 'search body', fileHash: 'h2', size: 11 },
+              'scripts/run.py': { content: 'print(1)', fileHash: 'h3', size: 8 },
+              'templates/guide.md': { content: 'tpl guide', fileHash: 'h4', size: 9 },
+            },
+            source: 'builtin',
+          },
+        ],
+        service: createMockService(),
+      });
+
+      const byBase = await runtime.readReference({ id: 'lobehub', path: 'search.md' });
+      expect(byBase.success).toBe(true);
+      expect(byBase.content).toBe('search body');
+      expect(byBase.state).toMatchObject({ path: 'references/search.md' });
+
+      const byBareBase = await runtime.readReference({ id: 'lobehub', path: 'search' });
+      expect(byBareBase.success).toBe(true);
+      expect(byBareBase.content).toBe('search body');
+
+      const ambiguous = await runtime.readReference({ id: 'lobehub', path: 'guide.md' });
+      expect(ambiguous.success).toBe(false);
+      expect(ambiguous.content).toContain(
+        'Resource not found: "guide.md" in builtin skill "lobehub"',
+      );
+      expect(ambiguous.content).toContain('Available resources:');
+      expect(ambiguous.content).toContain('references/guide.md');
+      expect(ambiguous.content).toContain('templates/guide.md');
+
+      const wrongExt = await runtime.readReference({ id: 'lobehub', path: 'run.md' });
+      expect(wrongExt.success).toBe(false);
+      expect(wrongExt.content).toContain('scripts/run.py');
+    });
+
+    it('resolves DB skill resources with .md tolerance and lists available resources on miss', async () => {
+      const readResource = vi.fn().mockResolvedValue({
+        content: '# Guide',
+        encoding: 'utf8',
+        fileHash: 'h1',
+        fileType: 'text/markdown',
+        path: 'references/guide.md',
+        size: 7,
+      });
+      const service = createMockService({
+        findByName: vi.fn().mockResolvedValue({
+          id: 'skl_123',
+          name: 'demo-skill',
+          resources: { 'references/guide.md': { fileHash: 'h1', size: 7 } },
+        }),
+        readResource,
+      });
+      const runtime = new SkillsExecutionRuntime({ service });
+
+      const hit = await runtime.readReference({ id: 'demo-skill', path: 'references/guide' });
+      expect(hit.success).toBe(true);
+      expect(readResource).toHaveBeenCalledWith('skl_123', 'references/guide.md');
+
+      const miss = await runtime.readReference({ id: 'demo-skill', path: 'references/missing.md' });
+      expect(miss.success).toBe(false);
+      expect(miss.content).toContain(
+        'Resource not found: "references/missing.md" in skill "demo-skill"',
+      );
+      expect(miss.content).toContain('references/guide.md');
+    });
+
+    it('resolves filesystem skill resources with .md/basename fallback within declared files and lists available files on miss', async () => {
+      const readFile = vi.fn().mockResolvedValue('# Topic guide');
+      const listFiles = vi.fn().mockResolvedValue(['SKILL.md', 'references/topic.md']);
+      const runtime = new SkillsExecutionRuntime({
+        deviceFileAccess: { listFiles, readFile },
+        projectSkills: [{ location: '/repo/.agents/skills/deploy/SKILL.md', name: 'deploy' }],
+        service: createMockService(),
+      });
+
+      const hit = await runtime.readReference({ id: 'deploy', path: 'topic' });
+      expect(hit.success).toBe(true);
+      expect(readFile).toHaveBeenCalledWith('/repo/.agents/skills/deploy/references/topic.md');
+      expect(hit.state).toMatchObject({ path: 'references/topic.md' });
+
+      const miss = await runtime.readReference({ id: 'deploy', path: 'missing.md' });
+      expect(miss.success).toBe(false);
+      expect(miss.content).toContain(
+        'Resource not found in filesystem skill "deploy": "missing.md"',
+      );
+      expect(miss.content).toContain('references/topic.md');
+    });
   });
 
   describe('project skills', () => {

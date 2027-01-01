@@ -1,3 +1,4 @@
+import * as stylex from '@stylexjs/stylex';
 import { ArrowUpDown, CornerDownLeft } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,21 +19,21 @@ const CommandFooter = memo<CommandFooterProps>(({ hasActionableItems = true }) =
   const showFilterHints = !page && !selectedAgent && !search.trimStart().startsWith('@');
 
   return (
-    <div className={styles.commandFooter}>
+    <div {...stylex.props(styles.commandFooter)}>
       {hasActionableItems && (
         <>
-          <div className={styles.kbd}>
-            <CornerDownLeft className={styles.kbdIcon} />
+          <div {...stylex.props(styles.kbd)}>
+            <CornerDownLeft className={stylex.props(styles.kbdIcon).className} />
             <span>{t('cmdk.toOpen')}</span>
           </div>
-          <div className={styles.kbd}>
-            <ArrowUpDown className={styles.kbdIcon} />
+          <div {...stylex.props(styles.kbd)}>
+            <ArrowUpDown className={stylex.props(styles.kbdIcon).className} />
             <span>{t('cmdk.toSelect')}</span>
           </div>
         </>
       )}
       {showFilterHints && !isCommandPrefix && (
-        <div className={styles.kbd}>
+        <div {...stylex.props(styles.kbd)}>
           <span>{t('cmdk.keyboard.Tab')}</span>
           <span>{t('cmdk.toFilter')}</span>
         </div>

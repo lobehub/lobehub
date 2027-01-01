@@ -166,13 +166,18 @@ describe('createSandboxContextResolver', () => {
     redisSet.mockResolvedValue(undefined);
   });
 
+  type SandboxFact = 'listSandboxFiles' | 'resolveSandboxPersistence';
+
   const step = async ({
     files,
+    foundFirst,
     messages: turnMessages = messages,
     pinned,
     placement,
   }: {
     files: { name: string; size?: number; url?: string }[];
+    /** The fact whose lookup ends before the other one starts. */
+    foundFirst?: SandboxFact;
     messages?: typeof messages;
     pinned?: SandboxContextSnapshot;
     placement: typeof drive | undefined;
@@ -185,13 +190,19 @@ describe('createSandboxContextResolver', () => {
       state: { binding: pinned && { sandboxContext: pinned }, origin: { topicId: 't1' } } as never,
       turn: { cacheTtlMs: TTL, messages: turnMessages },
     });
-    const facts = await gatherContextFacts(
-      request as never,
-      resolver.wrap({
-        listSandboxFiles: async () => files,
-        resolveSandboxPersistence: async () => placement,
-      }),
-    );
+    const providers = resolver.wrap({
+      listSandboxFiles: async () => files,
+      resolveSandboxPersistence: async () => placement,
+    });
+    if (foundFirst) {
+      const foundLast =
+        foundFirst === 'listSandboxFiles' ? 'resolveSandboxPersistence' : 'listSandboxFiles';
+      const read = { ...providers } as Record<SandboxFact, (id: string) => Promise<any>>;
+      const first = read[foundFirst]('t1');
+      providers[foundFirst] = () => first;
+      providers[foundLast] = () => first.then(() => read[foundLast]('t1'));
+    }
+    const facts = await gatherContextFacts(request as never, providers);
     return { bindSandboxContext, facts, outcome: await resolver.finish() };
   };
 
@@ -235,6 +246,51 @@ describe('createSandboxContextResolver', () => {
       placement: drive,
     });
     expect(second.outcome.tail).toBeUndefined();
+  });
+
+  it('tells the model the same, whichever fact is found first', async () => {
+    const told = async (foundFirst: SandboxFact) => {
+      // The first turn, the next one with both facts changed, and a change while it runs.
+      const start = await step({ files: [], foundFirst, placement: drive });
+      const stored = start.bindSandboxContext.mock.calls[0][0];
+      redisGet.mockResolvedValue(stored);
+      const conversation = [
+        { createdAt: at(0), id: 'u1', role: 'user' },
+        { createdAt: at(1), id: 'a1', role: 'assistant' },
+        { createdAt: at(3), id: 'u2', role: 'user' },
+      ];
+      const next = await step({
+        files: [report],
+        foundFirst,
+        messages: conversation,
+        placement: undefined,
+      });
+      const pinned = next.bindSandboxContext.mock.calls[0][0];
+      const later = await step({
+        files: [],
+        foundFirst,
+        messages: conversation,
+        pinned,
+        placement: drive,
+      });
+      redisGet.mockResolvedValue(undefined);
+      return {
+        order: Object.keys(stored).filter((key) => key !== 'takenAt'),
+        shown: [start, next, later].map(({ facts, outcome }) => [facts.variables, outcome]),
+      };
+    };
+    const [files, placement] = [
+      await told('listSandboxFiles'),
+      await told('resolveSandboxPersistence'),
+    ];
+
+    // The snapshot keeps the order they were found in.
+    expect(files.order).toEqual(['uploadedFiles', 'placement']);
+    expect(placement.order).toEqual(['placement', 'uploadedFiles']);
+    // The request does not show it.
+    expect(files.shown[1][1]).toHaveProperty('changesByMessage.u2');
+    expect(files.shown[2][1]).toHaveProperty('tail');
+    expect(JSON.stringify(files.shown)).toBe(JSON.stringify(placement.shown));
   });
 
   it('pins a stored snapshot continued unchanged without writing it back', async () => {

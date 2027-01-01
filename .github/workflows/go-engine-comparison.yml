@@ -2,7 +2,7 @@ name: Go Engine Comparison
 
 # Plays whole conversations on the engine in TypeScript and on the one in Go,
 # with a real worker and a stand-in for the vendor, and compares every request
-# byte for byte. Go plays each one twice: LobeHub Server builds the first
+# byte for byte, and what the public API tells of a run. Go plays each one twice: LobeHub Server builds the first
 # request of a turn, and Go builds it. The tests of "Go CI" repeat recordings and
 # do not start LobeHub Server.
 on:
@@ -21,6 +21,8 @@ on:
       - 'packages/context-engine/**'
       - 'packages/conversation-flow/**'
       - 'packages/mecha/**'
+      - 'packages/openapi/src/controllers/run.controller.ts'
+      - 'packages/openapi/src/services/run*.ts'
       - 'proto/**'
   pull_request:
     paths: *paths
@@ -75,7 +77,7 @@ jobs:
       # One file at a time: all of them use the same database.
       - name: Compare
         run: >-
-          bunx vitest run --project server --maxWorkers=1 apps/server/src/services/goAgentRuntime/start/{parity,flow,history,sources,switching,relay,longTopic}.integration.test.ts
+          bunx vitest run --project server --maxWorkers=1 apps/server/src/services/goAgentRuntime/start/{parity,flow,history,sources,switching,relay,longTopic,publicRuns,interrupted}.integration.test.ts
         env:
           AGENT_RUNTIME_INTEROP_REDIS_URL: redis://localhost:6379/9
           AGENT_RUNTIME_INTEROP_SHARE: ${{ matrix.share }}

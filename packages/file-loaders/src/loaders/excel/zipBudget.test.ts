@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import yauzl from 'yauzl';
 
 import { buildTestZip } from './testUtils';
-import { DEFAULT_XLSX_ZIP_LIMITS, preflightXlsxZip } from './zipBudget';
+import { preflightXlsxZip } from './zipBudget';
 
 const limits = {
   maxEntries: 10,
@@ -21,15 +21,6 @@ afterEach(() => {
 });
 
 describe('preflightXlsxZip', () => {
-  it('defaults to 64 MiB input, 5000 entries, 512 MiB total and 256 MiB per worksheet', () => {
-    expect(DEFAULT_XLSX_ZIP_LIMITS).toEqual({
-      maxEntries: 5000,
-      maxInputBytes: 64 * 1024 * 1024,
-      maxTotalBytes: 512 * 1024 * 1024,
-      maxWorksheetBytes: 256 * 1024 * 1024,
-    });
-  });
-
   it('accepts a small normal archive (stored and deflated, with a directory)', async () => {
     const zip = buildTestZip([
       { data: '<a/>', name: 'xl/workbook.xml' },

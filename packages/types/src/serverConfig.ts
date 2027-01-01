@@ -81,8 +81,12 @@ export type IFeatureFlagsState = {
   enableMcpApps: boolean;
   /** Predicted next message in the empty input (`next_message_suggestion`). */
   enableNextMessageSuggestion: boolean | undefined;
-  /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */
-  enableWebhook: boolean | undefined;
+  /**
+   * @deprecated The `webhook` flag is retired and inbound webhooks are always on. Always `true`
+   * because released desktop clients still read it to show the Webhook and Automations entries.
+   * Remove once those clients are no longer supported.
+   */
+  enableWebhook: boolean;
   /**
    * Every agent has a knowledge base of its own, and one tool for all of them
    * (`agent_knowledge_space`). On by default.
@@ -227,6 +231,11 @@ export interface GlobalServerConfig {
    * Whether Gateway mode is available for app-level agent execution.
    */
   enableGatewayMode?: boolean;
+  /**
+   * Whether the API service in Go answers below `/rpc` of this server (`GO_API_URL`). Only then
+   * can a user choose it in Labs.
+   */
+  enableGoApi?: boolean;
   /** Passkeys bound to a former RP ID still work, so the sign-in page offers them separately. */
   enableLegacyPasskey?: boolean;
   enableLobehubSkill?: boolean;

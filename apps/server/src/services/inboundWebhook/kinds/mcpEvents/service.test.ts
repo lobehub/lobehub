@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   resolveDefaultChannelDelivery: vi.fn(),
   capability: vi.fn(),
   create: vi.fn(),
-  enabled: vi.fn(),
   fresh: vi.fn(),
   limits: vi.fn(),
   links: vi.fn(),
@@ -60,8 +59,10 @@ vi.mock('@/database/models/workspaceAuditLog', () => ({
 }));
 vi.mock('@/database/models/inboundWebhook', () => ({
   InboundWebhookLimitError: class extends Error {
-    constructor(scope: string) {
-      super(`Limit reached: ${scope}`);
+    readonly code: string;
+    constructor(reason: { code?: string }) {
+      super('Limit reached');
+      this.code = reason.code ?? 'limit_reached';
     }
   },
   InboundWebhookModel: class {
@@ -120,9 +121,6 @@ vi.mock('@/server/services/connector/sync', () => ({
 vi.mock('@/server/services/connector/tokens', () => ({
   ensureFreshConnectorToken: mocks.fresh,
   ensureFreshLinkToken: async (_connector: unknown, link: unknown) => link,
-}));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: mocks.enabled,
 }));
 vi.mock('@/server/services/mcp', () => ({
   mcpService: {
@@ -195,7 +193,6 @@ beforeEach(() => {
   mocks.rows.clear();
   mocks.agentExists.mockResolvedValue(true);
   mocks.topic.mockResolvedValue({ id: 'topic', agentId: 'agent' });
-  mocks.enabled.mockResolvedValue(true);
   mocks.resolve.mockResolvedValue([connector()]);
   mocks.resolveAll.mockResolvedValue([connector()]);
   mocks.publicConnector.mockResolvedValue(connector());
@@ -232,23 +229,6 @@ afterEach(() => {
 });
 
 describe('MCP event subscription service scope', () => {
-  it('rejects every API while the feature is disabled', async () => {
-    mocks.enabled.mockResolvedValue(false);
-    await expect(
-      service().listEventTypes({ agentId: 'agent', topicId: 'topic' }),
-    ).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    await expect(service().subscribeEvent(args)).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    await expect(service().listSubscriptions(args)).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    expect(mocks.resolve).not.toHaveBeenCalled();
-    expect(mocks.subscribe).not.toHaveBeenCalled();
-  });
-
   it('rejects an inaccessible agent or a topic owned by another agent', async () => {
     mocks.agentExists.mockResolvedValueOnce(false);
     await expect(
@@ -485,12 +465,20 @@ describe('creating an event subscription', () => {
     expect(mocks.create).toHaveBeenCalledWith(expect.anything(), limits);
   });
 
-  it('returns a quota error without calling the remote server or leaving a row', async () => {
-    mocks.create.mockRejectedValueOnce(new InboundWebhookLimitError('topic'));
-    await expect(service().subscribeEvent(args)).rejects.toMatchObject({ code: 'limit_reached' });
-    expect(mocks.subscribe).not.toHaveBeenCalled();
-    expect(mocks.rows.size).toBe(0);
-  });
+  // Only what the plan refuses may offer an upgrade; a full topic is a different limit.
+  it.each([
+    ['limit_reached', { limit: 10, scope: 'topic' }],
+    ['plan_limit_reached', { code: 'plan_limit_reached', limit: 3, scope: 'user' }],
+    ['plan_unavailable', { code: 'plan_unavailable', limit: 0, scope: 'user' }],
+  ] as const)(
+    'returns %s without calling the remote server or leaving a row',
+    async (code, reason) => {
+      mocks.create.mockRejectedValueOnce(new InboundWebhookLimitError(reason));
+      await expect(service().subscribeEvent(args)).rejects.toMatchObject({ code });
+      expect(mocks.subscribe).not.toHaveBeenCalled();
+      expect(mocks.rows.size).toBe(0);
+    },
+  );
 
   it.each([
     'http://lobehub.example.com',

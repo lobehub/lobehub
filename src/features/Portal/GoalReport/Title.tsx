@@ -1,4 +1,5 @@
 import { Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -9,7 +10,10 @@ import { oneLineEllipsis } from '@/styles';
 import { useReportChapter, useReportGraph } from './useReportGraph';
 
 const TitleText = ({ children }: { children: string }) => (
-  <Text className={oneLineEllipsis} style={{ flex: '0 1 auto', fontSize: 14, minWidth: 0 }}>
+  <Text
+    className={stylex.props(oneLineEllipsis).className}
+    style={{ flex: '0 1 auto', fontSize: 14, minWidth: 0 }}
+  >
     {children}
   </Text>
 );

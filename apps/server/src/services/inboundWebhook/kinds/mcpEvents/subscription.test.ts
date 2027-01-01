@@ -15,7 +15,6 @@ import {
 } from './subscription';
 
 const mocks = vi.hoisted(() => ({
-  enabled: vi.fn(),
   connector: vi.fn(),
   fresh: vi.fn(),
   links: vi.fn(),
@@ -31,9 +30,6 @@ vi.mock('@/database/models/connector', () => ({
   },
 }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://lobehub.example.com' } }));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: mocks.enabled,
-}));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => ({}) },
 }));
@@ -140,7 +136,6 @@ const createContext = (patch: Partial<InboundWebhookViewOf<'mcp_events'>> = {}) 
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.enabled.mockResolvedValue(true);
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   mocks.connector.mockResolvedValue({
@@ -204,17 +199,6 @@ describe('remote event subscription compatibility', () => {
 });
 
 describe('subscription maintenance', () => {
-  it('does not renew or record a failure while the owner flag is disabled', async () => {
-    const { ctx, stored } = createContext({ maintenanceFailures: 2 });
-    const before = structuredClone(stored);
-    mocks.enabled.mockResolvedValue(false);
-    await maintainMcpSubscription(ctx);
-    expect(mocks.enabled).toHaveBeenCalledExactlyOnceWith(ctx.row.userId);
-    expect(mocks.connector).not.toHaveBeenCalled();
-    expect(mocks.subscribe).not.toHaveBeenCalled();
-    expect(stored).toEqual(before);
-  });
-
   it('keeps an indefinite subscription out of maintenance and merges its identity/cursor', async () => {
     const { ctx, stored } = createContext();
     await applySubscriptionResult(
@@ -423,11 +407,9 @@ describe('renewal racing deletion', () => {
 });
 
 describe('remote teardown', () => {
-  it('allows cleanup without consulting a disabled feature flag', async () => {
-    mocks.enabled.mockResolvedValue(false);
+  it('removes the subscription on the server', async () => {
     await teardownMcpSubscription(createContext().ctx);
     expect(mocks.unsubscribe).toHaveBeenCalledOnce();
-    expect(mocks.enabled).not.toHaveBeenCalled();
   });
 
   it('treats an already missing subscription as successfully removed', async () => {

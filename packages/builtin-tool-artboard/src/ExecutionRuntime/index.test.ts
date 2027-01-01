@@ -154,6 +154,7 @@ describe('ArtboardExecutionRuntime', () => {
 
     expect(result.state).toMatchObject({ boardCount: 1, changedIds: ['brd-1'], revision: 2 });
     expect(result.content).toContain('Changed: brd-1');
+    expect(result.repeatSignal).toBeUndefined();
     expect(onWorkRegistration).toHaveBeenCalledWith({
       action: 'register',
       artboard: {
@@ -168,7 +169,7 @@ describe('ArtboardExecutionRuntime', () => {
     });
   });
 
-  it('registers nothing when an update changes nothing', async () => {
+  it('registers nothing and emits a noop repeatSignal when an update changes nothing', async () => {
     const update = vi.fn().mockResolvedValue({
       artboard: snapshot({ revision: 2 }),
       changedIds: [],
@@ -183,6 +184,10 @@ describe('ArtboardExecutionRuntime', () => {
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('Changed: nothing');
+    expect(result.repeatSignal).toEqual({
+      effect: 'noop',
+      hint: expect.stringContaining('already matched the current board state'),
+    });
     expect(onWorkRegistration).not.toHaveBeenCalled();
   });
 
@@ -209,10 +214,22 @@ describe('ArtboardExecutionRuntime', () => {
       { files, id: 'art_1', ops: [], revision: 1 },
       { onWorkRegistration },
     );
-    await runtime.writeArtboardFiles({ ...files, id: 'art_1' }, { onWorkRegistration });
-    await runtime.writeArtboardFiles({ ...files, id: 'art_1' }, { onWorkRegistration });
+    const written = await runtime.writeArtboardFiles(
+      { ...files, id: 'art_1' },
+      { onWorkRegistration },
+    );
+    const writtenNoop = await runtime.writeArtboardFiles(
+      { ...files, id: 'art_1' },
+      { onWorkRegistration },
+    );
 
     expect(updated.content).toContain('Changed: pages/empty.html');
+    expect(updated.repeatSignal).toBeUndefined();
+    expect(written.repeatSignal).toBeUndefined();
+    expect(writtenNoop.repeatSignal).toEqual({
+      effect: 'noop',
+      hint: expect.stringContaining('already matched their current content'),
+    });
     expect(onWorkRegistration.mock.calls.map(([intent]) => intent.artboard)).toEqual([
       expect.objectContaining({ oncePerRun: true, toolName: 'updateArtboard' }),
       expect.objectContaining({ oncePerRun: true, toolName: 'writeArtboardFiles' }),

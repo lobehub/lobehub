@@ -1,4 +1,5 @@
 import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { type FC, type PropsWithChildren } from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 
@@ -7,7 +8,7 @@ import { useIsDark } from '@/hooks/useIsDark';
 
 import { getInnerCssVariables, getOuterCssVariables } from './cssVariables';
 import { LayoutContainerContext } from './LayoutContainerContext';
-import { styles } from './style';
+import { outerContainerBackground, styles } from './style';
 
 const DesktopLayoutContainer: FC<PropsWithChildren> = ({ children }) => {
   const innerContainerRef = useRef<HTMLDivElement>(null);
@@ -37,14 +38,14 @@ const DesktopLayoutContainer: FC<PropsWithChildren> = ({ children }) => {
 
   return (
     <Flexbox
-      className={styles.outerContainer}
+      className={stylex.props(styles.outerContainer, outerContainerBackground).className}
       height={'100%'}
       padding={8}
       style={outerCssVariables}
       width={'100%'}
     >
       <Flexbox
-        className={styles.innerContainer}
+        className={stylex.props(styles.innerContainer).className}
         height={'100%'}
         ref={innerContainerRef}
         style={innerCssVariables}

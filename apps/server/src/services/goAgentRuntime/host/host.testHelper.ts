@@ -24,7 +24,7 @@ import {
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
-import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { ChildLauncher } from './children';
 import type { ToolReplyMetadata } from './reply';
@@ -189,7 +189,7 @@ export const services = (
   db,
   deployment,
   signal: vi.fn(async () => create(SignalResponseSchema, { status: SignalStatus.ACCEPTED })),
-  store: memoryStore(),
+  stores: hostStores(memoryStore()),
   ...values,
 });
 

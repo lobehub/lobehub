@@ -10,6 +10,10 @@ public final class RemoteView: NSView {
   public var onInput: ((InputMessage) -> Void)?
   /// The picture failed to decode: a keyframe starts it again.
   public var onNeedKeyframe: (() -> Void)?
+  /// A pointer move before it goes to the other Mac; true keeps it on this one (full screen's toolbar).
+  public var onPointerMove: ((NSEvent) -> Bool)?
+  /// A shortcut this Mac keeps although the pointer is on the picture.
+  public var keepsLocal: ((NSEvent) -> Bool)?
   /// Files dropped on the picture, and where (0..1 from the top left).
   public var onDropFiles: (([URL], CGPoint) -> Void)?
   /// False while the publisher takes no dropped files (a Windows PC): a drag shows it cannot drop.
@@ -108,7 +112,19 @@ public final class RemoteView: NSView {
     CATransaction.commit()
   }
 
-  private let display = AVSampleBufferDisplayLayer()
+  let display = AVSampleBufferDisplayLayer()
+
+  /// AVFoundation decodes asynchronously. Enqueued frames alone cannot tell us about playback drops.
+  func readPlayback(_ completion: @escaping @MainActor (StreamStats.Playback?) -> Void) {
+    guard #available(macOS 14.4, *) else { completion(nil); return }
+    display.sampleBufferRenderer.loadVideoPerformanceMetrics { metrics in
+      let sample = metrics.map {
+        StreamStats.Playback(total: $0.totalNumberOfFrames, dropped: $0.numberOfDroppedFrames,
+                             corrupt: $0.numberOfCorruptedFrames)
+      }
+      DispatchQueue.main.async { completion(sample) }
+    }
+  }
   /// The last picture, blurred and stretched to fill, over the stream while the window takes a new
   /// source's shape: no black bars while it resizes, whatever the new stream sends first.
   private let cover = CALayer()
@@ -179,6 +195,7 @@ public final class RemoteView: NSView {
       display.masksToBounds = false
       display.videoGravity = windowId == nil ? .resizeAspect : .resize
     }
+    display.mask?.frame = display.bounds
     CATransaction.commit()
   }
 
@@ -192,7 +209,24 @@ public final class RemoteView: NSView {
   }
 
   public override func mouseEntered(with event: NSEvent) { pointerMoved(inside: true) }
-  public override func mouseExited(with event: NSEvent) { pointerMoved(inside: false) }
+  public override func mouseExited(with event: NSEvent) {
+    pointerMoved(inside: false)
+    left(at: convert(event.locationInWindow, from: nil))
+  }
+
+  /// The pointer left at `point`. A quick move's last event here can be well short of the edge, and
+  /// nothing past it arrives: the other pointer goes on to where this one crossed the edge, which is
+  /// what brings out a Dock, taskbar or menu bar that hides there.
+  private func left(at point: CGPoint) {
+    guard windowId == nil, !touchMode, !draggingOut, !remoteLeftHeld, window.map(\.isKeyWindow) ?? true,
+          let from = lastInView, let edge = EdgeExit.crossing(from: from, to: point, bounds: bounds),
+          let p = mapper.normalized(edge) else { return }
+    lastInView = nil
+    lastOnPicture = p
+    emit(.mouseMove(.init(x: p.x, y: p.y)))
+  }
+  /// Where the pointer last moved in this view.
+  private var lastInView: CGPoint?
 
   private func pointerMoved(inside: Bool) {
     guard inside != pointerInside else { return }
@@ -335,6 +369,7 @@ public final class RemoteView: NSView {
     }
     guard let p = point(event) else { return }
     lastOnPicture = p
+    lastInView = convert(event.locationInWindow, from: nil)
     emit(.mouseMove(.init(x: p.x, y: p.y)))
   }
 
@@ -365,7 +400,10 @@ public final class RemoteView: NSView {
   public override func rightMouseUp(with event: NSEvent) { press(event, .up) }
   public override func otherMouseDown(with event: NSEvent) { press(event, .down) }
   public override func otherMouseUp(with event: NSEvent) { press(event, .up) }
-  public override func mouseMoved(with event: NSEvent) { move(event) }
+  public override func mouseMoved(with event: NSEvent) {
+    if onPointerMove?(event) == true { return }
+    move(event)
+  }
   public override func mouseDragged(with event: NSEvent) {
     if let down = pendingDown {
       let start = down.locationInWindow, now = event.locationInWindow
@@ -499,7 +537,7 @@ public final class RemoteView: NSView {
 
   /// Menu shortcuts go to the remote Mac too; the items stay reachable with the mouse.
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    guard window?.firstResponder === self, pointerInside else { return false }
+    guard window?.firstResponder === self, pointerInside, keepsLocal?(event) != true else { return false }
     key(event, event.type == .keyUp ? .up : .down)
     return true
   }

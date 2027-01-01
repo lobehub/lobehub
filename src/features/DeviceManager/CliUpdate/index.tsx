@@ -139,7 +139,7 @@ export const CliUpdate = ({
               </Text>
             }
           >
-            <Button size={'small'} style={{ alignSelf: 'flex-start' }} variant={'ghost'}>
+            <Button size={'small'} style={{ alignSelf: 'flex-start' }} variant={'text'}>
               {t('devices.cliUpdate.showDetails')}
             </Button>
           </Popover>

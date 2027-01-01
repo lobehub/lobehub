@@ -1,8 +1,9 @@
 import type {
   GenericWebhookSource,
+  InboundWebhookBranchItem,
+  InboundWebhookBranchTargetItem,
   InboundWebhookDeliveryItem,
   InboundWebhookItem,
-  InboundWebhookRouteItem,
 } from '@lobechat/types';
 import pc from 'picocolors';
 
@@ -69,6 +70,31 @@ const USAGE_NOTES = [
   'A sender that can only take a URL (such as Zoho Mail) can add ?key=<key> to it instead of the header. When both are sent, only the header counts.',
 ];
 
+const branchTargetLabel = (target: InboundWebhookBranchTargetItem) => {
+  const channelLabel = target.isDirect ? 'Direct channel' : target.channelTitle || target.channelId;
+  const base = target.threadId
+    ? `${channelLabel} · ${target.threadTitle || target.threadId}`
+    : channelLabel;
+  return target.enabled === false ? `${base} ${pc.yellow('(paused)')}` : base;
+};
+
+const branchTargetsSummary = (branch: InboundWebhookBranchItem) => {
+  const parts = branch.targets.map(branchTargetLabel);
+  if (branch.hiddenTargetCount) parts.push(`${branch.hiddenTargetCount} hidden`);
+  return parts.length > 0 ? parts.join(', ') : pc.dim('(silent ignore)');
+};
+
+const branchRuleSummary = (
+  branch: InboundWebhookBranchItem,
+  condIndex: number,
+  hasConditionals: boolean,
+  width: number,
+) => {
+  if (branch.fallback) return pc.dim(hasConditionals ? '(else: otherwise)' : '(every call)');
+  const prefix = condIndex === 0 ? 'if' : 'else if';
+  return `${prefix}: ${truncate(branch.condition.trim(), width)}`;
+};
+
 /** `source` is the item's own, already narrowed to a custom webhook by `requireGeneric`. */
 export function printWebhookDetails(item: InboundWebhookItem, source: GenericWebhookSource) {
   console.log(pc.bold(titleOf(item)));
@@ -82,24 +108,23 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
     line('Shared topic', item.topic?.title || source.topicId || '(made on the first call)');
   line('Auto-approve', source.autoApprove ? 'on: tools run without waiting for approval' : 'off');
   const delivery = singleChannelTargetOf(item);
-  if (item.routes?.length) {
-    line('Channels', `${item.routes.length} Channel target(s)`);
-    for (const route of item.routes) {
-      const channelLabel = route.isDirect
-        ? 'Direct channel'
-        : route.channelTitle || route.channelId;
-      const target = route.threadId
-        ? `${channelLabel} · ${route.threadTitle || route.threadId}`
-        : channelLabel;
-      const state = route.enabled ? pc.green('active') : pc.yellow('paused');
-      const rule = route.instructions.trim()
-        ? truncate(route.instructions, 60)
-        : pc.dim('(every call)');
-      line('', `${route.id} [${state}] → ${target}: ${rule}`);
+  const hiddenRoutes =
+    item.hiddenRouteCount && pc.dim(`${item.hiddenRouteCount} active in Channels you cannot see`);
+  if (item.branches?.length) {
+    const conditionals = item.branches.filter((b) => !b.fallback);
+    line('Branches', `${item.branches.length} branch(es)`);
+    for (const branch of item.branches) {
+      const condIdx = branch.fallback ? -1 : conditionals.findIndex((b) => b.id === branch.id);
+      const state = branch.enabled ? pc.green('active') : pc.yellow('paused');
+      const rule = branchRuleSummary(branch, condIdx, conditionals.length > 0, 48);
+      line('', `${branch.id} [${state}] ${rule} → ${branchTargetsSummary(branch)}`);
     }
+    if (hiddenRoutes) line('', hiddenRoutes);
   } else if (delivery) {
     line('Posts to', delivery);
     if (!item.channel) line('', pc.dim('(you cannot see this Channel)'));
+  } else if (hiddenRoutes) {
+    line('Channels', hiddenRoutes);
   }
   if (item.instructions) line('Instructions', item.instructions);
   line('Last call', item.lastDeliveryAt ? formatTimestamp(item.lastDeliveryAt) : 'never');
@@ -126,16 +151,20 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
   );
 }
 
-export function printRouteTable(routes: InboundWebhookRouteItem[]) {
+export function printBranchTable(branches: InboundWebhookBranchItem[]) {
+  const conditionals = branches.filter((b) => !b.fallback);
   printTable(
-    routes.map((route) => [
-      route.id,
-      route.enabled ? pc.green('active') : pc.yellow('paused'),
-      truncate(route.isDirect ? 'Direct channel' : route.channelTitle || route.channelId, 28),
-      truncate(route.threadId ? route.threadTitle || route.threadId : '(main)', 24),
-      route.instructions.trim() ? truncate(route.instructions, 56) : pc.dim('(every call)'),
-    ]),
-    ['ROUTE ID', 'STATE', 'CHANNEL', 'THREAD', 'INSTRUCTIONS'],
+    branches.map((branch, idx) => {
+      const condIdx = branch.fallback ? -1 : conditionals.findIndex((b) => b.id === branch.id);
+      return [
+        String(idx + 1),
+        branch.id,
+        branch.enabled ? pc.green('active') : pc.yellow('paused'),
+        branchRuleSummary(branch, condIdx, conditionals.length > 0, 48),
+        truncate(branchTargetsSummary(branch), 44),
+      ];
+    }),
+    ['#', 'BRANCH ID', 'STATE', 'CONDITION', 'TARGETS'],
   );
 }
 

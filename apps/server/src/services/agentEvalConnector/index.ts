@@ -8,7 +8,11 @@ import type {
   EvalToolManifests,
   ToolManifest,
 } from '@lobechat/types';
-import { evalToolManifestSchema, parseEnvironmentConnectionId } from '@lobechat/types';
+import {
+  evalToolManifestSchema,
+  normalizeBuiltinToolIdentifier,
+  parseEnvironmentConnectionId,
+} from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 import pMap from 'p-map';
@@ -200,7 +204,10 @@ export class AgentEvalConnectorService {
   // only evaluation infrastructure must keep its real implementation.
   async validateBindings(bindings: EvalConnectorBindings = {}) {
     for (const [identifier, binding] of Object.entries(bindings)) {
-      if (!identifier || EVAL_INFRASTRUCTURE_TOOLS.includes(identifier)) {
+      if (
+        !identifier ||
+        EVAL_INFRASTRUCTURE_TOOLS.includes(normalizeBuiltinToolIdentifier(identifier))
+      ) {
         throw new EvalConnectorBindingError(
           'This tool identifier cannot be bound to a mock connection.',
         );

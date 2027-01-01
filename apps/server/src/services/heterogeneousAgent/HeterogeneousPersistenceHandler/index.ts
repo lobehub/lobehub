@@ -499,6 +499,33 @@ export class HeterogeneousPersistenceHandler {
     }
   }
 
+  /**
+   * Persist the producer's runtime-reported live-steer capability onto
+   * `topic.metadata.heteroLiveSteer` (and `runningOperation.liveSteer` when
+   * still active) so subsequent turns and mid-turn reconnects reuse it
+   * without waiting for a fresh `stream_start`.
+   */
+  private async persistLiveSteer(state: OperationState, liveSteer: boolean): Promise<void> {
+    if (state.threadId) return;
+    try {
+      await this.deps.topicModel.updateMetadata(state.topicId, {
+        heteroLiveSteer: {
+          ...(state.steerScope?.authMode && { authMode: state.steerScope.authMode }),
+          ...(state.steerScope?.codexAppServer !== undefined && {
+            codexAppServer: state.steerScope.codexAppServer,
+          }),
+          deviceId: state.deviceId ?? null,
+          liveSteer,
+        },
+      });
+      await this.deps.topicModel.patchRunningOperation?.(state.topicId, state.operationId, {
+        liveSteer,
+      });
+    } catch (err) {
+      log('persistLiveSteer failed topic=%s op=%s err=%O', state.topicId, state.operationId, err);
+    }
+  }
+
   // ─── Event dispatch ──────────────────────────────────────────────────────
 
   private async handleEvent(state: OperationState, event: AgentStreamEvent): Promise<void> {
@@ -582,6 +609,11 @@ export class HeterogeneousPersistenceHandler {
         // Writing it here makes resume survive abandon. The terminal service
         // path may still overwrite it after verifying topic ownership.
         await this.persistSessionId(state, sid);
+      }
+      const liveSteer = (event.data as { liveSteer?: unknown } | undefined)?.liveSteer;
+      if (typeof liveSteer === 'boolean' && liveSteer !== state.heteroLiveSteer) {
+        state.heteroLiveSteer = liveSteer;
+        await this.persistLiveSteer(state, liveSteer);
       }
     }
 

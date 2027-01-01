@@ -33,7 +33,7 @@ each process with only its own secrets. Never expose them in client config.
 | `AGENT_RUNTIME_HOST_URL`                                     | Worker, local device gateway             | The host's application port, e.g. `http://127.0.0.1:3010`: the model gateway, and the receipts of devices. A worker with a certificate does not need it: it finds the model gateway at `AGENT_RUNTIME_HOST_RPC_URL`                                                                        |
 | `AGENT_RUNTIME_GATEWAY_INTERNAL_URL`                         | Worker                                   | Private gateway HTTP(S) base, e.g. `http://127.0.0.1:8081`. The worker sends its output there and calls devices. The host makes the calls of devices when that gateway serves none                                                                                                         |
 | `AGENT_RUNTIME_WORKER_ADDR`                                  | Worker                                   | Listen address for callers with a token, defaults to `:8080`. Closed in a worker that has a certificate and no `AGENT_RUNTIME_SERVICE_TOKEN`                                                                                                                                               |
-| `AGENT_RUNTIME_CONCURRENCY`                                  | Worker                                   | Concurrent turns, defaults to 8                                                                                                                                                                                                                                                            |
+| `GOMEMLIMIT`                                                 | Worker                                   | Memory the process should stay below. Without it, five sixths of the limit of the container, or 2 GiB when that has none. Decides how many turns run at once, see [How many turns a worker runs](#how-many-turns-a-worker-runs)                                                            |
 | `AGENT_RUNTIME_METRICS_ADDR`                                 | Worker, watchdog, gateway                | Listen address of `GET /metrics`, `GET /healthz` and `GET /readyz`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                               |
 | `AGENT_RUNTIME_LOG_SAMPLE_RATE`                              | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                             |
 | `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql). Apply that file again after an update: a new version can need more                                                                                                                        |
@@ -200,8 +200,35 @@ error is stored without those fields.
 
 `Start` accepts up to 128 MiB. A worker allows four times that size for a large
 turn, and takes several of them together only while they fit into two thirds of
-`GOMEMLIMIT`, or of 2 GiB without it. Set that variable below the memory limit
-of the container.
+its memory.
+
+## How many turns a worker runs
+
+As many as fit into its memory: how much a turn takes depends on the length of
+its conversation. A worker measures what the kernel counts against its
+container without the file cache, which is also what Kubernetes shows and
+scales by, and compares it with `GOMEMLIMIT`:
+
+| Memory in use | `GOMEMLIMIT=3400MiB` | What the worker does                                         |
+| ------------- | -------------------- | ------------------------------------------------------------ |
+| up to 65%     | 2200 MiB             | Takes turns of any size                                      |
+| up to 82%     | 2800 MiB             | Collects garbage, takes turns that fit into the rest         |
+| above 82%     |                      | Takes no more turns. Others do, or they wait                 |
+| above 94%     | 3200 MiB             | If that is not enough, asks the largest turn to go elsewhere |
+
+A turn leaves at its next step, not before it did one here, and the last one
+never does. One that was just taken counts with an estimate until its history is
+loaded. No worker runs more than 512 turns.
+
+- Give the container a memory limit, and set `GOMEMLIMIT` to about five sixths of
+  it. The rest is for what Go does not count and for the time between two
+  measurements. A worker never goes by more than that, also when `GOMEMLIMIT` is
+  higher or missing. Without either it goes by 2 GiB, so a machine with less
+  memory needs one of them.
+- Add workers on the average of their memory, at most 2000 MiB for a
+  `GOMEMLIMIT` of 3400 MiB. NOTICE: a target above that lets turns
+  wait while no worker is added, because Kubernetes ignores the last 10 %.
+- Add them on CPU as well: many short conversations need little memory.
 
 For a disposable local test:
 
@@ -269,12 +296,12 @@ AGENT_RUNTIME_TEST_REDIS_RESTART=1 go test -race -count=1 -v ./internal/devicega
 For the standalone device authority, set `AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN`,
 `AGENT_RUNTIME_HOST_URL`, `AGENT_RUNTIME_DEPLOYMENT_ID` and `AGENT_RUNTIME_REDIS_URL` on the
 gateway. Redis records session epochs, dispatch identities and pending
-callbacks. A connected device does not allocate a worker slot. The host
+callbacks. A connected device takes no memory of a worker. The host
 issues short-lived device and terminal tickets. A terminal ticket opens its
 terminal once. Devices connect to `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR`. Everything else
 stays private.
 
-A turn that waits for a person keeps no worker slot and no connection to the
+A turn that waits for a person runs on no worker and keeps no connection to the
 gateway. Restricted views receive only status and revision notifications and
 must reauthorize through the host to fetch persisted content.
 

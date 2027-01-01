@@ -373,6 +373,77 @@ describe('MessageModel Create Tests', () => {
       expect(pluginResult[0].arguments).not.toContain('\u0000');
     });
 
+    it('stores a message whose editor state holds a NUL, when it is sent and when it is edited', async () => {
+      const editorData = { root: { text: 'pasted\u0000 bytes' } };
+      const { id } = await messageModel.create({
+        content: 'pasted',
+        editorData,
+        reasoning: { content: 'a\u0000b' },
+        role: 'user',
+        sessionId: '1',
+      });
+      const read = async () =>
+        (await serverDB.select().from(messages).where(eq(messages.id, id)))[0];
+      expect(await read()).toMatchObject({
+        editorData: { root: { text: 'pasted bytes' } },
+        reasoning: { content: 'ab' },
+      });
+
+      const updated = await messageModel.update(id, {
+        content: 'edited\u0000',
+        editorData: { root: { text: 'edited\u0000' } },
+        metadata: { note: 'x\u0000' } as any,
+      });
+      expect(updated).toEqual({ success: true });
+      expect(await read()).toMatchObject({
+        content: 'edited',
+        editorData: { root: { text: 'edited' } },
+        metadata: { note: 'x' },
+      });
+    });
+
+    it('does not turn a field name that holds a NUL into the field it resembles', async () => {
+      await serverDB.insert(topics).values([
+        { id: 'tpc-own', userId },
+        { id: 'tpc-other', userId },
+      ]);
+      // Callers check `topicId` and take server-owned metadata out before they get here.
+      const disguised = {
+        'agentSende\u000072': { agentId: 'agt_x' },
+        'agentSender\u0000': { agentId: 'agt_x' },
+        'note': { 'inner\u0000': 1, 'text': 'x\u0000' },
+      };
+      const { id } = await messageModel.create({
+        content: 'hi',
+        metadata: disguised,
+        role: 'user',
+        topicId: 'tpc-own',
+        ['topicId\u0000']: 'tpc-other',
+      } as any);
+      const read = async () =>
+        (await serverDB.select().from(messages).where(eq(messages.id, id)))[0];
+      expect(await read()).toMatchObject({ topicId: 'tpc-own' });
+      expect((await read()).metadata).toEqual({ note: { text: 'x' } });
+
+      await messageModel.update(id, {
+        content: 'edited',
+        metadata: disguised,
+        ['topicId\u0000']: 'tpc-other',
+      } as any);
+      expect(await read()).toMatchObject({ content: 'edited', topicId: 'tpc-own' });
+      expect((await read()).metadata).toEqual({ note: { text: 'x' } });
+    });
+
+    it('refuses an id that holds a NUL instead of using the id it resembles', async () => {
+      await serverDB.insert(topics).values({ id: 'tpc-other', userId });
+      await expect(
+        messageModel.create({ content: 'hi', role: 'user', topicId: 'tpc-other\u0000' } as any),
+      ).rejects.toThrow();
+      expect(
+        await serverDB.select().from(messages).where(eq(messages.topicId, 'tpc-other')),
+      ).toEqual([]);
+    });
+
     it('should create user and assistant messages with one topic touch', async () => {
       await serverDB.insert(topics).values({
         id: 'topic-pair',

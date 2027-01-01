@@ -57,10 +57,28 @@ describe('prepareCodexHostedLogin', () => {
     expect(await login!.issue()).toEqual({ credential: { provider: 'codex', secret } });
   });
 
+  const own = { id: 'row-2', identitySource: 'machine-id', userId: 'user-1' };
+
+  it.each([undefined, 'ws-1'])('uses the enroller’s login in scope %s', async (workspaceId) => {
+    const login = await prepare({
+      device: { ...own, workspaceId: workspaceId ?? null },
+      deviceWorkspaceId: workspaceId,
+    });
+    expect(mocks.issueRunSecret).not.toHaveBeenCalled();
+    expect(await login!.issue()).toEqual({ credential: { provider: 'codex', secret } });
+  });
+
   it.each([
     ['another agent', { heteroType: 'claude-code' }, {}],
     ['API auth', { heterogeneousProvider: { authMode: 'api', type: 'codex' } }, {}],
-    ["the person's own computer", { device: { id: 'row-2', identitySource: 'machine-id' } }, {}],
+    ['an unknown enroller', { device: { id: 'row-2', identitySource: 'machine-id' } }, {}],
+    ['a visitor on the owner’s device', { device: own }, { includeShareVisitor: true }],
+    ['a different registration', { device: own, deviceWorkspaceId: 'ws-1' }, {}],
+    [
+      'another workspace member',
+      { device: { ...own, userId: 'user-2', workspaceId: 'ws-1' }, deviceWorkspaceId: 'ws-1' },
+      {},
+    ],
     ['an unknown device', { device: undefined }, {}],
     ['a share visitor', {}, { includeShareVisitor: true }],
   ])('stays out of a run of %s', async (_name, params, deps) => {

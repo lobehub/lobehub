@@ -46,9 +46,10 @@ const (
 	// autoModel is what the user selects to have the deployment choose a model. The
 	// gateway names it instead of the one it chose.
 	autoModel = "auto"
-	// moves is how many other routes one call accepts. More means the two sides
-	// do not agree on what a revision is.
-	moves = 5
+	// returns is how often one call may be sent to a channel it was sent to before.
+	// More means the two sides do not agree on what a revision is. Other channels do
+	// not count: the gateway names each of them once, until none is left.
+	returns = 5
 	// tailTime is how long the end of a failed answer may take. The gateway books
 	// the call before it ends one.
 	tailTime = 5 * time.Second
@@ -75,8 +76,8 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 	if !moved {
 		route = asked
 	}
-	inline := false
-	for left := moves; left > 0; {
+	inline, named := false, map[string]bool{}
+	for left := returns; ; {
 		ch, err := u.prepare(ctx, request, route)
 		if err != nil {
 			return nil, err
@@ -150,10 +151,23 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 			u.imagesRefused(request, route, began)
 			continue
 		}
-		left--
+		if name := channelOf(route); !named[name] {
+			named[name] = true
+		} else if left--; left < 0 {
+			return nil, misfit("the model gateway named the same routes again %d times", returns)
+		}
 		u.moved.put(key, route, 1)
 	}
-	return nil, misfit("the model gateway named another route %d times", moves)
+}
+
+// channelOf tells the channels of one call apart. One without an id is known by its
+// address and by what its requests need. The address counts as well: after a channel
+// refused an image, the gateway names the next one even when that needs the same.
+func channelOf(route *agentruntimev1.ModelRoute) string {
+	if id := route.GetChannelId(); id != "" {
+		return "id\x00" + route.GetRouterId() + "\x00" + id
+	}
+	return "revision\x00" + route.GetRouterId() + "\x00" + route.GetRevision() + "\x00" + route.GetOptionsJson()
 }
 
 // routed is the error of an answer that a vendor began, as the router of the

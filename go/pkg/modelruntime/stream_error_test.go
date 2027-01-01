@@ -73,6 +73,14 @@ func TestGoogleStreamDisconnectClassification(t *testing.T) {
 	if got := js.AsString(out.Get("type")); got != "ProviderStreamInterrupted" {
 		t.Fatalf("expected ProviderStreamInterrupted, got %q", got)
 	}
+	// An ApiError reported by the vendor itself must not be overridden as a disconnect.
+	apiOut := s.googleStreamError(&ModelError{
+		Name:    "ApiError",
+		Message: `got status: X. {"error":{"code":500,"message":"The request failed before the response finished","status":"X"}}`,
+	}, true)
+	if got := js.AsString(apiOut.Get("type")); got != "ProviderBizError" {
+		t.Fatalf("expected ProviderBizError for Google ApiError, got %q", got)
+	}
 }
 
 func TestMidStreamUpstreamFailureClassificationAcrossProtocols(t *testing.T) {

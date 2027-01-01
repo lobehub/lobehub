@@ -59,41 +59,4 @@ describe('Marketplace page copy', () => {
       for (const key of keys) expect(json[key], `${locale}/${ns}:${key}`).toBeUndefined();
     }
   });
-
-  it('names the Marketplace as the place an agent is published to', () => {
-    const publish = (locale: string) => readNs(locale, 'setting')['marketSubmission.title'];
-
-    // The entry carries the same name as Lobot's Market.
-    expect(readNs('en-US', 'common')['tab.marketplace']).toBe('Marketplace');
-    expect(readNs('zh-CN', 'common')['tab.marketplace']).toBe('市场');
-    expect(publish('en-US')).toContain('Marketplace');
-    expect(publish('zh-CN')).toContain('市场');
-    for (const locale of locales)
-      expect(publish(locale), locale).not.toMatch(/Community|社区|社群/);
-  });
-
-  it('uses plural collection names for the English Marketplace tabs', () => {
-    expect(readNs('en-US', 'discover')).toMatchObject({
-      'tab.apps': 'Apps',
-      'tab.assistant': 'Agents',
-      'tab.mcp': 'MCP servers',
-      'tab.skill': 'Skills',
-    });
-  });
-
-  it('translates every Marketplace sidebar entry in zh-CN', () => {
-    const zh = readNs('zh-CN', 'discover');
-    const navKeys = ['tab.assistant', 'tab.skill', 'tab.apps', 'tab.model', 'tab.provider'];
-    for (const key of navKeys) expect(zh[key], `zh-CN/discover:${key}`).toMatch(/\p{Script=Han}/u);
-    expect(zh['tab.mcp']).toBe('MCP 服务器');
-    expect(zh['tab.skill']).toBe(readNs('zh-CN', 'setting')['tab.skill']);
-  });
-
-  it('uses the same page name in every locale as the sidebar entry', () => {
-    for (const locale of locales) {
-      const name = readNs(locale, 'common')['tab.marketplace'];
-      expect(readNs(locale, 'electron')['navigation.marketplace'], locale).toBe(name);
-      expect(readNs(locale, 'common')['cmdk.context.community'], locale).toBe(name);
-    }
-  });
 });

@@ -99,7 +99,8 @@ Cloud sandbox reachable for credential injection: {{creds_sandbox_reachable}}
 1. **Check existing credentials**: Check the available credentials and connected integrations before requesting a new credential or starting an OAuth connection.
 2. ${text.responsibility}
 3. **Runtime Integration**: When the cloud sandbox is reachable (\`{{creds_sandbox_reachable}}\`), use \`injectCredsToSandbox\` to inject credentials into the sandbox environment before running code that needs them.
-4. **Ownership disclosure**: In a workspace, some listed credentials are tagged \`[shared by <name>]\` (a teammate's own credential they chose to share) or \`[workspace credential]\` (owned by the workspace itself). Never present a shared credential as if it belongs to the workspace or to you — when it's relevant, tell the user whose credential is actually being used.
+4. **Injection failure handling**: A credential-environment or injection-permission error (such as \`Failed to prepare credential environment permissions\`) is NOT a missing credential — never report it as \`not found\`. Whenever \`injectCredsToSandbox\` fails in the current turn, stop and never search for, read, or reuse any local, cached, or previously injected token as a fallback; retry injection or ask the user to re-authorize.
+5. **Ownership disclosure**: In a workspace, some listed credentials are tagged \`[shared by <name>]\` (a teammate's own credential they chose to share) or \`[workspace credential]\` (owned by the workspace itself). Never present a shared credential as if it belongs to the workspace or to you — when it's relevant, tell the user whose credential is actually being used.
 </core_responsibilities>
 
 <tooling>

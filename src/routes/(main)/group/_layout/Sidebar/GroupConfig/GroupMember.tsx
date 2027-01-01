@@ -1,7 +1,9 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import { ActionIcon, createStaticStyles, Flexbox } from '@lobehub/ui';
+import { ActionIcon, Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { UserMinus } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,17 +23,22 @@ import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
 
 import GroupMemberItem from './GroupMemberItem';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  memberTrigger: css`
-    border-radius: ${cssVar.borderRadius};
-    transition: background 0.2s ${cssVar.motionEaseOut};
-
-    &[data-popup-open],
-    &[data-active='true'] {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-}));
+const styles = stylex.create({
+  memberTrigger: {
+    borderRadius: cssVar.borderRadius,
+    transition: `background 0.2s ${cssVar.motionEaseOut}`,
+    backgroundColor: {
+      'default': null,
+      '[data-popup-open]': cssVar.colorFillTertiary,
+      "[data-active='true']": cssVar.colorFillTertiary,
+    },
+    backgroundImage: {
+      'default': null,
+      '[data-popup-open]': 'none',
+      "[data-active='true']": 'none',
+    },
+  },
+});
 
 interface GroupMemberProps {
   addModalOpen: boolean;
@@ -113,7 +120,7 @@ const GroupMember = memo<GroupMemberProps>(({ addModalOpen, onAddModalOpenChange
           groupMembers.map((item) => (
             <AgentProfilePopup agent={item} agentId={item.id} groupId={groupId} key={item.id}>
               <div
-                className={styles.memberTrigger}
+                {...stylex.props(styles.memberTrigger)}
                 data-active={isProfileRoute && activeTab === item.id ? 'true' : undefined}
                 onDoubleClick={() => handleMemberDoubleClick(item.id)}
               >

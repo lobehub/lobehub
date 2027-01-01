@@ -77,6 +77,7 @@ export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>
   'builtin-skill-maintainer': ['listSkills', 'getSkill'],
   'builtin-skill-store': ['searchSkill'],
   'builtin-skills': ['activateSkill', 'readReference', 'listSkills', 'getSkill'],
+  'builtin-user-memory': ['listUserMemories', 'queryTaxonomyOptions', 'searchUserMemory'],
   'builtin-video-generation': [
     'listVideoModels',
     'getVideoModelParameters',
@@ -122,7 +123,6 @@ export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>
   ],
   'lobe-remote-device': ['listOnlineDevices'],
   'lobe-task': ['listTasks', 'listWorkspaceMembers', 'viewTask'],
-  'lobe-user-memory': ['searchUserMemory', 'queryTaxonomyOptions'],
   'lobe-web-browsing': ['search', 'crawlSinglePage', 'crawlMultiPages'],
 };
 

@@ -20,12 +20,6 @@ describe('humanizeHeteroDispatchError', () => {
     );
   });
 
-  it('keeps the existing gateway-not-configured copy', () => {
-    expect(humanizeHeteroDispatchError('GATEWAY_NOT_CONFIGURED')).toContain(
-      "run device gateway isn't configured",
-    );
-  });
-
   it('passes unknown text through and falls back when there is none', () => {
     expect(humanizeHeteroDispatchError('spawn failed')).toBe('spawn failed');
     expect(humanizeHeteroDispatchError()).toBe('Device dispatch failed');

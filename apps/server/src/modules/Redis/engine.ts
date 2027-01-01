@@ -32,3 +32,28 @@ export const getEngineRedisClient = connection.get;
 
 /** Closes this process's connection, if one was opened. */
 export const closeEngineRedisClient = connection.close;
+
+/**
+ * A second connection to the same Redis, for what this server keeps about running turns
+ * (`@/server/services/redis/agentRuntimeHost`). A command of it carries the work of a run, so it
+ * waits for a reconnect instead of failing: a claim that is given up at each short break would stop
+ * a tool, and a result of several MB does not fit in a second.
+ *
+ * - `maxRetriesPerRequest` is that of the connection to `REDIS_URL` these keys are kept over today.
+ * - `commandTimeout` bounds the wait, which that one does not: with a peer that vanished, a command
+ *   would hang until the system gives the connection up. It also covers the time in the queue, so it
+ *   is longer than the four attempts to connect.
+ */
+const hostConnection = createPrivateRedisConnection({
+  getUrl: getEngineRedisUrl,
+  label: 'Agent engine Redis',
+  logPrefix: 'EngineRedis host',
+  options: { commandTimeout: 15_000, connectTimeout: 3000, maxRetriesPerRequest: 3 },
+  slotName: 'lobehub.engineRedis.host',
+});
+
+/** In whatever state it is. `null` when `AGENT_RUNTIME_REDIS_URL` is not set. */
+export const getEngineHostRedisClient = hostConnection.client;
+
+/** Closes this process's connection, if one was opened. */
+export const closeEngineHostRedisClient = hostConnection.close;

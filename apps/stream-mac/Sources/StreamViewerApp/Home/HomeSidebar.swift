@@ -38,7 +38,8 @@ final class HomeSidebar: NSViewController {
       scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
       scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       scroll.bottomAnchor.constraint(equalTo: add.topAnchor, constant: -8),
-      add.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+      // One edge for the whole sidebar: the tiles' pictures (stack 12 + tile 6).
+      add.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
       add.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
       document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
       document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
@@ -52,9 +53,16 @@ final class HomeSidebar: NSViewController {
   func show(_ computers: [HomeComputer], selected: String?) {
     stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     tiles = [:]
-    let header = HomeStyle.label(T("streaming.home.computers"), size: 11, weight: .semibold, color: .tertiaryLabelColor)
+    let label = HomeStyle.label(T("streaming.home.computers"), size: 11, weight: .semibold, color: .tertiaryLabelColor)
+    let header = NSView()
+    header.translatesAutoresizingMaskIntoConstraints = false
+    header.addSubview(label)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 6), label.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor),
+      label.topAnchor.constraint(equalTo: header.topAnchor), label.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+    ])
     stack.addArrangedSubview(header)
-    stack.setCustomSpacing(10, after: header)
+    stack.setCustomSpacing(8, after: header)
     for computer in computers {
       let tile = ComputerTile(computer)
       tile.selected = computer.device.id == selected
@@ -84,30 +92,35 @@ final class ComputerTile: NSView {
     layer?.cornerRadius = 12
     layer?.cornerCurve = .continuous
     translatesAutoresizingMaskIntoConstraints = false
-    picture.image = HomeStyle.picture(computer.thumbnail, platform: computer.device.platform)
+    picture.image = HomeStyle.picture(computer.thumbnail, platform: computer.device.platform, name: computer.device.name)
+    picture.placeholder(symbol: HomeStyle.symbol(platform: computer.device.platform, name: computer.device.name), pointSize: 30)
     picture.dimmed = !computer.device.canStream
-    let dot = HomeStyle.dot(online: computer.device.online)
+    picture.layer?.borderWidth = 0.5
+    picture.layer?.borderColor = NSColor.separatorColor.cgColor
     let name = HomeStyle.label(computer.device.name, weight: .semibold)
-    let status = HomeStyle.label(HomeStyle.status(computer.device, connection: computer.lastConnection), size: 11, color: .secondaryLabelColor)
-    // A long "Last time" line truncates; it never widens the sidebar.
+    let status = HomeStyle.label(HomeStyle.status(computer.device), size: 11, color: .secondaryLabelColor)
     status.lineBreakMode = .byTruncatingTail
     status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    status.toolTip = status.stringValue
-    for view in [picture, dot, name, status] { addSubview(view) }
+    // How the last session went (route, latency) is there on hover, not printed on every row.
+    status.toolTip = HomeStyle.status(computer.device, connection: computer.lastConnection)
+    // The dot leads the status line, so the name and the status start on the picture's edge.
+    let statusRow = NSStackView(views: [HomeStyle.dot(online: computer.device.online), status])
+    statusRow.spacing = 5
+    statusRow.alignment = .centerY
+    statusRow.translatesAutoresizingMaskIntoConstraints = false
+    for view in [picture, name, statusRow] { addSubview(view) }
     NSLayoutConstraint.activate([
       picture.topAnchor.constraint(equalTo: topAnchor, constant: 6),
       picture.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
       picture.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
       picture.heightAnchor.constraint(equalTo: picture.widthAnchor, multiplier: 10.0 / 16.0),
-      dot.leadingAnchor.constraint(equalTo: picture.leadingAnchor, constant: 2),
-      dot.centerYAnchor.constraint(equalTo: name.centerYAnchor),
-      name.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 7),
-      name.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
+      name.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 8),
+      name.leadingAnchor.constraint(equalTo: picture.leadingAnchor),
       name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
-      status.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 1),
-      status.leadingAnchor.constraint(equalTo: picture.leadingAnchor, constant: 2),
-      status.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
-      status.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+      statusRow.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 2),
+      statusRow.leadingAnchor.constraint(equalTo: picture.leadingAnchor),
+      statusRow.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+      statusRow.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
     ])
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
@@ -132,9 +145,9 @@ final class ComputerTile: NSView {
 
   private func refresh() {
     effectiveAppearance.performAsCurrentDrawingAppearance {
+      // One mark for the selection: the tile's fill.
       layer?.backgroundColor = selected ? NSColor.quaternaryLabelColor.cgColor : NSColor.clear.cgColor
-      picture.layer?.borderWidth = selected ? 2.5 : 0
-      picture.layer?.borderColor = NSColor.controlAccentColor.cgColor
+      picture.layer?.borderColor = NSColor.separatorColor.cgColor
     }
   }
 }

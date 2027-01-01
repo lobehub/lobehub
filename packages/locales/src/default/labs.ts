@@ -25,6 +25,9 @@ export default {
   'features.deviceStreaming.desc':
     "View and control another of your computers from here: its desktop, or a Mac's iOS Simulator beside the conversation. That computer needs LobeHub Desktop signed in to the same account.",
   'features.deviceStreaming.title': 'Remote view',
+  'features.goApi.desc':
+    'Use a new service, written in Go, for some APIs. If something fails to load, turn this off.',
+  'features.goApi.title': 'New API service',
   'features.harnessSettings.desc':
     'Show the engine settings of agents and topics. Hiding them changes nothing for agents and topics that already use the new engine.',
   'features.harnessSettings.title': 'New agent engine',

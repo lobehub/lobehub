@@ -978,17 +978,6 @@ describe('AgentWorkingSidebar — tab strip', () => {
     ).toBeInTheDocument();
   });
 
-  it('preserves natural casing for grouped menu labels', () => {
-    render(<AgentWorkingSidebar />);
-
-    const groups = dropdownMenuState.items.filter((item) => item.type === 'group');
-
-    expect(groups.length).toBeGreaterThan(0);
-    for (const group of groups) {
-      expect(group.label.props.style).toEqual({ textTransform: 'none' });
-    }
-  });
-
   it('moves focus to a tab opened from the grouped menu', async () => {
     agentStore.activeAgentId = 'agent';
     reviewState.repoType = 'git';

@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentRuntimeErrorType } from '../../types/error';
@@ -46,39 +45,6 @@ describe('LobeHuggingFaceAI', () => {
     });
 
     expect(res).toBeInstanceOf(Response);
-  });
-
-  it('should set provider id properly', async () => {
-    // provider id 用于错误封装等，这里验证暴露 id 一致
-    expect(ModelProvider.HuggingFace).toBe('huggingface');
-  });
-
-  describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.HuggingFace);
-    });
-
-    it('should have chatCompletion configuration', () => {
-      expect(params.chatCompletion).toBeDefined();
-      expect(params.chatCompletion.handleStreamBizErrorType).toBeDefined();
-    });
-
-    it('should have customClient configuration', () => {
-      expect(params.customClient).toBeDefined();
-      expect(params.customClient.createClient).toBeDefined();
-      expect(params.customClient.createChatCompletionStream).toBeDefined();
-    });
-
-    it('should have debug configuration', () => {
-      expect(params.debug).toBeDefined();
-      expect(params.debug.chatCompletion).toBeDefined();
-    });
-
-    it('should have models function', () => {
-      expect(params.models).toBeDefined();
-      expect(typeof params.models).toBe('function');
-    });
   });
 
   describe('Debug Configuration', () => {

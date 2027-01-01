@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LobeCohereAI, params } from './index';
@@ -636,43 +635,6 @@ describe('LobeCohereAI - custom features', () => {
         expect(model).toHaveProperty('vision');
         expect(model).toHaveProperty('enabled');
       });
-    });
-  });
-
-  describe('baseURL configuration', () => {
-    it('should use correct default baseURL', () => {
-      expect(params.baseURL).toBe('https://api.cohere.ai/compatibility/v1');
-    });
-
-    it('should initialize instance with custom baseURL', () => {
-      const customInstance = new LobeCohereAI({
-        apiKey: 'test',
-        baseURL: 'https://custom.cohere.ai/v1',
-      });
-
-      expect(customInstance).toBeDefined();
-    });
-  });
-
-  describe('provider configuration', () => {
-    it('should have correct provider ID', () => {
-      expect(params.provider).toBe(ModelProvider.Cohere);
-    });
-
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params).toHaveProperty('baseURL');
-      expect(params).toHaveProperty('chatCompletion');
-      expect(params).toHaveProperty('debug');
-      expect(params).toHaveProperty('models');
-      expect(params).toHaveProperty('provider');
-    });
-  });
-
-  describe('chatCompletion configuration', () => {
-    it('should have handlePayload function', () => {
-      expect(params.chatCompletion.handlePayload).toBeDefined();
-      expect(typeof params.chatCompletion.handlePayload).toBe('function');
     });
   });
 

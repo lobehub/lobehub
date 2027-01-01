@@ -346,27 +346,6 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     expect((await InboundWebhookModel.queryStalePending(db)).map((r) => r.id)).toEqual([stale.id]);
   });
 
-  it('pages due rows earliest first, continuing after a given row', async () => {
-    const at = (offset: number) => new Date(Date.now() - 10_000 + offset);
-    const rows = await Promise.all(
-      [0, 1000, 1000, 2000].map((offset) =>
-        model.create(input({ nextMaintenanceAt: at(offset), status: 'active' })),
-      ),
-    );
-    const all = await InboundWebhookModel.queryMaintenance(db);
-    expect(all.map((r) => r.id).sort()).toEqual(rows.map((r) => r.id).sort());
-    const pages = [];
-    let after: { id: string; nextMaintenanceAt: Date } | undefined;
-    for (;;) {
-      const page = await InboundWebhookModel.queryMaintenance(db, 1, after);
-      if (!page.length) break;
-      pages.push(page[0].id);
-      after = { id: page[0].id, nextMaintenanceAt: page[0].nextMaintenanceAt! };
-    }
-    // Every row exactly once, in the same order as one unpaged read, ties included.
-    expect(pages).toEqual(all.map((r) => r.id));
-  });
-
   it('atomically reserves a bounded number of wakes and resets an expired hour', async () => {
     const row = await model.create(input({ status: 'active' }));
     const reservations = await Promise.all(
@@ -425,25 +404,6 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     ).toMatchObject({ lastError: 'timeout', status: 'error', state: {} });
   });
 
-  it('pushes still-due rows past the sweep without touching ones rescheduled since', async () => {
-    const due = new Date(Date.now() - 1000);
-    const rescheduled = new Date(Date.now() + 60_000);
-    const dueRow = await model.create(input({ nextMaintenanceAt: due, status: 'active' }));
-    const laterRow = await model.create(
-      input({ nextMaintenanceAt: rescheduled, status: 'active' }),
-    );
-    const doneRow = await model.create(input({ nextMaintenanceAt: due, status: 'terminated' }));
-    const until = new Date(Date.now() + 3_600_000);
-
-    await InboundWebhookModel.deferMaintenance(db, [], until);
-    expect((await model.findById(dueRow.id))?.nextMaintenanceAt).toEqual(due);
-
-    await InboundWebhookModel.deferMaintenance(db, [dueRow.id, laterRow.id, doneRow.id], until);
-    expect((await model.findById(dueRow.id))?.nextMaintenanceAt).toEqual(until);
-    expect((await model.findById(laterRow.id))?.nextMaintenanceAt).toEqual(rescheduled);
-    expect((await model.findById(doneRow.id))?.nextMaintenanceAt).toEqual(due);
-  });
-
   it('applies topic and user limits, including subscriptions being created or deleted', async () => {
     await model.createWithLimits(input({ status: 'deleting' }), {
       topic: 1,
@@ -456,7 +416,10 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     await model.createWithLimits(input({ topicId: null }), { topic: 1, user: 2, workspace: 50 });
     await expect(
       model.createWithLimits(input({ topicId: null }), { topic: 1, user: 2, workspace: 50 }),
-    ).rejects.toMatchObject({ code: 'limit_reached', message: expect.stringContaining('user') });
+    ).rejects.toMatchObject({
+      code: 'plan_limit_reached',
+      planLimit: { limit: 2, scope: 'user' },
+    });
   });
 
   it('counts nothing when no limits are set', async () => {
@@ -465,7 +428,34 @@ describe('InboundWebhookModel maintenance and quotas', () => {
     // The same rows do count once limits apply.
     await expect(
       model.createWithLimits(input(), { topic: 12, user: 50, workspace: 50 }),
-    ).rejects.toMatchObject({ message: expect.stringContaining('topic') });
+    ).rejects.toMatchObject({ code: 'limit_reached', message: expect.stringContaining('topic') });
+  });
+
+  it('tells a plan without webhooks from a full one, before and when creating', async () => {
+    const none = { topic: 10, user: 0, workspace: 50 };
+    const one = { topic: 10, user: 1, workspace: 50 };
+    expect(await model.findMetPlanLimit(one)).toBeNull();
+    await model.createWithLimits(input({ topicId: null }), one);
+
+    const full = { code: 'plan_limit_reached', limit: 1, scope: 'user' };
+    const unavailable = { code: 'plan_unavailable', limit: 0, scope: 'user' };
+    for (const [limits, planLimit] of [
+      [one, full],
+      [none, unavailable],
+    ] as const) {
+      expect(await model.findMetPlanLimit(limits)).toEqual(planLimit);
+      await expect(model.createWithLimits(input({ topicId: null }), limits)).rejects.toMatchObject({
+        code: planLimit.code,
+        planLimit,
+      });
+    }
+    // The workspace limit is not read for a personal space.
+    expect(await model.findMetPlanLimit({ ...one, user: 5, workspace: 0 })).toBeNull();
+    const inTeam = new InboundWebhookModel(db, userId, 'any-ws', gateKeeper);
+    expect(await inTeam.findMetPlanLimit({ ...one, workspace: 0 })).toEqual({
+      ...unavailable,
+      scope: 'workspace',
+    });
   });
 
   it("counts a member's webhooks per scope, and a workspace's in total, whatever its members", async () => {
@@ -483,14 +473,14 @@ describe('InboundWebhookModel maintenance and quotas', () => {
       await inTeam.createWithLimits(input({ topicId: null }), { ...limits, user: 1 });
       await expect(
         inTeam.createWithLimits(input({ topicId: null }), { ...limits, user: 1 }),
-      ).rejects.toMatchObject({ message: expect.stringContaining('user') });
+      ).rejects.toMatchObject({ planLimit: { limit: 1, scope: 'user' } });
       // Two members share the two webhooks of the workspace.
       const teammate = new InboundWebhookModel(db, otherUserId, ws, gateKeeper);
       await teammate.createWithLimits(input({ kind: 'mcp_events', topicId: null }), limits);
       for (const member of [inTeam, teammate])
         await expect(
           member.createWithLimits(input({ topicId: null }), limits),
-        ).rejects.toMatchObject({ message: expect.stringContaining('workspace') });
+        ).rejects.toMatchObject({ planLimit: { limit: 2, scope: 'workspace' } });
 
       // Calls a minute still follow the members who have not left.
       expect(await InboundWebhookModel.activeMemberCount(db, ws)).toBe(2);

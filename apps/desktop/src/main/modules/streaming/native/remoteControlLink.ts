@@ -1,13 +1,13 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import type { DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
+import type { PeerIdentityRecord } from '../identity/peerIdentities';
 import { connectJson, type JsonLink } from './jsonSocket';
 import type { AppToHelper, HelperGatewayConfig, HelperToApp } from './protocol';
 import { REMOTE_CONTROL_PIPE } from './remoteControlService';
 import { followSignIn, type SignInSource } from './signInFollower';
-import { NativeHelperSupervisor } from './supervisor';
+import { NativeHelperSupervisor, type NativeHelperSupervisorDeps } from './supervisor';
 
 type PublisherLink = JsonLink<HelperToApp, AppToHelper>;
 
@@ -74,23 +74,26 @@ export const connectRemoteControl = async (
 
 export interface WindowsRemoteControlDeps {
   appVersion: string;
-  authorize: (
-    viewerDeviceId: string,
-    viewerName: string,
-    credential: string | undefined,
-  ) => Promise<DesktopConsentResult>;
+  authorize: NativeHelperSupervisorDeps['authorize'];
+  authorizePair?: NativeHelperSupervisorDeps['authorizePair'];
   connect?: (secretHex: string) => Promise<PublisherLink | undefined>;
   locale: () => string | undefined;
   log: (message: string) => void;
+  /** The publisher pinned a viewer's key the first time it signed: keep it, unless one is kept. */
+  onPeerIdentity: (deviceId: string, publicKey: string) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** The link came or went, its readiness changed, or the publisher speaks another protocol. */
   onStateChange?: () => void;
+  /** The pinned keys of the other devices, which the publisher checks descriptions with. */
+  peerIdentities: () => Record<string, PeerIdentityRecord>;
   /** LobeHub's own proxy for its gateway connection, which the publisher should use too. */
   proxy?: () => string | undefined;
   /** How long between attempts while the service is off or not installed. */
   retryDelayMs?: number;
   /** The secret saved when remote control was turned on; undefined before that. */
   secret: () => string | undefined;
+  /** Signs the publisher's offers with this device's identity. */
+  signStreamIdentity: NativeHelperSupervisorDeps['signStreamIdentity'];
   /** The unattended viewers allowed on this PC (hashes only). */
   viewers: () => Record<string, UnattendedViewer>;
 }
@@ -104,9 +107,28 @@ export interface WindowsRemoteControlDeps {
 export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
   const supervisor: NativeHelperSupervisor = new NativeHelperSupervisor({
     appVersion: deps.appVersion,
-    authorize: async (viewerDeviceId, viewerName, credential) => {
-      const result = await deps.authorize(viewerDeviceId, viewerName, credential);
+    authorize: async (viewerDeviceId, viewerName, credential, identity, onCode, ended) => {
+      const result = await deps.authorize(
+        viewerDeviceId,
+        viewerName,
+        credential,
+        identity,
+        onCode,
+        ended,
+      );
       supervisor.setViewers(deps.viewers());
+      return result;
+    },
+    authorizePair: async (viewerDeviceId, viewerName, identity, onCode, ended) => {
+      const result = (await deps.authorizePair?.(
+        viewerDeviceId,
+        viewerName,
+        identity,
+        onCode,
+        ended,
+      )) ?? { granted: false };
+      supervisor.setViewers(deps.viewers());
+      supervisor.setPeerIdentities(deps.peerIdentities());
       return result;
     },
     checkHelperVersion: false,
@@ -119,16 +141,19 @@ export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
     log: deps.log,
     // Neither comes from Windows: no Local Network privacy, no permissions to grant.
     onLocalNetworkDenied: () => {},
+    onPeerIdentity: deps.onPeerIdentity,
     onPermissionNeeded: () => {},
     onPublishing: deps.onPublishing,
     onStateChange: deps.onStateChange,
     // Windows viewers of other Windows PCs are not issued credentials (no native viewer there).
     onViewerCredential: () => {},
     retryDelayMs: deps.retryDelayMs ?? 5000,
+    signStreamIdentity: deps.signStreamIdentity,
     spawn: () => {},
     spawnTimeoutMs: Number.POSITIVE_INFINITY,
   });
   supervisor.setViewers(deps.viewers());
+  supervisor.setPeerIdentities(deps.peerIdentities());
   let signedIn: HelperGatewayConfig | undefined;
   return {
     /**
@@ -153,6 +178,7 @@ export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
           deps.onStateChange?.();
         },
       }),
+    peersChanged: () => supervisor.setPeerIdentities(deps.peerIdentities()),
     supervisor,
     viewersChanged: () => supervisor.setViewers(deps.viewers()),
   };

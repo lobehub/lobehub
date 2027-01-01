@@ -112,6 +112,7 @@ export interface RouteSuccessParams {
 
 export type RouterRuntimeMethod =
   | 'chat'
+  | 'cloneVoice'
   | 'createImage'
   | 'createMusic'
   | 'createVideo'

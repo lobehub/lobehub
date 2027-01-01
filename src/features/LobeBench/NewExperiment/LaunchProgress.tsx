@@ -35,25 +35,34 @@ export const LaunchProgressPanel = ({
     start: t('lobeBench.new.launch.stage.start'),
   };
   const model = progress.contender?.config.model;
+  const currentRun = progress.contender
+    ? t('lobeBench.new.launch.currentRun', {
+        index: progress.contenderIndex,
+        name: progress.contender.name,
+        total: progress.contenderCount,
+      })
+    : undefined;
+  const detail = [
+    currentRun,
+    typeof model === 'string' && model !== progress.contender?.name && model,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <Flexbox gap={12}>
       <Flexbox aria-atomic aria-live={'polite'} gap={4} role={'status'}>
-        <Text weight={500}>{stages[progress.stage]}</Text>
-        {progress.contender && (
-          <Text style={{ overflowWrap: 'anywhere' }}>
-            {t('lobeBench.new.launch.currentRun', {
-              index: progress.contenderIndex,
-              name: progress.contender.name,
-              total: progress.contenderCount,
-            })}
-          </Text>
-        )}
-        {typeof model === 'string' && model !== progress.contender?.name && (
-          <Text fontSize={12} style={{ overflowWrap: 'anywhere' }} type={'secondary'}>
-            {model}
-          </Text>
-        )}
+        <Text ellipsis={{ tooltipWhenOverflow: true }} weight={500}>
+          {stages[progress.stage]}
+        </Text>
+        <Text
+          ellipsis={{ tooltipWhenOverflow: true }}
+          fontSize={12}
+          style={{ minHeight: '1lh' }}
+          type={'secondary'}
+        >
+          {detail}
+        </Text>
       </Flexbox>
       <Progress
         percent={(progress.completedSteps / progress.totalSteps) * 100}

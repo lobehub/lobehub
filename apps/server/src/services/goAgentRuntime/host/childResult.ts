@@ -340,8 +340,10 @@ async function reportMember(
   if (!taken || alone) return;
   const { content, pluginState } = taken;
   const result = { content: content ?? '', status: pluginState?.status };
-  await services.store.set(memberKey(anchorMessageId), JSON.stringify(result), keepMs);
-  await finishGroup(services, parentDispatchId, scope);
+  await services.stores
+    .storeOf(parent)
+    .set(memberKey(anchorMessageId), JSON.stringify(result), keepMs);
+  await finishGroup(services, parent, parentDispatchId, scope);
 }
 
 async function reportSubAgent(
@@ -459,12 +461,13 @@ export async function reportExternalChild(
 /** Called once a group action started its members. Any of them may have ended by now. */
 export async function groupStarted(
   services: ChildResultServices,
+  parent: HostOperation,
   dispatchId: string,
   scope: TurnScope,
   group: StartedGroup,
 ) {
-  await services.store.set(groupKey(dispatchId), JSON.stringify(group), keepMs);
-  await finishGroup(services, dispatchId, scope);
+  await services.stores.storeOf(parent).set(groupKey(dispatchId), JSON.stringify(group), keepMs);
+  await finishGroup(services, parent, dispatchId, scope);
 }
 
 /**
@@ -472,8 +475,14 @@ export async function groupStarted(
  * and the action itself each check after leaving their own mark, so whichever
  * comes last does it, and a second try is a duplicate signal.
  */
-async function finishGroup(services: ChildResultServices, dispatchId: string, scope: TurnScope) {
-  const { db, store } = services;
+async function finishGroup(
+  services: ChildResultServices,
+  starter: HostOperation,
+  dispatchId: string,
+  scope: TurnScope,
+) {
+  const { db, stores } = services;
+  const store = stores.storeOf(starter);
   const stored = await store.get(groupKey(dispatchId));
   if (!stored) return;
   const group = JSON.parse(stored) as StartedGroup;

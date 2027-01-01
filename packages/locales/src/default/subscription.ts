@@ -660,6 +660,7 @@ export default {
   'plans.btn.noAction': 'Plan locked',
   'plans.btn.payment': 'Purchase',
   'plans.btn.paymentDesc': 'Supports credit card / Alipay / WeChat Pay',
+  'plans.btn.paymentDescCard': 'Supports credit card',
   'plans.btn.soon': 'Coming soon',
   'plans.changePlan': 'Choose plan',
   'plans.cloud.history': 'Unlimited conversation history',
@@ -1555,4 +1556,5 @@ export default {
   'credits.modelPolicy.tiers.showLess': 'Show less',
   'credits.modelPolicy.tiers.title': 'Models by tier',
   'credits.modelPolicy.tiers.unavailable': 'Not available',
+  'webhookPlan.askOwner': 'Ask a workspace owner to upgrade the plan.',
 };

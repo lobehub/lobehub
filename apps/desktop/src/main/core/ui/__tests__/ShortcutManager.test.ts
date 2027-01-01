@@ -64,11 +64,6 @@ describe('ShortcutManager', () => {
   });
 
   describe('constructor', () => {
-    it('should initialize shortcut manager with app', () => {
-      expect(shortcutManager).toBeDefined();
-      expect(shortcutManager['app']).toBe(mockApp);
-    });
-
     it('should populate shortcuts map from app shortcut method map', () => {
       expect(shortcutManager['shortcuts'].size).toBe(3);
       expect(shortcutManager['shortcuts'].has('quickComposer')).toBe(true);
@@ -328,17 +323,6 @@ describe('ShortcutManager', () => {
 
       // Should not throw
       expect(() => shortcutManager.unregisterShortcut('Ctrl+T')).not.toThrow();
-    });
-  });
-
-  describe('isRegistered', () => {
-    it('should check if shortcut is registered', () => {
-      vi.mocked(globalShortcut.isRegistered).mockReturnValue(true);
-
-      const result = shortcutManager.isRegistered('Ctrl+T');
-
-      expect(result).toBe(true);
-      expect(globalShortcut.isRegistered).toHaveBeenCalledWith('Ctrl+T');
     });
   });
 

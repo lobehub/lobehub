@@ -464,6 +464,8 @@ export const isUpstreamStreamDisconnect = (error: unknown): boolean => {
   return false;
 };
 
+export const isUpstreamDisconnect = isUpstreamStreamDisconnect;
+
 /**
  * Messages that indicate an upstream stream interruption when they arrive mid-stream
  * without a specific error code (e.g. Anthropic's `Upstream request failed` or LobeBase's

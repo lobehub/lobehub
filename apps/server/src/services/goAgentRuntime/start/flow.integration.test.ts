@@ -17,6 +17,7 @@ import { listFollowUps } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { MessageService } from '@/server/services/message';
 import type * as SkillAuthoring from '@/server/services/skillRegistry/skillAuthoring';
+import { TrashService } from '@/server/services/trash';
 
 import {
   agentId,
@@ -882,6 +883,47 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
     });
   });
 
+  // A task reports to the agent that created it, in the conversation it was created in.
+  it('wakes an agent in the conversation of another', { timeout: 180_000 }, async () => {
+    const guest = 'agt_flow_guest';
+    const callback = 'task-cb-flow';
+    const { stored } = await compare(() => ({
+      prepare: async (db) => {
+        await db.insert(agents).values({
+          chatConfig: { enableAgentMode: true },
+          id: guest,
+          model: 'gpt-4o',
+          plugins: [],
+          provider: 'openai',
+          systemRole: 'You look after tasks.',
+          title: 'Guest',
+          userId,
+        });
+        await db.insert(messages).values({
+          agentId: guest,
+          content: 'The task is done.',
+          createdAt: now,
+          id: callback,
+          role: 'taskCallback',
+          topicId,
+          userId,
+        });
+      },
+      replies: [{ calls: [look('call_1')] }, { text: 'It is done.' }],
+      send: {
+        agentId: guest,
+        clientIds: undefined,
+        parentMessageId: callback,
+        prompt: 'Process 1 completed task result',
+        suppressUserMessage: true,
+        trigger: 'task_callback',
+        turnSource: { kind: 'callback', sourceId: callback },
+      },
+    }));
+    expect(stored.at(-1)).toMatchObject({ runs: [{ status: 'done', toolCalls: 1 }] });
+    expect((await rowsOf(db)).at(-1)).toMatchObject({ agentId: guest, content: 'It is done.' });
+  });
+
   it('asks two members of a group at once', { timeout: 180_000 }, async () => {
     const members = ['agt_flow_one', 'agt_flow_two'];
     const groupId = 'cg_flow';
@@ -981,6 +1023,55 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
         send: asking,
       }));
     });
+
+    // What the user removes goes to the trash, with the conversations of an agent.
+    const removals: Record<string, () => Promise<unknown>> = {
+      'the agent': () => new TrashService(db, userId).trashAgent(agentId),
+      'the conversation': () => new TrashService(db, userId).trashTopics([topicId]),
+    };
+    for (const [what, remove] of Object.entries(removals))
+      it(`ends once ${what} was deleted while a tool ran`, async () => {
+        const { stored } = await compare(() => {
+          const { promise, resolve } = Promise.withResolvers<void>();
+          const begun = Promise.withResolvers<void>();
+          atWork.current = async () => {
+            atWork.current = undefined;
+            begun.resolve();
+            await promise;
+          };
+          return {
+            act: async () => {
+              await begun.promise;
+              await remove();
+              resolve();
+            },
+            end: 'error',
+            // Only Go also keeps the error with the answer, which nobody sees any more.
+            read: async () => {
+              const [{ completionReason, error, llmCalls }] = await operations();
+              const { message, type } = error as { message: string; type: string };
+              return {
+                completionReason,
+                llmCalls,
+                // The one names the tool message, the other the answer that called it.
+                message: message.replace(/msg_\w+/, '<message>'),
+                type,
+              };
+            },
+            replies: [{ calls: [look('call_1')], text: 'Let me look.' }, { text: 'I can write.' }],
+          };
+        });
+        expect(stored).toEqual([
+          {
+            completionReason: 'error',
+            llmCalls: 1,
+            message: expect.stringMatching(
+              /^Conversation parent message <message> no longer exists/,
+            ),
+            type: 'ConversationParentMissing',
+          },
+        ]);
+      });
 
     it('goes on after a worker was killed', async () => {
       const { promise, resolve } = Promise.withResolvers<void>();

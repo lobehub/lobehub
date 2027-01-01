@@ -21,6 +21,7 @@ const LEGACY_IDS = [
   'lobe-self-feedback-intent',
   'lobe-skill-maintainer',
   'lobe-skill-store',
+  'lobe-user-memory',
   'lobe-verify',
   'lobe-video-generation',
   'lobe-webhook',

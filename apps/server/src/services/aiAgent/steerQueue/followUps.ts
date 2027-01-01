@@ -255,7 +255,7 @@ export const listFollowUps = async (
     });
   }
   const { delivering, waiting } = snapshot;
-  const own = (entry: QueuedFollowUp) => entry.userId === scope.userId;
+  const own = (entry: QueuedFollowUp) => entry.userId === scope.userId && !entry.externalOrigin;
   const waitingIds = new Set(waiting.map((entry) => entry.id));
   const queuedIds = new Set([...waiting, ...delivering].map((entry) => entry.id));
   return [

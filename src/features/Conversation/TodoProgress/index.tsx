@@ -1,7 +1,7 @@
 'use client';
 
 import { type StepContextTodos } from '@lobechat/types';
-import { Checkbox, Flexbox, Icon, Tag } from '@lobehub/ui';
+import { Checkbox, Flexbox, Icon, Tag, textStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronDown, ChevronUp, CircleArrowRight } from 'lucide-react';
@@ -179,7 +179,8 @@ const TodoProgress = memo<TodoProgressProps>(({ className, topAttached }) => {
             {...sx(
               styles.header,
               !isAIGenerating && styles.headerColor,
-              isAIGenerating ? shinyTextStyles.shinyText : undefined,
+              isAIGenerating && shinyTextStyles.shinyText,
+              isAIGenerating && textStyles.shiny,
             )}
           >
             {currentPendingTask?.text ||

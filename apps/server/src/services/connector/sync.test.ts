@@ -20,10 +20,6 @@ vi.mock('@/server/services/mcp', () => ({
 const gateway = vi.hoisted(() => ({ isConfigured: false }));
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: gateway }));
 vi.mock('@/server/services/mcp/deviceTunnel', () => ({ listMcpToolsOnDevice: vi.fn() }));
-const webhookEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: webhookEnabled,
-}));
 vi.mock('./tokens', () => ({
   ensureFreshConnectorToken: async (connector: unknown) => connector,
   ensureFreshLinkToken: async (_connector: unknown, link: unknown) => link,
@@ -260,6 +256,7 @@ describe('a connector bound to a device', () => {
       const result = await syncConnectorToolsById('c1', {
         connectorModel: {
           findById: async () => stdioConnector({ boundDeviceId: 'ws-nas' }, 'ws1'),
+          update: vi.fn(),
           updateStatus: vi.fn(),
         } as any,
         connectorToolModel: { queryByConnector: async () => [], upsertMany: vi.fn() } as any,
@@ -594,7 +591,7 @@ describe('syncConnectorToolsById', () => {
     );
   });
 
-  it('lists on a session announcing MCP Apps', async () => {
+  it('lists on a session announcing MCP Apps and Events', async () => {
     // A server may list the tools only its views call just to such a client
     vi.mocked(mcpService.listRawTools).mockResolvedValue([]);
 
@@ -611,7 +608,7 @@ describe('syncConnectorToolsById', () => {
 
     expect(mcpService.listRawTools).toHaveBeenCalledWith(expect.anything(), {
       mcpApps: true,
-      mcpEvents: false,
+      mcpEvents: true,
       owner: { userId: 'user-1', workspaceId: undefined },
     });
   });
@@ -774,7 +771,6 @@ describe('syncConnectorToolsById', () => {
 
 describe('events capability synchronization', () => {
   it('persists server support without losing connector metadata', async () => {
-    webhookEnabled.mockResolvedValueOnce(true);
     vi.mocked(mcpService.listRawTools).mockResolvedValue([]);
     vi.mocked(mcpService.getEventsCapability).mockResolvedValue({ supported: true });
     const update = vi.fn();
@@ -795,7 +791,6 @@ describe('events capability synchronization', () => {
 
   it('marks a connector that runs through a device as without events, without asking it', async () => {
     gateway.isConfigured = true;
-    webhookEnabled.mockResolvedValueOnce(true);
     vi.mocked(listMcpToolsOnDevice).mockResolvedValue([]);
     vi.mocked(mcpService.getEventsCapability).mockClear();
     vi.mocked(mcpService.listRawTools).mockClear();

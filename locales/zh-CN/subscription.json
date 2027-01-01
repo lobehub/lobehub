@@ -692,6 +692,7 @@
   "plans.btn.noAction": "套餐已锁定",
   "plans.btn.payment": "立即购买",
   "plans.btn.paymentDesc": "支持信用卡 / 支付宝 / 微信支付",
+  "plans.btn.paymentDescCard": "支持信用卡",
   "plans.btn.soon": "即将上线",
   "plans.cancelDowngrade": "取消降级预约",
   "plans.cancelDowngradeSuccess": "降级预约已取消",
@@ -1302,5 +1303,6 @@
   "usage.window.rule.planMonth": "每月额度",
   "usage.window.rule.planUltraWeek": "Pro 模型每周额度",
   "usage.window.spent": "已用完",
-  "usage.window.used": "已用 {{percent}}%"
+  "usage.window.used": "已用 {{percent}}%",
+  "webhookPlan.askOwner": "请联系工作区所有者升级套餐。"
 }

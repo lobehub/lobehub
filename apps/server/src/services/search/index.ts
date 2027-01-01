@@ -15,8 +15,24 @@ import { createSearchServiceImpl } from './impls';
 
 const DEFAULT_CRAWL_CONCURRENCY = 3;
 const DEFAULT_CRAWLER_RETRY = 1;
+/**
+ * Reported when every provider the deployment enabled answered with an error.
+ * Provider error messages are never appended: they carry API keys and upstream
+ * response bodies (see the sanitization test).
+ */
 const SEARCH_PROVIDERS_FAILED =
   'Web search failed because all configured providers returned errors';
+
+/**
+ * Reported when no provider is configured at all — the state a default
+ * deployment is in before anyone sets `SEARCH_PROVIDERS` with that provider's
+ * API key, or `SEARXNG_URL`. Before this, such a deployment also answered
+ * "all configured providers returned errors", which reads as a provider
+ * outage: models retried the same search for several turns, and nobody could
+ * tell from the message that web search was simply never set up.
+ */
+export const SEARCH_NO_PROVIDER_CONFIGURED =
+  "Web search is unavailable: this deployment has no search provider configured. Retrying will not help. Tell the user that a search provider has to be configured on the server (SEARCH_PROVIDERS plus that provider's API key, or SEARXNG_URL for a self-hosted SearXNG). If you already know the page you need, fetch it directly with the crawl tool instead.";
 const log = debug('lobe-oom:web-browsing:search-service');
 
 /**
@@ -159,6 +175,16 @@ export class SearchService {
       impls.length > 0
         ? impls.map((impl) => createSearchServiceImpl(impl))
         : [createSearchServiceImpl()];
+  }
+
+  /**
+   * Whether at least one of the providers in use has what it needs to run.
+   * A provider that does not report its configuration state counts as
+   * configured, so an unknown provider never turns a real outage into
+   * "nothing is configured".
+   */
+  private get hasConfiguredProvider(): boolean {
+    return this.searchImpList.some((impl) => impl.isConfigured?.() ?? true);
   }
 
   /**
@@ -378,7 +404,9 @@ export class SearchService {
 
     return {
       costTime: 0,
-      errorDetail: SEARCH_PROVIDERS_FAILED,
+      errorDetail: this.hasConfiguredProvider
+        ? SEARCH_PROVIDERS_FAILED
+        : SEARCH_NO_PROVIDER_CONFIGURED,
       query,
       resultNumbers: 0,
       results: [],

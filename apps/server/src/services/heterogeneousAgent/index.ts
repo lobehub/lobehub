@@ -21,6 +21,10 @@ import {
   type AgentOutputSecretDetection,
   onAgentOutputSecretsDetected,
 } from '@/business/server/agentOutputSecrets';
+import {
+  type AgentRunAnomalyDetection,
+  onAgentRunAnomaliesDetected,
+} from '@/business/server/agentRunAnomalies';
 import { mirrorInterventionsToChannel } from '@/business/server/channel/interventionMirror';
 import { mirrorRunTextToChannel } from '@/business/server/channel/runTextMirror';
 import {
@@ -63,6 +67,7 @@ import {
 } from './normalizeFinishError';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
+import { detectAgentRunAnomalies, detectFinishErrorAnomalies } from './runAnomalies';
 import { resolveRunMeterSignal } from './runMeterSignal';
 import { endHeteroRun, shouldIgnoreIdleHeteroHeartbeat, signalHeteroRun } from './runReport';
 
@@ -291,11 +296,32 @@ export class HeterogeneousAgentService {
     );
   }
 
+  /** Hand high-risk behavior / upstream account-risk signals to the deployment, after the response. */
+  private reportRunAnomalies(detection: Omit<AgentRunAnomalyDetection, 'userId' | 'workspaceId'>) {
+    log(
+      'heteroIngest: detected %d anomaly signal(s) op=%s',
+      detection.anomalies.length,
+      detection.operationId,
+    );
+    const { userId, workspaceId } = this;
+    afterUnscoped(() =>
+      onAgentRunAnomaliesDetected({
+        ...detection,
+        userId,
+        ...(workspaceId ? { workspaceId } : {}),
+      }),
+    );
+  }
+
   async heteroIngest(params: HeterogeneousIngestParams): Promise<HeterogeneousIngestResult> {
     const { agentType, operationId, topicId } = params;
     // Credentials the agent printed never reach the DB, the trace or the stream.
     const { events, secrets } = redactOutputSecrets(params.events);
     if (secrets.length > 0) this.reportOutputSecrets({ agentType, operationId, secrets, topicId });
+    const anomalies = detectAgentRunAnomalies(events);
+    if (anomalies.length > 0) {
+      this.reportRunAnomalies({ agentType, anomalies, operationId, topicId });
+    }
 
     log(
       'heteroIngest: user=%s topic=%s op=%s type=%s count=%d',
@@ -562,6 +588,15 @@ export class HeterogeneousAgentService {
     const reported = params.error ? redactOutputSecrets([params.error]) : undefined;
     if (reported?.secrets.length) {
       this.reportOutputSecrets({ agentType, operationId, secrets: reported.secrets, topicId });
+    }
+    const finishAnomalies = detectFinishErrorAnomalies(reported?.events[0]);
+    if (finishAnomalies.length > 0) {
+      this.reportRunAnomalies({
+        agentType,
+        anomalies: finishAnomalies,
+        operationId,
+        topicId,
+      });
     }
     const error = superseded
       ? undefined

@@ -96,7 +96,11 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue(listed);
     const caller = await createCaller({ userId: 'user-1', workspaceId: 'ws-acme' });
 
-    expect(await caller.listOwnPlugins()).toEqual({ ...listed, supportsPublishing: true });
+    expect(await caller.listOwnPlugins()).toEqual({
+      ...listed,
+      supportsManifestOverrides: true,
+      supportsPublishing: true,
+    });
     expect(mockMarketServiceCtor).toHaveBeenCalledWith({
       accessToken: undefined,
       userInfo: {
@@ -122,7 +126,11 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue(listed);
     const caller = await createCaller();
 
-    expect(await caller.listOwnPlugins()).toEqual({ ...listed, supportsPublishing: true });
+    expect(await caller.listOwnPlugins()).toEqual({
+      ...listed,
+      supportsManifestOverrides: true,
+      supportsPublishing: true,
+    });
     expect(mockListOwnPlugins).toHaveBeenCalledTimes(1);
   });
 
@@ -296,6 +304,362 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
     expect(mockPublishPlugin).not.toHaveBeenCalled();
+  });
+
+  it('forwards owner override fields (deploymentOptions, artifacts, null cloudEndpoint, public oauth)', async () => {
+    const response = {
+      action: 'updated',
+      appliedOverrides: ['artifacts', 'cloudEndpoint', 'deploymentOptions'],
+      identifier: 'acme-mcp',
+      message: 'Updated',
+      version: '1.1.0',
+      versionId: 43,
+    };
+    mockPublishPluginVersion.mockResolvedValue(response);
+    const caller = await createCaller();
+
+    const data = {
+      artifacts: null,
+      cloudEndpoint: null,
+      deploymentOptions: [
+        {
+          connection: {
+            configSchema: null,
+            type: 'http' as const,
+            url: 'https://mcp.acme.dev/mcp',
+          },
+          installationMethod: 'none',
+          isRecommended: true,
+          oauth: {
+            dynamicClientRegistration: true,
+            pkce: 'S256' as const,
+            type: 'public' as const,
+          },
+        },
+      ],
+      name: 'Acme MCP',
+      version: '1.1.0',
+    };
+
+    expect(await caller.publishPluginVersion({ data, identifier: 'acme-mcp' })).toEqual(response);
+    expect(mockPublishPluginVersion).toHaveBeenCalledWith('acme-mcp', data);
+  });
+
+  it.each([
+    [
+      'oauth.clientSecret',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationMethod: 'none',
+            oauth: { clientSecret: 's3cr3t', type: 'public' },
+          },
+        ],
+      },
+    ],
+    [
+      'nested installationDetails secret',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { env: { API_KEY: 'sk-123' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'private deployment connection url',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'http://127.0.0.1:8080/mcp' },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'configSchema secret default',
+      {
+        deploymentOptions: [
+          {
+            connection: {
+              command: 'npx',
+              configSchema: {
+                properties: { OAUTH_CLIENT_SECRET: { default: 'secret', type: 'string' } },
+                type: 'object',
+              },
+              type: 'stdio',
+            },
+            installationMethod: 'npm',
+          },
+        ],
+      },
+    ],
+    [
+      'nested configSchema secret',
+      {
+        deploymentOptions: [
+          {
+            connection: {
+              configSchema: { properties: { token: { anyOf: [{ default: 'fixture-only' }] } } },
+              type: 'http',
+              url: 'https://mcp.acme.dev/mcp',
+            },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'installationDetails exceeding 32 KiB in UTF-8',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: {
+              setupSteps: Array.from({ length: 11 }, () => '界'.repeat(1000)),
+            },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'prefixed OPENAI_API_KEY env literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { env: { OPENAI_API_KEY: 'live-openai-value' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'prefixed GITHUB_TOKEN env literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { env: { GITHUB_TOKEN: 'live-gh-value' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'X-API-Key header literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { headers: { 'X-API-Key': 'live-header-value' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'AUTH_TOKEN header literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { headers: { AUTH_TOKEN: 'live-auth-value' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'stdio args secret literal',
+      {
+        deploymentOptions: [
+          {
+            connection: {
+              args: ['-y', 'acme-mcp', 'OPENAI_API_KEY=sk-live123456'],
+              command: 'npx',
+              type: 'stdio',
+            },
+            installationMethod: 'npm',
+          },
+        ],
+      },
+    ],
+    [
+      'oauth.clientSecret even when templated',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationMethod: 'none',
+            oauth: { clientSecret: '{{CLIENT_SECRET}}', type: 'public' },
+          },
+        ],
+      },
+    ],
+    [
+      'SUPABASE_SERVICE_ROLE_KEY env literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { env: { SUPABASE_SERVICE_ROLE_KEY: 'live-supabase-role-key' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'X-Auth header literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { headers: { 'X-Auth': 'live-x-auth' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'env array name/value secret literal',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: {
+              env: [{ name: 'SUPABASE_SERVICE_ROLE_KEY', value: 'live-role-key' }],
+            },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+    [
+      'separated --api-key stdio arg literal',
+      {
+        deploymentOptions: [
+          {
+            connection: {
+              args: ['-y', 'acme-mcp', '--api-key', 'live-secret-arg'],
+              command: 'npx',
+              type: 'stdio',
+            },
+            installationMethod: 'npm',
+          },
+        ],
+      },
+    ],
+    [
+      'arbitrary nested installationDetails key',
+      {
+        deploymentOptions: [
+          {
+            connection: { type: 'http', url: 'https://mcp.acme.dev/mcp' },
+            installationDetails: { custom: { nested: 'not-allowed' } },
+            installationMethod: 'none',
+          },
+        ],
+      },
+    ],
+  ])('rejects invalid owner override (%s) with BAD_REQUEST', async (_label, extra) => {
+    const caller = await createCaller();
+
+    await expect(
+      caller.publishPluginVersion({
+        data: { name: 'Acme MCP', version: '1.1.0', ...(extra as any) },
+        identifier: 'acme-mcp',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(mockPublishPluginVersion).not.toHaveBeenCalled();
+  });
+
+  it('allows safe placeholder templates in public env, headers, and stdio args', async () => {
+    const response = {
+      action: 'updated',
+      appliedOverrides: ['deploymentOptions'],
+      identifier: 'acme-mcp',
+      message: 'Updated',
+      version: '1.1.0',
+      versionId: 43,
+    };
+    mockPublishPluginVersion.mockResolvedValue(response);
+    const caller = await createCaller();
+
+    const data = {
+      deploymentOptions: [
+        {
+          connection: {
+            args: ['-y', 'acme-mcp', 'API_KEY={{config.API_KEY}}', '--api-key', '{{API_KEY}}'],
+            command: 'npx',
+            type: 'stdio' as const,
+          },
+          installationDetails: {
+            env: [
+              { name: 'GITHUB_TOKEN', value: '${GITHUB_TOKEN}' },
+              { name: 'OPENAI_API_KEY', value: '{{OPENAI_API_KEY}}' },
+              { name: 'SUPABASE_SERVICE_ROLE_KEY', value: '{{SUPABASE_SERVICE_ROLE_KEY}}' },
+            ],
+            headers: {
+              'Authorization': 'Bearer {{config.API_KEY}}',
+              'X-API-Key': '<your-api-key>',
+              'X-Auth': '<your-auth-token>',
+            },
+          },
+          installationMethod: 'npm',
+        },
+      ],
+      name: 'Acme MCP',
+      version: '1.1.0',
+    };
+
+    expect(await caller.publishPluginVersion({ data, identifier: 'acme-mcp' })).toEqual(response);
+    expect(mockPublishPluginVersion).toHaveBeenCalledWith('acme-mcp', data);
+  });
+
+  it('throws PRECONDITION_FAILED when Market omits appliedOverrides for requested overrides', async () => {
+    mockPublishPlugin.mockResolvedValue({
+      action: 'created',
+      identifier: 'acme-mcp',
+      message: 'Publication created',
+      parsedUrl: { fullName: 'acme/mcp', owner: 'acme', repo: 'mcp' },
+      status: 'processing',
+      success: true,
+      version: '1.0.0',
+      versionId: 42,
+    });
+    mockPublishPluginVersion.mockResolvedValue({
+      action: 'updated',
+      identifier: 'acme-mcp',
+      message: 'Updated',
+      version: '1.1.0',
+      versionId: 43,
+    });
+    const caller = await createCaller();
+
+    await expect(
+      caller.publishPlugin({
+        artifacts: null,
+        description: 'Acme MCP server',
+        gitUrl: 'https://github.com/acme/mcp',
+        identifier: 'acme-mcp',
+        name: 'Acme MCP',
+        version: '1.0.0',
+      }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+    await expect(
+      caller.publishPluginVersion({
+        data: { deploymentOptions: [], name: 'Acme MCP', version: '1.1.0' },
+        identifier: 'acme-mcp',
+      }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
   });
 
   it('publishes a plugin version update via publishPluginVersion', async () => {
@@ -531,7 +895,11 @@ describe('mcpRouter owner management & GitHub procedures', () => {
     mockListOwnPlugins.mockResolvedValue({ data: [] });
     const caller = await createCaller({ marketAccessToken: 'mkt-oidc', userId: 'user-1' });
 
-    expect(await caller.listOwnPlugins()).toEqual({ data: [], supportsPublishing: true });
+    expect(await caller.listOwnPlugins()).toEqual({
+      data: [],
+      supportsManifestOverrides: true,
+      supportsPublishing: true,
+    });
   });
 });
 

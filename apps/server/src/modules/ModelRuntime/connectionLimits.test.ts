@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { withoutConnectionLimits } from './connectionLimits';
+import { patientFetch, withoutConnectionLimits } from './connectionLimits';
 import { checkUserEndpoints, createUserEndpointGuardedRuntime } from './userEndpointGuard';
 
 /** Longer than the limits below, whose clock in undici is about a second off. */
@@ -50,6 +50,14 @@ describe('withoutConnectionLimits', () => {
     const runtime = createRuntime();
 
     await expect(withoutConnectionLimits(() => runtime.read(path))).resolves.toBe(answer);
+  });
+
+  it.concurrent('lets one request wait, until its own deadline', async () => {
+    const response = await patientFetch(`${baseURL}/body`);
+    await expect(response.text()).resolves.toBe('begin end');
+
+    const signal = AbortSignal.timeout(500);
+    await expect(patientFetch(`${baseURL}/headers`, { signal })).rejects.toThrow(/timeout/);
   });
 
   it.concurrent.each(['/headers', '/body'])('keeps the limits elsewhere: %s', async (path) => {

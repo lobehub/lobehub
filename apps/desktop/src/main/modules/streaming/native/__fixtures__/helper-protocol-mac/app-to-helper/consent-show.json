@@ -1,0 +1,40 @@
+{
+  "content": {
+    "actions": [
+      {
+        "choice": "always",
+        "label": "They Match, Always Allow",
+        "tone": "primary"
+      },
+      {
+        "choice": "allow",
+        "label": "They Match, Allow Once",
+        "tone": "secondary"
+      },
+      {
+        "choice": "deny",
+        "label": "Deny",
+        "tone": "quiet"
+      }
+    ],
+    "code": "326 659",
+    "codeQuestion": "Do these match the digits on Mac Studio?",
+    "detail": "They will see your whole screen and use your mouse and keyboard.",
+    "expiresAt": 1767225630000,
+    "eyebrow": "Its identity changed",
+    "eyebrowTone": "warning",
+    "here": "laptop",
+    "message": "Mac Studio wants to view and control this Mac",
+    "note": {
+      "body": "Allow only if the digits below match its screen.",
+      "title": "This device uses a new key.",
+      "tone": "warning"
+    },
+    "platform": "mac",
+    "timer": "Declined in {s} s",
+    "viewerChanged": true,
+    "windowTitle": "LobeHub · Device Identity Changed"
+  },
+  "requestId": 3,
+  "type": "consent-show"
+}

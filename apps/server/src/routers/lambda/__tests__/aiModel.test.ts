@@ -266,6 +266,28 @@ describe('aiModelRouter', () => {
     ]);
   });
 
+  it('rejects a batch model whose settings do not form a card', async () => {
+    const mockBatchUpdate = vi.fn().mockResolvedValue([]);
+    vi.mocked(AiModelModel).mockImplementation(function () {
+      return {
+        batchUpdateAiModels: mockBatchUpdate,
+      } as any;
+    });
+
+    const caller = aiModelRouter.createCaller(mockCtx);
+
+    // `reasoningEffort` without `levels` is what a hand-assembled record looks
+    // like; stored as-is the UI reading the control has no levels to render.
+    await expect(
+      caller.batchUpdateAiModels({
+        id: 'provider-1',
+        models: [{ id: 'hand-written', settings: { reasoningEffort: {} } } as any],
+      }),
+    ).rejects.toThrow();
+
+    expect(mockBatchUpdate).not.toHaveBeenCalled();
+  });
+
   it('should clear models by provider', async () => {
     const mockClear = vi.fn().mockResolvedValue(true);
     vi.mocked(AiModelModel).mockImplementation(function () {
@@ -431,7 +453,7 @@ describe('aiModelRouter', () => {
       const caller = aiModelRouter.createCaller(mockCtx);
       await caller.batchUpdateAiModels({
         id: 'my-provider',
-        models: [{ id: 'remote-model', settings: { extendParams: ['thinkingLevel2'] } }],
+        models: [{ id: 'remote-model', settings: { extendParams: ['thinkingLevel2'] } as any }],
       });
 
       expect(mockBatchUpdate).toHaveBeenCalledWith('my-provider', [
@@ -448,7 +470,7 @@ describe('aiModelRouter', () => {
       const caller = aiModelRouter.createCaller(mockCtx);
       await caller.batchUpdateAiModels({
         id: 'openrouter',
-        models: [{ id: 'openai/o3-mini', settings: { extendParams: ['reasoningEffort'] } }],
+        models: [{ id: 'openai/o3-mini', settings: { extendParams: ['reasoningEffort'] } as any }],
       });
 
       expect(mockBatchUpdate).toHaveBeenCalledWith('openrouter', [

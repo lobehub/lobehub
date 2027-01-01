@@ -152,29 +152,48 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var y: Double?
   /// stats (helper → app): the stream's round trip, milliseconds.
   public var rttMs: Double?
+  /// Local IPC only. These addresses describe the selected ICE pair as seen by the viewer.
+  public var network: Network?
+  public struct Network: Codable, Equatable, Sendable {
+    public var local, remote, networkType: String?
+    public var packets = 0, gaps = 0, nacks = 0, dropped = 0
+    public var peakRiseMs = 0.0
+    public init() {}
+  }
   /// system-keys: app → helper, whether the window in front wants the system shortcuts, and the
   /// viewer's process they go to; helper → app, whether it has them, else `missing`.
   public var taken: Bool?
   public var pid: Int32?
   public var missing: String?
+  /// system-keys (app → helper): the Dock's swipes too (the window is in full screen); they come back
+  /// as dock-gesture, the input gesture in `message`.
+  public var gestures: Bool?
   /// devices (helper → home page): the person's other computers; signedIn false when LobeHub is
   /// signed out. reason "unavailable": the list could not be read and none was shown yet.
   public var devices: [HomeDevice]?
   public var signedIn: Bool?
   /// open-viewer (home page → helper): open that computer's viewer straight into High Performance.
   public var rdp: Bool?
+  /// open: trust the Mac's changed identity key again once both screens showed the same digits.
+  public var retrust: Bool?
+  /// identity (helper → app): `state` is verified, unsigned or changed; the six digits both screens
+  /// show, once both ends signed.
+  public var pairingCode: String?
 
   public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, main: Bool? = nil, state: String? = nil,
               reason: String? = nil, link: String? = nil, message: JSONObject? = nil, windowId: Int? = nil,
               bundleId: String? = nil, appName: String? = nil, name: String? = nil, taken: Bool? = nil, pid: Int32? = nil,
               missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil, sessionId: String? = nil,
-              devices: [HomeDevice]? = nil, signedIn: Bool? = nil, rdp: Bool? = nil) {
+              devices: [HomeDevice]? = nil, signedIn: Bool? = nil, rdp: Bool? = nil, retrust: Bool? = nil,
+              pairingCode: String? = nil, gestures: Bool? = nil) {
     self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
     self.reason = reason; self.link = link; self.message = message
     self.windowId = windowId; self.bundleId = bundleId; self.appName = appName; self.name = name
     self.taken = taken; self.pid = pid; self.missing = missing; self.x = x; self.y = y; self.rttMs = rttMs
     self.sessionId = sessionId
     self.devices = devices; self.signedIn = signedIn; self.rdp = rdp
+    self.retrust = retrust; self.pairingCode = pairingCode
+    self.gestures = gestures
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

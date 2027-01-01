@@ -10,6 +10,12 @@ import type {
 } from '@lobechat/types';
 
 import {
+  createEgressProxyFetch,
+  type EgressProxyFetchHandle,
+  parseLocalProxyEgress,
+  type ValidatedEgressProxy,
+} from './localCredentialProxyEgress';
+import {
   createLocalProxyTokenHolder,
   createManagedAntigravityTokenRenewer,
   DEFAULT_MAX_REPLAYABLE_BODY_BYTES,
@@ -41,7 +47,7 @@ export const DEFAULT_LOCAL_PROXY_MAX_CONCURRENCY = 2;
 const MAX_LOCAL_PROXY_CONCURRENCY = 16;
 const DEFAULT_QUEUE_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_QUEUED_PER_ACCOUNT = 8;
-const DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS = 60_000;
+export const DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS = 15_000;
 const URGENT_RATE_LIMIT_REPORT_INTERVAL_MS = 10_000;
 const RATE_LIMIT_REPORT_TIMEOUT_MS = 10_000;
 const MAX_RATE_LIMIT_THROTTLE_ENTRIES = 1024;
@@ -369,10 +375,14 @@ export interface LocalCredentialProxyHandle {
 }
 
 export interface StartLocalCredentialProxyOptions {
+  /** Test-only opt-in to allow tunneling through a loopback test proxy server. */
+  allowLoopbackEgressProxyForTest?: boolean;
   /** Block a request on renewal once this close to upstream expiry (defaults to 2m). */
   blockingRenewWindowMs?: number;
   /** Injectable per-account concurrency gate (tests). Defaults to the process-wide shared gate. */
   concurrencyGate?: AccountConcurrencyGate;
+  /** Injectable egress proxy fetch builder (tests). Overrides real undici dispatcher creation. */
+  createEgressFetch?: (proxy: ValidatedEgressProxy) => Promise<EgressProxyFetchHandle>;
   /** Injectable `fetch` implementation (tests). Defaults to global `fetch`. */
   fetch?: typeof fetch;
   /** Managed device live JWT getter used for mid-run upstream token renewal; never the child JWT. */
@@ -391,7 +401,7 @@ export interface StartLocalCredentialProxyOptions {
   proactiveRenewWindowMs?: number;
   /** Maximum ms a queued `/v1/messages` request waits for a concurrency slot. Defaults to 30s. */
   queueTimeoutMs?: number;
-  /** Minimum ms between non-urgent rate-limit reports per account. Defaults to 60s. */
+  /** Minimum ms between non-urgent rate-limit reports per account. Defaults to 15s. */
   rateLimitReportIntervalMs?: number;
   /** Minimum ms between reactive upstream-401 renewal attempts (defaults to 15s). */
   reactiveRenewCooldownMs?: number;
@@ -616,6 +626,7 @@ type ProxyRoute = { gated: boolean; kind: 'forward' } | { kind: 'method' } | { k
 interface LoopbackProxyProfile {
   accountKey: string;
   buildUpstreamHeaders: (req: IncomingMessage, token: string) => Headers;
+  egressProxy?: ValidatedEgressProxy;
   expiresAtMs: number;
   maxConcurrency: number;
   onUpstreamResponse?: (status: number, headers: Headers) => void;
@@ -631,6 +642,7 @@ interface LoopbackProxyProfile {
 
 interface ParsedProxySecret {
   accountKey: string;
+  egressProxy?: ValidatedEgressProxy;
   expiresAtMs: number;
   maxConcurrency: number;
   token: string;
@@ -641,6 +653,7 @@ interface ParsedProxySecret {
 const parseProxySecret = (
   secret: {
     accountKey?: unknown;
+    egressProxy?: unknown;
     expiresAt?: unknown;
     maxConcurrency?: unknown;
     token?: unknown;
@@ -662,6 +675,7 @@ const parseProxySecret = (
       `The ${label} credential LobeHub sent for this run has an invalid upstream URL.`,
     );
   }
+  const egressProxy = parseLocalProxyEgress(secret.egressProxy, label);
   if (expiresAtMs <= now) {
     throw new Error(
       `The ${label} credential LobeHub sent for this run expired at ${new Date(expiresAtMs).toISOString()}. Contact the LobeHub team to renew it.`,
@@ -672,6 +686,7 @@ const parseProxySecret = (
       typeof secret.accountKey === 'string' && secret.accountKey.trim()
         ? secret.accountKey.trim()
         : `tok:${sha256Hex(token)}`,
+    ...(egressProxy ? { egressProxy } : {}),
     expiresAtMs,
     maxConcurrency: normalizeMaxConcurrency(secret.maxConcurrency),
     token,
@@ -691,7 +706,14 @@ async function startLoopbackCredentialProxy(
   profile: LoopbackProxyProfile,
   options: StartLocalCredentialProxyOptions,
 ): Promise<LocalCredentialProxyHandle> {
-  const fetchImpl = options.fetch ?? fetch;
+  const egressHandle = profile.egressProxy
+    ? options.createEgressFetch
+      ? await options.createEgressFetch(profile.egressProxy)
+      : await createEgressProxyFetch(profile.egressProxy, {
+          allowLoopbackForTest: options.allowLoopbackEgressProxyForTest,
+        })
+    : undefined;
+  const fetchImpl = egressHandle?.fetch ?? options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const concurrencyGate = options.concurrencyGate ?? defaultConcurrencyGate;
   const queueTimeoutMs = options.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS;
@@ -911,7 +933,7 @@ async function startLoopbackCredentialProxy(
   await new Promise<void>((resolve, reject) => {
     const onError = (err: Error) => {
       server.off('listening', onListening);
-      reject(err);
+      void (egressHandle ? egressHandle.close() : Promise.resolve()).finally(() => reject(err));
     };
     const onListening = () => {
       server.off('error', onError);
@@ -925,6 +947,7 @@ async function startLoopbackCredentialProxy(
   const address = server.address() as AddressInfo | null;
   if (!address || typeof address === 'string') {
     server.close();
+    await egressHandle?.close();
     throw new Error('Failed to bind local credential proxy to 127.0.0.1.');
   }
 
@@ -940,7 +963,9 @@ async function startLoopbackCredentialProxy(
       for (const controller of inFlight) controller.abort();
       inFlight.clear();
       closePromise = new Promise<void>((resolve) => {
-        server.close(() => resolve());
+        server.close(() => {
+          void (egressHandle ? egressHandle.close() : Promise.resolve()).finally(resolve);
+        });
         server.closeAllConnections?.();
       });
       return closePromise;

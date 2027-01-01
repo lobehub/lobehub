@@ -300,6 +300,7 @@ export class Cases {
       state = { ...state, images: this.some(3, () => this.pick<Any>([
         { url: 'https://cdn.example.com/s.png', mediaType: 'image/png' }, { url: 'data:image/png;base64,AAAA' }, { url: 'https://cdn.example.com/s.avif', mediaType: 'image/avif; q=1' }, { url: 'ftp://no' }, { mediaType: 'image/png' }, null,
         { url: 'http://127.0.0.1:1/s.png' }, { url: 'data:image/svg+xml;base64,PHN2Zz4=' }, { url: 'https://cdn.example.com/s.svg', mediaType: 'image/svg+xml' },
+        { url: 'https://app.example.com/f/file_a-1', mediaType: 'image/png' }, { url: 'HTTPS://app.example.com/F/file_b' }, { url: 'https://app.example.com/f/file_c', mediaType: 'image/svg+xml' }, { url: 'https://app.example.com/f/file_d?workspaceId=ws' },
       ])) };
       if (this.chance(0.5)) content = `${String(content).slice(0, 5000)} ![shot](https://cdn.example.com/s.png) ![[x](https://cdn.example.com/s.png)`;
     }

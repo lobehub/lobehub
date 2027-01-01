@@ -42,7 +42,7 @@ func start(plan shutdown.Plan) {
 func run(stop *shutdown.Stop, registry *observe.Registry) error {
 	deployment := settings.DeploymentID()
 	counted := metrics.NewWatchdog(registry.Registerer())
-	pool, err := worker.OpenDatabase(os.Getenv("DATABASE_URL"), 0, counted)
+	pool, err := worker.OpenDatabase(os.Getenv("DATABASE_URL"), 4, counted)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import { channelRunMetadata, RequestTrigger, ThreadType } from '@lobechat/types'
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
+import { areHostKeysInAgentRuntimeRedis } from '@/business/server/agent-run/agentRuntimeHostStore';
 import {
   acquireAgentRunSlot,
   releaseAgentRunSlot,
@@ -36,7 +37,11 @@ import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import { createHostStore } from '@/server/services/redis/agentRuntimeHost';
+import {
+  createHostStores,
+  ENGINE_REDIS,
+  hasEngineRedis,
+} from '@/server/services/redis/agentRuntimeHost';
 import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.testHelper';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -69,6 +74,11 @@ vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
 vi.mock('@/business/server/agent-share/runtime', async () =>
   (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
 );
+vi.mock('@/business/server/agent-run/agentRuntimeHostStore', { spy: true });
+vi.mock('@/server/services/redis/agentRuntimeHost', async (original) => ({
+  ...(await original<object>()),
+  hasEngineRedis: vi.fn(() => false),
+}));
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
   rebindAgentRunSlot: vi.fn(),
@@ -411,8 +421,69 @@ describe('an accepted turn', () => {
   });
 });
 
+describe('where the keys of a turn are', () => {
+  const markOf = async (id: string) =>
+    ((await operationOf(id)).metadata?.turn as { hostStore?: string }).hostStore;
+  const settings = (known: boolean, on: boolean) => {
+    vi.mocked(hasEngineRedis).mockReturnValue(known);
+    vi.mocked(areHostKeysInAgentRuntimeRedis).mockResolvedValue(on);
+  };
+  afterEach(() => {
+    vi.mocked(hasEngineRedis).mockReset().mockReturnValue(false);
+    vi.mocked(areHostKeysInAgentRuntimeRedis).mockReset().mockResolvedValue(false);
+  });
+
+  it.each([
+    ['only when it is turned on and this server has that Redis', true, true, ENGINE_REDIS],
+    ['nothing without that Redis', false, true, undefined],
+    ['nothing while it is turned off', true, false, undefined],
+  ])('is said on its row: %s', async (_name, known, on, mark) => {
+    settings(known, on);
+    const { operationId } = await send();
+    expect(await markOf(operationId)).toBe(mark);
+    expect('hostStore' in ((await operationOf(operationId)).metadata!.turn as object)).toBe(!!mark);
+  });
+
+  it.each([true, false])(
+    'stays what it was for a request that is repeated after the switch (from %s)',
+    async (on) => {
+      settings(true, on);
+      const { operationId } = await send();
+      settings(true, !on);
+      expect((await send()).operationId).toBe(operationId);
+      expect(await markOf(operationId)).toBe(on ? ENGINE_REDIS : undefined);
+    },
+  );
+
+  it.each([true, false])('is that of its parent, whatever the switch says (%s)', async (on) => {
+    await bindTopic();
+    settings(true, on);
+    let { operationId: parent } = await send(inTopic);
+    settings(true, !on);
+    // What it starts starts something as well.
+    for (const dispatchId of ['dsp_1', 'dsp_2']) {
+      const threadId = `thd_${dispatchId}`;
+      await db.insert(threads).values({ id: threadId, topicId, type: 'isolation', userId });
+      ({ operationId: parent } = await send({
+        appContext: { isolationThread: true, isSubAgent: true, threadId, topicId },
+        commandId: undefined,
+        interactiveStart: false,
+        parentOperationId: parent,
+        turnSource: {
+          dispatchId,
+          key: childKey(dispatchId),
+          kind: 'child' as const,
+          parentTurn: parent,
+          sourceId: dispatchId,
+        },
+      }));
+      expect(await markOf(parent)).toBe(on ? ENGINE_REDIS : undefined);
+    }
+  });
+});
+
 describe('the ID of a turn', () => {
-  const store = createHostStore('test');
+  const store = createHostStores('test').main;
   const key = commandKey({ userId }, base.commandId);
   const name = `turn:name:${key}` as const;
   const at = Date.now() - 60_000;

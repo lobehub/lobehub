@@ -1,5 +1,4 @@
 import { Flexbox } from '@lobehub/ui';
-import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { Fragment, memo, useEffect, useMemo } from 'react';
 
@@ -18,6 +17,7 @@ import { CollapsedMessage } from './CollapsedMessage';
 import type { GroupChainInput, GroupChainView } from './groupChain';
 import { buildChainViews, getChainDurationsMs, getLastBlockCreatedAt } from './groupChain';
 import ProcessFold from './ProcessFold';
+import { ProcessFoldTransition } from './ProcessFoldTransition';
 import type { ChainSegmentRenderOptions } from './renderChainSegment';
 import {
   getChainSegmentKey,
@@ -36,10 +36,6 @@ import SteerMessage from './SteerMessage';
 import TailRunningIndicator from './TailRunningIndicator';
 import { useIsTurnHandingOff } from './useTurnFollowUp';
 import type { WorkflowExpandLevelDefault } from './WorkflowCollapse';
-
-const styles = stylex.create({
-  container: { width: { 'default': null, ':has(.tool-blocks)': '100%' } },
-});
 
 const ACTIVE_OPERATION_STATUSES = new Set<OperationStatus>(['pending', 'paused', 'running']);
 
@@ -196,7 +192,7 @@ const Group = memo<GroupChildrenProps>(
     const renderChain = (
       view: GroupChainView,
       segments: GroupRenderSegment[],
-      variant: 'process' | 'folded' | 'final',
+      variant: 'process' | 'folded',
       options: ChainSegmentRenderOptions = renderOptions,
     ) => (
       <MessageAggregationContext
@@ -276,17 +272,18 @@ const Group = memo<GroupChildrenProps>(
     };
 
     return (
-      <Flexbox className={stylex.props(styles.container).className} gap={4}>
+      <ProcessFoldTransition folded={foldProcess} latest={isLatestItem}>
         {views.map((view, index) => (
           <Fragment key={view.id}>
             {view.steerUserId && <SteerMessage id={view.steerUserId} />}
             {foldProcess && renderFold(view, index)}
             {renderChain(
               view,
-              foldProcess ? splits[index]!.liftedSegments : view.segments,
+              foldProcess
+                ? [...splits[index]!.liftedSegments, ...splits[index]!.finalSegments]
+                : view.segments,
               'process',
             )}
-            {foldProcess && renderChain(view, splits[index]!.finalSegments, 'final')}
           </Fragment>
         ))}
         {!foldProcess && lastView.showTailRunningIndicator && (
@@ -298,8 +295,8 @@ const Group = memo<GroupChildrenProps>(
             startTime={lastBlockCreatedAt}
           />
         )}
-        <ModelWaitNotice ids={messageIds} />
-      </Flexbox>
+        <ModelWaitNotice ids={messageIds} isLatestItem={isLatestItem} rowId={id} />
+      </ProcessFoldTransition>
     );
   },
   isEqual,

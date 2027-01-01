@@ -14,6 +14,8 @@ export interface RouterRuntimeRequestContext {
    * derive per-request channel options such as a sticky-session header.
    */
   metadata?: Record<string, unknown>;
+  /** Runtime method being invoked (e.g. `chat`, `textToSpeech`, `cloneVoice`). */
+  method?: string;
   model?: string;
   pricingContext?: ModelPricingContext;
 }
@@ -598,6 +600,15 @@ export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
  * enters the spawned CLI's environment or touches disk.
  */
 export const HETERO_BRAIN_LOCAL_PROXY_RUNTIME = 'hetero-brain-local-proxy-v1';
+
+/**
+ * Device capability of a client whose per-run loopback credential proxy tunnels
+ * upstream provider requests through an account-scoped `egressProxy` (SOCKS5 or
+ * HTTP(S)) while keeping LobeHub telemetry and renewal calls direct. A server
+ * refuses to dispatch a credential with `egressProxy` to a client that does not
+ * advertise it so account traffic never silently leaks over the host's default IP.
+ */
+export const HETERO_BRAIN_EGRESS_PROXY_RUNTIME = 'hetero-brain-egress-proxy-v1';
 
 /**
  * Device capability of a client whose `lh connect` hosts the per-run loopback

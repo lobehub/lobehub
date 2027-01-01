@@ -1,4 +1,5 @@
 import type {
+  AgentSteerCapability,
   ExternalAgentDescriptor,
   ExternalAgentInvocation,
   ExternalAgentListing,
@@ -115,6 +116,18 @@ export const usesHeterogeneousSessionInitialModel = (type: string): boolean =>
  */
 export const usesHeterogeneousAgentSystemRole = (type: string | undefined): boolean =>
   !!type && !!getHarnessDefinition(type)?.appendsSystemPrompt;
+
+/**
+ * Whether a server-dispatched run of this heterogeneous agent type accepts
+ * follow-up messages mid-run (`HarnessDefinition.steer`). Harnesses that omit
+ * `steer` — as well as external/platform agents — take no input mid-run.
+ */
+export const getHeterogeneousAgentSteerCapability = (
+  type: string | null | undefined,
+): AgentSteerCapability => {
+  if (!type) return 'supported';
+  return getHarnessDefinition(type)?.steer ?? 'unsupported';
+};
 
 /** The one command a device may run by itself to install an agent's CLI, when it has one. */
 export const getHeterogeneousAgentRemoteInstall = (

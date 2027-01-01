@@ -161,9 +161,30 @@ export const singleChannelTargetOf = (item: InboundWebhookItem) => {
     : `Channel ${channel}`;
 };
 
-/** Where results go: active routes, a single Channel target or the Topic. */
+/** Where results go: active branches/routes, a single Channel target or the Topic. */
 export const targetOf = (item: InboundWebhookItem) => {
-  const active = item.routes?.filter((route) => route.enabled) ?? [];
+  const seen = new Set<string>();
+  const active: Array<{
+    channelId: string;
+    channelTitle: string | null;
+    isDirect?: boolean;
+    threadId: string | null;
+    threadTitle: string | null;
+  }> = [];
+  if (item.branches?.length) {
+    for (const branch of item.branches) {
+      if (!branch.enabled) continue;
+      for (const target of branch.targets) {
+        if (target.enabled === false) continue;
+        const key = target.threadId ? `${target.channelId}:${target.threadId}` : target.channelId;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        active.push(target);
+      }
+    }
+  }
+  const total = active.length + (item.hiddenRouteCount ?? 0);
+  if (total > 1) return `${total} active Channel routes`;
   if (active.length === 1) {
     const route = active[0];
     if (route.isDirect) return 'Direct channel';
@@ -172,7 +193,7 @@ export const targetOf = (item: InboundWebhookItem) => {
       ? `Channel ${channel} · Thread ${route.threadTitle || route.threadId}`
       : `Channel ${channel}`;
   }
-  if (active.length > 1) return `${active.length} active Channel routes`;
+  if (total === 1) return '(hidden channel)';
   const delivery = singleChannelTargetOf(item);
   if (delivery) return delivery;
   if (item.source.kind === 'generic') {

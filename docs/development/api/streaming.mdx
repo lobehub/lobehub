@@ -167,7 +167,7 @@ A tool call's `name` is `<identifier>____<apiName>` for built-in tools and the b
 
 - The server closes the stream after `run.completed`, `run.failed`, `run.cancelled`, or `run.waiting`. An `abandoned` run ends with `run.failed` and `error.type: "abandoned"`. A run in `waiting_for_async_tool` keeps its stream open.
 - `intervention.requested` and `tool_results.required` are built from the run's settled state and carry no `id`.
-- **Resume** after a drop with the `Last-Event-ID` header (or `?after=<id>`; the header wins), set to the last `id` you received. Without it the stream replays from the first event. A `Last-Event-ID` that is not an event id of the stream answers `400`.
+- **Resume** after a drop with the `Last-Event-ID` header (or `?after=<id>`; the header wins), set to the last `id` you received. Without it the stream replays from the first event, or, in a run that went on under its own id after an intervention, from where it went on; `?after=0` always replays everything. A `Last-Event-ID` that is not an event id of the stream answers `400`.
 - A stream also closes after 5 minutes; reconnect with `Last-Event-ID` to continue. During quiet periods the server sends a `: ping` comment every 15 seconds.
 
 ### Run Contexts
@@ -239,7 +239,7 @@ When a run uses `approvalMode: "manual"`, or `allow-list` and the tool is not on
      -d '{"action":"approve"}'
    ```
 
-4. The response contains `continuedByRunId`. The Agent continues in that **new run**: stream `GET /runs/{continuedByRunId}/events` to follow it. The waiting run does not resume under its own id.
+4. The response contains `continuedByRunId`. The Agent continues in that run, which is either a **new run** or the **same run** under its own id: stream `GET /runs/{continuedByRunId}/events` to follow it. Use the returned id in both cases, and open the stream without the last event id of the one before.
 
 ## Client Tool Results
 

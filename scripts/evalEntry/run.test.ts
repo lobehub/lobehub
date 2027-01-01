@@ -65,12 +65,68 @@ describe('run', () => {
       plugins: ['lobe-cloud-sandbox', 'gmail'],
       provider: 'p',
     });
+    expect(calls[2].input.config.chatConfig).toBeUndefined();
     expect(calls[3].input.maxSteps).toBe(60);
     expect(save).toHaveBeenCalledWith({
       ...state,
       operationId: 'op_1',
       tables: [],
       topicId: 'tpc_1',
+    });
+  });
+
+  it('works on the machine of the task when local-system is switched on', async () => {
+    const calls = stubApi({
+      'agent.createAgent': { agentId: 'agt_1' },
+      'aiAgent.execAgent': { operationId: 'op_1', success: true, topicId: 'tpc_1' },
+      'aiAgent.getOperationStatus': { currentState: { status: 'done' }, isCompleted: true },
+    });
+    const api = globalThis.fetch;
+    vi.stubGlobal('fetch', async (target: string, init?: RequestInit) =>
+      target === 'http://127.0.0.1:9603/system-info'
+        ? Response.json({ hostname: 'main', systemInfo: { workingDirectory: '/app' } })
+        : api(target, init),
+    );
+
+    await run(
+      { instruction: 'Hi', model: 'm', provider: 'p', tools: ['lobe-local-system'] },
+      state,
+      vi.fn(),
+    );
+
+    const input = (path: string) => calls.find((call) => call.path === path)?.input;
+    expect(input('device.updateDevice')).toEqual({
+      defaultCwd: '/app',
+      deviceId: 'eval-local-system',
+    });
+    expect(input('agent.createAgent').config.agencyConfig).toEqual({ executionTarget: 'local' });
+    expect(input('aiAgent.execAgent').localDeviceId).toBe('eval-local-system');
+  });
+
+  it('passes toolMode, searchMode and systemPrompt to agent.createAgent', async () => {
+    const calls = stubApi({
+      'agent.createAgent': { agentId: 'agt_1' },
+      'aiAgent.execAgent': { operationId: 'op_1', success: true, topicId: 'tpc_1' },
+      'aiAgent.getOperationStatus': { currentState: { status: 'done' }, isCompleted: true },
+    });
+
+    await run(
+      {
+        instruction: 'Hi',
+        model: 'm',
+        provider: 'p',
+        searchMode: 'off',
+        systemPrompt: 'Be concise.',
+        toolMode: 'custom',
+        tools: ['lobe-cloud-sandbox'],
+      },
+      state,
+      vi.fn(),
+    );
+
+    expect(calls.find((call) => call.path === 'agent.createAgent')?.input.config).toMatchObject({
+      chatConfig: { searchMode: 'off', toolMode: 'custom' },
+      systemRole: 'Be concise.',
     });
   });
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { Flexbox, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,6 +11,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { dashboardSelectors, useDashboardStore } from '@/store/dashboard';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { sx } from '@/styles/sx';
 
 import { resolveLayouts, sortByPosition } from '../utils/layout';
 import { isUsableRunStatus } from '../utils/widgetHealth';
@@ -115,13 +117,12 @@ const DashboardBoard = memo<DashboardBoardProps>(({ dashboardId, empty }) => {
             onEditLayout={canEditLayout ? () => setEditing(true) : undefined}
             onRefreshAll={() => void handleRefreshAll()}
           />
-          <div className={gridStyles.grid} data-dashboard-grid={'view'}>
+          <div {...stylex.props(gridStyles.grid)} data-dashboard-grid={'view'}>
             {ordered.map(({ item, view, widget }) => (
               <div
-                className={gridStyles.cell}
                 data-layout-cell={item.id}
                 key={item.id}
-                style={cellStyle(layouts[item.id])}
+                {...sx(gridStyles.cell, cellStyle(layouts[item.id]))}
               >
                 <BoardWidgetCard view={view} widget={widget} onOpen={setOpenWidgetId} />
               </div>

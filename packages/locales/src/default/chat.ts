@@ -1011,7 +1011,6 @@ export default {
   'heteroAgent.codexQuota.resetCredits_one': '1 rate-limit reset available',
   'heteroAgent.codexQuota.resetCredits_other': '{{count}} rate-limit resets available',
   'heteroAgent.codexQuota.resetCredits_zero': 'No rate-limit resets available',
-  'heteroAgent.codexQuota.resetCreditsUnavailable': 'Reset credits unavailable',
   'heteroAgent.codexQuota.resetFailed': "Couldn't reset Codex usage. Try again.",
   'heteroAgent.codexQuota.resetNoCredit':
     'No reset credits are available. Quota has been refreshed.',
@@ -1335,6 +1334,12 @@ export default {
   'input.idleCache.toolsChangedTitle':
     'Tools changed: the next reply re-reads this conversation, about {{amount}}',
   'input.idleCache.title': 'This conversation is long: the next reply costs about {{amount}}',
+  'input.inputCompletionError.reason.credential':
+    'The API key of the model used for suggestions is missing or was refused. Add a working key or pick another model in Settings.',
+  'input.inputCompletionError.reason.quota':
+    'The model used for suggestions has run out of quota. Add quota or pick another model, then retry.',
+  'input.inputCompletionError.reason.temporary':
+    'Several suggestions in a row failed. They resume by themselves in a few minutes.',
   'input.inputCompletionError.retry': 'Retry',
   'input.inputCompletionError.settings': 'Settings',
   'input.inputCompletionError.title': 'Input suggestions paused',
@@ -4649,9 +4654,9 @@ export default {
   'workingPanel.openMenu.title': 'Open workspace panel',
   'workingPanel.openMenu.tools': 'Tools',
   'workingPanel.openMenu.workspace': 'Workspace',
-  'workingPanel.overview.backgroundTasks.collapse': 'Show less',
+  'workingPanel.overview.backgroundTasks.finishedCount': '{{count}} finished',
+  'workingPanel.overview.backgroundTasks.finishedTitle': 'Finished tasks',
   'workingPanel.overview.backgroundTasks.locate': 'Show in conversation',
-  'workingPanel.overview.backgroundTasks.showAll': 'Show all ({{count}})',
   'workingPanel.overview.backgroundTasks.status.completed': 'Done',
   'workingPanel.overview.backgroundTasks.status.failed': 'Failed',
   'workingPanel.overview.backgroundTasks.status.interrupted': 'Interrupted',
@@ -4670,6 +4675,10 @@ export default {
   'workingPanel.overview.changes': 'Changes',
   'workingPanel.overview.changes.none': 'No changes',
   'workingPanel.overview.ci.failure': 'Failed',
+  'workingPanel.overview.device.usageAlert.cpu': 'CPU {{percent}}%',
+  'workingPanel.overview.device.usageAlert.disk': 'Disk {{percent}}%',
+  'workingPanel.overview.device.usageAlert.memory': 'Memory {{percent}}%',
+  'workingPanel.overview.group.environment': 'Environment',
   'workingPanel.overview.pr.autoFix': 'Auto-fix',
   'workingPanel.overview.pr.autoFix.capped':
     'Notified the agent {{count}}/{{max}} times, the limit. Turn it off and on again to allow more',

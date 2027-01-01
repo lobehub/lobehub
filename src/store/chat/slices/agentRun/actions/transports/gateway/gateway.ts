@@ -101,11 +101,8 @@ import {
   settleQueuedRunSlotResult,
 } from './queuedRunSlotHandoff';
 import { watchQuietRun } from './quietRunWatch';
-import {
-  gatewayRunOperationMetadata,
-  isIndependentThreadRun,
-  resolveRunStartTime,
-} from './runOperationMetadata';
+import { isIndependentThreadRun, resolveRunStartTime } from './runOperationMetadata';
+import { prepareGatewayRunMetadata, watchRunIfSteerUnsupported } from './runSteerInit';
 import { isCompletedRuntimeEnd, isSuccessfulGatewayCompletion } from './runtimeEndReason';
 import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
@@ -1057,13 +1054,24 @@ export class GatewayActionImpl {
       });
     }
 
-    // Create a dedicated operation for gateway execution with correct context,
-    // carrying the server run's identity (see gatewayRunOperationMetadata).
+    const runMetadata = prepareGatewayRunMetadata({
+      context: resolvedMessageContext,
+      get: this.#get,
+      heteroType: result.heteroType,
+      liveSteer: result.liveSteer,
+      operationId: result.operationId,
+      topicId: result.topicId,
+    });
     const { operationId: gatewayOpId } = this.#get().startOperation({
       context: resolvedMessageContext,
-      metadata: { heteroAutoRetryAvailable: true, ...gatewayRunOperationMetadata(result) },
+      metadata: { heteroAutoRetryAvailable: true, ...runMetadata },
       parentOperationId,
       type: 'execServerAgentRuntime',
+    });
+    watchRunIfSteerUnsupported(runMetadata, {
+      context: resolvedMessageContext,
+      get: this.#get,
+      operationId: gatewayOpId,
     });
 
     // A follow-up may have been queued while execAgentTask was still in flight,
@@ -1113,6 +1121,7 @@ export class GatewayActionImpl {
                 engine: result.engine,
                 generation: result.generation,
                 heteroType: result.heteroType,
+                ...(result.liveSteer !== undefined && { liveSteer: result.liveSteer }),
                 operationId: result.operationId,
                 turnId: result.turnId,
                 // Mirror the server marker's liveness stamp so the optimistic
@@ -1384,7 +1393,8 @@ export class GatewayActionImpl {
   #reconnectToGatewayOperation = async (
     params: ReconnectToGatewayOperationParams,
   ): Promise<void> => {
-    const { assistantMessageId, heteroType, operationId, topicId, scope, threadId } = params;
+    const { assistantMessageId, heteroType, liveSteer, operationId, topicId, scope, threadId } =
+      params;
 
     const agentGatewayUrl = operationGatewayUrl(getGatewayServerConfig(), params.engine);
     if (!agentGatewayUrl) return;
@@ -1440,13 +1450,23 @@ export class GatewayActionImpl {
     // idle for seconds after every topic switch. Each bail-out below retires it.
     // The server op id is stashed so intervention flows can find it after
     // reconnect as well.
+    const reconnectRunMetadata = prepareGatewayRunMetadata({
+      context,
+      get: this.#get,
+      heteroType,
+      liveSteer,
+      operationId,
+      topicId,
+    });
     const { operationId: gatewayOpId } = this.#get().startOperation({
       context,
-      metadata: {
-        ...gatewayRunOperationMetadata({ heteroType, operationId }),
-        ...(startTime !== undefined ? { startTime } : {}),
-      },
+      metadata: { ...reconnectRunMetadata, ...(startTime !== undefined ? { startTime } : {}) },
       type: 'execServerAgentRuntime',
+    });
+    watchRunIfSteerUnsupported(reconnectRunMetadata, {
+      context,
+      get: this.#get,
+      operationId: gatewayOpId,
     });
 
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);

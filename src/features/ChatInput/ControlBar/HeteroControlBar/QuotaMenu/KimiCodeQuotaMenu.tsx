@@ -149,11 +149,13 @@ const KimiCodeQuotaMenu = memo<KimiCodeQuotaMenuProps>(({ deviceId, env }) => {
       getWindows={getWindows}
       hasExtraData={hasExtraData}
       renderFooter={renderFooter}
-      renderHeaderActions={(quota) => <QuotaAccountActions provider="kimi-code" snapshot={quota} />}
       renderIdentity={(quota, meta) => <QuotaAccountIdentityHeader meta={meta} snapshot={quota} />}
       sourceKey={sourceKey}
       title={t('heteroAgent.kimiCodeQuota.title')}
       tooltip={t('heteroAgent.kimiCodeQuota.tooltip')}
+      renderHeaderActions={(quota) => (
+        <QuotaAccountActions deviceId={deviceId} provider="kimi-code" snapshot={quota} />
+      )}
     />
   );
 });

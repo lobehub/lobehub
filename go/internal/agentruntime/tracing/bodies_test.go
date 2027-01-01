@@ -126,7 +126,7 @@ func TestTracesPauseWhenTheyTakeTooMuchRoom(t *testing.T) {
 		t.Helper()
 		r, err := Check(f.ctx, f.db, f.dep)
 		f.ok(err)
-		f.ok(p.ledger.Report(f.ctx, fleet.Ready, 1))
+		f.ok(p.ledger.Report(f.ctx, fleet.Ready, true))
 		return r
 	}
 	if r := report(); r.Paused || r.Bytes == 0 {
@@ -146,7 +146,7 @@ func TestTracesPauseWhenTheyTakeTooMuchRoom(t *testing.T) {
 		t.Fatal(ttl)
 	}
 	f.ok(f.db.Del(f.ctx, state.PausedKey(f.dep)).Err())
-	f.ok(p.ledger.Report(f.ctx, fleet.Ready, 1))
+	f.ok(p.ledger.Report(f.ctx, fleet.Ready, true))
 	p.ask("three")
 	p.finish()
 	f.store(s, p.id)

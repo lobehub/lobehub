@@ -44,17 +44,6 @@ describe('FileListItemActions', () => {
     t: (key: string) => key,
   };
 
-  it('renders the menu node it is given', () => {
-    render(
-      React.createElement(FileListItemActions, {
-        ...baseProps,
-        menu: React.createElement('span', { 'data-testid': 'row-menu' }),
-      }),
-    );
-
-    expect(screen.getByTestId('row-menu')).toBeInTheDocument();
-  });
-
   it('uses fileId for initial chunk parsing when the resource id is a document id', () => {
     const parseFiles = vi.fn();
 

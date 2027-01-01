@@ -39,6 +39,11 @@ export interface StyleElement {
   id: string;
   inlineStyle?: string;
   literalProps: Record<string, LiteralValue>;
+  /**
+   * Free names that only JSX inside a binding reads (`headerActions: <>{headerActions}</>`).
+   * The fixture declares them so the binding renders; the plan never varies them.
+   */
+  opaque?: string[];
   owner: string;
   parent?: string;
   propTexts?: string[];

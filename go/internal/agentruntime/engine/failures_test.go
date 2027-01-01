@@ -37,7 +37,9 @@ func (w *world) told() (out []int) {
 		content := must(js.Parse(w.read(`SELECT content FROM messages WHERE id = $1`, call.GetToolMessageId()))).(string)
 		_, note, _ := strings.Cut(content, "\n\n[Repeated failure] "+call.GetApiName()+" has now failed ")
 		times := 0
-		_, _ = fmt.Sscanf(note, "%d times in a row with this same error.", &times)
+		if strings.Contains(note, "times in a row with this same error.") {
+			_, _ = fmt.Sscanf(note, "%d times in a row with this same error.", &times)
+		}
 		out = append(out, times)
 	}
 	return out

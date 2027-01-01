@@ -9,12 +9,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/worker"
 	"github.com/lobehub/lobehub/go/internal/bridge"
 	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/procmem"
 	"github.com/lobehub/lobehub/go/internal/settings"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
@@ -54,13 +54,10 @@ func announce(open ports) {
 // run works until the stop, and until the turns in hand are done. It calls listening
 // once its ports are open.
 func run(stop *shutdown.Stop, registry *observe.Registry, listening func(ports)) error {
+	memory := procmem.Bound()
 	version := settings.Version()
 	if version == settings.UnknownVersion {
 		slog.Warn("this build does not know its version, and providers are told that")
-	}
-	slots, err := strconv.Atoi(cmp.Or(os.Getenv("AGENT_RUNTIME_CONCURRENCY"), "8"))
-	if err != nil {
-		return errors.New("invalid AGENT_RUNTIME_CONCURRENCY")
 	}
 	mark, err := bridge.Secret(os.Getenv(bridge.Env))
 	if err != nil {
@@ -87,7 +84,7 @@ func run(stop *shutdown.Stop, registry *observe.Registry, listening func(ports))
 		HostURL:     os.Getenv("AGENT_RUNTIME_HOST_URL"), ServiceToken: token,
 		RPCURL: os.Getenv("AGENT_RUNTIME_HOST_RPC_URL"), RPCToken: os.Getenv("AGENT_RUNTIME_HOST_RPC_TOKEN"),
 		GatewayURL: os.Getenv("AGENT_RUNTIME_GATEWAY_INTERNAL_URL"), GatewayToken: os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN"), RequestSecret: mark,
-		Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: version, Slots: slots, Env: os.LookupEnv,
+		Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: version, Env: os.LookupEnv,
 	})
 	if err != nil {
 		return err
@@ -125,7 +122,7 @@ func run(stop *shutdown.Stop, registry *observe.Registry, listening func(ports))
 		slog.Info("the worker leaves when its turns are done")
 		n.Drain()
 	})
-	slog.Info("starting worker", "slots", slots)
+	slog.Info("starting worker", "memoryLimit", memory)
 	listening(open)
 	// Signals and views of long turns keep coming until the last one is done, and
 	// calls for any turn until everybody knows that this process leaves.

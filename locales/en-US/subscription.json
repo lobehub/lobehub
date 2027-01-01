@@ -692,6 +692,7 @@
   "plans.btn.noAction": "Plan locked",
   "plans.btn.payment": "Purchase",
   "plans.btn.paymentDesc": "Supports credit card / Alipay / WeChat Pay",
+  "plans.btn.paymentDescCard": "Supports credit card",
   "plans.btn.soon": "Coming soon",
   "plans.cancelDowngrade": "Cancel scheduled downgrade",
   "plans.cancelDowngradeSuccess": "Scheduled downgrade has been cancelled",
@@ -1302,5 +1303,6 @@
   "usage.window.rule.planMonth": "Monthly limit",
   "usage.window.rule.planUltraWeek": "Pro model weekly limit",
   "usage.window.spent": "Used up",
-  "usage.window.used": "{{percent}}% used"
+  "usage.window.used": "{{percent}}% used",
+  "webhookPlan.askOwner": "Ask a workspace owner to upgrade the plan."
 }

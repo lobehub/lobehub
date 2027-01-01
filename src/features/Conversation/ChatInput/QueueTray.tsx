@@ -1,11 +1,12 @@
 'use client';
 
 import type { FollowUpBehavior } from '@lobechat/types';
-import { ActionIcon, Flexbox, Icon, Image, Tooltip } from '@lobehub/ui';
+import { ActionIcon, Flexbox, Icon, Image, Tooltip, useMotionComponent } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowUp, Info, ListEnd, Pencil, Trash2 } from 'lucide-react';
-import { memo } from 'react';
+import { useReducedMotion } from 'motion/react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
@@ -22,15 +23,33 @@ import { useConversationResourceAccess } from '../hooks/useConversationResourceA
 import { useQueuedMessageActions } from '../hooks/useQueuedMessageActions';
 import { useQueueView } from '../hooks/useQueueView';
 import { useConversationStore } from '../store';
-import { getQueuedHintKey } from './utils';
+import { dissolveQueueRow } from './dissolveQueueRow';
+import { getQueuedHintKey, isLocalHeteroRunInContext } from './utils';
 
 const PREVIEW_SIZE = 28;
+
+const ROW_SPRING = { damping: 38, stiffness: 560, type: 'spring' } as const;
 
 const NARROW = '@container (max-width: 480px)';
 
 const styles = stylex.create({
-  container: {
+  content: {
+    overflow: 'hidden',
+    flexGrow: '0',
+    flexShrink: '1',
+    flexBasis: 'auto',
+    minWidth: 0,
+  },
+  row: {
+    position: 'relative',
     containerType: 'inline-size',
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+    paddingBlock: '6px',
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
+    paddingInlineEnd: '8px',
+    fontSize: '13px',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorFillSecondary,
@@ -98,25 +117,28 @@ const styles = stylex.create({
     boxShadow: 'none',
   },
   imageThumbImage: { width: '28px', height: '28px', objectFit: 'cover' },
-  item: {
-    paddingBlock: '6px',
-    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
-    paddingInlineEnd: '8px',
-    fontSize: '13px',
-  },
   itemDivider: {
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorFillTertiary,
+    borderStartStartRadius: 0,
+    borderStartEndRadius: 0,
   },
+  spacer: { flexGrow: 1 },
   text: {
     overflow: 'hidden',
+    flexGrow: '0',
+    flexShrink: '1',
+    flexBasis: 'auto',
     minWidth: 0,
     fontSize: '13px',
     lineHeight: 1.4,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  // Clip only below the tray. When sending a middle row the rows above
+  // it start outside the new bounds and slide down into the gap.
+  tray: { clipPath: 'inset(-100% 0 0)' },
 });
 
 const isImageFile = (f: QueuedFile) => f.mimeType.startsWith('image') && !!f.url;
@@ -142,10 +164,6 @@ const QueuedFilePreview = memo<QueuedFilePreviewProps>(({ file }) => {
           image: stylex.props(styles.imageThumbImage).className,
           wrapper: stylex.props(styles.imageThumb).className,
         }}
-        styles={{
-          image: { height: PREVIEW_SIZE, width: PREVIEW_SIZE },
-          wrapper: { height: PREVIEW_SIZE, width: PREVIEW_SIZE },
-        }}
       />
     );
   }
@@ -166,19 +184,64 @@ const QueuedFilePreview = memo<QueuedFilePreviewProps>(({ file }) => {
 
 QueuedFilePreview.displayName = 'QueuedFilePreview';
 
+interface Deletion {
+  index: number;
+  message: QueuedMessage;
+}
+
+// The real queue can be empty before the last row finishes dissolving.
+// Keep only its visual slot alive, never reinsert it in the store.
 const QueueTray = memo(() => {
+  const { tray } = useQueueView();
+  const [deletions, setDeletions] = useState<Deletion[]>([]);
+  if (!tray.length && !deletions.length) return null;
+
+  const rows = [...tray];
+  for (const { index, message } of deletions) {
+    if (!rows.some((row) => row.id === message.id)) rows.splice(index, 0, message);
+  }
+
+  return (
+    <QueueRows
+      deletions={deletions}
+      queuedMessages={rows}
+      onRelease={(id) => setDeletions((items) => items.filter((item) => item.message.id !== id))}
+      onRetain={(item) => setDeletions((items) => [...items, item])}
+    />
+  );
+});
+
+interface QueueRowsProps {
+  deletions: Deletion[];
+  onRelease: (id: string) => void;
+  onRetain: (item: Deletion) => void;
+  queuedMessages: QueuedMessage[];
+}
+
+const QueueRows = ({ deletions, onRelease, onRetain, queuedMessages }: QueueRowsProps) => {
+  const m = useMotionComponent();
+  const reduceMotion = useReducedMotion();
   const { canUseResource } = useConversationResourceAccess();
   const { t } = useTranslation('chat');
   const context = useConversationStore((s) => s.context);
-  const { tray: queuedMessages } = useQueueView();
   const { edit, isSending, remove, sendNow, withdrawing } = useQueuedMessageActions();
 
   const waitsForRunEnd = useChatStore(operationSelectors.isQueueDrainedAtRunEnd(context));
+  const isLocalHeteroRun = useChatStore(isLocalHeteroRunInContext(context));
   const followUpMode = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
   const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
   const steerUnsupported = useChatStore(operationSelectors.isRunSteerUnsupported(context));
 
-  if (queuedMessages.length === 0) return null;
+  const deleteRow = async (row: HTMLElement, message: QueuedMessage, index: number) => {
+    if (reduceMotion) return remove(message);
+    onRetain({ index, message });
+    try {
+      if (await remove(message)) await dissolveQueueRow(row);
+    } finally {
+      onRelease(message.id);
+    }
+  };
+
   // Defense-in-depth: normally a view-only member can't enqueue at all, but a
   // mid-session access downgrade could leave items behind — never offer
   // "send now" then.
@@ -192,24 +255,32 @@ const QueueTray = memo(() => {
   // (Cmd/Ctrl+Enter). The queue keeps its order: rows up to the first one sent
   // to queue steer; from it on, every row waits for the run end.
   const waiting = queuedMessages.filter((msg) => !msg.localSteer);
-  const firstQueued = waiting.findIndex((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
-  const steering = new Set(firstQueued === -1 ? waiting : waiting.slice(0, firstQueued));
+  const isBlockedOnLocalRun = (msg: QueuedMessage) =>
+    isLocalHeteroRun && !waitsForRunEnd && !canSteerClientRun(msg);
+  const firstHeld = waiting.findIndex(
+    (msg) => (msg.followUpMode ?? followUpMode) === 'queue' || isBlockedOnLocalRun(msg),
+  );
+  const steering = new Set(firstHeld === -1 ? waiting : waiting.slice(0, firstHeld));
+  const held = firstHeld === -1 ? [] : waiting.slice(firstHeld);
+  const heldHasExplicitQueue = held.some((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
   const modeOf = (msg: QueuedMessage): FollowUpBehavior => (steering.has(msg) ? 'steer' : 'queue');
-  const hintTextOf = (mode: FollowUpBehavior) =>
-    t(
-      getQueuedHintKey({
-        count: mode === 'steer' ? steering.size : waiting.length - steering.size,
-        mode,
-        restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
-        waitsForRunEnd,
-      }),
-    );
+  const hintTextOf = (mode: FollowUpBehavior) => {
+    const key = getQueuedHintKey({
+      count: mode === 'steer' ? steering.size : heldHasExplicitQueue ? held.length : 1,
+      mode,
+      restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
+      steerUnsupported,
+      waitsForRunEnd,
+    });
+    return key ? t(key) : undefined;
+  };
 
   return (
-    <Flexbox {...stylex.props(styles.container)} gap={0}>
+    <Flexbox {...stylex.props(styles.tray)} gap={0}>
       {queuedMessages.map((msg, index) => {
         const previews = msg.filesPreview ?? [];
-        const busy = withdrawing?.id === msg.id;
+        const deleting = deletions.some(({ message }) => message.id === msg.id);
+        const busy = withdrawing?.id === msg.id || deleting;
         const rowHint =
           msg.localSteer === 'unknown'
             ? t('inputQueue.steerDeliveryUnknownHint')
@@ -218,21 +289,17 @@ const QueueTray = memo(() => {
               ? t('inputQueue.queuedHint')
               : hintTextOf(modeOf(msg));
         return (
-          <Flexbox
-            horizontal
-            align="center"
-            {...stylex.props(styles.item, index > 0 && styles.itemDivider)}
-            gap={8}
+          <m.div
+            {...stylex.props(styles.row, index > 0 && styles.itemDivider)}
+            animate={{ opacity: 1, y: 0 }}
+            inert={deleting}
+            initial={reduceMotion ? false : { opacity: 0, y: 32 }}
             key={msg.id}
+            layout={reduceMotion ? false : 'position'}
+            transition={ROW_SPRING}
           >
             <Icon {...stylex.props(styles.icon)} icon={ListEnd} />
-            <Flexbox
-              horizontal
-              align={'center'}
-              flex={'0 1 auto'}
-              gap={8}
-              style={{ minWidth: 0, overflow: 'hidden' }}
-            >
+            <Flexbox horizontal align={'center'} {...stylex.props(styles.content)} gap={8}>
               {previews.length > 0 && (
                 <Flexbox horizontal flex={'none'} gap={4}>
                   {previews.map((file) => (
@@ -240,33 +307,32 @@ const QueueTray = memo(() => {
                   ))}
                 </Flexbox>
               )}
-              {msg.content && (
-                <Flexbox {...stylex.props(styles.text)} flex={'0 1 auto'}>
-                  {msg.content}
-                </Flexbox>
-              )}
+              {msg.content && <Flexbox {...stylex.props(styles.text)}>{msg.content}</Flexbox>}
             </Flexbox>
             {/* The send timing is this message's own caption, so it rides the
                 message row right after the content instead of taking a line.
                 Several queued messages are merged into a single send on drain,
-                so the wording changes with the queue size. */}
-            <span {...stylex.props(styles.hint)}>
-              {/* Collapsed form. It is display:none while the sentence fits, so
-                  it adds no tab stop there; when it shows it is a real
-                  focusable control carrying the wording as its name. */}
-              <Tooltip title={rowHint}>
-                <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
-                  <Icon icon={Info} size={ICON_SIZE.xs} />
-                </button>
-              </Tooltip>
-              <span {...stylex.props(styles.hintText)}>{rowHint}</span>
-            </span>
-            <div style={{ flex: 1 }} />
+                so the wording changes with the queue size. Omitted while a
+                runtime-dependent agent's steer capability is still unknown. */}
+            {rowHint && (
+              <span {...stylex.props(styles.hint)}>
+                {/* Collapsed form. It is display:none while the sentence fits, so
+                    it adds no tab stop there; when it shows it is a real
+                    focusable control carrying the wording as its name. */}
+                <Tooltip title={rowHint}>
+                  <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
+                    <Icon icon={Info} size={ICON_SIZE.xs} />
+                  </button>
+                </Tooltip>
+                <span {...stylex.props(styles.hintText)}>{rowHint}</span>
+              </span>
+            )}
+            <div {...stylex.props(styles.spacer)} />
             <ActionIcon
               aria-label={t('inputQueue.edit')}
               disabled={busy}
               icon={Pencil}
-              loading={busy && withdrawing.action === 'edit'}
+              loading={withdrawing?.id === msg.id && withdrawing.action === 'edit'}
               size="small"
               title={t('inputQueue.edit')}
               onClick={() => edit(msg)}
@@ -277,23 +343,23 @@ const QueueTray = memo(() => {
               icon={ArrowUp}
               size="small"
               title={t('inputQueue.sendNow')}
-              onClick={() => sendNow([msg])}
+              onClick={(event) => sendNow([msg], event.currentTarget)}
             />
             <ActionIcon
               aria-label={t('inputQueue.delete')}
               disabled={busy}
               icon={Trash2}
-              loading={busy && withdrawing.action === 'delete'}
+              loading={withdrawing?.id === msg.id && withdrawing.action === 'delete'}
               size="small"
               title={t('inputQueue.delete')}
-              onClick={() => remove(msg)}
+              onClick={(event) => deleteRow(event.currentTarget.parentElement!, msg, index)}
             />
-          </Flexbox>
+          </m.div>
         );
       })}
     </Flexbox>
   );
-});
+};
 
 QueueTray.displayName = 'QueueTray';
 

@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -37,6 +35,7 @@ import (
 	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing"
 	"github.com/lobehub/lobehub/go/internal/devicegateway"
 	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/procmem"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
 	"github.com/lobehub/lobehub/go/pkg/access"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
@@ -67,9 +66,7 @@ type Config struct {
 	Release string
 	// Version is that of LobeHub Server. Providers see it.
 	Version string
-	// Slots is how many turns run at once.
-	Slots int
-	Log   *slog.Logger
+	Log     *slog.Logger
 	// Metrics is where the worker registers what it counts. It makes one of its
 	// own unless it is set.
 	Metrics *observe.Registry
@@ -112,9 +109,6 @@ func (c *Config) check() error {
 			tokens = append(tokens, it.token)
 		}
 	}
-	if c.Slots < 1 || c.Slots > 4096 {
-		return errors.New("invalid number of slots")
-	}
 	return fleet.ValidRelease(c.Release)
 }
 
@@ -155,7 +149,7 @@ func New(c Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	pool, err := OpenDatabase(c.DatabaseURL, c.Slots, counted)
+	pool, err := OpenDatabase(c.DatabaseURL, databaseConnections, counted)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +163,7 @@ func New(c Config) (*Node, error) {
 		pool.Close()
 		return nil, err
 	}
-	shared, err := redisdb.Open(c.RedisURL, c.Deployment, c.Slots)
+	shared, err := redisdb.Open(c.RedisURL, c.Deployment, redisConnections)
 	if err != nil {
 		pool.Close()
 		return nil, err
@@ -203,7 +197,8 @@ func New(c Config) (*Node, error) {
 		Gateway: devicegateway.Client{BaseURL: c.GatewayURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret, Transport: shown}, Absent: gate.noDevices,
 	}
 	runs := engine.Config{
-		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
+		Slots: mostTurns, Memory: engine.Memory{Limit: procmem.Limit(), Used: procmem.Used, Collect: procmem.Collect},
+		Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
 		LargeStates: LargeStates(),
 	}
 	calls := rpc.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Log: c.Log, Metrics: counted}
@@ -226,18 +221,25 @@ func New(c Config) (*Node, error) {
 	return n, nil
 }
 
+const (
+	// mostTurns only stops a defect. How many turns run at once depends on the
+	// memory they take.
+	mostTurns = 512
+	// The turns of a process share these connections. They use one for
+	// milliseconds and wait for models and tools most of the time. Redis gets
+	// four more.
+	databaseConnections = 32
+	redisConnections    = 60
+)
+
 // memoryPerByte is what a running turn takes for each byte of its state: the
 // history as it came, and twice what a request makes of it.
 const memoryPerByte = 4
 
 // LargeStates is the room for the states of large turns. It is two thirds of
-// GOMEMLIMIT, or of 2 GiB when that is not set.
+// what the process should stay below.
 func LargeStates() int {
-	limit := debug.SetMemoryLimit(-1)
-	if limit == math.MaxInt64 {
-		limit = 2 << 30
-	}
-	return int(limit / 3 * 2 / memoryPerByte)
+	return int(procmem.Limit() / 3 * 2 / memoryPerByte)
 }
 
 func (c *Config) names() agentruntime.ToolNames {
@@ -247,14 +249,14 @@ func (c *Config) names() agentruntime.ToolNames {
 
 // OpenDatabase does not connect yet. The address may set pool_max_conns, and
 // default_query_exec_mode for a pooler that knows no prepared statements.
-func OpenDatabase(address string, users int, counted *metrics.Metrics) (*pgxpool.Pool, error) {
+func OpenDatabase(address string, connections int32, counted *metrics.Metrics) (*pgxpool.Pool, error) {
 	c, err := pgxpool.ParseConfig(address)
 	if address == "" || err != nil {
 		// The cause may quote the password.
 		return nil, errors.New("invalid database URL")
 	}
 	if !strings.Contains(address, "pool_max_conns") {
-		c.MaxConns = int32(min(users, 28) + 4)
+		c.MaxConns = connections
 	}
 	if c.ConnConfig.ConnectTimeout == 0 {
 		c.ConnConfig.ConnectTimeout = 5 * time.Second
@@ -336,7 +338,14 @@ func (n *Node) measure(to prometheus.Registerer) {
 		metrics.Gauge(to, "agent_runtime_worker_"+name, help, value)
 	}
 	gauge("active_turns", "Turns that this process works on.", func() float64 { return float64(n.engine.Running()) })
-	gauge("slots", "Turns that this process can work on at once.", func() float64 { return float64(n.cfg.Slots) })
+	gauge("accepting", "1 while this process has room for another turn.", func() float64 {
+		if n.engine.Accepts() {
+			return 1
+		}
+		return 0
+	})
+	gauge("memory_used_bytes", "What this process takes, as Kubernetes counts it. It takes turns on until this is about 82% of memory_limit_bytes.", func() float64 { return float64(procmem.Used()) })
+	gauge("memory_limit_bytes", "What this process should stay below: GOMEMLIMIT, or less in a container with too little for that.", func() float64 { return float64(procmem.Limit()) })
 	gauge("draining", "1 while this process leaves.", func() float64 {
 		if n.draining.Load() {
 			return 1

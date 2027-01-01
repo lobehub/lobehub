@@ -31,4 +31,11 @@ describe('withEvalDefaults', () => {
     expect(env.SANDBOX_PROVIDER).toBe('market');
     expect(env.ONLYBOXES_BASE_URL).toBeUndefined();
   });
+
+  it('has no sandbox to fall back to when local-system is used', () => {
+    const env = withEvalDefaults({ EVAL_LOCAL_SYSTEM: '1' });
+
+    expect(env.EVAL_LOCAL_SYSTEM_URL).toBe('http://127.0.0.1:9603');
+    expect(env.SANDBOX_PROVIDER).toBeUndefined();
+  });
 });

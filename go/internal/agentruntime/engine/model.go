@@ -176,6 +176,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 	}
 	t.withSandbox(input, offer)
 	reminded := t.withReminder(input, offer, messages)
+	reminded = t.withRepeatGuardReminder(input, messages, summary) || reminded
 	withoutHidden(input)
 	env := contextengine.Env{
 		Now: t.Now(), LiteralMark: t.Mark, ToolNameMaxLength: t.Names.MaxLength,

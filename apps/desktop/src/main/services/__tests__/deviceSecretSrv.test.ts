@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/App';
 import type * as LocalTermModule from '@/modules/deviceSecret/localTerm';
 import { LocalTermError } from '@/modules/deviceSecret/localTerm';
+import { verifyStreamIdentity } from '@/modules/streaming/identity/crypto';
 
 import DeviceSecretSrv from '../deviceSecretSrv';
 
@@ -86,6 +87,21 @@ describe('DeviceSecretSrv', () => {
     expect(identity.identityKeyFp).toMatch(/^SHA256:/);
     expect(Buffer.from(stored.wrappedSeed, 'base64').toString()).toMatch(/^wrapped:/);
     expect(service.getIdentity().identityKeyFp).toBe(identity.identityKeyFp);
+  });
+
+  it('signs its part of a stream session with the identity it registers', () => {
+    const { service } = createService();
+    const fields = {
+      fingerprint: 'sha-256 AA:BB',
+      ownDeviceId: 'dev_a',
+      peerDeviceId: 'dev_b',
+      role: 'publisher' as const,
+      sessionId: 'session-1',
+    };
+    const identity = service.signStreamIdentity(fields);
+
+    expect(identity.publicKey).toBe(service.getIdentity().identityPublicKey);
+    expect(verifyStreamIdentity(fields, identity)).toBe(true);
   });
 
   describe('the identity shared with the other app on this machine', () => {

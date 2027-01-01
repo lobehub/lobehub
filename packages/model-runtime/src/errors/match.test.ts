@@ -1073,4 +1073,14 @@ describe('matchErrorPattern — 2026-12 production residue', () => {
       }),
     ).toBeUndefined();
   });
+
+  it.each([
+    '400 {"error":{"message":"image data 0 failed: Unsupported image format or invalid image data. Please upload a supported image.","type":"BadRequest"}}',
+    '400 {"error":{"message":"Invalid image or video input","type":"invalid_request_error"}}',
+    'image_decode_failed: Image decode: The image format could not be determined',
+  ])('classifies undecodable image input as InvalidRequestFormat: %s', (message) => {
+    expect(refineErrorCode({ errorType: AgentRuntimeErrorType.ProviderBizError, message })).toBe(
+      AgentRuntimeErrorType.InvalidRequestFormat,
+    );
+  });
 });

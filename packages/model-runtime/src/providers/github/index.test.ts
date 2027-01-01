@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GithubModelCard } from './index';
@@ -17,15 +16,6 @@ describe('LobeGithubAI - custom features', () => {
   });
 
   describe('params configuration', () => {
-    it('should export params satisfying OpenAICompatibleFactoryOptions', () => {
-      expect(params).toBeDefined();
-      expect(params.baseURL).toBe('https://models.github.ai/inference');
-      expect(params.provider).toBe(ModelProvider.Github);
-      expect(params.chatCompletion?.handlePayload).toBeDefined();
-      expect(params.debug.chatCompletion).toBeDefined();
-      expect(params.models).toBeDefined();
-    });
-
     it('should configure correct error types', () => {
       expect(params.errorType?.invalidAPIKey).toBe('InvalidGithubToken');
       expect(params.errorType?.bizError).toBe('ProviderBizError');

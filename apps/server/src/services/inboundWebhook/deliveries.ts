@@ -127,29 +127,52 @@ export async function listInboundWebhookDeliveries(
           .from(agentOperations)
           .where(inArray(agentOperations.id, operationIds)),
       ])
-    : [
-        new Map<string, InboundWebhookDeliveredChannel[]>(),
-        [] as Array<{ id: string; status: string }>,
-      ];
+    : [new Map<string, InboundWebhookDeliveredChannel[]>(), []];
   const opStatusOf = new Map(opRows.map((op) => [op.id, op.status]));
 
   const items = rows.map((signal): InboundWebhookDeliveryItem => {
     const operationId = operationOf.get(signal.id);
-    const posts = operationId ? (postsByOp.get(operationId) ?? []) : [];
     const opStatus = operationId ? opStatusOf.get(operationId) : undefined;
     const recordedPlan = deliveryPlanOf.get(signal.id);
+    const runPosts = operationId ? (postsByOp.get(operationId) ?? []) : [];
+    const recordedIds = signal.metadata.extra?.webhookPostIds;
+    const hasPerEventReceipts =
+      Array.isArray(recordedIds) ||
+      recordedPlan === 'routes_fallback' ||
+      Boolean(signal.metadata.extra?.webhookBranchId) ||
+      Boolean(signal.metadata.extra?.webhookBranch);
+    let posts = runPosts;
+    if (hasPerEventReceipts) {
+      // A batch can include matches across different branches and misses. Only this event's
+      // confirmed posts count. Private Channels have opaque keys in runPosts, so never expose a
+      // stored id on a miss.
+      const ids = Array.isArray(recordedIds) ? recordedIds : [];
+      posts = [...new Set(ids)].map(
+        (id, index) =>
+          runPosts.find((post) => post.messageId === id) ?? {
+            channelId: null,
+            channelTitle: null,
+            messageId: `hidden-${index}`,
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+      );
+    }
     let deliveryOutcome: InboundWebhookDeliveryOutcome | null = null;
     if (signal.status === 'processed') {
       if (posts.length > 0) {
         deliveryOutcome = 'posted';
-      } else if (opStatus === 'done' && !isAgentOperationInFlight(opStatus)) {
+      } else if (opStatus === 'done') {
         if (recordedPlan === 'topic') deliveryOutcome = 'topic_only';
-        else if (recordedPlan === 'routes_conditional') deliveryOutcome = 'silent';
+        else if (recordedPlan === 'routes_conditional' || recordedPlan === 'routes_fallback')
+          deliveryOutcome = 'silent';
       }
     }
     return {
       ...(posts.length > 0 && { deliveredTo: posts }),
       deliveryOutcome,
+      ...(opStatus && isAgentOperationInFlight(opStatus) && { deliveryPending: true }),
       id: signal.id,
       payloadPurged: !!signal.payloadPurgedAt,
       preview: signal.payloadPurgedAt ? null : previewOf(signal.payload),

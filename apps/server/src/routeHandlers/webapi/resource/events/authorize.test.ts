@@ -10,6 +10,10 @@ vi.mock('@/server/services/document', () => ({
     getDocumentById = getDocumentById;
   },
 }));
+const assertContentsNotInRestrictedKnowledgeBase = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/knowledgeBaseAccess', () => ({
+  assertContentsNotInRestrictedKnowledgeBase,
+}));
 const assertTopicCommentReadAccess = vi.hoisted(() => vi.fn());
 vi.mock('@/server/routers/lambda/_helpers/topicCommentAccess', () => ({
   assertTopicCommentReadAccess,
@@ -70,14 +74,38 @@ describe('canReadResource', () => {
   beforeEach(() => {
     canReadDocument.mockReset();
     getDocumentById.mockReset();
+    assertContentsNotInRestrictedKnowledgeBase.mockReset().mockResolvedValue(undefined);
     assertTopicCommentReadAccess.mockReset();
   });
 
   it('checks a document through the workspace-scoped visibility check, never loading its body', async () => {
     canReadDocument.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await expect(canReadResource({ id: 'd1', type: 'document' }, input)).resolves.toBe(true);
-    await expect(canReadResource({ id: 'd2', type: 'document' }, input)).resolves.toBe(false);
+    await expect(canReadResource({ id: 'docs_1', type: 'document' }, input)).resolves.toBe(true);
+    expect(assertContentsNotInRestrictedKnowledgeBase).toHaveBeenCalledWith(
+      { serverDB: input.db, userId: 'u1', workspaceId: 'ws1' },
+      ['docs_1'],
+    );
+    await expect(canReadResource({ id: 'docs_2', type: 'document' }, input)).resolves.toBe(false);
+    expect(assertContentsNotInRestrictedKnowledgeBase).toHaveBeenCalledTimes(1);
     expect(getDocumentById).not.toHaveBeenCalled();
+  });
+
+  it('denies a document in a restricted knowledge base and rethrows unexpected KB-guard errors', async () => {
+    canReadDocument.mockResolvedValue(true);
+    assertContentsNotInRestrictedKnowledgeBase.mockRejectedValueOnce(
+      new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'Only knowledge base managers can view this document',
+      }),
+    );
+    await expect(canReadResource({ id: 'docs_restricted', type: 'document' }, input)).resolves.toBe(
+      false,
+    );
+
+    assertContentsNotInRestrictedKnowledgeBase.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      canReadResource({ id: 'docs_restricted', type: 'document' }, input),
+    ).rejects.toThrow('db down');
   });
 
   it('checks an acceptance by its own read rule, and refuses a missing or malformed one', async () => {

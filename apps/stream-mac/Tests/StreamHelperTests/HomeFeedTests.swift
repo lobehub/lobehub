@@ -154,3 +154,24 @@ private final class Key {}
   #expect(inbox.all.count == count)
   #expect(!feed.hasSubscribers)
 }
+
+@Test func aComputerThisDeviceHoldsACredentialForShowsPaired() {
+  let server = FakeServer(); server.answer = answer(["air", "pc"])
+  let feed = HomeFeed(fetch: server.fetch)
+  feed.setConfig(config)
+  let inbox = Inbox(), key = Key()
+  feed.subscribe(ObjectIdentifier(key), send: inbox.add)
+  flush(feed)
+  #expect(inbox.all.last?.devices?.map(\.paired) == [false, false])
+  // A pairing saved a credential: the pages hear it without waiting for the next read.
+  let reads = server.requests.count
+  feed.setPaired(["air"])
+  flush(feed)
+  #expect(inbox.all.last?.devices?.map(\.paired) == [true, false])
+  #expect(server.requests.count == reads)
+  // The same set again says nothing new.
+  let said = inbox.all.count
+  feed.setPaired(["air"])
+  flush(feed)
+  #expect(inbox.all.count == said)
+}

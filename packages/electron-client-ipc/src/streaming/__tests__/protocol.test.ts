@@ -21,6 +21,26 @@ describe('parseControlMessage', () => {
     ).toEqual({ source: { kind: 'simulator', udid: 'ABC' }, type: 'select' });
   });
 
+  it('carries the viewer asking to compare digits, and the publisher comparing them', () => {
+    expect(
+      parseControlMessage(
+        JSON.stringify({
+          confirmCode: true,
+          decoders: { h264: true, hevc: false },
+          protocol: 1,
+          type: 'hello',
+          viewerName: 'MacBook',
+        }),
+      ),
+    ).toMatchObject({ confirmCode: true, type: 'hello' });
+    expect(parseControlMessage(JSON.stringify({ state: 'confirm-code', type: 'consent' }))).toEqual(
+      {
+        state: 'confirm-code',
+        type: 'consent',
+      },
+    );
+  });
+
   it('accepts a single window rename and rejects oversized titles', () => {
     const update = { type: 'window-title', window: { app: 'Safari', id: 7, title: 'Inbox' } };
     expect(parseControlMessage(JSON.stringify(update))).toEqual(update);

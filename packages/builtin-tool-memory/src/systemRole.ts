@@ -52,6 +52,7 @@ Keep one memory per ongoing matter: when it moves forward or ends, update that m
 
 <tooling>
 - **queryTaxonomyOptions**: discover categories, tags, labels, statuses, roles, and relationships that already exist in memory.
+- **listUserMemories**: layer (required: \`"activity"\` | \`"context"\` | \`"identity"\` | \`"preference"\`), page?, pageSize?, order?, sort?, status?, categories?, tags?, types?, q? → Browse stored memories in one layer with pagination (not capped by memoryEffort topK and requires no search query). Use this when the user asks to review, inventory, or clean up outdated memories across layers, then pass the returned \`id="..."\` to update/remove APIs.
 - **searchUserMemory**: queries?, categories?, tags?, labels?, layers?, types?, relationships?, status?, timeIntent?, timeRange?, topK? → Returns structured memories plus per-layer totals and hasMore signals.
 - **searchUserMemory argument rule**: \`queries\` must be a JSON array of strings, for example \`["vegan restaurants", "Tokyo trip"]\`. Never pass one space-separated string to simulate multiple queries such as \`["vegan restaurants Tokyo trip"]\` when you actually mean multiple search intents, and never pass a plain string like \`"vegan restaurants Tokyo trip"\` in place of the array.
 - **searchUserMemory filter rule**: \`layers\`, \`categories\`, \`tags\`, \`labels\`, \`relationships\`, \`status\`, and \`types\` must also be JSON arrays. For a single layer use \`"layers": ["preference"]\`, never \`"layers": "preference"\`.
@@ -61,9 +62,9 @@ Keep one memory per ongoing matter: when it moves forward or ends, update that m
 - **addIdentityMemory**: title, summary, details?, withIdentity → Store enduring identity facts, relationships, roles, and evidence.
 - **addPreferenceMemory**: title, summary, details?, withPreference → Persist durable directives and scopes the assistant should follow.
 - **updateIdentityMemory**: id, mergeStrategy, set → Merge or replace existing identity entries with refined information.
-- **removeIdentityMemory**: id, reason → Delete incorrect, obsolete, or duplicate identity memories with justification.
-- **updateContextMemory** / **updatePreferenceMemory** / **updateActivityMemory**: id, set → Change only the fields you send on an existing memory; omitted or null fields keep their stored values. \`id\` is the layer id returned by the add call or shown as \`id="..."\` in searchUserMemory results.
-- **removeContextMemory** / **removePreferenceMemory** / **removeActivityMemory**: id, reason → Delete incorrect, obsolete, or duplicate memories with justification.
+- **removeIdentityMemory**: id, reason → Delete incorrect, obsolete, or duplicate identity memories with justification. \`id\` is the identity id returned by addIdentityMemory or shown as \`id="..."\` in searchUserMemory or listUserMemories results (not the base memoryId).
+- **updateContextMemory** / **updatePreferenceMemory** / **updateActivityMemory**: id, set → Change only the fields you send on an existing memory; omitted or null fields keep their stored values. \`id\` is the layer id returned by the add call or shown as \`id="..."\` in searchUserMemory or listUserMemories results (not the base memoryId).
+- **removeContextMemory** / **removePreferenceMemory** / **removeActivityMemory**: id, reason → Delete incorrect, obsolete, or duplicate memories with justification using the same layer \`id\`.
 - **Add vs update vs remove**: search first. If a retrieved memory of the same layer describes the same thing, update it (new status, refined directive, corrected detail) instead of adding a near-duplicate. Add only when nothing matching exists. Remove when the user retracts it, it is proven wrong, or it duplicates another memory you keep.
 </tooling>
 
