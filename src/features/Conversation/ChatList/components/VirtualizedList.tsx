@@ -635,7 +635,9 @@ const VirtualizedList = memo<VirtualizedListProps>(
         )}
         {/* Without a hint virtua sizes unmeasured rows at 40px, so the first frame
             of a topic mounts every row that fits viewport + buffer at 40px —
-            ~20 rows of long replies, each a full markdown parse, for 1–2 visible. */}
+            ~20 rows of long replies, each a full markdown parse, for 1–2 visible.
+            With shorter user bubbles, a 300px estimate can leave the first pair
+            short of the viewport and force another mount after measurement. */}
         <div
           {...viewport}
           className={`${VLIST_CLASS_NAME} ${viewport.className}`}
@@ -645,7 +647,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
             as={ListContainer}
             bufferSize={typeof window !== 'undefined' ? window.innerHeight : 0}
             data={dataWithSlots}
-            itemSize={300}
+            itemSize={240}
             keepMounted={keepMountedIndicesWithSlots}
             ref={virtuaRef}
             shift={shift}
@@ -655,7 +657,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
             {(messageId, index): ReactElement => {
               if (messageId === CONVERSATION_HEADER_ID) {
                 // `shift` makes virtua unshift unmeasured sizes at index 0, so this
-                // pinned row inherits the 300px estimate. While idle it stays
+                // pinned row inherits the size estimate. While idle it stays
                 // zero-height and its ResizeObserver never fires again, leaving
                 // that much blank above the oldest message once the reader
                 // reaches the top. Re-keying it per first message remounts the
