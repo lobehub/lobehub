@@ -23,6 +23,7 @@ import { LocalSystemIdentifier } from '../../types';
 
 const LocalSystemApiEnum = {
   editFile: 'editFile' as const,
+  executeCode: 'executeCode' as const,
   getCommandOutput: 'getCommandOutput' as const,
   globFiles: 'globFiles' as const,
   grepContent: 'grepContent' as const,
@@ -147,6 +148,13 @@ class LocalSystemExecutor extends BaseExecutor<typeof LocalSystemApiEnum> {
 
   editFile = (params: EditLocalFileParams, ctx?: BuiltinToolContext) =>
     this.execute('editFile', params, ctx);
+
+  // ==================== Code ====================
+
+  executeCode = (
+    params: { code: string; description: string; language?: 'javascript' | 'python' },
+    ctx?: BuiltinToolContext,
+  ) => this.execute('executeCode', params, ctx);
 
   // ==================== Shell Commands ====================
 

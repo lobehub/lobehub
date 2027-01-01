@@ -3,7 +3,13 @@ import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 import { extractCommandFileTargets } from './commandFileTargets';
 import { ComputerRuntime } from './ComputerRuntime';
 import { resolveArgsWithScope, resolvePathWithScope } from './pathScope';
-import type { ServiceResult } from './types';
+import type {
+  ExecuteCodeLanguage,
+  ExecuteCodeParams,
+  ExecuteCodeState,
+  RunCommandState,
+  ServiceResult,
+} from './types';
 
 /**
  * Service interface for local system operations.
@@ -155,6 +161,67 @@ const DEFAULT_FILE_SEARCH_LIMIT = 100;
 
 const normalizeLimit = (limit?: number) =>
   Number.isFinite(limit) && limit && limit > 0 ? Math.floor(limit) : DEFAULT_FILE_SEARCH_LIMIT;
+
+/**
+ * How `executeCode` hands a snippet to an interpreter: base64 inside a one-line
+ * program, never a temp file.
+ *
+ * A temp file would need an absolute path on the target machine, and the
+ * runtime has none — `~` is not expanded for a native command's arguments by
+ * cmd.exe or PowerShell, and writing the script next to the user's code leaves
+ * it in their project (and in `git status`). Base64 is also the only payload
+ * that survives every shell this runs under unquoted-by-accident: its alphabet
+ * has no quote, space, `$` or backslash.
+ *
+ * The cost is that a traceback names `<lobehub-code>` rather than a file, which
+ * is why `compile(..., '<lobehub-code>', 'exec')` sets that name explicitly —
+ * line numbers still match the snippet the model sent.
+ */
+const CODE_LANGUAGES: Record<
+  ExecuteCodeLanguage,
+  { interpreters: string[]; program: (base64: string) => string }
+> = {
+  javascript: {
+    interpreters: ['node'],
+    program: (base64) => `-e "eval(Buffer.from('${base64}','base64').toString('utf8'))"`,
+  },
+  python: {
+    // `python3` first: on a machine that has both, `python` is often Python 2
+    // or a stub that prints an install hint.
+    interpreters: ['python3', 'python'],
+    program: (base64) =>
+      `-c "import base64;exec(compile(base64.b64decode('${base64}').decode('utf-8'),'<lobehub-code>','exec'))"`,
+  },
+};
+
+/**
+ * Longest snippet `executeCode` accepts, in characters. The code travels inside
+ * the command line (base64, so 4/3 of its size): ~128 KB is the argv limit on
+ * Linux and 8 KB on cmd.exe. Past this the model is told to write a file and
+ * run it, which has no such limit.
+ */
+const MAX_CODE_LENGTH = 16_000;
+
+/** Exit codes a shell uses for "I could not find that program". */
+const COMMAND_NOT_FOUND_EXIT_CODES = new Set([127, 9009]);
+
+/**
+ * Whether a run failed because the interpreter is not installed, rather than
+ * because the code itself failed. Only then does the next interpreter get a
+ * turn, and only then is the model told to install one: a snippet that raises
+ * `FileNotFoundError` must not be reported as "Python is missing".
+ */
+const isInterpreterMissing = (interpreter: string, state: RunCommandState): boolean => {
+  if (state.exitCode !== undefined && COMMAND_NOT_FOUND_EXIT_CODES.has(state.exitCode)) return true;
+  const text = `${state.error ?? ''}\n${state.stderr ?? ''}`.toLowerCase();
+  if (!text.includes(interpreter)) return false;
+  return (
+    text.includes('command not found') ||
+    text.includes('not found') ||
+    text.includes('is not recognized as an internal or external command') ||
+    text.includes('no such file or directory')
+  );
+};
 
 export interface ExecuteLocalToolOptions {
   /**
@@ -346,6 +413,16 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
         );
       }
 
+      case 'executeCode': {
+        return this.executeCode({
+          code: args.code,
+          cwd,
+          description: args.description,
+          language: args.language,
+          timeout: args.timeout,
+        });
+      }
+
       case 'getCommandOutput': {
         return this.getCommandOutput({
           commandId: args.shell_id,
@@ -508,6 +585,124 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
         return params;
       }
     }
+  }
+
+  /**
+   * Run a snippet of Python or JavaScript on this machine — unique to local
+   * system, and deliberately thin: it spawns the interpreter through the same
+   * shell `runCommand` uses, so it inherits that path's cwd anchoring, timeout
+   * and sandboxing, and needs nothing new from any host (desktop IPC, the
+   * device gateway, the CLI or the eval bridge all gain it for free).
+   *
+   * Every call is its own process: nothing is kept between calls, unlike the
+   * cloud sandbox's session. The manifest says so, because a model that
+   * believes otherwise silently loses the variables it defined.
+   */
+  async executeCode(args: ExecuteCodeParams): Promise<BuiltinServerRuntimeOutput> {
+    const language = args.language ?? 'python';
+    // A model can send any string, so the lookup may miss even though the
+    // params type says otherwise.
+    const spec = CODE_LANGUAGES[language] as
+      (typeof CODE_LANGUAGES)[ExecuteCodeLanguage] | undefined;
+
+    if (!spec) {
+      const supported = Object.keys(CODE_LANGUAGES).join(', ');
+      return {
+        content: `executeCode on this computer cannot run ${language}. It runs: ${supported}. For anything else, write the program with writeFile and run it with runCommand.`,
+        state: { language, success: false } satisfies ExecuteCodeState,
+        success: false,
+      };
+    }
+
+    if (typeof args.code !== 'string' || args.code.trim().length === 0) {
+      return {
+        content: 'executeCode needs `code` to run.',
+        state: { language, success: false } satisfies ExecuteCodeState,
+        success: false,
+      };
+    }
+
+    if (args.code.length > MAX_CODE_LENGTH) {
+      return {
+        content: `This snippet is ${args.code.length} characters; executeCode takes up to ${MAX_CODE_LENGTH}. Write it to a file with writeFile and run that file with runCommand instead.`,
+        state: { language, success: false } satisfies ExecuteCodeState,
+        success: false,
+      };
+    }
+
+    const base64 = Buffer.from(args.code, 'utf8').toString('base64');
+    let lastState: RunCommandState | undefined;
+
+    for (const interpreter of spec.interpreters) {
+      const output = await this.runCommand({
+        command: `${interpreter} ${spec.program(base64)}`,
+        cwd: args.cwd,
+        description: args.description,
+        timeout: args.timeout,
+      });
+      const state = (output.state ?? {}) as RunCommandState;
+      lastState = state;
+
+      // Try the next name only while nothing has run yet.
+      if (isInterpreterMissing(interpreter, state)) continue;
+
+      return this.codeOutput(language, interpreter, state);
+    }
+
+    const tried = spec.interpreters.join(', ');
+    return {
+      content: `No ${language} interpreter is installed on this computer (tried ${tried}). Running the same code again will not help: install one, ask the user to, or do the work another way — runCommand has the machine's own shell tools.`,
+      error: { kind: 'stop', message: `${language} interpreter not found` },
+      state: {
+        exitCode: lastState?.exitCode,
+        language,
+        stderr: lastState?.stderr,
+        success: false,
+      } satisfies ExecuteCodeState,
+      success: false,
+    };
+  }
+
+  /**
+   * What the model reads after a snippet ran: its output, and — only when there
+   * is one — the reason it failed. A shell result's `content` names the command,
+   * which here is the base64 one-liner nobody wrote and nobody can act on.
+   */
+  private codeOutput(
+    language: ExecuteCodeLanguage,
+    interpreter: string,
+    state: RunCommandState,
+  ): BuiltinServerRuntimeOutput {
+    const stdout = state.stdout?.trim();
+    const stderr = state.stderr?.trim();
+    const exitCode = state.exitCode;
+    const success = exitCode === 0 || (exitCode === undefined && state.success !== false);
+
+    const parts = [
+      stdout,
+      stderr && `stderr:\n${stderr}`,
+      state.running && 'The code is still running; its output above is what it had printed so far.',
+      !success && exitCode !== undefined && `Exited with code ${exitCode}.`,
+    ].filter(Boolean) as string[];
+
+    const content =
+      parts.length > 0
+        ? parts.join('\n\n')
+        : 'Ran with no output. Only what the code prints comes back.';
+
+    return {
+      content,
+      ...(success ? {} : { error: { message: stderr || `Exited with code ${exitCode}` } }),
+      state: {
+        exitCode,
+        interpreter,
+        language,
+        stderr: state.stderr,
+        stdout: state.stdout,
+        success,
+      } satisfies ExecuteCodeState,
+      success,
+    };
   }
 
   /**

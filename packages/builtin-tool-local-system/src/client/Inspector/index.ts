@@ -1,5 +1,6 @@
 import { LocalSystemApiName } from '../..';
 import { EditLocalFileInspector } from './EditLocalFile';
+import { ExecuteCodeInspector } from './ExecuteCode';
 import { GlobLocalFilesInspector } from './GlobLocalFiles';
 import { GrepContentInspector } from './GrepContent';
 import { ListLocalFilesInspector } from './ListLocalFiles';
@@ -18,6 +19,7 @@ import { WriteLocalFileInspector } from './WriteLocalFile';
  */
 export const LocalSystemInspectors = {
   [LocalSystemApiName.editFile]: EditLocalFileInspector,
+  [LocalSystemApiName.executeCode]: ExecuteCodeInspector,
   [LocalSystemApiName.globFiles]: GlobLocalFilesInspector,
   [LocalSystemApiName.grepContent]: GrepContentInspector,
   [LocalSystemApiName.listFiles]: ListLocalFilesInspector,

@@ -110,6 +110,29 @@ export interface RunCommandParams {
   timeout?: number;
 }
 
+/** Languages `executeCode` can run on a local machine. */
+export type ExecuteCodeLanguage = 'javascript' | 'python';
+
+export interface ExecuteCodeParams {
+  code: string;
+  /** Working directory the interpreter runs in, like {@link RunCommandParams.cwd}. */
+  cwd?: string;
+  description?: string;
+  /** @default 'python' */
+  language?: ExecuteCodeLanguage;
+  timeout?: number;
+}
+
+export interface ExecuteCodeState {
+  exitCode?: number;
+  /** The interpreter the code actually ran with, e.g. `python3`. */
+  interpreter?: string;
+  language: ExecuteCodeLanguage;
+  stderr?: string;
+  stdout?: string;
+  success: boolean;
+}
+
 export interface GetCommandOutputParams {
   commandId: string;
   /** Regex filter applied to the returned output lines. */

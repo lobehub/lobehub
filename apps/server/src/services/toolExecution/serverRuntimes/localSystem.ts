@@ -41,6 +41,8 @@ import { withoutDeviceReplay } from './withoutDeviceReplay';
  *
  * - `runCommand → cwd`: the manifest deliberately hides `cwd`, but the daemon
  *   spawns in `params.cwd`.
+ * - `executeCode → cwd`: the interpreter is spawned through the same shell, so
+ *   the snippet's relative paths resolve in the bound directory rather than `/`.
  * - file ops (`readFile`/`writeFile`/`editFile`/`moveFiles`) → `cwd`:
  *   the daemon resolves a relative `path`/`file_path`/move item against
  *   `params.cwd` (see `resolveAgainstCwd`), so a model-supplied relative path
@@ -53,6 +55,7 @@ import { withoutDeviceReplay } from './withoutDeviceReplay';
  */
 const WORKING_DIR_ARG: Partial<Record<string, 'cwd' | 'scope'>> = {
   [LocalSystemApiName.editFile]: 'cwd',
+  [LocalSystemApiName.executeCode]: 'cwd',
   [LocalSystemApiName.globFiles]: 'scope',
   [LocalSystemApiName.grepContent]: 'scope',
   [LocalSystemApiName.moveFiles]: 'cwd',
