@@ -85,6 +85,7 @@ import { generationBatchRouter } from './generationBatch';
 import { generationTopicRouter } from './generationTopic';
 import { goalRouter } from './goal';
 import { goalShareRouter } from './goalShare';
+import { goApiRouter } from './goApi';
 import { homeRouter } from './home';
 import { imageRouter } from './image';
 import { importerRouter } from './importer';
@@ -205,6 +206,7 @@ export const lambdaRouter = router({
   generation: generationRouter,
   generationBatch: generationBatchRouter,
   generationTopic: generationTopicRouter,
+  goApi: goApiRouter,
   goal: goalRouter,
   goalShare: goalShareRouter,
   group: agentGroupRouter,

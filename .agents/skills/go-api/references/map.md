@@ -23,12 +23,14 @@ Written out in each SQL query in Go.
 
 ## Around them
 
-| Behavior                        | TypeScript                                                                             | Go                                                     |
-| ------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| The protocol                    | `packages/proto/src/gen/lobehub/api`                                                   | `go/gen/lobehub/api`, both from `proto/lobehub/api/v1` |
-| Which procedure is which method | `packages/trpc/src/goApi/methods.ts`                                                   | `go/pkg/api/server/server.go` mounts the services      |
-| The answer in the form of tRPC  | `packages/trpc/src/goApi/calls.ts`, errors in `packages/trpc/src/goApi/codes.ts`       | the codes of Connect                                   |
-| Who sent a request              | `apps/server/src/services/goApi/host.ts`                                               | `go/pkg/api/identity/identity.go`                      |
-| The path `/rpc`                 | `apps/server/src/services/goApi/forward.ts`, `apps/desktop/src/main/const/protocol.ts` | `go/pkg/api/server/server.go`                          |
-| Settings                        | `packages/env/src/goApi.ts`                                                            | `go/pkg/api/server/config.go`                          |
-| The choice of the user          | `src/features/Settings/labs/features.ts`                                               | none                                                   |
+| Behavior                           | TypeScript                                                                                                              | Go                                                                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| The protocol                       | `packages/proto/src/gen/lobehub/api`                                                                                    | `go/gen/lobehub/api`, both from `proto/lobehub/api/v1`                     |
+| Which procedure is which method    | `packages/trpc/src/goApi/methods.ts`                                                                                    | `go/pkg/api/server/server.go` mounts the services                          |
+| The answer in the form of tRPC     | `packages/trpc/src/goApi/calls.ts`, errors in `packages/trpc/src/goApi/codes.ts`                                        | the codes of Connect                                                       |
+| Whether an account is active       | `src/libs/oidc-provider/access-control.ts`                                                                              | `go/pkg/api/identity/identity.go`, `go/pkg/api/store/queries/identity.sql` |
+| Which workspace a request is about | `wsCompatProcedure` in `packages/business-server/src/trpc-middlewares/workspaceAuth.ts`, which a deployment can replace | same                                                                       |
+| The ticket of a page               | `src/libs/oidc-provider/issueToken.ts`, `apps/server/src/routers/lambda/goApi.ts`, `packages/trpc/src/goApi/ticket.ts`  | `go/pkg/verify/tickets.go`, `go/pkg/oidc/tokens/types.go`                  |
+| The path `/rpc`                    | `apps/server/src/services/goApi/forward.ts`, `apps/desktop/src/main/const/protocol.ts`                                  | `go/pkg/api/server/server.go`                                              |
+| Settings                           | `packages/env/src/goApi.ts`                                                                                             | `go/pkg/api/server/config.go`                                              |
+| The choice of the user             | `src/features/Settings/labs/features.ts`                                                                                | none                                                                       |

@@ -1,7 +1,6 @@
 /**
  * The tRPC procedures that the API service in Go answers too, and as which method. This is the one
- * place that says so: the client sends nothing else there, and the main server lets a caller use a
- * method exactly when it lets it use the procedure.
+ * place that says so: the client sends nothing else there.
  *
  * Both have to answer the same, so change them in one pull request. The `go-api` skill tells how,
  * and how to add one.

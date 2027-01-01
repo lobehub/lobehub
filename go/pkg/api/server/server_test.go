@@ -1,8 +1,6 @@
 package server
 
 import (
-	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,51 +14,28 @@ import (
 	apiv1 "github.com/lobehub/lobehub/go/gen/lobehub/api/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/api/v1/apiv1connect"
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
-	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/api/internal/testoidc"
 	"github.com/lobehub/lobehub/go/pkg/testdb"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
-var token = strings.Repeat("t", 32)
-
-// host is the main server. It knows one user by a cookie.
-type host struct {
-	asked []*apiv1.AuthenticateRequest
-}
-
-func (h *host) Authenticate(_ context.Context, r *apiv1.AuthenticateRequest) (*apiv1.AuthenticateResponse, error) {
-	h.asked = append(h.asked, r)
-	switch r.Headers["cookie"] {
-	case "session=ada":
-		return &apiv1.AuthenticateResponse{Result: &apiv1.AuthenticateResponse_Identity{Identity: &apiv1.Identity{
-			UserId: "ada", WorkspaceId: r.Headers["x-workspace-id"],
-		}}}, nil
-	case "broken":
-		return nil, errors.New("a secret of the main server")
-	case "nobody":
-		return &apiv1.AuthenticateResponse{}, nil
-	}
-	return &apiv1.AuthenticateResponse{Result: &apiv1.AuthenticateResponse_Refusal{Refusal: &apiv1.Refusal{
-		Code: "unauthenticated", Message: "sign in", Headers: map[string]string{"X-Auth-Required": "true"},
-	}}}, nil
-}
-
-func serve(t *testing.T, pool *pgxpool.Pool, hostToken string) (*host, string) {
+func serve(t *testing.T, pool *pgxpool.Pool) (*testoidc.Service, string) {
 	t.Helper()
-	credentials, err := caller.ParseCredentials("api=" + token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	main := &host{}
-	mux := http.NewServeMux()
-	mux.Handle(apiv1connect.NewHostServiceHandler(main))
-	hostServer := httptest.NewServer(credentials.Require(mux))
-	t.Cleanup(hostServer.Close)
-
+	oidc := testoidc.New(t)
 	s := httptest.NewUnstartedServer(nil)
-	s.Config = newServer(New(pool, identity.New(hostServer.URL, hostToken), newMetrics(pool), time.Now), defaultTimeouts)
+	s.Config = newServer(New(pool, identity.New(oidc.Client(testoidc.Token), pool), newMetrics(pool), time.Now), defaultTimeouts)
 	s.Start()
 	t.Cleanup(s.Close)
-	return main, s.URL
+	return oidc, s.URL
+}
+
+func ticket(t *testing.T, oidc *testoidc.Service, user string) string {
+	t.Helper()
+	now := time.Now().Unix()
+	return oidc.Sign(t, map[string]any{
+		"iss": verify.APITicket.Issuer, "aud": verify.APITicket.Audience, "purpose": verify.APITicket.Purpose,
+		"sub": user, "iat": now, "exp": now + 60,
+	})
 }
 
 // unused is a pool for requests that end before the database.
@@ -74,14 +49,14 @@ func unused(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func post(t *testing.T, url, cookie string) (*http.Response, string) {
+func post(t *testing.T, url, token string) (*http.Response, string) {
 	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Cookie", cookie)
+	r.Header.Set("Oidc-Auth", token)
 	answer, err := http.DefaultClient.Do(r)
 	if err != nil {
 		t.Fatal(err)
@@ -97,50 +72,34 @@ func post(t *testing.T, url, cookie string) (*http.Response, string) {
 const rankModels = apiv1connect.StatsServiceRankModelsProcedure
 
 func TestWhoIsRefused(t *testing.T) {
-	_, url := serve(t, unused(t), token)
-	for _, it := range []struct {
-		cookie string
-		status int
-		code   string
-	}{
-		{"", http.StatusUnauthorized, "unauthenticated"},
-		// Not signed out: the apps would throw the session away.
-		{"broken", http.StatusServiceUnavailable, "unavailable"},
-		{"nobody", http.StatusInternalServerError, "internal"},
-	} {
-		answer, body := post(t, url+Prefix+rankModels, it.cookie)
-		if answer.StatusCode != it.status || !strings.Contains(body, `"code":"`+it.code+`"`) || strings.Contains(body, "secret") {
-			t.Errorf("%q: got %d %s", it.cookie, answer.StatusCode, body)
+	oidc, url := serve(t, unused(t))
+	token := ticket(t, oidc, "ada")
+	refused := func(name, token string, status int, code string) {
+		t.Helper()
+		answer, body := post(t, url+Prefix+rankModels, token)
+		if answer.StatusCode != status || !strings.Contains(body, `"code":"`+code+`"`) || strings.Contains(body, "127.0.0.1") {
+			t.Errorf("%s: got %d %s", name, answer.StatusCode, body)
 		}
-		if required := answer.Header.Get("X-Auth-Required"); (required == "true") != (it.status == http.StatusUnauthorized) {
-			t.Errorf("%q: X-Auth-Required is %q", it.cookie, required)
+		if required := answer.Header.Get("X-Auth-Required"); (required == "true") != (status == http.StatusUnauthorized) {
+			t.Errorf("%s: X-Auth-Required is %q", name, required)
 		}
 		if got := answer.Header.Get("Cache-Control"); got != "no-store" {
-			t.Errorf("%q: Cache-Control is %q", it.cookie, got)
+			t.Errorf("%s: Cache-Control is %q", name, got)
 		}
 	}
-}
+	// Not signed out: the apps would throw the session away.
+	oidc.Close()
+	refused("nobody knows the keys", token, http.StatusServiceUnavailable, "unavailable")
+	refused("no token", "", http.StatusUnauthorized, "unauthenticated")
 
-// The main server answers "unauthenticated" to this service then, not to the user.
-func TestAWrongTokenDoesNotSignAnybodyOut(t *testing.T) {
-	_, url := serve(t, unused(t), strings.Repeat("x", 32))
-	if answer, body := post(t, url+Prefix+rankModels, "session=ada"); answer.StatusCode != http.StatusServiceUnavailable {
-		t.Errorf("got %d %s", answer.StatusCode, body)
-	}
-}
-
-func TestAnErrorOfTheDatabaseStaysHere(t *testing.T) {
-	_, url := serve(t, unused(t), token)
-	answer, body := post(t, url+Prefix+rankModels, "session=ada")
-	if answer.StatusCode != http.StatusInternalServerError || strings.Contains(body, "127.0.0.1") {
-		t.Errorf("got %d %s", answer.StatusCode, body)
-	}
+	oidc, url = serve(t, unused(t))
+	refused("no database", ticket(t, oidc, "ada"), http.StatusInternalServerError, "internal")
 }
 
 func TestPathsThatAreNoMethod(t *testing.T) {
-	_, url := serve(t, unused(t), token)
-	for _, path := range []string{"/", Prefix, Prefix + "/", Prefix + Prefix + rankModels, Prefix + "/lobehub.api.v1.StatsService/Nothing", Prefix + apiv1connect.HostServiceAuthenticateProcedure} {
-		if answer, body := post(t, url+path, "session=ada"); answer.StatusCode != http.StatusNotFound {
+	oidc, url := serve(t, unused(t))
+	for _, path := range []string{"/", Prefix, Prefix + "/", Prefix + Prefix + rankModels, Prefix + "/lobehub.api.v1.StatsService/Nothing"} {
+		if answer, body := post(t, url+path, ticket(t, oidc, "ada")); answer.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: got %d %s", path, answer.StatusCode, body)
 		}
 	}
@@ -149,8 +108,11 @@ func TestPathsThatAreNoMethod(t *testing.T) {
 // Browsers use Connect below the prefix. Services in the cluster can use gRPC,
 // which has no prefix and needs HTTP/2.
 func TestProtocols(t *testing.T) {
-	pool := testdb.Open(t, "../store/grants.sql", "lobehub_api").Service(t)
-	main, url := serve(t, pool, token)
+	database := testdb.Open(t, "../store/grants.sql", "lobehub_api")
+	if _, err := database.Owner.Exec(t.Context(), `INSERT INTO users (id) VALUES ('ada')`); err != nil {
+		t.Fatal(err)
+	}
+	oidc, url := serve(t, database.Service(t))
 	protocols := new(http.Protocols)
 	protocols.SetUnencryptedHTTP2(true)
 	overHTTP2 := &http.Client{Transport: &http.Transport{Protocols: protocols}}
@@ -161,25 +123,14 @@ func TestProtocols(t *testing.T) {
 		"grpc":        apiv1connect.NewStatsServiceClient(overHTTP2, url, connect.WithGRPC()),
 	} {
 		t.Run(name, func(t *testing.T) {
-			main.asked = nil
 			ctx, call := connect.NewClientContext(t.Context())
-			call.RequestHeader().Set("Cookie", "session=ada")
-			call.RequestHeader().Set("X-Workspace-Id", "team")
-			call.RequestHeader().Set("X-Something-Else", "1")
+			call.RequestHeader().Set("Authorization", "Bearer "+ticket(t, oidc, "ada"))
 			answer, err := client.GetTokenHeatmap(ctx, &apiv1.GetTokenHeatmapRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(answer.Days) < 366 {
 				t.Errorf("got %d days", len(answer.Days))
-			}
-			if len(main.asked) != 1 {
-				t.Fatalf("asked %d times", len(main.asked))
-			}
-			asked := main.asked[0]
-			delete(asked.Headers, "user-agent")
-			if asked.Method != "lobehub.api.v1.StatsService/GetTokenHeatmap" || len(asked.Headers) != 2 || asked.Headers["x-workspace-id"] != "team" {
-				t.Errorf("asked %v", asked)
 			}
 		})
 	}

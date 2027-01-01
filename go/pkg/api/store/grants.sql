@@ -3,3 +3,7 @@
 -- as the owner of the tables. Replace lobehub_api if the role has another name.
 
 GRANT SELECT ON messages, topics TO lobehub_api;
+
+-- Who sent a request: nothing else of the account can be read.
+GRANT SELECT (id, banned, ban_expires, sessions_revoked_at) ON users TO lobehub_api;
+GRANT SELECT (workspace_id, user_id, deleted_at) ON workspace_members TO lobehub_api;

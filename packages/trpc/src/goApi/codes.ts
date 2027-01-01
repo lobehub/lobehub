@@ -18,9 +18,6 @@ const CODES: readonly (readonly [trpc: TRPCCode, connect: string, httpStatus: nu
   ['SERVICE_UNAVAILABLE', 'unavailable', 503],
 ];
 
-/** Nothing when Connect has no code like it. */
-export const toConnectCode = (code: TRPCCode) => CODES.find(([trpc]) => trpc === code)?.[1];
-
 export const fromConnectCode = (code: string): { code: TRPCCode; httpStatus: number } => {
   const [trpc, , httpStatus] =
     CODES.find(([, connect]) => connect === code) ?? (['INTERNAL_SERVER_ERROR', '', 500] as const);

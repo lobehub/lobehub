@@ -21,6 +21,10 @@ describe('what Go and TypeScript both answer', () => {
     assert.deepEqual(missing([query]), ['TypeScript']);
     assert.deepEqual(missing(['go/pkg/api/stats/stats.go']), ['TypeScript']);
     assert.deepEqual(missing([model, query]), []);
+    assert.deepEqual(missing(['src/libs/oidc-provider/access-control.ts']), ['Go']);
+    assert.deepEqual(missing(['go/pkg/api/identity/identity.go']), ['TypeScript']);
+    // The change of one pair is none of another.
+    assert.deepEqual(missing([model, 'go/pkg/api/identity/identity.go']), ['TypeScript', 'Go']);
   });
 
   it('leaves tests, documents and other code alone', () => {

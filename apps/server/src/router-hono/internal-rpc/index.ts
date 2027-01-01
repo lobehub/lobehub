@@ -1,6 +1,5 @@
 import { CURRENT_VERSION } from '@lobechat/const';
 import { HostService as AgentRuntimeHostService } from '@lobechat/proto/agent-runtime/host';
-import { HostService as GoApiHostService } from '@lobechat/proto/api/host';
 import { HostService as OIDCHostService } from '@lobechat/proto/oidc';
 import {
   accessService,
@@ -17,7 +16,6 @@ import {
   agentRuntimeHost,
   agentRuntimeHostOptions,
 } from '@/server/services/goAgentRuntime/host/rpc';
-import { goApiHost } from '@/server/services/goApi/host';
 import { oidcHost } from '@/server/services/oidc/host';
 import { countInternalRequest } from '@/server/utils/internalRequests';
 import { requestScope } from '@/server/utils/requestScope';
@@ -38,7 +36,6 @@ const services = [
     version: CURRENT_VERSION,
   })),
   rpcService(OIDCHostService, { implementation: oidcHost }),
-  rpcService(GoApiHostService, { implementation: goApiHost }),
   rpcService(AgentRuntimeHostService, {
     implementation: agentRuntimeHost,
     options: agentRuntimeHostOptions,

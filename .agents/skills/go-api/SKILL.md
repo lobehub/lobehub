@@ -13,10 +13,23 @@ The service is optional. Without `GO_API_URL` on the main server the choice is n
 
 1. `goApiLink` (`packages/trpc/src/goApi/link.ts`) sends the procedures in `GO_API_METHODS` to `/rpc/<service>/<method>`, in the JSON of Connect, when the user has chosen Go. An error is shown and never retried with tRPC, or nobody would notice that Go is broken.
 2. A gateway sends `/rpc` to the service, or the main server passes it on (`apps/server/src/services/goApi/forward.ts`). Both keep the path.
-3. The service asks `HostService/Authenticate` of the main server who sent the request. That one runs the real tRPC context and `wsCompatProcedure` under the name of the real procedure, so sessions, tokens, API keys with their scopes, and workspaces are decided in one place. Go has no rule about them.
+3. The service checks by itself who sent the request (`go/pkg/api/identity`), and never asks the main server. It has the public keys of the OIDC service, and reads in the database whether the account is still active and in the workspace. See [who may call it](#who-may-call-it).
 4. The method reads the database with the rights in `go/pkg/api/store/grants.sql`.
 
 Other services can call the same methods with gRPC, at the same port without the prefix.
+
+## Who may call it
+
+A caller shows one of two tokens, in `Oidc-Auth` or as `Authorization: Bearer`:
+
+- **The access token of one of LobeHub's own apps**: desktop, mobile or CLI. They got it from the OIDC service when the user signed in.
+- **An `api-ticket`**, for a page in the browser. It only has the cookie of a session, which the OIDC service cannot read. So `packages/trpc/src/goApi/ticket.ts` asks the tRPC procedure `goApi.getTicket` for a ticket, which the OIDC service signs. It names the user, is good for five minutes here and nowhere else, and is used for every call until then.
+
+Cookies, API keys, tokens of other OAuth apps and those of running agents are refused. They can be limited to scopes, which no method here knows yet, and go on using tRPC.
+
+Then Go looks into the database, on every call: no ban, no "sign out everywhere" after the token was made, and a membership for the workspace in `X-Workspace-Id`. Somebody who is not a member sees their own data, as with tRPC.
+
+`unauthenticated` signs the user out of the desktop app, so Go only says it about a token or an account. Without the keys it says `unavailable`.
 
 ## Changing what both answer
 
@@ -46,7 +59,7 @@ When only one side needs a change, say why on a line of the pull request descrip
 
 ## Adding a method
 
-Take a query that only reads, and that the app calls through tRPC as it is. A procedure with more middlewares than `wsCompatProcedure`, a database and its models has a rule that Go would miss; `apps/server/src/services/goApi/host.test.ts` refuses it.
+Take a query that only reads, and that the app calls through tRPC as it is. A procedure with more middlewares than `wsCompatProcedure`, a database and its models has a rule that Go would miss; `apps/server/src/services/goApi/procedures.test.ts` refuses it.
 
 1. Proto: the method in `proto/lobehub/api/v1`. Only add fields to what exists.
 2. Go: the query in `go/pkg/api/store/queries`, the method in a package of its service, which `go/pkg/api/server/server.go` mounts. A new table needs a line in `grants.sql`, **and the right has to be given to the account in every deployment before the new version starts**.
@@ -60,10 +73,10 @@ Deploy Go before the main server when a method is new: the main server tells the
 
 ## Running it
 
-`go/README.md` has the settings. Locally, next to a main server with `INTERNAL_RPC_PORT=3313` and `INTERNAL_RPC_TOKENS=api=<token>`:
+`go/README.md` has the settings. Locally, next to an OIDC service that has `api=<token>` in `OIDC_SERVICE_TOKENS` and the `JWKS_KEY` of the main server:
 
 ```bash
-cd go && API_DATABASE_URL=$DATABASE_URL API_HOST_URL=http://127.0.0.1:3313 API_HOST_TOKEN=<token> go run ./cmd/api
+cd go && API_DATABASE_URL=$DATABASE_URL OIDC_SERVICE_URL=http://127.0.0.1:3311 OIDC_SERVICE_TOKEN=<token> go run ./cmd/api
 ```
 
 Then start the main server with `GO_API_URL=http://127.0.0.1:3314`, and turn on the switch in Settings → Labs. In the network panel, the requests of the Stats page go to `/rpc/lobehub.api.v1.StatsService/…`.

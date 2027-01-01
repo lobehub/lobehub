@@ -1,13 +1,12 @@
 // @vitest-environment node
 import { HostService as AgentRuntimeHostService } from '@lobechat/proto/agent-runtime/host';
-import { HostService as GoApiHostService } from '@lobechat/proto/api/host';
 import { ClientService, HostService } from '@lobechat/proto/oidc';
 import { createTestCa, createTlsDir, type TestCa } from '@lobechat/proto/tls.testHelper';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const settings = vi.hoisted(() => ({
   INTERNAL_RPC_PORT: 3313 as number | undefined,
-  INTERNAL_RPC_TOKENS: ['oidc', 'market', 'operator', 'agent-runtime', 'api'].map((name) => ({
+  INTERNAL_RPC_TOKENS: ['oidc', 'market', 'operator', 'agent-runtime'].map((name) => ({
     name,
     token: `token-of-${name}`,
   })),
@@ -20,11 +19,6 @@ vi.mock('@/server/services/oidc/host', () => ({
     authorizeResource: async () => ({}),
     checkClientAccess: async () => ({}),
     resolveAccount: async () => ({ active: true }),
-  },
-}));
-vi.mock('@/server/services/goApi/host', () => ({
-  goApiHost: {
-    authenticate: async () => ({ result: { case: 'identity', value: { userId: 'user_a' } } }),
   },
 }));
 // What Cloud does with a service of its own.
@@ -73,7 +67,6 @@ const EXPECTED: Record<string, string[]> = {
   'lobehub.agentruntime.v1.HostService/ExecuteTool': ['agent-runtime'],
   'lobehub.agentruntime.v1.HostService/OnTurnEvent': ['agent-runtime'],
   'lobehub.agentruntime.v1.HostService/RelayModelCall': ['agent-runtime'],
-  'lobehub.api.v1.HostService/Authenticate': ['api'],
   'lobehub.oidc.v1.ClientService/SetClientEnabled': ['market'],
   'lobehub.oidc.v1.HostService/AuthorizeResource': ['oidc'],
   'lobehub.oidc.v1.HostService/CheckClientAccess': ['oidc'],
@@ -119,11 +112,6 @@ describe('createInternalRpc', () => {
     }
     expect((await call(method, 'token-of-nobody')).status).toBe(401);
     stop();
-  });
-
-  it('answers the API service in Go on each of its methods', async () => {
-    for (const { name } of GoApiHostService.methods)
-      expect((await call(`${GoApiHostService.typeName}/${name}`, 'token-of-api')).status).toBe(200);
   });
 
   it('answers the OIDC service on each of its methods', async () => {

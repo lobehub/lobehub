@@ -17,6 +17,7 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
 	"github.com/lobehub/lobehub/go/pkg/api/stats"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // Prefix is where clients find the services. The gateway sends what is below it
@@ -67,7 +68,9 @@ func run(stop *shutdown.Stop) error {
 	defer closePool(pool)
 
 	measured := newMetrics(pool)
-	health := untilTold(stop, pool)
+	transport := shutdown.Transport()
+	who := identity.New(verify.Client(&http.Client{Transport: transport, Timeout: 10 * time.Second}, config.OIDCURL, config.OIDCToken), pool)
+	health := untilTold(stop, map[string]check{"the database": pool.Ping, "the OIDC service": who.Ready})
 	if config.MetricsAddr != "" {
 		listener, err := net.Listen("tcp", config.MetricsAddr)
 		if err != nil {
@@ -97,7 +100,7 @@ func run(stop *shutdown.Stop) error {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health)
 	mux.Handle("GET /readyz", health)
-	mux.Handle("/", New(pool, identity.New(config.HostURL, config.HostToken), measured, time.Now))
+	mux.Handle("/", New(pool, who, measured, time.Now))
 	stop.Serve(listener, newServer(mux, limits))
 	slog.Info("listening", "addr", listener.Addr().String())
 	<-stop.Closing().Done()
@@ -145,9 +148,12 @@ func hideErrors() connect.Interceptor {
 	})
 }
 
+// check returns an error when something that requests need is missing.
+type check func(context.Context) error
+
 // untilTold answers the probes. It is not ready any more once the process is
 // told to stop.
-func untilTold(stop *shutdown.Stop, pool *pgxpool.Pool) http.Handler {
+func untilTold(stop *shutdown.Stop, needs map[string]check) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/readyz" {
 			return
@@ -158,9 +164,12 @@ func untilTold(stop *shutdown.Stop, pool *pgxpool.Pool) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := pool.Ping(ctx); err != nil {
-			slog.WarnContext(ctx, "not ready", "error", err)
-			http.Error(w, "the database did not answer", http.StatusServiceUnavailable)
+		for name, missing := range needs {
+			if err := missing(ctx); err != nil {
+				slog.WarnContext(ctx, "not ready", "error", err)
+				http.Error(w, name+" did not answer", http.StatusServiceUnavailable)
+				return
+			}
 		}
 	})
 }

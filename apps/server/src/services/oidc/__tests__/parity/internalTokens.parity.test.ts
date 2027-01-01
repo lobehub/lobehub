@@ -99,6 +99,7 @@ const scenarios: Record<string, Scenario> = {
       ['agent-runtime-terminal', '5m', terminal],
       ['agent-runtime-terminal-rpc', '30s', request],
       ['agent-runtime-file-version', '30s', request],
+      ['api-ticket', '5m', {}],
     ] as const) {
       const token = await call(type, ({ issueToken }) =>
         issueToken(type, { claims, expires, subject: 'user_a' }),

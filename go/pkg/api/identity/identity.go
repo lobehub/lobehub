@@ -1,6 +1,6 @@
-// Package identity finds out who sent a request. It does not know how people
-// sign in: it asks the main server, which decides as it does for tRPC
-// (apps/server/src/services/goApi/host.ts).
+// Package identity finds out who sent a request. It checks the token with the
+// public keys of the OIDC service, and the account and the workspace in the
+// database. The main server has no part in it.
 package identity
 
 import (
@@ -9,20 +9,15 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-	apiv1 "github.com/lobehub/lobehub/go/gen/lobehub/api/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/api/v1/apiv1connect"
-	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/pkg/api/store/db"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
-
-const timeout = 10 * time.Second
-
-// credentials are the headers that say who sent a request. The main server
-// reads no others here.
-var credentials = []string{"cookie", "oidc-auth", "user-agent", "x-api-key", "x-workspace-id"}
 
 // Identity is a user, and the workspace that the request is about.
 type Identity struct {
@@ -56,69 +51,121 @@ func Of(ctx context.Context) Identity {
 	return who
 }
 
+// maxToken is far more than any token of the OIDC service.
+const maxToken = 8 << 10
+
+// login is an access token of one of LobeHub's own apps, for all of its API. What
+// other apps get is for the public API, which knows their scopes.
+var login = verify.Expect{
+	Audience: "urn:lobehub:chat",
+	Subject:  true,
+	Claims:   []string{"client_id", "iat"},
+	Check: func(claims verify.Claims) error {
+		switch claims.String("client_id") {
+		case "lobehub-cli", "lobehub-desktop", "lobehub-mobile":
+		default:
+			return errors.New("the app is not one of LobeHub's")
+		}
+		// The scopes of the API, such as "chat:read". A token with any is limited to
+		// them, and no method here says yet which one it needs.
+		if strings.Contains(claims.String("scope"), ":") {
+			return errors.New("it is limited to some scopes")
+		}
+		// It is bound to a key, and nobody here checks the proof.
+		if claims["cnf"] != nil {
+			return errors.New("it needs a proof of possession")
+		}
+		return nil
+	},
+}
+
 // Interceptor refuses every request whose sender is not known.
 type Interceptor struct {
-	host apiv1connect.HostServiceClient
+	tickets *verify.Verifier
+	logins  *verify.Logins
+	queries *db.Queries
 }
 
-// New asks HostService at the port for internal calls of the main server. The
-// token is the one it knows this service by.
-func New(url, token string) *Interceptor {
-	transport := shutdown.Transport()
-	// Every request asks, and most of them at the same address.
-	transport.MaxIdleConnsPerHost = 32
-	authorize := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
-			r.Header().Set("Authorization", "Bearer "+token)
-			return next(ctx, r)
-		}
-	})
-	return &Interceptor{apiv1connect.NewHostServiceClient(
-		&http.Client{Transport: transport, Timeout: timeout},
-		strings.TrimSuffix(url, "/"),
-		connect.WithInterceptors(authorize),
-	)}
-}
-
-func (i *Interceptor) authenticate(ctx context.Context, procedure string, headers http.Header) (context.Context, error) {
-	sent := map[string]string{}
-	for _, name := range credentials {
-		if values := headers.Values(name); name == "cookie" && len(values) > 0 {
-			// HTTP/2 may split it.
-			sent[name] = strings.Join(values, "; ")
-		} else if len(values) > 0 {
-			sent[name] = values[0]
-		}
+// New checks tokens with the keys of this OIDC service.
+func New(service oidcv1connect.TokenServiceClient, pool *pgxpool.Pool) *Interceptor {
+	return &Interceptor{
+		tickets: verify.New(verify.InternalKeys(service)),
+		logins:  verify.NewLogins(service),
+		queries: db.New(pool),
 	}
-	answer, err := i.host.Authenticate(ctx, &apiv1.AuthenticateRequest{Method: strings.TrimPrefix(procedure, "/"), Headers: sent})
+}
+
+// Ready tells whether tokens can be checked. Once they can, it stays so while the
+// OIDC service does not answer.
+func (i *Interceptor) Ready(ctx context.Context) error {
+	return errors.Join(i.tickets.Load(ctx), i.logins.Load(ctx))
+}
+
+// tokenOf reads the token where clients of any API put it, or where LobeHub's
+// apps do.
+func tokenOf(headers http.Header) string {
+	if scheme, token, _ := strings.Cut(headers.Get("Authorization"), " "); strings.EqualFold(scheme, "Bearer") {
+		return strings.TrimSpace(token)
+	}
+	return strings.TrimSpace(headers.Get("Oidc-Auth"))
+}
+
+func (i *Interceptor) claims(ctx context.Context, token string) (verify.Claims, error) {
+	if verify.UnverifiedIssuer(token) == verify.InternalIssuer {
+		return i.tickets.Verify(ctx, token, verify.APITicket)
+	}
+	return i.logins.Verify(ctx, token, login)
+}
+
+// signIn tells the client to. The desktop app asks the user again only when it
+// sees the header.
+func signIn(reason string) error {
+	refused := connect.NewError(connect.CodeUnauthenticated, errors.New(reason))
+	refused.Meta().Set("X-Auth-Required", "true")
+	return refused
+}
+
+func (i *Interceptor) authenticate(ctx context.Context, headers http.Header) (context.Context, error) {
+	token := tokenOf(headers)
+	if token == "" || len(token) > maxToken {
+		return nil, signIn("sign in to use this")
+	}
+	claims, err := i.claims(ctx, token)
+	if errors.Is(err, verify.ErrInvalid) {
+		return nil, signIn(err.Error())
+	}
 	if err != nil {
 		if ctx.Err() == nil {
-			slog.ErrorContext(ctx, "the main server does not say who sent a request", "error", err)
+			slog.ErrorContext(ctx, "the OIDC service does not say which keys are valid", "error", err)
 		}
 		// Never "unauthenticated", which would sign the user out.
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("cannot check who you are right now, try again"))
 	}
-	if refusal := answer.GetRefusal(); refusal != nil {
-		code := connect.CodePermissionDenied
-		if err := code.UnmarshalText([]byte(refusal.Code)); err != nil {
-			slog.ErrorContext(ctx, "the main server refuses a request with a code that is unknown", "code", refusal.Code)
-		}
-		refused := connect.NewError(code, errors.New(refusal.Message))
-		for name, value := range refusal.Headers {
-			refused.Meta().Set(name, value)
-		}
-		return nil, refused
-	}
-	who := Identity{UserID: answer.GetIdentity().GetUserId(), WorkspaceID: answer.GetIdentity().GetWorkspaceId()}
+
+	who := Identity{UserID: claims.String("sub"), WorkspaceID: strings.TrimSpace(headers.Get("X-Workspace-Id"))}
 	if who.UserID == "" {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("the main server did not name a user"))
+		return nil, signIn("the token names no user")
+	}
+	sender, err := i.queries.GetSender(ctx, db.GetSenderParams{UserID: who.UserID, WorkspaceID: who.WorkspaceID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	issued, _ := claims["iat"].(float64)
+	revoked := sender.SessionsRevokedAt
+	// A token has no fraction of a second, so one of the same second still counts.
+	if err != nil || sender.Banned || revoked != nil && int64(issued) < revoked.Unix() {
+		return nil, signIn("the user is no longer signed in")
+	}
+	// As tRPC does: an app can still have a workspace open that the user has left.
+	if !sender.IsMember {
+		who.WorkspaceID = ""
 	}
 	return With(ctx, who), nil
 }
 
 func (i *Interceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
-		ctx, err := i.authenticate(ctx, r.Spec().Procedure, r.Header())
+		ctx, err := i.authenticate(ctx, r.Header())
 		if err != nil {
 			return nil, err
 		}
@@ -132,7 +179,7 @@ func (i *Interceptor) WrapStreamingClient(next connect.StreamingClientFunc) conn
 
 func (i *Interceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		ctx, err := i.authenticate(ctx, conn.Spec().Procedure, conn.RequestHeader())
+		ctx, err := i.authenticate(ctx, conn.RequestHeader())
 		if err != nil {
 			return err
 		}

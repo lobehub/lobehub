@@ -552,6 +552,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   generation: { any: 'model:invoke' },
   generationBatch: { any: 'model:invoke' },
   generationTopic: { any: 'model:invoke' },
+  // hands out a ticket that acts as the user without any scope
+  goApi: 'blocked',
   goal: rw('agent:read', 'agent:write'),
   // a share link publishes the goal's wrap-up to anyone holding it; restricted
   // API keys must not flip it (full-access keys still can)

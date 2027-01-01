@@ -53,7 +53,7 @@ Some tRPC procedures are answered by the API service in Go too (`go/pkg/api`, Co
 
 - The `Go Follows TypeScript` check fails when one side changes alone. When the other needs no change, say why on a line of the pull request description: `- Go API: <reason>`.
 - Both are tested with the same cases, in folders named `bothLanguages`. Add a case there before changing an answer.
-- Who sent a request is decided in TypeScript alone. Do not add a rule about sessions, API keys or workspaces to Go.
+- Go checks by itself who sent a request, with the public keys of the OIDC service and the account in the database. It never asks the main server. A change to when a token, an account or a workspace membership counts is a change to both.
 - Before changing either side, or adding a method, read the `go-api` skill.
 
 ## Development

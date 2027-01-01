@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +14,7 @@ import (
 
 func TestConfigFromEnv(t *testing.T) {
 	valid := map[string]string{
-		"API_HOST_TOKEN": token, "API_HOST_URL": "http://lobehub:3313", "DATABASE_URL": "postgres://db",
+		"OIDC_SERVICE_TOKEN": "token", "OIDC_SERVICE_URL": "http://oidc:3311/", "DATABASE_URL": "postgres://db",
 	}
 	read := func(change map[string]string) (Config, error) {
 		return ConfigFromEnv(func(name string) string {
@@ -24,7 +25,7 @@ func TestConfigFromEnv(t *testing.T) {
 		})
 	}
 	config, err := read(nil)
-	if err != nil || config.Addr != "127.0.0.1:3314" || config.DatabaseURL != "postgres://db" || config.KeepAlive != 2*time.Minute {
+	if err != nil || config.Addr != "127.0.0.1:3314" || config.DatabaseURL != "postgres://db" || config.OIDCURL != "http://oidc:3311" || config.KeepAlive != 2*time.Minute {
 		t.Errorf("got %+v, %v", config, err)
 	}
 	config, err = read(map[string]string{"API_DATABASE_URL": "postgres://own", "KEEP_ALIVE_TIMEOUT": "5000"})
@@ -32,7 +33,7 @@ func TestConfigFromEnv(t *testing.T) {
 		t.Errorf("got %+v, %v", config, err)
 	}
 	for name, value := range map[string]string{
-		"API_HOST_TOKEN": "", "API_HOST_URL": "secret", "DATABASE_URL": "", "KEEP_ALIVE_TIMEOUT": "secret",
+		"DATABASE_URL": "", "OIDC_SERVICE_TOKEN": "", "OIDC_SERVICE_URL": "secret", "KEEP_ALIVE_TIMEOUT": "secret",
 	} {
 		if _, err := read(map[string]string{name: value}); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s=%s: got %v", name, value, err)
@@ -44,18 +45,26 @@ func TestReadyUntilTold(t *testing.T) {
 	ctx, tell := context.WithCancel(t.Context())
 	defer tell()
 	stop := shutdown.New(ctx, shutdown.Plan{Notice: time.Minute})
-	health := untilTold(stop, unused(t))
+	var missing error
+	health := untilTold(stop, map[string]check{"something": func(context.Context) error { return missing }})
 	status := func(path string) int {
 		w := httptest.NewRecorder()
 		health.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 		return w.Code
 	}
-	// There is no database.
+	if got := status("/readyz"); got != http.StatusOK {
+		t.Errorf("got %d", got)
+	}
+	missing = errors.New("it is down")
 	if got := status("/readyz"); got != http.StatusServiceUnavailable {
 		t.Errorf("got %d", got)
 	}
+	missing = nil
 	tell()
 	<-stop.Told().Done()
+	if got := status("/readyz"); got != http.StatusServiceUnavailable {
+		t.Errorf("got %d", got)
+	}
 	if got := status("/healthz"); got != http.StatusOK {
 		t.Errorf("got %d", got)
 	}

@@ -23,7 +23,7 @@ Both engines have to behave the same. Before changing one, read the [`go-agent-e
 | `pkg/caller`                                                                                                               | Which internal service sent a request, by its token or certificate                                                       |
 | `pkg/mtls`                                                                                                                 | The [certificates](#certificates-instead-of-tokens) by which internal services know each other                           |
 | `pkg/access`                                                                                                               | Which internal service may call which method                                                                             |
-| `pkg/verify`                                                                                                               | For services that check a token: a copy of the public keys                                                               |
+| `pkg/verify`                                                                                                               | For services that check a token of the OIDC service: a copy of its public keys                                           |
 | **OIDC service**                                                                                                           |                                                                                                                          |
 | `pkg/oidc/server`                                                                                                          | Configuration, start and stop, health checks, the internal port                                                          |
 | `pkg/oidc/business`                                                                                                        | [Business Slots](#business-slots): what a deployment may replace                                                         |
@@ -35,7 +35,7 @@ Both engines have to behave the same. Before changing one, read the [`go-agent-e
 | `pkg/oidc/internal`                                                                                                        | The OAuth apps that users create, the internal API, the calls back to the main server, metrics                           |
 | **API service**                                                                                                            |                                                                                                                          |
 | `pkg/api/server`                                                                                                           | Configuration, start and stop, where the methods are, health checks, metrics                                             |
-| `pkg/api/identity`                                                                                                         | Asks the main server who sent a request                                                                                  |
+| `pkg/api/identity`                                                                                                         | Who sent a request: the token, the account, the workspace                                                                |
 | `pkg/api/stats`                                                                                                            | `StatsService`: the numbers of the Stats page                                                                            |
 | `pkg/api/store`                                                                                                            | Queries, the generated code for them, and `grants.sql`                                                                   |
 | **Agent Runtime**                                                                                                          |                                                                                                                          |
@@ -94,7 +94,7 @@ The main server gets the public keys from here too, instead of reading `JWKS_KEY
 
 To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for a quarter of an hour, so that whoever checks tokens has it. Without the wait, valid tokens are refused and people are signed out. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired. If it has leaked, remove it at once and restart the main server too, which otherwise accepts it until it has fetched the keys again.
 
-`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the internal port, and on that of `OIDC_METRICS_ADDR`, which is the better one for probes: it stays open until the process ends.
+`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too and the keys are there. They are on the internal port, and on that of `OIDC_METRICS_ADDR`, which is the better one for probes: it stays open until the process ends.
 
 Prometheus finds under `/metrics` how long requests took and how they ended (`lobehub_oidc_http_request_duration_seconds`, by port, route and status code), what was issued (`lobehub_oidc_tokens_total`), and whether requests wait for a database connection (`lobehub_oidc_db_*`), besides the usual numbers of the Go runtime and the process.
 
@@ -119,17 +119,19 @@ Each method has two addresses on the same port:
 - `/rpc/<service>/<method>` for clients. Connect and gRPC-Web work with any proxy for HTTP.
 - `/<service>/<method>` for other services, which can use gRPC too, without TLS (h2c). gRPC has no place for a prefix in its addresses.
 
-| Variable                                | Meaning                                                                                                                                                    |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `API_ADDR`                              | Where it listens, `127.0.0.1:3314` by default                                                                                                              |
-| `API_DATABASE_URL`, else `DATABASE_URL` | LobeHub's database. Use an account with the rights in [`grants.sql`](pkg/api/store/grants.sql)                                                             |
-| `API_HOST_URL`, `API_HOST_TOKEN`        | Required. The address of the main server's port for internal calls, and the credential for it, which is the one named `api` in `INTERNAL_RPC_TOKENS` there |
-| `API_METRICS_ADDR`                      | Where Prometheus reads `/metrics`. It asks for no credential, so do not expose it. Off when empty                                                          |
-| `KEEP_ALIVE_TIMEOUT`                    | As for the OIDC service                                                                                                                                    |
+| Variable                                 | Meaning                                                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_ADDR`                               | Where it listens, `127.0.0.1:3314` by default                                                                                                     |
+| `API_DATABASE_URL`, else `DATABASE_URL`  | LobeHub's database. Use an account with the rights in [`grants.sql`](pkg/api/store/grants.sql)                                                    |
+| `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN` | Required. The address of the OIDC service's internal port, and the credential for it, which is the one named `api` in `OIDC_SERVICE_TOKENS` there |
+| `API_METRICS_ADDR`                       | Where Prometheus reads `/metrics`. It asks for no credential, so do not expose it. Off when empty                                                 |
+| `KEEP_ALIVE_TIMEOUT`                     | As for the OIDC service                                                                                                                           |
 
-On the main server, set `GO_API_URL`, such as `http://api:3314`, and `INTERNAL_RPC_PORT` and `INTERNAL_RPC_TOKENS` as described above. It then passes on every request below `/rpc`. A gateway in front of both can send `/rpc` here directly; it must not remove the prefix. Keep `GO_API_URL` even then, because it also makes Labs offer the service.
+On the main server, set `GO_API_URL`, such as `http://api:3314`. It then passes on every request below `/rpc`. A gateway in front of both can send `/rpc` here directly; it must not remove the prefix. Keep `GO_API_URL` even then, because it also makes Labs offer the service.
 
-The service does not know how people sign in. For every request it asks the main server, which decides as it does for tRPC. When the main server does not answer, this service returns `unavailable` and nobody is signed out.
+The service checks who sent a request by itself, with the public keys of the OIDC service. It takes the access tokens of LobeHub's own apps, and tickets of five minutes that the main server hands to a page whose user has signed in with a cookie. The account and the workspace are looked up in the database on every request. API keys are not accepted.
+
+It keeps the keys in memory, so it goes on answering while the OIDC service is down. A process that never got them returns `unavailable`, which signs nobody out. The main server and the OIDC service need the same `JWKS_KEY`, unless the main server has `OIDC_SERVICE_URL` and lets that one sign.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the port of `API_ADDR`, outside of `/rpc`, so clients do not reach them through a gateway, and on that of `API_METRICS_ADDR`, which stays open until the process ends.
 

@@ -17,9 +17,10 @@ type Config struct {
 	// for none.
 	MetricsAddr string
 	DatabaseURL string
-	// HostURL and HostToken reach HostService in the main server.
-	HostURL   string
-	HostToken string
+	// OIDCURL and OIDCToken reach the internal port of the OIDC service, which
+	// has the keys that tokens are checked with.
+	OIDCURL   string
+	OIDCToken string
 	// KeepAlive is how long a connection may wait for its next request.
 	KeepAlive time.Duration
 }
@@ -40,20 +41,20 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Addr:        first(getenv("API_ADDR"), "127.0.0.1:3314"),
 		MetricsAddr: first(getenv("API_METRICS_ADDR")),
 		DatabaseURL: first(getenv("API_DATABASE_URL"), getenv("DATABASE_URL")),
-		HostURL:     first(getenv("API_HOST_URL")),
-		HostToken:   first(getenv("API_HOST_TOKEN")),
+		OIDCURL:     strings.TrimSuffix(first(getenv("OIDC_SERVICE_URL")), "/"),
+		OIDCToken:   first(getenv("OIDC_SERVICE_TOKEN")),
 		KeepAlive:   defaultTimeouts.idle,
 	}
 	if c.DatabaseURL == "" {
 		problems = append(problems, errors.New("set API_DATABASE_URL or DATABASE_URL"))
 	}
-	if c.HostToken == "" {
-		problems = append(problems, errors.New("set API_HOST_TOKEN"))
+	if c.OIDCToken == "" {
+		problems = append(problems, errors.New("set OIDC_SERVICE_TOKEN"))
 	}
-	if c.HostURL == "" {
-		problems = append(problems, errors.New("set API_HOST_URL"))
-	} else if parsed, err := url.Parse(c.HostURL); err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https" {
-		problems = append(problems, errors.New("API_HOST_URL is not an http address"))
+	if c.OIDCURL == "" {
+		problems = append(problems, errors.New("set OIDC_SERVICE_URL"))
+	} else if parsed, err := url.Parse(c.OIDCURL); err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https" {
+		problems = append(problems, errors.New("OIDC_SERVICE_URL is not an http address"))
 	}
 	if value := first(getenv("KEEP_ALIVE_TIMEOUT")); value != "" {
 		ms, err := strconv.ParseInt(value, 10, 32)

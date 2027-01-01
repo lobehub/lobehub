@@ -22,7 +22,7 @@ import {
   isAcceptanceReviewIssued,
 } from './acceptanceReview';
 import { isAudienceAllowedOn } from './businessResources';
-import { issueToken } from './issueToken';
+import { issueToken, TOKEN_TYPES } from './issueToken';
 import {
   CLIENT_CREDENTIALS_OWNER_CLAIM,
   CLIENT_CREDENTIALS_WORKSPACE_CLAIM,
@@ -213,6 +213,14 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Tickets for the gateway of Agent Runtime are not accepted here',
+      });
+    }
+
+    // A page gets it for the API service in Go. Here it would be a login that can renew itself.
+    if (payload.purpose === TOKEN_TYPES['api-ticket'].purpose) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Tickets for the API service are not accepted here',
       });
     }
 

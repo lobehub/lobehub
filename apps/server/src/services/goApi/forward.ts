@@ -34,7 +34,7 @@ const refuse = (status: 404 | 503, code: string, message: string) =>
 /**
  * Passes a request below `/rpc` on to the API service in Go. A gateway in front of this server can
  * do the same without the detour; then nothing arrives here. The service checks by itself who sent
- * a request, so this adds nothing to it.
+ * a request, and needs nothing from this server for that.
  */
 export const forwardToGoApi: Handler = async (c) => {
   const baseUrl = goApiEnv.GO_API_URL;
