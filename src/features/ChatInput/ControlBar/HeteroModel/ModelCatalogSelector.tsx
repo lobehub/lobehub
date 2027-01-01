@@ -43,8 +43,9 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
+import { routedTextStyles } from '../../components/routedText';
 import { useMenuContentLifecycle } from '../useMenuContentLifecycle';
-import { getModelLabel, getModelOptionDescription } from './labels';
+import { getDefaultModelName, getModelLabel, getModelOptionDescription } from './labels';
 import { useModelCatalogView } from './useModelCatalogView';
 import { useTargetModelCatalog } from './useTargetModelCatalog';
 
@@ -178,14 +179,21 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
 
     // The persisted id can be an opaque tuple (DeepSeek Harness). Show the
     // catalog label when it is loaded, otherwise derive a readable name.
+    // "Default" names the model the CLI routes it to once the catalog says.
+    const defaultModelName = getDefaultModelName(
+      data?.models,
+      t('heteroAgent.modelSelector.default'),
+    );
+    // Named: the routed model in the holographic film, "Default" left to the description.
+    const defaultOptionLabel = defaultModelName ?? t('heteroAgent.modelSelector.default');
     const resolvedModelLabel =
       currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
-        ? t('heteroAgent.modelSelector.default')
+        ? defaultOptionLabel
         : (data?.models.find((item) => item.id === currentModel)?.label ??
           getModelLabel(currentModel, t('heteroAgent.modelSelector.default')));
     const standaloneTriggerLabel =
       currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
-        ? t('heteroAgent.modelSelector.defaultModel')
+        ? (defaultModelName ?? t('heteroAgent.modelSelector.defaultModel'))
         : resolvedModelLabel;
 
     const handleOpenChangeComplete = useCallback(
@@ -204,7 +212,16 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
           model: resolvedModelLabel,
         })}
       >
-        <span {...stylex.props(styles.triggerLabel)}>{standaloneTriggerLabel}</span>
+        <span
+          {...stylex.props(
+            styles.triggerLabel,
+            currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION &&
+              !!defaultModelName &&
+              routedTextStyles.routed,
+          )}
+        >
+          {standaloneTriggerLabel}
+        </span>
         <Icon icon={ChevronDownIcon} />
       </div>
     );
@@ -250,8 +267,12 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
           >
             <DropdownMenuItemContent>
               <DropdownMenuItemLabelGroup>
-                <DropdownMenuItemLabel>
-                  {t('heteroAgent.modelSelector.default')}
+                <DropdownMenuItemLabel
+                  className={
+                    defaultModelName ? stylex.props(routedTextStyles.routed).className : undefined
+                  }
+                >
+                  {defaultOptionLabel}
                 </DropdownMenuItemLabel>
                 <DropdownMenuItemDesc>
                   {t('heteroAgent.cliModel.defaultDesc', { name: agentName })}

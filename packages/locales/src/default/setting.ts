@@ -2270,6 +2270,11 @@ export default {
   'settingChatAppearance.fontSize.desc': 'Font size of messages',
   'settingChatAppearance.fontSize.marks.normal': 'Standard',
   'settingChatAppearance.fontSize.title': 'Font size',
+  'settingChatAppearance.heteroModelSelector.desc':
+    'How Claude Code, Codex and other CLI agents pick a model, reasoning effort and speed.',
+  'settingChatAppearance.heteroModelSelector.options.advanced': 'Creative',
+  'settingChatAppearance.heteroModelSelector.options.simple': 'Simple',
+  'settingChatAppearance.heteroModelSelector.title': 'Model picker',
   'settingChatAppearance.highlighterTheme.title': 'Code highlight theme',
   'settingChatAppearance.linkIcon.desc': "Turn this off if you don't need it.",
   'settingChatAppearance.linkIcon.previewMessage':

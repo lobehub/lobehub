@@ -37,6 +37,8 @@ export type HeterogeneousAgentModelCatalogErrorCode =
 
 /** One model reported by a heterogeneous CLI's device-local model catalog. */
 export interface HeterogeneousAgentModel {
+  /** The level the CLI uses for this model when no effort is picked. */
+  defaultEffort?: HeterogeneousReasoningEffortLevel;
   /** Reasoning levels reported for a base model. */
   effortLevels?: readonly HeterogeneousReasoningEffortLevel[];
   /** Exact value accepted by the provider's native model selector. Treat as opaque. */

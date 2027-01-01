@@ -1080,6 +1080,7 @@ export default {
   'heteroAgent.modelSelector.reasoning.max': 'Max',
   'heteroAgent.modelSelector.reasoning.medium': 'Medium',
   'heteroAgent.modelSelector.reasoning.none': 'None',
+  'heteroAgent.modelSelector.reasoning.persistent': 'Persistent',
   'heteroAgent.modelSelector.reasoning.ultra': 'Ultra',
   'heteroAgent.modelSelector.reasoning.xhigh': 'Extra high',
   'heteroAgent.modelSelector.source.agent': 'Agent default',

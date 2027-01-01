@@ -556,6 +556,13 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     tab: SettingsTabs.Conversation,
   },
   {
+    anchor: 'conversation-hetero-model-selector',
+    descKey: 'settingChatAppearance.heteroModelSelector.desc',
+    keywords: ['model', 'picker', 'selector', 'creative', 'knob', 'claude code', 'codex'],
+    labelKey: 'settingChatAppearance.heteroModelSelector.title',
+    tab: SettingsTabs.Conversation,
+  },
+  {
     anchor: 'conversation-transition',
     keywords: ['transition', 'animation', 'fade', 'streaming'],
     labelKey: 'settingChatAppearance.transitionMode.title',
