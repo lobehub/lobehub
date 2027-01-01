@@ -32,6 +32,7 @@ import { hasNonPersistedMessage } from '../utils/messagePersistence';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
 import { updateToolErrorStreaks, withRepeatedToolErrorNote } from '../utils/toolErrorStreak';
 import { settleAbortedToolRows } from './abortedToolRows';
+import { planBatchLanes } from './batchLanes';
 import { persistActivatedTools } from './persistActivatedTools';
 import { rereadMessages } from './rereadMessages';
 import { resetUnresolvedToolFeedback } from './resolveTools';
@@ -105,69 +106,6 @@ const parseToolArgs = (tool: ChatToolPayload): Record<string, unknown> => {
 
 const buildEffectiveManifestMap = (state: AgentState): Record<string, any> =>
   selectEffectiveToolManifestMap(state);
-/**
- * Resource an API call mutates, read from the argument its manifest names in
- * `serializeBy`. Undefined when the API declares none or the argument is not a
- * non-empty string.
- */
-const readSerializeKey = (tool: ChatToolPayload, argName: string): string | undefined => {
-  try {
-    const value = JSON.parse(tool.arguments || '{}')?.[argName];
-    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-/**
- * Split a batch into lanes. Calls within a lane run one after another in
- * emission order; lanes run concurrently. The flags live on the manifest API
- * entry, so they are read from the same effective map the run context exposes
- * to executors.
- *
- * - every call to an API marked `ordered` shares one lane, and so does every
- *   todo mutation (each must read the list the previous one produced);
- * - calls to one tool that name the same resource through `serializeBy` (the
- *   same file path) share a lane, across that tool's APIs;
- * - everything else gets a lane of its own.
- */
-const planBatchLanes = (
-  state: AgentState,
-  toolsCalling: ChatToolPayload[],
-): ChatToolPayload[][] => {
-  const manifestMap = buildEffectiveManifestMap(state);
-  const ordered: ChatToolPayload[] = [];
-  const serialized = new Map<string, ChatToolPayload[]>();
-  const lanes: ChatToolPayload[][] = [ordered];
-
-  for (const tool of toolsCalling) {
-    const apis = manifestMap[tool.identifier]?.api as
-      Array<{ name?: string; ordered?: boolean; serializeBy?: string }> | undefined;
-    const api = apis?.find((item) => item.name === tool.apiName);
-
-    if (api?.ordered === true || isTodoMutationCall(tool.identifier, tool.apiName)) {
-      ordered.push(tool);
-      continue;
-    }
-
-    const resource = api?.serializeBy ? readSerializeKey(tool, api.serializeBy) : undefined;
-    if (resource === undefined) {
-      lanes.push([tool]);
-      continue;
-    }
-
-    const key = `${tool.identifier}\u0000${resource}`;
-    const lane = serialized.get(key);
-    if (lane) lane.push(tool);
-    else {
-      const created = [tool];
-      serialized.set(key, created);
-      lanes.push(created);
-    }
-  }
-
-  return lanes.filter((lane) => lane.length > 0);
-};
 
 const resolveCallIndex = (state: AgentState, toolName: string) => {
   const existingToolStats = state.usage?.tools?.byTool?.find((tool) => tool.name === toolName);
@@ -1051,12 +989,14 @@ export const callToolsBatch =
     // queue the same way: devices that apply them concurrently read one
     // snapshot and keep only the last write, while each call reports success.
     // Each chain runs alongside everything else, so a read-only sibling never
-    // waits on it.
-    await Promise.all(
-      planBatchLanes(state, toolsToExecute).map(async (lane) => {
-        for (const tool of lane) await runOne(tool);
-      }),
-    );
+    // waits on it. Calls marked `runsFirst` (injecting credentials) finish
+    // before all of that: a command started alongside would run without them.
+    for (const lanes of planBatchLanes(state, toolsToExecute))
+      await Promise.all(
+        lanes.map(async (lane) => {
+          for (const tool of lane) await runOne(tool);
+        }),
+      );
 
     // Allowed client tools are waiting for the pause below to hand them to the
     // client; they have not launched any work. Once the operation

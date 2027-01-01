@@ -4,8 +4,10 @@ import { CredsExecutionRuntime } from '@lobechat/builtin-tool-creds/executionRun
 import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { UserModel } from '@/database/models/user';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
+import { credentialSource } from '@/server/services/managedDeviceCredential/source';
 import {
   authorizeDeviceCredential,
   checkDeviceCredential,
@@ -40,6 +42,46 @@ export interface CredsSandboxTarget {
 }
 
 /**
+ * The keys this run may use only because someone other than its requester allowed them. The
+ * sandbox never receives those: a workspace sandbox is shared by everyone in the conversation and
+ * keeps its files, so another person's key would outlive the permission they gave.
+ *
+ * Only explains a key that was not found, so a failure here means no explanation.
+ */
+const keysGrantedByOthers = async (
+  context: ToolExecutionContext,
+  workspaceId: string | undefined,
+  keys: string[],
+): Promise<string[]> => {
+  const { operationId, serverDB, userId } = context;
+  if (!operationId || !serverDB || !userId) return [];
+  try {
+    const operation = await new AgentOperationModel(
+      serverDB,
+      userId,
+      workspaceId,
+    ).findOwnOperationById(operationId);
+    if (!operation) return [];
+    const granted = await Promise.all(
+      keys.map(async (key) => {
+        const source = await credentialSource(operation.metadata, {
+          key,
+          operationId,
+          record: false,
+          userId,
+          workspaceId,
+        });
+        return !!source && source.userId !== userId;
+      }),
+    );
+    return keys.filter((_, index) => granted[index]);
+  } catch (error) {
+    log('could not check who allowed the missing keys: %O', error);
+    return [];
+  }
+};
+
+/**
  * Server-side Creds Service implementation
  * Wraps MarketService.market.creds to provide ICredsService interface
  */
@@ -47,6 +89,7 @@ export class ServerCredsService implements ICredsService {
   private marketService: MarketService;
   private workspaceId?: string;
 
+  private grantedByOthers?: (keys: string[]) => Promise<string[]>;
   private isShareVisitor: boolean;
   private sandboxProvider?: Pick<SandboxProvider, 'callTool'>;
 
@@ -55,6 +98,8 @@ export class ServerCredsService implements ICredsService {
   constructor(
     marketService: MarketService,
     options: {
+      /** Which of these keys someone other than the requester allowed for the run. */
+      grantedByOthers?: (keys: string[]) => Promise<string[]>;
       /**
        * Belt-and-braces guard: true for an Agent Share visitor's run
        * (`context.agentShareVisitor` set). `lobe-creds` is already absent from
@@ -77,6 +122,7 @@ export class ServerCredsService implements ICredsService {
   ) {
     this.marketService = marketService;
     this.workspaceId = options.workspaceId;
+    this.grantedByOthers = options.grantedByOthers;
     this.isShareVisitor = options.isShareVisitor ?? false;
     this.sandboxProvider = options.sandboxProvider;
     this.sandboxTarget = options.sandboxTarget ?? {};
@@ -165,6 +211,7 @@ export class ServerCredsService implements ICredsService {
       files?: Array<{ filename: string; key: string; path: string }>;
     };
     envVarsByKey?: Record<string, string[]>;
+    grantedByOthers?: string[];
     notFound?: string[];
     success: boolean;
     unsupportedInSandbox?: string[];
@@ -224,7 +271,11 @@ export class ServerCredsService implements ICredsService {
       await mergeCredsEnvListing(this.sandboxProvider);
     }
 
-    return { ...result, envVarsByKey } as any;
+    const grantedByOthers = result.notFound?.length
+      ? await this.grantedByOthers?.(result.notFound)
+      : undefined;
+
+    return { ...result, envVarsByKey, ...(grantedByOthers?.length && { grantedByOthers }) } as any;
   }
 
   async listCreds(): Promise<{
@@ -340,6 +391,7 @@ export const credsRuntime: ServerRuntimeRegistration = {
         : undefined;
 
     const credsService = new ServerCredsService(marketService, {
+      grantedByOthers: (keys) => keysGrantedByOthers(context, workspaceId ?? undefined, keys),
       isShareVisitor: Boolean(context.agentShareVisitor),
       sandboxProvider,
       sandboxTarget: { instanceId: sandbox.environment, mode: sandbox.mode },

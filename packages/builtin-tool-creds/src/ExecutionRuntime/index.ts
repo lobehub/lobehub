@@ -52,6 +52,8 @@ export interface ICredsService {
     };
     /** Environment variable names each key injected (names only, never values). */
     envVarsByKey?: Record<string, string[]>;
+    /** Keys of `notFound` that someone other than the requester allowed for this run. */
+    grantedByOthers?: string[];
     notFound?: string[];
     success: boolean;
     unsupportedInSandbox?: string[];

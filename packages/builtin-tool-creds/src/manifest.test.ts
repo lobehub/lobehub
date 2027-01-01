@@ -17,3 +17,11 @@ describe('CredsManifest approval policy', () => {
     expect(policyOf(CredsApiName.requestCredsInput)).toBe('always');
   });
 });
+
+describe('CredsManifest batch order', () => {
+  it('injects before the commands of the same batch run', () => {
+    expect(CredsManifest.api.filter((item) => item.runsFirst).map((item) => item.name)).toEqual([
+      CredsApiName.injectCredsToSandbox,
+    ]);
+  });
+});

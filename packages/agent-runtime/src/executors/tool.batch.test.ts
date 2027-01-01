@@ -676,6 +676,77 @@ describe('batch tool executors', () => {
     });
   });
 
+  describe('batch calls that run first', () => {
+    // An agent listed ~/.creds in the same batch as the injection: the command
+    // ran while the file was being written, saw no credentials, and the agent
+    // reported a broken platform. Commands now wait for the injection.
+    const call = (id: string, identifier: string, apiName: string) => ({
+      apiName,
+      arguments: '{}',
+      id,
+      identifier,
+      type: 'builtin' as const,
+    });
+    const toolManifestMap = {
+      'lobe-cloud-sandbox': { api: [{ name: 'runCommand' }], identifier: 'lobe-cloud-sandbox' },
+      'lobe-creds': {
+        api: [{ name: 'injectCredsToSandbox', runsFirst: true }],
+        identifier: 'lobe-creds',
+      },
+    };
+
+    const runBatch = async (failing?: string) => {
+      const timeline: string[] = [];
+      host.transports.messages.createToolMessage = vi
+        .fn()
+        .mockImplementation(async ({ tool_call_id }: { tool_call_id: string }) => ({
+          id: `tool-msg-${tool_call_id}`,
+        }));
+      host.transports.tools!.run = vi.fn().mockImplementation(async (tool: { id: string }) => {
+        timeline.push(`start:${tool.id}`);
+        await new Promise((resolve) => setTimeout(resolve, tool.id.startsWith('inject') ? 20 : 5));
+        timeline.push(`end:${tool.id}`);
+        if (tool.id === failing) throw new Error('injection failed');
+        return {
+          attempts: 1,
+          result: { content: 'done', executionTime: 1, state: {}, success: true },
+        };
+      });
+      await callToolsBatch(host)(
+        {
+          payload: {
+            parentMessageId: 'assistant-msg-1',
+            toolsCalling: [
+              call('command-1', 'lobe-cloud-sandbox', 'runCommand'),
+              call('inject-1', 'lobe-creds', 'injectCredsToSandbox'),
+              call('command-2', 'lobe-cloud-sandbox', 'runCommand'),
+            ],
+          },
+          type: 'call_tools_batch',
+        },
+        createState({ toolManifestMap }),
+      );
+      return timeline;
+    };
+
+    it('holds every sibling until they finish, whatever the emission order', async () => {
+      expect(await runBatch()).toEqual([
+        'start:inject-1',
+        'end:inject-1',
+        'start:command-1',
+        'start:command-2',
+        'end:command-1',
+        'end:command-2',
+      ]);
+    });
+
+    it('still runs the siblings when one of them fails', async () => {
+      const timeline = await runBatch('inject-1');
+      expect(timeline).toContain('end:command-1');
+      expect(timeline).toContain('end:command-2');
+    });
+  });
+
   describe('ordered batch calls', () => {
     // A model that posts a long report as several `sendMessage` calls emits
     // them in reading order, but `Promise.all` handed every call to the

@@ -213,6 +213,16 @@ export interface LobeChatPluginApi {
    */
   renderDisplayControl?: RenderDisplayControl;
   /**
+   * Finish this API's calls before any other call of the same tool batch
+   * starts. Set it on APIs that prepare what their siblings run with, such as
+   * injecting credentials into the sandbox the batch's commands execute in:
+   * a command started alongside would find them missing.
+   *
+   * Framework-only config like `ordered`: it never reaches the LLM-facing
+   * tool spec.
+   */
+  runsFirst?: boolean;
+  /**
    * Name of the argument that identifies the resource this API mutates (e.g.
    * a file path). Within one tool batch, calls to the same tool whose argument
    * holds the same value run one after another in emission order — across
@@ -241,6 +251,7 @@ export const LobeChatPluginApiSchema = z.object({
   ordered: z.boolean().optional(),
   parameters: z.record(z.string(), z.any()),
   renderDisplayControl: RenderDisplayControlSchema.optional(),
+  runsFirst: z.boolean().optional(),
   serializeBy: z.string().optional(),
   url: z.string().optional(),
   work: PluginApiWorkConfigSchema.optional(),
