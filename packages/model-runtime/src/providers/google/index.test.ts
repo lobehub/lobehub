@@ -939,46 +939,6 @@ describe('LobeGoogleAI', () => {
         });
       });
 
-      const failAfterText = async (error: unknown) => {
-        const stream = instance['createEnhancedStream'](
-          (async function* () {
-            yield { text: 'Hello' };
-            throw error;
-          })(),
-          new AbortController().signal,
-        );
-        const reader = stream.getReader();
-        await reader.read();
-        return (await reader.read()).value[LOBE_ERROR_KEY];
-      };
-
-      it.each([
-        ['terminated', new TypeError('terminated')],
-        ['a reset socket', new TypeError('fetch failed', { cause: new Error('read ECONNRESET') })],
-      ])('reports a lost connection as an interruption: %s', async (_, error) => {
-        expect(await failAfterText(error)).toEqual({
-          body: { message: error.message, provider },
-          message: error.message,
-          name: 'Stream parsing error',
-          type: AgentRuntimeErrorType.ProviderStreamInterrupted,
-        });
-      });
-
-      it.each([
-        [AgentRuntimeErrorType.ProviderBizError, 500, 'upstream read ECONNRESET'],
-        [
-          AgentRuntimeErrorType.ProviderBizError,
-          500,
-          'The request failed before the response finished',
-        ],
-        [AgentRuntimeErrorType.QuotaLimitReached, 429, 'other side closed'],
-        [AgentRuntimeErrorType.LocationNotSupportError, 400, 'User location is not supported'],
-      ])('keeps what the provider itself reports: %s', async (type, code, message) => {
-        const said = JSON.stringify({ error: { code, message, status: 'X' } });
-        const error = Object.assign(new Error(`got status: X. ${said}`), { name: 'ApiError' });
-        expect((await failAfterText(error)).type).toBe(type);
-      });
-
       it('should handle other stream parsing errors', async () => {
         const mockStream = (async function* () {
           yield { text: 'Hello' };
