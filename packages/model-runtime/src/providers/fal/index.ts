@@ -18,6 +18,14 @@ import type {
   PollMusicStatusResult,
 } from '../../types/music';
 import type {
+  CloneVoiceOptions,
+  CloneVoicePayload,
+  CloneVoiceResponse,
+  TextToSpeechOptions,
+  TextToSpeechPayload,
+  TextToSpeechResponse,
+} from '../../types/tts';
+import type {
   CreateVideoPayload,
   CreateVideoResult,
   PollVideoStatusResult,
@@ -28,6 +36,7 @@ import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
 import { getFalInputSchema, listFalGenerationModels } from './catalog';
 import { FalMusicClient } from './createMusic';
+import { cloneFalVoice, createFalSpeech } from './createSpeech';
 import { createFalVideo, getFalTaskRoutedVideoEndpoints, pollFalVideoStatus } from './createVideo';
 import {
   isFalResolutionTierEndpoint,
@@ -136,19 +145,25 @@ export class LobeFalAI implements LobeRuntimeAI {
    */
   private readonly client: FalClient;
   private readonly apiKey: string;
+  private readonly id: string;
   private readonly music: FalMusicClient;
 
   // OpenAI SDK v6 widened `apiKey` to `string | ApiKeySetter`; lobehub only uses the string form.
   constructor({
     apiKey,
+    id,
     modelIdMapping,
-  }: Omit<ClientOptions, 'apiKey'> & { apiKey?: string } & ModelIdMappingOptions = {}) {
+  }: Omit<ClientOptions, 'apiKey'> & {
+    apiKey?: string;
+    id?: string;
+  } & ModelIdMappingOptions = {}) {
     if (!apiKey) throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
     fal.config({
       credentials: apiKey,
     });
     this.apiKey = apiKey;
+    this.id = id || 'fal';
     this.client = createFalClient({ credentials: apiKey });
     this.modelIdMappingOptions = { modelIdMapping };
     this.music = new FalMusicClient(apiKey, (endpoint) => getFalInputSchema(apiKey, endpoint));
@@ -199,6 +214,28 @@ export class LobeFalAI implements LobeRuntimeAI {
     options?: PollMusicStatusOptions,
   ): Promise<PollMusicStatusResult> {
     return this.music.poll(inferenceId, options?.signal);
+  }
+
+  async cloneVoice(
+    payload: CloneVoicePayload,
+    options?: CloneVoiceOptions,
+  ): Promise<CloneVoiceResponse> {
+    return cloneFalVoice(this.client, payload, {
+      ...options,
+      modelIdMapping: this.modelIdMappingOptions.modelIdMapping,
+      provider: this.id,
+    });
+  }
+
+  async textToSpeech(
+    payload: TextToSpeechPayload,
+    options?: TextToSpeechOptions,
+  ): Promise<TextToSpeechResponse> {
+    return createFalSpeech(this.client, payload, {
+      ...options,
+      modelIdMapping: this.modelIdMappingOptions.modelIdMapping,
+      provider: this.id,
+    });
   }
 
   /** Verify the key without a chat model: fal serves only generation endpoints */
