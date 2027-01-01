@@ -13,9 +13,13 @@ export interface RunRequest {
   mcpServers?: { name: string; url: string }[];
   model: string;
   provider: string;
+  /** Built-in web search mode (`off`, `auto`, `on`); omitted keeps LobeHub's default. */
+  searchMode?: 'auto' | 'off' | 'on';
   systemPrompt?: string;
   /** The agent's name, which it is told. */
   title?: string;
+  /** Tool-resolution mode: `custom` loads only `tools` and `mcpServers`, without default always-on tools. */
+  toolMode?: 'agent' | 'chat' | 'custom';
   /** Built-in tools to switch on, by identifier. */
   tools?: string[];
 }
@@ -69,9 +73,15 @@ export const run = async (
   const local = request.tools?.includes(LOCAL_SYSTEM);
   if (local) await connectLocalSystem(api);
 
+  const chatConfig = {
+    ...(request.searchMode && { searchMode: request.searchMode }),
+    ...(request.toolMode && { toolMode: request.toolMode }),
+  };
+
   const { agentId } = await api('mutation', 'agent.createAgent', {
     config: {
       ...(local && { agencyConfig: { executionTarget: 'local' } }),
+      ...(Object.keys(chatConfig).length > 0 && { chatConfig }),
       model: request.model,
       plugins: [...new Set([...(request.tools ?? []), ...servers.map(({ name }) => name)])],
       provider: request.provider,

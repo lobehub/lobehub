@@ -63,8 +63,53 @@ class Request(unittest.TestCase):
         self.assertEqual(request["tools"], ["lobe-cloud-sandbox"])
 
     def test_passes_on_what_was_given(self):
-        request = self.request(account_path="account.json", max_steps=60, title="Mail")
-        self.assertEqual((request["account"], request["maxSteps"], request["title"]), ({"files": {}}, 60, "Mail"))
+        request = self.request(
+            account_path="account.json",
+            max_steps=60,
+            search_mode="off",
+            system_prompt="Be concise.",
+            title="Mail",
+            tool_mode="custom",
+        )
+        self.assertEqual(
+            (
+                request["account"],
+                request["maxSteps"],
+                request["searchMode"],
+                request["systemPrompt"],
+                request["title"],
+                request["toolMode"],
+            ),
+            ({"files": {}}, 60, "off", "Be concise.", "Mail", "custom"),
+        )
+
+    def test_resolves_relative_and_absolute_system_prompt_paths_and_composes_inline(self):
+        with tempfile.TemporaryDirectory() as task, tempfile.TemporaryDirectory() as outside:
+            (Path(task) / "prompt.md").write_text("Task prompt\n")
+            shared = Path(outside) / "shared.md"
+            shared.write_text("Shared prompt\n")
+            environment = SimpleNamespace(environment_dir=Path(task) / "environment")
+            logs = Path(task) / "logs"
+
+            rel = Agent(logs_dir=logs, model_name="deepseek/m", system_prompt_path="prompt.md").request("Hi", environment)
+            self.assertEqual(rel["systemPrompt"], "Task prompt\n")
+
+            abs_req = Agent(logs_dir=logs, model_name="deepseek/m", system_prompt_path=str(shared)).request("Hi", environment)
+            self.assertEqual(abs_req["systemPrompt"], "Shared prompt\n")
+
+            both = Agent(
+                logs_dir=logs,
+                model_name="deepseek/m",
+                system_prompt="Extra rule.",
+                system_prompt_path="prompt.md",
+            ).request("Hi", environment)
+            self.assertEqual(both["systemPrompt"], "Task prompt\n\nExtra rule.")
+
+    def test_rejects_unknown_tool_mode_or_search_mode(self):
+        with self.assertRaises(ValueError):
+            self.request(tool_mode="minimal")
+        with self.assertRaises(ValueError):
+            self.request(search_mode="never")
 
 
 if __name__ == "__main__":
