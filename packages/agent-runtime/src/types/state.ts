@@ -504,6 +504,11 @@ export interface DiscoveredAgentFiles {
   skills: DiscoveredAgentSkill[];
 }
 
+export interface FailedCredentialInjection {
+  errorType: string;
+  message: string;
+}
+
 /**
  * Agent's serializable state.
  * This is the "passport" that can be persisted and transferred.
@@ -562,6 +567,13 @@ export interface AgentState {
   error?: any;
   /** @deprecated Use `world.expertise`. */
   expertise?: ExpertiseContextSnapshot;
+  /**
+   * Credential keys whose sandbox injection (`lobe-creds/injectCredsToSandbox`)
+   * failed in this run and have not yet succeeded on a subsequent retry.
+   * While non-empty, command/script/code execution and local credential reads
+   * are blocked so the run cannot fall back to a stale or local token.
+   */
+  failedCredentialInjections?: Record<string, FailedCredentialInjection>;
   /**
    * When true, the agent is in force-finish mode (maxSteps exceeded or
    * {@link timeLimit} passed). Tools are allowed to complete, but the next LLM

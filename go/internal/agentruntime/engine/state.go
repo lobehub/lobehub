@@ -62,12 +62,13 @@ type turnState struct {
 	Compress   *agentruntime.Compression `json:"compress,omitempty"`
 	Summary    *summary                  `json:"summary,omitempty"`
 
-	Usage     object `json:"usage,omitempty"`
-	Cost      object `json:"cost,omitempty"`
-	Progress  store.Progress
-	Guard     object   `json:"guard,omitempty"`
-	Activated js.Array `json:"activated,omitempty"`
-	Found     object   `json:"found,omitempty"`
+	Usage       object `json:"usage,omitempty"`
+	Cost        object `json:"cost,omitempty"`
+	Progress    store.Progress
+	Guard       object   `json:"guard,omitempty"`
+	FailedCreds object   `json:"failedCredentialInjections,omitempty"`
+	Activated   js.Array `json:"activated,omitempty"`
+	Found       object   `json:"found,omitempty"`
 	// Unresolved counts replies in a row whose tool names meant nothing.
 	Unresolved int `json:"unresolved,omitempty"`
 	// Forced says which limit ends the run.
