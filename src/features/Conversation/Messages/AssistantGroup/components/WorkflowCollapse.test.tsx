@@ -111,12 +111,6 @@ vi.mock('@/hooks/useAutoScroll', () => ({
   }),
 }));
 
-vi.mock('@/styles', () => ({
-  shinyTextStyles: {
-    shinyText: 'shiny-text',
-  },
-}));
-
 vi.mock('../../../store', () => ({
   messageStateSelectors: {
     isAssistantGroupItemGenerating: () => () => mockIsGenerating,

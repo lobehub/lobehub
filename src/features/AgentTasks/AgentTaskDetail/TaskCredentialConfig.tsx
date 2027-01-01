@@ -3,6 +3,7 @@
 import { isManagedCredentialEnvName } from '@lobechat/local-file-shell/managed-credential-env';
 import type { TaskCredentialAllowanceView } from '@lobechat/types';
 import { Block, Button, Checkbox, cssVar, Flexbox, Icon, Popover, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { KeyRoundIcon } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -148,13 +149,13 @@ const TaskCredentialConfig = memo(() => {
     <Block
       horizontal
       align="center"
-      className={styles.propertyItem}
+      className={stylex.props(styles.propertyItem).className}
       clickable={canEdit}
       gap={8}
       title={canEdit ? undefined : t('taskDetail.credentials.readonly')}
       variant={'borderless'}
     >
-      <span className={styles.propertyIcon}>
+      <span {...stylex.props(styles.propertyIcon)}>
         <Icon
           color={stale ? cssVar.colorWarning : cssVar.colorTextTertiary}
           icon={KeyRoundIcon}

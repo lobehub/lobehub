@@ -6,9 +6,6 @@ import { deviceClientKinds } from '@lobechat/utils/deviceLabel';
 import {
   ActionIcon,
   confirmModal,
-  createStaticStyles,
-  cssVar,
-  cx,
   DropdownMenu,
   Flexbox,
   Icon,
@@ -16,6 +13,8 @@ import {
   Text,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useInViewport } from 'ahooks';
 import {
   CloudIcon,
@@ -66,109 +65,90 @@ import { useCanEditDevice } from './useCanEditDevice';
 import { useDeviceActivityText } from './useDeviceActivityText';
 import { useDeviceCardMutations } from './useDeviceCardMutations';
 
-const styles = createStaticStyles(({ css }) => ({
-  body: css`
-    padding-block: 16px;
-    padding-inline: 20px;
-  `,
-  card: css`
-    cursor: pointer;
-
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    min-width: 0;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-
-    transition: border-color 0.15s ease;
-
-    &:hover {
-      border-color: ${cssVar.colorBorder};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: 1px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
-  `,
-  cardReadOnly: css`
-    cursor: default;
-
-    &:hover {
-      border-color: ${cssVar.colorBorderSecondary};
-    }
-  `,
-  cycleUsage: css`
-    flex: none;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  footer: css`
-    min-height: 40px;
-    margin-block-start: auto;
-    padding-block: 10px;
-    padding-inline: 20px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  hostname: css`
-    overflow: hidden;
-    flex: 0 1 auto;
-
-    min-width: 0;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  iconTile: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
-
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  loadBar: css`
-    display: inline-flex;
-    flex: none;
-    flex-direction: row;
-    gap: 2px;
-    align-items: center;
-  `,
-  loadSegment: css`
-    width: 3px;
-    height: 10px;
-    border-radius: 1.5px;
-    background: ${cssVar.colorFillSecondary};
-  `,
-  // Presence dot leading the footer's status text, so "online" reads as one
-  // unit in the corner rather than a badge on the icon plus a label below.
-  presence: css`
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  `,
-}));
+const styles = stylex.create({
+  body: { paddingBlock: '16px', paddingInline: '20px' },
+  card: {
+    cursor: 'pointer',
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '0',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+    transition: {
+      'default': 'border-color 0.15s ease',
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '1px' },
+  },
+  cardReadOnly: {
+    cursor: 'default',
+    borderColor: cssVar.colorBorderSecondary,
+  },
+  cycleUsage: {
+    flex: 'none',
+    fontSize: '12px',
+    fontVariantNumeric: 'tabular-nums',
+    color: cssVar.colorTextTertiary,
+  },
+  footer: {
+    minHeight: '40px',
+    marginBlockStart: 'auto',
+    paddingBlock: '10px',
+    paddingInline: '20px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  hostname: {
+    overflow: 'hidden',
+    flexGrow: 0,
+    flexShrink: 1,
+    flexBasis: 'auto',
+    minWidth: '0',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  iconTile: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '48px',
+    height: '48px',
+    borderRadius: '12px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  loadBar: {
+    display: 'inline-flex',
+    flex: 'none',
+    flexDirection: 'row',
+    gap: '2px',
+    alignItems: 'center',
+  },
+  loadSegment: {
+    width: '3px',
+    height: '10px',
+    borderRadius: '1.5px',
+    backgroundColor: cssVar.colorFillSecondary,
+    backgroundImage: 'none',
+  },
+  presence: { flex: 'none', width: '8px', height: '8px', borderRadius: '50%' },
+});
 
 const CARD_LOAD_SEGMENTS = 10;
 
@@ -192,10 +172,10 @@ const SingleLoadBar = memo<{
         style={{ flex: 'none' }}
       >
         <Icon icon={GaugeIcon} size={ICON_SIZE.xs} style={{ color: iconColor }} />
-        <span className={styles.loadBar}>
+        <span {...stylex.props(styles.loadBar)}>
           {Array.from({ length: CARD_LOAD_SEGMENTS }, (_, i) => (
             <span
-              className={styles.loadSegment}
+              className={stylex.props(styles.loadSegment).className}
               key={i}
               style={i < lit ? { background: color } : undefined}
             />
@@ -478,7 +458,7 @@ const DeviceCard = memo<DeviceCardProps>(
 
     return (
       <div
-        className={cx(styles.card, isGovernanceOnly && styles.cardReadOnly)}
+        {...stylex.props(styles.card, isGovernanceOnly && styles.cardReadOnly)}
         data-governance-only={isGovernanceOnly ? 'true' : undefined}
         ref={cardRef}
         role={onOpen ? 'link' : undefined}
@@ -497,9 +477,9 @@ const DeviceCard = memo<DeviceCardProps>(
             : undefined
         }
       >
-        <Flexbox className={styles.body}>
+        <Flexbox className={stylex.props(styles.body).className}>
           <Flexbox horizontal align={'center'} gap={16}>
-            <div className={styles.iconTile}>
+            <div {...stylex.props(styles.iconTile)}>
               {isManaged ? (
                 <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
               ) : (
@@ -558,7 +538,7 @@ const DeviceCard = memo<DeviceCardProps>(
                   </Text>
                 )}
                 {!isManaged && hasDistinctHostname && device.hostname && (
-                  <span className={styles.hostname} title={device.hostname}>
+                  <span {...stylex.props(styles.hostname)} title={device.hostname}>
                     {device.hostname}
                   </span>
                 )}
@@ -623,14 +603,14 @@ const DeviceCard = memo<DeviceCardProps>(
         <Flexbox
           horizontal
           align={'center'}
-          className={styles.footer}
+          className={stylex.props(styles.footer).className}
           gap={12}
           justify={'space-between'}
         >
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
             <span
               aria-hidden
-              className={styles.presence}
+              className={stylex.props(styles.presence).className}
               style={{
                 background: isGovernanceOnly
                   ? governanceDotColor
@@ -670,7 +650,7 @@ const DeviceCard = memo<DeviceCardProps>(
           <Flexbox horizontal align={'center'} gap={10} style={{ flex: 'none' }}>
             {adminGovernance?.cycleUsageLabel && (
               <Tooltip title={adminGovernance.cycleUsageTooltip}>
-                <span className={styles.cycleUsage}>{adminGovernance.cycleUsageLabel}</span>
+                <span {...stylex.props(styles.cycleUsage)}>{adminGovernance.cycleUsageLabel}</span>
               </Tooltip>
             )}
             {overallLoad && loadTooltip && (

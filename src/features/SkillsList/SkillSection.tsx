@@ -1,11 +1,15 @@
-import { Accordion, Center, createStaticStyles, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Accordion, Center, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 
 import AsyncError from '@/components/AsyncError';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
 import { sidebarRow } from '@/styles/density.stylex';
+
+import { skillSectionHeaderMarker } from './markers.stylex';
 
 export interface SkillSectionHeader {
   /** Independent header action, outside the accordion's collapse trigger. */
@@ -40,102 +44,100 @@ export interface SkillSectionProps {
   sectionHeader?: SkillSectionHeader;
 }
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  count: css`
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  empty: css`
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  flatHeader: css`
-    padding-inline: 4px;
-  `,
-  label: css`
-    font-size: 12px;
-    font-weight: 500;
-  `,
-  compactHeader: css`
-    display: flex;
-    gap: 4px;
-    align-items: center;
+const styles = stylex.create({
+  count: {
+    fontSize: '12px',
+    fontVariantNumeric: 'tabular-nums',
+    color: cssVar.colorTextTertiary,
+  },
+  empty: {
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  flatHeader: {
+    paddingInline: '4px',
+  },
+  label: {
+    fontSize: '12px',
+    fontWeight: 500,
+  },
+  compactHeader: {
+    display: 'flex',
+    gap: '4px',
+    alignItems: 'center',
+    height: sidebarRow.sectionHeaderHeight,
+    paddingInline: sidebarRow.paddingInline,
+  },
+  sectionAction: {
+    pointerEvents: {
+      default: 'none',
+      [stylex.when.ancestor(':hover', skillSectionHeaderMarker)]: 'auto',
+      [stylex.when.ancestor(':focus-within', skillSectionHeaderMarker)]: 'auto',
+    },
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', skillSectionHeaderMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', skillSectionHeaderMarker)]: 1,
+    },
+    transition: 'opacity 0.15s',
+  },
+  sectionChevron: {
+    display: 'flex',
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', skillSectionHeaderMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', skillSectionHeaderMarker)]: 1,
+    },
+    transition: 'opacity 0.15s, transform 0.15s',
+  },
+  sectionChevronCollapsed: {
+    opacity: 1,
+    transform: 'rotate(-90deg)',
+  },
+  compactLabel: {
+    display: 'flex',
+    flex: '1',
+    gap: '4px',
+    alignItems: 'center',
 
-    height: ${sidebarRow.sectionHeaderHeight};
-    padding-inline: ${sidebarRow.paddingInline};
+    minWidth: 0,
+    height: '100%',
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: '4px',
 
-    [data-section-action] {
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.15s;
-    }
+    font: 'inherit',
+    fontSize: sidebarRow.labelFontSize,
+    fontWeight: sidebarRow.labelFontWeight,
+    lineHeight: sidebarRow.textLineHeight,
+    color: cssVar.colorTextTertiary,
+    textAlign: 'start',
 
-    &:hover [data-section-action],
-    &:focus-within [data-section-action] {
-      pointer-events: auto;
-      opacity: 1;
-    }
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
 
-    [data-section-chevron] {
-      display: flex;
-      opacity: 0;
-      transition:
-        opacity 0.15s,
-        transform 0.15s;
-    }
-
-    &:hover [data-section-chevron],
-    &:focus-within [data-section-chevron],
-    [aria-expanded='false'] [data-section-chevron] {
-      opacity: 1;
-    }
-
-    [aria-expanded='false'] [data-section-chevron] {
-      transform: rotate(-90deg);
-    }
-  `,
-  compactLabel: css`
-    display: flex;
-    flex: 1;
-    gap: 4px;
-    align-items: center;
-
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-
-    font: inherit;
-    font-size: ${sidebarRow.labelFontSize};
-    font-weight: ${sidebarRow.labelFontWeight};
-    line-height: ${sidebarRow.textLineHeight};
-    color: ${cssVar.colorTextTertiary};
-    text-align: start;
-
-    background: none;
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: -2px;
-    }
-  `,
-  compactLabelButton: css`
-    cursor: pointer;
-  `,
-  compactTitle: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  compactCount: css`
-    flex-shrink: 0;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  `,
-}));
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
+  },
+  compactLabelButton: {
+    cursor: 'pointer',
+  },
+  compactTitle: {
+    overflow: 'hidden',
+    minWidth: 0,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  compactCount: {
+    flexShrink: 0,
+    fontWeight: 400,
+    fontVariantNumeric: 'tabular-nums',
+  },
+});
 
 const ITEM_KEY = 'skill-section';
 
@@ -146,10 +148,10 @@ interface HeaderRowProps {
 
 const HeaderRow = memo<HeaderRowProps>(({ count, title }) => (
   <Flexbox horizontal align={'center'} gap={6}>
-    <Text className={styles.label} type={'secondary'}>
+    <Text className={stylex.props(styles.label).className} type={'secondary'}>
       {title}
     </Text>
-    {typeof count === 'number' && count > 0 && <span className={styles.count}>{count}</span>}
+    {typeof count === 'number' && count > 0 && <span {...stylex.props(styles.count)}>{count}</span>}
   </Flexbox>
 ));
 
@@ -216,7 +218,7 @@ const Body = memo<BodyProps>(
     if (isEmpty) {
       return (
         <Center paddingBlock={8}>
-          <Text className={styles.empty}>{emptyText}</Text>
+          <Text className={stylex.props(styles.empty).className}>{emptyText}</Text>
         </Center>
       );
     }
@@ -251,31 +253,36 @@ const SkillSection = memo<SkillSectionProps>(
     if (compact) {
       const label = (
         <>
-          <span className={styles.compactTitle}>{title}</span>
+          <span {...stylex.props(styles.compactTitle)}>{title}</span>
           {typeof count === 'number' && count > 0 && (
-            <span className={styles.compactCount}>{count}</span>
+            <span {...stylex.props(styles.compactCount)}>{count}</span>
           )}
         </>
       );
       return (
         <Flexbox gap={1}>
-          <div className={styles.compactHeader}>
+          <div {...stylex.props(skillSectionHeaderMarker, styles.compactHeader)}>
             {collapsible ? (
               <button
                 aria-expanded={expanded}
-                className={`${styles.compactLabel} ${styles.compactLabelButton}`}
+                {...stylex.props(styles.compactLabel, styles.compactLabelButton)}
                 type={'button'}
                 onClick={() => setExpanded((value) => !value)}
               >
                 {label}
-                <span data-section-chevron>
+                <span
+                  {...stylex.props(
+                    styles.sectionChevron,
+                    !expanded && styles.sectionChevronCollapsed,
+                  )}
+                >
                   <Icon icon={ChevronDownIcon} />
                 </span>
               </button>
             ) : (
-              <div className={styles.compactLabel}>{label}</div>
+              <div {...stylex.props(styles.compactLabel)}>{label}</div>
             )}
-            {action && <div data-section-action>{action}</div>}
+            {action && <div {...stylex.props(styles.sectionAction)}>{action}</div>}
           </div>
           {(!collapsible || expanded) && body}
         </Flexbox>
@@ -285,7 +292,12 @@ const SkillSection = memo<SkillSectionProps>(
     if (!collapsible) {
       return (
         <Flexbox gap={4}>
-          <Flexbox horizontal align="center" className={styles.flatHeader} justify="space-between">
+          <Flexbox
+            horizontal
+            align="center"
+            className={stylex.props(styles.flatHeader).className}
+            justify="space-between"
+          >
             <HeaderRow count={count} title={title} />
             {action}
           </Flexbox>

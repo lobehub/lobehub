@@ -1,6 +1,6 @@
 'use client';
 
-import { Flexbox, Spin, Text } from '@lobehub/ui';
+import { Flexbox, Spin, Text, textStyles } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { shinyTextStyles } from '@/styles';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 const styles = stylex.create({
   container: { paddingBlock: densityTokens['--lobe-density-content-gap'] },
@@ -21,7 +22,11 @@ const InitializingState = memo(() => {
     <Flexbox className={stylex.props(styles.container).className} gap={12}>
       <Flexbox horizontal align="center" gap={8}>
         <Spin size="small" variant="network" />
-        <Text className={shinyTextStyles.shinyText} fontSize={fontSize} weight={500}>
+        <Text
+          className={sx(shinyTextStyles.shinyText, textStyles.shiny).className}
+          fontSize={fontSize}
+          weight={500}
+        >
           {t('task.status.initializing')}
         </Text>
       </Flexbox>

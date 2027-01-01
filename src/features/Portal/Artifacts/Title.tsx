@@ -1,5 +1,6 @@
 import { ArtifactType } from '@lobechat/types';
-import { cx, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
+import { Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { CodeIcon, EyeIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -41,7 +42,7 @@ const Title = () => {
   return (
     <Flexbox horizontal align={'center'} flex={1} gap={12} justify={'space-between'} width={'100%'}>
       {/* Back and close live in the shared portal header — no second arrow here. */}
-      <Text className={cx(oneLineEllipsis)} type={'secondary'}>
+      <Text className={stylex.props(oneLineEllipsis).className} type={'secondary'}>
         {artifactTitle}
       </Text>
       <Flexbox horizontal align={'center'} gap={4}>

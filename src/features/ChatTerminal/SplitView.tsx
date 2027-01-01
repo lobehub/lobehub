@@ -1,70 +1,67 @@
 'use client';
 
-import { ActionIcon, createStaticStyles } from '@lobehub/ui';
+import { ActionIcon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { XIcon } from 'lucide-react';
 import { Fragment, type PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { sx } from '@/styles/sx';
+
+import { paneMarker } from './markers.stylex';
 import { DIVIDER_WIDTH, paneTrackWidth, resizePanes } from './paneLayout';
 import type { TerminalPane } from './store';
 import TerminalView from './TerminalView';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  close: css`
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 2px;
-    inset-inline-end: 2px;
+/** Centers the 1px line in the divider's hit area. */
+const DIVIDER_LINE_OFFSET = (DIVIDER_WIDTH - 1) / 2;
 
-    opacity: 0;
-
-    transition: opacity 0.15s;
-  `,
-  divider: css`
-    cursor: col-resize;
-    position: relative;
-    flex: none;
-    inline-size: ${DIVIDER_WIDTH}px;
-
-    &::after {
-      content: '';
-
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: ${(DIVIDER_WIDTH - 1) / 2}px;
-
-      inline-size: 1px;
-
-      background: ${cssVar.colorBorderSecondary};
-
-      transition: background 0.15s;
-    }
-
-    &:hover::after {
-      background: ${cssVar.colorPrimary};
-    }
-  `,
-  pane: css`
-    position: relative;
-    overflow: hidden;
-    min-inline-size: 0;
-    transition: opacity 0.15s;
-
-    /* Set only while split, so a lone pane is never dimmed. */
-    &[data-inactive-pane] {
-      opacity: 0.7;
-    }
-
-    &:hover [data-pane-close],
-    &:focus-within [data-pane-close] {
-      opacity: 1;
-    }
-  `,
-  root: css`
-    display: flex;
-    block-size: 100%;
-  `,
-}));
+const styles = stylex.create({
+  close: {
+    position: 'absolute',
+    zIndex: 1,
+    insetBlockStart: '2px',
+    insetInlineEnd: '2px',
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', paneMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', paneMarker)]: 1,
+    },
+    transition: 'opacity 0.15s',
+  },
+  divider: {
+    'cursor': 'col-resize',
+    'position': 'relative',
+    'flex': 'none',
+    '::after': {
+      content: "''",
+      position: 'absolute',
+      insetBlock: 0,
+      inlineSize: '1px',
+      backgroundColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorPrimary },
+      backgroundImage: 'none',
+      transition: 'background 0.15s',
+    },
+  },
+  // DIVIDER_WIDTH lives with the resize math, outside what StyleX can read.
+  dividerSize: (width: number, lineOffset: number) => ({
+    'inlineSize': width,
+    '::after': { insetInlineStart: lineOffset },
+  }),
+  pane: {
+    position: 'relative',
+    overflow: 'hidden',
+    minInlineSize: 0,
+    transition: 'opacity 0.15s',
+    // Set only while split, so a lone pane is never dimmed.
+    opacity: { 'default': null, ':is([data-inactive-pane])': 0.7 },
+  },
+  root: {
+    display: 'flex',
+    blockSize: '100%',
+  },
+});
 
 interface SplitViewProps {
   activePaneId: string;
@@ -118,20 +115,25 @@ const SplitView = ({
     };
 
   return (
-    <div className={styles.root} ref={rootRef}>
+    <div {...stylex.props(styles.root)} ref={rootRef}>
       {panes.map((pane, index) => (
         <Fragment key={pane.id}>
           {index > 0 && (
-            <div className={styles.divider} onPointerDown={handleDividerDown(index - 1)} />
+            <div
+              {...stylex.props(
+                styles.divider,
+                styles.dividerSize(DIVIDER_WIDTH, DIVIDER_LINE_OFFSET),
+              )}
+              onPointerDown={handleDividerDown(index - 1)}
+            />
           )}
           <div
-            className={styles.pane}
+            {...sx(styles.pane, paneMarker, { flex: `${flex[index]} 1 0` })}
             data-inactive-pane={split && pane.id !== activePaneId ? '' : undefined}
-            style={{ flex: `${flex[index]} 1 0` }}
             onPointerDownCapture={() => onActivatePane(pane.id)}
           >
             {split && (
-              <div data-pane-close className={styles.close}>
+              <div data-pane-close {...stylex.props(styles.close)}>
                 <ActionIcon
                   icon={XIcon}
                   size={{ blockSize: 20, size: 12 }}

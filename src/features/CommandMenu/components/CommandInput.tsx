@@ -1,5 +1,6 @@
 import { agentDisplayName } from '@lobechat/types';
 import { Icon, Spin, Tag } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Command } from 'cmdk';
 import { ArrowLeft, SearchIcon } from 'lucide-react';
 import { memo, type RefObject } from 'react';
@@ -49,10 +50,10 @@ const CommandInput = memo<CommandInputProps>(
     };
 
     return (
-      <div className={styles.inputWrapper}>
+      <div {...stylex.props(styles.inputWrapper)}>
         {hasPages && !hasSelectedAgent ? (
           <Tag
-            className={styles.backTag}
+            className={stylex.props(styles.backTag).className}
             icon={<ArrowLeft size={ICON_SIZE.xs} />}
             onClick={onBack}
             onMouseDown={(event) => event.preventDefault()}
@@ -60,7 +61,11 @@ const CommandInput = memo<CommandInputProps>(
         ) : isValidating ? (
           <Spin size="small" style={{ flexShrink: 0 }} />
         ) : (
-          <Icon className={styles.icon} icon={SearchIcon} size={ICON_SIZE.sm} />
+          <Icon
+            className={stylex.props(styles.icon).className}
+            icon={SearchIcon}
+            size={ICON_SIZE.sm}
+          />
         )}
 
         {hasSelectedAgent && (

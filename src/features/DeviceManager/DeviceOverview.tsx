@@ -2,18 +2,9 @@
 
 import { isDesktop } from '@lobechat/const';
 import type { DeviceListItem, DeviceWorkspaceShare } from '@lobechat/types';
-import {
-  ActionIcon,
-  confirmModal,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Icon,
-  Switch,
-  Tag,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, confirmModal, Flexbox, Icon, Switch, Tag, Text, toast } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import {
   ActivityIcon,
@@ -52,7 +43,8 @@ import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKe
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 import { formatSize } from '@/utils/format';
 import { isMacOS } from '@/utils/platform';
 
@@ -78,73 +70,87 @@ import {
   managedStatusLabelKey,
   presenceDotColor,
 } from './managedDeviceStatus';
+import { overviewRowMarker } from './markers.stylex';
 
-const styles = createStaticStyles(({ css }) => ({
-  card: css`
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
+const CARD_PADDING = densityTokens['--lobe-density-card-padding'];
+const SECTION_GAP = densityTokens['--lobe-density-section-gap'];
 
-    min-width: 0;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  cardBody: css`
-    padding: ${densityVars.cardPadding};
-  `,
-  cardHeader: css`
-    padding-block: 10px;
-    padding-inline: ${densityVars.cardPadding};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  code: css`
-    overflow: hidden;
-
-    min-width: 0;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
+const styles = stylex.create({
+  card: {
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '0',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  cardBody: {
+    padding: CARD_PADDING,
+  },
+  cardHeader: {
+    paddingBlock: '10px',
+    paddingInline: CARD_PADDING,
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  code: {
+    overflow: 'hidden',
+    minWidth: '0',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '13px',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   // Two info cards side by side, stacking once the column gets narrow. The
   // `min(100%, …)` floor lets a lone column shrink below it on a phone instead
   // of overflowing the padded settings container.
-  infoGrid: css`
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-    gap: ${densityVars.sectionGap};
-  `,
-  row: css`
-    min-height: 48px;
-    padding-block: 10px;
-    padding-inline: ${densityVars.cardPadding};
-
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  statGrid: css`
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-    gap: ${densityVars.sectionGap};
-  `,
-  statusPill: css`
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-
-    padding-block: 2px;
-    padding-inline: 10px;
-    border-radius: 999px;
-
-    font-size: 13px;
-    font-weight: 500;
-  `,
-}));
+  infoGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
+    gap: SECTION_GAP,
+  },
+  // Rows follow the card header contiguously (`UnattendedViewers` included), so
+  // "after another row" is "after a marked sibling".
+  row: {
+    minHeight: '48px',
+    paddingBlock: '10px',
+    paddingInline: CARD_PADDING,
+    borderBlockStartWidth: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', overviewRowMarker)]: '1px',
+    },
+    borderBlockStartStyle: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', overviewRowMarker)]: 'solid',
+    },
+    borderBlockStartColor: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', overviewRowMarker)]: cssVar.colorBorderSecondary,
+    },
+  },
+  statGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+    gap: SECTION_GAP,
+  },
+  statusPill: {
+    display: 'inline-flex',
+    gap: '6px',
+    alignItems: 'center',
+    paddingBlock: '2px',
+    paddingInline: '10px',
+    borderRadius: '999px',
+    fontSize: '13px',
+    fontWeight: 500,
+  },
+});
 
 interface DetailCardProps {
   children: ReactNode;
@@ -156,11 +162,11 @@ interface DetailCardProps {
 }
 
 const DetailCard = ({ children, extra, icon, padded = true, title }: DetailCardProps) => (
-  <section className={styles.card}>
+  <section {...stylex.props(styles.card)}>
     <Flexbox
       horizontal
       align={'center'}
-      className={styles.cardHeader}
+      className={stylex.props(styles.cardHeader).className}
       distribution={'space-between'}
       gap={8}
     >
@@ -172,7 +178,7 @@ const DetailCard = ({ children, extra, icon, padded = true, title }: DetailCardP
       </Flexbox>
       {extra}
     </Flexbox>
-    {padded ? <div className={styles.cardBody}>{children}</div> : children}
+    {padded ? <div {...stylex.props(styles.cardBody)}>{children}</div> : children}
   </section>
 );
 
@@ -188,7 +194,7 @@ const InfoRow = ({
   <Flexbox
     horizontal
     align={'center'}
-    className={styles.row}
+    className={stylex.props(overviewRowMarker, styles.row).className}
     distribution={'space-between'}
     gap={16}
   >
@@ -294,7 +300,7 @@ const KeepAwakeCard = () => {
 };
 
 /** This PC's "Always allow" viewers, while Windows remote control is on. */
-const WindowsUnattendedViewersCard = ({ rowClassName }: { rowClassName: string }) => {
+const WindowsUnattendedViewersCard = ({ rowClassName }: { rowClassName?: string }) => {
   const { t } = useTranslation('device');
   const { data } = useRemoteControlStatus();
   if (!data?.supported || data.state !== 'running') return null;
@@ -369,12 +375,11 @@ const DeviceOverview = ({
 
   return (
     <Flexbox gap={16}>
-      <div className={styles.infoGrid}>
+      <div {...stylex.props(styles.infoGrid)}>
         <DetailCard icon={ActivityIcon} padded={false} title={t('devices.detail.runtime')}>
           <InfoRow icon={PowerIcon} label={t('devices.detail.status')}>
             <span
-              className={styles.statusPill}
-              style={{
+              {...sx(styles.statusPill, {
                 background: managedStatus
                   ? managedStatusBackground[managedStatus]
                   : online
@@ -385,7 +390,7 @@ const DeviceOverview = ({
                   : online
                     ? cssVar.colorSuccess
                     : cssVar.colorTextSecondary,
-              }}
+              })}
             >
               <span
                 style={{
@@ -433,7 +438,7 @@ const DeviceOverview = ({
         <DetailCard icon={ServerCogIcon} padded={false} title={t('devices.detail.specs')}>
           <InfoRow icon={ServerIcon} label={t('devices.card.hostname')}>
             {device.hostname ? (
-              <span className={styles.code} title={device.hostname}>
+              <span title={device.hostname} {...stylex.props(styles.code)}>
                 {device.hostname}
               </span>
             ) : (
@@ -456,7 +461,7 @@ const DeviceOverview = ({
           ) : null}
           <InfoRow icon={FolderIcon} label={t('devices.card.workingDir')}>
             {device.defaultCwd ? (
-              <span className={styles.code} title={device.defaultCwd}>
+              <span title={device.defaultCwd} {...stylex.props(styles.code)}>
                 {device.defaultCwd}
               </span>
             ) : (
@@ -468,7 +473,7 @@ const DeviceOverview = ({
 
       {/* What the machine is doing for agents — the first thing to check
           before restarting, updating or unsharing it. */}
-      <div className={styles.infoGrid}>
+      <div {...stylex.props(styles.infoGrid)}>
         <DetailCard
           icon={PlayIcon}
           padded={false}
@@ -481,7 +486,7 @@ const DeviceOverview = ({
         </DetailCard>
       </div>
 
-      <div className={styles.statGrid}>
+      <div {...stylex.props(styles.statGrid)}>
         <StatCard
           detail={cores ? t('devices.detail.cores', { count: cores }) : undefined}
           icon={CpuIcon}
@@ -555,11 +560,13 @@ const DeviceOverview = ({
           padded={false}
           title={tDevice('streaming.unattended.title')}
         >
-          <UnattendedViewers rowClassName={styles.row} />
+          <UnattendedViewers rowClassName={stylex.props(overviewRowMarker, styles.row).className} />
         </DetailCard>
       )}
       {isDesktop && isCurrent && !isMacOS() && (
-        <WindowsUnattendedViewersCard rowClassName={styles.row} />
+        <WindowsUnattendedViewersCard
+          rowClassName={stylex.props(overviewRowMarker, styles.row).className}
+        />
       )}
 
       {device.scope === 'personal' && !!device.sharedWorkspaces?.length && (
@@ -568,7 +575,7 @@ const DeviceOverview = ({
             <Flexbox
               horizontal
               align={'center'}
-              className={styles.row}
+              className={stylex.props(overviewRowMarker, styles.row).className}
               gap={8}
               key={share.workspaceId}
             >

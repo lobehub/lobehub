@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, Button, cssVar, Flexbox, Icon, Input, Text } from '@lobehub/ui';
+import { ActionIcon, Button, cssVar, Flexbox, Icon, Input, Text, textStyles } from '@lobehub/ui';
 import {
   ArrowUpIcon,
   CircleAlertIcon,
@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import { type DirectorySource, displayedDirectoryPath } from './directorySource';
 import { getFolderIcon } from './folderIcons';
@@ -195,7 +196,7 @@ export const DirectoryBrowser = ({
       >
         {isLoading ? (
           <Flexbox align={'center'} flex={1} justify={'center'}>
-            <span className={shinyTextStyles.shinyText}>
+            <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
               {loadingLabel ?? t('workingDirectory.foldersLoading')}
             </span>
           </Flexbox>

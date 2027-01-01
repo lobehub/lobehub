@@ -1,6 +1,8 @@
 import { AGENT_CHAT_TOPIC_URL, GROUP_CHAT_TOPIC_URL } from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
-import { createStaticStyles, cx, Flexbox, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -12,25 +14,18 @@ import { useInterfaceDensity } from '@/styles/density';
 import { resolveTopicTriggerTime, RunningElapsedTime } from './RunningElapsedTime';
 import { type InboxTopic } from './useHomeInboxTopics';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  row: css`
-    cursor: pointer;
-
-    padding-block: 8px;
-    padding-inline: 10px;
-    border-radius: ${cssVar.borderRadius};
-
-    transition: background ${cssVar.motionDurationFast};
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  // 6px + 20px content + 6px = the 32px compact row height.
-  rowCompact: css`
-    padding-block: 6px;
-  `,
-}));
+const styles = stylex.create({
+  row: {
+    cursor: 'pointer',
+    paddingBlock: '8px',
+    paddingInline: '10px',
+    borderRadius: cssVar.borderRadius,
+    transition: `background ${cssVar.motionDurationFast}`,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  rowCompact: { paddingBlock: '6px' },
+});
 
 /**
  * Where a topic opens: its agent's chat, or its group's chat for a group
@@ -67,7 +62,7 @@ const TopicRow = memo<TopicRowProps>(({ action, topic, leading, trailing }) => {
     <Flexbox
       horizontal
       align={'center'}
-      className={cx(styles.row, compact && styles.rowCompact)}
+      className={stylex.props(styles.row, compact && styles.rowCompact).className}
       gap={compact ? 8 : 10}
       onClick={open}
     >

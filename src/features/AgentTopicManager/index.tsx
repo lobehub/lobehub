@@ -5,7 +5,7 @@ import {
   groupTopicsByProject,
   groupTopicsByUpdatedTime,
 } from '@lobechat/utils/client/topic';
-import { Flexbox } from '@lobehub/ui';
+import { Flexbox, textStyles } from '@lobehub/ui';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -20,6 +20,7 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useDensityTokens } from '@/styles/density';
 import { shinyTextStyles } from '@/styles/loading';
+import { sx } from '@/styles/sx';
 import type { ChatTopic } from '@/types/topic';
 
 import BulkActionBar from './BulkActionBar';
@@ -402,7 +403,7 @@ const AgentTopicManager = memo(() => {
               )}
               {!isSearchMode && isLoadingMore && (
                 <Flexbox align={'center'} paddingBlock={12}>
-                  <span className={shinyTextStyles.shinyText} style={{ fontSize: 12 }}>
+                  <span {...sx(shinyTextStyles.shinyText, textStyles.shiny, { fontSize: 12 })}>
                     {t('management.loadingMore')}
                   </span>
                 </Flexbox>

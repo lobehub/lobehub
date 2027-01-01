@@ -2,7 +2,8 @@
 
 import type { WorkingDirConfig, WorkingDirEntry } from '@lobechat/types';
 import { getWorkingDirEffectivePath, getWorkingDirSourcePath } from '@lobechat/types';
-import { Block, cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { Block, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronDownIcon, FolderPlusIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +18,7 @@ import {
 } from '@/helpers/workingDirectoryPath';
 import { deviceService } from '@/services/device';
 import { useDeviceList } from '@/store/device';
+import { sx } from '@/styles/sx';
 
 import { taskExecutionStyles as styles } from './taskExecutionStyles';
 import TaskPickerOption from './TaskPickerOption';
@@ -135,10 +137,10 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
         role={'group'}
         style={{ maxWidth: 'calc(100vw - 48px)', width: 320 }}
       >
-        <div className={styles.sectionTitle}>{t('taskExecution.workingDirectory')}</div>
-        <div className={styles.scroll}>
+        <div {...stylex.props(styles.sectionTitle)}>{t('taskExecution.workingDirectory')}</div>
+        <div {...stylex.props(styles.scroll)}>
           {recents.length === 0 ? (
-            <div className={styles.emptyHint}>
+            <div {...stylex.props(styles.emptyHint)}>
               {t('workingDirectory.noRecent', { ns: 'device' })}
             </div>
           ) : (
@@ -157,17 +159,23 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
                   <DirIcon repoType={entry.repoType} />
                   <Flexbox flex={1} style={{ minWidth: 0 }}>
                     <Flexbox horizontal align={'center'} gap={6}>
-                      <div className={styles.rowTitle}>{getWorkingDirectoryName(path) ?? path}</div>
+                      <div {...stylex.props(styles.rowTitle)}>
+                        {getWorkingDirectoryName(path) ?? path}
+                      </div>
                       {isDefault && (
-                        <span className={styles.badge}>
+                        <span {...stylex.props(styles.badge)}>
                           {t('workingDirectory.defaultBadge', { ns: 'device' })}
                         </span>
                       )}
                     </Flexbox>
-                    <div className={styles.rowDesc}>{path}</div>
+                    <div {...stylex.props(styles.rowDesc)}>{path}</div>
                   </Flexbox>
                   {isActive && (
-                    <Icon className={styles.check} icon={CheckIcon} size={ICON_SIZE.xs} />
+                    <Icon
+                      className={stylex.props(styles.check).className}
+                      icon={CheckIcon}
+                      size={ICON_SIZE.xs}
+                    />
                   )}
                 </TaskPickerOption>
               );
@@ -175,8 +183,14 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
           )}
         </div>
         <TaskPickerOption disabled={disabled} onSelect={() => handleAdd()}>
-          <Icon className={styles.icon} icon={FolderPlusIcon} size={ICON_SIZE.xs} />
-          <div className={styles.rowTitle}>{t('workingDirectory.addFolder', { ns: 'device' })}</div>
+          <Icon
+            className={stylex.props(styles.icon).className}
+            icon={FolderPlusIcon}
+            size={ICON_SIZE.xs}
+          />
+          <div {...stylex.props(styles.rowTitle)}>
+            {t('workingDirectory.addFolder', { ns: 'device' })}
+          </div>
         </TaskPickerOption>
       </Flexbox>
     );
@@ -189,7 +203,7 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
         clickable
         horizontal
         align="center"
-        className={cx(className, disabled && styles.triggerDisabled)}
+        {...sx(disabled && styles.triggerDisabled, className)}
         gap={8}
         variant={'borderless'}
       >
@@ -209,9 +223,9 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
         </Text>
       </Block>
     ) : (
-      <div className={cx(styles.directoryTrigger, disabled && styles.triggerDisabled)}>
+      <div {...stylex.props(styles.directoryTrigger, disabled && styles.triggerDisabled)}>
         <DirIcon repoType={current?.repoType} size={ICON_SIZE.xs} />
-        <Text ellipsis className={styles.chipLabel} fontSize={12}>
+        <Text ellipsis className={stylex.props(styles.chipLabel).className} fontSize={12}>
           {chipLabel}
         </Text>
         <Icon icon={ChevronDownIcon} size={ICON_SIZE.xs} />

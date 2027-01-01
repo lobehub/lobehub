@@ -1,6 +1,9 @@
 'use client';
 
-import { ActionIcon, Block, createStaticStyles, cssVar, cx, Spin } from '@lobehub/ui';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the svg inside lobe-ui Spin has no slot; a hover z-index must outrank the callers' inline one
+import { ActionIcon, Block, createStaticStyles, Spin } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Plus, X } from 'lucide-react';
 import type { ChangeEvent, CSSProperties } from 'react';
 import { memo, useCallback, useRef, useState } from 'react';
@@ -8,132 +11,110 @@ import { memo, useCallback, useRef, useState } from 'react';
 import { ICON_SIZE } from '@/const/iconSize';
 import Image from '@/libs/next/Image';
 import { useFileStore } from '@/store/file';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
+
+import { uploadCardMarker } from './markers.stylex';
 
 export type UploadData = string | { dimensions?: { height: number; width: number }; url: string };
 
-export const uploadCardStyles = createStaticStyles(({ css }) => ({
-  addCircle: css`
-    cursor: pointer;
+const styles = stylex.create({
+  addCircle: {
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: densityTokens['--lobe-density-icon-box'],
+    height: densityTokens['--lobe-density-icon-box'],
+    borderRadius: '50%',
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorPrimary },
+    backgroundColor: { 'default': cssVar.colorBgElevated, ':hover': cssVar.colorPrimaryBg },
+    backgroundImage: 'none',
+    boxShadow: {
+      'default': `0 2px 8px rgb(0 0 0 / 15%), 0 0 0 1px ${cssVar.colorBorderSecondary}`,
+      ':hover': `0 2px 8px rgb(0 0 0 / 15%), 0 0 0 1px ${cssVar.colorPrimary}`,
+    },
+    transition: `all ${cssVar.motionDurationMid} ease`,
+  },
+  closeButton: {
+    position: 'absolute',
+    zIndex: 10,
+    insetBlockStart: '-6px',
+    insetInlineEnd: '-6px',
+    borderRadius: '50% !important',
+    opacity: {
+      default: '0 !important',
+      [stylex.when.ancestor(':hover', uploadCardMarker)]: '1 !important',
+    },
+  },
+  filledCard: {
+    cursor: 'pointer',
+    position: 'relative',
+    flexShrink: 0,
+    width: densityTokens['--lobe-density-thumbnail-size'],
+    height: densityTokens['--lobe-density-thumbnail-size'],
+    padding: '2px',
+    borderRadius: '6px',
+    transition: `all ${cssVar.motionDurationMid} ease`,
+  },
+  filledCardInner: {
+    position: 'relative',
+    overflow: 'hidden',
+    width: '100%',
+    height: '100%',
+    borderRadius: '3px',
+  },
+  badge: {
+    pointerEvents: 'none',
+    position: 'absolute',
+    zIndex: 4,
+    insetBlockEnd: '4px',
+    insetInlineStart: '4px',
+    paddingBlock: '1px',
+    paddingInline: '4px',
+    borderRadius: '4px',
+    fontSize: '10px',
+    lineHeight: '14px',
+    color: cssVar.colorWhite,
+    backgroundColor: cssVar.colorBgMask,
+    backgroundImage: 'none',
+  },
+  label: {
+    paddingInline: '4px',
+    fontSize: '10px',
+    lineHeight: 1,
+    color: cssVar.colorTextQuaternary,
+    textAlign: 'center',
+  },
+  placeholderCard: {
+    cursor: 'pointer',
+    flexShrink: 0,
+    width: densityTokens['--lobe-density-thumbnail-size'],
+    height: densityTokens['--lobe-density-thumbnail-size'],
+    borderRadius: '6px',
+    color: cssVar.colorTextQuaternary,
+  },
+  uploadOverlay: {
+    position: 'absolute',
+    zIndex: 5,
+    inset: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: '3px',
+    backgroundColor: cssVar.colorBgMask,
+    backgroundImage: 'none',
+  },
+});
 
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: ${densityVars.iconBox};
-    height: ${densityVars.iconBox};
-    border-radius: 50%;
-
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorBgElevated};
-    box-shadow:
-      0 2px 8px rgb(0 0 0 / 15%),
-      0 0 0 1px ${cssVar.colorBorderSecondary};
-
-    transition: all ${cssVar.motionDurationMid} ease;
-
-    &:hover {
-      color: ${cssVar.colorPrimary};
-      background: ${cssVar.colorPrimaryBg};
-      box-shadow:
-        0 2px 8px rgb(0 0 0 / 15%),
-        0 0 0 1px ${cssVar.colorPrimary};
-    }
-  `,
-  closeButton: css`
-    position: absolute;
-    z-index: 10;
-    inset-block-start: -6px;
-    inset-inline-end: -6px;
-
-    border-radius: 50% !important;
-  `,
+const fallback = createStaticStyles(({ css, cssVar }) => ({
+  // Callers stack the cards with an inline z-index, which only !important outranks.
   filledCard: css`
-    cursor: pointer;
-
-    position: relative;
-
-    flex-shrink: 0;
-
-    width: ${densityVars.thumbnailSize};
-    height: ${densityVars.thumbnailSize};
-    padding: 2px;
-    border-radius: 6px;
-
-    transition: all ${cssVar.motionDurationMid} ease;
-
-    .upload-card-close {
-      opacity: 0 !important;
-    }
-
     &:hover {
       z-index: 99 !important;
-
-      .upload-card-close {
-        opacity: 1 !important;
-      }
     }
   `,
-  filledCardInner: css`
-    position: relative;
-
-    overflow: hidden;
-
-    width: 100%;
-    height: 100%;
-    border-radius: 3px;
-  `,
-  badge: css`
-    pointer-events: none;
-
-    position: absolute;
-    z-index: 4;
-    inset-block-end: 4px;
-    inset-inline-start: 4px;
-
-    padding-block: 1px;
-    padding-inline: 4px;
-    border-radius: 4px;
-
-    font-size: 10px;
-    line-height: 14px;
-    color: ${cssVar.colorWhite};
-
-    background: ${cssVar.colorBgMask};
-  `,
-  label: css`
-    padding-inline: 4px;
-
-    font-size: 10px;
-    line-height: 1;
-    color: ${cssVar.colorTextQuaternary};
-    text-align: center;
-  `,
-  placeholderCard: css`
-    cursor: pointer;
-
-    flex-shrink: 0;
-
-    width: ${densityVars.thumbnailSize};
-    height: ${densityVars.thumbnailSize};
-    border-radius: 6px;
-
-    color: ${cssVar.colorTextQuaternary};
-  `,
   uploadOverlay: css`
-    position: absolute;
-    z-index: 5;
-    inset: 0;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    border-radius: 3px;
-
-    background: ${cssVar.colorBgMask};
-
     /* The mask is a dark scrim in both themes, so the spinner needs a fixed
        white rather than a theme-following token. */
     svg {
@@ -145,8 +126,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
 interface UploadCardProps {
   /** Short tag drawn on the filled preview, e.g. "Image 1" for prompt references. */
   badge?: string;
+  /** Positions the card in its caller's layout; the card's own styles never set the same properties. */
   className?: string;
-  closeClassName?: string;
   imageUrl?: string | null;
   label?: string;
   /** Show an upload spinner overlay (for externally-managed batch uploads). */
@@ -178,7 +159,6 @@ const UploadCard = memo<UploadCardProps>(
     maxFileSize,
     multiple = false,
     className,
-    closeClassName,
     style,
     variant = 'card',
   }) => {
@@ -258,11 +238,7 @@ const UploadCard = memo<UploadCardProps>(
       return (
         <>
           {fileInput}
-          <div
-            className={`${uploadCardStyles.addCircle} ${className || ''}`}
-            style={style}
-            onClick={handleFileSelect}
-          >
+          <div {...sx(styles.addCircle, className, style)} onClick={handleFileSelect}>
             <Plus size={ICON_SIZE.sm} />
           </div>
         </>
@@ -275,12 +251,11 @@ const UploadCard = memo<UploadCardProps>(
           {fileInput}
           <Block
             clickable
-            className={cx(uploadCardStyles.filledCard, className)}
-            style={style}
+            {...sx(uploadCardMarker, styles.filledCard, fallback.filledCard, className, style)}
             variant={'outlined'}
             onClick={handleFileSelect}
           >
-            <div className={uploadCardStyles.filledCardInner}>
+            <div {...stylex.props(styles.filledCardInner)}>
               <Image
                 fill
                 unoptimized
@@ -288,9 +263,9 @@ const UploadCard = memo<UploadCardProps>(
                 src={uploadPreview || imageUrl!}
                 style={{ objectFit: 'cover' }}
               />
-              {badge && !uploading && <span className={uploadCardStyles.badge}>{badge}</span>}
+              {badge && !uploading && <span {...stylex.props(styles.badge)}>{badge}</span>}
               {uploading && (
-                <div className={uploadCardStyles.uploadOverlay}>
+                <div {...sx(styles.uploadOverlay, fallback.uploadOverlay)}>
                   <Spin size="small" />
                 </div>
               )}
@@ -298,7 +273,7 @@ const UploadCard = memo<UploadCardProps>(
             {!uploading && (
               <ActionIcon
                 glass
-                className={cx(uploadCardStyles.closeButton, closeClassName, 'upload-card-close')}
+                className={stylex.props(styles.closeButton).className}
                 icon={X}
                 size={12}
                 variant="outlined"
@@ -319,15 +294,14 @@ const UploadCard = memo<UploadCardProps>(
         <Block
           clickable
           align={'center'}
-          className={cx(uploadCardStyles.placeholderCard, className)}
+          {...sx(styles.placeholderCard, className, style)}
           gap={4}
           justify={'center'}
-          style={style}
           variant={'filled'}
           onClick={handleFileSelect}
         >
           <Plus size={ICON_SIZE.xl} />
-          {label && <span className={uploadCardStyles.label}>{label}</span>}
+          {label && <span {...stylex.props(styles.label)}>{label}</span>}
         </Block>
       </>
     );

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -23,10 +23,15 @@ const loadCompiler = () => {
 };
 
 let compiler: ReturnType<typeof loadCompiler> | undefined;
-const oxlintBin = path.join(repoRoot, 'node_modules/.bin/oxlint');
+
+// A host repo that overlays this one lints its own files with its own config.
+const oxlintBin = (root: string) => {
+  const own = path.join(root, 'node_modules/.bin/oxlint');
+  return existsSync(own) ? own : path.join(repoRoot, 'node_modules/.bin/oxlint');
+};
 
 /** Throws when the StyleX compiler rejects the file. */
-export const compileStylex = (code: string, filename: string) => {
+export const compileStylex = (code: string, filename: string, root = repoRoot) => {
   compiler ??= loadCompiler();
   compiler.babel.transformSync(code, {
     babelrc: false,
@@ -41,7 +46,7 @@ export const compileStylex = (code: string, filename: string) => {
           dev: false,
           runtimeInjection: false,
           test: false,
-          unstable_moduleResolution: { rootDir: repoRoot, type: 'commonJS' },
+          unstable_moduleResolution: { rootDir: root, type: 'commonJS' },
         },
       ],
     ],
@@ -60,12 +65,12 @@ export const format = async (code: string, filePath: string) => {
  * has no stdin mode and resolves path-scoped overrides from the file path, so
  * the code is linted in place and the original file is restored afterwards.
  */
-export const lintAndFix = async (code: string, filePath: string) => {
+export const lintAndFix = async (code: string, filePath: string, root = repoRoot) => {
   const original = readFileSync(filePath, 'utf8');
   writeFileSync(filePath, code);
   try {
-    const { stdout } = spawnSync(oxlintBin, ['--fix', '--format', 'json', filePath], {
-      cwd: repoRoot,
+    const { stdout } = spawnSync(oxlintBin(root), ['--fix', '--format', 'json', filePath], {
+      cwd: root,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });

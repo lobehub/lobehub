@@ -7,9 +7,6 @@ import {
   Button,
   Center,
   ContextMenuTrigger,
-  createStaticStyles,
-  cssVar,
-  cx,
   type DropdownItem,
   DropdownMenu,
   Empty,
@@ -20,6 +17,8 @@ import {
   Text,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import {
   ArrowDownIcon,
@@ -58,12 +57,14 @@ import type { ProjectListSortBy, ProjectListViewMode } from '@/store/global/init
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useLoadedProjectList, useProjectOverviewsLoaded, useProjectStore } from '@/store/project';
 import type { ProjectListItem } from '@/store/project/store';
+import { sx } from '@/styles/sx';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { projectFavoriteTarget } from '../projectFavorite';
 import { resolveProjectListState } from '../projectListState';
 import { resolveOverviewStatus } from './FolderCard/folderSheet';
 import { FolderGrid, FolderGridSkeleton } from './FolderGrid';
+import { projectRowMarker } from './markers.stylex';
 import SortableProjectRows from './SortableProjectRows';
 import { sortProjects } from './sortProjects';
 import { useProjectMenuItems } from './useProjectMenuItems';
@@ -86,201 +87,145 @@ const NARROW = '@container project-list (width < 600px)';
 const NARROW_OWNER_WIDTH = 48;
 const NARROW_TIME_WIDTH = 76;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  actions: css`
-    display: flex;
-    flex: none;
-    gap: 4px;
-    align-items: center;
-    justify-content: flex-end;
-
-    width: ${ACTIONS_WIDTH}px;
-  `,
-  action: css`
-    opacity: 0.45;
-    transition: opacity ${cssVar.motionDurationFast};
-
-    @media (hover: none) {
-      opacity: 1;
-    }
-  `,
-  list: css`
-    container: project-list / inline-size;
-  `,
-  secondary: css`
-    ${NARROW} {
-      display: none;
-    }
-  `,
-  header: css`
-    padding-block: 0 10px;
-    padding-inline: 12px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-    color: ${cssVar.colorTextTertiary};
-
-    ${NARROW} {
-      gap: 8px !important;
-      padding-inline: 8px;
-    }
-  `,
-  headerActions: css`
-    flex: none;
-    width: ${ACTIONS_WIDTH}px;
-  `,
-  headerOwner: css`
-    flex: none;
-    width: ${OWNER_WIDTH}px;
-
-    ${NARROW} {
-      width: ${NARROW_OWNER_WIDTH}px;
-    }
-  `,
-  headerTime: css`
-    flex: none;
-    width: ${TIME_WIDTH}px;
-
-    ${NARROW} {
-      width: ${NARROW_TIME_WIDTH}px;
-    }
-  `,
-  link: css`
-    display: flex;
-    flex: 1;
-    gap: 14px;
-    align-items: center;
-
-    min-width: 0;
-
-    color: inherit;
-
-    ${NARROW} {
-      gap: 10px;
-    }
-  `,
-  grip: css`
-    position: absolute;
-    inset-block-start: 50%;
-    inset-inline-start: -20px;
-    transform: translateY(-50%);
-
-    display: flex;
-
-    color: ${cssVar.colorTextQuaternary};
-
-    opacity: 0;
-
-    transition: opacity ${cssVar.motionDurationFast};
-
-    @media (hover: none) {
-      display: none;
-    }
-
-    ${NARROW} {
-      display: none;
-    }
-  `,
-  owner: css`
-    display: flex;
-    flex: none;
-    gap: 8px;
-    align-items: center;
-
-    width: ${OWNER_WIDTH}px;
-    min-width: 0;
-
-    ${NARROW} {
-      width: ${NARROW_OWNER_WIDTH}px;
-    }
-  `,
-  ownerAvatars: css`
-    display: flex;
-    flex: none;
-    gap: 4px;
-    align-items: center;
-  `,
-  star: css`
-    display: inline-flex;
-    flex: none;
-
-    opacity: 0;
-
-    transition: opacity ${cssVar.motionDurationFast};
-
-    &[data-favorite='true'] {
-      opacity: 1;
-    }
-
-    /* Without hover a row would carry an empty star; favoriting is in the "more" menu. */
-    @media (hover: none) {
-      &:not([data-favorite='true']) {
-        display: none;
-      }
-    }
-  `,
-  row: css`
-    position: relative;
-    min-height: 60px;
-    padding-inline: 12px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    color: inherit;
-
-    transition: background ${cssVar.motionDurationFast};
-
-    ${NARROW} {
-      gap: 8px !important;
-      padding-inline: 8px;
-    }
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-
-    &:hover .project-row-action,
-    &:focus-within .project-row-action,
-    &:hover .project-row-grip {
-      opacity: 1;
-    }
-  `,
-  sortTrigger: css`
-    cursor: pointer;
-
-    overflow: hidden;
-
-    max-width: 100%;
-
-    display: inline-flex;
-    gap: 4px;
-    align-items: center;
-
-    padding: 0;
-    border: none;
-
-    font: inherit;
-    color: inherit;
-
-    background: none;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-  `,
-  time: css`
-    flex: none;
-
-    overflow: hidden;
-
-    width: ${TIME_WIDTH}px;
-
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    ${NARROW} {
-      width: ${NARROW_TIME_WIDTH}px;
-    }
-  `,
-}));
+const styles = stylex.create({
+  actions: {
+    display: 'flex',
+    flex: 'none',
+    gap: 4,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    width: ACTIONS_WIDTH,
+  },
+  action: {
+    opacity: {
+      'default': 0.45,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', projectRowMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', projectRowMarker)]: 1,
+    },
+    transitionProperty: 'opacity',
+    transitionDuration: cssVar.motionDurationFast,
+  },
+  list: {
+    containerName: 'project-list',
+    containerType: 'inline-size',
+  },
+  secondary: {
+    display: { default: null, [NARROW]: 'none' },
+  },
+  header: {
+    gap: { default: null, [NARROW]: '8px !important' },
+    paddingBlockStart: 0,
+    paddingBlockEnd: 10,
+    paddingInline: { default: 12, [NARROW]: 8 },
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    color: cssVar.colorTextTertiary,
+  },
+  headerActions: {
+    flex: 'none',
+    width: ACTIONS_WIDTH,
+  },
+  headerOwner: {
+    flex: 'none',
+    width: { default: OWNER_WIDTH, [NARROW]: NARROW_OWNER_WIDTH },
+  },
+  headerTime: {
+    flex: 'none',
+    width: { default: TIME_WIDTH, [NARROW]: NARROW_TIME_WIDTH },
+  },
+  link: {
+    display: 'flex',
+    flex: '1',
+    gap: { default: 14, [NARROW]: 10 },
+    alignItems: 'center',
+    minWidth: 0,
+    color: 'inherit',
+  },
+  grip: {
+    position: 'absolute',
+    insetBlockStart: '50%',
+    insetInlineStart: -20,
+    transform: 'translateY(-50%)',
+    display: { 'default': 'flex', '@media (hover: none)': 'none', [NARROW]: 'none' },
+    color: cssVar.colorTextQuaternary,
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', projectRowMarker)]: 1,
+    },
+    transitionProperty: 'opacity',
+    transitionDuration: cssVar.motionDurationFast,
+  },
+  owner: {
+    display: 'flex',
+    flex: 'none',
+    gap: 8,
+    alignItems: 'center',
+    width: { default: OWNER_WIDTH, [NARROW]: NARROW_OWNER_WIDTH },
+    minWidth: 0,
+  },
+  ownerAvatars: {
+    display: 'flex',
+    flex: 'none',
+    gap: 4,
+    alignItems: 'center',
+  },
+  star: {
+    display: { 'default': 'inline-flex', '@media (hover: none)': 'none' },
+    flex: 'none',
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', projectRowMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', projectRowMarker)]: 1,
+    },
+    transitionProperty: 'opacity',
+    transitionDuration: cssVar.motionDurationFast,
+  },
+  // A favorited star stays visible, also without hover.
+  starFavorite: {
+    display: 'inline-flex',
+    opacity: 1,
+  },
+  row: {
+    position: 'relative',
+    gap: { default: null, [NARROW]: '8px !important' },
+    minHeight: 60,
+    paddingInline: { default: 12, [NARROW]: 8 },
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    color: 'inherit',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+    transitionProperty: 'background',
+    transitionDuration: cssVar.motionDurationFast,
+  },
+  sortTrigger: {
+    cursor: 'pointer',
+    overflow: 'hidden',
+    maxWidth: '100%',
+    display: 'inline-flex',
+    gap: 4,
+    alignItems: 'center',
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    font: 'inherit',
+    color: { 'default': 'inherit', ':hover': cssVar.colorText },
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  time: {
+    flex: 'none',
+    overflow: 'hidden',
+    width: { default: TIME_WIDTH, [NARROW]: NARROW_TIME_WIDTH },
+    color: cssVar.colorTextTertiary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 /**
  * Who answers for the project: its main agent, named, and in a team space also the
@@ -296,8 +241,8 @@ const ProjectOwnerCell = memo<{ project: ProjectListItem; showMember: boolean }>
     const label = joinedLabel || fallbackMeta?.title;
 
     return (
-      <span className={styles.owner}>
-        <span className={styles.ownerAvatars}>
+      <span {...stylex.props(styles.owner)}>
+        <span {...stylex.props(styles.ownerAvatars)}>
           {showMember && <TopicCreatorAvatar size={22} userId={project.userId} />}
           {coordinatorAgent && joinedLabel ? (
             <AgentAvatar
@@ -316,7 +261,7 @@ const ProjectOwnerCell = memo<{ project: ProjectListItem; showMember: boolean }>
         {label && (
           <Text
             ellipsis
-            className={styles.secondary}
+            className={stylex.props(styles.secondary).className}
             fontSize={13}
             style={{ color: cssVar.colorTextSecondary }}
           >
@@ -350,8 +295,8 @@ const ProjectFavoriteStar = memo<{ project: ProjectListItem }>(({ project }) => 
     // it is pinned. It sits inside the row link, so its click must not open the project.
     <span
       data-row-action
-      className={cx(styles.star, 'project-row-action')}
       data-favorite={isFavorite}
+      {...sx(styles.star, isFavorite && styles.starFavorite, 'project-row-action')}
       onClick={stopRowNavigation}
     >
       <ActionIcon
@@ -388,15 +333,20 @@ const ProjectRow = memo<ProjectRowProps>(({ draggable, project, showMember, time
   const time = project[timeField];
 
   const row = (
-    <Flexbox horizontal align={'center'} className={styles.row} gap={12}>
+    <Flexbox
+      horizontal
+      align={'center'}
+      className={stylex.props(styles.row, projectRowMarker).className}
+      gap={12}
+    >
       {draggable && (
         <Tooltip title={t('list.dragToReorder')}>
-          <span aria-hidden className={cx(styles.grip, 'project-row-grip')}>
+          <span aria-hidden {...sx(styles.grip, 'project-row-grip')}>
             <Icon icon={GripVerticalIcon} size={ICON_SIZE.sm} />
           </span>
         </Tooltip>
       )}
-      <WorkspaceLink className={styles.link} to={`/project/${project.slug ?? project.id}`}>
+      <WorkspaceLink {...stylex.props(styles.link)} to={`/project/${project.slug ?? project.id}`}>
         <ProjectAvatar avatar={project.avatar} id={project.id} name={project.name} size={24} />
         <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
           <Text ellipsis fontSize={15} weight={500}>
@@ -411,14 +361,18 @@ const ProjectRow = memo<ProjectRowProps>(({ draggable, project, showMember, time
           <ProjectFavoriteStar project={project} />
         </Flexbox>
         <ProjectOwnerCell project={project} showMember={showMember} />
-        <Text className={styles.time} fontSize={13} title={dayjs(time).format('YYYY-MM-DD HH:mm')}>
+        <Text
+          className={stylex.props(styles.time).className}
+          fontSize={13}
+          title={dayjs(time).format('YYYY-MM-DD HH:mm')}
+        >
           {dayjs(time).fromNow()}
         </Text>
       </WorkspaceLink>
-      <span className={styles.actions}>
+      <span {...stylex.props(styles.actions)}>
         <span
           data-row-action
-          className={cx(styles.action, 'project-row-action')}
+          {...sx(styles.action, 'project-row-action')}
           onClick={stopRowNavigation}
         >
           <DropdownMenu items={menuItems} placement={'bottomRight'}>
@@ -626,20 +580,29 @@ const ProjectListPage = memo(() => {
             />
           </Flexbox>
         ) : (
-          <Flexbox className={styles.list}>
-            <Flexbox horizontal align={'center'} className={styles.header} gap={12}>
+          <Flexbox className={stylex.props(styles.list).className}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.header).className}
+              gap={12}
+            >
               <Text fontSize={13} style={{ color: 'inherit', flex: 1 }}>
                 {t('list.column.name')}
               </Text>
-              <Text className={styles.headerOwner} fontSize={13} style={{ color: 'inherit' }}>
+              <Text
+                className={stylex.props(styles.headerOwner).className}
+                fontSize={13}
+                style={{ color: 'inherit' }}
+              >
                 {t('list.column.owner')}
               </Text>
-              <span className={styles.headerTime}>
+              <span {...stylex.props(styles.headerTime)}>
                 <DropdownMenu items={sortMenuItems} placement={'bottomLeft'}>
                   <button
-                    className={styles.sortTrigger}
                     title={t('sidebar.sort.title')}
                     type={'button'}
+                    {...stylex.props(styles.sortTrigger)}
                   >
                     <Text ellipsis fontSize={13} style={{ color: 'inherit' }}>
                       {t(`list.column.${sortBy}`)}
@@ -651,7 +614,7 @@ const ProjectListPage = memo(() => {
                   </button>
                 </DropdownMenu>
               </span>
-              <span className={styles.headerActions} />
+              <span {...stylex.props(styles.headerActions)} />
             </Flexbox>
             {draggable ? (
               <SortableProjectRows projects={filteredProjects} renderRow={renderRow} />

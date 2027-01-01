@@ -1,22 +1,22 @@
 'use client';
 
-import { createStaticStyles, Flexbox, Skeleton } from '@lobehub/ui';
+import { Flexbox, Skeleton } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  container: css`
-    display: flex;
-    gap: 6px;
-    align-items: center;
-
-    height: ${densityVars.rowHeight};
-    padding-block: 4px;
-    padding-inline: 8px;
-    border-radius: ${densityVars.radius};
-  `,
-}));
+const styles = stylex.create({
+  container: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    height: densityTokens['--lobe-density-row-height'],
+    paddingBlock: '4px',
+    paddingInline: '8px',
+    borderRadius: densityTokens['--lobe-density-radius'],
+  },
+});
 
 interface TreeSkeletonItemProps {
   opacity?: number;
@@ -24,7 +24,7 @@ interface TreeSkeletonItemProps {
 
 const TreeSkeletonItem = memo<TreeSkeletonItemProps>(({ opacity = 1 }) => {
   return (
-    <Flexbox horizontal className={styles.container} style={{ opacity }}>
+    <Flexbox horizontal className={stylex.props(styles.container).className} style={{ opacity }}>
       <Skeleton
         style={{
           flex: 'none',

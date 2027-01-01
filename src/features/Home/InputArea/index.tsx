@@ -1,4 +1,5 @@
-import { createStaticStyles, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -25,16 +26,16 @@ import { InputBannerQueue, InputBannerSegment } from './InputBanner';
 import InputDragUpload from './InputDragUpload';
 import { useSend } from './useSend';
 
-const styles = createStaticStyles(({ css }) => ({
-  inputSlot: css`
-    width: 100%;
-    min-height: ${HOME_INPUT_METRICS.loose.reservedHeight}px;
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    html[data-density='compact'] & {
-      min-height: ${HOME_INPUT_METRICS.compact.reservedHeight}px;
-    }
-  `,
-}));
+// The metrics live in ./constants, which StyleX cannot read at build time, so
+// they arrive as dynamic values; density still switches them in CSS.
+const styles = stylex.create({
+  inputSlot: (looseMinHeight: string, compactMinHeight: string) => ({
+    width: '100%',
+    minHeight: { default: looseMinHeight, [COMPACT]: compactMinHeight },
+  }),
+});
 
 interface InputAreaProps {
   inputValue: string;
@@ -105,7 +106,15 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
   const placeholder = dailyHint || t('dashboard.placeholder.chat');
 
   const editorSlot = (
-    <div className={styles.inputSlot} {...{ [HOME_COMPOSER_ATTRIBUTE]: '' }}>
+    <div
+      {...{ [HOME_COMPOSER_ATTRIBUTE]: '' }}
+      {...stylex.props(
+        styles.inputSlot(
+          `${HOME_INPUT_METRICS.loose.reservedHeight}px`,
+          `${HOME_INPUT_METRICS.compact.reservedHeight}px`,
+        ),
+      )}
+    >
       <EditorSlot
         agentId={agentId}
         contextSelectionKey={contextSelectionKey}
