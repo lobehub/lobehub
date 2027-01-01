@@ -4,7 +4,8 @@
     "air": {
       "grantedAt": 1735300000000,
       "hash": "ab12",
-      "name": "MacBook Air"
+      "name": "MacBook Air",
+      "publicKey": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw"
     }
   }
 }

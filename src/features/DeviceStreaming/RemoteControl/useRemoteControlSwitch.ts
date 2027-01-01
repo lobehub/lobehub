@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { electronStreamingService } from '@/services/electron/streaming';
 
+import { showPairNudge } from '../Pairing/PairNudge';
 import { askToTurnOnRemoteControl } from './TurnOnDialog';
 import { useRemoteControlStatus } from './useRemoteControlStatus';
 
@@ -40,6 +41,8 @@ export const useRemoteControlSwitch = (labEnabled: boolean) => {
     setDenied(false);
     try {
       const result = await electronStreamingService.enableRemoteControl();
+      // Now is when the other devices are at hand: offer to pair them for when nobody is here.
+      if (result.ok) showPairNudge();
       if (!result.ok) {
         if (result.reason === 'denied') setDenied(true);
         else

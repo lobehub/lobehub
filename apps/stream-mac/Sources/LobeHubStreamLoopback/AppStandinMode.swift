@@ -57,7 +57,7 @@ func runAppStandin(_ socketPath: String) -> Never {
         buffer.removeSubrange(buffer.startIndex...newline)
         if let object = try? JSONSerialization.jsonObject(with: line) { emit(["event": ["type": "helper", "message": object]]) }
         switch try? JSONDecoder().decode(HelperToApp.self, from: line) {
-        case let .consentRequest(requestId, _, _, _):
+        case let .consentRequest(requestId, _, _, _, _, _):
           send(.consentResult(requestId: requestId, granted: true, credential: nil))
         case .gatewayStatus(ready: true):
           if let target = env["STANDIN_OPEN_VIEWER"], !openedViewer {

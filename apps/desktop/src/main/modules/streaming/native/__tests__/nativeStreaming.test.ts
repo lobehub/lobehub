@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNativeStreaming, mergePublishing, nativeStreamEnabled } from '../nativeStreaming';
+import type { NativeHelperSupervisorDeps } from '../supervisor';
 
 describe('nativeStreamEnabled', () => {
   it('is on on a Mac whose app has the helper', () => {
@@ -40,7 +41,7 @@ describe('createNativeStreaming', () => {
   afterEach(() => vi.useRealTimers());
 
   const make = () => {
-    const viewers = { air: { grantedAt: 1, hash: 'h', name: 'Air' } };
+    const viewers = { air: { grantedAt: 1, hash: 'h', name: 'Air', publicKey: 'k' } };
     const deps = {
       appVersion: '2.4.0',
       authorize: vi.fn(async (_viewer: string, _name: string, _credential?: string) => ({
@@ -50,11 +51,14 @@ describe('createNativeStreaming', () => {
       env: { LOBEHUB_STREAM_HELPER: '/dev/helper' },
       log: vi.fn(),
       onLocalNetworkDenied: vi.fn(),
+      onPeerIdentity: vi.fn(),
       onPermissionNeeded: vi.fn(),
       onPublishing: vi.fn(),
       openApp: vi.fn(),
+      peerIdentities: vi.fn(() => ({})),
       resourcesPath: '/Applications/LobeHub.app/Contents/Resources',
       saveViewerCredential: vi.fn(),
+      signStreamIdentity: vi.fn(() => undefined),
       spawn: vi.fn(),
       userDataDir: '/tmp/ud',
       viewerCredentials: vi.fn((): Record<string, string> => ({ air: 'kept' })),
@@ -128,15 +132,27 @@ describe('createNativeStreaming', () => {
   it('refreshes the unattended viewers after each consent, which may have issued one', async () => {
     const { deps, native } = make();
     const setViewers = vi.spyOn(native.supervisor, 'setViewers');
-    const authorize = (
-      native.supervisor as unknown as { deps: { authorize: typeof deps.authorize } }
-    ).deps.authorize;
-    await expect(authorize('air', 'Air', undefined)).resolves.toEqual({
+    const authorize = (native.supervisor as unknown as { deps: NativeHelperSupervisorDeps }).deps
+      .authorize;
+    const onCode = () => {};
+    const ended = new AbortController().signal;
+    await expect(
+      authorize('air', 'Air', undefined, { status: 'unsigned' }, onCode, ended),
+    ).resolves.toEqual({
       credential: 'c',
       granted: true,
     });
-    expect(deps.authorize).toHaveBeenCalledWith('air', 'Air', undefined);
-    expect(setViewers).toHaveBeenLastCalledWith({ air: { grantedAt: 1, hash: 'h', name: 'Air' } });
+    expect(deps.authorize).toHaveBeenCalledWith(
+      'air',
+      'Air',
+      undefined,
+      { status: 'unsigned' },
+      onCode,
+      ended,
+    );
+    expect(setViewers).toHaveBeenLastCalledWith({
+      air: { grantedAt: 1, hash: 'h', name: 'Air', publicKey: 'k' },
+    });
   });
 
   it('hands the helper the unattended viewers again when they change, so a revoked one is out', () => {
@@ -145,6 +161,14 @@ describe('createNativeStreaming', () => {
     deps.viewers.mockReturnValue({});
     native.viewersChanged();
     expect(setViewers).toHaveBeenLastCalledWith({});
+  });
+
+  it('hands the helper the credentials this device keeps now, as a pairing saves one', () => {
+    const { deps, native } = make();
+    const setViewerCredentials = vi.spyOn(native.supervisor, 'setViewerCredentials');
+    deps.viewerCredentials.mockReturnValue({ studio: 'paired' });
+    native.credentialsChanged();
+    expect(setViewerCredentials).toHaveBeenLastCalledWith({ studio: 'paired' });
   });
 
   it('follows the personal connection sign-in', () => {

@@ -12,6 +12,7 @@ import StreamPublisher
 //   --app-standin <helper.sock>   speaks for the app on a packaged helper's socket (AppStandinMode.swift)
 //   --pop-out <viewer.sock> …      pops windows out into their proxy apps (PopOutMode.swift)
 //   --keys <app> <action> …        input posted to that app only (KeysMode.swift)
+//   --identity                    signs and checks stream device identities (IdentityMode.swift)
 //   --pair-viewer <dir> / --pair-publisher   --local-pair split over two Macs (PairMode.swift)
 
 let output = NSLock()
@@ -27,6 +28,7 @@ let environment = ProcessInfo.processInfo.environment
 if let level = environment["LOBEHUB_RTC_LOG"].flatMap(Int32.init) { PublisherSession.log(level: level) }
 
 if CommandLine.arguments.contains("--viewer") { runViewer() }
+if CommandLine.arguments.contains("--identity") { runIdentity() }
 if let index = CommandLine.arguments.firstIndex(of: "--app-standin"), index + 1 < CommandLine.arguments.count {
   runAppStandin(CommandLine.arguments[index + 1])
 }

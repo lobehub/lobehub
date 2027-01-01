@@ -45,14 +45,14 @@ export const InputCompletionErrorAlertContent = memo<{
           closable
           showIcon
           action={action}
+          title={t('input.inputCompletionError.title')}
+          type={'warning'}
           description={
             businessAlert.description ??
             t(
               `input.inputCompletionError.reason.${getInputCompletionPauseReason(inputCompletionError)}`,
             )
           }
-          title={t('input.inputCompletionError.title')}
-          type={'warning'}
           onClose={dismissInputCompletionError}
         />
       </Flexbox>

@@ -2,26 +2,35 @@ import AppKit
 import StreamLink
 
 /// The Computers tab: the selected computer on stage, its picture large, what opens it, and its apps.
+/// Everything sits on one leading edge, the toolbar's tabs' (`insets`), so the page reads down one line.
 final class HomeStage: NSView {
   var onOpenDesktop: ((HomeDevice) -> Void)?
   var onHighPerformance: ((HomeDevice) -> Void)?
   var onOpenApp: ((HomeApp) -> Void)?
-  var onShowAppsFolder: (() -> Void)?
+  /// Pairs with a computer not paired yet, beside Open Desktop.
+  var onPair: ((HomeDevice) -> Void)?
+  /// Leading and trailing distance from the window's content edge.
+  var insets: (leading: CGFloat, trailing: CGFloat) = (32, 32) {
+    didSet { leadingEdge.constant = insets.leading; trailingEdge.constant = -insets.trailing }
+  }
 
   private var computer: HomeComputer?
   private let stack = NSStackView()
+  private var leadingEdge: NSLayoutConstraint!
+  private var trailingEdge: NSLayoutConstraint!
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     stack.orientation = .vertical
-    stack.alignment = .centerX
-    stack.spacing = 18
+    stack.alignment = .leading
+    stack.spacing = 16
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
+    leadingEdge = stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: insets.leading)
+    trailingEdge = stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -insets.trailing)
     NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 18),
-      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 44),
-      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44),
+      stack.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 20),
+      leadingEdge, trailingEdge,
       stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -20),
     ])
   }
@@ -32,33 +41,46 @@ final class HomeStage: NSView {
     self.computer = computer
     stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     let device = computer.device
-    let width = stack.widthAnchor
 
-    let header = NSStackView()
-    header.orientation = .horizontal
-    header.alignment = .lastBaseline
-    header.spacing = 10
-    let name = HomeStyle.label(device.name, size: 26, weight: .bold)
+    let name = HomeStyle.label(device.name, size: 24, weight: .bold)
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let line = [HomeStyle.status(device, connection: computer.lastConnection), HomeStyle.platformName(device.platform)]
+    let line = [HomeStyle.status(device), HomeStyle.platformName(device.platform)]
       .compactMap { $0 }.joined(separator: " · ")
-    let status = HomeStyle.label(line, color: .secondaryLabelColor)
-    let dot = HomeStyle.dot(online: device.online)
-    let statusRow = NSStackView(views: [dot, status])
+    let statusRow = NSStackView(views: [HomeStyle.dot(online: device.online), HomeStyle.label(line, color: .secondaryLabelColor)])
     statusRow.spacing = 6
     statusRow.alignment = .centerY
-    header.addArrangedSubview(name)
-    header.addArrangedSubview(statusRow)
-    header.addArrangedSubview(NSView())
+    let header = NSStackView(views: [name, statusRow])
+    header.orientation = .vertical
+    header.alignment = .leading
+    header.spacing = 4
+    stack.addArrangedSubview(header)
 
     let picture = PictureView(cornerRadius: 12)
-    picture.image = HomeStyle.picture(computer.thumbnail, platform: device.platform)
+    picture.image = HomeStyle.picture(computer.thumbnail, platform: device.platform, name: device.name)
+    picture.placeholder(symbol: HomeStyle.symbol(platform: device.platform, name: device.name), pointSize: 56, offsetY: -12)
     picture.dimmed = !device.canStream
     picture.layer?.borderWidth = 0.5
     picture.layer?.borderColor = NSColor.separatorColor.cgColor
+    if computer.thumbnail == nil {
+      let caption = HomeStyle.label(T("streaming.home.noPicture"), size: 12, color: .tertiaryLabelColor)
+      picture.addSubview(caption)
+      NSLayoutConstraint.activate([
+        caption.centerXAnchor.constraint(equalTo: picture.centerXAnchor),
+        caption.topAnchor.constraint(equalTo: picture.centerYAnchor, constant: 30),
+      ])
+    }
+    stack.addArrangedSubview(picture)
+    let fill = picture.widthAnchor.constraint(equalTo: stack.widthAnchor)
+    fill.priority = .defaultHigh
+    let fit = picture.heightAnchor.constraint(lessThanOrEqualTo: heightAnchor, multiplier: 0.56)
+    NSLayoutConstraint.activate([
+      fill, fit, picture.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+      picture.heightAnchor.constraint(equalTo: picture.widthAnchor, multiplier: 9.0 / 16.0),
+    ])
 
     let actions = NSStackView()
-    actions.spacing = 10
+    actions.spacing = 8
+    actions.alignment = .centerY
     let open = HomeStyle.button(T("streaming.home.openDesktop"), symbol: "display", primary: true, target: self, action: #selector(openDesktop))
     open.isEnabled = device.canStream
     actions.addArrangedSubview(open)
@@ -67,29 +89,18 @@ final class HomeStage: NSView {
       fast.isEnabled = device.canStream
       actions.addArrangedSubview(fast)
     }
-    let more = HomeStyle.button("", symbol: "ellipsis", target: self, action: #selector(showMore(_:)))
-    more.setAccessibilityLabel(T("streaming.home.showAppsInFinder"))
-    actions.addArrangedSubview(more)
+    if device.canStream, device.paired == false {
+      actions.addArrangedSubview(HomeStyle.button(T("streaming.home.pair"), symbol: "key", target: self, action: #selector(pair)))
+    }
+    let note = HomeStyle.unavailableNote(device)
+    stack.addArrangedSubview(actions)
+    actions.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    header.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-    for view in [header, picture, actions] as [NSView] { stack.addArrangedSubview(view) }
-    header.widthAnchor.constraint(equalTo: picture.widthAnchor).isActive = true
-    let fill = picture.widthAnchor.constraint(equalTo: width)
-    fill.priority = .defaultHigh
-    NSLayoutConstraint.activate([
-      fill, picture.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
-      picture.heightAnchor.constraint(equalTo: picture.widthAnchor, multiplier: 9.0 / 16.0),
-    ])
-    stack.setCustomSpacing(14, after: header)
-
-    if let note = HomeStyle.unavailableNote(device) {
+    if let note {
       stack.addArrangedSubview(HomeStyle.label(note, color: .secondaryLabelColor))
-    } else {
-      if computer.apps.isEmpty {
-        stack.addArrangedSubview(HomeStyle.label(T("streaming.home.noApps", ["name": device.name]), size: 12, color: .tertiaryLabelColor))
-      } else {
-        stack.addArrangedSubview(dock(computer.apps))
-        stack.addArrangedSubview(HomeStyle.label(T("streaming.home.appsHint"), size: 11, color: .tertiaryLabelColor))
-      }
+    } else if !computer.apps.isEmpty {
+      stack.addArrangedSubview(dock(computer.apps))
     }
   }
 
@@ -108,13 +119,7 @@ final class HomeStage: NSView {
   @objc private func openDesktop() { computer.map { onOpenDesktop?($0.device) } }
   @objc private func highPerformance() { computer.map { onHighPerformance?($0.device) } }
 
-  @objc private func showMore(_ sender: NSButton) {
-    let menu = NSMenu()
-    menu.addItem(withTitle: T("streaming.home.showAppsInFinder"), action: #selector(showAppsFolder), keyEquivalent: "").target = self
-    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
-  }
-
-  @objc private func showAppsFolder() { onShowAppsFolder?() }
+  @objc private func pair() { computer.map { onPair?($0.device) } }
 }
 
 /// An app of a remote computer: its icon here, its name, and a dot while it is open.

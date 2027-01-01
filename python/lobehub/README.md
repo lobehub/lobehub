@@ -28,17 +28,17 @@ both again.
 
 ## Options
 
-| `--agent-kwarg`           | Default                  | Meaning                                                                              |
-| ------------------------- | ------------------------ | ------------------------------------------------------------------------------------ |
-| `image=<image>`           | `lobehub/lobehub:latest` | The LobeHub to evaluate. `LOBEHUB_IMAGE` sets it as well.                            |
-| `system_prompt=<text>`    | none                     | Inline system prompt text; appended to `system_prompt_path` when both are given.     |
-| `system_prompt_path=<..>` | none                     | A file with the agent's system prompt (absolute path or relative to the task).       |
-| `max_steps=<number>`      | no limit                 | Steps the agent may take: a model answer is one, and the tools it calls are another. |
-| `account_path=<..>`       | none                     | A JSON file with what the user already has, in the task's folder. See below.         |
-| `title=<name>`            | `Lobe AI`                | The agent's name, which it is told.                                                  |
-| `tool_mode=<mode>`        | LobeHub default (`agent`)| `agent`, `chat`, or `custom` (`custom` loads only `tools` and the task's MCPs).      |
-| `search_mode=<mode>`      | LobeHub default (`auto`) | Built-in web search mode: `off`, `auto`, or `on`.                                    |
-| `tools=<JSON list>`       | `["lobe-cloud-sandbox"]` | LobeHub's built-in tools to switch on, by identifier.                                |
+| `--agent-kwarg`           | Default                   | Meaning                                                                              |
+| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `image=<image>`           | `lobehub/lobehub:latest`  | The LobeHub to evaluate. `LOBEHUB_IMAGE` sets it as well.                            |
+| `system_prompt=<text>`    | none                      | Inline system prompt text; appended to `system_prompt_path` when both are given.     |
+| `system_prompt_path=<..>` | none                      | A file with the agent's system prompt (absolute path or relative to the task).       |
+| `max_steps=<number>`      | no limit                  | Steps the agent may take: a model answer is one, and the tools it calls are another. |
+| `account_path=<..>`       | none                      | A JSON file with what the user already has, in the task's folder. See below.         |
+| `title=<name>`            | `Lobe AI`                 | The agent's name, which it is told.                                                  |
+| `tool_mode=<mode>`        | LobeHub default (`agent`) | `agent`, `chat`, or `custom` (`custom` loads only `tools` and the task's MCPs).      |
+| `search_mode=<mode>`      | LobeHub default (`auto`)  | Built-in web search mode: `off`, `auto`, or `on`.                                    |
+| `tools=<JSON list>`       | `["lobe-cloud-sandbox"]`  | LobeHub's built-in tools to switch on, by identifier.                                |
 
 `--agent-env NAME=value` sets any other variable of LobeHub, for example `DEEPSEEK_PROXY_URL`. Two are only for
 evaluations:

@@ -75,6 +75,8 @@ public enum ControlMessage: Equatable, Sendable {
     public struct Decoders: Codable, Equatable, Sendable { public var h264, hevc: Bool }
     public struct Viewport: Codable, Equatable, Sendable { public var height, width: Int }
     public var android: Bool?
+    /// The viewer trusts this Mac's changed identity key again: ask with the six digits.
+    public var confirmCode: Bool?
     public var decoders: Decoders
     public var `protocol`: Int
     public var unattendedCredential: String?
@@ -84,6 +86,9 @@ public enum ControlMessage: Equatable, Sendable {
     public var windows: Bool?
     /// The viewer takes RDP-UDP on an rdp-udp track (a Windows publisher adds one for it).
     public var rdpUdp: Bool?
+    /// "pair": the viewer only pairs. It is asked about with the six digits and gets its credential;
+    /// nothing is listed or streamed (protocol.ts hello.purpose).
+    public var purpose: String?
   }
   public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
   public struct Audio: Codable, Equatable, Sendable {
@@ -192,7 +197,8 @@ public enum ControlMessage: Equatable, Sendable {
     public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
   }
   public struct Consent: Codable, Equatable, Sendable {
-    public enum State: String, Codable, Sendable { case pending, granted, denied }
+    /// `confirm-code`: still pending, and the person at the Mac compares the six digits.
+    public enum State: String, Codable, Sendable { case pending, granted, denied, confirmCode = "confirm-code" }
     public var state: State
     public init(state: State) { self.state = state }
   }
@@ -467,7 +473,7 @@ extension ControlMessage: Validated {
     case let .rdpDragCopied(p): (0...Int(Int32.max)).contains(p.id) && (p.error?.within(512) ?? true)
     case let .rdpFrameRate(p): p.fps == 30 || p.fps == 60
     case let .hello(p):
-      (p.unattendedCredential?.within(128) ?? true) && p.viewerName.within(200)
+      (p.unattendedCredential?.within(128) ?? true) && p.viewerName.within(200) && (p.purpose == nil || p.purpose == "pair")
         && (p.viewport.map { (1...16_384).contains($0.height) && (1...16_384).contains($0.width) } ?? true)
     case let .select(p): p.source.isValid
     case .listWindows, .bye, .audio, .ping, .pong, .consent, .bootProgress, .screenLock, .unlockResult, .error: true

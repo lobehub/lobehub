@@ -18,6 +18,15 @@ import Testing
   #expect(buffer.isEmpty)
 }
 
+@Test func carriesWhatThePublisherIdentityShowedAndARetrustingOpen() throws {
+  let identity = ViewerLinkMessage(type: "identity", state: "verified", sessionId: "s1", pairingCode: "503091")
+  let json = try #require(String(data: try JSONEncoder().encode(identity), encoding: .utf8))
+  #expect(json.contains(#""pairingCode":"503091""#))
+  #expect(try JSONDecoder().decode(ViewerLinkMessage.self, from: Data(json.utf8)) == identity)
+  let open = try JSONDecoder().decode(ViewerLinkMessage.self, from: Data(#"{"type":"open","deviceId":"air","retrust":true}"#.utf8))
+  #expect(open.retrust == true)
+}
+
 @Test func waitsForTheRestOfAFrame() throws {
   let whole = ViewerLinkFrame.audio(timestamp: 1, packet: Data([9, 9])).encoded()
   var buffer = whole.prefix(6)

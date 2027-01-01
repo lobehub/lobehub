@@ -1,14 +1,25 @@
-import type { DesktopConsentResult } from '../consent/desktopConsent';
+import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
+
+import type {
+  ConsentChoice,
+  ConsentIdentity,
+  DesktopConsentResult,
+} from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
+import type { PeerIdentityRecord } from '../identity/peerIdentities';
 import type { JsonLink } from './jsonSocket';
 import {
   type AppToHelper,
+  CONSENT_PANEL_FEATURE,
+  type ConsentPanelContent,
+  HELPER_FEATURES,
   type HelperGatewayConfig,
   type HelperPermission,
   type HelperToApp,
   NATIVE_HELPER_PROTOCOL,
   parseHelperMessage,
+  REMOTE_PAIR_FEATURE,
 } from './protocol';
 
 type HelperLink = JsonLink<HelperToApp, AppToHelper>;
@@ -20,7 +31,31 @@ export interface NativeHelperSupervisorDeps {
     viewerDeviceId: string,
     viewerName: string,
     credential: string | undefined,
+    identity: ConsentIdentity,
+    /** Tells the helper the person here compares digits, so the viewer shows its own. */
+    onCode: () => void,
+    /** The helper cancelled the request (its session ended) or went away: close the dialog. */
+    ended: AbortSignal,
   ) => Promise<DesktopConsentResult>;
+  /**
+   * May the viewer pair, allowed from now on without streaming now (see consent/pairConsent)?
+   * Absent: a helper asking is refused.
+   */
+  authorizePair?: (
+    viewerDeviceId: string,
+    viewerName: string,
+    identity: ConsentIdentity,
+    onCode: () => void,
+    ended: AbortSignal,
+  ) => Promise<DesktopConsentResult>;
+  /** May the viewer stream this Mac's Simulators? Absent: a helper asking is refused. */
+  authorizeSimulator?: (
+    viewerDeviceId: string,
+    viewerName: string,
+    identity: ConsentIdentity,
+    onCode: () => void,
+    ended: AbortSignal,
+  ) => Promise<{ granted: boolean }>;
   /**
    * Whether a helper of another version is retired. The Windows service keeps its publisher up to
    * date itself (from this app's folder), so there the app takes whichever runs.
@@ -31,6 +66,15 @@ export interface NativeHelperSupervisorDeps {
   locale?: () => string | undefined;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
+  /** LobeHub Remote's pair sheet was cancelled (the session it named). */
+  onPairCancel?: (sessionId: string) => void;
+  /** LobeHub Remote asks to pair this device with another computer. */
+  onPairStart?: (deviceId: string) => void;
+  /**
+   * The helper met a device's identity key for the first time and pinned it; `verified: 'code'`:
+   * its viewer trusted a Mac's changed key again after the digits were compared, replacing the old.
+   */
+  onPeerIdentity?: (deviceId: string, publicKey: string, verified?: 'code') => void;
   onPermissionNeeded: (permission: HelperPermission) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
   /** Ready or not, detached, or found speaking another protocol. */
@@ -39,6 +83,11 @@ export interface NativeHelperSupervisorDeps {
   onViewerCredential: (deviceId: string, credential: string) => void;
   /** How long to wait between connection attempts. */
   retryDelayMs?: number;
+  /**
+   * Signs the fields of one end of a helper's stream session with this device's identity;
+   * undefined when there is none. Absent: the helper is not told this app signs for it.
+   */
+  signStreamIdentity?: (fields: StreamIdentityFields) => StreamIdentity | undefined;
   spawn: () => void;
   /** How long a spawned helper may take to listen before it is spawned again. */
   spawnTimeoutMs?: number;
@@ -52,6 +101,13 @@ export interface NativeHelperSupervisorDeps {
  */
 export class NativeHelperSupervisor {
   private config?: HelperGatewayConfig;
+  /** Consent requests still open, by request id: cancelling one closes its dialog. */
+  private readonly consents = new Map<number, AbortController>();
+  /** Consent panels the helper shows, by request id: each settles with what was pressed. */
+  private readonly panels = new Map<number, (choice: ConsentChoice | undefined) => void>();
+  private nextPanelId = 1;
+  /** What the attached helper said it does, in its welcome. */
+  private helperFeatures: readonly string[] = [];
   private link?: HelperLink;
   private quitting = false;
   /** The last helper that answered spoke another protocol (it retired). */
@@ -64,6 +120,7 @@ export class NativeHelperSupervisor {
   private started = false;
   private viewers?: Record<string, UnattendedViewer>;
   private viewerCredentials?: Record<string, string>;
+  private peerIdentities?: Record<string, PeerIdentityRecord>;
 
   constructor(private readonly deps: NativeHelperSupervisorDeps) {}
 
@@ -98,6 +155,12 @@ export class NativeHelperSupervisor {
     this.link?.send({ type: 'viewers', viewers });
   }
 
+  /** The pinned keys of the other devices, for the helper to check descriptions with. */
+  setPeerIdentities(identities: Record<string, PeerIdentityRecord>) {
+    this.peerIdentities = identities;
+    this.link?.send({ identities, type: 'peer-identities' });
+  }
+
   /** What other Macs issued this device: the helper's viewer apps get in on them unattended. */
   setViewerCredentials(credentials: Record<string, string>) {
     this.viewerCredentials = credentials;
@@ -109,7 +172,13 @@ export class NativeHelperSupervisor {
   }
 
   /** Asks the helper to open the viewer app of another Mac; false while there is no helper to ask. */
-  openViewer(params: { deviceId: string; name: string; relayOnly?: boolean; udid?: string }) {
+  openViewer(params: {
+    deviceId: string;
+    name: string;
+    relayOnly?: boolean;
+    retrust?: boolean;
+    udid?: string;
+  }) {
     if (!this.link) return false;
     this.link.send({ ...params, type: 'open-viewer' });
     return true;
@@ -120,6 +189,44 @@ export class NativeHelperSupervisor {
     if (!this.link) return false;
     this.link.send({ locale, type: 'show-permissions' });
     return true;
+  }
+
+  /**
+   * Shows LobeHub's consent panel, drawn natively by the helper; settles with what was pressed, or
+   * nothing when it was closed or the helper went away. Aborting `signal` closes it. Undefined when
+   * no attached helper draws it: the caller shows its own window.
+   */
+  showConsentPanel(
+    content: ConsentPanelContent,
+    signal: AbortSignal,
+  ): Promise<ConsentChoice | undefined> | undefined {
+    const link = this.link;
+    if (!link || this.incompatible || !this.helperFeatures.includes(CONSENT_PANEL_FEATURE))
+      return undefined;
+    const requestId = this.nextPanelId++;
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        if (!this.panels.has(requestId)) return;
+        link.send({ requestId, type: 'consent-dismiss' });
+        finish(undefined);
+      };
+      const finish = (choice: ConsentChoice | undefined) => {
+        if (!this.panels.delete(requestId)) return;
+        signal.removeEventListener('abort', onAbort);
+        resolve(choice);
+      };
+      this.panels.set(requestId, finish);
+      if (signal.aborted) return onAbort();
+      signal.addEventListener('abort', onAbort);
+      link.send({ content, requestId, type: 'consent-show' });
+    });
+  }
+
+  /** How a pairing of this device goes, for LobeHub Remote's pair sheet; only a helper that shows it hears. */
+  pairStateChanged(state: Omit<Extract<AppToHelper, { type: 'pair-state' }>, 'type'>) {
+    if (!this.link || this.incompatible || !this.helperFeatures.includes(REMOTE_PAIR_FEATURE))
+      return;
+    this.link.send({ ...state, type: 'pair-state' });
   }
 
   /** On quit: `restarting` keeps the helper's sessions for the app that comes back. */
@@ -175,12 +282,16 @@ export class NativeHelperSupervisor {
     const locale = this.deps.locale?.();
     link.send({
       appVersion: this.deps.appVersion,
+      ...(this.deps.signStreamIdentity && { features: [...HELPER_FEATURES] }),
       ...(locale ? { locale } : {}),
       protocol: NATIVE_HELPER_PROTOCOL,
       type: 'hello',
     });
     if (this.config) link.send({ config: this.config, type: 'gateway' });
     if (this.viewers) link.send({ type: 'viewers', viewers: this.viewers });
+    if (this.peerIdentities) {
+      link.send({ identities: this.peerIdentities, type: 'peer-identities' });
+    }
     if (this.viewerCredentials) {
       link.send({ credentials: this.viewerCredentials, type: 'viewer-credentials' });
     }
@@ -219,6 +330,7 @@ export class NativeHelperSupervisor {
           this.otherProtocol = false;
           this.deps.onStateChange?.();
         }
+        this.helperFeatures = message.features ?? [];
         if (
           this.deps.checkHelperVersion !== false &&
           message.helperVersion !== this.deps.appVersion
@@ -237,12 +349,60 @@ export class NativeHelperSupervisor {
         return;
       }
       case 'consent-request': {
-        void this.deps
-          .authorize(message.viewerDeviceId, message.viewerName, message.credential)
+        const { requestId } = message;
+        const identity = message.identity ?? { status: 'unsigned' as const };
+        const ended = new AbortController();
+        this.consents.set(requestId, ended);
+        const showCode = () =>
+          link.send({ requestId, state: 'confirm-code', type: 'consent-progress' });
+        const asking: Promise<DesktopConsentResult> =
+          message.scope === 'pair'
+            ? (this.deps.authorizePair?.(
+                message.viewerDeviceId,
+                message.viewerName,
+                identity,
+                showCode,
+                ended.signal,
+              ) ?? Promise.resolve({ granted: false }))
+            : message.scope === 'simulator'
+              ? (this.deps.authorizeSimulator?.(
+                  message.viewerDeviceId,
+                  message.viewerName,
+                  identity,
+                  () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
+                  ended.signal,
+                ) ?? Promise.resolve({ granted: false }))
+              : this.deps.authorize(
+                  message.viewerDeviceId,
+                  message.viewerName,
+                  message.credential,
+                  identity,
+                  () => link.send({ requestId, state: 'confirm-code', type: 'consent-progress' }),
+                  ended.signal,
+                );
+        void asking
           .catch(() => ({ granted: false }) as DesktopConsentResult)
-          .then((result) =>
-            link.send({ ...result, requestId: message.requestId, type: 'consent-result' }),
-          );
+          .then((result) => {
+            this.consents.delete(requestId);
+            if (!ended.signal.aborted) link.send({ ...result, requestId, type: 'consent-result' });
+          });
+        return;
+      }
+      case 'consent-cancel': {
+        this.consents.get(message.requestId)?.abort();
+        this.consents.delete(message.requestId);
+        return;
+      }
+      case 'consent-answer': {
+        this.panels.get(message.requestId)?.(message.choice);
+        return;
+      }
+      case 'pair-start': {
+        this.deps.onPairStart?.(message.deviceId);
+        return;
+      }
+      case 'pair-cancel': {
+        this.deps.onPairCancel?.(message.sessionId);
         return;
       }
       case 'publishing': {
@@ -259,13 +419,46 @@ export class NativeHelperSupervisor {
       }
       case 'viewer-credential': {
         this.deps.onViewerCredential(message.deviceId, message.credential);
+        return;
+      }
+      case 'sign-request': {
+        link.send({
+          ...this.sign(message.fields),
+          requestId: message.requestId,
+          type: 'sign-result',
+        });
+        return;
+      }
+      case 'peer-identity': {
+        this.deps.onPeerIdentity?.(message.deviceId, message.publicKey, message.verified);
       }
     }
+  }
+
+  /**
+   * Signs as the device the helper's gateway connection is: the one this app gave it. Only the
+   * structured fields come from the helper; the message is built here.
+   */
+  private sign(fields: Extract<HelperToApp, { type: 'sign-request' }>['fields']) {
+    const ownDeviceId = this.config?.deviceId;
+    if (!ownDeviceId) return { error: 'signed_out' as const };
+    let identity: StreamIdentity | undefined;
+    try {
+      identity = this.deps.signStreamIdentity?.({ ...fields, ownDeviceId });
+    } catch (error) {
+      this.deps.log(`cannot sign a stream session: ${(error as Error).message}`);
+    }
+    return identity ? { identity } : { error: 'no_identity' as const };
   }
 
   private detach(link: HelperLink) {
     if (link !== this.link) return;
     this.link = undefined;
+    // Nobody is left to hear an answer, and the sessions they were for are gone with the helper.
+    for (const ended of this.consents.values()) ended.abort();
+    this.consents.clear();
+    for (const finish of this.panels.values()) finish(undefined);
+    this.helperFeatures = [];
     this.ready = false;
     this.deps.onPublishing([]);
     this.deps.onStateChange?.();

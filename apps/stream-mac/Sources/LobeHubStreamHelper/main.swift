@@ -105,9 +105,21 @@ screenGrant.onGranted = {
 }
 let menuBar = HelperMenuBar(disconnect: { runtime.endSession($0) }, takeBack: { runtime.takeBackWindows() })
 runtime.onIndicator = { indicator in DispatchQueue.main.async { menuBar.show(indicator) } }
-sessions.requestConsent = { viewerDeviceId, viewerName, credential in
-  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential)
+sessions.requestConsent = { viewerDeviceId, viewerName, credential, identity, onCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
+                               identity: identity, onCode: onCode)
 }
+sessions.requestSimulatorConsent = { viewerDeviceId, viewerName, identity, showCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: nil, identity: identity,
+                               scope: "simulator", onCode: showCode).granted
+}
+sessions.requestPairConsent = { viewerDeviceId, viewerName, identity, showCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: nil, identity: identity,
+                               scope: "pair", onCode: showCode)
+}
+// The app signs this Mac's descriptions for both roles; the runtime keeps the peers' keys.
+sessions.identity = runtime
+viewers.identity = runtime
 
 let viewerSocket = (socket as NSString).deletingLastPathComponent + "/viewer.sock"
 // The viewer template sits beside this helper in LobeHub.app/Contents/Helpers.
@@ -127,9 +139,14 @@ viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: 
 // After an update, the viewer apps not open now get the new viewer (an open one on its next open).
 DispatchQueue.global(qos: .utility).async { proxies.refreshStale() }
 runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.show(locale: locale) } }
+// LobeHub's consent panels, drawn here natively; the app decides what they say and mean.
+let consentPanels = ConsentPanels()
+consentPanels.answer = { id, choice in runtime.answerConsentPanel(id, choice: choice) }
+runtime.onConsentPanel = { command in DispatchQueue.main.async { consentPanels.handle(command) } }
 /// Makes (or refreshes) another computer's viewer app and opens it. `rdp`: straight into High
 /// Performance (a running viewer hears it as a notification; a launch would not reach it).
-@Sendable func openViewer(_ deviceId: String, name: String, relayOnly: Bool, udid: String?, rdp: Bool = false) {
+/// `retrust`: compare digits with that Mac and trust its changed key again (the Portal's button).
+@Sendable func openViewer(_ deviceId: String, name: String, relayOnly: Bool, udid: String?, rdp: Bool = false, retrust: Bool = false) {
   DispatchQueue.main.async {
     do {
       let app = try proxies.ensure(.init(deviceId: deviceId, macName: name))
@@ -144,9 +161,14 @@ runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.sho
           DistributedNotificationCenter.default().postNotificationName(
             Notification.Name("com.lobehub.remote.rdp"), object: identifier, userInfo: nil, deliverImmediately: true)
         }
+        if retrust {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.retrust"), object: identifier, userInfo: nil, deliverImmediately: true)
+        }
       }
       let configuration = NSWorkspace.OpenConfiguration()
       configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? []) + (rdp ? ["--rdp"] : [])
+        + (retrust ? ["--retrust"] : [])
       configuration.activates = true
       NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
         if let error { log("could not open the viewer of \(name): \(error.localizedDescription)") }
@@ -156,12 +178,21 @@ runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.sho
     }
   }
 }
-runtime.onOpenViewer = { deviceId, name, relayOnly, udid in openViewer(deviceId, name: name, relayOnly: relayOnly, udid: udid) }
+runtime.onOpenViewer = { deviceId, name, relayOnly, udid, retrust in
+  openViewer(deviceId, name: name, relayOnly: relayOnly, udid: udid, retrust: retrust)
+}
 // LobeHub Remote's home page: the person's computers, read with the sign-in LobeHub hands over.
 let homeFeed = HomeFeed()
 viewers.home = homeFeed
 runtime.onGatewayConfig = { homeFeed.setConfig($0) }
 viewers.onOpenViewer = { deviceId, name, rdp in openViewer(deviceId, name: name, relayOnly: false, udid: nil, rdp: rdp) }
+// Pairing from LobeHub Remote runs in the app; the pages follow it and see which computers are paired.
+viewers.onPairStart = { runtime.startPair(deviceId: $0) }
+viewers.onPairCancel = { runtime.cancelPair(sessionId: $0) }
+runtime.onPairState = { deviceId, sessionId, stage, code, reason in
+  homeFeed.pairState(deviceId: deviceId, sessionId: sessionId, stage: stage, code: code, reason: reason)
+}
+runtime.onCredentialsChanged = { homeFeed.setPaired($0) }
 viewers.onPopOut = { request in
   DispatchQueue.main.async {
     do {

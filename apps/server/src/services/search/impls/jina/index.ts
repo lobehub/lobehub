@@ -90,17 +90,15 @@ export class JinaImpl implements SearchServiceImpl {
 
       log('Parsed Jina response: %o', jinaResponse);
 
-      const mappedResults = (jinaResponse.data || []).map(
-        (result): UniformSearchResult => ({
-          category: 'general', // Default category
-          content: result.description || '', // Prioritize content, fallback to snippet
-          engines: ['jina'], // Use 'jina' as the engine name
-          parsedUrl: result.url ? new URL(result.url).hostname : '', // Basic URL parsing
-          score: 1, // Default score to 1
-          title: result.title || '',
-          url: result.url,
-        }),
-      );
+      const mappedResults = (jinaResponse.data || []).map((result): UniformSearchResult => ({
+        category: 'general', // Default category
+        content: result.description || '', // Prioritize content, fallback to snippet
+        engines: ['jina'], // Use 'jina' as the engine name
+        parsedUrl: result.url ? new URL(result.url).hostname : '', // Basic URL parsing
+        score: 1, // Default score to 1
+        title: result.title || '',
+        url: result.url,
+      }));
 
       log('Mapped %d results to SearchResult format', mappedResults.length);
 

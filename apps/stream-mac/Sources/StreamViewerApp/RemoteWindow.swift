@@ -99,6 +99,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   /// Device bodies by udid: one may come before its picture is selected.
   var bodies: [String: DeviceBody] = [:]
   public private(set) var state = "opening"
+  /// What the helper found of the Mac's identity in this session (RemoteWindow+Identity).
+  var peerIdentity: (state: String, pairingCode: String?)?
+  var unverifiedNoticeShown = false
   public var onEnded: ((String?) -> Void)?
 
   /// What to show first; the desktop unless asked (a Simulator opened from LobeHub).
@@ -207,11 +210,12 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     return CGPoint(x: onScreen.minX, y: onScreen.maxY)
   }
 
-  public func start() {
+  /// `retrust`: opened from LobeHub's "compare digits and trust again" for this Mac.
+  public func start(retrust: Bool = false) {
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(view)
     setStatus(T("streaming.status.connecting", ["name": window.title]))
-    link.open(deviceId: deviceId, relayOnly: relayOnly)
+    link.open(deviceId: deviceId, relayOnly: relayOnly, retrust: retrust)
     // AppKit sends no key up for a key pressed with ⌘ held; without it the key would stay down there.
     keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
       guard let self, event.window === self.window, self.window.firstResponder === self.view,
@@ -243,6 +247,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
     }
     link.onLink = { route in deliver { $0.route = route } }
+    link.onIdentity = { state, code in deliver { $0.identityChanged(state, code) } }
     link.onSystemKeys = { taken, missing in deliver { $0.systemKeysAnswered(taken, missing) } }
     link.onDockGesture = { gesture in deliver { $0.remoteGesture(gesture) } }
     view.onPointerInside = { [weak self] _ in self?.updateSystemKeys() }
@@ -391,8 +396,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
     case let .windowTitle(title): toolbar.show(title: title.window.title.isEmpty ? title.window.app : title.window.title)
     case let .consent(consent):
-      bar.consentPending = consent.state == .pending
+      bar.consentPending = consent.state == .pending || consent.state == .confirmCode
       refreshToolbar()
+      if consent.state == .confirmCode { showCompareCode() }
       if consent.state == .pending {
         stage.show(.card(title: T("streaming.access.consent.title", ["name": window.title]), detail: T("streaming.access.consent.expires"),
                          steps: [T("streaming.access.consent.stepFind"), T("streaming.access.consent.stepAllow")], actions: []))
@@ -594,13 +600,15 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   func setStatus(_ text: String?) { stage.show(text.map { .progress($0) }) }
 
-  /// Opens the session again (Send request again, Try again), to show what was shown.
-  func openAgain() {
+  /// Opens the session again (Send request again, Try again), to show what was shown; `retrust`:
+  /// trusting the Mac's changed identity key once both screens showed the same digits.
+  public func openAgain(retrust: Bool = false) {
     framesShown = 0
     selectedOnce = false
     first = showing
     setStatus(T("streaming.status.connecting", ["name": window.title]))
-    link.open(deviceId: deviceId, relayOnly: relayOnly)
+    peerIdentity = nil
+    link.open(deviceId: deviceId, relayOnly: relayOnly, retrust: retrust)
   }
 
   private var toastGeneration = 0

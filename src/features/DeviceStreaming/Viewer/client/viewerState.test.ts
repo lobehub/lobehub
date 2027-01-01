@@ -141,6 +141,8 @@ describe('toEndReason / toErrorCode', () => {
       'host_restarting',
       'host_start_failed',
       'host_stopped',
+      'identity_changed',
+      'identity_invalid',
       'local_network_denied',
       'not_personal',
       'peer_closed',

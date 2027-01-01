@@ -88,13 +88,73 @@ export default {
   'showcase.menu.ctaUpgrade': 'Upgrade',
   'showcase.toolbar.ctaCreate': 'Create cloud machine',
   'showcase.toolbar.ctaUpgrade': 'Get cloud machine',
+  'streaming.access.desc':
+    'Paired devices can view and control this computer at any time, with nobody here to allow it. Pairing shows the same six digits on both screens, so do it while both devices are at hand.',
+  'streaming.access.listFailed':
+    "Couldn't load this account's devices. Paired devices are still listed below.",
+  'streaming.access.noDevices': 'No other LobeHub desktop on this account yet.',
+  'streaming.access.noneBody':
+    'Pair one before you leave this computer, or nothing can reach it while nobody is here.',
+  'streaming.access.noneTitle': 'No device is paired yet.',
+  'streaming.access.offline': 'Offline. Pair when {{name}} is online.',
+  'streaming.access.pair': 'Pair…',
+  'streaming.access.paired': 'Paired',
+  'streaming.access.revoke': 'Revoke',
+  'streaming.access.revoked': 'Revoked. {{name}} will be asked next time.',
+  'streaming.access.simulators.desc':
+    'Devices of this account open the Simulators on this Mac without asking. A device whose key changed is still asked.',
+  'streaming.access.simulators.title': 'Simulators',
+  'streaming.access.title': 'Unattended Access',
+  'streaming.access.unattended': 'Unattended',
+  'streaming.access.unattendedTip':
+    'This device can view it with nobody there to allow it. Click to pair again.',
+  'streaming.access.unpaired': 'Not paired',
+  'streaming.pair.cancel': 'Cancel',
+  'streaming.pair.confirmNote':
+    'Once paired, {{name}} can view and control this computer at any time. You can revoke it under Unattended Access.',
+  'streaming.pair.confirmQuestion': 'Do these match the digits on {{name}}?',
+  'streaming.pair.connecting': 'Connecting to {{name}}…',
+  'streaming.pair.done': 'Done',
+  'streaming.pair.failed.cancelled': 'Nothing was saved.',
+  'streaming.pair.failed.denied': 'It was declined on {{name}}. Nothing was saved.',
+  'streaming.pair.failed.identityChanged':
+    '{{name}} proves a different identity than before. Compare the digits again from Remote view first, then pair.',
+  'streaming.pair.failed.noAnswer':
+    '{{name}} didn’t answer. Check that LobeHub there is up to date and online, or pair from {{name}}.',
+  'streaming.pair.failed.offline': '{{name}} is offline.',
+  'streaming.pair.failed.other': 'The connection didn’t complete. Nothing was saved; try again.',
+  'streaming.pair.failed.outdated':
+    'LobeHub on {{name}} is too old to pair. Update it, then try again.',
+  'streaming.pair.failed.title': 'Not paired',
+  'streaming.pair.failed.viewing': 'Close the remote view of {{name}} first, then pair.',
+  'streaming.pair.intro.host': '{{name}} shows six digits. Pair only if they match the ones here.',
+  'streaming.pair.intro.viewer':
+    'On {{name}}, check that it shows the same digits as here, then allow it there.',
+  'streaming.pair.match': 'They Match, Pair',
+  'streaming.pair.paired.host': '{{name}} can now view and control this computer with nobody here.',
+  'streaming.pair.paired.title': 'Paired with {{name}}',
+  'streaming.pair.paired.viewer':
+    'This device can now connect to {{name}} with nobody there to allow it.',
+  'streaming.pair.retry': 'Try Again',
+  'streaming.pair.title': 'Pair with {{name}}',
+  'streaming.pair.waitingConfirm': 'Waiting for {{name}} to confirm…',
+  'streaming.pair.waitingDevice': 'Waiting for {{name}}…',
+  'streaming.pairNudge.body':
+    'To reach this computer once you have left it, pair your other devices now. Both screens show the same six digits.',
+  'streaming.pairNudge.done': 'Done',
+  'streaming.pairNudge.later':
+    'You can pair later under Devices › this computer › Unattended Access.',
+  'streaming.pairNudge.title': 'This computer can be controlled remotely now',
   'streaming.access.accessibility.desc':
     'System Settings is open on {{name}}. Turn on LobeHub in the Accessibility list there, then try again.',
+  'streaming.access.consent.compareTitle': 'Compare the digits with {{name}}',
   'streaming.access.consent.expires': 'The request is declined after 30 seconds without an answer.',
   'streaming.access.consent.stepAllow':
-    'Click “Allow”. To skip this next time, click “Always Allow This Device”.',
+    'Allow it there. If it shows six digits, allow only when they match the ones here.',
+  'streaming.access.consent.stepCompare':
+    '{{name}} shows six digits. Allow there only if they match the ones here.',
   'streaming.access.consent.stepFind':
-    'On that computer, find the “Screen Streaming Request” window.',
+    'On that computer, find the LobeHub request from this device.',
   'streaming.access.consent.title': 'Allow viewing on {{name}}',
   'streaming.access.denied.desc':
     'The request was declined, or nobody answered within 30 seconds. Send it again, then click “Allow” on that computer.',
@@ -153,6 +213,10 @@ export default {
     "Remote view couldn't start on this computer. Update LobeHub and try again.",
   'streaming.ended.host_stopped':
     'Remote control on {{name}} stopped. It was turned off there, or the PC is restarting.',
+  'streaming.ended.identity_changed':
+    '{{name}} now proves its identity with a different key. If it was reinstalled, that is expected: compare the six digits on both screens to trust it again. Otherwise, someone may be pretending to be it.',
+  'streaming.ended.identity_invalid':
+    'The connection to {{name}} couldn’t prove who is on the other end, so it was closed. Try again later; if it keeps happening, something on the network may be tampering with it.',
   'streaming.ended.local_network_denied':
     "LobeHub can't reach your local network. If it's already on in System Settings → Privacy & Security → Local Network, restart LobeHub. Otherwise, turn it on there first.",
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
@@ -243,11 +307,29 @@ export default {
   'streaming.files.reveal': 'Show in Finder',
   'streaming.files.revealPc': 'Show in File Explorer',
   'streaming.files.title': 'File transfer',
+  'streaming.home.cancel': 'Cancel',
+  'streaming.home.noPicture': 'A picture shows here after the first session',
+  'streaming.home.pair': 'Pair…',
+  'streaming.home.pairCodeNote': 'Allow it on {{name}} when it shows these digits.',
+  'streaming.home.pairConnecting': 'Connecting to {{name}}…',
+  'streaming.home.pairFailedDenied': 'It was declined on {{name}}.',
+  'streaming.home.pairFailedIdentity':
+    "{{name}}'s identity key changed, so it can't pair from here. Check it in LobeHub's Devices page.",
+  'streaming.home.pairFailedOther':
+    "The pairing didn't finish. Try again while someone is at {{name}}.",
+  'streaming.home.pairFailedOutdated': 'Update LobeHub on {{name}}, then try again.',
+  'streaming.home.pairFailedTitle': "Couldn't pair with {{name}}",
+  'streaming.home.pairFailedViewing': 'Close the remote view of {{name}} first, then pair.',
+  'streaming.home.pairPairedNote':
+    'It opens from here with nobody there. Someone at {{name}} can revoke this under Unattended Access.',
+  'streaming.home.pairPairedTitle': 'Paired with {{name}}',
+  'streaming.home.pairTitle': 'Pair with {{name}}',
+  'streaming.home.pairWaiting': 'Waiting for {{name}}…',
+  'streaming.home.unattended': 'Unattended',
   'streaming.home.addComputer': 'Add Computer',
   'streaming.home.addComputerNote':
     "Install LobeHub on another Mac or Windows PC and sign in with the same account. It shows up here once it's online.",
   'streaming.home.apps': 'Apps',
-  'streaming.home.appsHint': 'Each app opens as its own Mac window',
   'streaming.home.appsOffline': "Offline · its apps open when it's back",
   'streaming.home.computers': 'Computers',
   'streaming.home.connecting': 'Connecting to LobeHub…',
@@ -261,7 +343,6 @@ export default {
   'streaming.home.lastConnectionRoute': 'Last time: {{route}}',
   'streaming.home.lastSeen': 'Offline · {{time}}',
   'streaming.home.loading': 'Loading your computers…',
-  'streaming.home.noApps': 'Apps you pop out of {{name}} show up here.',
   'streaming.home.noAppsYet':
     'No apps yet. Pop a window out of a computer and its app shows up here.',
   'streaming.home.noHostNote':
@@ -283,7 +364,6 @@ export default {
   'streaming.home.route.lan': 'Local network',
   'streaming.home.route.relay': 'Relay',
   'streaming.home.search': 'Search',
-  'streaming.home.showAppsInFinder': 'Show Apps in Finder',
   'streaming.home.signedOutNote':
     "LobeHub Remote shows the computers on your LobeHub account. Sign in there and they'll appear here.",
   'streaming.home.signedOutTitle': 'Sign in to LobeHub',
@@ -316,6 +396,10 @@ export default {
     'Allow each one once. It shows as Allowed here as soon as you do; LobeHub does not need to restart.',
   'streaming.hostPermissions.title': 'Remote view on this Mac',
   'streaming.hostPermissions.unavailable': 'Native streaming is not running on this Mac.',
+  'streaming.identity.retrust': 'Compare Digits and Trust Again',
+  'streaming.identity.unverified': 'Identity not verified',
+  'streaming.identity.unverifiedDesc':
+    '{{name}} runs an older LobeHub and can’t prove it is the device you think. You can view it this time, but it can’t allow this device from now on.',
   'streaming.keyboard.commandAsCtrl': 'Ctrl',
   'streaming.keyboard.commandAsWindows': 'Windows key',
   'streaming.keyboard.commandSends': '⌘ sends',
@@ -513,15 +597,6 @@ export default {
     'Allow LobeHub to use Input Monitoring and Accessibility so every shortcut, ⌘Tab and ⌘Space included, goes to {{name}}. LobeHub may need a restart afterwards.',
   'streaming.systemKeys.dismiss': 'Dismiss',
   'streaming.systemKeys.title': '⌘Tab and ⌘Space still act on this Mac',
-  'streaming.unattended.desc':
-    'You chose "Always allow" for these devices, so they view this desktop without asking. After you revoke one, it is asked again next time.',
-  'streaming.unattended.empty': 'None yet. Viewing this desktop asks every time.',
-  'streaming.unattended.grantedAt': 'Allowed {{time}}',
-  'streaming.unattended.loadFailed': 'Could not load the list',
-  'streaming.unattended.revoke': 'Revoke',
-  'streaming.unattended.revoked': 'Revoked. {{name}} will be asked next time.',
-  'streaming.unattended.title': 'Devices that view this Mac without asking',
-  'streaming.unattended.titlePc': 'Devices that view this PC without asking',
   'streaming.unlock.notAllowed':
     'This Mac can’t be unlocked from here. Allow viewing its desktop, and allow LobeHub under Privacy & Security → Accessibility on that Mac.',
   'streaming.unlock.placeholder': 'Login password of {{name}}',

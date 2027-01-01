@@ -35,16 +35,29 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     var hasRelay = false
     var localNetworkBlocked = false
     var relays: TurnRelays?
+    var identity: SessionIdentityGate
 
-    init(id: String, peer: String, rtc: PublisherSession) {
-      self.id = id; self.peer = peer; self.rtc = rtc
+    init(id: String, peer: String, rtc: PublisherSession, identity: SessionIdentityGate) {
+      self.id = id; self.peer = peer; self.rtc = rtc; self.identity = identity
       startedAt = (Date().timeIntervalSince1970 * 1000).rounded()
     }
   }
 
   public var onChange: (@Sendable () -> Void)?
-  /// Whether this viewer may see the desktop (the app asks, or knows the viewer).
-  public var requestConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ credential: String?) async -> ConsentResult)?
+  /// Whether this viewer may see the desktop (the app asks, or knows the viewer). `onCode`: the person
+  /// here compares the six digits, so the viewer shows its own.
+  public var requestConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ credential: String?,
+                                         _ identity: ConsentIdentity, _ onCode: @escaping @Sendable () -> Void) async -> ConsentResult)?
+  /// Whether this viewer may see this Mac's Simulators (the app asks, or knows the viewer); nil: no
+  /// one is asked, as before Simulator consent.
+  public var requestSimulatorConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ identity: ConsentIdentity,
+                                                  _ showCode: @escaping @Sendable () -> Void) async -> Bool)?
+  /// Whether this viewer, which only pairs, is allowed from now on (the app asks with the digits);
+  /// nil: pairing is refused.
+  public var requestPairConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ identity: ConsentIdentity,
+                                             _ showCode: @escaping @Sendable () -> Void) async -> ConsentResult)?
+  /// Signs this Mac's offers and keeps the viewers' keys; nil streams unsigned, as before identities.
+  public weak var identity: (any StreamIdentityAuthority)?
   public var log: (@Sendable (String) -> Void)?
   /// A session ended and its publisher and PeerConnection are closed.
   public var onClosed: (@Sendable (String) -> Void)?
@@ -119,6 +132,17 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     guard let session = sessions[message.sessionId], session.peer == message.fromDeviceId else { return }
     switch message.kind {
     case "offer", "answer":
+      switch session.identity.check(message.payload) {
+      case .invalid:
+        finish(session, reason: "identity_invalid", notifyPeer: true)
+        return
+      case .stoppedSigning:
+        finish(session, reason: "identity_changed", notifyPeer: true)
+        return
+      case let .accepted(identity):
+        // A viewer whose key changed goes on: the consent dialog warns, its credential no longer works.
+        if case .verified = identity {} else { log?("stream session \(session.id): viewer identity \(identity.status)") }
+      }
       if let sdp = message.payload?["sdp"]?.string { session.rtc.setRemoteDescription(sdp: sdp, type: message.kind) }
     case "candidate":
       if let candidate = message.payload?["candidate"]?.string, let mid = message.payload?["mid"]?.string {
@@ -131,6 +155,13 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   }
 
   private func start(_ open: StreamSignalDelivery) {
+    // Nobody can sign while the app is away: the viewer tries again in a moment.
+    if let identity, !identity.appPresent {
+      log?("stream session \(open.sessionId): refused, the app is away")
+      send(StreamSignal(kind: "reject", payload: .object(["reason": .string("publisher_app_away")]),
+                        sessionId: open.sessionId, targetDeviceId: open.fromDeviceId))
+      return
+    }
     // TURN over TLS and UDP behind loopback tunnels; libjuice cannot speak TLS itself.
     let relays = TurnRelays.prepare(open.iceServers ?? [])
     let servers = relays.servers
@@ -141,7 +172,9 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
                         sessionId: open.sessionId, targetDeviceId: open.fromDeviceId))
       return
     }
-    let session = Session(id: open.sessionId, peer: open.fromDeviceId, rtc: rtc)
+    let gate = SessionIdentityGate(sessionId: open.sessionId, peer: open.fromDeviceId, role: .publisher,
+                                   authority: identity, queue: queue, send: send)
+    let session = Session(id: open.sessionId, peer: open.fromDeviceId, rtc: rtc, identity: gate)
     session.relays = relays
     session.hasRelay = open.relayUnavailable != true && servers.contains { $0.kind != .stun }
     sessions[session.id] = session
@@ -149,15 +182,15 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
 
     let sessionId = session.id, peer = session.peer
     let interfaces = rtc.interfaces
-    rtc.onLocalDescription = { [send] sdp, type in
+    rtc.onLocalDescription = { [queue] sdp, type in
       let sdp = interfaces.preferEthernet(sdp: sdp)
-      send(StreamSignal(kind: type == "offer" ? "offer" : "answer",
-                        payload: .object(["sdp": .string(sdp), "type": .string(type)]), sessionId: sessionId, targetDeviceId: peer))
+      queue.async { gate.sendDescription(sdp: sdp, type: type) }
     }
-    rtc.onLocalCandidate = { [send] candidate, mid in
+    rtc.onLocalCandidate = { [queue] candidate, mid in
       let candidate = interfaces.preferEthernet(candidate: candidate)
-      send(StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]),
-                        sessionId: sessionId, targetDeviceId: peer))
+      let signal = StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]),
+                                sessionId: sessionId, targetDeviceId: peer)
+      queue.async { gate.sendCandidate(signal) }
     }
     rtc.onState = { [weak self] state in self?.queue.async { self?.stateChanged(sessionId, state) } }
 
@@ -169,8 +202,27 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     let ask = requestConsent
     options.requestConsent = { viewerName, credential in
       guard let ask else { return ConsentAnswer(granted: false) }
-      let result = await ask(peer, viewerName, credential)
+      let result = await ask(peer, viewerName, credential, ConsentIdentity(status: "unsigned"), {})
       return ConsentAnswer(granted: result.granted, credential: result.credential)
+    }
+    options.requestConsentWith = { [queue] request in
+      guard let ask else { return ConsentAnswer(granted: false) }
+      let identity = queue.sync { gate.consentIdentity(confirmCode: request.confirmCode) }
+      let result = await ask(peer, request.viewerName, request.credential, identity, request.showCode)
+      return ConsentAnswer(granted: result.granted, credential: result.credential)
+    }
+    if let askPair = requestPairConsent {
+      options.requestPairConsent = { [queue] viewerName, showCode in
+        let identity = queue.sync { gate.consentIdentity(confirmCode: false) }
+        let result = await askPair(peer, viewerName, identity, showCode)
+        return ConsentAnswer(granted: result.granted, credential: result.credential)
+      }
+    }
+    if let askSimulators = requestSimulatorConsent {
+      options.requestSimulatorConsent = { [queue] viewerName, showCode in
+        let identity = queue.sync { gate.consentIdentity(confirmCode: false) }
+        return await askSimulators(peer, viewerName, identity, showCode)
+      }
     }
     let previous = options.onPublishing
     options.onPublishing = { [weak self] viewerName, source in

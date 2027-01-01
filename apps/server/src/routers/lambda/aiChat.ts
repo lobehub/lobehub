@@ -184,8 +184,7 @@ export const aiChatRouter = router({
     let data: unknown;
     try {
       const scenario = input.tracing?.scenario;
-      const taskKey =
-        typeof scenario === 'string' ? PERSONAL_MODEL_TASKS[scenario] : undefined;
+      const taskKey = typeof scenario === 'string' ? PERSONAL_MODEL_TASKS[scenario] : undefined;
       const { model, provider } = taskKey
         ? await resolveWorkspaceModel({
             db: ctx.serverDB,

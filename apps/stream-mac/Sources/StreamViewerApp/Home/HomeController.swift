@@ -22,13 +22,21 @@ public final class HomeController: NSObject {
     self.socketPath = socketPath
     self.hostWait = hostWait
     super.init()
-    window = HomeWindow(actions: HomeActions(
+    var actions = HomeActions(
       openDesktop: { [weak self] in self?.open($0, rdp: false) },
       highPerformance: { [weak self] in self?.open($0, rdp: true) },
       openApp: { url in NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) },
       openLobeHub: { [weak self] in self?.openLobeHub() },
-      showAppsFolder: { NSWorkspace.shared.activateFileViewerSelecting([ProxyAppScan.defaultRoot]) },
-      retry: { [weak self] in self?.retry() }))
+      retry: { [weak self] in self?.retry() })
+    actions.pair = { [weak self] device in
+      guard let link = self?.link else {
+        self?.window.showPairState(HomePairState(deviceId: device.id, stage: "failed", reason: "no_app"))
+        return
+      }
+      link.startPair(deviceId: device.id)
+    }
+    actions.cancelPair = { [weak self] in self?.link?.cancelPair(sessionId: $0) }
+    window = HomeWindow(actions: actions)
     let center = NSWorkspace.shared.notificationCenter
     for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
       observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.rebuild() })
@@ -45,6 +53,11 @@ public final class HomeController: NSObject {
   }
 
   public func reopen() { window.show() }
+
+  #if LOBEHUB_TEST_HOOKS
+  /// Screenshots: the pair sheet at `state`.
+  public func previewPair(_ state: HomePairState) { window.previewPair(state) }
+  #endif
 
   /// For a run without a helper (development screenshots): the list as given, on tab `tab`.
   public func show(devices: [HomeDevice]?, signedIn: Bool?, tab: Int = 0, status: HomeStatus = .live) {
@@ -96,6 +109,11 @@ public final class HomeController: NSObject {
         guard let self else { return }
         self.link = nil
         self.connect(launching: false)
+      }
+    }
+    link.onPairState = { [weak self] deviceId, sessionId, stage, code, reason in
+      DispatchQueue.main.async {
+        self?.window.showPairState(HomePairState(deviceId: deviceId, sessionId: sessionId, stage: stage, code: code, reason: reason))
       }
     }
     link.subscribeHome()

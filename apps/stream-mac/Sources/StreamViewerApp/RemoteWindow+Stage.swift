@@ -14,6 +14,7 @@ extension RemoteWindow {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
       })
     }
+    if reason == "identity_changed" { actions.append(retrustAction()) }
     let closePrimary = actions.isEmpty
     let details = Self.endedDetails(reason, sessionId: sessionId, deviceId: deviceId, name: window.title, at: Date())
     actions.append(.init(title: T("streaming.ended.copyDetails")) {
@@ -74,8 +75,8 @@ extension RemoteWindow {
   /// rest come from the gateway and the other computer. All are worded in streaming.ended.*.
   static let endsTheMacReports = [
     "app_gone", "app_quit", "connect_timeout", "connection_failed", "connection_lost", "disconnected_on_host",
-    "helper_gone", "host_restarting", "local_network_denied", "peer_closed", "peer_local_network_denied",
-    "publisher_failed", "replaced", "viewer_closed", "viewer_failed",
+    "helper_gone", "host_restarting", "identity_changed", "identity_invalid", "local_network_denied", "peer_closed",
+    "peer_local_network_denied", "publisher_failed", "replaced", "viewer_closed", "viewer_failed",
   ]
 
   static func endedCard(_ reason: String?, sessionId: String?, name: String,
