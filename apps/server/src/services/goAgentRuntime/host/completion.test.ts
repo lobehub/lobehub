@@ -16,7 +16,7 @@ import { scheduleVerifyOnCompletion } from '@/server/services/verify/completionD
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
-import { clean, deployment, ids, scope, seed } from './host.testHelper';
+import { clean, cleanOnceBeforeCases, deployment, ids, scope, seed } from './host.testHelper';
 import { TurnEvents } from './turnEvents';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
@@ -121,6 +121,7 @@ async function finish(reason: string, status = 'done') {
 }
 const cards = () => db.select().from(messages).where(eq(messages.role, 'verify'));
 
+cleanOnceBeforeCases(db);
 beforeEach(() => {
   vi.clearAllMocks();
 });
