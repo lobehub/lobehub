@@ -48,7 +48,7 @@ VideoEncoder::VideoEncoder(EncoderConfig config, FrameSink sink)
 VideoEncoder::~VideoEncoder() { Close(); }
 
 bool VideoEncoder::EnsureSession(int width, int height) {
-  if (session_ && width == width_ && height == height_) return true;
+  if (!restartRequested_.exchange(false) && session_ && width == width_ && height == height_) return true;
   DestroySessionLocked();
 
   NSMutableDictionary *spec = [@{
@@ -147,9 +147,15 @@ void VideoEncoder::OutputCallback(void *refcon, void *frameRefcon, OSStatus stat
 
 void VideoEncoder::HandleOutput(double captureUs, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sample) {
   inFlight_.fetch_sub(1);
-  if (status != noErr || !sample || (flags & kVTEncodeInfo_FrameDropped)) {
+  // A rate-control skip creates no missing reference at the decoder. Forcing an IDR here
+  // spends the remaining budget on large frames and can keep the encoder dropping indefinitely.
+  if (status == noErr && (flags & kVTEncodeInfo_FrameDropped)) {
+    dropped_.fetch_add(1);
+    return;
+  }
+  if (status != noErr || !sample) {
     outputErrors_.fetch_add(1);
-    lastErrorStatus_.store(status != noErr ? (int)status : (flags & kVTEncodeInfo_FrameDropped) ? 1 : 2);
+    lastErrorStatus_.store(status != noErr ? (int)status : 2);
     // A gap in the stream: the receiver can only resume from a keyframe.
     forceKeyframe_.store(true);
     return;

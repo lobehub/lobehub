@@ -33,7 +33,7 @@ public final class ViewerSession: @unchecked Sendable {
   public var onControl: (@Sendable (ControlMessage) -> Void)?
   /// The control channel opened: the first moment a hello can reach the publisher.
   public var onControlOpen: (@Sendable () -> Void)?
-  /// The round trip measured by the last pong, about once a second (the stats panel's `net`).
+  /// The round trip measured by the last pong, about once a second.
   public var onRtt: (@Sendable (Double) -> Void)?
   public var onClipboard: (@Sendable (Data, _ binary: Bool) -> Void)?
   public var onRdpAvailable: (@Sendable (Bool) -> Void)?
@@ -57,6 +57,20 @@ public final class ViewerSession: @unchecked Sendable {
   private var streams: [UInt64: VideoStream] = [:]
   private var keyframeRequestMs: [UInt32: Double] = [:]
   private let stats = ReceiveStats()
+
+  /// All video SSRCs share congestion control. Sample its inputs without draining the NACK
+  /// tracker a second time. Sequence gaps include packets recovered later.
+  public struct Reception: Sendable {
+    public fileprivate(set) var packets = 0, gaps = 0, nacks = 0, dropped = 0
+    public fileprivate(set) var peakRiseMs = 0.0
+  }
+  private var reception = Reception()
+
+  /// Called on the viewer queue at each pong.
+  public func takeReception() -> Reception {
+    defer { reception = Reception() }
+    return reception
+  }
   private var lastVideoSsrc: UInt32?
   /// Per audio SSRC: the main sound and each app's keep their own order.
   private var audioOrder: [UInt32: (Unwrapper, Int64)] = [:]
@@ -159,11 +173,13 @@ public final class ViewerSession: @unchecked Sendable {
   public var filesOpen: Bool { withViewer { lsv_channel_open($0, LSP_CHANNEL_FILES) } ?? false }
 
   /// The kind of path ICE settled on, once it has.
-  public var link: StreamLink? {
-    withViewer { viewer -> StreamLink? in
+  public var link: StreamLink? { selectedPair?.link }
+
+  public var selectedPair: (link: StreamLink, local: String, remote: String)? {
+    withViewer { viewer -> (link: StreamLink, local: String, remote: String)? in
       var local = [CChar](repeating: 0, count: 512), remote = [CChar](repeating: 0, count: 512)
       guard lsv_selected_pair(viewer, &local, local.count, &remote, remote.count) == 0 else { return nil }
-      return LinkClass.classify(local: String(cString: local), remote: String(cString: remote))
+      return LinkClass.selectedPair(local: String(cString: local), remote: String(cString: remote))
     } ?? nil
   }
 
@@ -250,7 +266,11 @@ public final class ViewerSession: @unchecked Sendable {
     if main { lastVideoSsrc = packet.ssrc }
     stats.onPacket(bytes: data.count)
     stream!.nack.onPacket(packet.sequence)
-    deliver(stream!, stream!.assembler.push(packet, nowMs: now), now)
+    let assembler = stream!.assembler
+    let before = assembler.droppedFrames
+    let units = assembler.push(packet, nowMs: now)
+    reception.dropped += assembler.droppedFrames - before
+    deliver(stream!, units, now)
   }
 
   private func onAudioRtp(_ data: Data) {
@@ -301,13 +321,19 @@ public final class ViewerSession: @unchecked Sendable {
     for (_, stream) in streams {
       let missing = stream.nack.due(nowMs: now, rttMs: max(20, rttMs))
       if !missing.isEmpty { sendRtcp(Rtcp.genericNack(sender: Self.viewerSsrc, media: stream.ssrc, sequences: missing)) }
-      deliver(stream, stream.assembler.expire(nowMs: now, maxWaitMs: maxWait).units, now)
+      reception.nacks += missing.count
+      let expired = stream.assembler.expire(nowMs: now, maxWaitMs: maxWait)
+      reception.dropped += expired.dropped
+      deliver(stream, expired.units, now)
     }
   }
 
   private func sendStats() {
     for (_, stream) in streams { stats.addLost(stream.nack.takeDetected()) }
     let report = stats.report(nowMs: Self.nowMs())
+    reception.gaps += report.lost
+    reception.packets += report.receivedPackets
+    reception.peakRiseMs = max(reception.peakRiseMs, report.delayGradientMs)
     if let data = try? JSONEncoder().encode(report) { send(LSP_CHANNEL_STATS, data, binary: false) }
   }
 

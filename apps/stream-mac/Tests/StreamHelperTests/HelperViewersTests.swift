@@ -7,6 +7,34 @@ import StreamProtocol
 import Testing
 @testable import StreamHelper
 
+@Test func viewerGetsBothIceEndpointsBeforeOpeningCapture() async throws {
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "test.app")))
+  defer { app.close() }
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  try await eventually(5) {
+    received.messages.contains { $0.type == "stats" && $0.network?.local == "127.0.0.1" && $0.network?.remote == "127.0.0.1" }
+  }
+}
+
 @Test func aViewerAppOpensAnotherMacAndGetsItsDesktop() async throws {
   let relay = FakeRelay()
   let viewers = HelperViewers(send: { relay.fromViewer($0) })
@@ -35,6 +63,12 @@ import Testing
   try await eventually(10) { received.messages.contains { $0.type == "control" && String(data: $0.message!.data, encoding: .utf8)!.contains("sources") } }
   app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"select","source":{"kind":"display"}}"#.utf8))).frame())
   try await eventually(15) { received.keyframes > 0 }
+  try await eventually(5) {
+    received.messages.contains {
+      guard let data = $0.message?.data, case let .encoder(report) = StreamProtocol.parseControl(data) else { return false }
+      return report.video != nil && report.ceiling != nil
+    }
+  }
   #expect(received.messages.contains { $0.type == "state" && $0.state == "connected" })
   #expect(received.messages.contains { $0.type == "link" })
 

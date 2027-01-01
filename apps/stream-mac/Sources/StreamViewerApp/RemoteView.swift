@@ -109,6 +109,18 @@ public final class RemoteView: NSView {
   }
 
   let display = AVSampleBufferDisplayLayer()
+
+  /// AVFoundation decodes asynchronously. Enqueued frames alone cannot tell us about playback drops.
+  func readPlayback(_ completion: @escaping @MainActor (StreamStats.Playback?) -> Void) {
+    guard #available(macOS 14.4, *) else { completion(nil); return }
+    display.sampleBufferRenderer.loadVideoPerformanceMetrics { metrics in
+      let sample = metrics.map {
+        StreamStats.Playback(total: $0.totalNumberOfFrames, dropped: $0.numberOfDroppedFrames,
+                             corrupt: $0.numberOfCorruptedFrames)
+      }
+      DispatchQueue.main.async { completion(sample) }
+    }
+  }
   /// The last picture, blurred and stretched to fill, over the stream while the window takes a new
   /// source's shape: no black bars while it resizes, whatever the new stream sends first.
   private let cover = CALayer()

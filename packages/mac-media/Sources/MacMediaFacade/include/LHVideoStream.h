@@ -58,11 +58,15 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 - (void)requestKeyframe;
 - (void)resizeWindowToWidth:(NSInteger)width height:(NSInteger)height completion:(void (^)(BOOL))completion
     NS_SWIFT_NAME(resizeWindow(width:height:completion:));
+/** Re-encode the latest picture with fresh rate control, keeping the capture running. */
+- (void)refreshEncoder;
 - (void)setBitrate:(NSInteger)bitsPerSecond;
 /** Stops capture and drains the encoder; no callback runs after it returns. */
 - (void)close;
 
+@property(nonatomic, readonly) NSInteger encoderInputs;
 @property(nonatomic, readonly) NSInteger encoderDropped;
+@property(nonatomic, readonly) NSInteger encoderOutputErrors;
 /** 20 ms Opus packets encoded from what the Mac plays (given onAudio). */
 @property(nonatomic, readonly) NSInteger audioPackets;
 @end

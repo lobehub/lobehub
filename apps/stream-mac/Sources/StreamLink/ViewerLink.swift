@@ -152,6 +152,14 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var y: Double?
   /// stats (helper → app): the stream's round trip, milliseconds.
   public var rttMs: Double?
+  /// Local IPC only. These addresses describe the selected ICE pair as seen by the viewer.
+  public var network: Network?
+  public struct Network: Codable, Equatable, Sendable {
+    public var local, remote, networkType: String?
+    public var packets = 0, gaps = 0, nacks = 0, dropped = 0
+    public var peakRiseMs = 0.0
+    public init() {}
+  }
   /// system-keys: app → helper, whether the window in front wants the system shortcuts, and the
   /// viewer's process they go to; helper → app, whether it has them, else `missing`.
   public var taken: Bool?

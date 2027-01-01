@@ -616,12 +616,23 @@ public final class DesktopPublisher: @unchecked Sendable {
   private func onStats(_ report: StatsReport) {
     guard active != nil || !windowStreams.isEmpty else { return }
     let now = DispatchTime.now().uptimeNanoseconds.ms
-    let bitrate = aimd.update(CongestionSignal(report), nowMs: now)
-    // With windows streamed beside it, the budget is shared by focus.
-    if windowStreams.isEmpty { active?.capture.setBitrate(bitrate) } else { windowStreams.setTotal(bitrate) }
+    let capture = active?.capture as? ScreenCapture
+    // The feedback covers every SSRC. Only compare it with one encoder when it is the sole source.
+    let desktop = active?.source.kind == .display || active?.source.kind == .window
+    let bytes = link == .lan && desktop && windowStreams.isEmpty ? capture?.takeFeedbackBytes() : nil
+    let action = aimd.update(report, lanDesktopBytes: bytes, nowMs: now)
+    if windowStreams.isEmpty {
+      active?.capture.setBitrate(action.bitrate)
+      if action.refresh { capture?.refreshEncoder() }
+    } else {
+      windowStreams.setTotal(action.bitrate)
+    }
     guard now - lastEncoderReportMs >= Self.encoderReportMs else { return }
     lastEncoderReportMs = now
-    session.sendControl(.encoder(.init(bitrate: aimd.current, link: link)))
+    var report = aimd.report(link: link, nowMs: now)
+    if let pair = session.selectedPair { report.networkType = session.interfaces[pair.local] }
+    report.video = capture?.takeVideoStats()
+    session.sendControl(.encoder(report))
   }
 
   private func applyInput(_ message: InputMessage) {

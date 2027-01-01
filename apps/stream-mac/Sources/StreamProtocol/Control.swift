@@ -159,6 +159,29 @@ public enum ControlMessage: Equatable, Sendable {
   public struct EncoderReport: Codable, Equatable, Sendable {
     public var bitrate: Int
     public var link: StreamLink?
+    /// Optional for older peers. The budget is session-wide, the video sample is the main source.
+    public var ceiling: Int?
+    public var networkType: String?
+    public var lastCut: Cut?
+    public var recoverySecondsAgo: Int?
+    public var video: Video?
+    public struct Cut: Codable, Equatable, Sendable {
+      public var secondsAgo: Int
+      public var gapPercent, riseMs: Double?
+      public init(secondsAgo: Int, gapPercent: Double?, riseMs: Double?) {
+        self.secondsAgo = secondsAgo; self.gapPercent = gapPercent; self.riseMs = riseMs
+      }
+    }
+    public struct Video: Codable, Equatable, Sendable {
+      public var inputFps, outputFps, outputBps, skipped, errors, keyframes: Int
+      public var captureToOutputMs: Double?
+      public init(inputFps: Int, outputFps: Int, outputBps: Int, skipped: Int, errors: Int, keyframes: Int,
+                  captureToOutputMs: Double?) {
+        self.inputFps = inputFps; self.outputFps = outputFps; self.outputBps = outputBps
+        self.skipped = skipped; self.errors = errors; self.keyframes = keyframes
+        self.captureToOutputMs = captureToOutputMs
+      }
+    }
     public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
   }
   public struct Consent: Codable, Equatable, Sendable {
