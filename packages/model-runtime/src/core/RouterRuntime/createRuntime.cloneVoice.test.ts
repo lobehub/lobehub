@@ -231,6 +231,84 @@ describe('RouterRuntime cloneVoice', () => {
     });
   });
 
+  it('routes apiType qwen through Qwen3-TTS worker for both cloneVoice and textToSpeech with attempt identity', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            demo_audio: 'data:audio/mpeg;base64,SUQz',
+            model: 'qwen3-tts-1.7b',
+            name: 'QwenHero',
+            voice_id: 'qwen3_voice_99',
+          }),
+          { headers: { 'content-type': 'application/json' }, status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(audio, { headers: { 'content-type': 'audio/mpeg' }, status: 200 }),
+      );
+
+    const Router = createRouterRuntime({
+      id: 'lobehub',
+      routers: [
+        {
+          apiType: 'qwen',
+          id: 'qwen3-tts',
+          models: ['qwen3-tts-1.7b'],
+          options: {
+            apiKey: 'qwen3-worker-key',
+            baseURL: 'https://qwen3.worker.example/v1',
+            id: 'qwen3-modal-1',
+          },
+        },
+      ],
+    });
+
+    const onCloneUsage = vi.fn();
+    const runtime = new Router({});
+    const cloned = await runtime.cloneVoice!(
+      {
+        audio,
+        fileName: 'ref.mp3',
+        mimeType: 'audio/mpeg',
+        model: 'qwen3-tts-1.7b',
+        name: 'QwenHero',
+        normalizeVolume: true,
+        removeBackgroundNoise: true,
+        text: '你好',
+      },
+      { onUsage: onCloneUsage },
+    );
+
+    expect(cloned).toMatchObject({
+      demoAudio: 'data:audio/mpeg;base64,SUQz',
+      model: 'qwen3-tts-1.7b',
+      name: 'QwenHero',
+      voiceId: 'qwen3_voice_99',
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://qwen3.worker.example/v1/voices/clone');
+    expect(onCloneUsage).toHaveBeenCalledWith(expect.objectContaining({ inputCharacters: 2 }), {
+      routeAttempt: expect.objectContaining({ channelId: 'qwen3-modal-1', routerId: 'qwen3-tts' }),
+    });
+
+    const onTtsUsage = vi.fn();
+    const synth = await runtime.textToSpeech!(
+      {
+        input: '测试语音',
+        model: 'qwen3-tts-1.7b',
+        voice: cloned.voiceId,
+      },
+      { onUsage: onTtsUsage },
+    );
+
+    expect(new Uint8Array(synth.audio)).toEqual(audio);
+    expect(String(fetchMock.mock.calls[1][0])).toBe('https://qwen3.worker.example/v1/audio/speech');
+    expect(onTtsUsage).toHaveBeenCalledWith(expect.objectContaining({ inputCharacters: 4 }), {
+      routeAttempt: expect.objectContaining({ channelId: 'qwen3-modal-1', routerId: 'qwen3-tts' }),
+    });
+  });
+
   it('throws CapabilityNotSupported when no channel supports voice cloning', async () => {
     const Router = createRouterRuntime({
       id: 'lobehub',

@@ -78,7 +78,9 @@ export interface TTSCloneVoiceRequest {
   mimeType?: string;
   model?: string;
   name: string;
+  normalizeVolume?: boolean;
   provider: string;
+  removeBackgroundNoise?: boolean;
   text?: string;
   voiceId?: string;
 }
@@ -371,6 +373,8 @@ export class TTSService {
           mimeType: request.mimeType,
           model,
           name,
+          normalizeVolume: request.normalizeVolume,
+          removeBackgroundNoise: request.removeBackgroundNoise,
           text: request.text,
           voiceId: request.voiceId,
         },

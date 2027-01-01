@@ -67,6 +67,10 @@ export interface CloneVoicePayload {
   model?: string;
   /** Human-readable name for the cloned voice. */
   name: string;
+  /** Normalize reference audio loudness before cloning when supported by the provider. */
+  normalizeVolume?: boolean;
+  /** Remove background noise / BGM from the reference clip when supported by the provider. */
+  removeBackgroundNoise?: boolean;
   /** Optional transcript or preview text for providers that support it. */
   text?: string;
   /** Optional caller-chosen voice id for providers that accept one (e.g. MiniMax). */

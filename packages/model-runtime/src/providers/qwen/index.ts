@@ -6,6 +6,7 @@ import { resolveParameters } from '../../core/parameterResolver';
 import { QwenAIStream } from '../../core/streams';
 import { stripBaseURLPath } from '../../utils/baseURL';
 import { processMultiProviderModelList } from '../../utils/modelParse';
+import { cloneQwenVoice } from './cloneVoice';
 import { createQwenImage } from './createImage';
 import { COMPATIBLE_MODE_PATH, createQwenVideo } from './createVideo';
 import { isThinkingForcedQwenModel, supportsPreserveThinkingParam } from './modelId';
@@ -143,6 +144,7 @@ export const params = {
     },
     handleStream: QwenAIStream,
   },
+  cloneVoice: cloneQwenVoice,
   createImage: createQwenImage,
   debug: {
     chatCompletion: () => process.env.DEBUG_QWEN_CHAT_COMPLETION === '1',

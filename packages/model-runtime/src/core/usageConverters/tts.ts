@@ -32,6 +32,14 @@ const MINIMAX_SPEECH_MODEL_PATTERN = /^(?:minimax\/)?speech-/i;
 export const isMiniMaxSpeechModel = (model?: string) =>
   !!model && MINIMAX_SPEECH_MODEL_PATTERN.test(model);
 
+const QWEN3_SPEECH_MODEL_PATTERN = /^(?:qwen\/)?qwen3-tts/i;
+
+/**
+ * Whether a model id names a Qwen3-TTS speech model (`qwen3-tts-1.7b` or `qwen/qwen3-tts-1.7b`).
+ */
+export const isQwen3SpeechModel = (model?: string) =>
+  !!model && QWEN3_SPEECH_MODEL_PATTERN.test(model);
+
 /**
  * Fish Audio bills per million UTF-8 bytes, so a Han character costs three times a Latin
  * letter. Gateways that resell these models (e.g. OpenRouter `fish-audio/s2.1-pro`) bill the
