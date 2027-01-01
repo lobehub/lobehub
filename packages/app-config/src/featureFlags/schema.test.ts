@@ -505,7 +505,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       market: true,
       speech_to_text: true,
       changelog: false,
-      api_key_manage: false,
       cloud_promotion: true,
       commercial_hide_github: false,
       commercial_hide_docs: true,
@@ -518,7 +517,7 @@ describe('mapFeatureFlagsEnvToState', () => {
       showProvider: true,
       showOpenAIApiKey: true,
       showOpenAIProxyUrl: false,
-      showApiKeyManage: false,
+      showApiKeyManage: true,
       showAiImage: true,
       showChangelog: false,
       enableCheckUpdates: true,
@@ -630,5 +629,16 @@ describe('retired webhook flag', () => {
     const stale = FeatureFlagsSchema.parse({ webhook: ['u1'] });
     expect(stale).toEqual({});
     expect(mapFeatureFlagsEnvToState(stale, 'u2').enableWebhook).toBe(true);
+  });
+});
+
+describe('retired api_key_manage flag', () => {
+  it('always reports API key management as on for released clients that still read the flag', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'u1').showApiKeyManage).toBe(true);
+
+    // A value published before the flag was retired no longer decides anything
+    const stale = FeatureFlagsSchema.parse({ api_key_manage: false });
+    expect(stale).toEqual({});
+    expect(mapFeatureFlagsEnvToState(stale, 'u1').showApiKeyManage).toBe(true);
   });
 });
