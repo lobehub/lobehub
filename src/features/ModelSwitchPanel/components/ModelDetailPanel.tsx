@@ -13,7 +13,7 @@ import {
   Tooltip,
 } from '@lobehub/ui';
 import { ArrowDownToDot, ArrowUpFromDot, CircleFadingArrowUp } from 'lucide-react';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -213,6 +213,223 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
         ),
     });
 
+    const sections: ReactNode[] = [];
+
+    // Benchmarks
+    if (hasRating) {
+      sections.push(
+        <AccordionItem key="rating" value="rating">
+          <AccordionHeader>
+            <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
+              <Flexbox horizontal align={'center'} gap={8}>
+                <SectionAccent color={cssVar.magenta} />
+                <span className={styles.titleText}>{t('ModelSwitchPanel.detail.rating')}</span>
+              </Flexbox>
+            </AccordionTrigger>
+          </AccordionHeader>
+          <AccordionPanel>
+            <Flexbox gap={4}>
+              {ratedDimensions.length >= RADAR_MIN_DIMENSIONS ? (
+                <Tooltip title={t('ModelSwitchPanel.detail.rating.clickHint')}>
+                  <div
+                    className={styles.radarClickable}
+                    role={'button'}
+                    tabIndex={0}
+                    onClick={() => {
+                      if (provider) openBenchmarkModal({ modelId: model.id, provider });
+                    }}
+                  >
+                    <ModelRatingRadar dimensions={ratingDimensions} />
+                  </div>
+                </Tooltip>
+              ) : (
+                <Flexbox gap={4}>
+                  {ratedDimensions.map((dimension) => (
+                    <Flexbox
+                      horizontal
+                      align={'center'}
+                      className={styles.row}
+                      justify={'space-between'}
+                      key={dimension.key}
+                    >
+                      <span>{dimension.label}</span>
+                      <Tooltip title={dimension.tooltip}>
+                        {dimension.sourceUrl ? (
+                          <a
+                            className={styles.ratingScoreLink}
+                            href={dimension.sourceUrl}
+                            rel={'noreferrer'}
+                            target={'_blank'}
+                          >
+                            {dimension.score}
+                          </a>
+                        ) : (
+                          <span className={styles.ratingScoreLink}>{dimension.score}</span>
+                        )}
+                      </Tooltip>
+                    </Flexbox>
+                  ))}
+                </Flexbox>
+              )}
+            </Flexbox>
+          </AccordionPanel>
+        </AccordionItem>,
+      );
+    }
+
+    // Context Length
+    if (contextWindowLabel) {
+      sections.push(
+        <AccordionItem disabled key="context" value="context">
+          <AccordionHeader style={{ paddingBlock: 6, paddingInline: 8 }}>
+            <Flexbox horizontal align={'center'} flex={1} gap={8}>
+              <SectionAccent color={cssVar.blue} />
+              <span className={styles.titleText}>{t('ModelSwitchPanel.detail.context')}</span>
+            </Flexbox>
+            <span className={styles.actionText}>{contextWindowLabel}</span>
+          </AccordionHeader>
+        </AccordionItem>,
+      );
+    }
+
+    // Abilities
+    if (hasAbilities) {
+      sections.push(
+        <AccordionItem key="abilities" value="abilities">
+          <AccordionHeader>
+            <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
+              <Flexbox horizontal align={'center'} gap={8}>
+                <SectionAccent color={cssVar.purple} />
+                <span className={styles.titleText}>{t('ModelSwitchPanel.detail.abilities')}</span>
+              </Flexbox>
+            </AccordionTrigger>
+            {!isAbilitiesExpanded && (
+              <Flexbox horizontal gap={2}>
+                {enabledAbilities.map((ability) => (
+                  <Tag
+                    color={ability.color}
+                    key={ability.key}
+                    style={{ borderRadius: 4, minWidth: 0, padding: '0 4px' }}
+                  >
+                    <Icon icon={ability.icon} style={{ fontSize: 12 }} />
+                  </Tag>
+                ))}
+              </Flexbox>
+            )}
+          </AccordionHeader>
+          <AccordionPanel>
+            <Flexbox gap={4}>
+              {enabledAbilities.map((ability) => (
+                <Flexbox
+                  horizontal
+                  align={'center'}
+                  className={styles.row}
+                  justify={'space-between'}
+                  key={ability.key}
+                >
+                  <Flexbox horizontal align={'center'} gap={6}>
+                    <Icon icon={ability.icon} style={{ fontSize: 12 }} />
+                    <span>{t(`ModelSwitchPanel.detail.abilities.${ability.key}` as any)}</span>
+                  </Flexbox>
+                  <span style={{ color: 'var(--lobe-color-text-tertiary)', fontSize: 11 }}>
+                    {t(
+                      `ModelSelect.featureTag.${ability.key === 'files' ? 'file' : ability.key}` as any,
+                    )}
+                  </span>
+                </Flexbox>
+              ))}
+            </Flexbox>
+          </AccordionPanel>
+        </AccordionItem>,
+      );
+    }
+
+    // Pricing
+    if (hasPricing && (formatPrice || approximatePriceLabel)) {
+      sections.push(
+        <AccordionItem key="pricing" value="pricing">
+          <AccordionHeader>
+            <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
+              <Flexbox horizontal align={'center'} gap={8}>
+                <SectionAccent color={cssVar.orange} />
+                <span className={styles.titleText}>{t('ModelSwitchPanel.detail.pricing')}</span>
+              </Flexbox>
+            </AccordionTrigger>
+            {!isPricingExpanded &&
+              (approximatePriceLabel ? (
+                <span className={styles.actionText}>{approximatePriceLabel}</span>
+              ) : (
+                <Flexbox horizontal align={'center'} className={styles.actionText} gap={8}>
+                  {hasCachedInputPricing && (
+                    <Tooltip
+                      title={getPricingTooltip('cachedInput', formatPrice!.cachedInput.current)}
+                    >
+                      <Flexbox horizontal align={'center'} gap={2}>
+                        <Icon icon={CircleFadingArrowUp} size={'small'} />
+                        <PriceValue prefix="$" price={formatPrice!.cachedInput} />
+                      </Flexbox>
+                    </Tooltip>
+                  )}
+                  <Tooltip title={getPricingTooltip('input', formatPrice!.input.current)}>
+                    <Flexbox horizontal align={'center'} gap={2}>
+                      <Icon icon={ArrowUpFromDot} size={'small'} />
+                      <PriceValue prefix="$" price={formatPrice!.input} />
+                    </Flexbox>
+                  </Tooltip>
+                  <Tooltip title={getPricingTooltip('output', formatPrice!.output.current)}>
+                    <Flexbox horizontal align={'center'} gap={2}>
+                      <Icon icon={ArrowDownToDot} size={'small'} />
+                      <PriceValue prefix="$" price={formatPrice!.output} />
+                    </Flexbox>
+                  </Tooltip>
+                </Flexbox>
+              ))}
+          </AccordionHeader>
+          <AccordionPanel>
+            <Flexbox gap={8}>
+              {approximatePriceLabel && (
+                <Flexbox className={styles.row} style={{ fontWeight: 500 }}>
+                  {approximatePriceLabel}
+                </Flexbox>
+              )}
+              {pricingGroups.map(({ group, units }) => (
+                <Flexbox gap={4} key={group}>
+                  {pricingGroups.length > 1 && (
+                    <Flexbox className={styles.row} style={{ fontWeight: 500 }}>
+                      {t(`ModelSwitchPanel.detail.pricing.group.${group}` as any)}
+                    </Flexbox>
+                  )}
+                  {units.map((unit) => (
+                    <Flexbox
+                      horizontal
+                      align={'center'}
+                      className={styles.row}
+                      justify={'space-between'}
+                      key={unit.name}
+                    >
+                      <Flexbox horizontal align={'center'} gap={6}>
+                        {UNIT_ICON_MAP[unit.name] && (
+                          <Icon icon={UNIT_ICON_MAP[unit.name]!} size={'small'} />
+                        )}
+                        <span>{t(`ModelSwitchPanel.detail.pricing.unit.${unit.name}` as any)}</span>
+                      </Flexbox>
+                      <PriceValue
+                        prefix="$"
+                        price={formatUnitPrice(unit)}
+                        suffix={getUnitPriceSuffix(unit.unit)}
+                      />
+                    </Flexbox>
+                  ))}
+                </Flexbox>
+              ))}
+            </Flexbox>
+          </AccordionPanel>
+        </AccordionItem>,
+      );
+    }
+
+    if (!description && sections.length === 0) return null;
+
     return (
       <Flexbox className={styles.container}>
         {description && (
@@ -221,230 +438,14 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
           </Text>
         )}
         {/* Sections */}
-        {(hasRating || hasPricing || contextWindowLabel || hasAbilities) && (
+        {sections.length > 0 && (
           <AccordionRoot
             indicatorPlacement="inline"
             style={{ gap: 8 }}
             value={expandedKeys}
             onValueChange={handleExpandedChange}
           >
-            {/* Benchmarks */}
-            {hasRating && (
-              <AccordionItem value="rating">
-                <AccordionHeader>
-                  <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <SectionAccent color={cssVar.magenta} />
-                      <span className={styles.titleText}>
-                        {t('ModelSwitchPanel.detail.rating')}
-                      </span>
-                    </Flexbox>
-                  </AccordionTrigger>
-                </AccordionHeader>
-                <AccordionPanel>
-                  <Flexbox gap={4}>
-                    {ratedDimensions.length >= RADAR_MIN_DIMENSIONS ? (
-                      <Tooltip title={t('ModelSwitchPanel.detail.rating.clickHint')}>
-                        <div
-                          className={styles.radarClickable}
-                          role={'button'}
-                          tabIndex={0}
-                          onClick={() => {
-                            if (provider) openBenchmarkModal({ modelId: model.id, provider });
-                          }}
-                        >
-                          <ModelRatingRadar dimensions={ratingDimensions} />
-                        </div>
-                      </Tooltip>
-                    ) : (
-                      <Flexbox gap={4}>
-                        {ratedDimensions.map((dimension) => (
-                          <Flexbox
-                            horizontal
-                            align={'center'}
-                            className={styles.row}
-                            justify={'space-between'}
-                            key={dimension.key}
-                          >
-                            <span>{dimension.label}</span>
-                            <Tooltip title={dimension.tooltip}>
-                              {dimension.sourceUrl ? (
-                                <a
-                                  className={styles.ratingScoreLink}
-                                  href={dimension.sourceUrl}
-                                  rel={'noreferrer'}
-                                  target={'_blank'}
-                                >
-                                  {dimension.score}
-                                </a>
-                              ) : (
-                                <span className={styles.ratingScoreLink}>{dimension.score}</span>
-                              )}
-                            </Tooltip>
-                          </Flexbox>
-                        ))}
-                      </Flexbox>
-                    )}
-                  </Flexbox>
-                </AccordionPanel>
-              </AccordionItem>
-            )}
-
-            {/* Context Length */}
-            {contextWindowLabel && (
-              <AccordionItem disabled value="context">
-                <AccordionHeader style={{ paddingBlock: 6, paddingInline: 8 }}>
-                  <Flexbox horizontal align={'center'} flex={1} gap={8}>
-                    <SectionAccent color={cssVar.blue} />
-                    <span className={styles.titleText}>{t('ModelSwitchPanel.detail.context')}</span>
-                  </Flexbox>
-                  <span className={styles.actionText}>{contextWindowLabel}</span>
-                </AccordionHeader>
-              </AccordionItem>
-            )}
-
-            {/* Abilities */}
-            {hasAbilities && (
-              <AccordionItem value="abilities">
-                <AccordionHeader>
-                  <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <SectionAccent color={cssVar.purple} />
-                      <span className={styles.titleText}>
-                        {t('ModelSwitchPanel.detail.abilities')}
-                      </span>
-                    </Flexbox>
-                  </AccordionTrigger>
-                  {!isAbilitiesExpanded && (
-                    <Flexbox horizontal gap={2}>
-                      {enabledAbilities.map((ability) => (
-                        <Tag
-                          color={ability.color}
-                          key={ability.key}
-                          style={{ borderRadius: 4, minWidth: 0, padding: '0 4px' }}
-                        >
-                          <Icon icon={ability.icon} style={{ fontSize: 12 }} />
-                        </Tag>
-                      ))}
-                    </Flexbox>
-                  )}
-                </AccordionHeader>
-                <AccordionPanel>
-                  <Flexbox gap={4}>
-                    {enabledAbilities.map((ability) => (
-                      <Flexbox
-                        horizontal
-                        align={'center'}
-                        className={styles.row}
-                        justify={'space-between'}
-                        key={ability.key}
-                      >
-                        <Flexbox horizontal align={'center'} gap={6}>
-                          <Icon icon={ability.icon} style={{ fontSize: 12 }} />
-                          <span>
-                            {t(`ModelSwitchPanel.detail.abilities.${ability.key}` as any)}
-                          </span>
-                        </Flexbox>
-                        <span style={{ color: 'var(--lobe-color-text-tertiary)', fontSize: 11 }}>
-                          {t(
-                            `ModelSelect.featureTag.${ability.key === 'files' ? 'file' : ability.key}` as any,
-                          )}
-                        </span>
-                      </Flexbox>
-                    ))}
-                  </Flexbox>
-                </AccordionPanel>
-              </AccordionItem>
-            )}
-
-            {/* Pricing */}
-            {hasPricing && (formatPrice || approximatePriceLabel) && (
-              <AccordionItem value="pricing">
-                <AccordionHeader>
-                  <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <SectionAccent color={cssVar.orange} />
-                      <span className={styles.titleText}>
-                        {t('ModelSwitchPanel.detail.pricing')}
-                      </span>
-                    </Flexbox>
-                  </AccordionTrigger>
-                  {!isPricingExpanded &&
-                    (approximatePriceLabel ? (
-                      <span className={styles.actionText}>{approximatePriceLabel}</span>
-                    ) : (
-                      <Flexbox horizontal align={'center'} className={styles.actionText} gap={8}>
-                        {hasCachedInputPricing && (
-                          <Tooltip
-                            title={getPricingTooltip(
-                              'cachedInput',
-                              formatPrice!.cachedInput.current,
-                            )}
-                          >
-                            <Flexbox horizontal align={'center'} gap={2}>
-                              <Icon icon={CircleFadingArrowUp} size={'small'} />
-                              <PriceValue prefix="$" price={formatPrice!.cachedInput} />
-                            </Flexbox>
-                          </Tooltip>
-                        )}
-                        <Tooltip title={getPricingTooltip('input', formatPrice!.input.current)}>
-                          <Flexbox horizontal align={'center'} gap={2}>
-                            <Icon icon={ArrowUpFromDot} size={'small'} />
-                            <PriceValue prefix="$" price={formatPrice!.input} />
-                          </Flexbox>
-                        </Tooltip>
-                        <Tooltip title={getPricingTooltip('output', formatPrice!.output.current)}>
-                          <Flexbox horizontal align={'center'} gap={2}>
-                            <Icon icon={ArrowDownToDot} size={'small'} />
-                            <PriceValue prefix="$" price={formatPrice!.output} />
-                          </Flexbox>
-                        </Tooltip>
-                      </Flexbox>
-                    ))}
-                </AccordionHeader>
-                <AccordionPanel>
-                  <Flexbox gap={8}>
-                    {approximatePriceLabel && (
-                      <Flexbox className={styles.row} style={{ fontWeight: 500 }}>
-                        {approximatePriceLabel}
-                      </Flexbox>
-                    )}
-                    {pricingGroups.map(({ group, units }) => (
-                      <Flexbox gap={4} key={group}>
-                        {pricingGroups.length > 1 && (
-                          <Flexbox className={styles.row} style={{ fontWeight: 500 }}>
-                            {t(`ModelSwitchPanel.detail.pricing.group.${group}` as any)}
-                          </Flexbox>
-                        )}
-                        {units.map((unit) => (
-                          <Flexbox
-                            horizontal
-                            align={'center'}
-                            className={styles.row}
-                            justify={'space-between'}
-                            key={unit.name}
-                          >
-                            <Flexbox horizontal align={'center'} gap={6}>
-                              {UNIT_ICON_MAP[unit.name] && (
-                                <Icon icon={UNIT_ICON_MAP[unit.name]!} size={'small'} />
-                              )}
-                              <span>
-                                {t(`ModelSwitchPanel.detail.pricing.unit.${unit.name}` as any)}
-                              </span>
-                            </Flexbox>
-                            <PriceValue
-                              prefix="$"
-                              price={formatUnitPrice(unit)}
-                              suffix={getUnitPriceSuffix(unit.unit)}
-                            />
-                          </Flexbox>
-                        ))}
-                      </Flexbox>
-                    ))}
-                  </Flexbox>
-                </AccordionPanel>
-              </AccordionItem>
-            )}
+            {sections}
           </AccordionRoot>
         )}
       </Flexbox>

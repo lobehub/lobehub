@@ -421,6 +421,47 @@ describe('ModelDetailPanel pricing', () => {
     expect(container).toHaveTextContent('Image Generation');
     expect(container).toHaveTextContent('-');
   });
+
+  it('renders nothing when the model has no description, rating, pricing, context or abilities', () => {
+    const emptyList: EnabledProviderWithModels[] = [
+      {
+        children: [
+          {
+            abilities: {},
+            displayName: 'Empty Model',
+            id: 'empty-model',
+            type: 'chat',
+          } as any,
+        ],
+        id: 'empty-provider',
+        name: 'empty-provider',
+        source: 'builtin',
+      },
+    ];
+
+    const { container } = render(
+      <ModelDetailPanel enabledList={emptyList} model="empty-model" provider="empty-provider" />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('still renders a model that only has a description', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        model="description-only-model"
+        provider="openai"
+        enabledList={createEnabledList('openai', undefined as any, {
+          contextWindowTokens: undefined,
+          description: 'Description only model.',
+          id: 'description-only-model',
+          pricing: undefined,
+        })}
+      />,
+    );
+
+    expect(container.querySelector('.description')).toHaveTextContent('Description only model.');
+  });
 });
 
 describe('ModelDetailPanel rating', () => {
