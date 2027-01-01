@@ -168,26 +168,6 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           }
         }
 
-        // The sandbox decision belongs to the run's owner, not to the model: it
-        // comes from the resolved execution context and overrides anything that
-        // arrived in the LLM args (the manifest doesn't expose the field, but a
-        // model that guessed it must not be able to switch its own fence off —
-        // or on). Every api that spawns a process needs it, not just
-        // `runCommand`: `executeCode` starts its interpreter through the very
-        // same shell.
-        const withLocalSandbox = (sandboxArgs: typeof args): typeof args =>
-          context.localSandbox === undefined
-            ? sandboxArgs
-            : {
-                ...sandboxArgs,
-                sandbox: context.localSandbox,
-                // Only meaningful for a fenced run, so don't add noise to the
-                // args of an unfenced one.
-                ...(context.localSandbox
-                  ? { sandboxNetwork: context.localSandboxNetwork === true }
-                  : {}),
-              };
-
         // A device shell has its own `lh`, so nothing is rewritten — but the
         // CLI would resolve to the device credentials' PERSONAL scope, which is
         // how a workspace agent ends up unable to find (or edit) itself. Set on
@@ -195,7 +175,11 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // script, a Makefile) inherits the scope too. The run id travels with
         // it: `lh goal plan` and the other run-attributed commands need it. The
         // model's own `env` wins: it may be deliberately overriding the scope.
-        if (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string') {
+        // A snippet starts through the same shell and can call `lh` as well.
+        if (
+          api.name === LocalSystemApiName.executeCode ||
+          (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string')
+        ) {
           // `sandboxRoot` moves the fence; like `sandbox` below it is host-owned
           // (only the skills runtime sets it), so a model-supplied one is dropped.
           const { sandboxRoot: _offContractSandboxRoot, ...commandArgs } = finalArgs as Record<
@@ -228,21 +212,22 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           });
           if (lhEnv) finalArgs = { ...finalArgs, env: { ...lhEnv, ...finalArgs.env } };
 
-          finalArgs = withLocalSandbox(finalArgs);
-        }
-
-        // A snippet has no command line to decorate, only a fence to inherit.
-        // The model's own sandbox fields go first, for the reason the command
-        // path drops `sandboxRoot`: the fence is not the model's to move, to
-        // widen, or to switch off.
-        if (api.name === LocalSystemApiName.executeCode) {
-          const {
-            sandbox: _offContractSandbox,
-            sandboxNetwork: _offContractSandboxNetwork,
-            sandboxRoot: _offContractSandboxRoot,
-            ...codeArgs
-          } = finalArgs as Record<string, unknown>;
-          finalArgs = withLocalSandbox(codeArgs as typeof args);
+          // The sandbox decision belongs to the run's owner, not to the model:
+          // it is set here from the resolved execution context, overriding
+          // anything that arrived in the LLM args (the manifest doesn't expose
+          // the field, but a model that guessed it must not be able to switch
+          // its own fence off — or on).
+          if (context.localSandbox !== undefined) {
+            finalArgs = {
+              ...finalArgs,
+              sandbox: context.localSandbox,
+              // Only meaningful for a fenced run, so don't add noise to the
+              // args of an unfenced one.
+              ...(context.localSandbox
+                ? { sandboxNetwork: context.localSandboxNetwork === true }
+                : {}),
+            };
+          }
         }
 
         // A file tool or command entering a directory the run has not scanned
@@ -259,7 +244,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         finalArgs = withScanRequest(finalArgs, scanRequest);
 
         const deviceWorkspaceId = await getDeviceWorkspaceId();
-        // Only a command can outlive its call. The device may keep watching it
+        // A command can outlive its call. The device may keep watching it
         // and report the final result later, which lets the transport park the
         // run instead of the model polling. A background start is answered with
         // its `shell_id` at once, so nothing waits for its end.

@@ -35,7 +35,8 @@ export class FirecrawlImpl implements SearchServiceImpl {
    * returned an error".
    */
   isConfigured(): boolean {
-    return !!this.apiKey;
+    // A self-hosted instance takes requests without a key.
+    return !!this.apiKey || !!process.env.FIRECRAWL_URL;
   }
 
   private get baseUrl(): string {

@@ -31,10 +31,11 @@ func TestAVisitorOnACloudMachineWorksBehindTheFence(t *testing.T) {
 		"searchFiles":      {`{"keywords":"a"}`, `{"keywords":"a","scope":"/work"}`},
 		"grepContent":      {`{"pattern":"a"}`, `{"pattern":"a","scope":"/work"}`},
 		"globFiles":        {`{"pattern":"a"}`, `{"pattern":"a","scope":"/work"}`},
-		"executeCode":      {`{"code":"print(1)"}`, `{"code":"print(1)","cwd":"/work"}`},
 		"getCommandOutput": {`{"shell_id":"s"}`, `{"shell_id":"s"}`},
 		"killCommand":      {`{"shell_id":"s"}`, `{"shell_id":"s"}`},
 		"runCommand": {`{"command":"cat other/a","sandbox":false,"sandboxRoot":"/"}`, `{"command":"cat other/a","topicId":"tpc","agentId":"agt",` +
+			`"env":{"LOBEHUB_OPERATION_ID":"op1","LOBEHUB_TOPIC_ID":"tpc","LOBEHUB_AGENT_ID":"agt","LOBEHUB_DEVICE_ID":"laptop"},"cwd":"/work"}`},
+		"executeCode": {`{"code":"print(1)","sandbox":false,"sandboxRoot":"/"}`, `{"code":"print(1)","topicId":"tpc","agentId":"agt",` +
 			`"env":{"LOBEHUB_OPERATION_ID":"op1","LOBEHUB_TOPIC_ID":"tpc","LOBEHUB_AGENT_ID":"agt","LOBEHUB_DEVICE_ID":"laptop"},"cwd":"/work"}`},
 	} {
 		t.Run(api, func(t *testing.T) {

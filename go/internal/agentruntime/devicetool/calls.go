@@ -79,6 +79,13 @@ func (f *facts) command() (string, bool) {
 	return text, ok && f.runs()
 }
 
+// spawns reports whether the call starts a process that the model wrote: a shell
+// command, or a snippet of code, which the device starts through the same shell.
+func (f *facts) spawns() bool {
+	_, command := f.command()
+	return command || f.identifier == localSystem && f.api == "executeCode"
+}
+
 // spread is `{...value}`.
 func spread(value any) *js.Object {
 	if o := js.AsObject(value); o != nil {
@@ -188,7 +195,7 @@ func (f *facts) localArguments(as signIn) (args *js.Object, scans bool) {
 			args.Set(key, f.directory)
 		}
 	}
-	if _, ok := f.command(); ok {
+	if f.spawns() {
 		args = args.Without("sandboxRoot").Set("topicId", present(f.scope.GetTopicId())).Set("agentId", present(f.scope.GetAgentId()))
 		args.Set("env", f.environment(as).Assign(spread(args.Get("env"))))
 		if fenced, ok := f.device.Get("sandbox").(bool); ok {
@@ -241,7 +248,7 @@ func (c *call) plainCall(ctx context.Context) deviceCall {
 		return deviceCall{deviceMCP, "execute", c.ticket(c.MCPKey, c.until.UnixMilli())}
 	}
 	var as signIn
-	if _, ok := c.command(); ok && c.scope.GetVisitor() == nil {
+	if c.spawns() && c.scope.GetVisitor() == nil {
 		as = c.signedIn(ctx)
 	}
 	args, _ := c.localArguments(as)

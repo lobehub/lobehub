@@ -98,6 +98,7 @@ export interface GlobFilesParams {
 }
 
 export interface RunCommandParams {
+  agentId?: string;
   background?: boolean;
   command: string;
   /**
@@ -110,41 +111,33 @@ export interface RunCommandParams {
   /**
    * Whether the device confines this command to {@link sandboxRoot}.
    *
-   * Host-owned: the server runtime and the client executor set it from the run's
-   * resolved execution context, and a model-supplied one is dropped before it
-   * gets here — a model must not be able to switch its own fence on or off. The
-   * manifest exposes none of these three fields for that reason.
+   * Host-owned, like the fields below: the server runtime and the client
+   * executor set them from the run's resolved execution context, and the
+   * manifest exposes none of them — a model must not be able to switch its own
+   * fence on or off.
    */
   sandbox?: boolean;
-  /** Whether a confined command may reach the network. Host-owned, like {@link sandbox}. */
+  /** Whether a confined command may reach the network. */
   sandboxNetwork?: boolean;
-  /** The directory a confined command is fenced to. Host-owned, like {@link sandbox}. */
+  /** The directory a confined command is fenced to. */
   sandboxRoot?: string;
   timeout?: number;
+  /** With `agentId`, the conversation the process belongs to. */
+  topicId?: string;
 }
 
 /** Languages `executeCode` can run on a local machine. */
 export type ExecuteCodeLanguage = 'javascript' | 'python';
 
-export interface ExecuteCodeParams {
+/**
+ * A snippet is started through the shell `runCommand` uses, so it takes all that
+ * the host attaches to a command: the sandbox above all, without which a fenced
+ * run would execute unconfined code.
+ */
+export interface ExecuteCodeParams extends Omit<RunCommandParams, 'background' | 'command'> {
   code: string;
-  /** Working directory the interpreter runs in, like {@link RunCommandParams.cwd}. */
-  cwd?: string;
-  description?: string;
   /** @default 'python' */
   language?: ExecuteCodeLanguage;
-  /**
-   * The same host-owned sandbox policy {@link RunCommandParams.sandbox} carries.
-   * The interpreter is spawned through the very shell `runCommand` uses, so the
-   * policy has to travel with the snippet too: without it a fenced run would
-   * execute unconfined code while the user's chip still reads "Local sandbox".
-   */
-  sandbox?: boolean;
-  /** @see RunCommandParams.sandboxNetwork */
-  sandboxNetwork?: boolean;
-  /** @see RunCommandParams.sandboxRoot */
-  sandboxRoot?: string;
-  timeout?: number;
 }
 
 export interface ExecuteCodeState {

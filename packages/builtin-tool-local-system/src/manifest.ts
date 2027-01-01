@@ -245,7 +245,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
         properties: {
           code: {
             description:
-              'The code to run, up to 16000 characters. Print what you need to see: the return value of the last expression is not reported.',
+              'The code to run, up to 16000 characters (about 8000 on Windows). Print what you need to see: the return value of the last expression is not reported.',
             type: 'string',
           },
           description: {

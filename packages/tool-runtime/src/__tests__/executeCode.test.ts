@@ -32,9 +32,35 @@ const shellResult = (overrides: Record<string, unknown> = {}) => ({
 
 /** The snippet as it travels: base64 inside the interpreter's own one-liner. */
 const codeIn = (command: string) => {
-  const base64 = command.match(/'([A-Za-z0-9+/=]+)'/)?.[1];
+  const base64 = command.match(/(?:b64decode|from)\('([A-Za-z0-9+/=]+)'/)?.[1];
   return base64 ? Buffer.from(base64, 'base64').toString('utf8') : undefined;
 };
+
+/**
+ * The shell of a machine with these interpreters. `result` is how a snippet
+ * ends; a command without one is the question whether the interpreter starts.
+ */
+const machine = (
+  installed: string[],
+  result: Record<string, unknown> = {},
+  missing: (interpreter: string) => Record<string, unknown> = (interpreter) => ({
+    exit_code: 127,
+    stderr: `sh: 1: ${interpreter}: not found`,
+  }),
+) =>
+  vi.fn(async ({ command }: { command: string }) => {
+    const [interpreter] = command.split(' ');
+    if (!installed.includes(interpreter))
+      return shellResult({ success: false, ...missing(interpreter) });
+    return shellResult(codeIn(command) === undefined ? {} : result);
+  });
+
+/** The interpreters a snippet was handed to, in order. */
+const snippetsOf = (runCommand: ReturnType<typeof machine>) =>
+  runCommand.mock.calls
+    .map(([{ command }]) => command)
+    .filter((command) => codeIn(command) !== undefined)
+    .map((command) => command.split(' ')[0]);
 
 describe('LocalSystemExecutionRuntime.executeCode', () => {
   it('runs python through the shell and returns what the code printed', async () => {
@@ -66,33 +92,39 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
   });
 
   it('falls back to `python` when `python3` is not on the machine', async () => {
-    const runCommand = vi
-      .fn()
-      .mockResolvedValueOnce(
-        shellResult({ exit_code: 127, stderr: 'sh: 1: python3: not found', success: false }),
-      )
-      .mockResolvedValueOnce(shellResult({ stdout: 'ok\n' }));
+    const runCommand = machine(['python'], { stdout: 'ok\n' });
     const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
 
     const output = await runtime.executeCode({ code: 'print("ok")', description: 'Print ok' });
 
-    expect(runCommand).toHaveBeenCalledTimes(2);
-    expect(runCommand.mock.calls[1][0].command.startsWith('python ')).toBe(true);
+    expect(snippetsOf(runCommand)).toEqual(['python3', 'python']);
     expect(output.success).toBe(true);
-    expect((output.state as { interpreter: string }).interpreter).toBe('python');
+    expect(output.state).toMatchObject({ interpreter: 'python' });
+  });
+
+  it('notices a missing interpreter where the shell says so in its own way', async () => {
+    // PowerShell exits 1 and words it in the language of Windows, and a shell
+    // that fell back to another directory puts a notice on stdout.
+    const runCommand = machine(['python'], { stdout: 'ok\n' }, (interpreter) => ({
+      exit_code: 1,
+      stderr: `${interpreter} : 无法将“${interpreter}”项识别为 cmdlet、函数、脚本文件或可运行程序的名称。`,
+      stdout: 'Working directory does not exist. Falling back to /tmp/x.\n\n',
+    }));
+    const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
+
+    const output = await runtime.executeCode({ code: 'print("ok")', description: 'Print ok' });
+
+    expect(snippetsOf(runCommand)).toEqual(['python3', 'python']);
+    expect(output.content).toBe('ok');
   });
 
   it('tells the model to stop retrying when no interpreter is installed', async () => {
-    const runCommand = vi
-      .fn()
-      .mockResolvedValue(
-        shellResult({ exit_code: 127, stderr: 'sh: 1: python3: not found', success: false }),
-      );
+    const runCommand = machine([]);
     const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
 
     const output = await runtime.executeCode({ code: 'print(1)', description: 'Print one' });
 
-    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(snippetsOf(runCommand)).toEqual(['python3', 'python']);
     expect(output.success).toBe(false);
     expect(output.content).toContain('No python interpreter is installed');
     // A failure the model can only answer by installing something, never by
@@ -101,39 +133,44 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
   });
 
   it('reports a failing snippet as a failure, with its traceback', async () => {
-    const runCommand = vi.fn().mockResolvedValue(
-      shellResult({
-        exit_code: 1,
-        stderr: 'Traceback (most recent call last):\nZeroDivisionError: division by zero',
-        success: false,
-      }),
-    );
+    const runCommand = machine(['python3', 'python'], {
+      exit_code: 1,
+      stderr: 'Traceback (most recent call last):\nZeroDivisionError: division by zero',
+      success: false,
+    });
     const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
 
     const output = await runtime.executeCode({ code: 'print(1 / 0)', description: 'Divide' });
 
-    // The interpreter ran, so there is no second attempt and no install advice:
-    // the code is what failed.
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(snippetsOf(runCommand)).toEqual(['python3']);
     expect(output.success).toBe(false);
     expect(output.content).toContain('ZeroDivisionError');
     expect(output.content).toContain('Exited with code 1.');
   });
 
-  it('does not read a snippet\'s own "No such file or directory" as a missing interpreter', async () => {
-    const runCommand = vi.fn().mockResolvedValue(
-      shellResult({
+  // Each of these looks like a missing interpreter. Running the snippet again
+  // with `python` would repeat whatever it had already written.
+  it.each([
+    [
+      'its own subprocess missed its target',
+      {
         exit_code: 1,
-        stderr: "FileNotFoundError: [Errno 2] No such file or directory: 'data.csv'",
-        success: false,
-      }),
-    );
+        stderr:
+          'File "/usr/lib/python3.14/subprocess.py", line 554, in run\nFileNotFoundError: [Errno 2] No such file or directory: \'primer3\'',
+      },
+    ],
+    [
+      'it passed on the exit code of a shell that found nothing',
+      { exit_code: 127, stderr: 'sh: 1: primer3: not found' },
+    ],
+  ])('does not run a snippet twice when %s', async (_, result) => {
+    const runCommand = machine(['python3', 'python'], { success: false, ...result });
     const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
 
-    const output = await runtime.executeCode({ code: 'open("data.csv")', description: 'Open csv' });
+    const output = await runtime.executeCode({ code: 'call_primer3()', description: 'Design' });
 
-    expect(runCommand).toHaveBeenCalledTimes(1);
-    expect(output.content).toContain('FileNotFoundError');
+    expect(snippetsOf(runCommand)).toEqual(['python3']);
+    expect(output.content).toContain('primer3');
     expect(output.content).not.toContain('is installed');
   });
 
@@ -204,41 +241,74 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
     expect(runCommand.mock.calls[0][0].cwd).toBe('/Users/me/project');
   });
 
-  it("carries the run's sandbox policy into the shell", async () => {
+  it('takes what the host attached to the call along to the shell', async () => {
     const runCommand = vi.fn().mockResolvedValue(shellResult({ sandboxed: true, stdout: 'ok\n' }));
+    const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
+    const attached = {
+      agentId: 'agt',
+      env: { LOBEHUB_OPERATION_ID: 'op1' },
+      sandbox: true,
+      sandboxNetwork: false,
+      sandboxRoot: '/Users/me/project',
+      topicId: 'tpc',
+    };
+
+    const output = await runtime.executeToolCall(
+      'executeCode',
+      { ...attached, code: 'print("ok")', description: 'Print ok' },
+      { workingDirectory: '/Users/me/project' },
+    );
+
+    // Without the sandbox the user's setting would read as on while Python
+    // writes wherever it likes.
+    expect(runCommand.mock.calls[0][0]).toMatchObject(attached);
+    // What the device actually did, not what was asked of it.
+    expect(output?.state).toMatchObject({ sandboxed: true });
+  });
+
+  it.each([
+    'Local Sandbox is unavailable on this device: bwrap is not installed.',
+    'Local Sandbox requires a working directory.',
+  ])('says why the shell refused to start: %s', async (error) => {
+    const runCommand = vi.fn().mockResolvedValue({ error, success: false });
     const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
 
     const output = await runtime.executeCode({
-      code: 'print("ok")',
-      cwd: '/Users/me/project',
-      description: 'Print ok',
+      code: 'print(1)',
+      description: 'Print one',
       sandbox: true,
-      sandboxNetwork: false,
-      sandboxRoot: '/Users/me/project',
     });
 
-    // The snippet is spawned through the same shell as a command, so it has to
-    // be fenced by the same policy: without this the user's sandbox reads as on
-    // while Python writes wherever it likes.
-    expect(runCommand.mock.calls[0][0]).toMatchObject({
-      sandbox: true,
-      sandboxNetwork: false,
-      sandboxRoot: '/Users/me/project',
-    });
-    // What the device actually did, not what was asked of it.
-    expect(output.state).toMatchObject({ sandboxed: true });
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(output.success).toBe(false);
+    expect(output.content).toBe(error);
   });
 
-  it('sends no sandbox fields when the run is not fenced', async () => {
-    const runCommand = vi.fn().mockResolvedValue(shellResult({ stdout: 'ok\n' }));
+  it('asks for a file when the system does not take so long a command line', async () => {
+    const runCommand = vi.fn().mockResolvedValue({ error: 'spawn ENAMETOOLONG', success: false });
     const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
 
-    await runtime.executeCode({ code: 'print("ok")', description: 'Print ok' });
+    const output = await runtime.executeCode({ code: 'x'.repeat(9000), description: 'Long' });
 
-    const params = runCommand.mock.calls[0][0];
-    expect(params).not.toHaveProperty('sandbox');
-    expect(params).not.toHaveProperty('sandboxNetwork');
-    expect(params).not.toHaveProperty('sandboxRoot');
+    expect(output.success).toBe(false);
+    expect(output.content).toContain('writeFile');
+  });
+
+  it('reports a snippet that was killed as a failure', async () => {
+    const runCommand = vi.fn().mockResolvedValue({
+      running: false,
+      signal: 'SIGKILL',
+      stderr: '',
+      stdout: 'step 1\n',
+      success: true,
+    });
+    const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
+
+    const output = await runtime.executeCode({ code: 'work()', description: 'Work' });
+
+    expect(output.success).toBe(false);
+    expect(output.content).toContain('step 1');
+    expect(output.content).toContain('killed before it finished');
   });
 
   it('reports a shell that never started the interpreter as a failure', async () => {
@@ -278,51 +348,5 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
     expect(output.content).toContain('shell-7');
     expect(output.content).toContain('getCommandOutput');
     expect(output.state).toMatchObject({ commandId: 'shell-7', running: true });
-  });
-
-  it("does not re-run a snippet whose own subprocess call missed its target", async () => {
-    const runCommand = vi.fn().mockResolvedValue(
-      shellResult({
-        exit_code: 1,
-        stderr: [
-          'Traceback (most recent call last):',
-          '  File "<lobehub-code>", line 3, in <module>',
-          '  File "/usr/lib/python3.14/subprocess.py", line 554, in run',
-          "FileNotFoundError: [Errno 2] No such file or directory: 'primer3'",
-        ].join('\n'),
-        success: false,
-      }),
-    );
-    const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
-
-    const output = await runtime.executeCode({
-      code: 'import subprocess\nopen("out.txt", "w").write("x")\nsubprocess.run(["primer3"])',
-      description: 'Call primer3',
-    });
-
-    // The traceback names both `python3` (its own stdlib path) and "no such
-    // file or directory", yet the interpreter plainly ran: trying `python` next
-    // would write the file a second time and then blame a missing interpreter.
-    expect(runCommand).toHaveBeenCalledTimes(1);
-    expect(output.content).toContain('primer3');
-    expect(output.content).not.toContain('is installed');
-  });
-
-  it('keeps the output of a snippet that chose exit code 127 itself', async () => {
-    const runCommand = vi
-      .fn()
-      .mockResolvedValue(shellResult({ exit_code: 127, stdout: 'checked\n', success: false }));
-    const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
-
-    const output = await runtime.executeCode({
-      code: 'print("checked"); sys.exit(127)',
-      description: 'Exit with the shell\'s own not-found code',
-    });
-
-    // 127 is how a shell says "no such program", but something printed, so the
-    // interpreter was there and the code owns that exit code.
-    expect(runCommand).toHaveBeenCalledTimes(1);
-    expect(output.content).toContain('checked');
-    expect(output.content).not.toContain('is installed');
   });
 });
