@@ -2,6 +2,7 @@
  * Tools Engineering - Unified tools processing using ToolsEngine
  */
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
+import { PhoneUseManifest } from '@lobechat/builtin-tool-phone-use';
 import {
   getUnavailableBuiltinToolIds,
   getUserDisabledToolIds,
@@ -211,7 +212,9 @@ export const createToolsEngine = (config: ToolsEngineConfig = {}): ToolsEngine =
   // A plain Web client must not acquire the Electron IPC executor: Computer
   // Use only exists where the platform can run it.
   const allManifests = manifests.filter(
-    (m) => m.identifier !== AuvManifest.identifier || isToolAvailableInCurrentEnv(m.identifier),
+    (m) =>
+      (m.identifier !== AuvManifest.identifier && m.identifier !== PhoneUseManifest.identifier) ||
+      isToolAvailableInCurrentEnv(m.identifier),
   );
 
   return new ToolsEngine({

@@ -2961,6 +2961,8 @@
   "tools.builtins.lobe-page-agent.description": "在 XML 结构化文档中创建、读取、更新和删除节点",
   "tools.builtins.lobe-page-agent.readme": "通过精确的节点级控制创建和编辑结构化文档。可从 Markdown 初始化、批量执行插入/修改/删除操作，并跨文档查找替换文本。",
   "tools.builtins.lobe-page-agent.title": "文档编辑",
+  "tools.builtins.lobe-phone-use.description": "通过 macOS 的 iPhone 镜像直接操作手机，无需安装 Xcode 或插数据线。",
+  "tools.builtins.lobe-phone-use.title": "操作手机",
   "tools.builtins.lobe-remote-device.description": "发现并管理远程桌面设备连接",
   "tools.builtins.lobe-remote-device.readme": "管理与桌面设备的连接。列出在线设备、激活设备以执行远程操作并查看连接状态。",
   "tools.builtins.lobe-remote-device.title": "远程设备",

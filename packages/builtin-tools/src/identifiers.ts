@@ -34,6 +34,7 @@ import { McpEventsManifest } from '@lobechat/builtin-tool-mcp-events';
 import { MemoryManifest } from '@lobechat/builtin-tool-memory';
 import { NotebookManifest } from '@lobechat/builtin-tool-notebook';
 import { PageAgentManifest } from '@lobechat/builtin-tool-page-agent';
+import { PhoneUseManifest } from '@lobechat/builtin-tool-phone-use';
 import { ProjectManifest } from '@lobechat/builtin-tool-project';
 import { selfFeedbackIntentManifest } from '@lobechat/builtin-tool-self-iteration';
 import { SkillStoreManifest } from '@lobechat/builtin-tool-skill-store';
@@ -61,6 +62,7 @@ export const builtinToolIdentifiers: string[] = [
   ProjectManifest.identifier,
   AttachmentsManifest.identifier,
   AuvManifest.identifier,
+  PhoneUseManifest.identifier,
   CalculatorManifest.identifier,
   CanvasManifest.identifier,
   CloudSandboxManifest.identifier,

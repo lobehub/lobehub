@@ -49,6 +49,7 @@ import { memoryRuntime } from './memory';
 import { messageRuntime } from './message';
 import { notebookRuntime } from './notebook';
 import { pageAgentRuntime } from './pageAgent';
+import { phoneUseRuntime } from './phoneUse';
 import { projectRuntime } from './project';
 import { remoteDeviceRuntime } from './remoteDevice';
 import { selfFeedbackIntentRuntime } from './selfFeedbackIntent';
@@ -87,6 +88,7 @@ registerRuntimes([
   workRuntime,
   acceptanceEvidenceRuntime,
   auvRuntime,
+  phoneUseRuntime,
   agentEmailRuntime,
   agentBuilderRuntime,
   webBrowsingRuntime,

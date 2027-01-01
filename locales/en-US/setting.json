@@ -2961,6 +2961,8 @@
   "tools.builtins.lobe-page-agent.description": "Create, read, update, and delete nodes in XML-structured documents",
   "tools.builtins.lobe-page-agent.readme": "Create and edit structured documents with precise node-level control. Initialize from Markdown, perform batch insert/modify/remove operations, and find-and-replace text across documents.",
   "tools.builtins.lobe-page-agent.title": "Document",
+  "tools.builtins.lobe-phone-use.description": "Operate your iPhone through macOS iPhone Mirroring without Xcode or USB setup.",
+  "tools.builtins.lobe-phone-use.title": "Phone use",
   "tools.builtins.lobe-remote-device.description": "Discover and manage remote desktop device connections",
   "tools.builtins.lobe-remote-device.readme": "Manage connections to your desktop devices. List online devices, activate a device for remote operations, and check connection status.",
   "tools.builtins.lobe-remote-device.title": "Remote device",

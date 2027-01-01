@@ -8,6 +8,7 @@ import {
   COMPUTER_USE_IDENTIFIER as AuvIdentifier,
   toAuvToolOutput,
 } from '@lobechat/device-control/computer-use';
+import { PHONE_USE_IDENTIFIER } from '@lobechat/device-control/iphone-mirror';
 import { deviceGatewayServerKey } from '@lobechat/device-gateway-client/endpoint';
 import type {
   GatewayConnectionState,
@@ -40,6 +41,7 @@ import GatewayConnectionService, {
   type WorkspaceDeviceRegistration,
 } from '@/services/gatewayConnectionSrv';
 import ImessageBridgeService from '@/services/imessageBridgeSrv';
+import PhoneUseService from '@/services/phoneUseSrv';
 import { createLogger } from '@/utils/logger';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
@@ -448,6 +450,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
     args: unknown,
   ): Promise<BuiltinServerRuntimeOutput> {
     if (identifier === AuvIdentifier) return this.executeAuvToolCall(apiName, args);
+    if (identifier === PHONE_USE_IDENTIFIER) {
+      return this.app.getService(PhoneUseService).callGatewayTool(apiName, args);
+    }
 
     // Browser is a renderer-resident tool: forward to the client executor via
     // BrowserControlCtr instead of the local-system apiName switch below.
@@ -526,21 +531,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
   }
 
-  /**
-   * Executes the stable LobeHub CLI tool against the app-owned AUV daemon.
-   *
-   * Triggering workflow:
-   *
-   * {@link GatewayConnectionCtr.executeToolCall}
-   *   -> `lobe-computer-use/runCommand`
-   *     -> {@link GatewayConnectionCtr.executeAuvToolCall}
-   *
-   * Upstream:
-   * - {@link GatewayConnectionCtr.executeToolCall}
-   *
-   * Downstream:
-   * - {@link AuvService.runCommand}
-   */
+  /** Executes `lobe-computer-use/runCommand` against the app-owned AUV daemon ({@link AuvService.runCommand}). */
   private async executeAuvToolCall(
     apiName: string,
     args: unknown,
@@ -548,7 +539,6 @@ export default class GatewayConnectionCtr extends ControllerModule {
     if (apiName !== 'runCommand') {
       throw new Error(`AUV tool "${apiName}" is not available on this device`);
     }
-
     return toAuvToolOutput(await this.auvService.runCommand(args as AuvRunCommandParams));
   }
 

@@ -132,6 +132,7 @@ import {
   PageAgentRenders,
   PageAgentStreamings,
 } from '@lobechat/builtin-tool-page-agent/client';
+import { PhoneUseIdentifier, PhoneUseInspectors } from '@lobechat/builtin-tool-phone-use/client';
 import { ProjectInspectors, ProjectManifest } from '@lobechat/builtin-tool-project/client';
 import {
   RemoteDeviceInspectors,
@@ -354,6 +355,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     [A2uiManifest.identifier]: A2uiInspectors as Record<string, BuiltinInspector>,
     ...businessBuiltinInspectors,
     [AuvIdentifier]: AuvInspectors as Record<string, BuiltinInspector>,
+    [PhoneUseIdentifier]: PhoneUseInspectors as Record<string, BuiltinInspector>,
     // Read-only alias for messages recorded by the original private desktop PR.
     // New manifests and execution routes only advertise lobe-computer-use.
     'lobe-auv': AuvInspectors as Record<string, BuiltinInspector>,

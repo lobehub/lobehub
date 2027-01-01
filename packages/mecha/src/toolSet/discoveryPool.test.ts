@@ -5,6 +5,7 @@ import {
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
+import { PhoneUseManifest } from '@lobechat/builtin-tool-phone-use';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
 import { builtinTools } from '@lobechat/builtin-tools';
 import { type LobeToolManifest, ToolResolver } from '@lobechat/context-engine';
@@ -51,6 +52,7 @@ describe('resolveInvocationToolIds', () => {
       'a',
       LocalSystemManifest.identifier,
       AuvManifest.identifier,
+      PhoneUseManifest.identifier,
       RemoteDeviceManifest.identifier,
       'linear',
       'gmail',

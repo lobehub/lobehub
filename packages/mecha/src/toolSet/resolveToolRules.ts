@@ -9,6 +9,7 @@ import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { McpEventsManifest } from '@lobechat/builtin-tool-mcp-events';
 import { MemoryManifest } from '@lobechat/builtin-tool-memory';
 import { MessageManifest } from '@lobechat/builtin-tool-message';
+import { PhoneUseManifest } from '@lobechat/builtin-tool-phone-use';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
 import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
@@ -127,6 +128,8 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   if (!request.hasEventConnector) excludedIdentifiers.add(McpEventsManifest.identifier);
   if (device && !device.supportedTools?.includes(AuvManifest.identifier))
     excludedIdentifiers.add(AuvManifest.identifier);
+  if (device && !device.supportedTools?.includes(PhoneUseManifest.identifier))
+    excludedIdentifiers.add(PhoneUseManifest.identifier);
   if (toolMode === 'agent') {
     // A runtime capability grants discovery. Its functions are loaded only after activation.
     for (const id of runtimeManagedToolIds) {

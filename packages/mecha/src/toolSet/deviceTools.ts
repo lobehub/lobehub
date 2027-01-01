@@ -1,6 +1,7 @@
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
+import { PhoneUseManifest } from '@lobechat/builtin-tool-phone-use';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
 import type { DeviceClient, LobeBuiltinTool } from '@lobechat/types';
 
@@ -10,6 +11,7 @@ export const DEVICE_TOOL_MANIFESTS = [
   RemoteDeviceManifest,
   BrowserManifest,
   AuvManifest,
+  PhoneUseManifest,
 ] as const;
 
 export const DEVICE_TOOL_IDENTIFIERS: ReadonlySet<string> = new Set(
@@ -56,14 +58,16 @@ export interface DeviceToolWallParams {
 export const isBuiltinToolAllowed = (identifier: string, params: DeviceToolWallParams): boolean => {
   const { canUseDevice, deviceLocked, disableLocalSystem, supportedDeviceTools } = params;
   if (
-    identifier === AuvManifest.identifier &&
+    (identifier === AuvManifest.identifier || identifier === PhoneUseManifest.identifier) &&
     supportedDeviceTools !== undefined &&
     !supportedDeviceTools.includes(identifier)
   )
     return false;
   if (
     disableLocalSystem &&
-    (identifier === LocalSystemManifest.identifier || identifier === AuvManifest.identifier)
+    (identifier === LocalSystemManifest.identifier ||
+      identifier === AuvManifest.identifier ||
+      identifier === PhoneUseManifest.identifier)
   )
     return false;
   if (!canUseDevice && DEVICE_TOOL_IDENTIFIERS.has(identifier)) return false;

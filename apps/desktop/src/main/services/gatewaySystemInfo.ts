@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 
 import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
+import { PHONE_USE_IDENTIFIER } from '@lobechat/device-control/iphone-mirror';
 import type { DeviceSystemInfo } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import {
@@ -67,7 +68,11 @@ export const collectGatewaySystemInfo = async (
 ): Promise<DeviceSystemInfo> => {
   const { getShellInfo } = await import('@lobechat/local-file-shell/shell');
   return {
-    supportedTools: [COMPUTER_USE_IDENTIFIER, BROWSER_IDENTIFIER],
+    supportedTools: [
+      COMPUTER_USE_IDENTIFIER,
+      BROWSER_IDENTIFIER,
+      ...(process.platform === 'darwin' ? [PHONE_USE_IDENTIFIER] : []),
+    ],
     // This app checks a Codex run's routed account itself (`gatewayAgentRun`),
     // whatever its bundled CLI supports. It also hands `denyToolPermissions` to
     // its bundled `lh` (`spawnLhHeteroExec`), which is this build and honors it.

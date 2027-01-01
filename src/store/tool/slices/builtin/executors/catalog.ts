@@ -13,6 +13,7 @@ import { imageGenerationExecutor } from '@lobechat/builtin-tool-image-generation
 import { knowledgeBaseExecutor } from '@lobechat/builtin-tool-knowledge-base/client/executor';
 import { lobeAgentExecutor } from '@lobechat/builtin-tool-lobe-agent/client/executor';
 import { memoryExecutor } from '@lobechat/builtin-tool-memory/executor';
+import { phoneUseExecutor } from '@lobechat/builtin-tool-phone-use/client/executor';
 import { taskExecutor } from '@lobechat/builtin-tool-task/client/executor';
 import { videoGenerationExecutor } from '@lobechat/builtin-tool-video-generation/executor';
 
@@ -73,6 +74,7 @@ export const builtinToolExecutors = [
   agentManagementExecutor,
   attachmentsExecutor,
   auvExecutor,
+  phoneUseExecutor,
   a2uiExecutor,
   calculatorExecutor,
   canvasExecutor,

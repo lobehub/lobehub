@@ -42,6 +42,7 @@ import { McpEventsManifest } from '@lobechat/builtin-tool-mcp-events';
 import { MemoryManifest, resolveMemoryRestrictedManifest } from '@lobechat/builtin-tool-memory';
 import { MessageManifest, resolveMessageManifest } from '@lobechat/builtin-tool-message';
 import { PageAgentManifest } from '@lobechat/builtin-tool-page-agent';
+import { PhoneUseManifest } from '@lobechat/builtin-tool-phone-use';
 import { ProjectManifest } from '@lobechat/builtin-tool-project';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
 import { selfFeedbackIntentManifest } from '@lobechat/builtin-tool-self-iteration';
@@ -418,6 +419,13 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     discoverable: isDesktop,
     hidden: true,
+    identifier: PhoneUseManifest.identifier,
+    manifest: PhoneUseManifest,
+    type: 'builtin',
+  },
+  {
+    discoverable: isDesktop,
+    hidden: true,
     identifier: LocalSystemManifest.identifier,
     manifest: LocalSystemManifest,
     type: 'builtin',
@@ -687,7 +695,9 @@ export const builtinTools: LobeBuiltinTool[] = builtinToolRegistry.map((tool) =>
 export const onDemandBuiltinToolIds = builtinTools
   .filter(
     (tool) =>
-      (tool.discoverable !== false || tool.identifier === AuvManifest.identifier) &&
+      (tool.discoverable !== false ||
+        tool.identifier === AuvManifest.identifier ||
+        tool.identifier === PhoneUseManifest.identifier) &&
       !alwaysOnToolIds.includes(tool.identifier) &&
       !runtimeManagedToolIds.includes(tool.identifier),
   )

@@ -2,6 +2,7 @@ import type { ActivateToolsState } from '@lobechat/builtin-tool-activator';
 import { ActivatorApiName, LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
 import { AuvApiName, AuvIdentifier } from '@lobechat/builtin-tool-auv';
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
+import { PhoneUseIdentifier } from '@lobechat/builtin-tool-phone-use';
 import { getBuiltinInspector } from '@lobechat/builtin-tools/inspectors';
 import { getFilePathDisplayInfo } from '@lobechat/shared-tool-ui/components';
 import type { ToolIntervention } from '@lobechat/types';
@@ -106,6 +107,7 @@ const Inspectors = memo<InspectorProps>(
     const isComputerUse =
       (identifier === AuvIdentifier || identifier === 'lobe-auv') &&
       apiName === AuvApiName.runCommand;
+    const isPhoneUse = identifier === PhoneUseIdentifier;
     const readPath =
       args?.path ||
       args?.filePath ||
@@ -123,7 +125,7 @@ const Inspectors = memo<InspectorProps>(
     // the detail people come back for, and a bare tool name hides it.
     const isAnsweredQuestion = isAnsweredAskUserQuestion(apiName, args, result);
     const CustomInspector =
-      isExpanded || isComputerUse || isImageRead || isAnsweredQuestion
+      isExpanded || isComputerUse || isPhoneUse || isImageRead || isAnsweredQuestion
         ? getBuiltinInspector(identifier, apiName)
         : undefined;
 

@@ -5003,6 +5003,9 @@ When I am ___, I need ___
   'tools.builtins.lobe-computer-use.title': 'Computer use',
   'tools.builtins.lobe-computer-use.description':
     'Use desktop applications, interact with controls, and capture the screen.',
+  'tools.builtins.lobe-phone-use.title': 'Phone use',
+  'tools.builtins.lobe-phone-use.description':
+    'Operate your iPhone through macOS iPhone Mirroring without Xcode or USB setup.',
   'tools.builtins.lobe-agent-browser.description':
     'Browser automation CLI for AI agents. Use when tasks involve website or Electron interaction such as navigation, form filling, clicking, screenshot capture, scraping data, login flows, and end-to-end app testing.',
   'tools.builtins.lobe-agent-browser.title': 'Agent Browser',

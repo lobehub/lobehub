@@ -2,6 +2,7 @@ import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
+import { PhoneUseManifest } from '@lobechat/builtin-tool-phone-use';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { runtimeManagedToolIds } from '@lobechat/builtin-tools';
@@ -45,7 +46,7 @@ export const resolveInvocationToolIds = (request: InvocationToolIdsRequest): str
       ...request.agentPlugins,
       ...(request.disableLocalSystem
         ? []
-        : [LocalSystemManifest.identifier, AuvManifest.identifier]),
+        : [LocalSystemManifest.identifier, AuvManifest.identifier, PhoneUseManifest.identifier]),
       RemoteDeviceManifest.identifier,
       ...(request.lobehubSkillIds ?? []),
       ...(request.composioIds ?? []),
@@ -175,7 +176,7 @@ export const resolveDiscoveryPool = (request: DiscoveryPoolRequest): DiscoveryPo
     if (disabled.has(identifier) || disabled.has(baseIdentifier)) return false;
     if (
       hasDeviceProxy &&
-      identifier === AuvManifest.identifier &&
+      (identifier === AuvManifest.identifier || identifier === PhoneUseManifest.identifier) &&
       !device.supportedTools?.includes(identifier)
     )
       return false;
@@ -205,6 +206,7 @@ export const resolveDiscoveryPool = (request: DiscoveryPoolRequest): DiscoveryPo
   const stripDeviceTools = hasDeviceProxy && !deviceCapable;
   if (stripDeviceTools) {
     delete manifestMap[AuvManifest.identifier];
+    delete manifestMap[PhoneUseManifest.identifier];
     delete manifestMap[RemoteDeviceManifest.identifier];
     delete manifestMap[LocalSystemManifest.identifier];
   }
@@ -226,7 +228,7 @@ export const resolveDiscoveryPool = (request: DiscoveryPoolRequest): DiscoveryPo
 
   // Local-system and Computer Use are only `discoverable` on the desktop, so
   // a gateway server injects them explicitly for a `local` target.
-  for (const manifest of [LocalSystemManifest, AuvManifest]) {
+  for (const manifest of [LocalSystemManifest, AuvManifest, PhoneUseManifest]) {
     if (
       !request.disableLocalSystem &&
       isManifestIngestAllowed(manifest.identifier) &&
