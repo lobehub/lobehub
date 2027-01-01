@@ -158,4 +158,58 @@ describe('FeedbackInput', () => {
     render(<FeedbackInput defaultExpanded />);
     expect(screen.getByTestId('run-slot-queue-activity')).toBeTruthy();
   });
+
+  it('renders external element contextSelections, forwards hover/remove, and attaches them on send', async () => {
+    const onHover = vi.fn();
+    const onRemove = vi.fn();
+    const onConsumed = vi.fn();
+    const selections = [
+      {
+        content: 'Selected button Refresh',
+        element: {
+          pageTitle: 'X Monitor',
+          selector: '#refresh-btn',
+          tag: 'button',
+          url: 'https://app-abc.lobe.page/',
+        },
+        id: 'pick_1',
+        preview: 'Refresh',
+        source: 'element' as const,
+        title: '#1 button "Refresh"',
+      },
+    ];
+
+    render(
+      <FeedbackInput
+        defaultExpanded
+        contextSelections={selections}
+        onContextSelectionsConsumed={onConsumed}
+        onHoverContextSelection={onHover}
+        onRemoveContextSelection={onRemove}
+      />,
+    );
+
+    const bar = screen.getByTestId('feedback-context-selections');
+    expect(bar.textContent).toContain('<button>');
+    expect(bar.textContent).toContain('#1 button "Refresh"');
+
+    const chipWrapper = bar.firstElementChild as HTMLElement;
+    fireEvent.mouseEnter(chipWrapper);
+    expect(onHover).toHaveBeenCalledWith('pick_1');
+    fireEvent.mouseLeave(chipWrapper);
+    expect(onHover).toHaveBeenCalledWith(null);
+
+    setDoc(UPLOADED_DOC);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send'));
+    });
+
+    expect(onConsumed).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith({
+      contextSelections: selections,
+      editorData: UPLOADED_DOC,
+      forceRuntime: 'gateway',
+      message: 'why so slow',
+    });
+  });
 });
