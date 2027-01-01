@@ -40,7 +40,12 @@ export interface RouteAttemptContext {
 }
 
 const RAW_AUDIO_API_TYPES = new Set<ApiType>(['google', 'openai', 'vertexai', 'xiaomimimo']);
-export const CLONE_VOICE_API_TYPES = new Set<ApiType>(['elevenlabs', 'fishaudio', 'minimax']);
+export const CLONE_VOICE_API_TYPES = new Set<ApiType>([
+  'elevenlabs',
+  'fal',
+  'fishaudio',
+  'minimax',
+]);
 
 const hasRawAudioInput = (payload: ChatStreamPayload) =>
   payload.messages.some(
