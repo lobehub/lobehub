@@ -276,4 +276,39 @@ describe('credential injection failure execution guard', () => {
     expect(runTool).toHaveBeenCalledTimes(2);
     expect(second.newState.messages.at(-1)?.content).toBe('device ok');
   });
+
+  it('stores and blocks a failed credential key named __proto__ as an own property', async () => {
+    runTool.mockResolvedValueOnce({
+      attempts: 1,
+      result: {
+        content:
+          'Credential environment permission error: Failed to prepare credential environment permissions.',
+        error: {
+          message: 'Failed to prepare credential environment permissions',
+          type: 'CredentialEnvironmentPermissionError',
+        },
+        state: {
+          errorType: 'CredentialEnvironmentPermissionError',
+          failedKeys: ['__proto__'],
+          injected: [],
+          notFound: [],
+          success: false,
+        },
+        success: false,
+      },
+    });
+
+    const first = await runSingle(
+      createState(),
+      makeCall('lobe-creds', 'injectCredsToSandbox', { keys: ['__proto__'] }),
+    );
+    expect(Object.hasOwn(first.newState.failedCredentialInjections ?? {}, '__proto__')).toBe(true);
+
+    await runSingle(
+      first.newState,
+      makeCall('lobe-cloud-sandbox', 'runCommand', { command: 'dc status' }),
+    );
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(createToolMessage.mock.calls.at(-1)?.[0].content).toContain('Blocked before execution');
+  });
 });

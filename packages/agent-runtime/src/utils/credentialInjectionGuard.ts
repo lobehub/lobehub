@@ -106,9 +106,9 @@ export const updateFailedCredentialInjections = (
     tool: ToolIdentity;
   }>,
 ): AgentState['failedCredentialInjections'] => {
-  let next: Record<string, FailedCredentialInjection> | undefined;
+  let next: Map<string, FailedCredentialInjection> | undefined;
   const ensureNext = () => {
-    if (!next) next = current ? { ...current } : {};
+    if (!next) next = new Map(current ? Object.entries(current) : []);
     return next;
   };
 
@@ -131,8 +131,8 @@ export const updateFailedCredentialInjections = (
       if (!current && !next) continue;
       const map = ensureNext();
       const cleared = injectedKeys.length > 0 ? injectedKeys : requestedKeys;
-      for (const key of cleared) delete map[key];
-      if (cleared.length > 0) delete map['*'];
+      for (const key of cleared) map.delete(key);
+      if (cleared.length > 0) map.delete('*');
       continue;
     }
 
@@ -140,7 +140,7 @@ export const updateFailedCredentialInjections = (
     if (errorType === SANDBOX_UNREACHABLE_ERROR_TYPE) continue;
 
     const map = ensureNext();
-    for (const key of injectedKeys) delete map[key];
+    for (const key of injectedKeys) map.delete(key);
 
     const explicitFailed = toNonEmptyStringArray(stateObj?.failedKeys);
     const fallbackNotFound = toNonEmptyStringArray(stateObj?.notFound);
@@ -154,12 +154,14 @@ export const updateFailedCredentialInjections = (
 
     const failedKeys = inferredFailed.length > 0 ? inferredFailed : ['*'];
     for (const key of failedKeys) {
-      map[key] = { errorType, message };
+      map.set(key, { errorType, message });
     }
   }
 
   if (!next) return current;
-  return Object.keys(next).length > 0 ? next : undefined;
+  // `Object.fromEntries` defines own data properties, so keys such as `__proto__`
+  // stay enumerable entries instead of invoking `Object.prototype.__proto__`.
+  return next.size > 0 ? Object.fromEntries(next) : undefined;
 };
 
 const collectStringValues = (value: unknown, out: string[] = []): string[] => {
