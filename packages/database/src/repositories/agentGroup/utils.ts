@@ -1,4 +1,5 @@
 import type { AgentItem, NewAgent } from '../../schemas';
+import { withoutHarness } from '../../utils/agentEngine';
 
 export const buildCopiedAgent = (
   source: AgentItem | undefined,
@@ -10,7 +11,7 @@ export const buildCopiedAgent = (
   agencyConfig: source?.agencyConfig,
   avatar: source?.avatar,
   backgroundColor: source?.backgroundColor,
-  chatConfig: source?.chatConfig,
+  chatConfig: withoutHarness(source?.chatConfig),
   description: source?.description,
   editorData: source?.editorData,
   fewShots: source?.fewShots,

@@ -8,8 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as RunDelivery from '@/business/server/channel/runDelivery';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import type { NewSignal } from '@/database/schemas';
-import { agents, signalDecisions, signals, topics, users, workspaces } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  signalDecisions,
+  signals,
+  topics,
+  users,
+  workspaces,
+} from '@/database/schemas';
+import { WebhookDeliveryServerRuntime } from '@/server/services/toolExecution/serverRuntimes/webhookDelivery';
 
+import { listInboundWebhookDeliveries } from './deliveries';
 import {
   WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
   webhookRouteDigest,
@@ -21,8 +31,9 @@ import { buildWebhookRoutesInstruction, MAX_RUNS_PER_WAKE, wakeInboundWebhook } 
 const boundary = vi.hoisted(() => ({
   canUse: vi.fn(),
   channelDeliveryAvailable: vi.fn(() => false),
+  deliver: vi.fn<typeof RunDelivery.deliverWebhookRouteToChannel>(),
+  posts: vi.fn(async () => new Map()),
   reportHook: vi.fn<typeof RunDelivery.createWebhookChannelReportHook>(),
-  enabled: vi.fn(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
@@ -35,13 +46,14 @@ vi.mock('@/business/server/channel/runDelivery', async (importOriginal) => {
     ...original,
     CHANNEL_DELIVERY_INSTRUCTION: 'Post final answer to the Channel',
     createWebhookChannelReportHook: boundary.reportHook,
+    deliverWebhookRouteToChannel: boundary.deliver,
     isChannelDeliveryAvailable: () => boundary.channelDeliveryAvailable(),
   };
 });
 vi.mock('@/business/server/channel/deliveryChannels', () => ({
+  listWebhookDeliveryPosts: boundary.posts,
   visibleDeliveryChannels: boundary.visibleChannels,
 }));
-vi.mock('./featureGate', () => ({ isWebhookEnabled: boundary.enabled }));
 vi.mock('@/server/services/resourcePermission', () => ({
   canPerformResourceAction: boundary.canUse,
   getResourceMeta: async () => ({
@@ -121,7 +133,6 @@ beforeEach(async () => {
   vi.clearAllMocks();
   runs = 0;
   order = 0;
-  boundary.enabled.mockResolvedValue(true);
   boundary.canUse.mockResolvedValue(true);
   boundary.channelDeliveryAvailable.mockReturnValue(false);
   boundary.reportHook.mockReset();
@@ -335,15 +346,6 @@ describe('generic webhook wakes', () => {
       expect(params.userInterventionConfig?.approvalMode).not.toBe('headless');
   });
 
-  it('records calls but wakes nothing while the feature is off for the owner', async () => {
-    await seedWebhook();
-    await seedSignal();
-    boundary.enabled.mockResolvedValue(false);
-    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'ignored' });
-    expect(execute).not.toHaveBeenCalled();
-    expect(await signalRows()).toMatchObject([{ error: 'feature_disabled', status: 'ignored' }]);
-  });
-
   it('settles what was waiting when the webhook is paused, instead of running it', async () => {
     await seedWebhook();
     await seedSignal();
@@ -476,7 +478,7 @@ describe('generic webhook wakes', () => {
     expect((await model.findById(id))?.lastError).toBe('channel_unavailable');
   });
 
-  it('wakes once for Layer 2 routes, injecting lobe-webhook-delivery and only active routes', async () => {
+  it('wakes once for Layer 2 routes, injecting builtin-webhook-delivery and only active routes', async () => {
     boundary.channelDeliveryAvailable.mockReturnValue(true);
     boundary.visibleChannels.mockResolvedValue(
       new Map([
@@ -506,7 +508,7 @@ describe('generic webhook wakes', () => {
     expect(params.hooks).toBeUndefined();
     expect(boundary.reportHook).not.toHaveBeenCalled();
     expect(params.instructions).not.toContain('Post final answer');
-    expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'lobe-webhook-delivery']);
+    expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'builtin-webhook-delivery']);
     expect(params.userInterventionConfig).toEqual({
       allowList: ['safe-read'],
       approvalMode: 'manual',
@@ -540,14 +542,16 @@ describe('generic webhook wakes', () => {
   });
 
   it.each([false, true])(
-    'falls back to the single target after routes are disabled (autoApprove=%s)',
+    'uses the fast completion hook for a single unconditional route (autoApprove=%s)',
     async (autoApprove) => {
       const hook = { handler: vi.fn(async () => {}), id: 'report', type: 'onComplete' as const };
       boundary.reportHook.mockReturnValue(hook);
       await seedWebhook({
         autoApprove,
-        delivery: { channelId: 'chn_direct' },
-        routes: [{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }],
+        routes: [
+          { channelId: 'chn_direct', id: 'rt_direct' },
+          { channelId: 'chn_group', enabled: false, id: 'rt_1', instructions: 'Refunds' },
+        ],
       });
       await seedSignal();
 
@@ -562,8 +566,178 @@ describe('generic webhook wakes', () => {
         approvalMode: autoApprove ? 'auto-run' : 'manual',
         unattended: true,
       });
+      const decisions = await db
+        .select({ metadata: signalDecisions.metadata, outcome: signalDecisions.outcome })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`));
+      expect(decisions).toMatchObject([
+        { metadata: { extra: { deliveryPlan: 'direct' } }, outcome: 'wake' },
+      ]);
     },
   );
+
+  it('falls back to legacy delivery when a paused route targets the same Channel', async () => {
+    const hook = { handler: vi.fn(async () => {}), id: 'report', type: 'onComplete' as const };
+    boundary.reportHook.mockReturnValue(hook);
+    await seedWebhook({
+      delivery: { channelId: 'chn_direct' },
+      routes: [{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }],
+    });
+    await seedSignal();
+
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    const [params] = execute.mock.calls[0];
+    expect(params.hooks).toEqual([hook]);
+    expect(params.additionalPluginIds).toEqual(['lobe-a2ui']);
+    expect(params.instructions).toBe('Post final answer to the Channel');
+    expect(params[webhookRouteGrantKey]).toBeUndefined();
+  });
+
+  it('records the run-time deliveryPlan snapshot on wake decisions for topic and routed wakes', async () => {
+    await seedWebhook({ autoApprove: true });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(
+      await db
+        .select({ metadata: signalDecisions.metadata })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'topic' } } }]);
+
+    boundary.channelDeliveryAvailable.mockReturnValue(true);
+    await seedWebhook({
+      routes: [
+        { channelId: 'chn_direct', id: 'rt_direct' },
+        { channelId: 'chn_paid', id: 'rt_paid', instructions: 'Paid users only' },
+      ],
+    });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(
+      await db
+        .select({ metadata: signalDecisions.metadata })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_conditional' } } }]);
+
+    await seedWebhook({
+      routes: [
+        { channelId: 'chn_direct', id: 'rt_direct' },
+        { channelId: 'chn_group', id: 'rt_group' },
+      ],
+    });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(
+      await db
+        .select({ metadata: signalDecisions.metadata })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_always' } } }]);
+  });
+
+  it('keeps matches, misses and their receipts separate within one routed wake, even after a failed post', async () => {
+    boundary.channelDeliveryAvailable.mockReturnValue(true);
+    await seedWebhook({
+      routes: [
+        { channelId: 'chn_dm', fallback: true, id: 'rt_else' },
+        { channelId: 'chn_all', id: 'rt_all' },
+        { channelId: 'chn_paid', id: 'rt_paid', instructions: 'Paid users' },
+        { channelId: 'chn_blog', id: 'rt_blog', instructions: 'Guest posts' },
+      ],
+    });
+    const match = await seedSignal();
+    const miss = await seedSignal();
+    const race = await seedSignal();
+    await wakeInboundWebhook(db, id, deps);
+    const [params] = execute.mock.calls[0];
+    expect(params.instructions).toContain('mode="fallback"');
+    const operationId = 'op-1';
+    await db.insert(agentOperations).values({
+      agentId,
+      id: operationId,
+      metadata: { webhookRouteGrant: { ...params[webhookRouteGrantKey], operationId } },
+      status: 'running',
+      trigger: RequestTrigger.Webhook,
+      userId,
+    });
+    const runtime = new WebhookDeliveryServerRuntime({ agentId, db, operationId, userId });
+    const post = (eventId: string, routeId: string) =>
+      runtime.deliverToRoute({ content: 'Summary', eventId, routeId });
+    const posted: { messageId: string }[] = [];
+    boundary.deliver.mockImplementation(async (_, { route }) => {
+      if (route.id === 'rt_paid') return { result: 'unavailable' };
+      const messageId = `message-${route.id}`;
+      posted.push({ messageId });
+      return { messageId, result: 'posted' };
+    });
+    expect((await post(match.id, 'rt_paid')).error?.type).toBe('channel_unavailable');
+    expect((await post(match.id, 'rt_else')).error?.type).toBe('route_not_allowed');
+    expect((await post(match.id, 'rt_blog')).success).toBe(true);
+    expect((await post(miss.id, 'rt_all')).success).toBe(true);
+    expect((await post(miss.id, 'rt_else')).success).toBe(true);
+    expect((await post(miss.id, 'rt_blog')).success).toBe(false);
+    expect((await post((await seedSignal()).id, 'rt_else')).success).toBe(false);
+    boundary.posts.mockResolvedValueOnce(new Map([[operationId, posted]]));
+    const log = await listInboundWebhookDeliveries(db, (await model.findById(id))!);
+    expect(log.items.find((entry) => entry.id === match.id)?.deliveredTo).toEqual([
+      { messageId: 'message-rt_blog' },
+    ]);
+    expect(log.items.find((entry) => entry.id === miss.id)?.deliveredTo).toEqual([
+      { messageId: 'message-rt_all' },
+      { messageId: 'message-rt_else' },
+    ]);
+    // A viewer outside the direct Channel sees an opaque key instead of the stored message id.
+    const redacted = posted.map((post) =>
+      post.messageId === 'message-rt_else' ? { channelId: null, messageId: 'opaque' } : post,
+    );
+    boundary.posts.mockResolvedValueOnce(new Map([[operationId, redacted]]));
+    const viewerLog = await listInboundWebhookDeliveries(
+      db,
+      (await model.findById(id))!,
+      undefined,
+      {
+        userId: 'viewer',
+      },
+    );
+    expect(viewerLog.items.find((entry) => entry.id === match.id)?.deliveredTo).toEqual([
+      { messageId: 'message-rt_blog' },
+    ]);
+    expect(viewerLog.items.find((entry) => entry.id === miss.id)?.deliveredTo).toMatchObject([
+      { messageId: 'message-rt_all' },
+      { channelId: null, messageId: expect.not.stringContaining('message-rt_else') },
+    ]);
+    expect(viewerLog.items.find((entry) => entry.id === race.id)?.deliveredTo).toBeUndefined();
+    const outcomes = await Promise.all([post(race.id, 'rt_else'), post(race.id, 'rt_blog')]);
+    expect(outcomes.filter((outcome) => outcome.success)).toHaveLength(1);
+    await db.delete(agentOperations).where(eq(agentOperations.id, operationId));
+  });
+
+  it('mixes unconditional (mode="always") and conditional routes in one routed wake', async () => {
+    boundary.channelDeliveryAvailable.mockReturnValue(true);
+    boundary.visibleChannels.mockResolvedValue(
+      new Map([
+        ['chn_direct', { isDirect: true, projectId: null, title: 'Mail Bot' }],
+        ['chn_paid', { projectId: null, title: 'Paid Issues' }],
+      ]),
+    );
+    await seedWebhook({
+      routes: [
+        { channelId: 'chn_direct', id: 'rt_direct' },
+        { channelId: 'chn_paid', id: 'rt_paid', instructions: 'Paid users only' },
+      ],
+    });
+    await seedSignal();
+
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    const [params] = execute.mock.calls[0];
+    expect(params.hooks).toBeUndefined();
+    expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'builtin-webhook-delivery']);
+    expect(params.instructions).toContain('id="rt_direct"');
+    expect(params.instructions).toContain('mode="always"');
+    expect(params.instructions).toContain('id="rt_paid"');
+    expect(params.instructions).toContain('mode="conditional"');
+  });
 
   it.each([false, true])(
     'whitelists only the injected delivery tools (routes=%s)',
@@ -589,7 +763,7 @@ describe('generic webhook wakes', () => {
           'safe-read',
           'lobe-a2ui/renderUI',
           'lobe-a2ui/readCardDocs',
-          ...(route ? ['lobe-webhook-delivery/deliverToRoute'] : []),
+          ...(route ? ['builtin-webhook-delivery/deliverToRoute'] : []),
         ],
         approvalMode: 'allow-list',
         unattended: true,

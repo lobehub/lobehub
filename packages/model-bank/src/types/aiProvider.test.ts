@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AiProviderBaseURLSchema,
   CreateAiProviderSchema,
+  trimAiProviderAddresses,
   UpdateAiProviderConfigSchema,
 } from './aiProvider';
 
@@ -17,6 +18,13 @@ describe('AiProviderBaseURLSchema', () => {
   it('rejects malformed and non-HTTP endpoints', () => {
     expect(AiProviderBaseURLSchema.safeParse(invalidBaseURL).success).toBe(false);
     expect(AiProviderBaseURLSchema.safeParse('ftp://api.example.com/v1').success).toBe(false);
+    expect(AiProviderBaseURLSchema.safeParse('https:///api.example.com').success).toBe(false);
+  });
+
+  it.each([' ', '\n', '\t', '\u00A0', '\u3000'])('parses to the address without %j', (space) => {
+    expect(AiProviderBaseURLSchema.parse(`${space}https://api.example.com/v1${space}`)).toBe(
+      'https://api.example.com/v1',
+    );
   });
 });
 
@@ -56,5 +64,29 @@ describe('AI provider input schemas', () => {
         keyVaults: { baseURL: '', customHeaders: { 'X-Custom': 'value' } },
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('trimAiProviderAddresses', () => {
+  it('changes the text of address fields only', () => {
+    const keyVaults = {
+      apiKey: ' key ',
+      baseURL: '\n https://api.example.com/v1\t',
+      baseURLOrAccountID: null,
+      customHeaders: { endpoint: ' header ' },
+      endpoint: undefined,
+    };
+
+    expect(trimAiProviderAddresses(keyVaults)).toEqual({
+      ...keyVaults,
+      baseURL: 'https://api.example.com/v1',
+    });
+  });
+
+  it('keeps white space alone, which is refused as an address, unlike an empty one', () => {
+    expect(trimAiProviderAddresses({ baseURL: ' \t', endpoint: '' })).toEqual({
+      baseURL: ' \t',
+      endpoint: '',
+    });
   });
 });

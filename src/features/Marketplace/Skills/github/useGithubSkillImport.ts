@@ -2,13 +2,16 @@ import type {
   GitHubSkillCandidate,
   GitHubSkillDiscovery,
   GitHubSkillOutcome,
+  SkillListItem,
 } from '@lobechat/types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { agentSkillService } from '@/services/skill';
 import { useToolStore } from '@/store/tool';
+import { agentSkillsSelectors } from '@/store/tool/selectors';
 
+import { skillsOfRepository } from './githubInstalled';
 import { parseGithubSource } from './githubSource';
 
 export interface GithubSkillImportFailure {
@@ -105,11 +108,13 @@ export const useGithubSkillImport = (initialUrl: string) => {
     }
   };
 
-  const install = async (paths: string[]) => {
-    if (!scan || !paths.length || busy.current) return;
+  /** Resolves to the skills of the repository the library has now. */
+  const install = async (paths: string[]): Promise<SkillListItem[]> => {
+    if (!scan || !paths.length || busy.current) return [];
     busy.current = true;
     setPending('import');
     setFailure(undefined);
+    let done: string[] = [];
     try {
       const batch = await agentSkillService.importGitHubSkills({
         commit: scan.commit,
@@ -121,14 +126,22 @@ export const useGithubSkillImport = (initialUrl: string) => {
       });
       setResults((prev) => [...prev.filter((item) => !paths.includes(item.path)), ...batch]);
       setSelected((prev) => prev.filter((path) => !paths.includes(path)));
+      done = batch
+        .filter(({ status }) => status === 'created' || status === 'updated')
+        .map(({ path }) => path);
     } catch (error) {
       setFailure(importFailure(error, 'import'));
       busy.current = false;
       setPending(undefined);
-      return;
+      return [];
     }
     busy.current = false;
     await refreshLibrary();
+    return skillsOfRepository(
+      agentSkillsSelectors.getAgentSkills(useToolStore.getState()),
+      parseGithubSource(scan.url),
+      done,
+    );
   };
 
   return {

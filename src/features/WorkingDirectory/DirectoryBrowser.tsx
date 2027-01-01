@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, Button, cssVar, Flexbox, Icon, Input, Spin, Text } from '@lobehub/ui';
+import { ActionIcon, Button, cssVar, Flexbox, Icon, Input, Text, textStyles } from '@lobehub/ui';
 import {
   ArrowUpIcon,
   CircleAlertIcon,
@@ -13,6 +13,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import NavItem from '@/features/NavPanel/components/NavItem';
+import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import { type DirectorySource, displayedDirectoryPath } from './directorySource';
 import { getFolderIcon } from './folderIcons';
@@ -26,8 +28,6 @@ export interface DirectoryBrowserProps {
   error?: string;
   loading: boolean;
   onCancel: () => void;
-  /** Switch to typing a path; absent where a path cannot be typed. */
-  onManual?: (path: string) => void;
   onSelect: (path: string) => void;
   /**
    * What a pick carries along, such as an environment: a row of its own above
@@ -78,7 +78,6 @@ export const DirectoryBrowser = ({
   error: submitError,
   loading,
   onCancel,
-  onManual,
   onSelect,
   pickExtra,
   source,
@@ -110,8 +109,8 @@ export const DirectoryBrowser = ({
     retry,
   } = source.useListing(path);
   // A listing that failed — even one that brought its folders back — says
-  // nothing trustworthy about this folder, so it can be neither used nor
-  // browsed from until a retry succeeds.
+  // nothing trustworthy about this folder, so it can be neither browsed from
+  // nor used as listed until a retry succeeds.
   const canUseDirectory = !isLoading && !error && isPathConfirmed(directory?.path);
   const blockedReason = directory ? source.selectBlockedReason?.(directory.path) : undefined;
   const displayedPath = displayedDirectoryPath({
@@ -120,6 +119,11 @@ export const DirectoryBrowser = ({
     draft,
     requestedPath: path,
   });
+  // A typed path can be picked without opening it first, and is the way through
+  // when a device cannot list its folders: whoever takes the pick checks it.
+  const typedPath =
+    source.editablePath && (draft !== undefined || !!error) ? displayedPath.trim() : '';
+  const pickPath = canUseDirectory ? directory?.path : typedPath || undefined;
 
   const navigate = (nextPath?: string) => {
     setDirectoryPath(nextPath);
@@ -149,13 +153,6 @@ export const DirectoryBrowser = ({
               typeof directory?.parentPath === 'string' &&
               navigate(directory.parentPath || undefined)
             }
-          />
-          <ActionIcon
-            aria-label={t('workingDirectory.newFolder')}
-            disabled={loading || !canUseDirectory || !!error}
-            icon={FolderPlusIcon}
-            title={t('workingDirectory.newFolder')}
-            onClick={() => setCreatingFolder(true)}
           />
           <ActionIcon
             aria-label={t('workingDirectory.refreshFolders')}
@@ -198,9 +195,10 @@ export const DirectoryBrowser = ({
         style={{ height: 'min(320px, 40vh)', overflow: 'auto' }}
       >
         {isLoading ? (
-          <Flexbox align={'center'} flex={1} gap={8} justify={'center'}>
-            <Spin size="small" />
-            <Text type={'secondary'}>{loadingLabel ?? t('workingDirectory.foldersLoading')}</Text>
+          <Flexbox align={'center'} flex={1} justify={'center'}>
+            <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+              {loadingLabel ?? t('workingDirectory.foldersLoading')}
+            </span>
           </Flexbox>
         ) : (
           <>
@@ -276,22 +274,22 @@ export const DirectoryBrowser = ({
         </Text>
       )}
       <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
-        {onManual ? (
-          <Button disabled={loading} onClick={() => onManual(displayedPath)}>
-            {t('workingDirectory.enterPathManually')}
-          </Button>
-        ) : (
-          <span />
-        )}
+        <Button
+          disabled={loading || !canUseDirectory}
+          icon={FolderPlusIcon}
+          onClick={() => setCreatingFolder(true)}
+        >
+          {t('workingDirectory.newFolder')}
+        </Button>
         <Flexbox horizontal align={'center'} gap={8}>
           <Button disabled={loading} onClick={onCancel}>
             {tCommon('cancel')}
           </Button>
           <Button
-            disabled={!canUseDirectory || !!blockedReason}
+            disabled={pickPath === undefined || (canUseDirectory && !!blockedReason)}
             loading={loading}
             variant={'primary'}
-            onClick={() => directory && onSelect(directory.path)}
+            onClick={() => pickPath !== undefined && onSelect(pickPath)}
           >
             {t('workingDirectory.useFolder')}
           </Button>

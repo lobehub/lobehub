@@ -38,7 +38,7 @@ vi.mock('@/server/featureFlags', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getServerFeatureFlagsStateFromRuntimeConfig: vi
     .fn()
-    .mockResolvedValue({ enableArtboard: true, enableDashboard: true, enableWebhook: true }),
+    .mockResolvedValue({ enableArtboard: true, enableDashboard: true }),
 }));
 
 vi.mock('@/libs/trusted-client', () => ({
@@ -300,7 +300,7 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
     expect(disabledPluginIdsArg()).toContain('plugin-b');
     // Both the legacy pin and the implicit default remain discoverable.
     expect(disabledPluginIdsArg()).not.toContain('lobe-image-generation');
-    expect(disabledPluginIdsArg()).not.toContain('lobe-video-generation');
+    expect(disabledPluginIdsArg()).not.toContain('builtin-video-generation');
   });
 
   it('normalizes legacy enableAgentMode=false to Agent mode activator while keeping custom mode up front', async () => {

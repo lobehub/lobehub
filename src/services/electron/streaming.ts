@@ -7,6 +7,28 @@ export interface UnattendedViewer {
   name: string;
 }
 
+/** Windows remote control: whether this PC supports it, and its service. */
+export interface RemoteControlStatus {
+  /** The signed-in Windows user can say Yes to UAC (otherwise an administrator's password). */
+  admin: boolean;
+  /** LobeHub reaches the service's publisher and it is signed in. */
+  connected: boolean;
+  /**
+   * Why a running service does not stream for this account: it was turned on for another account
+   * (turning it off and on again fixes that), another Windows user is at the PC, or it waits for
+   * the publisher this LobeHub brought.
+   */
+  issue?: 'otherAccount' | 'otherUser' | 'outdated';
+  /** A stopped service for this account starts again without a UAC prompt, so without the dialog. */
+  startsWithoutPrompt: boolean;
+  state: 'missing' | 'running' | 'stopped' | 'unknown';
+  /** Windows: everywhere else this is false and nothing shows. */
+  supported: boolean;
+}
+
+export type EnableRemoteControlResult =
+  { ok: true } | { ok: false; reason: 'denied' | 'failed' | 'not_signed_in' | 'unsupported' };
+
 /** Device streaming in the desktop app: viewer windows and this Mac's unattended viewers. */
 class ElectronStreamingService {
   private get ipc() {
@@ -14,12 +36,21 @@ class ElectronStreamingService {
   }
 
   /** Opens a viewer window streaming another Mac of this account. */
-  openStreamViewer(params: { deviceId: string; deviceName?: string; udid?: string }) {
+  openStreamViewer(params: {
+    deviceId: string;
+    deviceName?: string;
+    /** Connect through TURN only (DevDock). */
+    relayOnly?: boolean;
+    udid?: string;
+  }) {
     return this.ipc.streaming.openStreamViewer(params);
   }
 
-  /** Streams another Mac of this account into this page's Portal. */
-  openStreamPortal(params: { deviceId: string }): Promise<{ sessionId: string }> {
+  /** Streams another Mac of this account, or this one without `deviceId`, into this page's Portal. */
+  openStreamPortal(params: {
+    deviceId?: string;
+    relayOnly?: boolean;
+  }): Promise<{ sessionId: string }> {
     return this.ipc.streaming.openStreamPortal(params);
   }
 
@@ -32,12 +63,30 @@ class ElectronStreamingService {
     return this.ipc.streaming.fitViewerWindow(params);
   }
 
+  /** The USDZ package of a foldable iPhone from this Mac's Xcode, if it has one. */
+  readFoldableModel(): Promise<Uint8Array | undefined> {
+    return this.ipc.streaming.readFoldableModel();
+  }
+
   restartApp() {
     return this.ipc.streaming.restartApp();
   }
 
   openLocalNetworkSettings() {
     return this.ipc.streaming.openLocalNetworkSettings();
+  }
+
+  /**
+   * Guides to the permission this Mac needs to send ⌘Tab and ⌘Space to the stream; `restart` when
+   * both are allowed and LobeHub has to restart for them to count.
+   */
+  openSystemKeysSettings(): Promise<'guided' | 'restart'> {
+    return this.ipc.streaming.openSystemKeysSettings();
+  }
+
+  /** The native helper's window of what streaming needs on this Mac; false where none runs. */
+  openHostPermissions(locale: string): Promise<boolean> {
+    return this.ipc.streaming.openStreamHostPermissions({ locale });
   }
 
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */
@@ -47,6 +96,20 @@ class ElectronStreamingService {
 
   revokeUnattendedViewer(deviceId: string) {
     return this.ipc.streaming.revokeUnattendedViewer({ deviceId });
+  }
+
+  getRemoteControlStatus(): Promise<RemoteControlStatus> {
+    return this.ipc.streaming.getRemoteControlStatus();
+  }
+
+  /** Starts the service again, or installs it through one Windows UAC prompt. */
+  enableRemoteControl(): Promise<EnableRemoteControlResult> {
+    return this.ipc.streaming.enableRemoteControl();
+  }
+
+  /** Turns the service off; no UAC prompt. */
+  disableRemoteControl(): Promise<{ state: RemoteControlStatus['state'] }> {
+    return this.ipc.streaming.disableRemoteControl();
   }
 }
 

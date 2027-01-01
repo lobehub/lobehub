@@ -17,13 +17,10 @@ interface LocalFileProps {
 const Render = memo<MarkdownElementProps<LocalFileProps>>(({ node }) => {
   // Extract properties from node.properties
   const { name, path, isDirectory } = node?.properties || {};
-  // Both share surfaces are read-only for the viewer. On the agent-share
-  // visitor page this also matters on Electron: an interactive chip would let
-  // a model/creator-controlled `<local_file path>` open a path on the
-  // VISITOR's machine via `shell.openPath`.
-  const isSharePage = useConversationStore(
-    (s) => !!s.context.topicShareId || !!s.context.agentShareId,
-  );
+  // A share page is read-only for the viewer. On Electron an interactive chip
+  // would also let a model/creator-controlled `<local_file path>` open a path on
+  // the viewer's machine via `shell.openPath`.
+  const isSharePage = useConversationStore((s) => !!s.context.topicShareId);
   const conversation = useStartTopicConversation();
   // Same reachability rules as the edited-files card: on web the file opens in
   // the portal only when the agent's bound device can serve the read.

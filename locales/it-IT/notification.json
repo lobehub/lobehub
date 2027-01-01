@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "Visualizza {{successor}}",
   "subscription_one_time_expired_legacy_title": "Il tuo piano {{plan}} è terminato",
   "subscription_one_time_expired_title": "Il tuo piano {{plan}} è terminato",
-  "subscription_one_time_expiring": "Quando il tuo piano {{plan}} una tantum termina, il tuo account passa al piano Free, con limiti di utilizzo inferiori e senza macchine cloud. Rinnova {{plan}} nella pagina dei piani una volta terminato per riottenere questi vantaggi, incluso il tempo di esecuzione mensile delle macchine cloud.",
   "subscription_one_time_expiring_action": "Visualizza i piani",
   "subscription_one_time_expiring_discontinued": "Quando il tuo piano {{plan}} una tantum termina, il tuo account passa al piano Free, con limiti di utilizzo inferiori. {{plan}} non è più disponibile; una volta terminato, consulta la pagina dei piani per i piani in vendita, che includono il tempo di esecuzione delle macchine cloud ogni mese.",
   "subscription_one_time_expiring_final_action": "Visualizza i piani",

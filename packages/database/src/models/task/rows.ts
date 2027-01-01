@@ -3,10 +3,16 @@ import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 
 import { tasks } from '../../schemas/task';
 import type { LobeChatDatabase } from '../../type';
+import { announceTaskChange } from '../../utils/taskChanges';
 import { isUniqueViolation } from '../../utils/uniqueViolation';
 import { countOf } from '../utils/rows';
 import { seqOwnership, type TaskModelContext, taskOwnership } from './context';
-import { normalizeTaskRefs } from './utils';
+import { normalizeTaskRefs, type TaskProtectedColumn } from './utils';
+
+const withoutProtectedColumns = <T extends Record<string, unknown>>(data: T) => {
+  const { credentialAllowance: _, ...rest } = data as T & { credentialAllowance?: unknown };
+  return rest;
+};
 
 /**
  * Insert a task under the next free `seq` in scope, retrying when a concurrent
@@ -14,7 +20,7 @@ import { normalizeTaskRefs } from './utils';
  */
 export const insertWithNextSeq = async (
   ctx: TaskModelContext,
-  createData: Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>,
+  createData: Omit<NewTask, TaskProtectedColumn>,
   identifierPrefix: string,
   maxRetries: number,
 ): Promise<TaskItem> => {
@@ -42,7 +48,7 @@ export const insertWithNextSeq = async (
       const [task] = await ctx.db
         .insert(tasks)
         .values({
-          ...createData,
+          ...withoutProtectedColumns(createData),
           createdByUserId: ctx.userId,
           identifier,
           seq: nextSeq,
@@ -103,13 +109,15 @@ export const writeRow = async (
   ctx: TaskModelContext,
   db: LobeChatDatabase,
   id: string,
-  data: Partial<Omit<NewTask, 'id' | 'identifier' | 'seq' | 'createdByUserId'>>,
+  data: Partial<Omit<NewTask, TaskProtectedColumn>>,
 ): Promise<TaskItem | null> => {
   const updated = await db
     .update(tasks)
-    .set({ ...normalizeTaskRefs(data), updatedAt: new Date() })
+    .set({ ...normalizeTaskRefs(withoutProtectedColumns(data)), updatedAt: new Date() })
     .where(and(eq(tasks.id, id), taskOwnership(ctx)))
     .returning();
+  if (updated[0] && data.status !== undefined)
+    announceTaskChange(updated[0].id, updated[0].updatedAt);
   return updated[0] || null;
 };
 
@@ -286,6 +294,7 @@ export const updateStatusIfCurrent = async (
     .where(and(eq(tasks.id, id), eq(tasks.status, currentStatus), taskOwnership(ctx)))
     .returning();
 
+  if (task) announceTaskChange(task.id, task.updatedAt);
   return task ?? null;
 };
 
@@ -307,7 +316,8 @@ export const updateStatusIfCurrentForIds = async (
     .update(tasks)
     .set({ status, updatedAt: new Date() })
     .where(and(or(...matches), taskOwnership(ctx)))
-    .returning({ id: tasks.id });
+    .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
+  for (const { id, updatedAt } of updated) announceTaskChange(id, updatedAt);
   return updated.map(({ id }) => id);
 };
 
@@ -344,6 +354,7 @@ export const completeIfCompletionRequested = async (
     )
     .returning();
 
+  if (task) announceTaskChange(task.id, task.updatedAt);
   return task ?? null;
 };
 
@@ -379,6 +390,7 @@ export const cancelIfCancellationRequested = async (
     )
     .returning();
 
+  if (task) announceTaskChange(task.id, task.updatedAt);
   return task ?? null;
 };
 
@@ -418,6 +430,7 @@ export const batchUpdateStatus = async (
     .where(and(inArray(tasks.id, ids), taskOwnership(ctx)))
     .returning();
 
+  for (const { id, updatedAt } of result) announceTaskChange(id, updatedAt);
   return result.length;
 };
 
@@ -434,11 +447,13 @@ export const updateStatusForIds = async (
   extra?: { completedAt?: Date; error?: string | null; startedAt?: Date },
 ): Promise<TaskItem[]> => {
   if (ids.length === 0) return [];
-  return ctx.db
+  const updated = await ctx.db
     .update(tasks)
     .set({ status, updatedAt: new Date(), ...extra })
     .where(and(inArray(tasks.id, ids), taskOwnership(ctx)))
     .returning();
+  for (const { id, updatedAt } of updated) announceTaskChange(id, updatedAt);
+  return updated;
 };
 
 /**

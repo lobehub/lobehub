@@ -5,13 +5,15 @@ import {
   ActionIcon,
   Block,
   Center,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the drop-zone inversion recolors every descendant (avatar, status icon, Text, ActionIcon internals)
   createStaticStyles,
-  cx,
   DropdownMenu,
   Skeleton,
   stopPropagation,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronsUpDownIcon } from 'lucide-react';
 import type { DragEvent } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
@@ -19,27 +21,33 @@ import { useTranslation } from 'react-i18next';
 
 import BusinessKnowledgeBaseImportAction from '@/business/client/BusinessKnowledgeBaseImportAction';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import AgentAvatar from '@/components/AgentAvatar';
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useDragActive } from '@/features/ResourceManager/DndContextWrapper';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
+import { sx } from '@/styles/sx';
 
 import type { LibraryMenuEntry } from './libraryMenuItems';
 import { buildLibraryMenuItems } from './libraryMenuItems';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  dropZoneActive: css`
-    color: ${cssVar.colorBgElevated} !important;
-    background-color: ${cssVar.colorText} !important;
+const styles = stylex.create({
+  dropZoneActive: {
+    color: `${cssVar.colorBgElevated} !important`,
+    backgroundColor: `${cssVar.colorText} !important`,
+  },
+  menuIcon: {
+    color: cssVar.colorTextTertiary,
+  },
+});
 
+const fallback = createStaticStyles(({ css, cssVar }) => ({
+  dropZoneActive: css`
     * {
       color: ${cssVar.colorBgElevated} !important;
     }
-  `,
-  menuIcon: css`
-    color: ${cssVar.colorTextTertiary};
   `,
 }));
 
@@ -51,6 +59,9 @@ const Head = memo<{ id: string }>(({ id }) => {
   const navigate = useWorkspaceAwareNavigate();
   const activeWorkspaceId = useActiveWorkspaceId();
   const name = useKnowledgeBaseStore(knowledgeBaseSelectors.getKnowledgeBaseNameById(id));
+  const agent = useKnowledgeBaseStore(
+    (s) => knowledgeBaseSelectors.getKnowledgeBaseById(id)(s)?.agent,
+  );
   const [setMode, setLibraryId] = useResourceManagerStore((s) => [s.setMode, s.setLibraryId]);
   const isDragActive = useDragActive();
   const [isDropZoneActive, setIsDropZoneActive] = useState(false);
@@ -104,7 +115,11 @@ const Head = memo<{ id: string }>(({ id }) => {
     const entries = libraries.map((library): LibraryMenuEntry => ({
       item: {
         icon: (
-          <Center className={styles.menuIcon} style={{ minWidth: 16 }} width={16}>
+          <Center
+            className={stylex.props(styles.menuIcon).className}
+            style={{ minWidth: 16 }}
+            width={16}
+          >
             <LibraryStatusIcon
               size={ICON_SIZE.sm}
               visibility={library.visibility}
@@ -133,25 +148,38 @@ const Head = memo<{ id: string }>(({ id }) => {
       clickable
       horizontal
       align={'center'}
-      className={cx(isDropZoneActive && styles.dropZoneActive)}
       data-drop-target-id="root"
       data-is-folder="true"
       data-root-drop="true"
       gap={8}
       padding={2}
-      style={{ minWidth: 32, overflow: 'hidden' }}
       variant={'borderless'}
+      {...sx(
+        isDropZoneActive && styles.dropZoneActive,
+        isDropZoneActive && fallback.dropZoneActive,
+        { minWidth: 32, overflow: 'hidden' },
+      )}
       onClick={handleClick}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
       <Center style={{ minWidth: 32 }} width={32}>
-        <LibraryStatusIcon
-          memberRestricted={activeLibrary?.memberRestricted}
-          size={ICON_SIZE.lg}
-          visibility={activeLibrary?.visibility}
-        />
+        {agent ? (
+          <AgentAvatar
+            agentId={agent.agentId}
+            avatar={agent.avatar}
+            background={agent.backgroundColor ?? undefined}
+            name={name}
+            size={24}
+          />
+        ) : (
+          <LibraryStatusIcon
+            memberRestricted={activeLibrary?.memberRestricted}
+            size={ICON_SIZE.lg}
+            visibility={activeLibrary?.visibility}
+          />
+        )}
       </Center>
       {!name ? (
         <Skeleton.Text width={80} />

@@ -136,6 +136,27 @@ describe('parseCodexSession', () => {
     expect(grown.messages.slice(0, 2).map((m) => m.clientId)).toEqual(first);
   });
 
+  it('keeps calls apart when the provider repeats a call id', () => {
+    const step = (cmd: string) => [
+      responseItem({ arguments: cmd, call_id: 'shell:0', name: 'shell', type: 'function_call' }),
+      responseItem({ call_id: 'shell:0', output: `${cmd} done`, type: 'function_call_output' }),
+    ];
+    const parsed = parseCodexSession(
+      [sessionMeta(), userMessage('go'), ...step('one'), ...step('two')].join('\n'),
+    )!;
+
+    const [user, call1, result1, call2, result2] = parsed.messages;
+    expect(new Set(parsed.messages.map((m) => m.clientId)).size).toBe(5);
+    expect(call1.clientId).toBe(`codex-${SESSION_ID}-call-shell:0`);
+    expect([call1, result1, call2, result2].map((m) => m.parentClientId)).toEqual([
+      user.clientId,
+      call1.clientId,
+      result1.clientId,
+      call2.clientId,
+    ]);
+    expect([result1.content, result2.content]).toEqual(['one done', 'two done']);
+  });
+
   it('returns null for rollouts without conversation', () => {
     expect(parseCodexSession('')).toBeNull();
     expect(parseCodexSession(sessionMeta())).toBeNull();

@@ -1,10 +1,30 @@
-import { type PointerEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type PointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { useSingleton } from '@/hooks/useSingleton';
 
 import { type BoardModel, type Rect, toBounds } from '../model';
 import { useArtboardStore } from '../store';
 import { createPageViews } from './pageViews';
+import {
+  type CenteredView,
+  clamp,
+  formatView,
+  fromCentered,
+  MAX_K,
+  MIN_K,
+  parseView,
+  toCentered,
+} from './place';
+import { usePlaceStorage } from './PlaceStorage';
+import { useSavePlace } from './useSavePlace';
 
 export interface ViewState {
   k: number;
@@ -12,11 +32,19 @@ export interface ViewState {
   y: number;
 }
 
-const MIN_K = 0.08;
-const MAX_K = 2;
 const FLY_MS = 480;
 
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+/** What the canvas keeps in view when its size changes, until the user moves it. */
+type Aim =
+  | { kind: 'place'; place: CenteredView }
+  | { kind: 'rect'; pad: number; rect: Rect; wholePage?: boolean };
+
+const wholePage = (board: BoardModel): Aim => ({
+  kind: 'rect',
+  pad: 80,
+  rect: board.bounds,
+  wholePage: true,
+});
 
 const zoomAround = (v: ViewState, k: number, px: number, py: number): ViewState => ({
   k,
@@ -58,7 +86,14 @@ export const useViewport = (
     vy: number;
   }>(null);
   const suppressClick = useRef(false);
-  const target = useRef<{ pad: number; rect: Rect } | null>({ pad: 80, rect: board.bounds });
+  const storage = usePlaceStorage();
+  const savedAim = (pageId: string | undefined): Aim | undefined => {
+    const saved = storage?.read();
+    const place = saved?.page === pageId ? parseView(saved?.view) : undefined;
+    return place && { kind: 'place', place };
+  };
+  const firstAim = useSingleton(() => savedAim(board.pageId) ?? wholePage(board));
+  const target = useRef<Aim | null>(firstAim);
   const boardRef = useRef(board);
   boardRef.current = board;
   const flyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -70,10 +105,16 @@ export const useViewport = (
   }, []);
 
   const fit = useCallback(
-    (b: Rect, smooth = true, pad = 80) => {
+    (aim: Aim, smooth = true) => {
       const el = ref.current;
       if (!el) return;
-      target.current = { pad, rect: b };
+      target.current = aim;
+      if (aim.kind === 'place') {
+        setFlying(false);
+        setView(fromCentered(aim.place, { height: el.clientHeight, width: el.clientWidth }));
+        return;
+      }
+      const { pad, rect: b } = aim;
       const { mode, outlineOpen } = useArtboardStore.getState();
       const outline =
         outlineOpen && mode === 'discuss'
@@ -113,9 +154,14 @@ export const useViewport = (
     [animate, ref],
   );
 
-  const fitAll = useCallback(() => fit(boardRef.current.bounds), [fit]);
+  const fitAll = useCallback(() => fit(wholePage(boardRef.current)), [fit]);
 
-  const pageViews = useSingleton(() => createPageViews<ViewState>());
+  // Before the first paint, so a reload does not fly in from the default view.
+  useLayoutEffect(() => {
+    if (firstAim.kind === 'place') fit(firstAim);
+  }, [firstAim, fit]);
+
+  const pageViews = useSingleton(() => createPageViews<{ aim: Aim | null; view: ViewState }>());
   const pageRef = useRef(board.pageId);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -123,17 +169,33 @@ export const useViewport = (
     const previous = pageRef.current;
     if (previous === board.pageId) return;
     pageRef.current = board.pageId;
-    const saved = pageViews.swap(previous, board.pageId, viewRef.current);
-    if (!saved) return fit(boardRef.current.bounds, false);
-    target.current = null;
+    const left = { aim: target.current, view: viewRef.current };
+    const saved = pageViews.swap(previous, board.pageId, left);
+    if (!saved) return fit(savedAim(board.pageId) ?? wholePage(boardRef.current), false);
+    target.current = saved.aim;
     setFlying(false);
-    setView(saved);
+    setView(saved.view);
   }, [board.pageId, fit]);
+
+  const savePlace = useSavePlace(() => {
+    const el = ref.current;
+    if (drag.current || !el?.clientWidth) return undefined;
+    const { pageId: page, pages } = boardRef.current;
+    if (!page) return null;
+    const aim = target.current;
+    if (aim?.kind === 'rect' && aim.wholePage) return page === pages[0].id ? null : { page };
+    const place =
+      aim?.kind === 'place'
+        ? aim.place
+        : toCentered(viewRef.current, { height: el.clientHeight, width: el.clientWidth });
+    return { page, view: formatView(place) };
+  });
+  useEffect(savePlace, [board.pageId, savePlace, view]);
 
   const outlineOpen = useArtboardStore((s) => s.outlineOpen);
   useEffect(() => {
     const t = target.current;
-    if (t) fit(t.rect, true, t.pad);
+    if (t) fit(t);
   }, [fit, outlineOpen]);
 
   const camera = useArtboardStore((s) => s.camera);
@@ -143,14 +205,14 @@ export const useViewport = (
     if (camera.kind === 'all') return fitAll();
     if (camera.kind === 'item') {
       const rect = itemRect(current, camera.id);
-      if (rect) fit(rect, true, 120);
+      if (rect) fit({ kind: 'rect', pad: 120, rect });
       return;
     }
     const rect = groupBounds(
       current,
       camera.kind === 'journey' ? current.journeyGroupId : camera.id,
     );
-    if (rect) fit(rect, true, 48);
+    if (rect) fit({ kind: 'rect', pad: 48, rect });
   }, [camera, fit, fitAll]);
 
   useEffect(() => {
@@ -158,7 +220,7 @@ export const useViewport = (
     if (!el) return;
     const observer = new ResizeObserver(() => {
       const t = target.current;
-      if (t) fit(t.rect, false, t.pad);
+      if (t) fit(t, false);
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -226,6 +288,13 @@ export const useViewport = (
     if (d && !d.moved && !d.onItem) onBackgroundClick();
   };
 
+  // Ctrl+click and a long press open a menu mid-press, and the release then lands on
+  // the menu: end the drag here, or the canvas keeps following the pointer.
+  const onContextMenu = () => {
+    drag.current = null;
+    setPanning(false);
+  };
+
   const onClickCapture = (e: { stopPropagation: () => void }) => {
     if (!suppressClick.current) return;
     suppressClick.current = false;
@@ -237,6 +306,7 @@ export const useViewport = (
     flying,
     handlers: {
       onClickCapture,
+      onContextMenu,
       onPointerCancel: onPointerUp,
       onPointerDown,
       onPointerMove,

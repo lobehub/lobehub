@@ -1,10 +1,11 @@
-import { Flexbox, Markdown, Skeleton, Tag, Text } from '@lobehub/ui';
+import { Flexbox, Markdown, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import Graph from '@/features/AgentGoals/ProcessControl/Graph';
 import { chapterMap } from '@/features/AgentGoals/ProcessControl/Graph/chapterMap';
 import { useEntityMarkdown } from '@/features/EntityLink';
@@ -38,15 +39,6 @@ const Frame = ({ children }: { children: ReactNode }) => (
   </Flexbox>
 );
 
-const Loading = () => (
-  <Frame>
-    <Skeleton height={20} radius={4} width={'48%'} />
-    <Skeleton height={14} radius={4} />
-    <Skeleton height={14} radius={4} />
-    <Skeleton height={14} radius={4} width={'64%'} />
-  </Frame>
-);
-
 const Unavailable = ({ children }: { children: string }) => (
   <Frame>
     <Text type={'secondary'}>{children}</Text>
@@ -60,7 +52,7 @@ export const ReportBody = memo(() => {
   const { error, isLoading, mutate, story } = useReportGraph(view?.goalId);
 
   if (!view) return null;
-  if (isLoading) return <Loading />;
+  if (isLoading) return <ArticleSketch style={{ padding: 16 }} />;
   if (error && !story) return <AsyncError error={error} onRetry={() => void mutate()} />;
   if (!story) return <Unavailable>{t('goalProcess.result.story.unavailable')}</Unavailable>;
 
@@ -101,7 +93,7 @@ export const ChapterBody = memo(() => {
   const highlightedIds = useMemo(() => new Set(chapter?.detourNodeIds ?? []), [chapter]);
 
   if (!view) return null;
-  if (isLoading) return <Loading />;
+  if (isLoading) return <ArticleSketch style={{ padding: 16 }} />;
   if (error && !story) return <AsyncError error={error} onRetry={() => void mutate()} />;
   if (!chapter || !map)
     return <Unavailable>{t('goalProcess.result.story.chapterMissing')}</Unavailable>;

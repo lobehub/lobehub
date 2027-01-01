@@ -54,6 +54,8 @@ interface SkillFrontmatterCardProps {
   /** The header's right side, e.g. an edit action. */
   extra?: ReactNode;
   frontmatter: string;
+  /** Heads the card. Defaults to the skill wording. */
+  title?: string;
 }
 
 /**
@@ -61,7 +63,7 @@ interface SkillFrontmatterCardProps {
  * the body. Read-only on its own; a host adds editing through `extra`.
  */
 const SkillFrontmatterCard = memo<SkillFrontmatterCardProps>(
-  ({ children, defaultCollapsed, extra, frontmatter }) => {
+  ({ children, defaultCollapsed, extra, frontmatter, title }) => {
     const { t } = useTranslation('editor');
     const metadata = useMemo(() => parseSkillMarkdownMetadata(frontmatter), [frontmatter]);
     const collapsible = defaultCollapsed !== undefined;
@@ -97,7 +99,7 @@ const SkillFrontmatterCard = memo<SkillFrontmatterCardProps>(
                 }}
               />
             )}
-            <Text type="secondary">{t('skillFrontmatter.title')}</Text>
+            <Text type="secondary">{title ?? t('skillFrontmatter.title')}</Text>
           </Flexbox>
           {extra}
         </Flexbox>

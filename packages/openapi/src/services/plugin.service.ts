@@ -4,13 +4,13 @@ import { pluginRouter } from '@/server/routers/lambda/plugin';
 
 import { BaseService } from '../common/base.service';
 import type { DeletedResource } from '../types/common.type';
-import type { InstalledPlugin, UpdatePluginRequest } from '../types/plugin.type';
+import type { InstalledPlugin } from '../types/plugin.type';
 
 /**
  * Installed plugins REST service (`user_installed_plugins`).
  *
- * Writes go through the `plugin` tRPC procedures (called server-side), so they
- * keep the same workspace RBAC and creator-only row check as the app. Rows the
+ * Uninstall goes through the `plugin` tRPC procedures (called server-side), so it
+ * keeps the same workspace RBAC and creator-only row check as the app. Rows the
  * agent-eval harness installs are not part of the user's inventory and read as
  * missing, as they do in `GET /plugins`.
  */
@@ -47,12 +47,6 @@ export class PluginRestService extends BaseService {
       type: row.type,
       updatedAt: row.updatedAt.toISOString(),
     };
-  }
-
-  async updatePlugin(identifier: string, request: UpdatePluginRequest): Promise<InstalledPlugin> {
-    await this.requirePlugin(identifier);
-    await this.plugins.updatePlugin({ ...request, id: identifier });
-    return this.requirePlugin(identifier);
   }
 
   async uninstallPlugin(identifier: string): Promise<DeletedResource> {

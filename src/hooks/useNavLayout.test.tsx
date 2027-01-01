@@ -7,6 +7,13 @@ interface GlobalStateMock {
 
 const mocks = vi.hoisted(() => ({
   activeWorkspaceSlug: null as string | null,
+  businessNavItems: [] as {
+    activeTab?: string;
+    icon: () => string;
+    key: string;
+    title: string;
+    url?: string;
+  }[],
   enableDashboard: false,
   showMarket: true,
 }));
@@ -32,21 +39,18 @@ vi.mock('@/store/serverConfig', () => ({
       : { hideGitHub: false, showMarket: mocks.showMarket },
 }));
 
-vi.mock('@/store/user', () => ({
-  useUserStore: () => false,
-}));
-
-vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableProjects: vi.fn() },
-}));
-
 vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
   useActiveWorkspaceSlug: () => mocks.activeWorkspaceSlug,
+}));
+
+vi.mock('@/business/client/hooks/useBusinessNavItems', () => ({
+  useBusinessNavItems: () => mocks.businessNavItems,
 }));
 
 describe('useNavLayout', () => {
   beforeEach(() => {
     mocks.activeWorkspaceSlug = null;
+    mocks.businessNavItems = [];
     mocks.showMarket = true;
     mocks.enableDashboard = false;
   });
@@ -84,6 +88,17 @@ describe('useNavLayout', () => {
     expect(tasks?.additionalActiveTabs).toEqual(['goals', 'goal', 'task']);
   });
 
+  it('always lists Projects, right after Tasks', async () => {
+    const { useNavLayout } = await import('./useNavLayout');
+    const { result } = renderHook(() => useNavLayout());
+    const items = result.current.topNavItems;
+    const index = items.findIndex((item) => item.key === 'project');
+
+    expect(items[index]).toMatchObject({ activeTab: 'projects', url: '/projects' });
+    expect(items[index].hidden).toBeFalsy();
+    expect(items[index - 1].key).toBe('tasks');
+  });
+
   it('keeps Memory visible in personal mode', async () => {
     const { useNavLayout } = await import('./useNavLayout');
     const { result } = renderHook(() => useNavLayout());
@@ -105,14 +120,35 @@ describe('useNavLayout', () => {
     expect(navKeys).toContain('resource');
   });
 
-  it('hides Memory in workspace mode', async () => {
+  it('lists Skills and Memory in a workspace too', async () => {
     mocks.activeWorkspaceSlug = 'lobe-team';
 
     const { useNavLayout } = await import('./useNavLayout');
     const { result } = renderHook(() => useNavLayout());
+    const byKey = (key: string) => result.current.bottomMenuItems.find((item) => item.key === key);
 
-    const memoryItem = result.current.bottomMenuItems.find((item) => item.key === 'memory');
+    expect(byKey('skills')).toMatchObject({ url: '/skills' });
+    expect(byKey('skills')?.hidden).toBeFalsy();
+    // Keyed apart from the retired `memory` layout id; active on `/memory/*`.
+    expect(byKey('memories')).toMatchObject({ activeTab: 'memory', url: '/memory' });
+    expect(byKey('memories')?.hidden).toBeFalsy();
+  });
 
-    expect(memoryItem?.hidden).toBe(true);
+  it('inserts business nav items directly after Home', async () => {
+    mocks.businessNavItems = [
+      {
+        activeTab: 'apps/companion',
+        icon: () => 'companion',
+        key: 'companion',
+        title: 'Companion',
+        url: '/apps/companion',
+      },
+    ];
+
+    const { useNavLayout } = await import('./useNavLayout');
+    const { result } = renderHook(() => useNavLayout());
+    const keys = result.current.topNavItems.map((item) => item.key);
+
+    expect(keys.slice(0, 4)).toEqual(['search', 'home', 'companion', 'tasks']);
   });
 });

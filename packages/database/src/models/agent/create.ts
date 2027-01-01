@@ -7,6 +7,7 @@ import pMap from 'p-map';
 import type { AgentItem } from '../../schemas';
 import { agents, agentsToSessions, sessions } from '../../schemas';
 import { getNewAgentPlugins } from '../../utils/agentConfig';
+import { keepStoredHarness, withoutHarness } from '../../utils/agentEngine';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspacePayload } from '../../utils/workspace';
@@ -24,6 +25,21 @@ export const stripReservedSlug = <T extends { slug?: string | null }>(config: T)
   return { ...config, slug: undefined };
 };
 
+/** The agent, and its run when known, that creates another agent. */
+export interface AgentCreator {
+  agentId: string;
+  operationId?: string;
+}
+
+/**
+ * The creator columns of a new row. Always written after the config, so a
+ * passthrough config can never name a creator itself.
+ */
+const creatorColumns = (creator?: AgentCreator) => ({
+  createdByAgentId: creator?.agentId ?? null,
+  createdByOperationId: creator?.operationId ?? null,
+});
+
 /**
  * Create an agent record only (without creating a session).
  * This is used for creating virtual agents (e.g., group chat members).
@@ -31,6 +47,7 @@ export const stripReservedSlug = <T extends { slug?: string | null }>(config: T)
 export const create = async (
   ctx: AgentModelContext,
   input: Partial<AgentItem>,
+  creator?: AgentCreator,
 ): Promise<AgentItem> => {
   const config = stripReservedSlug(input);
   const agencyConfig = ctx.withWorkspaceSelectionPolicyDefaults(
@@ -48,8 +65,10 @@ export const create = async (
         {
           ...config,
           agencyConfig,
+          ...(config.chatConfig && { chatConfig: withoutHarness(config.chatConfig) }),
           model: typeof config.model === 'string' ? config.model : null,
           plugins: getNewAgentPlugins(config),
+          ...creatorColumns(creator),
         },
       ),
     ])
@@ -65,6 +84,7 @@ export const create = async (
 export const batchCreate = async (
   ctx: AgentModelContext,
   configs: Partial<AgentItem>[],
+  creator?: AgentCreator,
 ): Promise<AgentItem[]> => {
   if (configs.length === 0) return [];
 
@@ -99,8 +119,10 @@ export const batchCreate = async (
           { userId: ctx.userId, workspaceId: ctx.workspaceId },
           {
             ...config,
+            ...(config.chatConfig && { chatConfig: withoutHarness(config.chatConfig) }),
             model: typeof config.model === 'string' ? config.model : null,
             plugins: getNewAgentPlugins(config),
+            ...creatorColumns(creator),
           },
         ),
       ),
@@ -121,6 +143,7 @@ export const duplicate = async (
    * resolved definition. The copy never carries the source's slug.
    */
   overrides?: Partial<AgentItem>,
+  creator?: AgentCreator,
 ): Promise<{ agentId: string } | null> => {
   // Get the source agent
   const sourceAgent = await ctx.db.query.agents.findFirst({
@@ -159,7 +182,7 @@ export const duplicate = async (
           agencyConfig,
           avatar: sourceAgent.avatar,
           backgroundColor: sourceAgent.backgroundColor,
-          chatConfig: sourceAgent.chatConfig,
+          chatConfig: withoutHarness(sourceAgent.chatConfig),
           description: sourceAgent.description,
           fewShots: sourceAgent.fewShots,
           model: sourceAgent.model,
@@ -187,6 +210,7 @@ export const duplicate = async (
           title: newTitle || (sourceAgent.title ? `${sourceAgent.title} (Copy)` : 'Copy'),
           tts: sourceAgent.tts,
           ...overrides,
+          ...creatorColumns(creator),
         },
       ),
     )
@@ -245,7 +269,7 @@ export const getBuiltinAgent = async (
     if (persistConfig?.chatConfig) {
       const [updated] = await ctx.db
         .update(agents)
-        .set({ chatConfig: persistConfig.chatConfig })
+        .set({ chatConfig: keepStoredHarness(persistConfig.chatConfig) })
         .where(eq(agents.id, existing.id))
         .returning();
       return normalizeInboxAgentMeta(updated ?? existing, { slug: existing.slug });

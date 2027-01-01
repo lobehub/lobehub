@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { deriveAccountView, matchesKeyword, meterWindows, sortAccounts } from './accountView';
+import {
+  deriveAccountView,
+  isHostedLoginAccount,
+  matchesKeyword,
+  meterWindows,
+  needsHostedLoginRow,
+  sortAccounts,
+} from './accountView';
 
 const NOW = Date.UTC(2026, 9, 24, 12);
 const HOUR = 60 * 60 * 1000;
@@ -160,5 +167,65 @@ describe('matchesKeyword', () => {
 
     expect(matchesKeyword(ultra, 'ultra')).toBe(true);
     expect(matchesKeyword(ultra, 'max')).toBe(false);
+  });
+});
+
+describe('isHostedLoginAccount', () => {
+  const login = { externalAccountId: 'chatgpt-1', id: 'personal-row' };
+
+  it('finds the same ChatGPT account under its workspace row', () => {
+    const row = { externalAccountId: 'chatgpt-1', id: 'workspace-row', provider: 'codex' };
+    expect(isHostedLoginAccount(row, login)).toBe(true);
+    expect(isHostedLoginAccount({ ...row, externalAccountId: 'chatgpt-2' }, login)).toBe(false);
+    expect(isHostedLoginAccount({ ...row, provider: 'claude-code' }, login)).toBe(false);
+    expect(isHostedLoginAccount(row, null)).toBe(false);
+  });
+
+  it('never matches two accounts whose id is unknown', () => {
+    const row = { externalAccountId: null, id: 'row-1', provider: 'codex' };
+    expect(isHostedLoginAccount(row, { ...login, externalAccountId: null })).toBe(false);
+    expect(isHostedLoginAccount(row, { externalAccountId: null, id: 'row-1' })).toBe(true);
+  });
+});
+
+describe('needsHostedLoginRow', () => {
+  const login = {
+    email: 'me@example.com',
+    expired: false,
+    externalAccountId: 'chatgpt-1',
+    id: 'personal-row',
+    planTier: 'pro',
+  };
+  const claude = { externalAccountId: 'claude-1', id: 'claude-row', provider: 'claude-code' };
+  const codex = { externalAccountId: 'chatgpt-1', id: 'workspace-row', provider: 'codex' };
+  const base = {
+    accounts: [claude],
+    hasCloudMachine: true,
+    keyword: '',
+    login,
+    visibility: 'all' as const,
+  };
+
+  it('never lists the login a second time beside its account', () => {
+    expect(needsHostedLoginRow({ ...base, accounts: [claude, codex] })).toBe(false);
+    // A search that leaves the account out must not bring a second row up either.
+    expect(needsHostedLoginRow({ ...base, accounts: [claude, codex], keyword: 'me' })).toBe(false);
+    expect(needsHostedLoginRow(base)).toBe(true);
+    expect(needsHostedLoginRow({ ...base, accounts: [] })).toBe(true);
+  });
+
+  it('offers signing in only with a cloud machine to use it on', () => {
+    expect(needsHostedLoginRow({ ...base, login: null })).toBe(true);
+    expect(needsHostedLoginRow({ ...base, hasCloudMachine: false, login: null })).toBe(false);
+    expect(needsHostedLoginRow({ ...base, keyword: 'codex', login: null })).toBe(false);
+  });
+
+  it('follows the filters as a private Codex account', () => {
+    expect(needsHostedLoginRow({ ...base, provider: 'claude-code' })).toBe(false);
+    expect(needsHostedLoginRow({ ...base, provider: 'codex' })).toBe(true);
+    expect(needsHostedLoginRow({ ...base, visibility: 'workspace' })).toBe(false);
+    expect(needsHostedLoginRow({ ...base, visibility: 'private' })).toBe(true);
+    expect(needsHostedLoginRow({ ...base, keyword: 'other' })).toBe(false);
+    expect(needsHostedLoginRow({ ...base, keyword: 'example' })).toBe(true);
   });
 });

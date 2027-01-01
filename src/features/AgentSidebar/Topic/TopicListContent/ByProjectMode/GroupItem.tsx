@@ -16,6 +16,7 @@ import {
   Tag,
   Text,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import {
   Archive,
@@ -69,6 +70,7 @@ import { type GroupItemComponentProps } from '../GroupedAccordion';
 import { useStartTopicInDirectory } from '../useStartTopicInDirectory';
 import { indicatorStyles, useCollapsedIndicators } from './CollapsedIndicators';
 import { deviceCategoryKey, deviceDisplayName } from './deviceIdentity';
+import { groupHeaderMarker } from './markers.stylex';
 import ProjectTopicList from './ProjectTopicList';
 
 const PROJECT_GROUP_PREFIX = 'project:';
@@ -309,7 +311,7 @@ const GroupItemBody = memo<GroupItemBodyProps>((props) => {
   const action = (
     <Flexbox horizontal align={'center'} gap={4}>
       {indicators}
-      <span className={indicatorStyles.hoverActions}>
+      <span {...stylex.props(indicatorStyles.hoverActions)}>
         <DropdownMenu items={subGroupMenuItems}>
           <ActionIcon
             icon={ListFilter}
@@ -354,7 +356,9 @@ const GroupItemBody = memo<GroupItemBodyProps>((props) => {
 
   return (
     <AccordionItem value={id}>
-      <AccordionHeader className={'accordion-header'}>
+      <AccordionHeader
+        className={cx('accordion-header', stylex.props(groupHeaderMarker).className)}
+      >
         <AccordionTrigger style={{ paddingBlock: 4, paddingInline: 4 }}>
           <Flexbox
             horizontal

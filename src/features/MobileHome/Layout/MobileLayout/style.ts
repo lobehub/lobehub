@@ -1,11 +1,11 @@
-import { createStaticStyles } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css }) => ({
+export const styles = stylex.create({
   // Search bar container
-  searchBarContainer: css`
-    padding-block: 8px;
-    padding-inline: ${densityVars.cardPadding};
-  `,
-}));
+  searchBarContainer: {
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+});

@@ -8,10 +8,12 @@ import EmptyPlaceholder from './EmptyPlaceholder';
 
 const mockOpen = vi.fn();
 const mockPushDockFileList = vi.fn();
+const mockSetCreatorFilter = vi.fn();
 const mockSetSourceFilter = vi.fn();
 let canCreate = true;
 let category: FilesTabs = FilesTabs.All;
 let libraryId: string | undefined;
+let creatorFilter: { creatorAgentId?: string | null } = {};
 let sourceFilter: ResourceSourceFilter | undefined;
 
 vi.mock('@/features/LibraryModal', () => ({
@@ -28,7 +30,14 @@ vi.mock('@/features/ResourceManager/hooks/useCurrentFolderId', () => ({
 
 vi.mock('@/features/ResourceManager/store', () => ({
   useResourceManagerStore: (selector: (state: any) => unknown) =>
-    selector({ category, libraryId, setSourceFilter: mockSetSourceFilter, sourceFilter }),
+    selector({
+      category,
+      creatorFilter,
+      libraryId,
+      setCreatorFilter: mockSetCreatorFilter,
+      setSourceFilter: mockSetSourceFilter,
+      sourceFilter,
+    }),
 }));
 
 vi.mock('@/store/file', () => ({
@@ -41,8 +50,19 @@ describe('EmptyPlaceholder', () => {
     canCreate = true;
     category = FilesTabs.All;
     libraryId = undefined;
+    creatorFilter = {};
     sourceFilter = undefined;
     vi.clearAllMocks();
+  });
+
+  it('should offer to clear a creator filter that matches nothing', async () => {
+    creatorFilter = { creatorAgentId: null };
+
+    render(<EmptyPlaceholder />);
+
+    expect(screen.queryByText('FileManager.emptyStatus.title')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText('creator.filter.clear'));
+    expect(mockSetCreatorFilter).toHaveBeenCalledWith({});
   });
 
   it('should blame the source filter instead of prompting onboarding when it narrows', async () => {

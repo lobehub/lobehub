@@ -1,3 +1,5 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+
 import { createReplicaSlice, recordLens } from '@/libs/replica';
 import {
   type AgentOwnedSkillDetail,
@@ -20,6 +22,12 @@ export class AgentOwnedSkillPrivateAction {
       actionPrefix: 'agentOwnedSkillList',
       fetcher: (agentId) => agentSkillService.listAgentOwned(agentId),
       get,
+      // Every write goes through `SkillRegistryService`, which announces it.
+      live: {
+        fallbackMs: 0,
+        topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.agentSkills }],
+        trustOnMount: true,
+      },
       set,
       stateKey: 'agentOwnedSkillListReplica',
       view: recordLens<AgentOwnedSkillState, AgentOwnedSkillListItem[]>('agentOwnedSkillListMap'),

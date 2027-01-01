@@ -4,6 +4,8 @@ import {
   buildHeterogeneousAgentAuthRequiredError,
   buildHeterogeneousAgentCliNotFoundError,
   getHeterogeneousAgentConfig,
+  getHeterogeneousAgentSteerCapability,
+  getHeterogeneousAgentUpdate,
   isExternalAgentType,
   isHeterogeneousAgentAuthRequired,
   resolveHeterogeneousAgentCommand,
@@ -12,6 +14,16 @@ import {
 import { getHeterogeneousTypeLabel } from './labels';
 
 describe('heterogeneous agent config', () => {
+  it('resolves how an agent CLI updates, only for agents that offer it', () => {
+    expect(getHeterogeneousAgentUpdate('claude-code')).toEqual({
+      commands: ['claude update', 'brew upgrade --cask claude-code'],
+      npmPackage: '@anthropic-ai/claude-code',
+      selfUpdateArgs: ['update'],
+    });
+    expect(getHeterogeneousAgentUpdate('codex')).toBeUndefined();
+    expect(getHeterogeneousAgentUpdate('unknown')).toBeUndefined();
+  });
+
   it('resolves Copilot descriptor metadata by type', () => {
     expect(getHeterogeneousAgentConfig('copilot')).toMatchObject({
       auth: { signInCommand: 'copilot login' },
@@ -61,7 +73,16 @@ describe('heterogeneous agent config', () => {
       command: 'devin',
       message: 'Devin could not authenticate. Run `devin auth login`, then retry.',
     });
-    expect(isHeterogeneousAgentAuthRequired('cursor', 'Authentication required')).toBe(true);
+    for (const detail of [
+      'Authentication required',
+      'Failed to open browser for login. Please visit: https://cursor.com/loginDeepControl',
+      'ACP request failed (authenticate): Invalid params',
+      'ACP request timed out: authenticate',
+    ])
+      expect(isHeterogeneousAgentAuthRequired('cursor', detail)).toBe(true);
+    expect(isHeterogeneousAgentAuthRequired('cursor', 'ACP request failed (session/new)')).toBe(
+      false,
+    );
     expect(buildHeterogeneousAgentAuthRequiredError({ agentType: 'cursor' })).toMatchObject({
       command: 'agent',
       docsUrl: 'https://cursor.com/docs/cli/installation',
@@ -113,5 +134,18 @@ describe('heterogeneous agent config', () => {
     expect(usesHeterogeneousAgentSystemRole('claude-code')).toBe(true);
     expect(usesHeterogeneousAgentSystemRole('codex')).toBe(false);
     expect(usesHeterogeneousAgentSystemRole(undefined)).toBe(false);
+  });
+
+  it('classifies each agent harness steer capability', () => {
+    expect(getHeterogeneousAgentSteerCapability(null)).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability(undefined)).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('claude-code')).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('antigravity')).toBe('supported');
+    expect(getHeterogeneousAgentSteerCapability('codex')).toBe('runtime');
+    expect(getHeterogeneousAgentSteerCapability('devin')).toBe('runtime');
+    expect(getHeterogeneousAgentSteerCapability('opencode')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('qoder')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('openclaw')).toBe('unsupported');
+    expect(getHeterogeneousAgentSteerCapability('unknown')).toBe('unsupported');
   });
 });

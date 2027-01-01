@@ -68,17 +68,31 @@ describe('useShellTaskWatch', () => {
     );
   });
 
-  it('keeps checking while the command runs', async () => {
+  it('keeps checking a device command while it runs', async () => {
+    mocks.peekShellTask.mockResolvedValue({ observation: { running: true }, status: 'ok' });
+
+    renderHook(() =>
+      useShellTaskWatch(item(shell()), { deviceId: 'dev-1', kind: 'device' } as never, 'topic-1'),
+    );
+    await act(async () => {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    expect(mocks.peekShellTask).toHaveBeenCalledTimes(2);
+    expect(mocks.persistShellTask).not.toHaveBeenCalled();
+  });
+
+  it('checks a local command once and then relies on its settle broadcast', async () => {
     mocks.peekShellTask.mockResolvedValue({ observation: { running: true }, status: 'ok' });
 
     renderHook(() => useShellTaskWatch(item(shell()), { kind: 'ipc' }, 'topic-1'));
     await act(async () => {});
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3_000);
+      await vi.advanceTimersByTimeAsync(60_000);
     });
 
-    expect(mocks.peekShellTask).toHaveBeenCalledTimes(2);
-    expect(mocks.persistShellTask).not.toHaveBeenCalled();
+    expect(mocks.peekShellTask).toHaveBeenCalledTimes(1);
   });
 
   it('stops checking a sandbox that cannot be peeked', async () => {

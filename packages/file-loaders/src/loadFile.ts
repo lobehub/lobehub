@@ -78,17 +78,24 @@ const getFileType = (filePath: string): SupportedFileType | undefined => {
   }
 };
 
+export interface LoadFileOptions {
+  /** Load a file of an unknown type as text. Only for a caller that has checked its content. */
+  unknownAsText?: boolean;
+}
+
 /**
  * Loads a file from the specified path, automatically detecting the file type
  * and using the appropriate loader class.
  *
  * @param filePath The path to the file to load.
  * @param fileMetadata Optional metadata to override information read from the filesystem.
+ * @param options How to treat a file whose type is unknown.
  * @returns A Promise resolving to a FileDocument object.
  */
 export const loadFile = async (
   filePath: string,
   fileMetadata?: FileMetadata,
+  options?: LoadFileOptions,
 ): Promise<FileDocument> => {
   log('Starting to load file:', filePath, 'with metadata:', fileMetadata);
   let stats;
@@ -124,7 +131,7 @@ export const loadFile = async (
     source,
   });
 
-  const parserType = getFileType(filePath);
+  const parserType = getFileType(filePath) ?? (options?.unknownAsText ? 'txt' : undefined);
   log('Parser type determined as:', parserType);
 
   if (!parserType && !fsError) {

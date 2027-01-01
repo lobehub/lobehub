@@ -38,6 +38,7 @@ export const DEFAULT_SCHEDULE_GRACE_MINUTES = SCHEDULE_DISPATCH_INTERVAL_MINUTES
 
 const CRON_FIELD_COUNT = 5;
 const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
 export const isValidTimezone = (tz: string): boolean => {
   try {
@@ -62,6 +63,56 @@ const parseCron = (cronPattern: string, timezone: string | null, currentDate: Da
   if (!isValidTimezone(tz)) throw new Error(`unknown timezone "${tz}"`);
 
   return CronExpressionParser.parse(pattern, { currentDate, tz });
+};
+
+/** Offset from UTC in milliseconds at an instant, e.g. -4 hours for New York in summer. */
+const createOffsetReader = (tz: string) => {
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' });
+
+  return (time: number): number => {
+    const name = format.formatToParts(time).find((part) => part.type === 'timeZoneName')?.value;
+    const match = /^GMT([+-])(\d{2}):(\d{2})/.exec(name ?? '');
+    if (!match) return 0;
+    const minutes = Number(match[2]) * 60 + Number(match[3]);
+    return (match[1] === '-' ? -minutes : minutes) * MINUTE_MS;
+  };
+};
+
+/**
+ * Build the check for whether an instant is an occurrence of the pattern.
+ *
+ * When the clocks go forward, some local times do not exist that day, and
+ * `includesDate` alone would drop a daily 02:00 task. Such an occurrence moves
+ * forward by the size of the jump (02:00 runs at 03:00, 02:30 at 03:30), which
+ * is also what the previewed next runs show. Patterns that run every hour are
+ * left alone, because their next hour is due anyway.
+ */
+const createOccurrenceMatcher = (
+  cronPattern: string,
+  timezone: string | null,
+  currentDate: Date,
+): ((date: Date) => boolean) => {
+  const expression = parseCron(cronPattern, timezone, currentDate);
+  const offsetAt = createOffsetReader(timezone || 'UTC');
+
+  const offsetBefore = offsetAt(currentDate.getTime() - DAY_MS);
+  const offsetAfter = offsetAt(
+    currentDate.getTime() + SCHEDULE_DISPATCH_INTERVAL_MINUTES * MINUTE_MS,
+  );
+  const jump = offsetAfter - offsetBefore;
+  if (jump <= 0 || expression.fields.hour.isWildcard) {
+    return (date) => expression.includesDate(date);
+  }
+
+  // Reads the pattern against plain wall-clock time, where the skipped times exist.
+  const wallClock = parseCron(cronPattern, 'UTC', currentDate);
+
+  return (date) => {
+    if (expression.includesDate(date)) return true;
+    const time = date.getTime();
+    const isWithinJump = offsetAt(time) === offsetAfter && offsetAt(time - jump) === offsetBefore;
+    return isWithinJump && wallClock.includesDate(new Date(time + offsetBefore));
+  };
 };
 
 /** Expand cron weekdays for a weekly picker. Sunday is 0 in the picker. */
@@ -114,9 +165,9 @@ export const findDueOccurrence = (input: IsExecutionTimeInput): Date | null => {
     graceMinutes = DEFAULT_SCHEDULE_GRACE_MINUTES,
   } = input;
 
-  let expression: ReturnType<typeof parseCron>;
+  let isOccurrence: ReturnType<typeof createOccurrenceMatcher>;
   try {
-    expression = parseCron(cronPattern, timezone, currentTime);
+    isOccurrence = createOccurrenceMatcher(cronPattern, timezone, currentTime);
   } catch {
     return null;
   }
@@ -128,7 +179,7 @@ export const findDueOccurrence = (input: IsExecutionTimeInput): Date | null => {
   let prev: number | undefined;
   for (let offset = 0; offset <= graceMinutes; offset += 1) {
     const candidate = nowMinute - offset * MINUTE_MS;
-    if (expression.includesDate(new Date(candidate))) {
+    if (isOccurrence(new Date(candidate))) {
       prev = candidate;
       break;
     }
@@ -152,9 +203,9 @@ export type FindUpcomingOccurrenceInput = Omit<IsExecutionTimeInput, 'graceMinut
 export const findUpcomingOccurrence = (input: FindUpcomingOccurrenceInput): Date | null => {
   const { armedAt, cronPattern, currentTime = new Date(), lastExecutedAt, timezone } = input;
 
-  let expression: ReturnType<typeof parseCron>;
+  let isOccurrence: ReturnType<typeof createOccurrenceMatcher>;
   try {
-    expression = parseCron(cronPattern, timezone, currentTime);
+    isOccurrence = createOccurrenceMatcher(cronPattern, timezone, currentTime);
   } catch {
     return null;
   }
@@ -168,7 +219,7 @@ export const findUpcomingOccurrence = (input: FindUpcomingOccurrenceInput): Date
     candidate < nextTick;
     candidate += MINUTE_MS
   ) {
-    if (!expression.includesDate(new Date(candidate))) continue;
+    if (!isOccurrence(new Date(candidate))) continue;
     if (armedAt && new Date(armedAt).getTime() > candidate) return null;
     if (lastExecutedAt && new Date(lastExecutedAt).getTime() >= candidate) return null;
     return new Date(candidate);
@@ -185,7 +236,7 @@ export const isCronOccurrence = (
 ): boolean => {
   if (Number.isNaN(date.getTime())) return false;
   try {
-    return parseCron(cronPattern, timezone, date).includesDate(date);
+    return createOccurrenceMatcher(cronPattern, timezone, date)(date);
   } catch {
     return false;
   }

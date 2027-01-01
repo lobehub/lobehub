@@ -111,7 +111,7 @@ describe('MacOSMenu', () => {
 
       expect(Menu.buildFromTemplate).toHaveBeenCalled();
       expect(Menu.setApplicationMenu).toHaveBeenCalled();
-      expect(app.dock.setMenu).toHaveBeenCalled();
+      expect(app.dock!.setMenu).toHaveBeenCalled();
       expect(menu).toBeDefined();
     });
 
@@ -229,7 +229,7 @@ describe('MacOSMenu', () => {
     it('should include the mini toolbar action in the dock menu', () => {
       macOSMenu.buildAndSetAppMenu();
 
-      const dockMenu = (app.dock.setMenu as any).mock.calls[0][0];
+      const dockMenu = (app.dock!.setMenu as any).mock.calls[0][0];
       expect(dockMenu.template.some((item: any) => item.label === 'Quick Composer')).toBe(true);
     });
 
@@ -243,7 +243,7 @@ describe('MacOSMenu', () => {
         recent: [],
       });
 
-      const labels = (app.dock.setMenu as any).mock.calls[0][0].template.map(
+      const labels = (app.dock!.setMenu as any).mock.calls[0][0].template.map(
         (item: any) => item.label,
       );
       expect(labels.slice(0, 2)).toEqual(['Running', 'Refactor auth']);

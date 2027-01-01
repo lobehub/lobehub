@@ -22,6 +22,18 @@ describe('classifyTopicSummaryFailure', () => {
     });
   });
 
+  // A provider's content-safety filter answers 403, but the normalized runtime
+  // error keeps only the type: no status survives to say it is final.
+  it('settles a content moderation rejection that carries no status', () => {
+    expect(
+      classifyTopicSummaryFailure({
+        error: { message: 'content rejected by the safety filter' },
+        errorType: 'ContentModeration',
+        provider: 'lobehub',
+      }),
+    ).toMatchObject({ errorType: 'ContentModeration', retryable: false, status: undefined });
+  });
+
   // The messages production logged for these calls.
   it.each([
     [400, undefined, '400 status code (no body)'],
@@ -65,6 +77,17 @@ describe('classifyTopicSummaryFailure', () => {
       });
     },
   );
+
+  it('settles a provider Request blocked refusal that carries no status or known error type', () => {
+    expect(
+      classifyTopicSummaryFailure({ errorType: 'UnknownError', message: 'Request blocked.' }),
+    ).toEqual({
+      errorType: 'RequestBlocked',
+      message: 'Request blocked.',
+      retryable: false,
+      status: undefined,
+    });
+  });
 
   it.each([408, 409, 429, 500, 502, 503])('retries a raw provider %i', (status) => {
     expect(classifyTopicSummaryFailure(apiError(status))).toMatchObject({

@@ -1,7 +1,13 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 import { describe, expect, it } from 'vitest';
 
-import { mapAgentInterventionTRPCError } from './agentInterventionError';
+import { InterventionContinuationTopicConflictError } from '@/server/services/aiAgent/intervention/errors';
+
+import {
+  mapAgentInterventionStateTRPCError,
+  mapAgentInterventionTRPCError,
+} from './agentInterventionError';
 
 describe('mapAgentInterventionTRPCError', () => {
   it('maps a rejected response to a client error', () => {
@@ -27,6 +33,25 @@ describe('mapAgentInterventionTRPCError', () => {
     ).toMatchObject({ code: 'FORBIDDEN' });
   });
 
+  it.each([
+    [Code.PermissionDenied, 'FORBIDDEN'],
+    [Code.NotFound, 'NOT_FOUND'],
+    [Code.InvalidArgument, 'BAD_REQUEST'],
+    [Code.FailedPrecondition, 'CONFLICT'],
+    [Code.Aborted, 'CONFLICT'],
+  ])('maps a refusal of the go-v1 engine to a client error (%s)', (code, expected) => {
+    const mapped = mapAgentInterventionTRPCError(new ConnectError('PRIVATE_REASON', code));
+
+    expect(mapped).toMatchObject({ code: expected });
+    expect((mapped as TRPCError).message).not.toContain('PRIVATE_REASON');
+  });
+
+  it('keeps an unavailable engine a fault', () => {
+    const error = new ConnectError('worker', Code.Unavailable);
+
+    expect(mapAgentInterventionTRPCError(error)).toBe(error);
+  });
+
   it('keeps an existing tRPC error untouched', () => {
     const error = new TRPCError({ code: 'NOT_FOUND' });
 
@@ -37,5 +62,21 @@ describe('mapAgentInterventionTRPCError', () => {
     const error = new Error('Connection terminated unexpectedly');
 
     expect(mapAgentInterventionTRPCError(error)).toBe(error);
+  });
+});
+
+describe('mapAgentInterventionStateTRPCError', () => {
+  it('maps a topic held by another run to a conflict', () => {
+    const cause = new InterventionContinuationTopicConflictError(
+      'Intervention continuation topic repair found a foreign reservation',
+    );
+
+    expect(mapAgentInterventionStateTRPCError(cause)).toMatchObject({ cause, code: 'CONFLICT' });
+  });
+
+  it('leaves an unrecognized failure alone so genuine faults stay 500', () => {
+    const error = new Error('stopPendingApproval: batch has a partial resolution claim');
+
+    expect(mapAgentInterventionStateTRPCError(error)).toBe(error);
   });
 });

@@ -3,6 +3,7 @@ import createDebug from 'debug';
 import type { CreateVideoOptions } from '../../core/openaiCompatible';
 import { getVideoReferenceImages } from '../../core/usageConverters/utils/computeVideoCost';
 import type { CreateVideoPayload, CreateVideoResult } from '../../types/video';
+import { rewriteBaseURLPath } from '../../utils/baseURL';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
 
 const log = createDebug('lobe-video:minimax');
@@ -75,12 +76,10 @@ const parseInferenceId = (inferenceId: string) => {
 };
 
 const resolveMiniMaxV2BaseURL = (baseURL?: string) => {
-  const normalizedBaseURL = (baseURL || 'https://api.minimaxi.com/v1').replace(/\/$/, '');
-
-  if (normalizedBaseURL.endsWith('/v2')) return normalizedBaseURL;
-  if (normalizedBaseURL.endsWith('/v1')) return `${normalizedBaseURL.slice(0, -3)}/v2`;
-
-  return `${normalizedBaseURL}/v2`;
+  return rewriteBaseURLPath(
+    baseURL || 'https://api.minimaxi.com/v1',
+    (path) => `${path.replace(/\/$/, '').replace(/\/v[12]$/, '')}/v2`,
+  );
 };
 
 export async function queryMiniMaxVideoStatus(

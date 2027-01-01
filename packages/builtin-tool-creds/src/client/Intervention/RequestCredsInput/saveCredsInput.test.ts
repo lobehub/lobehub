@@ -5,6 +5,7 @@ import {
   createCredsInputSubmit,
   type CredsWriteClient,
   CredTypeMismatchError,
+  getCredsFieldNames,
   isCredTypeMismatch,
   saveCredsInput,
 } from './saveCredsInput';
@@ -24,6 +25,19 @@ const createClient = (
   createKV: { mutate: vi.fn().mockResolvedValue({ id: 1 }) },
   list: { query: vi.fn().mockResolvedValue({ data: rows }) },
   update: { mutate: vi.fn().mockResolvedValue({}) },
+});
+
+describe('getCredsFieldNames', () => {
+  it('shows one field per name, in the requested order', () => {
+    expect(getCredsFieldNames({ fieldNames: ['API_KEY', 'APP_URL', 'API_KEY', ''] })).toEqual([
+      'API_KEY',
+      'APP_URL',
+    ]);
+  });
+
+  it('shows no field while the arguments are still streaming', () => {
+    expect(getCredsFieldNames(undefined)).toEqual([]);
+  });
 });
 
 describe('saveCredsInput', () => {

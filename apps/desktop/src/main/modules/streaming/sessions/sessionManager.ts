@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type {
   StreamIceServer,
+  StreamRelayQuota,
   StreamSignalDeliveryMessage,
   StreamSignalMessage,
 } from '@lobechat/device-gateway-client';
@@ -15,6 +16,7 @@ import { fromStreamSignal, toStreamSignal } from './signalPayload';
 
 /** The personal Device Gateway connection, as far as streaming needs it. */
 export interface GatewayLink {
+  readonly connected: boolean;
   onStreamSignal: (listener: (message: StreamSignalDeliveryMessage) => void) => void;
   sendStreamSignal: (signal: Omit<StreamSignalMessage, 'type'>) => void;
 }
@@ -30,6 +32,7 @@ interface Session {
   /** Runs until the peer connection first connects. */
   connectTimer?: NodeJS.Timeout;
   disconnectTimer?: NodeJS.Timeout;
+  hasRelay?: boolean;
   host: HostHandle;
   id: string;
   localNetworkBlocked?: boolean;
@@ -38,8 +41,15 @@ interface Session {
   peer: string;
   /** Signals that arrived before the host was started. */
   pending: SignalMessage[];
+  pendingOpen?: boolean;
+  /** Viewer role: connect through TURN only. */
+  relayOnly?: boolean;
+  /** The plan's relay limits for this session, from the gateway. */
+  relayQuota?: StreamRelayQuota;
   /** The gateway gave this session no relay, so a network that needs one cannot connect. */
   relayUnavailable?: boolean;
+  /** Viewer role: the next open while the PC asks to turn remote control on. */
+  reopenTimer?: NodeJS.Timeout;
   role: 'publisher' | 'viewer';
   /** Publisher role: what the viewer is shown. */
   source?: PublishingSource;
@@ -56,13 +66,25 @@ export interface StreamingSessionDeps {
     viewerName: string,
     credential: string | undefined,
   ) => Promise<DesktopConsentResult>;
+  /**
+   * Publisher role: whether this desktop publishes at all (see publishesDesktop). An open from a
+   * viewer is turned down without starting a host when it does not; absent means it does.
+   */
+  canPublish?: () => boolean;
   createHost: () => HostHandle;
   log?: (message: string) => void;
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
   onLocalNetworkDenied?: (role: Session['role']) => void;
+  /** Publisher role: guide the person at this Mac to a permission streaming lacks. */
+  onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
+  /**
+   * Publisher role: the code an open is turned down with when `canPublish` says no, for the viewer
+   * to word (see publishRefusal); `publishing_unavailable` when absent.
+   */
+  refusal?: (viewerDeviceId: string) => string;
   /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
   viewerCredentials?: {
     get: (publisherDeviceId: string) => string | undefined;
@@ -77,7 +99,10 @@ const DISCONNECT_GRACE_MS = 10_000;
  * How long a session may take to connect at all. The peer can stay silent for good: a gateway
  * without the streaming relay drops the open, and so does a desktop too old to publish.
  */
-const CONNECT_TIMEOUT_MS = 30_000;
+export const CONNECT_TIMEOUT_MS = 30_000;
+
+/** Viewer role: how often to open again while the PC asks to turn remote control on. */
+export const REOPEN_WHILE_ASKING_MS = 2000;
 
 // A session macOS keeps off the local network may still connect through a reflexive or relayed
 // candidate; past this it ends with what to allow instead of waiting out the connect timeout.
@@ -103,12 +128,31 @@ export class StreamingSessionManager {
   }
 
   /** Starts viewing `targetDeviceId`; the caller wires the viewer window to the returned host. */
-  openViewer(targetDeviceId: string): { host: HostHandle; sessionId: string } {
+  openViewer(
+    targetDeviceId: string,
+    options: { relayOnly?: boolean } = {},
+  ): { host: HostHandle; sessionId: string } {
     if (!this.gateway) throw new Error('Device Gateway is not connected');
     const session = this.create(randomUUID(), 'viewer', targetDeviceId);
-    this.gateway.sendStreamSignal({ kind: 'open', sessionId: session.id, targetDeviceId });
-    this.log(session, 'opened');
+    session.relayOnly = options.relayOnly;
+    session.pendingOpen = true;
+    this.gatewayConnected();
+    this.log(session, options.relayOnly ? 'opened, relay only' : 'opened');
     return { host: session.host, sessionId: session.id };
+  }
+
+  /** Flush only unsent opens. Replaying an active open would replace the publisher. */
+  gatewayConnected() {
+    if (!this.gateway?.connected) return;
+    for (const session of this.sessions.values()) {
+      if (!session.pendingOpen) continue;
+      session.pendingOpen = false;
+      this.gateway.sendStreamSignal({
+        kind: 'open',
+        sessionId: session.id,
+        targetDeviceId: session.peer,
+      });
+    }
   }
 
   /** Ends one session from this side, telling the peer. */
@@ -142,8 +186,13 @@ export class StreamingSessionManager {
   }
 
   private start(session: Session, iceServers: StreamIceServer[]) {
+    session.hasRelay =
+      !session.relayUnavailable &&
+      iceServers.some(({ urls }) => [urls].flat().some((url) => /^turns?:/i.test(url)));
     session.host.send({
       iceServers,
+      relayOnly: session.relayOnly,
+      relayQuota: session.relayQuota,
       role: session.role,
       type: 'start',
       unattendedCredential:
@@ -155,6 +204,19 @@ export class StreamingSessionManager {
 
   private onSignal(message: StreamSignalDeliveryMessage) {
     if (message.kind === 'open') {
+      if (this.deps.canPublish && !this.deps.canPublish()) {
+        const reason = this.deps.refusal?.(message.fromDeviceId) ?? 'publishing_unavailable';
+        this.deps.log?.(
+          `stream session ${message.sessionId}: open from ${message.fromDeviceId} turned down: ${reason}`,
+        );
+        this.gateway?.sendStreamSignal({
+          kind: 'reject',
+          payload: { reason },
+          sessionId: message.sessionId,
+          targetDeviceId: message.fromDeviceId,
+        });
+        return;
+      }
       // A viewer reopening (after a reload or reconnect) replaces its previous session.
       for (const session of this.sessions.values()) {
         if (session.role === 'publisher' && session.peer === message.fromDeviceId)
@@ -162,6 +224,7 @@ export class StreamingSessionManager {
       }
       const publisher = this.create(message.sessionId, 'publisher', message.fromDeviceId);
       publisher.relayUnavailable = message.relayUnavailable;
+      publisher.relayQuota = message.relayQuota;
       this.log(publisher, `opened by ${message.fromDeviceId}, ${this.describeIce(message)}`);
       this.start(publisher, message.iceServers ?? []);
       return;
@@ -173,6 +236,7 @@ export class StreamingSessionManager {
       case 'ice_servers': {
         if (session.role === 'viewer' && !session.started) {
           session.relayUnavailable = message.relayUnavailable;
+          session.relayQuota = message.relayQuota;
           this.log(session, this.describeIce(message));
           this.start(session, message.iceServers ?? []);
         }
@@ -188,6 +252,10 @@ export class StreamingSessionManager {
             ? payload.reason
             : 'rejected';
         this.log(session, `rejected: ${reason}`);
+        if (reason === 'remote_control_asking' && session.role === 'viewer') {
+          this.waitForPc(session);
+          return;
+        }
         this.end(session, reason, false);
         return;
       }
@@ -235,8 +303,15 @@ export class StreamingSessionManager {
           this.deps.viewerCredentials?.save(session.peer, event.credential);
         return;
       }
+      case 'permission-needed': {
+        if (session.role === 'publisher') this.deps.onPermissionNeeded?.(event.permission);
+        return;
+      }
       case 'local-network-blocked': {
         if (!session.connectTimer || session.localNetworkBlocked) return;
+        // One unreachable interface (including a VPN route) does not rule out TURN.
+        // Let ICE finish checking the relay within the normal connect deadline.
+        if (session.hasRelay) return;
         session.localNetworkBlocked = true;
         this.log(session, 'macOS refused local network traffic');
         session.localNetworkTimer = setTimeout(
@@ -331,13 +406,37 @@ export class StreamingSessionManager {
     );
   }
 
+  /**
+   * The PC is asking its user to turn remote control on: the viewer is told so and opens the same
+   * session again every few seconds, until the service's publisher answers or the PC says no. Each
+   * `remote_control_asking` starts the connect clock again; a PC that stops saying it times out.
+   */
+  private waitForPc(session: Session) {
+    session.host.send({ reason: 'remote_control_asking', type: 'waiting' });
+    clearTimeout(session.connectTimer);
+    session.connectTimer = setTimeout(
+      () => this.end(session, this.failedToConnect(session, 'connect_timeout'), true),
+      CONNECT_TIMEOUT_MS,
+    );
+    clearTimeout(session.reopenTimer);
+    session.reopenTimer = setTimeout(() => {
+      if (!this.sessions.has(session.id)) return;
+      this.gateway?.sendStreamSignal({
+        kind: 'open',
+        sessionId: session.id,
+        targetDeviceId: session.peer,
+      });
+    }, REOPEN_WHILE_ASKING_MS);
+  }
+
   private end(session: Session, reason: string, notifyPeer: boolean) {
     if (!this.sessions.delete(session.id)) return;
     if (session.viewerName !== undefined) this.publishingChanged();
     clearTimeout(session.connectTimer);
+    clearTimeout(session.reopenTimer);
     clearTimeout(session.disconnectTimer);
     clearTimeout(session.localNetworkTimer);
-    if (notifyPeer)
+    if (notifyPeer && !session.pendingOpen)
       this.gateway?.sendStreamSignal({
         kind: 'close',
         sessionId: session.id,

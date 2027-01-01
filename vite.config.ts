@@ -129,9 +129,10 @@ export default defineConfig({
           // Mobile/auth have no Canvas consumer, so the plugin emits no runtime entries.
           ...(!isAuth && !isMobile && canvasRuntimeEntries),
         },
+        inlineChunks: { maxSize: 24 * 1024 },
         strictExecutionOrder: true,
       }),
-      preserveEntrySignatures: 'allow-extension',
+      preserveEntrySignatures: false,
     },
   },
   define: {
@@ -378,6 +379,7 @@ export default defineConfig({
     proxy: {
       '/api': `http://localhost:${process.env.PORT || 3010}`,
       '/oidc': `http://localhost:${process.env.PORT || 3010}`,
+      '/rpc': `http://localhost:${process.env.PORT || 3010}`,
       '/trpc': `http://localhost:${process.env.PORT || 3010}`,
       '/webapi': `http://localhost:${process.env.PORT || 3010}`,
     },

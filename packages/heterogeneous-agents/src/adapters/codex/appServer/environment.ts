@@ -1,5 +1,6 @@
 import { isRecord } from '@lobechat/utils/object';
 
+import { CODEX_HOSTED_LOGIN_ENV } from './hostedLogin';
 import type { ThreadStartParams } from './protocol';
 
 /**
@@ -23,13 +24,15 @@ export const pickCodexRunProvenance = (env: NodeJS.ProcessEnv): CodexRunProvenan
 
 /**
  * Environment for the shared app-server process: defined values only, without run provenance,
- * so neither reuse checks nor a reconnect can carry the first run's IDs. MCP servers that Codex
+ * so neither reuse checks nor a reconnect can carry the first run's IDs. A hosted login goes to
+ * Codex over the protocol instead, so the tools it spawns cannot read it from their env. MCP servers that Codex
  * spawns inherit this environment, so only shell tools receive provenance.
  */
 export const getCodexProcessEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
   const processEnv = { ...env };
   for (const key of Object.keys(processEnv)) {
-    if (isProvenanceKey(key) || processEnv[key] === undefined) delete processEnv[key];
+    if (isProvenanceKey(key) || key === CODEX_HOSTED_LOGIN_ENV || processEnv[key] === undefined)
+      delete processEnv[key];
   }
   return processEnv;
 };

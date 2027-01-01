@@ -1,7 +1,6 @@
 import { buildConnectorManifest } from '@lobechat/mecha';
 import { connectorToolIdentifier, type ToolManifest } from '@lobechat/types';
 
-import { getServerConfigStoreState, serverConfigSelectors } from '@/store/serverConfig';
 import type { ConnectorWithTools } from '@/store/tool/slices/connector/types';
 
 /**
@@ -20,20 +19,16 @@ export const buildClientConnectorManifests = (connectors: ConnectorWithTools[]):
   const reserved = new Set(connectors.map((connector) => connector.identifier));
   return connectors
     .map((connector) =>
-      buildConnectorManifest(
-        {
-          id: connector.id,
-          identifier: connector.identifier,
-          isEnabled: connector.isEnabled,
-          name: connector.name,
-          links: connector.links,
-          toolIdentifier:
-            connector.toolIdentifier ?? connectorToolIdentifier(connector, undefined, reserved),
-          tools: connector.tools ?? [],
-        },
-        !!getServerConfigStoreState() &&
-          serverConfigSelectors.enableMcpApps(getServerConfigStoreState()!),
-      ),
+      buildConnectorManifest({
+        id: connector.id,
+        identifier: connector.identifier,
+        isEnabled: connector.isEnabled,
+        name: connector.name,
+        links: connector.links,
+        toolIdentifier:
+          connector.toolIdentifier ?? connectorToolIdentifier(connector, undefined, reserved),
+        tools: connector.tools ?? [],
+      }),
     )
     .filter((manifest): manifest is NonNullable<typeof manifest> => !!manifest)
     .map((manifest) => manifest as ToolManifest);

@@ -72,6 +72,7 @@ export interface UnderstandingServiceDependencies {
   providers: ReadonlyMap<string, UnderstandingProvider>;
   repository: UnderstandingRepository;
   sourceStore: () => UnderstandingContexts;
+  syncPersonaDocument?: () => Promise<void>;
   topic: {
     assertActiveOnboardingTopic: (topicId: string) => Promise<void>;
   };

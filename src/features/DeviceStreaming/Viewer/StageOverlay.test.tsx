@@ -1,5 +1,5 @@
 import { confirmModal, toast } from '@lobehub/ui';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { deviceService } from '@/services/device';
@@ -41,11 +41,60 @@ describe('StageOverlay', () => {
     const onClose = vi.fn();
     const close = vi.spyOn(window, 'close').mockImplementation(() => {});
     render(
-      <StageOverlay closeLabel={'Close'} deviceName={'Mac'} snapshot={ended} onClose={onClose} />,
+      <StageOverlay
+        closeLabel={'Close'}
+        deviceName={'Mac'}
+        snapshot={ended}
+        onClose={onClose}
+        onReopenSource={vi.fn()}
+      />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it('says it waits for the person at the PC while remote control is being turned on', () => {
+    render(
+      <StageOverlay
+        closeLabel={'Close'}
+        deviceName={'PC'}
+        snapshot={
+          {
+            connection: 'connecting',
+            hasPicture: false,
+            waiting: 'remote_control_asking',
+          } as ViewerSnapshot
+        }
+        onClose={vi.fn()}
+        onReopenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('streaming.status.remoteControlAsking')).toBeTruthy();
+  });
+
+  it('shows the code a session ended with, also one it has no words for', () => {
+    const { rerender } = render(
+      <StageOverlay
+        closeLabel={'Close'}
+        deviceName={'PC'}
+        snapshot={{ ...endedBy('remote_control_off'), endCode: 'remote_control_off' }}
+        onClose={vi.fn()}
+        onReopenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('streaming.ended.code')).toBeTruthy();
+    expect(screen.getByText('remote_control_off')).toBeTruthy();
+    rerender(
+      <StageOverlay
+        closeLabel={'Close'}
+        deviceName={'PC'}
+        snapshot={{ ...endedBy('unknown'), endCode: 'something_new' }}
+        onClose={vi.fn()}
+        onReopenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('something_new')).toBeTruthy();
   });
 
   it('offers to restart LobeHub or open Local Network settings when this Mac is blocked', async () => {
@@ -60,6 +109,7 @@ describe('StageOverlay', () => {
         deviceName={'Studio'}
         snapshot={endedBy('local_network_denied')}
         onClose={vi.fn()}
+        onReopenSource={vi.fn()}
       />,
     );
 
@@ -83,6 +133,7 @@ describe('StageOverlay', () => {
         deviceName={'Studio'}
         snapshot={endedBy('peer_local_network_denied')}
         onClose={vi.fn()}
+        onReopenSource={vi.fn()}
       />,
     );
 
@@ -105,6 +156,7 @@ describe('StageOverlay', () => {
         deviceName={'Studio'}
         snapshot={endedBy('peer_local_network_denied')}
         onClose={vi.fn()}
+        onReopenSource={vi.fn()}
       />,
     );
 
@@ -120,10 +172,96 @@ describe('StageOverlay', () => {
         deviceName={'Studio'}
         snapshot={endedBy('peer_local_network_denied')}
         onClose={vi.fn()}
+        onReopenSource={vi.fn()}
       />,
     );
     expect(
       screen.queryByRole('button', { name: 'streaming.localNetwork.restartPeer' }),
     ).not.toBeInTheDocument();
+  });
+
+  describe('access to the desktop', () => {
+    const connected = {
+      connection: 'connected',
+      consentPending: false,
+      hasPicture: false,
+      sources: { display: { available: true }, simulators: [], type: 'sources' },
+    } as unknown as ViewerSnapshot;
+    const renderOverlay = (snapshot: Partial<ViewerSnapshot>) => {
+      const onReopenSource = vi.fn();
+      render(
+        <StageOverlay
+          closeLabel={'Close'}
+          deviceName={'Studio'}
+          snapshot={{ ...connected, ...snapshot }}
+          onClose={vi.fn()}
+          onReopenSource={onReopenSource}
+        />,
+      );
+      return onReopenSource;
+    };
+
+    it('says what to click on the Mac while it is asked', () => {
+      renderOverlay({ consentPending: true, selected: 'display' });
+      expect(screen.getByText('streaming.access.consent.title')).toBeInTheDocument();
+      expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        'streaming.access.consent.stepFind',
+        'streaming.access.consent.stepAllow',
+      ]);
+    });
+
+    it('sends the request again after it was refused or ran out', () => {
+      const onReopenSource = renderOverlay({ error: { code: 'consent_denied', message: '' } });
+      expect(screen.queryByText('streaming.error.consent_denied')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'streaming.access.denied.retry' }));
+      expect(onReopenSource).toHaveBeenCalledWith('display');
+    });
+
+    it('keeps showing the source still streaming when the desktop is refused', () => {
+      renderOverlay({
+        error: { code: 'consent_denied', message: '' },
+        hasPicture: true,
+        selected: 'A',
+        streaming: 'A',
+      });
+      expect(screen.getByText('streaming.error.consent_denied')).toBeInTheDocument();
+      expect(screen.queryByText('streaming.access.denied.title')).not.toBeInTheDocument();
+    });
+
+    it('walks through Screen Recording and retries', () => {
+      const onReopenSource = renderOverlay({
+        error: { code: 'screen_recording_denied', message: '' },
+      });
+      expect(screen.getAllByRole('listitem')).toHaveLength(3);
+      fireEvent.click(screen.getByRole('button', { name: 'streaming.access.retry' }));
+      expect(onReopenSource).toHaveBeenCalledWith('display');
+    });
+
+    it('reopens the desktop or window that is view only, and offers nothing for a Simulator', () => {
+      const error = { code: 'input_unavailable', message: '' } as const;
+      const onReopenSource = renderOverlay({
+        error,
+        hasPicture: true,
+        selected: 'window:42',
+        streaming: 'window:42',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'streaming.access.retry' }));
+      expect(onReopenSource).toHaveBeenCalledWith('window:42');
+
+      // Its window closed and the Mac fell back to the desktop: asking for it again would end both.
+      cleanup();
+      const onReopenFallback = renderOverlay({
+        error,
+        hasPicture: true,
+        selected: 'window:42',
+        streaming: 'display',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'streaming.access.retry' }));
+      expect(onReopenFallback).toHaveBeenCalledWith('display');
+
+      cleanup();
+      renderOverlay({ error, hasPicture: true, selected: 'A', streaming: 'A' });
+      expect(screen.queryByRole('button', { name: 'streaming.access.retry' })).toBeNull();
+    });
   });
 });

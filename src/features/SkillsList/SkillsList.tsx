@@ -1,15 +1,31 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
-import { createStaticStyles, cx, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import {
+  ActionIcon,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the row reveal rule needs :has() on the row ahead of a [data-skill-row-reveal] descendant, which a marker would turn into a universal selector after :has()
+  createStaticStyles,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { ChevronRightIcon, FileIcon, FolderIcon } from 'lucide-react';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { ChevronRightIcon, EyeIcon, FileIcon, FolderIcon, MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 export interface SkillListItem {
+  /** A short tag after the name, e.g. the version; shown with the row actions on hover. */
+  badge?: string;
   description?: string;
   /**
    * Optional file tree for skills that bundle markdown/script assets. When
@@ -23,6 +39,8 @@ export interface SkillListItem {
 }
 
 interface SkillsListProps {
+  /** The row whose page is open, lit like the current document in the document tree. */
+  activeSkillId?: string;
   /** The WorkingSidebar row system. */
   compact?: boolean;
   items: SkillListItem[];
@@ -37,133 +55,202 @@ interface SkillsListProps {
    * (see `writeSkillDragData`), letting the chat input resolve it on drop.
    */
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  /** The pointer moved onto a skill's row, e.g. to warm what opening it reads. */
+  onSkillHover?: (item: SkillListItem) => void;
   /** Trailing content of a row, e.g. a source tag, a version or a row menu. */
   renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
 }
 
 const COMPACT_CHEVRON_SLOT = 16;
 
+interface SkillRowActionsProps {
+  /** The row's "more" menu; the button is left out when there is nothing to put in it. */
+  menuItems?: DropdownItem[];
+  /** Opens the skill's preview. */
+  onPreview?: () => void;
+}
+
 /**
- * Trailing row buttons (preview, delete, a menu) for `renderSkillExtra`: shown
- * while the row is hovered or focused on pointer devices, always on touch, and
- * their clicks stay off the row so they never select or open the skill.
+ * The trailing buttons every skill row shares, for `renderSkillExtra`: a
+ * preview eye and a "more" menu holding the row's other actions (delete and
+ * the like). Shown while the row is hovered or focused on pointer devices,
+ * always on touch; clicks stay off the row so they never select or open it.
  */
-export const SkillRowActions = ({ children }: { children: React.ReactNode }) => (
-  // lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row
-  <span
-    data-skill-row-actions
-    style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
-    onClick={(event) => event.stopPropagation()}
-  >
-    {children}
-  </span>
-);
+export const SkillRowActions = memo<SkillRowActionsProps>(({ menuItems, onPreview }) => {
+  const { t } = useTranslation('chat');
+  if (!onPreview && !menuItems?.length) return null;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chevron: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextTertiary};
-    transition: transform ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut};
-  `,
-  chevronExpanded: css`
-    transform: rotate(90deg);
-  `,
-  childItem: css`
-    cursor: pointer;
+  return (
+    // lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row
+    <span
+      data-skill-row-reveal
+      style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {onPreview && (
+        <ActionIcon
+          aria-label={t('agentOwnedSkill.action.preview')}
+          icon={EyeIcon}
+          size={'small'}
+          title={t('agentOwnedSkill.action.preview')}
+          onClick={onPreview}
+        />
+      )}
+      {!!menuItems?.length && (
+        <DropdownMenu items={menuItems} placement={'bottomRight'}>
+          <ActionIcon
+            aria-label={t('agentOwnedSkill.action.more')}
+            icon={MoreHorizontalIcon}
+            size={'small'}
+            title={t('agentOwnedSkill.action.more')}
+          />
+        </DropdownMenu>
+      )}
+    </span>
+  );
+});
 
-    height: 26px;
-    padding-inline-end: 8px;
-    border-radius: 6px;
+SkillRowActions.displayName = 'SkillRowActions';
 
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
+const styles = stylex.create({
+  chevron: {
+    flexShrink: 0,
+    color: cssVar.colorTextTertiary,
+    transitionProperty: 'transform',
+    transitionDuration: cssVar.motionDurationFast,
+    transitionTimingFunction: cssVar.motionEaseInOut,
+  },
+  chevronExpanded: {
+    transform: 'rotate(90deg)',
+  },
+  childItem: {
+    cursor: 'pointer',
 
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  childItemIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  description: css`
-    max-width: 320px;
-    font-size: 12px;
-    line-height: 1.5;
-    color: ${cssVar.colorTextSecondary};
-  `,
+    height: '26px',
+    paddingInlineEnd: '8px',
+    borderRadius: '6px',
+
+    fontSize: '12px',
+    color: {
+      'default': cssVar.colorTextSecondary,
+      ':hover': cssVar.colorText,
+    },
+
+    backgroundColor: {
+      'default': null,
+      ':hover': cssVar.colorFillTertiary,
+    },
+  },
+  childItemIcon: {
+    flexShrink: 0,
+    color: cssVar.colorTextTertiary,
+  },
+  description: {
+    maxWidth: '320px',
+    fontSize: '12px',
+    lineHeight: 1.5,
+    color: cssVar.colorTextSecondary,
+  },
+  item: {
+    cursor: 'pointer',
+
+    height: '28px',
+    paddingInlineStart: '4px',
+    paddingInlineEnd: '8px',
+    borderRadius: '6px',
+
+    fontSize: '13px',
+    color: {
+      'default': cssVar.colorTextSecondary,
+      ':hover': cssVar.colorText,
+    },
+
+    backgroundColor: {
+      'default': null,
+      ':hover': cssVar.colorFillTertiary,
+    },
+  },
+  itemActive: {
+    color: cssVar.colorText,
+    backgroundColor: {
+      'default': cssVar.colorFillSecondary,
+      ':hover': cssVar.colorFillSecondary,
+    },
+  },
+  badge: {
+    flex: 'none',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  itemIcon: {
+    flexShrink: 0,
+    color: cssVar.colorTextTertiary,
+  },
+  compactItem: {
+    height: 'auto',
+    minHeight: sidebarRow.controlHeight,
+    paddingInlineStart: sidebarRow.paddingInline,
+    paddingInlineEnd: sidebarRow.paddingInline,
+  },
+  compactChildItem: {
+    height: 'auto',
+    minHeight: sidebarRow.controlHeight,
+    paddingInlineEnd: sidebarRow.paddingInline,
+    fontSize: sidebarRow.textFontSize,
+  },
+  compactIconBox: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+
+    width: sidebarRow.iconBox,
+    height: sidebarRow.iconBox,
+
+    color: cssVar.colorTextTertiary,
+  },
+  compactChevronSlot: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+
+    // COMPACT_CHEVRON_SLOT
+    width: '16px',
+    height: sidebarRow.textLineHeight,
+  },
+  treeChevronSlot: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+
+    width: '14px',
+    height: '14px',
+  },
+});
+
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   item: css`
-    cursor: pointer;
-
-    height: 28px;
-    padding-inline: 4px 8px;
-    border-radius: 6px;
-
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
-
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillTertiary};
-    }
-
+    /*
+     * The badge and row actions only show on hover or keyboard focus, and stay
+     * while the row's menu is open. Keyboard focus only (:focus-visible): the
+     * menu hands focus back to its trigger on close, which must not pin a row
+     * the pointer has left.
+     */
     @media (hover: hover) {
-      & [data-skill-row-actions] {
+      & [data-skill-row-reveal] {
         opacity: 0;
         transition: opacity ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut};
       }
 
-      &:hover [data-skill-row-actions],
-      &:focus-within [data-skill-row-actions],
-      & [data-skill-row-actions]:has([aria-expanded='true']) {
+      &:hover [data-skill-row-reveal],
+      &:focus-visible [data-skill-row-reveal],
+      &:has(:focus-visible) [data-skill-row-reveal],
+      &:has([aria-expanded='true']) [data-skill-row-reveal] {
         opacity: 1;
       }
     }
-  `,
-  itemIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  compactItem: css`
-    height: auto;
-    min-height: ${sidebarRow.controlHeight};
-    padding-inline: ${sidebarRow.paddingInline};
-  `,
-  compactChildItem: css`
-    height: auto;
-    min-height: ${sidebarRow.controlHeight};
-    padding-inline-end: ${sidebarRow.paddingInline};
-    font-size: ${sidebarRow.textFontSize};
-  `,
-  compactIconBox: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: ${sidebarRow.iconBox};
-    height: ${sidebarRow.iconBox};
-
-    color: ${cssVar.colorTextTertiary};
-  `,
-  compactChevronSlot: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: ${COMPACT_CHEVRON_SLOT}px;
-    height: ${sidebarRow.textLineHeight};
-  `,
-  treeChevronSlot: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 14px;
-    height: 14px;
   `,
 }));
 
@@ -231,7 +318,10 @@ const TreeRow = memo<TreeRowProps>(
         density.gap +
         depth * COMPACT_TREE_DEPTH_INDENT
       : TREE_BASE_INSET + depth * TREE_DEPTH_INDENT;
-    const rowClassName = cx(styles.childItem, compact && styles.compactChildItem);
+    const rowClassName = stylex.props(
+      styles.childItem,
+      compact && styles.compactChildItem,
+    ).className;
     const iconSize = compact ? density.iconSize : 12;
     const rowGap = compact ? density.gap : 6;
     const labelStyle = {
@@ -242,11 +332,15 @@ const TreeRow = memo<TreeRowProps>(
     };
     const renderIcon = (icon: typeof FileIcon) =>
       compact ? (
-        <span className={styles.compactIconBox}>
+        <span {...stylex.props(styles.compactIconBox)}>
           <Icon icon={icon} size={iconSize} />
         </span>
       ) : (
-        <Icon className={styles.childItemIcon} icon={icon} size={iconSize} />
+        <Icon
+          className={stylex.props(styles.childItemIcon).className}
+          icon={icon}
+          size={iconSize}
+        />
       );
 
     if (node.isDirectory) {
@@ -260,9 +354,9 @@ const TreeRow = memo<TreeRowProps>(
             style={{ paddingInlineStart }}
             onClick={() => onToggleFolder(node.path)}
           >
-            <span className={compact ? styles.compactChevronSlot : styles.treeChevronSlot}>
+            <span {...stylex.props(compact ? styles.compactChevronSlot : styles.treeChevronSlot)}>
               <Icon
-                className={`${styles.chevron} ${isOpen ? styles.chevronExpanded : ''}`}
+                className={stylex.props(styles.chevron, isOpen && styles.chevronExpanded).className}
                 icon={ChevronRightIcon}
                 size={ICON_SIZE.xs}
               />
@@ -298,7 +392,7 @@ const TreeRow = memo<TreeRowProps>(
         title={node.path}
         onClick={() => onOpenFile(node.path)}
       >
-        <span className={compact ? styles.compactChevronSlot : styles.treeChevronSlot} />
+        <span {...stylex.props(compact ? styles.compactChevronSlot : styles.treeChevronSlot)} />
         {renderIcon(FileIcon)}
         <Text ellipsis style={labelStyle}>
           {node.name}
@@ -311,6 +405,7 @@ const TreeRow = memo<TreeRowProps>(
 TreeRow.displayName = 'SkillsListTreeRow';
 
 interface SkillRowProps {
+  active?: boolean;
   compact?: boolean;
   expanded: boolean;
   item: SkillListItem;
@@ -319,6 +414,7 @@ interface SkillRowProps {
   onSelectSkill?: (item: SkillListItem) => void;
   onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  onSkillHover?: (item: SkillListItem) => void;
   onToggle: (id: string) => void;
   renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
   reserveChevronSlot: boolean;
@@ -329,6 +425,7 @@ interface SkillRowProps {
 // referentially equal and the memo actually bails out.
 const SkillRow = memo<SkillRowProps>(
   ({
+    active,
     compact,
     expanded,
     item,
@@ -337,6 +434,7 @@ const SkillRow = memo<SkillRowProps>(
     onSelectSkill,
     onSkillContextMenu,
     onSkillDragStart,
+    onSkillHover,
     onToggle,
     renderSkillExtra,
     reserveChevronSlot,
@@ -368,7 +466,7 @@ const SkillRow = memo<SkillRowProps>(
     );
 
     const nameNode = (
-      <Text ellipsis style={{ color: 'inherit', flex: 1, minWidth: 0 }}>
+      <Text ellipsis style={{ color: 'inherit', minWidth: 0 }}>
         {item.name}
       </Text>
     );
@@ -377,14 +475,19 @@ const SkillRow = memo<SkillRowProps>(
       <Flexbox
         horizontal
         align={'center'}
-        className={cx(styles.item, compact && styles.compactItem)}
+        aria-current={active ? 'page' : undefined}
         draggable={!!onSkillDragStart}
         gap={compact ? density.gap : 6}
         role={activateSkill ? 'button' : undefined}
         tabIndex={activateSkill ? 0 : undefined}
+        className={
+          sx(styles.item, compact && styles.compactItem, active && styles.itemActive, fallback.item)
+            .className
+        }
         onClick={activateSkill ? () => activateSkill(item) : undefined}
         onContextMenu={onSkillContextMenu ? (event) => onSkillContextMenu(item, event) : undefined}
         onDragStart={onSkillDragStart ? (event) => onSkillDragStart(item, event) : undefined}
+        onMouseEnter={onSkillHover ? () => onSkillHover(item) : undefined}
         onKeyDown={(event) => {
           if (!activateSkill || event.target !== event.currentTarget) return;
           if (event.key === 'Enter' || event.key === ' ') {
@@ -404,7 +507,7 @@ const SkillRow = memo<SkillRowProps>(
             }}
           >
             <Icon
-              className={`${styles.chevron} ${expanded ? styles.chevronExpanded : ''}`}
+              className={stylex.props(styles.chevron, expanded && styles.chevronExpanded).className}
               icon={ChevronRightIcon}
             />
           </Flexbox>
@@ -412,22 +515,29 @@ const SkillRow = memo<SkillRowProps>(
           <span style={slotStyle} />
         ) : null}
         {compact ? (
-          <span className={styles.compactIconBox}>
+          <span {...stylex.props(styles.compactIconBox)}>
             <Icon icon={SkillsIcon} size={density.iconSize} />
           </span>
         ) : (
-          <Icon className={styles.itemIcon} icon={SkillsIcon} />
+          <Icon className={stylex.props(styles.itemIcon).className} icon={SkillsIcon} />
         )}
-        {item.description ? (
-          <Tooltip
-            placement={'left'}
-            title={<span className={styles.description}>{item.description}</span>}
-          >
-            {nameNode}
-          </Tooltip>
-        ) : (
-          nameNode
-        )}
+        <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ minWidth: 0 }}>
+          {item.description ? (
+            <Tooltip
+              placement={'left'}
+              title={<span {...stylex.props(styles.description)}>{item.description}</span>}
+            >
+              {nameNode}
+            </Tooltip>
+          ) : (
+            nameNode
+          )}
+          {item.badge && (
+            <span data-skill-row-reveal {...stylex.props(styles.badge)}>
+              {item.badge}
+            </span>
+          )}
+        </Flexbox>
         {renderSkillExtra?.(item)}
       </Flexbox>
     );
@@ -458,6 +568,7 @@ SkillRow.displayName = 'SkillsListSkillRow';
 
 const SkillsList = memo<SkillsListProps>(
   ({
+    activeSkillId,
     compact,
     items,
     onOpenFile,
@@ -465,6 +576,7 @@ const SkillsList = memo<SkillsListProps>(
     onSelectSkill,
     onSkillContextMenu,
     onSkillDragStart,
+    onSkillHover,
     renderSkillExtra,
   }) => {
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -487,6 +599,7 @@ const SkillsList = memo<SkillsListProps>(
       <Flexbox gap={compact ? 1 : 2}>
         {items.map((item) => (
           <SkillRow
+            active={!!activeSkillId && activeSkillId === item.id}
             compact={compact}
             expanded={expanded.has(item.id)}
             item={item}
@@ -498,6 +611,7 @@ const SkillsList = memo<SkillsListProps>(
             onSelectSkill={onSelectSkill}
             onSkillContextMenu={onSkillContextMenu}
             onSkillDragStart={onSkillDragStart}
+            onSkillHover={onSkillHover}
             onToggle={toggle}
           />
         ))}

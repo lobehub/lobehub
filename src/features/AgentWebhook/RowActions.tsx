@@ -36,20 +36,10 @@ const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }
     ...(hasWebhookDetails(item, { agentId, channelsEnabled })
       ? [
           {
-            icon: <Icon icon={InfoIcon} />,
+            icon: <Icon icon={item.canConfigure ? PencilIcon : InfoIcon} />,
             key: 'details',
-            label: t('webhook.actions.details'),
+            label: t(item.canConfigure ? 'webhook.actions.configure' : 'webhook.actions.details'),
             onClick: actions.openDetails,
-          },
-        ]
-      : []),
-    ...(item.endpoint
-      ? [
-          {
-            icon: <Icon icon={CopyIcon} />,
-            key: 'copy',
-            label: t('webhook.endpoint.copy'),
-            onClick: () => void actions.copyEndpoint(),
           },
         ]
       : []),
@@ -63,6 +53,16 @@ const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }
           },
         ]
       : []),
+    ...(item.endpoint
+      ? [
+          {
+            icon: <Icon icon={CopyIcon} />,
+            key: 'copy',
+            label: t('webhook.endpoint.copy'),
+            onClick: () => void actions.copyEndpoint(),
+          },
+        ]
+      : []),
   ];
 
   const change: DropdownItem[] = item.canConfigure
@@ -73,12 +73,6 @@ const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }
           key: 'test',
           label: t('webhook.actions.test'),
           onClick: () => void actions.sendTest(),
-        },
-        {
-          icon: <Icon icon={PencilIcon} />,
-          key: 'edit',
-          label: t('webhook.actions.edit'),
-          onClick: actions.edit,
         },
         {
           icon: <Icon icon={KeyRoundIcon} />,
@@ -120,7 +114,7 @@ const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }
     );
 
   return (
-    // Clicks stay here: the row itself opens the details.
+    // Clicks stay here: the row itself opens the unified panel.
     <Flexbox horizontal align={'center'} onClick={(event) => event.stopPropagation()}>
       {menu.length > 0 && (
         <DropdownMenu items={menu} placement={'bottomRight'}>

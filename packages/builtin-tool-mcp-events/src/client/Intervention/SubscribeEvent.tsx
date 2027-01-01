@@ -68,7 +68,7 @@ const SubscribeEventIntervention = memo<BuiltinInterventionProps<SubscribeEventA
 
         <Flexbox horizontal gap={12} {...stylex.props(styles.row)}>
           <span {...stylex.props(styles.label)}>
-            {t('builtins.lobe-mcp-events.intervention.filter')}
+            {t('builtins.builtin-mcp-events.intervention.filter')}
           </span>
           {entries.length > 0 ? (
             <Flexbox gap={2} {...stylex.props(styles.args)}>
@@ -81,14 +81,14 @@ const SubscribeEventIntervention = memo<BuiltinInterventionProps<SubscribeEventA
             </Flexbox>
           ) : (
             <Text style={{ fontSize: 12, lineHeight: 1.6 }}>
-              {t('builtins.lobe-mcp-events.render.noFilter', { event: args?.name ?? '' })}
+              {t('builtins.builtin-mcp-events.render.noFilter', { event: args?.name ?? '' })}
             </Text>
           )}
         </Flexbox>
 
         <Flexbox horizontal gap={12} {...stylex.props(styles.row)}>
           <span {...stylex.props(styles.label)}>
-            {t('builtins.lobe-mcp-events.intervention.instructions')}
+            {t('builtins.builtin-mcp-events.intervention.instructions')}
           </span>
           {instructions ? (
             <div {...stylex.props(styles.instructions)}>{instructions}</div>
@@ -101,8 +101,8 @@ const SubscribeEventIntervention = memo<BuiltinInterventionProps<SubscribeEventA
 
         <Alert
           showIcon
-          description={t('builtins.lobe-mcp-events.intervention.costDesc')}
-          title={t('builtins.lobe-mcp-events.intervention.costTitle')}
+          description={t('builtins.builtin-mcp-events.intervention.costDesc')}
+          title={t('builtins.builtin-mcp-events.intervention.costTitle')}
           type={'info'}
           variant={'borderless'}
         />

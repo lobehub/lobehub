@@ -270,6 +270,58 @@ describe('AgentRuntimeService', () => {
       );
     });
 
+    it.each([
+      {
+        cardWindow: 128_000,
+        expected: 200_000,
+        name: 'a window the user set',
+        userWindow: 200_000,
+      },
+      { cardWindow: 128_000, expected: 128_000, name: 'the card for a row with 0', userWindow: 0 },
+      { cardWindow: 128_000, expected: 128_000, name: 'the card for no window', userWindow: null },
+      {
+        cardWindow: 128_000,
+        expected: 128_000,
+        factsModel: 'another-model',
+        name: 'the card when the facts are for another model',
+        userWindow: 200_000,
+      },
+    ])(
+      'compresses against $name',
+      async ({ cardWindow, expected, factsModel = 'my-model', userWindow }) => {
+        vi.mocked(getModelPropertyWithFallback).mockResolvedValue(cardWindow);
+
+        let capturedConfig: any;
+        const serviceWithFactory = new AgentRuntimeService(mockDb, mockUserId, {
+          agentFactory: (config) => {
+            capturedConfig = config;
+            return { runner: vi.fn() } as any;
+          },
+        });
+
+        await (serviceWithFactory as any).createAgentRuntime({
+          agentState: {
+            modelRuntimeConfig: {
+              model: 'my-model',
+              modelFacts: {
+                cards: [],
+                model: factsModel,
+                provider: 'openai',
+                userModelRow: { contextWindowTokens: userWindow },
+              },
+              provider: 'openai',
+            },
+            world: { agent: {} as any },
+          },
+          operationId: 'test-operation-1',
+          stepIndex: 1,
+        });
+
+        expect(capturedConfig.compressionConfig.maxWindowToken).toBe(expected);
+        vi.mocked(getModelPropertyWithFallback).mockReset();
+      },
+    );
+
     it('should fall back to undefined maxWindowToken when model lookup misses', async () => {
       vi.mocked(getModelPropertyWithFallback).mockResolvedValueOnce(undefined);
 

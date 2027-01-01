@@ -2,6 +2,7 @@
 
 import { type ActionIconGroupProps, type ActionIconProps } from '@lobehub/ui';
 import { ActionIconGroup } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Dices, Download, Layers, Share2, Trash2 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +30,7 @@ export const ActionButtons = memo<ActionButtonsProps>(
     return (
       <ActionIconGroup
         actionIconProps={actionIconProps}
-        className={styles.generationActionButton}
+        className={stylex.props(styles.generationActionButton).className}
         horizontal={false}
         variant="outlined"
         items={useMemo(

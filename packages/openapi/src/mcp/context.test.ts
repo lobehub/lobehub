@@ -4,7 +4,13 @@ import type { McpCallContext } from './context';
 import { allowsScopes } from './context';
 
 const ctx = (authType: string | null, apiKeyScopes: string[] | null | undefined) =>
-  ({ apiKeyScopes, authType, db: {} as never, userId: 'user-1' }) as McpCallContext;
+  ({
+    apiKeyScopes,
+    authType,
+    choosesWorkspace: false,
+    db: {} as never,
+    userId: 'user-1',
+  }) satisfies McpCallContext;
 
 describe('allowsScopes', () => {
   it('lets a credential not narrowed by scopes reach every capability', () => {

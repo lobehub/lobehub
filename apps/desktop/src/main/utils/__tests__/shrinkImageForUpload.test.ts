@@ -14,6 +14,27 @@ import {
 const { createFromBuffer } = vi.hoisted(() => ({ createFromBuffer: vi.fn() }));
 vi.mock('electron', () => ({ nativeImage: { createFromBuffer } }));
 
+const { loadSharp } = vi.hoisted(() => ({ loadSharp: vi.fn() }));
+vi.mock('../loadSharp', () => ({ loadSharp }));
+
+/** A lossless WebP header claiming `width`×`height`, padded to `bytes`. */
+const webpHeader = (width: number, height: number, bytes: number) => {
+  const buffer = Buffer.alloc(bytes);
+  buffer.write('RIFF', 0, 'latin1');
+  buffer.write('WEBPVP8L', 8, 'latin1');
+  buffer[20] = 0x2f;
+  buffer.writeUInt32LE(((height - 1) << 14) | (width - 1), 21);
+  return buffer;
+};
+
+/** A sharp stand-in that encodes to `bytes`. */
+const fakeSharp = (bytes: number) => {
+  const resize = vi.fn(() => ({
+    webp: () => ({ toBuffer: async () => Buffer.alloc(bytes) }),
+  }));
+  return { resize, sharp: vi.fn(() => ({ resize })) };
+};
+
 /** A nativeImage stand-in whose encoded size shrinks with the resize edge. */
 const fakeImage = (width: number, height: number) => ({
   getSize: () => ({ height, width }),
@@ -95,6 +116,34 @@ describe('shrinkImageForUpload', () => {
 
     expect((await shrinkImageForUpload(filePath, 'image/jpeg')).filePath).toBe(filePath);
     expect(createFromBuffer).not.toHaveBeenCalled();
+  });
+
+  it('re-encodes a large WebP with sharp within the edge limit', async () => {
+    const filePath = path.join(dir, 'capture.webp');
+    await writeFile(filePath, webpHeader(6016, 3384, 4 * 1024 * 1024));
+    const { resize, sharp } = fakeSharp(200 * 1024);
+    loadSharp.mockResolvedValue(sharp);
+
+    const prepared = await shrinkImageForUpload(filePath, 'image/webp');
+
+    expect(resize).toHaveBeenCalledWith(1920, 1080, { fit: 'fill' });
+    expect(path.basename(prepared.filePath)).toBe('capture.webp');
+    expect((await readFile(prepared.filePath)).length).toBe(200 * 1024);
+    await prepared.cleanup();
+  });
+
+  it('uploads a WebP as is without sharp or when it already fits', async () => {
+    const large = path.join(dir, 'large.webp');
+    await writeFile(large, webpHeader(6016, 3384, 4 * 1024 * 1024));
+    loadSharp.mockResolvedValue(undefined);
+    expect((await shrinkImageForUpload(large, 'image/webp')).filePath).toBe(large);
+
+    const small = path.join(dir, 'small.webp');
+    await writeFile(small, webpHeader(1429, 804, 80 * 1024));
+    const { sharp } = fakeSharp(1);
+    loadSharp.mockResolvedValue(sharp);
+    expect((await shrinkImageForUpload(small, 'image/webp')).filePath).toBe(small);
+    expect(sharp).not.toHaveBeenCalled();
   });
 
   it('skips formats nativeImage does not re-encode', async () => {

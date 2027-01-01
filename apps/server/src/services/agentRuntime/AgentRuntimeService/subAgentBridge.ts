@@ -1,6 +1,10 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { CallSubAgentState } from '@lobechat/builtin-tool-lobe-agent';
-import { appendSubAgentReference, isCallSubAgentCall } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  appendSubAgentReference,
+  isCallSubAgentCall,
+  SUB_AGENT_TIMEOUT_GRACE_MS,
+} from '@lobechat/builtin-tool-lobe-agent';
 import debug from 'debug';
 
 import {
@@ -13,6 +17,7 @@ import {
   type SubAgentBridgeParams,
   type SubAgentTimeoutParams,
 } from '../types';
+import { settleInterruptedPark } from './operationControl';
 import { scheduleRunWatchdog } from './runWatchdog';
 import { SubAgentBridgeUndeliverableError } from './subAgentBridgeError';
 import type { AgentRuntimeServiceContext } from './types';
@@ -23,8 +28,10 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type SubAgentBridgeDeps = Pick<
   AgentRuntimeServiceContext,
+  | 'agentOperationModel'
   | 'baseURL'
   | 'completeSubAgentBridge'
+  | 'completionLifecycle'
   | 'controlCompletedToolResult'
   | 'coordinator'
   | 'delegate'
@@ -462,7 +469,7 @@ export async function isCallSubAgentToolMessage(
   }
 }
 
-const formatTimeoutDuration = (timeoutMs: number): string => {
+export const formatTimeoutDuration = (timeoutMs: number): string => {
   const minutes = Math.round(timeoutMs / 60_000);
   if (minutes >= 1) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const seconds = Math.max(1, Math.round(timeoutMs / 1000));
@@ -481,13 +488,6 @@ const formatSubAgentTimeoutResult = (
   const head = `${timeoutNote ?? 'Sub-agent timed out'} and was stopped before it finished. Anything it already did is kept in its thread.`;
   return partialAnswer ? `${head}\n\nIts last reply before the timeout:\n\n${partialAnswer}` : head;
 };
-
-/**
- * How long past its deadline a `callSubAgent` child may take to write its
- * wrap-up summary (`state.timeLimit`): finishing the step in flight plus one
- * tool-less LLM call. Past it the watchdog stops the child instead.
- */
-export const SUB_AGENT_TIMEOUT_GRACE_MS = 3 * 60_000;
 
 /**
  * Schedule the fallback stop of a `callSubAgent` child — the sub-agent
@@ -542,7 +542,7 @@ export async function handleSubAgentTimeout(
     SUB_AGENT_TIMEOUT_GRACE_MS,
     params.parentOperationId,
   );
-  await deps.interruptOperation(params.operationId);
+  await deps.interruptOperation(params.operationId, { deferParkSettle: true });
 
   let resumed: boolean;
   try {
@@ -563,6 +563,11 @@ export async function handleSubAgentTimeout(
       `[sub-agent-timeout] not delivered (operationId=${params.operationId}, parentOperationId=${params.parentOperationId}, toolMessageId=${params.toolMessageId}, reason=${error.reason})`,
     );
     resumed = false;
+  } finally {
+    // A parked child has no step boundary to end it. Only now, so the parent
+    // reads the timeout and not the child's own `interrupted` completion.
+    if (state.status === 'waiting_for_async_tool')
+      await settleInterruptedPark(deps, params.operationId, state);
   }
 
   return { nextStepScheduled: resumed, state: {}, success: true };

@@ -1,4 +1,12 @@
-import { Button, createModal, Flexbox, ScrollArea, Text, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  createModal,
+  Flexbox,
+  ModalFooter,
+  ScrollArea,
+  Text,
+  useModalContext,
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -37,12 +45,7 @@ const PublishConfirmFooter = ({ okText, onOk }: { okText: string; onOk: () => vo
   const { close } = useModalContext();
 
   return (
-    <Flexbox
-      horizontal
-      gap={8}
-      justify={'flex-end'}
-      style={{ paddingBlock: 12, paddingInline: 16 }}
-    >
+    <ModalFooter>
       <Button onClick={() => close()}>{t('cancel')}</Button>
       <Button
         variant={'primary'}
@@ -53,7 +56,7 @@ const PublishConfirmFooter = ({ okText, onOk }: { okText: string; onOk: () => vo
       >
         {okText}
       </Button>
-    </Flexbox>
+    </ModalFooter>
   );
 };
 

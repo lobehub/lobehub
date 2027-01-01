@@ -1,5 +1,7 @@
 import { TRPCError } from '@trpc/server';
 
+import { findTrustedClientUnavailable } from '@/libs/trusted-client/errors';
+
 import { trpc } from '../lambda/init';
 
 /**
@@ -57,10 +59,22 @@ const classifySdkError = (error: SdkErrorLike): UpstreamErrorCode | undefined =>
  * out → `UPSTREAM_TIMEOUT`, both still a 500 with the code leading the message.
  * Returns `undefined` for anything that is not clearly an upstream failure, so
  * our own bugs keep surfacing as 500.
+ *
+ * A missing trusted client token is not an upstream answer: nothing was sent. It
+ * becomes a 503, which the edge passes through.
  */
 export const toUpstreamTRPCError = (error: TRPCError): TRPCError | undefined => {
   // Respect codes routers chose deliberately; only reclassify the generic 500.
   if (error.code !== 'INTERNAL_SERVER_ERROR') return;
+
+  const unavailable = findTrustedClientUnavailable(error.cause);
+  if (unavailable) {
+    return new TRPCError({
+      cause: unavailable,
+      code: 'SERVICE_UNAVAILABLE',
+      message: unavailable.message,
+    });
+  }
 
   let current: unknown = error.cause;
   for (let depth = 0; current && depth < MAX_CAUSE_DEPTH; depth++) {

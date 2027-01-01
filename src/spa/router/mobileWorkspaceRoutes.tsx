@@ -10,6 +10,7 @@ import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
 import { dashboardRouteMeta, dashboardsRouteMeta } from '@/features/Dashboard/routeMeta';
 import { pagePermissionRouteMeta, pageRouteMeta } from '@/features/Pages/routeMeta';
 import { projectsRouteMeta } from '@/features/Projects/routeMeta';
+import { topicConversationRouteMeta } from '@/features/TopicConversation/routeMeta';
 import { memoryChildren } from '@/spa/router/memoryRoutes';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
@@ -86,9 +87,8 @@ const projectRoutes: RouteObject[] = [
     path: 'projects',
   },
   // The desktop project workspace (home, topics, tasks, settings, goals,
-  // dashboards, acceptance) inside the mobile page layout. Its layout gates on
-  // `enableProjects`, loads the project and registers the project sidebar,
-  // which mobile opens as a drawer.
+  // dashboards, acceptance) inside the mobile page layout. Its layout loads
+  // the project and registers the project sidebar, which mobile opens as a drawer.
   {
     children: [
       {
@@ -131,11 +131,8 @@ const projectRoutes: RouteObject[] = [
 // The shared Docs subtree (home, drive, works, library gallery, libraries)
 // wrapped in the mobile page layout with the drag context its rows need. Reused
 // rather than copied, so the mobile tree follows every desktop route change.
-// Works paints no page header, so the shell adds one there.
 const resourceRoute: RouteObject = {
-  children: overlayRoutes([{ ...desktopResourceRoute, path: undefined }], {
-    works: withHandle({ mobileShellHeader: true }),
-  }),
+  children: [{ ...desktopResourceRoute, path: undefined }],
   element: dynamicLayout(
     () => import('@/routes/(mobile)/resource/_layout'),
     'Mobile > Resource > Layout',
@@ -298,8 +295,22 @@ const dashboardRoute: RouteObject = {
   path: 'dashboard',
 };
 
+/**
+ * Desktop keeps the Home sidebar beside `/topic/:topicId`; mobile opens the owning chat. Optional
+ * like desktop's, so a desktop Home send's draft link (`/topic?agent=`) is not read as a workspace.
+ */
+const topicRoute: RouteObject = {
+  element: dynamicElement(
+    () => import('@/features/TopicConversation/Mobile'),
+    'Mobile > Topic Redirect',
+  ),
+  handle: { meta: topicConversationRouteMeta },
+  path: 'topic/:topicId?',
+};
+
 export const mobileWorkspaceRoutes: RouteObject[] = [
   taskWorkspaceRoute,
+  topicRoute,
   ...projectRoutes,
   resourceRoute,
   artboardRoute,

@@ -1,9 +1,10 @@
 'use client';
 
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Flexbox, Highlighter } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
+import { Flexbox, Highlighter, Text } from '@lobehub/ui';
 import { memo } from 'react';
+
+import { getWriteFilePreview } from '../args';
 
 interface WriteLocalFileParams {
   content: string;
@@ -12,21 +13,24 @@ interface WriteLocalFileParams {
 }
 
 const WriteFile = memo<BuiltinInterventionProps<WriteLocalFileParams>>(({ args }) => {
-  const { path, content } = args;
-  const preview = content.length > 500 ? content.slice(0, 500) + '\n...(truncated)' : content;
+  const path = args?.path;
+  // Empty until `content` streams in (or when the model omitted it).
+  const preview = getWriteFilePreview(args?.content);
 
   return (
     <Flexbox gap={8}>
       <Text>Write to file: {path}</Text>
-      <Highlighter
-        wrap
-        language={'text'}
-        showLanguage={false}
-        style={{ maxHeight: 200, overflow: 'auto', padding: '4px 8px' }}
-        variant={'outlined'}
-      >
-        {preview}
-      </Highlighter>
+      {preview && (
+        <Highlighter
+          wrap
+          language={'text'}
+          showLanguage={false}
+          style={{ maxHeight: 200, overflow: 'auto', padding: '4px 8px' }}
+          variant={'outlined'}
+        >
+          {preview}
+        </Highlighter>
+      )}
     </Flexbox>
   );
 });

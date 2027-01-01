@@ -76,6 +76,13 @@ const emptyResolvedAttachments = {
   warnings: [],
 };
 
+// Nobody is signed in to Codex.
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginExpiredError: class extends Error {},
+  CodexHostedLoginService: class {
+    getAccount = async () => undefined;
+  },
+}));
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {};
@@ -337,12 +344,12 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
   // ROOT CAUSE (T-14984):
   // A project conversation the composer left without a directory because the
   // agent's own device was offline was routed to that device anyway.
-  /** @example A Codex agent's project conversation runs in the sandbox while its device is offline. */
+  /** @example A Claude Code agent's project conversation runs in the sandbox while its device is offline. */
   it('runs a project conversation in the sandbox when its own device is offline', async () => {
     Object.assign(heteroAgentConfig.agencyConfig, {
       boundDeviceId: 'device-1',
       executionTarget: 'device',
-      heterogeneousProvider: { type: 'codex' },
+      heterogeneousProvider: { type: 'claude-code' },
     });
     await service.execAgent({
       agentId: 'agent-1',
@@ -352,6 +359,24 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
     });
     expect(mockSpawnHeteroSandbox).toHaveBeenCalled();
     expect(mockDispatchAgentRun).not.toHaveBeenCalled();
+  });
+
+  /** @example Without a Codex login the sandbox cannot run it, so the conversation is told to sign in. */
+  it('starts no sandbox for a signed-out Codex project conversation when its device is offline', async () => {
+    Object.assign(heteroAgentConfig.agencyConfig, {
+      boundDeviceId: 'device-1',
+      executionTarget: 'device',
+      heterogeneousProvider: { type: 'codex' },
+    });
+    await service
+      .execAgent({
+        agentId: 'agent-1',
+        appContext: { projectId: 'project-1' },
+        prompt: 'device is offline',
+        trigger: 'chat',
+      })
+      .catch(() => undefined);
+    expect(mockSpawnHeteroSandbox).not.toHaveBeenCalled();
   });
 
   /** @example A project channel's run without a picked device stays on the agent's own device. */
@@ -522,10 +547,14 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
       heterogeneousProvider: { type: 'codex' },
     });
 
-    await service.execAgent({ agentId: 'agent-1', prompt: 'ordinary device turn' });
+    const execResult = await service.execAgent({
+      agentId: 'agent-1',
+      prompt: 'ordinary device turn',
+    });
 
     /** @example The older CLI that receives the run keeps codex exec. */
     expect(mockDispatchAgentRun).toHaveBeenCalledWith(expect.objectContaining({ args: undefined }));
+    expect(execResult.liveSteer).toBe(false);
   });
 
   /** @example A Desktop-only device runs natively, pinned to the Desktop connection. */
@@ -542,10 +571,14 @@ describe('AiAgentService.execAgent - Codex device runtime', () => {
       heterogeneousProvider: { type: 'codex' },
     });
 
-    await service.execAgent({ agentId: 'agent-1', prompt: 'ordinary device turn' });
+    const nativeResult = await service.execAgent({
+      agentId: 'agent-1',
+      prompt: 'ordinary device turn',
+    });
 
     expect(mockDispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ args: ['--codex-app-server'], clientKinds: ['desktop'] }),
     );
+    expect(nativeResult.liveSteer).toBe(true);
   });
 });

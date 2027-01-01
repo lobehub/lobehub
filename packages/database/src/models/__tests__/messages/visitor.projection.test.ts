@@ -97,6 +97,28 @@ describe('sanitizeVisitorError', () => {
 });
 
 describe('toVisitorMessage', () => {
+  it('does not disclose the creator model route', () => {
+    const metadata = { turnRoute: 'private-route', operationId: 'turn' };
+    const visitor = toVisitorMessage(
+      message({
+        metadata,
+        pluginState: {
+          result: {
+            costMicros: 91,
+            turnRoute: 'private-route',
+            usageSummary: { inputTokens: 23 },
+            value: 3,
+          },
+        },
+      }),
+    );
+    expect(visitor.metadata).toEqual({ operationId: 'turn' });
+    expect(visitor.pluginState).toEqual({
+      result: { costMicros: 91, usageSummary: {}, value: 3 },
+    });
+    expect(metadata.turnRoute).toBe('private-route');
+  });
+
   it('drops creator identity, model choice and spend by default', () => {
     const visitor = toVisitorMessage(
       message({

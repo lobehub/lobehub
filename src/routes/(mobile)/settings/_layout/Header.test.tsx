@@ -33,6 +33,7 @@ describe('mobile settings Header', () => {
     ['general', 'setting:workspaceSetting.tab.general'],
     ['members', 'setting:workspaceSetting.tab.members'],
     ['plans', 'subscription:tab.plans'],
+    ['invoices', 'subscription:tab.invoices'],
     ['billing', 'subscription:tab.billing'],
     ['credits', 'subscription:tab.credits'],
     ['devices', 'setting:tab.devices'],
@@ -43,6 +44,21 @@ describe('mobile settings Header', () => {
     ['oauth-apps', 'auth:tab.oauthApps'],
   ])('resolves the workspace %s title', (tab, title) => {
     renderHeader(tab);
+
+    expect(within(screen.getByRole('banner')).getByText(title)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['oauth-apps', 'auth:tab.oauthApps'],
+    ['credential', 'setting:tab.creds'],
+    ['environments', 'setting:tab.environmentsAndCreds'],
+    ['labs', 'labs:title'],
+  ])('resolves the personal %s title', (tab, title) => {
+    render(
+      <MemoryRouter initialEntries={[`/settings/${tab}`]}>
+        <Header />
+      </MemoryRouter>,
+    );
 
     expect(within(screen.getByRole('banner')).getByText(title)).toBeInTheDocument();
   });

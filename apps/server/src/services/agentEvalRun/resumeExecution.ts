@@ -7,7 +7,7 @@ import {
   type ResumeThreadTrajectoryPayload,
 } from '@/server/workflows/agentEvalRun';
 
-import { contenderChatConfigOf } from './caseAgent';
+import { contenderOverridesOf } from './caseAgent';
 import { recordTrajectoryCompletion } from './completion';
 import { assertCaseConnectorBindings } from './connectorBindings';
 import { createEvalRunDeps } from './deps';
@@ -111,7 +111,7 @@ export async function executeResumedTrajectory(
       agentId: targetAgentId,
       appContext: { ...appContext, suppressSignal: true },
       autoStart: true,
-      chatConfigOverride: contenderChatConfigOf(run),
+      ...contenderOverridesOf(run),
       trigger: RequestTrigger.Eval,
       hooks: [
         {
@@ -294,7 +294,7 @@ export async function executeResumedThreadTrajectory(
       agentId: targetAgentId,
       appContext: { ...appContext, suppressSignal: true },
       autoStart: true,
-      chatConfigOverride: contenderChatConfigOf(run),
+      ...contenderOverridesOf(run),
       trigger: RequestTrigger.Eval,
       hooks: [
         {

@@ -8,6 +8,7 @@ import { SandboxMiddlewareService } from '../service';
 import type { SandboxProvider, SandboxServiceOptions } from '../types';
 
 const redis = vi.hoisted(() => ({
+  read: vi.fn(),
   recordAgentActivity: vi.fn(),
   recordAlive: vi.fn(),
   recordRecycled: vi.fn(),
@@ -89,6 +90,50 @@ describe('SandboxMiddlewareService — temporary sandbox activity', () => {
       keepAliveUntil: undefined,
     });
     expect(redis.recordRecycled).not.toHaveBeenCalled();
+  });
+
+  describe("a call that fails because the agent's files are gone", () => {
+    const missing: SandboxCallToolResult = {
+      error: { message: 'File not found: /work/kit/gen.py' },
+      result: null,
+      sessionExpiredAndRecreated: false,
+      success: false,
+    };
+    const edit = (result: SandboxCallToolResult, options?: Partial<SandboxServiceOptions>) =>
+      serviceWith(result, options).service.callTool('editLocalFile', { path: '/work/kit/gen.py' });
+    const longAgo = Date.now() - 60 * 60 * 1000;
+
+    // Production: a new reply edited a file the last one wrote, got "File not
+    // found", and spent 954 steps looking for the directory.
+    it('says the sandbox was recycled when it sat idle past its window', async () => {
+      redis.read.mockResolvedValue({ activeAt: longAgo, aliveAt: longAgo });
+
+      expect(await edit(missing)).toMatchObject({
+        sessionExpiredAndRecreated: true,
+        success: false,
+      });
+    });
+
+    it.each([
+      ['the sandbox was in use a moment ago', { activeAt: Date.now() }],
+      ['the conversation never used one', null],
+      ['there is no record', undefined],
+    ])('leaves the failure alone when %s', async (_, activity) => {
+      redis.read.mockResolvedValue(activity);
+
+      expect(await edit(missing)).toEqual(missing);
+    });
+
+    it('trusts the execution plane on calls that succeed', async () => {
+      redis.read.mockResolvedValue({ activeAt: longAgo });
+
+      expect(await edit(ok)).toEqual(ok);
+    });
+
+    it('does not ask about a folder on the drive, whose files stay', async () => {
+      expect(await edit(missing, { sandboxMode: 'persistent' })).toEqual(missing);
+      expect(redis.read).not.toHaveBeenCalled();
+    });
   });
 
   it("marks the agent's files gone when a viewer finds the session recreated", async () => {

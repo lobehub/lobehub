@@ -11,7 +11,10 @@ import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import type { MemoryAgentConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
-import { createUserEndpointGuardedRuntime } from '@/server/modules/ModelRuntime/userEndpointGuard';
+import {
+  checkUserEndpoints,
+  createUserEndpointGuardedRuntime,
+} from '@/server/modules/ModelRuntime/userEndpointGuard';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import type { GlobalMemoryLayer } from '@/types/serverConfig';
 import { resolveEmbeddingTokenLimit } from '@/utils/tokenizer/embedding';
@@ -112,14 +115,14 @@ export const resolveRuntimeAgentConfig = (
     // to system config to avoid mixing credentials.
     return new ModelRuntime(
       createUserEndpointGuardedRuntime({
-        create: () =>
+        create: ({ baseURL }) =>
           ModelRuntime.createProviderRuntime(provider, {
             apiKey: userApiKey,
-            baseURL: userBaseURL,
+            baseURL,
             userId: options?.userId,
           }),
-        endpoints: [userBaseURL],
         provider,
+        userEndpoints: checkUserEndpoints({ baseURL: userBaseURL }),
       }),
     );
   }

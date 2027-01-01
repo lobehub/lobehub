@@ -6,7 +6,6 @@ import {
   Button,
   type ContextMenuItem,
   ContextMenuTrigger,
-  createStaticStyles,
   Flexbox,
   Select,
   TabsIndicator,
@@ -15,6 +14,8 @@ import {
   TabsTab,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   CopyXIcon,
   PlusIcon,
@@ -28,7 +29,7 @@ import { useTranslation } from 'react-i18next';
 import { useCurrentMachine } from '@/features/DeviceManager/devicePicker';
 import { useChatStore } from '@/store/chat';
 import { useGlobalStore } from '@/store/global';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import SplitView from './SplitView';
 import type { TerminalTab } from './store';
@@ -38,57 +39,54 @@ import { useTerminalTarget } from './useTerminalTarget';
 
 const EMPTY_TABS: TerminalTab[] = [];
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  container: css`
-    overflow: hidden;
-    height: 100%;
-    background: ${cssVar.colorBgContainer};
-  `,
-  indicator: css`
-    && {
-      border-radius: ${cssVar.borderRadius};
-      background: ${cssVar.colorFillSecondary};
-      box-shadow: none;
-    }
-  `,
-  tab: css`
-    && {
-      gap: 4px;
-      height: 24px;
-      padding-inline: 8px 4px;
-      font-weight: normal;
-    }
-
-    &&[data-active] {
-      color: ${cssVar.colorText};
-    }
-  `,
-  tabBar: css`
-    flex: none;
-    padding-block: 4px;
-    padding-inline: 8px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  tabList: css`
-    && {
-      gap: 4px;
-      padding: 0;
-      border-radius: 0;
-      background: none;
-    }
-  `,
-  tabs: css`
-    width: auto;
-  `,
-  view: css`
-    overflow: hidden;
-    flex: 1;
-
-    min-height: 0;
-    padding-block: 4px 8px;
-    padding-inline: ${densityVars.contentGap};
-  `,
-}));
+const styles = stylex.create({
+  container: {
+    overflow: 'hidden',
+    height: '100%',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  indicator: {
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorFillSecondary,
+    backgroundImage: 'none',
+    boxShadow: 'none',
+  },
+  tab: {
+    gap: '4px',
+    height: '24px',
+    paddingInlineStart: '8px',
+    paddingInlineEnd: '4px',
+    fontWeight: 'normal',
+    color: { 'default': null, ':is([data-active])': cssVar.colorText },
+  },
+  tabBar: {
+    flex: 'none',
+    paddingBlock: '4px',
+    paddingInline: '8px',
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  tabList: {
+    gap: '4px',
+    padding: 0,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  tabs: {
+    width: 'auto',
+  },
+  view: {
+    overflow: 'hidden',
+    flex: '1',
+    minHeight: 0,
+    paddingBlockStart: '4px',
+    paddingBlockEnd: '8px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+  },
+});
 
 const Content = memo(() => {
   const { t } = useTranslation(['chat', 'device']);
@@ -162,21 +160,26 @@ const Content = memo(() => {
   const targetOptions = buildTargetOptions(targets, isDesktop ? localLabel : undefined);
 
   return (
-    <Flexbox className={styles.container}>
-      <Flexbox horizontal align={'center'} className={styles.tabBar} gap={4}>
+    <Flexbox className={stylex.props(styles.container).className}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.tabBar).className}
+        gap={4}
+      >
         <TabsRoot
-          className={styles.tabs}
+          className={stylex.props(styles.tabs).className}
           size={'small'}
           value={activeTab?.id ?? null}
           onValueChange={(next) => {
             if (typeof next === 'string') setActiveTab(topicKey, next);
           }}
         >
-          <TabsList className={styles.tabList}>
-            <TabsIndicator className={styles.indicator} />
+          <TabsList className={stylex.props(styles.tabList).className}>
+            <TabsIndicator className={stylex.props(styles.indicator).className} />
             {tabs.map((tab) => (
               <ContextMenuTrigger items={() => tabMenuItems(tab.id)} key={tab.id}>
-                <TabsTab className={styles.tab} value={tab.id}>
+                <TabsTab className={stylex.props(styles.tab).className} value={tab.id}>
                   <SquareTerminalIcon size="1em" />
                   {tab.title}
                   <ActionIcon
@@ -223,7 +226,7 @@ const Content = memo(() => {
           onClick={() => toggleTerminalPanel(false)}
         />
       </Flexbox>
-      <div className={styles.view}>
+      <div {...stylex.props(styles.view)}>
         {activeTab ? (
           <SplitView
             activePaneId={activeTab.activePaneId}

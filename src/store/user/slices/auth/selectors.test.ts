@@ -79,6 +79,24 @@ describe('userProfileSelectors', () => {
     });
   });
 
+  describe('bio', () => {
+    it('should return user bio when present', () => {
+      const store: UserStore = {
+        user: { bio: 'Builder of agents' },
+      } as UserStore;
+
+      expect(userProfileSelectors.bio(store)).toBe('Builder of agents');
+    });
+
+    it('should return empty string when bio is absent', () => {
+      const store: UserStore = {
+        user: { bio: null },
+      } as UserStore;
+
+      expect(userProfileSelectors.bio(store)).toBe('');
+    });
+  });
+
   describe('nickName', () => {
     it('should return user fullName when signed in', () => {
       const store: UserStore = {

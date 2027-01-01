@@ -1,64 +1,66 @@
 'use client';
 
 import { Github } from '@lobehub/icons';
-import { Button, createStaticStyles, cssVar, Flexbox, Icon, Select, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Select, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ArrowRightIcon, LockIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { buildConnectorPagePath } from '@/features/Integrations/connectorPage';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useGithubRepositories } from './useGithubRepositories';
 
-const styles = createStaticStyles(({ css }) => ({
-  field: css`
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 6px;
-
-    min-width: 0;
-  `,
-  label: css`
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  guide: css`
-    display: flex;
-    gap: 10px;
-    align-items: center;
-
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  guideText: css`
-    flex: 1;
-    min-width: 0;
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  option: css`
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    min-width: 0;
-  `,
-  optionName: css`
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  private: css`
-    flex: none;
-    color: ${cssVar.colorTextQuaternary};
-  `,
-}));
+const styles = stylex.create({
+  field: {
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: '6px',
+    minWidth: '0',
+  },
+  label: {
+    fontWeight: 500,
+    color: cssVar.colorTextSecondary,
+  },
+  guide: {
+    display: 'flex',
+    gap: '10px',
+    alignItems: 'center',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  guideText: {
+    flex: '1',
+    minWidth: '0',
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
+  option: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: '0',
+  },
+  optionName: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  private: {
+    flex: 'none',
+    color: cssVar.colorTextQuaternary,
+  },
+});
 
 export interface GithubRepositorySelection {
   defaultBranch?: string;
@@ -149,8 +151,8 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
             : undefined;
 
   const guideContent = guide && (
-    <div className={styles.guide} role={state === 'error' ? 'alert' : undefined}>
-      <span className={styles.guideText}>{guide.text}</span>
+    <div {...stylex.props(styles.guide)} role={state === 'error' ? 'alert' : undefined}>
+      <span {...stylex.props(styles.guideText)}>{guide.text}</span>
       {guide.action && (
         <Button
           loading={guide.action === 'retry' && isValidating}
@@ -177,7 +179,7 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
       <Flexbox gap={6}>
         <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
           <Github size="1em" />
-          <span className={styles.label}>{t('environments.github.label')}</span>
+          <span {...stylex.props(styles.label)}>{t('environments.github.label')}</span>
         </Flexbox>
         {guideContent}
       </Flexbox>
@@ -187,7 +189,7 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
     <Flexbox gap={8}>
       <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
         <Github size="1em" />
-        <span className={styles.label}>{t('environments.github.label')}</span>
+        <span {...stylex.props(styles.label)}>{t('environments.github.label')}</span>
         <Text fontSize={11} type={'secondary'}>
           {t('environments.github.optional')}
         </Text>
@@ -195,7 +197,7 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
 
       {guideContent}
       <Flexbox horizontal gap={8}>
-        <div className={styles.field}>
+        <div {...stylex.props(styles.field)}>
           <Text fontSize={11} type={'secondary'}>
             {t('environments.github.organization')}
           </Text>
@@ -216,7 +218,7 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
           />
         </div>
 
-        <div className={styles.field}>
+        <div {...stylex.props(styles.field)}>
           <Text fontSize={11} type={'secondary'}>
             {t('environments.github.repository')}
           </Text>
@@ -227,9 +229,11 @@ const GithubRepositoryPicker = memo<GithubRepositoryPickerProps>(({ onChange, on
             value={value?.repository ?? null}
             options={owned.map((repository) => ({
               label: (
-                <span className={styles.option}>
-                  <span className={styles.optionName}>{repository.name}</span>
-                  {repository.isPrivate && <Icon className={styles.private} icon={LockIcon} />}
+                <span {...stylex.props(styles.option)}>
+                  <span {...stylex.props(styles.optionName)}>{repository.name}</span>
+                  {repository.isPrivate && (
+                    <Icon className={stylex.props(styles.private).className} icon={LockIcon} />
+                  )}
                 </span>
               ),
               value: repository.name,

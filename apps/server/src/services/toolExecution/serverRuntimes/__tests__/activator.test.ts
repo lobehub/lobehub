@@ -218,6 +218,109 @@ describe('activatorRuntime', () => {
     });
   });
 
+  describe('activateTools — actionable explanations for unavailable builtin tools', () => {
+    it.each([
+      {
+        expected: 'only available to the supervisor agent of a group conversation',
+        id: 'builtin-group-management',
+      },
+      {
+        expected: 'only available to the supervisor agent of a group conversation',
+        id: 'lobe-group-management',
+      },
+      {
+        expected: 'restricted to dedicated verification and acceptance runs',
+        id: 'builtin-verify',
+      },
+      {
+        expected: 'restricted to dedicated verification and acceptance runs',
+        id: 'builtin-acceptance-evidence',
+      },
+      {
+        expected: 'internal system tool',
+        id: 'agent-signal-review',
+      },
+      {
+        expected: 'internal system tool',
+        id: 'builtin-skill-maintainer',
+      },
+      {
+        expected: 'Task management (lobe-task) is not enabled in this conversation context',
+        id: 'lobe-task',
+      },
+      {
+        expected: 'only available in bot/IM conversations',
+        id: 'lobe-message',
+      },
+      {
+        expected: 'not enabled or available in the current conversation context',
+        id: 'lobe-agent-management',
+      },
+      {
+        expected: 'not enabled or available in the current conversation context',
+        id: 'lobe-local-system',
+      },
+    ])('explains why $id is unavailable instead of bare "Not found"', async ({ expected, id }) => {
+      const { activatorRuntime } = await import('../activator');
+      const runtime = await activatorRuntime.factory({
+        serverDB: {} as never,
+        toolManifestMap: {},
+        userId: 'user-1',
+      });
+
+      const result = await runtime.activateTools({ identifiers: [id] });
+
+      expect(result.content).toContain('Not available:');
+      expect(result.content).toContain(expected);
+      expect(result.content).not.toContain('Not found:');
+    });
+
+    it('explains why cloud-sandbox or device tools are unavailable under mismatched execution plans', async () => {
+      const { activatorRuntime } = await import('../activator');
+
+      const deviceRuntime = await activatorRuntime.factory({
+        executionPlan: { deviceId: 'dev-1', kind: 'device', target: 'local' },
+        serverDB: {} as never,
+        toolManifestMap: {},
+        userId: 'user-1',
+      });
+      const sandboxRes = await deviceRuntime.activateTools({
+        identifiers: ['lobe-cloud-sandbox'],
+      });
+      expect(sandboxRes.content).toContain('Not available: lobe-cloud-sandbox.');
+      expect(sandboxRes.content).toContain('current execution target');
+
+      const sandboxRuntime = await activatorRuntime.factory({
+        executionPlan: { kind: 'sandbox', target: 'sandbox' },
+        serverDB: {} as never,
+        toolManifestMap: {},
+        userId: 'user-1',
+      });
+      const localRes = await sandboxRuntime.activateTools({
+        identifiers: ['lobe-local-system'],
+      });
+      expect(localRes.content).toContain('Not available: lobe-local-system.');
+      expect(localRes.content).toContain('no local device execution target');
+    });
+
+    it('explains builtin unavailability in shared conversations', async () => {
+      const { activatorRuntime } = await import('../activator');
+      const runtime = await activatorRuntime.factory({
+        agentShareVisitor: { toolGrants: [] } as never,
+        serverDB: {} as never,
+        toolManifestMap: {},
+        userId: 'creator-1',
+      });
+
+      const result = await runtime.activateTools({ identifiers: ['lobe-task'] });
+
+      expect(result.content).toContain(
+        'Not available: lobe-task. This tool is not available in shared conversations.',
+      );
+      expect(result.content).not.toContain('Not found:');
+    });
+  });
+
   describe('activateTools — what the run already offers and what it reports', () => {
     const webBrowsingManifest = {
       api: [{ name: 'search', parameters: {} }],
@@ -472,7 +575,7 @@ describe('activatorRuntime', () => {
 
       const runtime = await createVisitorRuntime({
         skillGrants: ['another-skill'],
-        toolGrants: [{ identifier: 'lobe-calculator' }],
+        toolGrants: [{ identifier: 'builtin-calculator' }],
       });
 
       const result = await runtime.activateTools({
@@ -492,7 +595,7 @@ describe('activatorRuntime', () => {
 
       const runtime = await createVisitorRuntime({
         skillGrants: [userSkill.identifier],
-        toolGrants: [{ identifier: 'lobe-calculator' }],
+        toolGrants: [{ identifier: 'builtin-calculator' }],
       });
 
       const result = await runtime.activateTools({
@@ -508,23 +611,23 @@ describe('activatorRuntime', () => {
       // The share gate already pruned this map; an ungranted tool is simply
       // absent, so naming it cannot pull its manifest into the run.
       const runtime = await createVisitorRuntime(
-        { toolGrants: [{ identifier: 'lobe-calculator' }] },
+        { toolGrants: [{ identifier: 'builtin-calculator' }] },
         {
-          'lobe-calculator': {
+          'builtin-calculator': {
             api: [{ description: 'Calculate', name: 'calculate' }],
-            identifier: 'lobe-calculator',
+            identifier: 'builtin-calculator',
             meta: { title: 'Calculator' },
           },
         },
       );
 
       const result = await runtime.activateTools({
-        identifiers: ['lobe-calculator', 'lobe-agent-management'],
+        identifiers: ['builtin-calculator', 'lobe-agent-management'],
         reason: 'test',
       });
 
       expect(result.state?.activatedTools.map((tool: any) => tool.identifier)).toEqual([
-        'lobe-calculator',
+        'builtin-calculator',
       ]);
       expect(result.state?.notFound).toEqual(['lobe-agent-management']);
     });
@@ -672,7 +775,7 @@ describe('activatorRuntime', () => {
         agentId: 'agent-1',
         agentShareVisitor: {
           skillGrants: ['allowed-skill'],
-          toolGrants: [{ identifier: 'lobe-calculator' }],
+          toolGrants: [{ identifier: 'builtin-calculator' }],
         } as never,
         projectSkills: [
           {

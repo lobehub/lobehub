@@ -1,6 +1,7 @@
 'use client';
 
-import { createStaticStyles, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useParams } from 'react-router';
 
@@ -8,7 +9,7 @@ import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { experimentSelectors, useEvalStore } from '@/store/eval';
 import { useDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import BenchmarksSection from './BenchmarksSection';
 import ExperimentHeader from './ExperimentHeader';
@@ -17,13 +18,13 @@ import RunsSection from './RunsSection';
 import ScopedDatasetsSection from './ScopedDatasetsSection';
 import { useExperimentActions } from './useExperimentActions';
 
-const styles = createStaticStyles(({ css }) => ({
-  container: css`
-    overflow-y: auto;
-    padding-block: ${densityVars.space3xl};
-    padding-inline: ${densityVars.space4xl};
-  `,
-}));
+const styles = stylex.create({
+  container: {
+    overflowY: 'auto',
+    paddingBlock: densityTokens['--lobe-density-space3xl'],
+    paddingInline: densityTokens['--lobe-density-space4xl'],
+  },
+});
 
 /**
  * Experiment workspace page. Thin orchestrator: one fetch populates the single
@@ -46,7 +47,12 @@ const ExperimentDetailPage = memo(() => {
   }
 
   return (
-    <Flexbox className={styles.container} gap={tokens.space3xl} height="100%" width="100%">
+    <Flexbox
+      className={stylex.props(styles.container).className}
+      gap={tokens.space3xl}
+      height="100%"
+      width="100%"
+    >
       <ExperimentHeader experiment={experiment} />
       <ExperimentStats datasetCount={experiment.datasets.length} experiment={experiment} />
       <BenchmarksSection actions={actions} experiment={experiment} />

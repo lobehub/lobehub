@@ -1,10 +1,11 @@
 import { BRANDING_PROVIDER, ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
-import { isLobeHubModelAvailable } from '@lobechat/business-model-bank/model-config';
+import { isLobeHubModelAvailable, loadModels } from '@lobechat/business-model-bank/model-config';
 import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
 import { ChatErrorType } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { and, eq } from 'drizzle-orm';
+import { isAiModelVisible } from 'model-bank/aiModel';
 import pMap from 'p-map';
 import { z } from 'zod';
 
@@ -31,6 +32,11 @@ import {
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import { FileService } from '@/server/services/file';
 import {
+  assertVisitorGenerationInput,
+  assertVisitorGenerationScope,
+} from '@/server/services/generation/visitor';
+import { loadVisitorGenerationModels } from '@/server/services/generation/visitorModels';
+import {
   AsyncTaskError,
   AsyncTaskErrorType,
   AsyncTaskStatus,
@@ -41,14 +47,18 @@ import { resolveImageModelSelection } from '@/utils/defaultImageModel';
 import { normalizeImageGenerationParams } from '@/utils/normalizeImageGenerationParams';
 import { generateUniqueSeeds } from '@/utils/number';
 
-import { buildEnabledImageProviderModels } from './defaultModel';
+import { buildEnabledImageProviderModels, resolveMaxReferenceImages } from './defaultModel';
+import type { DynamicImageParamAdjustment } from './utils';
 import {
   applyLookupPricingParamDefaults,
+  countReferenceImages,
+  extractImageSizingParams,
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
   NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS,
   normalizeDynamicImageReferenceParams,
+  sanitizeDynamicImageParamValues,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -99,6 +109,11 @@ const createImageInputSchema = z.object({
     .passthrough(),
   /** Omit to use the first enabled provider serving `model`, or the default image model. */
   provider: z.string().optional(),
+  /**
+   * The user's own request in their words, sent by the chat image tool. Only informs server-side
+   * model routing; it is neither stored on the batch nor sent to the image provider.
+   */
+  userRequest: z.string().optional(),
 });
 export type CreateImageServicePayload = z.infer<typeof createImageInputSchema>;
 
@@ -125,6 +140,19 @@ export const imageRouter = router({
       const wsId = ctx.workspaceId ?? undefined;
       const { generationTopicId, imageNum } = input;
       let params = input.params;
+      const visitor = ctx.spendOrigin?.visitorShare;
+      if (visitor) {
+        if (!ctx.generationShareScope?.topicId || ctx.generationShareScope.type !== 'image')
+          throw new TRPCError({ code: 'FORBIDDEN' });
+        assertVisitorGenerationScope(ctx.spendOrigin, input.provider ?? '', userId, wsId);
+        assertVisitorGenerationInput(params);
+      }
+      // Load the visitor's access-filtered managed catalog once, deriving the visible list for
+      // manual selection while reusing the full list for dynamically routed hidden models.
+      const allManagedModels = visitor
+        ? await loadVisitorGenerationModels(userId, 'image', { includeInvisible: true })
+        : undefined;
+      const managedModels = allManagedModels?.filter(isAiModelVisible);
 
       log('Starting image creation process, input: %O', input);
 
@@ -146,6 +174,18 @@ export const imageRouter = router({
       let enabledProviderModelsPromise:
         Promise<ReturnType<typeof buildEnabledImageProviderModels>> | undefined;
       const getEnabledProviderModels = () => {
+        if (managedModels)
+          return Promise.resolve([
+            {
+              children: managedModels.map((item) => {
+                const maxReferenceImages = resolveMaxReferenceImages(item);
+                return maxReferenceImages === undefined
+                  ? { id: item.id }
+                  : { id: item.id, maxReferenceImages };
+              }),
+              id: BRANDING_PROVIDER,
+            },
+          ]);
         if (!enabledProviderModelsPromise) {
           enabledProviderModelsPromise = getUserScopedAiProviderRuntimeState(userId, () =>
             aiInfraRepos.getAiProviderRuntimeState(),
@@ -153,18 +193,20 @@ export const imageRouter = router({
         }
         return enabledProviderModelsPromise;
       };
-      const hasReferenceImage =
-        (typeof params.imageUrl === 'string' && params.imageUrl.trim().length > 0) ||
-        (Array.isArray(params.imageUrls) &&
-          params.imageUrls.some((url) => typeof url === 'string' && url.trim().length > 0));
+      const referenceImageCount = countReferenceImages(params);
+      const imageParams = extractImageSizingParams(params);
 
       const businessSelection = await resolveBusinessImageModel({
         getEnabledProviderModels,
-        hasReferenceImage,
+        hasReferenceImage: referenceImageCount > 0,
+        ...(imageParams && { imageParams }),
         model,
         prompt: params.prompt,
         provider,
+        referenceImageCount,
+        ...(visitor && { serverManagedOnly: true }),
         userId,
+        userRequest: input.userRequest?.trim() || undefined,
         workspaceId: wsId,
       });
 
@@ -173,6 +215,9 @@ export const imageRouter = router({
         provider = businessSelection.provider;
         routedRequestedModelId = businessSelection.requestedModelId;
         isDynamicallyRouted = true;
+        if (businessSelection.overrideParams) {
+          params = { ...params, ...businessSelection.overrideParams };
+        }
         log('Resolved business image model selection: %s/%s', provider, model);
       } else if (!model || !provider) {
         const enabledProviderModels = await getEnabledProviderModels();
@@ -212,30 +257,58 @@ export const imageRouter = router({
       // schema comes from the same merged model list the image page and image tool read, so a
       // user-customized model is validated against its own declaration. Models without a
       // declared schema (e.g. custom ids) are passed through unchanged.
-      const modelCard = (
-        await aiInfraRepos.getAiProviderModelList(provider, { type: 'image' })
-      ).find((item) => item.id === model);
+      const cards =
+        managedModels ?? (await aiInfraRepos.getAiProviderModelList(provider, { type: 'image' }));
+      let modelCard: { id: string; parameters?: object } | undefined = cards.find(
+        (item) => item.id === model,
+      );
+      if (!modelCard) {
+        if (visitor) {
+          if (isDynamicallyRouted && provider === BRANDING_PROVIDER && allManagedModels) {
+            modelCard =
+              allManagedModels.find((item) => item.id === model) ??
+              allManagedModels.find((item) => item.id === resolvedModelId);
+          }
+        } else if (isDynamicallyRouted || provider === BRANDING_PROVIDER) {
+          // Hidden enabled catalog cards (`visible: false`) are omitted from picker lists;
+          // resolve them here so parameter validation and reference limits still apply while
+          // leaving unlisted custom model ids untouched.
+          const catalog = await loadModels();
+          const matchesCatalogImage = (item: (typeof catalog)[number], targetId: string) =>
+            item.providerId === provider &&
+            item.type === 'image' &&
+            item.enabled !== false &&
+            item.id === targetId;
+          modelCard =
+            catalog.find((item) => matchesCatalogImage(item, model)) ??
+            catalog.find((item) => matchesCatalogImage(item, resolvedModelId));
+        }
+      }
+      if (visitor && (!modelCard || provider !== BRANDING_PROVIDER))
+        throw new TRPCError({ code: 'FORBIDDEN' });
       const parametersSchema =
-        modelCard && 'parameters' in modelCard ? modelCard.parameters : undefined;
+        modelCard && 'parameters' in modelCard
+          ? (modelCard.parameters as Record<string, unknown> | undefined)
+          : undefined;
       if (parametersSchema) {
         if (isDynamicallyRouted) {
           params = normalizeDynamicImageReferenceParams(params, parametersSchema);
+        }
 
-          const imageUrlsSchema =
-            'imageUrls' in parametersSchema
-              ? (parametersSchema.imageUrls as { maxCount?: number } | undefined)
-              : undefined;
-          const maxReferenceImages = imageUrlsSchema?.maxCount;
-          if (
-            typeof maxReferenceImages === 'number' &&
-            Array.isArray(params.imageUrls) &&
-            params.imageUrls.length > maxReferenceImages
-          ) {
-            throw new TRPCError({
-              code: 'BAD_REQUEST',
-              message: `Too many reference images for ${model}: received ${params.imageUrls.length}, maximum supported is ${maxReferenceImages}.`,
-            });
-          }
+        const imageUrlsSchema =
+          'imageUrls' in parametersSchema
+            ? (parametersSchema.imageUrls as { maxCount?: number } | undefined)
+            : undefined;
+        const maxReferenceImages = imageUrlsSchema?.maxCount;
+        if (
+          typeof maxReferenceImages === 'number' &&
+          Array.isArray(params.imageUrls) &&
+          params.imageUrls.length > maxReferenceImages
+        ) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: `Too many reference images for ${model}: received ${params.imageUrls.length}, maximum supported is ${maxReferenceImages}.`,
+          });
         }
 
         const unsupportedParams = findUnsupportedImageParams(params, parametersSchema);
@@ -264,6 +337,14 @@ export const imageRouter = router({
               code: 'BAD_REQUEST',
               message: `Unsupported parameters for ${model}: ${unsupportedParams.join(', ')}. Supported: ${Object.keys(parametersSchema).join(', ')}`,
             });
+          }
+        }
+
+        if (isDynamicallyRouted) {
+          const adjustments: DynamicImageParamAdjustment[] = [];
+          params = sanitizeDynamicImageParamValues(params, parametersSchema, adjustments);
+          if (adjustments.length > 0) {
+            log('Sanitized dynamic image params for %s/%s: %O', provider, model, adjustments);
           }
         }
 
@@ -367,9 +448,50 @@ export const imageRouter = router({
       // when prices are keyed `1K`) before charging, instead of an opaque cost-computation 400.
       // Only where precharge computes a price: without business features nothing is priced, and
       // provider-valid values the table omits (e.g. xAI `quality: "auto"`) must keep working.
-      const unsupportedLookup = ENABLE_BUSINESS_FEATURES
+      let unsupportedLookup = ENABLE_BUSINESS_FEATURES
         ? await findUnsupportedLookupPricingParam(generationParams, resolvedModelId, provider)
         : undefined;
+      if (unsupportedLookup && isDynamicallyRouted) {
+        // On dynamically routed requests, optional param values absent from the target
+        // model's lookup price table (e.g. enum/price-table drift or a card without an enum)
+        // fall back to the target model's defaults instead of failing precharge. Loop until
+        // no further offending keys can be removed because `findUnsupportedLookupPricingParam`
+        // reports one param at a time.
+        const strippedLookupKeys = new Set<string>();
+        while (unsupportedLookup) {
+          const offendingKeys = unsupportedLookup.param
+            .split(' + ')
+            .filter(
+              (key) =>
+                !NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS.has(key) && !strippedLookupKeys.has(key),
+            );
+          if (offendingKeys.length === 0) break;
+
+          for (const key of offendingKeys) strippedLookupKeys.add(key);
+          const strippedParams = Object.fromEntries(
+            Object.entries(generationParams).filter(([key]) => !strippedLookupKeys.has(key)),
+          ) as typeof generationParams;
+          generationParams = await applyLookupPricingParamDefaults(
+            strippedParams,
+            resolvedModelId,
+            provider,
+          );
+          configForDatabase = Object.fromEntries(
+            Object.entries(configForDatabase).filter(([key]) => !strippedLookupKeys.has(key)),
+          ) as typeof configForDatabase;
+          unsupportedLookup = await findUnsupportedLookupPricingParam(
+            generationParams,
+            resolvedModelId,
+            provider,
+          );
+        }
+
+        if (strippedLookupKeys.size > 0) {
+          log('Reset unpriced dynamic lookup params for %s/%s to defaults: %O', provider, model, [
+            ...strippedLookupKeys,
+          ]);
+        }
+      }
       if (unsupportedLookup) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
@@ -378,7 +500,14 @@ export const imageRouter = router({
       }
 
       const generationTopic = await generationTopicModel.findById(generationTopicId);
-      if (!generationTopic) {
+      if (
+        !generationTopic ||
+        (visitor &&
+          (generationTopic.userId !== userId ||
+            generationTopic.workspaceId !== visitor.workspaceId ||
+            generationTopic.type !== 'image' ||
+            (wsId && generationTopic.visibility !== 'private')))
+      ) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Invalid generation topic' });
       }
 
@@ -406,8 +535,8 @@ export const imageRouter = router({
         chargeResult && 'prechargeItems' in chargeResult ? chargeResult.prechargeItems : undefined;
 
       // Step 1: Atomically create all database records in a transaction
-      const { batch: createdBatch, generationsWithTasks } = await serverDB.transaction(
-        async (tx) => {
+      const { batch: createdBatch, generationsWithTasks } = await serverDB
+        .transaction(async (tx) => {
           log('Starting database transaction for image generation');
 
           // 1. Create generationBatch
@@ -467,6 +596,7 @@ export const imageRouter = router({
               const taskMetadata = {
                 ...(prechargeItem === undefined ? {} : { precharge: prechargeItem }),
                 ...(routedRequestedModelId ? { requestedModelId: routedRequestedModelId } : {}),
+                ...(visitor && { shareTopicId: ctx.generationShareScope?.topicId }),
                 ...(ctx.spendOrigin ? { spendOrigin: ctx.spendOrigin } : {}),
               };
               const [createdAsyncTask] = await tx
@@ -498,8 +628,29 @@ export const imageRouter = router({
             batch,
             generationsWithTasks,
           };
-        },
-      );
+        })
+        .catch(async (error: unknown) => {
+          if (visitor && prechargeItems) {
+            await Promise.all(
+              prechargeItems.map((prechargeResult) =>
+                chargeAfterGenerate({
+                  isError: true,
+                  metadata: {
+                    ...ctx.spendOrigin,
+                    asyncTaskId: '',
+                    generationBatchId: '',
+                    modelId: resolvedModelId,
+                  },
+                  prechargeResult,
+                  provider,
+                  userId,
+                  workspaceId: wsId,
+                }),
+              ),
+            );
+          }
+          throw error;
+        });
 
       log('Database transaction completed successfully. Starting async task triggers directly.');
 
@@ -517,6 +668,15 @@ export const imageRouter = router({
         const message =
           'start async task error: ' + (error instanceof Error ? error.message : 'Unknown error');
 
+        // Once a worker claimed the task it owns its result and billing, even if dispatch failed.
+        if (visitor) {
+          const pending = await pMap(
+            tasks,
+            async (task) => await asyncTaskModel.claimPending(task.asyncTaskId),
+            { concurrency: FAIL_UNSTARTED_CONCURRENCY },
+          );
+          tasks = tasks.filter((_, index) => pending[index]);
+        }
         await pMap(
           tasks,
           async ({ asyncTaskId }) => {

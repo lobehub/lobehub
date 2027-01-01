@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import { isAgentOperationInFlight } from '@lobechat/types';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -87,6 +88,10 @@ export const stopStaleRun = async (
 ): Promise<'fresh' | 'not_running' | 'stopped' | 'unconfirmed'> => {
   const operationModel = new AgentOperationModel(db, owner.userId, owner.workspaceId);
   const operation = await operationModel.findById(run.operationId);
+  // Go owns the lease of its runs, including quiet parked turns. Only one that ended can be
+  // orphaned: Go repeats its end until the hook is published, and nobody knows whether it arrived.
+  if (isGoOperation(run.operationId) || operation?.metadata?.turn)
+    return operation && !isAgentOperationInFlight(operation.status) ? 'not_running' : 'fresh';
   // A row this reclaim already claimed on an earlier tick, whose stop was not
   // confirmed then.
   const claimedEarlier =

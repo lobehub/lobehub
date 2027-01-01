@@ -3,10 +3,6 @@ import { useVerifyStore } from '@/store/verify';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
 import { useAcceptanceInitialBundle } from './AcceptanceInitialBundle';
-import { LIVE_ACCEPTANCE_STATUSES } from './verdict';
-
-/** Poll cadence of a still-moving acceptance round. */
-const ACCEPTANCE_BUNDLE_POLL_INTERVAL = 5000;
 
 /** What `useAcceptanceBundle` hands its readers — the former SWR response shape. */
 export interface AcceptanceBundleSync {
@@ -49,19 +45,9 @@ export const useAcceptanceBundle = (
   // replica holds a value of its own.
   const initial = useAcceptanceInitialBundle();
 
-  // The poll follows the LIVE replica, not the static loader seed: a snapshot
-  // cannot know whether the round is still moving.
-  const status = replicaData?.acceptance.status;
-  const repairState = replicaData?.repair?.state;
-  const polling =
-    poll &&
-    ((!!status && LIVE_ACCEPTANCE_STATUSES.has(status)) ||
-      repairState === 'starting' ||
-      repairState === 'running');
-
-  const sync = useFetchAcceptanceBundle(acceptanceId, {
-    refreshInterval: polling ? ACCEPTANCE_BUNDLE_POLL_INTERVAL : 0,
-  });
+  // The store's live replica polls a moving round and hears its status stream; it follows the
+  // replica, not the static loader seed, which cannot know whether the round is still moving.
+  const sync = useFetchAcceptanceBundle(acceptanceId, { live: poll });
 
   /**
    * A terminal answer supersedes the loader bundle: once the server says the

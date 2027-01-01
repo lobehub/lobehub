@@ -180,6 +180,31 @@ describe('classifyHeteroProcessFailure', () => {
     ).toMatchObject({ agentType: 'cursor', code: 'auth_required' });
   });
 
+  it.each([
+    'ACP request failed (authenticate): Invalid params: {"message":"Failed to open browser for login. Please visit: https://cursor.com/loginDeepControl?challenge=xxx&uuid=xxx&mode=login&redirectTarget=cli"}',
+    'Error: Failed to open browser for login. Please visit: https://cursor.com/loginDeepControl',
+    'ACP request failed (authenticate): Invalid params: {"message":"Login failed or timed out. Please try again."}',
+    'Error: ACP request timed out: authenticate',
+    'ACP request failed (session/new): Authentication required: {"message":"Authentication required. Please run \'agent login\' first."}',
+  ])('classifies a Cursor ACP sign-in that did not complete: %s', (detail) => {
+    expect(classifyHeteroProcessFailure({ agentType: 'cursor', detail })).toMatchObject({
+      agentType: 'cursor',
+      code: 'auth_required',
+      command: 'agent',
+      message: 'Cursor could not authenticate. Run `agent login`, then retry.',
+      stderr: detail,
+    });
+  });
+
+  it.each([
+    'Cursor ACP exited unexpectedly (code 1, signal null)',
+    'ACP request timed out: session/new',
+    'ACP request failed (session/new): Internal error: {"message":"Failed to initialize session services"}',
+    'ACP request failed (session/load): Session "gone" not found',
+  ])('leaves other Cursor ACP failures unclassified: %s', (detail) => {
+    expect(classifyHeteroProcessFailure({ agentType: 'cursor', detail })).toBeUndefined();
+  });
+
   it('classifies missing Pi and Pi provider credentials', () => {
     expect(
       classifyHeteroProcessFailure({

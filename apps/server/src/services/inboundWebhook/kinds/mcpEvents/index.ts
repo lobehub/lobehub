@@ -7,7 +7,6 @@ import { connectorSessionOwner } from '@/server/services/connector/sessionOwner'
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
 import { mcpService } from '@/server/services/mcp';
 
-import { isWebhookEnabled } from '../../featureGate';
 import { verifyInboundWebhook } from '../../verification';
 import type { InboundWebhookKindHandler } from '../types';
 import { handleMcpEventDelivery, isVerificationEnvelope } from './delivery';
@@ -23,7 +22,8 @@ import { buildMcpEventPrompt } from './wakePrompt';
 export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
   canCheck: true,
   expiresAt: (row) => row.state.refreshBefore ?? null,
-  isEnabled: isWebhookEnabled,
+  /** All events of a subscription run in its one Topic. */
+  groupKey: () => 'events',
   maintain: maintainMcpSubscription,
   async onPersisted({ model, row }, event) {
     if (event.cursor !== undefined)
@@ -66,7 +66,7 @@ export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
       if (name === 'NotFound' || name === 'Unsupported') {
         if (!(await ctx.ownsClaim())) return { outcome: 'deferred' };
         try {
-          const kindCtx = { db, featureEnabled: true, model, row };
+          const kindCtx = { db, model, row };
           const { fresh } = await connectorAsSubscriber(kindCtx);
           const available = await mcpService.listEvents(buildConnectorMcpParams(fresh), {
             owner: connectorSessionOwner(fresh, row),
@@ -85,7 +85,7 @@ export const mcpEventsKind: InboundWebhookKindHandler<'mcp_events'> = {
         }
       }
       if (recovered) {
-        // Preserve any actual events in the same debounce window for the next run.
+        // Preserve any actual events of the same batch for the next wake.
         await ctx.settle('ignored', 'subscription_recovered', [termination]);
         return { outcome: 'recovered' };
       }

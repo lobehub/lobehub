@@ -5,27 +5,23 @@ import {
   CUSTOM_FOLDER_FILE_TYPE,
   DERIVED_DOCUMENT_SOURCE_TYPE,
 } from '@lobechat/const';
-import { Notion } from '@lobehub/icons';
-import {
-  ActionIcon,
-  type DropdownItem,
-  DropdownMenu,
-  Icon,
-  stopPropagation,
-  toast,
-  Upload,
-} from '@lobehub/ui';
-import { FilePenLine, FileUp, FolderIcon, FolderUp, Link, Plus } from 'lucide-react';
+import { ActionIcon, DropdownMenu, stopPropagation, toast } from '@lobehub/ui';
+import { Plus } from 'lucide-react';
 import { type ChangeEvent } from 'react';
-import { memo, useCallback, useId, useMemo, useState } from 'react';
+import { memo, useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import useAddMenuItems from '@/features/ResourceManager/components/Header/hooks/useAddMenuItems';
 import useNotionImport from '@/features/ResourceManager/components/Header/hooks/useNotionImport';
+import useUploadFile from '@/features/ResourceManager/components/Header/hooks/useUploadFile';
 import useUploadFolder from '@/features/ResourceManager/components/Header/hooks/useUploadFolder';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
 import { useTreeStore } from '@/store/tree';
+import { sx } from '@/styles/sx';
+
+import { styles } from './styles';
 
 interface FolderAddButtonProps {
   folderId: string;
@@ -34,8 +30,7 @@ interface FolderAddButtonProps {
 /**
  * Per-folder create entry on a tree row: everything it creates lands INSIDE
  * this folder, unlike the sidebar-level AddButton which targets the folder the
- * URL is currently in. Revealed on row hover (see styles.ts
- * `.hierarchy-node-actions`).
+ * URL is currently in. Revealed on row hover (see styles.ts `nodeActions`).
  */
 const FolderAddButton = memo<FolderAddButtonProps>(({ folderId }) => {
   const { t } = useTranslation('file');
@@ -43,8 +38,8 @@ const FolderAddButton = memo<FolderAddButtonProps>(({ folderId }) => {
   // Sticky: the hidden upload/Notion inputs mount on first open and then stay,
   // because the file picker's onChange (and the Notion guide modal's OK) fire
   // AFTER the menu has closed — unmounting them with the menu would drop the
-  // callback. Keeping them off until first open avoids two hidden inputs per
-  // folder row on large trees.
+  // callback. Keeping them off until first open avoids hidden inputs per folder
+  // row on large trees.
   const [hasOpened, setHasOpened] = useState(false);
   // Several rows mount at once; a fixed id would point every folder-upload
   // label at the first row's input.
@@ -150,83 +145,33 @@ const FolderAddButton = memo<FolderAddButtonProps>(({ folderId }) => {
     t,
   });
 
-  const items = useMemo<DropdownItem[]>(
-    () => [
-      {
-        icon: <Icon icon={FilePenLine} />,
-        key: 'create-note',
-        label: t('header.actions.newPage'),
-        onClick: handleCreatePage,
-      },
-      {
-        icon: <Icon icon={FolderIcon} />,
-        key: 'create-folder',
-        label: t('header.actions.newFolder'),
-        onClick: handleCreateFolder,
-      },
-      {
-        type: 'divider',
-      },
-      {
-        closeOnClick: false,
-        icon: <Icon icon={FileUp} />,
-        key: 'upload-file',
-        label: (
-          <Upload
-            multiple
-            onFiles={async (files) => {
-              setMenuOpen(false);
-              await pushDockFileList(files, libraryId, folderId);
-              revealChildren();
-            }}
-          >
-            <div>{t('header.actions.uploadFile')}</div>
-          </Upload>
-        ),
-      },
-      {
-        closeOnClick: false,
-        icon: <Icon icon={FolderUp} />,
-        key: 'upload-folder',
-        label: <label htmlFor={folderUploadInputId}>{t('header.actions.uploadFolder')}</label>,
-      },
-      {
-        type: 'divider',
-      },
-      {
-        children: [
-          {
-            icon: <Notion />,
-            key: 'connect-notion',
-            label: 'Notion',
-            onClick: handleOpenNotionGuide,
-          },
-        ],
-        icon: <Icon icon={Link} />,
-        key: 'connect',
-        label: t('header.actions.connect'),
-        type: 'submenu',
-      },
-    ],
-    [
-      folderId,
-      folderUploadInputId,
-      handleCreateFolder,
-      handleCreatePage,
-      handleOpenNotionGuide,
-      libraryId,
-      pushDockFileList,
-      revealChildren,
-      t,
-    ],
+  const handleUploadFiles = useCallback(
+    async (files: File[]) => {
+      await pushDockFileList(files, libraryId, folderId);
+      revealChildren();
+    },
+    [folderId, libraryId, pushDockFileList, revealChildren],
   );
+
+  const { fileUploadInputRef, handleFileUpload, handleOpenFileUpload } = useUploadFile({
+    onUpload: handleUploadFiles,
+  });
+
+  const items = useAddMenuItems({
+    folderUploadInputId,
+    onCreateFolder: handleCreateFolder,
+    onCreatePage: handleCreatePage,
+    onOpenFileUpload: handleOpenFileUpload,
+    onOpenNotionGuide: handleOpenNotionGuide,
+    t,
+  });
 
   if (!canCreate) return null;
 
   return (
     <div
-      className={'hierarchy-node-actions'}
       data-open={menuOpen}
+      {...sx(styles.nodeActions, 'hierarchy-node-actions')}
       onClick={stopPropagation}
       onPointerDown={stopPropagation}
     >
@@ -243,6 +188,13 @@ const FolderAddButton = memo<FolderAddButtonProps>(({ folderId }) => {
       </DropdownMenu>
       {hasOpened && (
         <>
+          <input
+            multiple
+            ref={fileUploadInputRef}
+            style={{ display: 'none' }}
+            type="file"
+            onChange={handleFileUpload}
+          />
           <input
             multiple
             id={folderUploadInputId}

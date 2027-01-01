@@ -1,4 +1,4 @@
-import type { ArtboardCommentAuthor } from '@lobechat/types';
+import type { ArtboardCommentAuthor, FileAccessScope } from '@lobechat/types';
 import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
 
 import { agents } from '../../schemas/agent';
@@ -11,7 +11,7 @@ import {
 } from '../../schemas/artboard';
 import { users } from '../../schemas/user';
 import type { Transaction } from '../../type';
-import { accessibleArtboardIds, type ArtboardDatabase } from './index';
+import { accessibleArtboardIds, type ArtboardDatabase, type ArtboardScope } from './index';
 import type { ArtboardCommentRow, NewArtboardCommentRow } from './types';
 
 export type ArtboardCommentErrorCode = 'invalid' | 'not_found';
@@ -58,16 +58,22 @@ export class ArtboardCommentModel {
     private db: ArtboardDatabase,
     private userId: string,
     private workspaceId?: string,
+    private accessScope?: FileAccessScope,
   ) {}
 
+  private get scope(): ArtboardScope {
+    return {
+      accessScope: this.accessScope,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    };
+  }
+
   withTransaction = (tx: Transaction) =>
-    new ArtboardCommentModel(tx, this.userId, this.workspaceId);
+    new ArtboardCommentModel(tx, this.userId, this.workspaceId, this.accessScope);
 
   private reachable = () =>
-    inArray(
-      artboardComments.artboardId,
-      accessibleArtboardIds(this.db, { userId: this.userId, workspaceId: this.workspaceId }),
-    );
+    inArray(artboardComments.artboardId, accessibleArtboardIds(this.db, this.scope));
 
   private findArtboard = async (artboardId: string) => {
     const [row] = await this.db
@@ -80,10 +86,7 @@ export class ArtboardCommentModel {
       .where(
         and(
           eq(artboards.id, artboardId),
-          inArray(
-            artboards.id,
-            accessibleArtboardIds(this.db, { userId: this.userId, workspaceId: this.workspaceId }),
-          ),
+          inArray(artboards.id, accessibleArtboardIds(this.db, this.scope)),
         ),
       )
       .limit(1);

@@ -208,8 +208,6 @@ When executing Python code:
 
 **Visualization with Matplotlib:**
 - matplotlib and seaborn are pre-installed - use directly without installation
-- Give each chart its own distinct plot (no subplots)
-- Never set specific colors unless explicitly asked by the user
 - Save plots to files using \`plt.savefig('output.png')\`; export them according to <export_policy>
 
 

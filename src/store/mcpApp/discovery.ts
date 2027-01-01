@@ -1,5 +1,3 @@
-import { getServerConfigStoreState, serverConfigSelectors } from '@/store/serverConfig';
-
 import { useMcpAppStore } from './store';
 
 let sequence = 0;
@@ -21,8 +19,6 @@ export const refreshMcpAppDiscovery = (
   key: string,
   run: (isCurrent: () => boolean) => Promise<unknown>,
 ) => {
-  const config = getServerConfigStoreState();
-  if (!config || !serverConfigSelectors.enableMcpApps(config)) return;
   if (useMcpAppStore.getState().discoveryAttempts[key]) return;
   const attempt = ++sequence;
   useMcpAppStore.setState(
@@ -30,16 +26,9 @@ export const refreshMcpAppDiscovery = (
     false,
     'mcpApp/discoveryAttempt',
   );
-  const isCurrent = () => {
-    const currentConfig = getServerConfigStoreState();
-    return (
-      useMcpAppStore.getState().discoveryAttempts[key] === attempt &&
-      !!currentConfig &&
-      serverConfigSelectors.enableMcpApps(currentConfig)
-    );
-  };
+  const isCurrent = () => useMcpAppStore.getState().discoveryAttempts[key] === attempt;
   pending.push(async () => {
-    // A logout/reset or disabled feature must not start queued work for the old user.
+    // A logout/reset must not start queued work for the old user.
     if (!isCurrent()) return;
     try {
       await run(isCurrent);

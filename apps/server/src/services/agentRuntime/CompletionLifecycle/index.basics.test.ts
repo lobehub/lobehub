@@ -7,6 +7,9 @@ import type * as WorkRegistrationModule from '@/server/services/workRegistration
 
 import { CompletionLifecycle, isSuccessLikeCompletionReason } from '.';
 
+const runNotices = vi.hoisted(() => ({ announceRunChange: vi.fn() }));
+vi.mock('@/server/services/realtime/runNotices', () => runNotices);
+
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));
 vi.mock('@/business/server/agent-run/agentInterventionReview', () =>
@@ -53,6 +56,27 @@ describe('CompletionLifecycle.recordStart diagnostics', () => {
     },
   );
 
+  it('announces a persisted run start to the views following its workspace', async () => {
+    runNotices.announceRunChange.mockClear();
+    vi.spyOn(AgentOperationModel.prototype, 'recordStart').mockResolvedValue(undefined);
+
+    expect(await buildLifecycle().recordStart({ operationId: 'op-1' } as any)).toBe(true);
+    expect(runNotices.announceRunChange).toHaveBeenCalledWith({
+      db: {},
+      operationId: 'op-1',
+      userId: 'user-1',
+      workspaceId: undefined,
+    });
+  });
+
+  it('announces nothing when the run row could not be persisted', async () => {
+    runNotices.announceRunChange.mockClear();
+    vi.spyOn(AgentOperationModel.prototype, 'recordStart').mockRejectedValue(new Error('down'));
+
+    expect(await buildLifecycle().recordStart({ operationId: 'op-1' } as any)).toBe(false);
+    expect(runNotices.announceRunChange).not.toHaveBeenCalled();
+  });
+
   it('does not log database parameters containing hook credentials', async () => {
     const secret = 'synthetic-hook-authorization';
     vi.spyOn(AgentOperationModel.prototype, 'recordStart').mockRejectedValue(
@@ -79,6 +103,11 @@ describe('isSuccessLikeCompletionReason', () => {
     expect(isSuccessLikeCompletionReason('done')).toBe(true);
     expect(isSuccessLikeCompletionReason('max_steps')).toBe(true);
     expect(isSuccessLikeCompletionReason('cost_limit')).toBe(true);
+  });
+
+  it('treats guard stops that keep the run as done as successful completions', () => {
+    expect(isSuccessLikeCompletionReason('tool_call_repeat_limit')).toBe(true);
+    expect(isSuccessLikeCompletionReason('tool_name_unresolved')).toBe(true);
   });
 
   it('rejects non-success terminal and parked reasons', () => {

@@ -1,3 +1,4 @@
+import { SWITCH_TO_PREVIOUS_HINT } from '@lobechat/const/harness';
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -6,7 +7,6 @@ import type { UploadFileItem } from '@/types/files/upload';
 
 import {
   clearSentAttachments,
-  createQueueSendNowGate,
   createSendPreflightGate,
   getContextWindow,
   getConversationChatInputUiState,
@@ -16,6 +16,7 @@ import {
   getSendFollowUpMode,
   partitionSendableUploads,
   putQueuedMessageInEditor,
+  readSwitchHint,
   toChatInputMessages,
   toDisplayableSendErrorMessage,
 } from './utils';
@@ -26,42 +27,6 @@ const tokenMessages = [
   { content: 'latest tool', id: 'msg-3', role: 'tool' },
   { content: 'latest user', id: 'msg-4', role: 'user' },
 ] as UIChatMessage[];
-
-describe('createQueueSendNowGate', () => {
-  /**
-   * @example Two different queued rows are clicked before the first writer exits.
-   */
-  it('rejects an overlapping row while the first send-now task is settling', async () => {
-    // ROOT CAUSE:
-    //
-    // QueueTray previously keyed its in-flight guard by message id. Clicking a
-    // second row after the first cancellation marked the blocker as cancelled
-    // could therefore dispatch another turn while the native writer still exited.
-    //
-    // Before: each queued message owned an independent in-flight flag.
-    // After: the conversation tray owns one gate across all queued messages.
-    const gate = createQueueSendNowGate();
-    let releaseFirst!: () => void;
-    const firstTask = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        }),
-    );
-    const secondTask = vi.fn(async () => {});
-
-    const first = gate.run(firstTask);
-    const second = gate.run(secondTask);
-
-    await expect(second).resolves.toBe(false);
-    expect(secondTask).not.toHaveBeenCalled();
-
-    releaseFirst();
-    await expect(first).resolves.toBe(true);
-    await expect(gate.run(secondTask)).resolves.toBe(true);
-    expect(secondTask).toHaveBeenCalledTimes(1);
-  });
-});
 
 describe('getQueuedHintKey by Follow-up behavior', () => {
   it('says Queue sends one message per turn once the run ends', () => {
@@ -83,20 +48,41 @@ describe('getQueuedHintKey by Follow-up behavior', () => {
   });
 
   it('says a run that cannot take a steer queues it until the end', () => {
-    expect(getQueuedHintKey({ count: 1, mode: 'steer', waitsForRunEnd: true })).toBe(
-      'inputQueue.steerUnsupportedHint',
-    );
-    expect(getQueuedHintKey({ count: 2, mode: 'steer', waitsForRunEnd: true })).toBe(
-      'inputQueue.steerUnsupportedMergeHint',
-    );
+    expect(
+      getQueuedHintKey({ count: 1, mode: 'steer', steerUnsupported: true, waitsForRunEnd: true }),
+    ).toBe('inputQueue.steerUnsupportedHint');
+    expect(
+      getQueuedHintKey({ count: 2, mode: 'steer', steerUnsupported: true, waitsForRunEnd: true }),
+    ).toBe('inputQueue.steerUnsupportedMergeHint');
+  });
+
+  it('omits the unsupported hint while steer capability is still unknown', () => {
+    expect(
+      getQueuedHintKey({ count: 1, mode: 'steer', steerUnsupported: false, waitsForRunEnd: true }),
+    ).toBeUndefined();
+    expect(
+      getQueuedHintKey({ count: 2, mode: 'steer', steerUnsupported: false, waitsForRunEnd: true }),
+    ).toBeUndefined();
   });
 
   it('says a run that cannot take a steer is stopped and restarted, when that is on', () => {
     expect(
-      getQueuedHintKey({ count: 1, mode: 'steer', restartsRun: true, waitsForRunEnd: true }),
+      getQueuedHintKey({
+        count: 1,
+        mode: 'steer',
+        restartsRun: true,
+        steerUnsupported: true,
+        waitsForRunEnd: true,
+      }),
     ).toBe('inputQueue.steerRestartHint');
     expect(
-      getQueuedHintKey({ count: 2, mode: 'steer', restartsRun: true, waitsForRunEnd: true }),
+      getQueuedHintKey({
+        count: 2,
+        mode: 'steer',
+        restartsRun: true,
+        steerUnsupported: true,
+        waitsForRunEnd: true,
+      }),
     ).toBe('inputQueue.steerRestartMergeHint');
   });
 });
@@ -543,5 +529,18 @@ describe('getSendFollowUpMode', () => {
   it('leaves a normal send to the setting', () => {
     expect(getSendFollowUpMode(false, 'queue')).toBeUndefined();
     expect(getSendFollowUpMode(undefined, 'steer')).toBeUndefined();
+  });
+});
+
+describe('readSwitchHint', () => {
+  it('offers the previous engine only for a send the new one refused', () => {
+    expect(readSwitchHint(`No such model. ${SWITCH_TO_PREVIOUS_HINT}`)).toEqual({
+      canSwitchEngine: true,
+      reason: 'No such model.',
+    });
+    expect(readSwitchHint('No such model.')).toEqual({
+      canSwitchEngine: false,
+      reason: 'No such model.',
+    });
   });
 });

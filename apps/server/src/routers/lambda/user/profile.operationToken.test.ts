@@ -33,6 +33,8 @@ vi.mock('@/server/workflows/onboardingUnderstanding', () => ({
   UnderstandingWorkflowUnavailableError: class extends Error {},
 }));
 
+const updateUserMock = vi.fn();
+
 const settings = {
   general: { responseLanguage: 'zh-CN' },
   keyVaults: { openai: { apiKey: 'sk-secret' } },
@@ -47,7 +49,10 @@ describe('userRouter.getUserState with a run operation token', () => {
     vi.mocked(UserModel).mockImplementation(function () {
       return {
         getUserSettings: vi.fn().mockResolvedValue(settings),
-        getUserState: vi.fn().mockResolvedValue({ email: 'owner@example.com', settings }),
+        getUserState: vi
+          .fn()
+          .mockResolvedValue({ bio: 'Builder', email: 'owner@example.com', settings }),
+        updateUser: updateUserMock,
       } as any;
     });
     vi.mocked(MessageModel).mockImplementation(function () {
@@ -80,7 +85,20 @@ describe('userRouter.getUserState with a run operation token', () => {
       .createCaller({ userId: 'operation-owner' } as any)
       .getUserState();
 
+    expect(state.bio).toBe('Builder');
     expect(state.email).toBe('owner@example.com');
     expect(state.settings).toEqual(settings);
+  });
+
+  it('trims and persists user bio via updateBio, clearing blank input to null', async () => {
+    const caller = userRouter.createCaller({ userId: 'operation-owner' } as any);
+
+    await caller.updateBio('  Building AI agents  ');
+    expect(updateUserMock).toHaveBeenLastCalledWith({ bio: 'Building AI agents' });
+
+    await caller.updateBio('   ');
+    expect(updateUserMock).toHaveBeenLastCalledWith({ bio: null });
+
+    await expect(caller.updateBio('x'.repeat(161))).rejects.toThrow('BIO_TOO_LONG');
   });
 });

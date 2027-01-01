@@ -2,9 +2,18 @@ import { isRecord } from '@lobechat/utils/object';
 
 import type { AskUserBridge, InterventionAnswer } from '../../askUser/AskUserBridge';
 import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
-import { ACP_PROTOCOL_VERSION, AcpAgentSession } from '../../core/acp/agentSession';
+import {
+  ACP_PROTOCOL_VERSION,
+  AcpAgentSession,
+  buildAcpFailureDetails,
+} from '../../core/acp/agentSession';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
-import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
+import {
+  AcpAuthRequiredError,
+  AcpRpcResponseError,
+  AcpServerRequestError,
+  isAcpAuthRequiredError,
+} from '../../core/acp/stdioClient';
 import type { AgentPromptInput } from '../../protocol';
 
 const AUTH_METHOD = 'cursor_login';
@@ -172,32 +181,51 @@ export class CursorAcpSession extends AcpAgentSession<
   }
 
   protected async establishSession(initialized: CursorAcpInitializeResult): Promise<string> {
-    const advertisedAuthMethods = initialized.authMethods?.flatMap(({ id }) =>
-      typeof id === 'string' ? [id] : [],
-    );
-    if (advertisedAuthMethods?.length && !advertisedAuthMethods.includes(AUTH_METHOD)) {
-      throw new Error('Cursor could not authenticate. Run `agent login`, then retry.');
-    }
-    if (advertisedAuthMethods?.includes(AUTH_METHOD)) {
-      await this.client.request('authenticate', { methodId: AUTH_METHOD });
-    }
     if (this.options.resumeSessionId && initialized.agentCapabilities?.loadSession !== true) {
       throw new Error('Cursor ACP does not support loading this saved session');
     }
 
-    const sessionResult = await this.client.request<CursorAcpSessionResult>(
-      this.options.resumeSessionId ? 'session/load' : 'session/new',
-      {
-        cwd: this.options.cwd,
-        mcpServers: [],
-        ...(this.options.resumeSessionId ? { sessionId: this.options.resumeSessionId } : {}),
-      },
-    );
+    // Cursor advertises `cursor_login` even when it already has credentials, and `authenticate`
+    // opens a browser unless a stored login exists: a CLI set up with CURSOR_API_KEY alone would
+    // always fail there. So only sign in once Cursor refuses the session for it.
+    let sessionResult: CursorAcpSessionResult;
+    try {
+      sessionResult = await this.requestSession();
+    } catch (error) {
+      const canSignIn = initialized.authMethods?.some(({ id }) => id === AUTH_METHOD);
+      if (!isAcpAuthRequiredError(error) || !canSignIn) throw error;
+      await this.authenticate();
+      sessionResult = await this.requestSession();
+    }
     const sessionId = sessionResult.sessionId ?? this.options.resumeSessionId;
     if (!sessionId) throw new Error('Cursor ACP returned no session id');
     this.options.onSessionId(sessionId);
     await this.pushToPipeline({ sessionId, type: 'cursor_session' });
     return sessionId;
+  }
+
+  private requestSession(): Promise<CursorAcpSessionResult> {
+    const { cwd, resumeSessionId } = this.options;
+    return this.client.request<CursorAcpSessionResult>(
+      resumeSessionId ? 'session/load' : 'session/new',
+      { cwd, mcpServers: [], ...(resumeSessionId ? { sessionId: resumeSessionId } : {}) },
+    );
+  }
+
+  /**
+   * Cursor signs in through the device's browser. A device without one answers with invalid
+   * params, and one nobody is watching leaves the request to time out: either way the CLI is
+   * still signed out.
+   */
+  private async authenticate(): Promise<void> {
+    try {
+      await this.client.request('authenticate', { methodId: AUTH_METHOD });
+    } catch (error) {
+      const timedOut = error instanceof Error && 'code' in error && error.code === 'ETIMEDOUT';
+      if (error instanceof AcpRpcResponseError || timedOut)
+        throw new AcpAuthRequiredError('authenticate', error);
+      throw error;
+    }
   }
 
   protected onBeforePrompt(): void {
@@ -219,7 +247,12 @@ export class CursorAcpSession extends AcpAgentSession<
   }
 
   protected async onRunFailure(error: Error): Promise<void> {
-    await this.pushToPipeline({ message: error.message, type: 'cursor_error' });
+    const details = buildAcpFailureDetails(error, isCursorAcpSessionNotFoundError(error));
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: error.message,
+      type: 'cursor_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

@@ -10,6 +10,9 @@ export interface HomeNotificationState {
   /** Inbox stream per view (`inboxNotificationsKey`), the `inboxNotifications` replica. */
   inboxNotificationsMap: Record<string, InboxNotificationFeed>;
   inboxNotificationsReplica: ReplicaState<InboxNotificationFeed>;
+  /** The bell badge count, the view of the `inboxUnreadCount` replica. */
+  inboxUnreadCountMap: Record<string, number>;
+  inboxUnreadCountReplica: ReplicaState<number>;
   /** Live transfer requests, the view of the `pendingTransferRequests` replica. */
   pendingTransferRequestsMap: Record<string, PendingTransferRequest[]>;
   pendingTransferRequestsReplica: ReplicaState<PendingTransferRequest[]>;
@@ -23,6 +26,8 @@ export const initialHomeNotificationState: HomeNotificationState = {
   inboxNavigationCountsReplica: createReplicaState(),
   inboxNotificationsMap: {},
   inboxNotificationsReplica: createReplicaState(),
+  inboxUnreadCountMap: {},
+  inboxUnreadCountReplica: createReplicaState(),
   pendingTransferRequestsMap: {},
   pendingTransferRequestsReplica: createReplicaState(),
   transferManifestMap: {},

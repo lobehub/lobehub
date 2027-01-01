@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { AgentShareFileProvenance } from './files/upload';
+
 export const ARTBOARD_PHASES = ['discuss', 'finalized'] as const;
 export type ArtboardPhase = (typeof ARTBOARD_PHASES)[number];
 
@@ -32,7 +34,10 @@ export type ArtboardCommentAnchor =
 
 export interface ArtboardEdgeMetadata {}
 
-export interface ArtboardMetadata {}
+export interface ArtboardMetadata {
+  /** Set for a board a visitor of a shared Agent made; see `FileAccessScope`. */
+  agentShare?: AgentShareFileProvenance;
+}
 export interface ArtboardPageMetadata {}
 export interface ArtboardRoundMetadata {
   batchId?: string;
@@ -262,12 +267,18 @@ export const ARTBOARD_LIST_PATH = '/resource/artboards';
 /** Root of an artboard's own standalone page, outside the Docs layout. */
 export const ARTBOARD_PAGE_ROOT = '/artboards';
 
+/** Query parameter of an artboard link that names the board to open it at. */
+export const ARTBOARD_BOARD_PARAM = 'board';
+
 /**
  * An artboard's own page (`/artboards/:id`), without the workspace prefix
  * (navigation adds it). The old `/resource/artboards/:id` redirects here.
+ * With a board, the page opens at that board.
  */
-export const artboardPagePath = (artboardId: string) =>
-  `${ARTBOARD_PAGE_ROOT}/${encodeURIComponent(artboardId)}`;
+export const artboardPagePath = (artboardId: string, boardId?: string) =>
+  `${ARTBOARD_PAGE_ROOT}/${encodeURIComponent(artboardId)}${
+    boardId ? `?${ARTBOARD_BOARD_PARAM}=${encodeURIComponent(boardId)}` : ''
+  }`;
 
 export const formatArtboardResultLine = ({
   boardCount,

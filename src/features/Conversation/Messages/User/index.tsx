@@ -1,14 +1,11 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Icon, Tag, Tooltip } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { Tag } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { CornerDownRight } from 'lucide-react';
 import { type MouseEventHandler } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { ICON_SIZE } from '@/const/iconSize';
 import { ChatItem } from '@/features/Conversation/ChatItem';
 import { getMcpEventSource } from '@/features/Conversation/Markdown/plugins/McpEvent/parseMcpEvent';
 import { getScmEventSource } from '@/features/Conversation/Markdown/plugins/ScmEvent/parseScmEvent';
@@ -17,13 +14,21 @@ import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
 import { useChatStore } from '@/store/chat';
+import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { useDoubleClickEdit } from '../../hooks/useDoubleClickEdit';
-import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
+import { useSteerStopFeedback } from '../../hooks/useSteerStopFeedback';
+import {
+  contextSelectors,
+  dataSelectors,
+  messageStateSelectors,
+  useConversationStore,
+} from '../../store';
+import { animateSteerBubble } from '../../utils/steerTransition';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
@@ -34,10 +39,12 @@ import { CardActionSourceFooter } from './CardActionSourceFooter';
 import AgentSenderSourceLink from './components/AgentSenderSourceLink';
 import { McpEventAvatar, McpEventSenderTitle } from './components/McpEventSender';
 import UserMessageContent from './components/MessageContent';
+import PendingSteerActions from './components/PendingSteerActions';
 import PendingUploadActions from './components/PendingUploadActions';
 import ReplyHeaderLine from './components/ReplyHeaderLine';
 import { resolveReplyLine } from './components/replyLine';
 import { ScmEventAvatar, ScmEventSenderTitle } from './components/ScmEventSender';
+import SteerMarker from './components/SteerMarker';
 import { WebhookEventAvatar, WebhookEventSenderTitle } from './components/WebhookEventSender';
 import { UserMessageExtra } from './Extra';
 import { McpAppSourceFooter } from './McpAppSourceFooter';
@@ -85,7 +92,13 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const selfAvatar = useUserAvatar();
   const selfTitle = useUserStore(userProfileSelectors.displayUserName);
   const activeWorkspaceId = useActiveWorkspaceId();
-  const isUploadPending = useChatStore((s) => s.voiceMessageUploadMap[id]?.kind === 'attachments');
+  const uploadKind = useChatStore((s) => s.voiceMessageUploadMap[id]?.kind);
+  const isUploadPending = uploadKind === 'attachments';
+  // Taken out of the queue by "Send now", shown here until the run it interrupts has stopped.
+  const conversationKey = useConversationStore(contextSelectors.composerKey);
+  const feedback = useSteerStopFeedback(
+    metadata?.steer && !uploadKind && isLocalOnlyMessage(item) ? conversationKey : undefined,
+  );
   const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
   // In workspaces every user bubble shows its sender avatar so ownership is
@@ -163,7 +176,9 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       id={id}
       message={content}
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
+      messageLeading={metadata?.steer ? <SteerMarker feedback={feedback} /> : undefined}
       placement={'right'}
+      ref={metadata?.steer ? animateSteerBubble : undefined}
       showAvatar={showSender}
       showTitle={showSender && !scmSource && !mcpSource}
       time={createdAt}
@@ -172,6 +187,11 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
           <PendingUploadActions imageList={item.imageList} messageId={id} />
         ) : commentCount > 0 && commentTopicId ? (
           <MessageCommentBadge count={commentCount} messageId={id} topicId={commentTopicId} />
+        ) : metadata?.steer ? (
+          <PendingSteerActions
+            showStopHint={feedback === 'slow'}
+            state={feedback ? 'stopping' : 'landing'}
+          />
         ) : undefined
       }
       belowMessage={
@@ -198,21 +218,6 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
           <McpEventSenderTitle source={mcpSource} />
         ) : webhookSource ? (
           <WebhookEventSenderTitle source={webhookSource} />
-        ) : undefined
-      }
-      messageLeading={
-        // A steered instruction joined a run already in progress; the arrow marks
-        // it as a follow-up to that run, the way a reply indents under its thread.
-        metadata?.steer ? (
-          <Tooltip title={t('steer.tag')}>
-            <Icon
-              aria-label={t('steer.tag')}
-              color={cssVar.colorTextTertiary}
-              icon={CornerDownRight}
-              role={'img'}
-              size={ICON_SIZE.md}
-            />
-          </Tooltip>
         ) : undefined
       }
       titleAddon={

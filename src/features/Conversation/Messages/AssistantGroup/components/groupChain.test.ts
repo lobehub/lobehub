@@ -7,7 +7,9 @@ import {
   buildChainViews,
   getChainDurationsMs,
   isWorkflowSegmentChromeComplete,
+  shouldInlineWorkflowSegment,
 } from './groupChain';
+import { isCollapsibleWorkflowSegment } from './renderChainSegment';
 
 const blk = (id: string) => ({ content: '', id }) as AssistantContentBlock;
 
@@ -114,7 +116,7 @@ describe('buildChainView MCP App views', () => {
   const viewKey = (tools: unknown[]) =>
     buildChainView(
       { blocks: [{ content: '', id: 'step1', tools }] as AssistantContentBlock[], id: 'group' },
-      { enableMcpApps: true, hasActiveOperation: true, isGenerating: true },
+      { hasActiveOperation: true, isGenerating: true },
     ).segments.flatMap((segment) => (segment.kind === 'workflow' ? segment.blocks : []))[0]
       ?.renderKey;
 
@@ -191,10 +193,7 @@ describe('buildChainView image reads', () => {
     'lobe-image-generation',
   );
   const mcpApp = tool('app', 'show', { mcpApp: { resourceUri: 'ui://dash/view' } }, 'dash');
-  const workflowRows = (
-    tools: unknown[],
-    state: { enableMcpApps?: boolean; showImageReads?: boolean },
-  ) =>
+  const workflowRows = (tools: unknown[], state: { showImageReads?: boolean }) =>
     buildChainView(
       { blocks: [{ content: '', id: 'step', tools }] as AssistantContentBlock[], id: 'group' },
       { hasActiveOperation: false, isGenerating: false, ...state },
@@ -223,7 +222,6 @@ describe('buildChainView image reads', () => {
     ).toHaveLength(3);
     expect(
       workflowRows([tool('a', 'Grep'), mcpApp, tool('b', 'Bash')], {
-        enableMcpApps: true,
         showImageReads: false,
       }),
     ).toHaveLength(3);
@@ -313,5 +311,147 @@ describe('buildChainViews steered continuations', () => {
     if (firstWorkflow.kind === 'workflow') {
       expect(isWorkflowSegmentChromeComplete(views[0]!, 0, firstWorkflow.blocks)).toBe(false);
     }
+  });
+});
+
+describe('shouldInlineWorkflowSegment and trailing reasoning after breakout tools', () => {
+  const activateTool = {
+    apiName: 'activateTools',
+    arguments: '{}',
+    id: 'tool-activate',
+    identifier: 'lobe-tools',
+    result: { content: 'ok', id: 'r-activate' },
+    type: 'builtin' as const,
+  };
+  const generateImageTool = {
+    apiName: 'generateImage',
+    arguments: '{}',
+    id: 'tool-image',
+    identifier: 'lobe-image-generation',
+    result: {
+      content: 'ok',
+      id: 'r-image',
+      state: { generations: [{ asset: { url: 'https://x/img.png' } }] },
+    },
+    type: 'builtin' as const,
+  };
+
+  it('inlines a 0-tool trailing reasoning segment after a standalone breakout tool instead of wrapping it in WorkflowCollapse', () => {
+    // Regression: a breakout deliverable tool (`generateImage`) prevents the
+    // final block's trailing reasoning from merging into the preceding workflow
+    // segment, producing a 0-tool workflow segment. Wrapping that segment in
+    // WorkflowCollapse left a permanent "Working..." row after the turn ended.
+    const view = buildChainView(
+      {
+        blocks: [
+          { content: '', id: 'step-1', tools: [activateTool] },
+          { content: '', id: 'step-2', tools: [generateImageTool] },
+          {
+            content: 'Here is your generated image.',
+            id: 'step-3',
+            reasoning: { content: 'Summarizing the generated image.', duration: 4000 },
+          },
+        ] as AssistantContentBlock[],
+        id: 'group-image',
+      },
+      { hasActiveOperation: false, isGenerating: false },
+    );
+
+    const reasoningSegment = view.segments.find(
+      (segment) =>
+        segment.kind === 'workflow' && segment.blocks.some((block) => block.id === 'step-3'),
+    );
+    expect(reasoningSegment).toBeDefined();
+    expect(reasoningSegment?.kind).toBe('workflow');
+    if (reasoningSegment?.kind === 'workflow') {
+      expect(shouldInlineWorkflowSegment(reasoningSegment.blocks)).toBe(true);
+      expect(isCollapsibleWorkflowSegment(reasoningSegment)).toBe(false);
+    }
+  });
+
+  it('hides the tail running indicator when a trailing tool-less block is actively reasoning, but keeps it for an empty shell', () => {
+    const reasoningView = buildChainView(
+      {
+        blocks: [
+          { content: '', id: 'step-1', tools: [activateTool] },
+          { content: '', id: 'step-2', tools: [generateImageTool] },
+          {
+            content: '',
+            id: 'step-3',
+            reasoning: { content: 'Thinking about the caption...' },
+          },
+        ] as AssistantContentBlock[],
+        id: 'group-image',
+      },
+      { hasActiveOperation: true, isGenerating: true },
+    );
+    expect(reasoningView.showTailRunningIndicator).toBe(false);
+
+    const multimodalReasoningView = buildChainView(
+      {
+        blocks: [
+          { content: '', id: 'step-1', tools: [activateTool] },
+          { content: '', id: 'step-2', tools: [generateImageTool] },
+          {
+            content: '',
+            id: 'step-3',
+            reasoning: {
+              tempDisplayContent: [{ image: 'data:image/png;base64,abc', type: 'image' }],
+            },
+          },
+        ] as AssistantContentBlock[],
+        id: 'group-image',
+      },
+      { hasActiveOperation: true, isGenerating: true },
+    );
+    expect(multimodalReasoningView.showTailRunningIndicator).toBe(false);
+
+    const emptyShellView = buildChainView(
+      {
+        blocks: [
+          { content: '', id: 'step-1', tools: [activateTool] },
+          { content: '', id: 'step-2', tools: [generateImageTool] },
+          { content: '', id: 'step-3' },
+        ] as AssistantContentBlock[],
+        id: 'group-image',
+      },
+      { hasActiveOperation: true, isGenerating: true },
+    );
+    expect(emptyShellView.showTailRunningIndicator).toBe(true);
+  });
+
+  describe('tail running indicator below a tool with an empty result row', () => {
+    const showsTail = (tool: object, laterBlocks: object[] = []) =>
+      buildChainView(
+        {
+          blocks: [
+            { content: 'Starting the login.', id: 'step-1', tools: [{ ...activateTool, ...tool }] },
+            ...laterBlocks,
+          ] as AssistantContentBlock[],
+          id: 'step-1',
+        },
+        { hasActiveOperation: true, isGenerating: true },
+      ).showTailRunningIndicator;
+
+    it('stays hidden while the long command is waited on, its row already counts the time', () => {
+      expect(showsTail({ result: { content: '', id: 'r1', state: { status: 'pending' } } })).toBe(
+        false,
+      );
+    });
+
+    it('shows once the tool has settled', () => {
+      expect(showsTail({ result: { content: 'done', id: 'r1' } })).toBe(true);
+      expect(showsTail({ result: { content: '', contentLength: 12, id: 'r1' } })).toBe(true);
+      expect(showsTail({ result: { content: '', error: { type: 'x' }, id: 'r1' } })).toBe(true);
+      expect(
+        showsTail({ intervention: { status: 'aborted' }, result: { content: '', id: 'r1' } }),
+      ).toBe(true);
+    });
+
+    it('shows once the next step has started, even if the tool returned nothing', () => {
+      expect(
+        showsTail({ result: { content: '', id: 'r1' } }, [{ content: '', id: 'step-2' }]),
+      ).toBe(true);
+    });
   });
 });

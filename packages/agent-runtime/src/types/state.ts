@@ -29,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
@@ -113,6 +114,8 @@ export interface AgentRunOrigin {
   editingAgentId?: string;
   /** Group a group-builder run configures. */
   editingGroupId?: string;
+  /** Why the run has its engine. Only logged. */
+  engineNote?: RunEngineNote;
   groupId?: string;
   // --- Run tree ---
   lineage?: AgentRunLineage;
@@ -152,6 +155,8 @@ export interface AgentRunPrincipal {
      * run was routed to the caller's own device via a per-user `local` override.
      */
     deviceScope?: 'personal' | 'workspace';
+    /** Server-only restrictions for a visitor turn without an Agent Share grant. */
+    isolatedVisitorUserId?: string;
     /** Shared-agent visitor marker. Present only for a share-visitor run. */
     shareVisitor?: AgentShareVisitorContext;
   };
@@ -315,6 +320,11 @@ export interface RunAgentSnapshot extends Partial<LobeAgentConfig> {
   /** Agent-row description; surfaces in tracing spans and skill placeholders. */
   description?: string | null;
   id?: string;
+  /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
   slug?: string | null;
   /**
    * Raw callSubAgent chatConfig override, stamped alongside the merged
@@ -589,6 +599,14 @@ export interface AgentState {
   llmCalls?: number;
 
   /**
+   * Most LLM calls this operation may make, counted like {@link llmCalls}. The
+   * last one gets no tools, so the model answers with it. Calls made besides the
+   * answers (a retry, the summary of a long conversation) count too, and one made
+   * right before the last answer goes over the limit.
+   */
+  maxLlmCalls?: number;
+
+  /**
    * Optional maximum number of steps allowed.
    * If set, execution will stop with error when exceeded.
    */
@@ -753,6 +771,15 @@ export interface AgentState {
    */
   stepCount: number;
 
+  /**
+   * Set when the run ended because consecutive LLM turns kept naming tools
+   * that do not exist (finish reason `tool_name_unresolved`). The run lands in
+   * `status: 'done'` with its earlier work kept, so without this marker the
+   * stop is indistinguishable from a real answer once the step's `done` event
+   * is gone, and `agent_operations` cannot count it.
+   */
+  stoppedByUnresolvedToolNames?: boolean;
+
   systemRole?: string;
 
   /**
@@ -779,11 +806,44 @@ export interface AgentState {
     apiCalls?: Record<string, number>;
     counts: Record<string, number>;
     /**
+     * APIs whose latest call failed, keyed by tool identity without arguments:
+     * how many turns in a row they failed with the same (normalized) error.
+     * Written by the tool executors; dropped as soon as the API succeeds.
+     * `uninterrupted` starts over when any other tool call succeeds.
+     */
+    errorStreaks?: Record<string, { count: number; error: string; uninterrupted: number }>;
+    /**
      * Consecutive LLM turns that asked for a budgeted API past its budget.
      * Each of those turns got a rejected tool result; the run stops once the
      * model has ignored that feedback too many turns in a row.
      */
     overBudgetRounds?: number;
+    /**
+     * Tool call ids dispatched by the latest turn. Their results are read back
+     * from `messages` on the next turn to update {@link staleResults}.
+     */
+    pendingCallIds?: string[];
+    /**
+     * Results that carried something new so far: a call's first result, or one
+     * that differs from every earlier result of that call. A repeat is only stale
+     * when this has not moved since the call last ran.
+     */
+    novelResults?: number;
+    /**
+     * Per hashed call signature (tool + normalized arguments): the hash of its
+     * latest result, the {@link novelResults} value when it came back, and how
+     * many times in a row it came back unchanged with nothing new in between.
+     * Unlike `counts` it spans the whole operation, so a model alternating
+     * between two reads (which resets `counts` every turn) is still caught.
+     * `resultKey` identifies the result (its tool message id, else the call
+     * id): a repeat only counts while that result is still in `messages`, not
+     * after compression folded it. `seen` holds the hashes of its different
+     * results once there is more than one.
+     */
+    staleResults?: Record<
+      string,
+      { hash: string; novel: number; resultKey?: string; seen?: string[]; stale: number }
+    >;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:
      * 'done'` — the turn was finalized without tool calls, which is what

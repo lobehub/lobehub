@@ -1,47 +1,50 @@
 'use client';
 
-import { Button, createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Check, ChevronDown, ChevronRight, CircleDashed, X } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useVerifyResults } from '@/features/Acceptance';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
-const styles = createStaticStyles(({ css }) => ({
-  check: css`
-    padding-block: 6px;
-    padding-inline: ${densityVars.contentGap};
-
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  header: css`
-    justify-content: flex-start;
-
-    width: 100%;
-    height: auto;
-    margin: -4px;
-    padding: 4px;
-    border-radius: ${cssVar.borderRadius};
-
-    text-align: start;
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  list: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-  `,
-  reason: css`
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
+const styles = stylex.create({
+  check: {
+    paddingBlock: '6px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+  },
+  // Every check after the first: the rows are always contiguous siblings.
+  checkDivided: {
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  header: {
+    justifyContent: 'flex-start',
+    width: '100%',
+    height: 'auto',
+    margin: '-4px',
+    padding: '4px',
+    borderRadius: cssVar.borderRadius,
+    textAlign: 'start',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  list: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+  },
+  reason: {
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
+});
 
 const verdictIcon = (verdict: string | null) => {
   if (verdict === 'passed') return { color: cssVar.colorSuccess, icon: Check };
@@ -69,7 +72,7 @@ const RunVerifyDetail = memo<{
     <Flexbox gap={6}>
       <Button
         aria-expanded={expanded}
-        className={styles.header}
+        className={stylex.props(styles.header).className}
         title={t(expanded ? 'taskDetail.runCollapse' : 'taskDetail.runExpand')}
         variant={'ghost'}
         onClick={() => setExpanded((open) => !open)}
@@ -83,15 +86,19 @@ const RunVerifyDetail = memo<{
         </Flexbox>
       </Button>
       {expanded && (
-        <Flexbox className={styles.list}>
-          {results.map((result) => {
+        <Flexbox className={stylex.props(styles.list).className}>
+          {results.map((result, index) => {
             const meta = verdictIcon(result.verdict);
             // An LLM judge's reasoning IS its product; a programmatic check
             // usually has none, and then the verdict alone is the whole story.
             const reasoning = (result.toulmin as { reasoning?: string } | null)?.reasoning;
 
             return (
-              <Flexbox className={styles.check} gap={4} key={result.id}>
+              <Flexbox
+                className={stylex.props(styles.check, index > 0 && styles.checkDivided).className}
+                gap={4}
+                key={result.id}
+              >
                 <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
                   <Icon color={meta.color} icon={meta.icon} style={{ flex: 'none' }} />
                   <Text ellipsis fontSize={13} style={{ flex: 1, minWidth: 0 }}>
@@ -99,9 +106,7 @@ const RunVerifyDetail = memo<{
                   </Text>
                 </Flexbox>
                 {reasoning && (
-                  <Text className={styles.reason} style={{ whiteSpace: 'pre-wrap' }}>
-                    {reasoning}
-                  </Text>
+                  <Text {...sx(styles.reason, { whiteSpace: 'pre-wrap' })}>{reasoning}</Text>
                 )}
               </Flexbox>
             );

@@ -1,3 +1,5 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+
 import { createReplicaSlice, recordLens } from '@/libs/replica';
 import { agentSignalService } from '@/services/agentSignal';
 import type { StoreSetter } from '@/store/types';
@@ -10,6 +12,7 @@ import {
   type AgentSignalReceiptView,
   mergeReceiptRefresh,
 } from './projection';
+import { nextReceiptPollMs, type ReceiptPollWindow } from './receiptPolling';
 import { syncReceiptSkillChanges } from './skillSync';
 
 type Setter = StoreSetter<AgentSignalState>;
@@ -27,6 +30,11 @@ export class AgentSignalPrivateAction {
    * carries a change to an older one (an Undo from another tab or device).
    */
   readonly fullHeadPending = new Set<string>();
+  /**
+   * Per entry, the polling window opened when new work started in its topic. Receipts land
+   * after the turn that caused them; with push off this window is how a topic finds them.
+   */
+  readonly pollWindows = new Map<string, ReceiptPollWindow>();
 
   constructor(set: Setter, get: () => AgentSignalState) {
     this.receipts = createReplicaSlice(agentSignalReceiptsResource, {
@@ -57,10 +65,16 @@ export class AgentSignalPrivateAction {
         // leaves the intent for the retry.
         if (isFullHead) this.fullHeadPending.delete(key);
 
-        this.emptyRefreshes.set(
-          key,
-          result.receipts.length === 0 ? (this.emptyRefreshes.get(key) ?? 0) + 1 : 0,
-        );
+        const emptyRefreshes =
+          result.receipts.length === 0 ? (this.emptyRefreshes.get(key) ?? 0) + 1 : 0;
+        this.emptyRefreshes.set(key, emptyRefreshes);
+        const window = this.pollWindows.get(key);
+        if (window)
+          window.nextMs = nextReceiptPollMs({
+            emptyRefreshes,
+            now: Date.now(),
+            startedAt: window.startedAt,
+          });
 
         // Agent Signal changes skills on the server; a new skill receipt is the
         // only word of it this client gets, so refresh what that skill feeds.
@@ -73,6 +87,14 @@ export class AgentSignalPrivateAction {
         return mergeReceiptRefresh(current, result.receipts);
       },
       get,
+      live: {
+        // Read when the slice writes, so the wait set above is the one used next.
+        fallbackMs: (_data, params) =>
+          this.pollWindows.get(agentSignalReceiptsKey(params))?.nextMs ?? 0,
+        // The server announces every receipt it stores, so while push is live the window's
+        // short polls give way to the safety net.
+        topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.agentSignal }],
+      },
       set,
       stateKey: 'agentSignalReceiptsReplica',
       view: recordLens<AgentSignalState, AgentSignalReceiptView[]>('agentSignalReceiptsMap'),

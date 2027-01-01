@@ -14,6 +14,8 @@ interface ReportPageOwner {
 }
 
 interface WriteReportPageParams {
+  /** The agent that wrote the report, recorded when the page is new. */
+  agentId?: string | null;
   html: string;
   /** The page an earlier report version wrote; reused so a Goal keeps one report page. */
   previousPageId?: string;
@@ -29,7 +31,7 @@ interface WriteReportPageParams {
  */
 export const writeGoalReportPage = async (
   { db, userId, workspaceId }: ReportPageOwner,
-  { html, previousPageId, title }: WriteReportPageParams,
+  { agentId, html, previousPageId, title }: WriteReportPageParams,
 ): Promise<string> => {
   const documentService = new DocumentService(db, userId, workspaceId);
 
@@ -54,6 +56,7 @@ export const writeGoalReportPage = async (
 
   const page = await documentService.createDocument({
     content: html,
+    createdByAgentId: agentId ?? undefined,
     fileType: HTML_DOCUMENT_FILE_TYPE,
     title,
     writeSource: 'system',

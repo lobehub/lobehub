@@ -19,22 +19,16 @@ const detour: [number, number][] = [
 ];
 
 describe('edgeCurve', () => {
-  it('bends a direct route into one smooth curve that leaves and enters level', () => {
+  it('runs a direct route along straight lines with rounded corners', () => {
     const d = edgeCurve(direct);
-    expect(d).toMatch(/^M640 200 C/);
-    expect(numbers(d)).toEqual([640, 200, 680, 200, 680, 500, 720, 500]);
+    expect(d).toBe('M640 200 L660 200 Q680 200 680 220 L680 480 Q680 500 700 500 L720 500');
   });
 
-  it('arrives on a straight lead-in so the arrowhead lines up with the line', () => {
-    const steep: [number, number][] = [
-      [1680, 340],
-      [1720, 340],
-      [1720, 1350],
-      [1760, 1350],
-    ];
-    const d = edgeCurve(steep, 10);
-    expect(d).toMatch(/ L1760 1350$/);
-    expect(numbers(d).slice(-4)).toEqual([1750, 1350, 1760, 1350]);
+  it('keeps two branches of one trunk on the same line until they part', () => {
+    const further = direct.map(([x, y]): [number, number] => [x, y === 500 ? 900 : y]);
+    const trunk = 'M640 200 L660 200 Q680 200 680 220 L680 ';
+    expect(edgeCurve(direct).startsWith(trunk)).toBe(true);
+    expect(edgeCurve(further).startsWith(trunk)).toBe(true);
   });
 
   it('draws the same path every time', () => {
@@ -43,7 +37,6 @@ describe('edgeCurve', () => {
 
   it('keeps a detour on its route around other boards, only rounding the corners', () => {
     const d = edgeCurve(detour);
-    expect(d).not.toContain('C');
     expect(numbers(d).slice(0, 2)).toEqual([320, 400]);
     expect(numbers(d).slice(-2)).toEqual([1000, 400]);
     expect(Math.max(...numbers(d).filter((_, i) => i % 2 === 1))).toBe(640);
@@ -61,15 +54,15 @@ describe('edgeArrow', () => {
 });
 
 describe('sizes', () => {
-  it('draws a 4px line that never gets thinner than 1.5px on screen', () => {
-    expect(strokeWidthOf(0.25, false)).toBe(6);
-    expect(strokeWidthOf(1, false)).toBe(4);
-    expect(strokeWidthOf(2, false)).toBe(4);
-    expect(strokeWidthOf(1, true)).toBe(6);
+  it('draws a hairline that never gets thinner than 1px on screen', () => {
+    expect(strokeWidthOf(0.25, false)).toBe(4);
+    expect(strokeWidthOf(1, false)).toBe(1.5);
+    expect(strokeWidthOf(2, false)).toBe(1.5);
+    expect(strokeWidthOf(1, true)).toBe(2.25);
   });
 
   it('sizes the chevron from the stroke it ends', () => {
-    expect(arrowSize(4)).toBeCloseTo(15);
-    expect(arrowSize(6)).toBeCloseTo(22.5);
+    expect(arrowSize(1.5)).toBeCloseTo(7.5);
+    expect(arrowSize(4)).toBeCloseTo(20);
   });
 });

@@ -106,14 +106,14 @@ const DETAIL_STATUS_ERROR_TYPES: Record<string, ILobeAgentRuntimeErrorType> = {
 
 /**
  * Free-tier keys cannot use Voice Library voices through the API, and every built-in
- * voice except the default (Roger) comes from the Voice Library.
+ * voice comes from the Voice Library.
  * @see https://elevenlabs.io/docs/eleven-creative/voices/voice-library
  */
 export const ELEVENLABS_NO_ACCOUNT_VOICE_HINT =
   'The default voice is not available to this ElevenLabs account and no usable voice was found in it (the key needs the voices_read permission to look one up): pass a voice you own with --voice.';
 
 export const ELEVENLABS_PAID_VOICE_HINT =
-  'Free-tier ElevenLabs keys cannot use Voice Library voices (such as Talia) through the API: upgrade the plan, or pass the default voice or a voice you own with --voice.';
+  'Free-tier ElevenLabs keys cannot use Voice Library voices (such as Talia) through the API: upgrade the plan, or pass a voice you own with --voice.';
 
 /** Thrown inside the request flow and unwrapped into a runtime error payload. */
 class ElevenLabsSpeechError extends Error {
@@ -135,10 +135,20 @@ const trimTrailing = (value: string, char: string) => {
   return value.slice(0, end);
 };
 
-/** Accepts the host with or without a trailing `/v1`, since users often paste either. */
+/** Accepts the host with or without a trailing `/v1` path segment, never stripping the host itself. */
 export const normalizeElevenLabsBaseURL = (baseURL?: string | null) => {
-  const url = trimTrailing(baseURL?.trim() || DEFAULT_ELEVENLABS_BASE_URL, '/');
-  return url.endsWith('/v1') ? url.slice(0, -3) : url;
+  const raw = trimTrailing(baseURL?.trim() || DEFAULT_ELEVENLABS_BASE_URL, '/');
+  try {
+    const parsed = new URL(raw);
+    const pathname = trimTrailing(parsed.pathname, '/');
+    if (pathname.endsWith('/v1')) {
+      parsed.pathname = pathname.slice(0, -3) || '/';
+      return trimTrailing(parsed.toString(), '/');
+    }
+    return raw;
+  } catch {
+    return raw;
+  }
 };
 
 export const resolveElevenLabsOutputFormat = (
@@ -471,8 +481,8 @@ export async function createElevenLabsSpeech(
     if (!response.ok) {
       const error = await toSpeechError(response);
 
-      // The built-in default voice is not callable on every account (free tier, or
-      // accounts created after the Default voices were withdrawn): retry once with a
+      // The built-in default voice is not callable on every account (it is a
+      // Voice Library voice, which free-tier keys cannot use): retry once with a
       // voice the account can use, and remember it. A rejected request is not billed.
       if (!fallbackKey || !isVoiceUnavailable(error)) throw error;
 

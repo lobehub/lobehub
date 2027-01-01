@@ -35,6 +35,40 @@ export interface DeviceBoundAgentItem {
   visibility: 'private' | 'public';
 }
 
+/** Who created an agent, for surfaces that name the person to ask about it. */
+export interface AgentCreatorInfo {
+  avatar: string | null;
+  fullName: string | null;
+  userId: string;
+  username: string | null;
+}
+
+/**
+ * A fixed public Workspace Agent pinning a device as its run device — listed by
+ * the device remove / make-private dialog so the caller can unbind it or see
+ * whom to ask.
+ */
+export interface DeviceFixedAgentBindingItem extends DeviceBoundAgentItem {
+  /**
+   * Whether the caller may switch it back to member choice: only the agent's
+   * creator or the workspace primary owner may write its execution-target
+   * policy (the same gate `agent.updateAgentConfig` applies).
+   */
+  canUnbind: boolean;
+  creator: AgentCreatorInfo;
+}
+
+/**
+ * Whether an agent can accept follow-up messages mid-run:
+ * - `'supported'`: accepts live steer right away.
+ * - `'unsupported'`: takes no input mid-run; follow-ups wait for the run end
+ *   (or restart the run when `restartUnsteerableRun` is enabled).
+ * - `'runtime'`: depends on the runtime chosen or negotiated when a turn starts
+ *   (for example Codex `app-server` vs `codex exec`, or Devin ACP capabilities);
+ *   confirmed on execution start and reused by subsequent turns.
+ */
+export type AgentSteerCapability = 'runtime' | 'supported' | 'unsupported';
+
 export interface LobeAgentConfig {
   /**
    * Agency configuration: device binding, heterogeneous agent provider, etc.
@@ -102,6 +136,13 @@ export interface LobeAgentConfig {
    *  Model provider
    */
   provider?: string;
+
+  /**
+   * Server-resolved live-steer capability of this agent, populated when the
+   * agent config is loaded so the client knows before the first stream event
+   * whether follow-ups join the running turn or wait in the tray.
+   */
+  steerCapability?: AgentSteerCapability;
 
   /**
    * System role
@@ -173,6 +214,10 @@ export interface AgentItem {
   chatConfig?: LobeAgentChatConfig | null;
   clientId?: string | null;
   createdAt: Date;
+  /** The agent that created this one; empty when a person did. */
+  createdByAgentId?: string | null;
+  /** The run in which `createdByAgentId` created this agent. */
+  createdByOperationId?: string | null;
   description?: string | null;
   editorData?: any | null;
   fewShots?: any | null;
@@ -200,6 +245,8 @@ export interface AgentItem {
    * filtered by it.
    */
   societyId?: string | null;
+  /** Server-resolved live-steer capability populated on agent load. */
+  steerCapability?: AgentSteerCapability;
   systemRole?: string | null;
   tags?: string[];
   title?: string | null;

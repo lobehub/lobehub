@@ -1,7 +1,8 @@
 'use client';
 
 import { getGoalOriginalInput } from '@lobechat/utils/goalOriginalInput';
-import { Button, createStaticStyles, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import { Button, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ArchiveIcon, ArchiveRestoreIcon, PauseIcon, PlayIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -56,11 +57,7 @@ import { useGoalChatPanel } from './useGoalChatPanel';
  * (node → task → topic conversation).
  */
 
-const styles = createStaticStyles(({ css }) => ({
-  header: css`
-    padding-block: 8px 4px;
-  `,
-}));
+const styles = stylex.create({ header: { paddingBlockStart: '8px', paddingBlockEnd: '4px' } });
 
 /** A goal 404s outside its own scope; reading it through another scope tells where it lives. */
 const probeGoalGraph = (client: ScopedLambdaClient, id: string, signal: AbortSignal) =>
@@ -103,6 +100,13 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     snapshot ? goalManagerConversation(snapshot.goal) : undefined,
   );
   const clearPortalStack = useChatStore((s) => s.clearPortalStack);
+
+  // A goal with a supervision record is bound to it; any other goal opens on
+  // the conversation it was created from.
+  const useFetchGoalSourceTopic = useGoalStore((s) => s.useFetchGoalSourceTopic);
+  const sourceTopicWanted = !!snapshot && !goalManagerConversation(snapshot.goal);
+  const { error: sourceTopicError } = useFetchGoalSourceTopic(goalId, sourceTopicWanted);
+  const sourceTopic = useGoalStore(goalSelectors.goalSourceTopic(goalId));
 
   // While the exploration map runs fullscreen its overlay carries the portal
   // panel; ours unmounts so exactly one PortalContent is alive at a time.
@@ -204,6 +208,13 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     chat.agentId ?? managerConversation?.agentId ?? goal.agentId ?? undefined;
   const panelExpandable = !!supervisingAgentId;
   const chatVisible = chat.open && panelExpandable;
+  // A goal handed to another agent since keeps its conversation with the old
+  // one, so the panel, which talks to the current agent, does not open it.
+  const sourceTopicId =
+    !chat.sourceOpened && sourceTopic?.agentId === supervisingAgentId
+      ? sourceTopic?.topicId
+      : undefined;
+  const sourceTopicLoading = sourceTopic === undefined && !sourceTopicError;
 
   /**
    * One entry, one destination. A goal with a supervision conversation opens that
@@ -320,7 +331,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
           />
           <Flexbox flex={1} style={{ overflowY: 'auto' }}>
             <WideScreenContainer gap={20} paddingBlock={16}>
-              <Flexbox className={styles.header} gap={8}>
+              <Flexbox className={stylex.props(styles.header).className} gap={8}>
                 <GoalDetailTitle
                   creatorUserId={goal.userId}
                   goalId={goal.id}
@@ -478,8 +489,8 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
               onCollapse={() => chat.setOpen(false)}
               onInitialMessageConsumed={chat.consumeInitialMessage}
             />
-          ) : chat.awaitingRecord ? (
-            // The supervision record is on its way: show it loading, not the
+          ) : chat.awaitingRecord || (supervisingAgentId && sourceTopicLoading) ? (
+            // The conversation to open is on its way: show it loading, not the
             // side conversation's empty welcome.
             <Flexbox flex={1} padding={16}>
               <ConversationSkeleton />
@@ -489,10 +500,11 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
               agentId={supervisingAgentId}
               goalId={goalId}
               initialMessage={chat.initialMessage}
-              initialTopicId={chat.topicId}
+              initialTopicId={chat.topicId ?? sourceTopicId}
               key={`${goalId}:${supervisingAgentId}:${chat.request}`}
               onCollapse={() => chat.setOpen(false)}
               onInitialMessageConsumed={chat.consumeInitialMessage}
+              onInitialTopicOpened={chat.markSourceOpened}
             />
           ) : null}
         </RightPanel>

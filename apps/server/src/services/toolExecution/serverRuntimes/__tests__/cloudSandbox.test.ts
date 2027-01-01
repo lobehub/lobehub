@@ -83,20 +83,21 @@ describe('cloudSandboxRuntime', () => {
 
     const { cloudSandboxRuntime } = await import('../cloudSandbox');
     const runtime = await cloudSandboxRuntime.factory(
-      // The run's own id travels too, so an `lh agent run` from here can be
-      // attributed to the agent that launched it.
-      buildContext({ operationId: 'op-x', workspaceId: 'ws-42' }),
+      // The run's own ids travel too, so `lh agent run` and `lh task comment`
+      // can attribute actions to the executing agent and topic.
+      buildContext({ agentId: 'agt-1', operationId: 'op-x', workspaceId: 'ws-42' }),
     );
 
     await runtime.runCommand({ command: 'lh agent edit agt_1 -t x', description: 'edit self' });
 
-    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(
-      'lh agent edit agt_1 -t x',
-      'user-1',
-      'ws-42',
-      false,
-      'op-x',
-    );
+    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('lh agent edit agt_1 -t x', 'user-1', {
+      agentId: 'agt-1',
+      operationId: 'op-x',
+      channelPost: true,
+      shareVisitorBlocked: false,
+      topicId: 'topic-1',
+      workspaceId: 'ws-42',
+    });
     expect(mocks.sandboxService.callTool).toHaveBeenCalledWith(
       'runCommand',
       expect.objectContaining({
@@ -170,6 +171,18 @@ describe('cloudSandboxRuntime', () => {
     expect(result.state).toMatchObject({ success: false });
   });
 
+  // A private agent runs as its owner for a colleague in a Channel: the owner's account is not
+  // the colleague's to use.
+  it('refuses an lh command when a private agent answers someone else', async () => {
+    const { cloudSandboxRuntime } = await import('../cloudSandbox');
+    const runtime = await cloudSandboxRuntime.factory(buildContext({ answersSomeoneElse: true }));
+
+    const result = await runtime.runCommand({ command: 'lh doc list', description: 'list' });
+
+    expect(mocks.sandboxService.callTool).not.toHaveBeenCalled();
+    expect(result.state).toMatchObject({ success: false });
+  });
+
   // Regression: the refusal used the shim's permissive predicate, so a
   // visitor's harmless command that merely mentions `lh` was rejected outright.
   it('does not refuse a share-visitor command that only mentions lh', async () => {
@@ -181,13 +194,14 @@ describe('cloudSandboxRuntime', () => {
     const command = "echo 'the lh CLI is unavailable here'";
     await runtime.runCommand({ command, description: 'echo' });
 
-    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(
-      command,
-      'user-1',
-      undefined,
-      true,
-      undefined,
-    );
+    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(command, 'user-1', {
+      agentId: undefined,
+      operationId: undefined,
+      channelPost: true,
+      shareVisitorBlocked: true,
+      topicId: 'topic-1',
+      workspaceId: undefined,
+    });
     expect(mocks.sandboxService.callTool).toHaveBeenCalledWith(
       'runCommand',
       expect.objectContaining({ command }),
@@ -207,13 +221,14 @@ describe('cloudSandboxRuntime', () => {
 
     await runtime.runCommand({ command: 'ls -la', description: 'list files' });
 
-    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(
-      'ls -la',
-      'user-1',
-      undefined,
-      true,
-      undefined,
-    );
+    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('ls -la', 'user-1', {
+      agentId: undefined,
+      operationId: undefined,
+      channelPost: true,
+      shareVisitorBlocked: true,
+      topicId: 'topic-1',
+      workspaceId: undefined,
+    });
     expect(mocks.sandboxService.callTool).toHaveBeenCalledWith(
       'runCommand',
       expect.objectContaining({ command: 'ls -la' }),
@@ -306,6 +321,43 @@ describe('cloudSandboxRuntime', () => {
       visitorUserId: 'visitor-1',
     });
   });
+
+  it.each([null, 'visitor-space'])(
+    'keeps the creator session but puts visitor-funded files in %s',
+    async (workspaceId) => {
+      const { FileService } = await import('@/server/services/file');
+      const { cloudSandboxRuntime } = await import('../cloudSandbox');
+      await cloudSandboxRuntime.factory(
+        buildContext({
+          agentShareVisitor: {
+            shareId: 'share-1',
+            visitorScope: { provider: 'provider', workspaceId },
+            visitorUserId: 'visitor-1',
+          },
+          workspaceId: 'creator-space',
+        }),
+      );
+      expect(FileService).toHaveBeenCalledWith(
+        expect.anything(),
+        'visitor-1',
+        workspaceId ?? undefined,
+      );
+      expect(mocks.createSandboxService).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentShareVisitor: undefined,
+          userId: 'user-1',
+          visitorFileOwner: { userId: 'visitor-1', workspaceId: workspaceId ?? undefined },
+        }),
+      );
+      expect(mocks.resolveSandboxSessionConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isShareVisitorRun: true,
+          userId: 'user-1',
+          workspaceId: 'creator-space',
+        }),
+      );
+    },
+  );
 
   it('passes no agentShareVisitor to the sandbox service for ordinary runs', async () => {
     const { cloudSandboxRuntime } = await import('../cloudSandbox');

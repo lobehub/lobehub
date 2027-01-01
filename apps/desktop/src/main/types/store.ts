@@ -3,6 +3,7 @@ import type {
   DataSyncConfig,
   ImessageBridgeConfig,
   NetworkProxySettings,
+  SkillSyncRecord,
   UpdateChannel,
   WindowsShellMode,
 } from '@lobechat/electron-client-ipc';
@@ -35,6 +36,22 @@ export interface ElectronMainStore {
    * that after sign-in and sends unfinished accounts to `/onboarding`.
    */
   desktopOnboardingCompleted?: boolean;
+  /**
+   * This install's ASC/1 Executor identity for the one-time device secret channel: an Ed25519
+   * key pair whose seed is wrapped by the OS keychain. Copying a dev instance does not copy the
+   * keychain entry, so a copied seed does not open.
+   */
+  deviceSecretIdentity: StoredDeviceSecretIdentity | null;
+  /**
+   * What the person saw when pairing each client in `deviceSecretPairedClients`, keyed by its
+   * public key, so Settings can name it. Display only: pairing is decided by the key list.
+   */
+  deviceSecretPairedClientInfo: Record<string, StoredDeviceSecretPairedClientInfo>;
+  /**
+   * Public keys of the person's clients paired with this device (ASC Auth suite). Only a paired
+   * client can send a secret for an input that accepts any value, such as a password field.
+   */
+  deviceSecretPairedClients: string[];
   encryptedTokens: {
     accessToken?: string;
     expiresAt?: number;
@@ -93,6 +110,13 @@ export interface ElectronMainStore {
   localFileWorkspaceRoots: string[];
   networkProxy: NetworkProxySettings;
   pendingRestoreRoute: string;
+  /** Windows remote control: the account the service was turned on for (it serves that one alone). */
+  remoteControlAccount?: { gatewayUrl: string; serverUrl: string; userId: string };
+  /**
+   * Windows remote control: the secret the service's publisher proves its pipe with, encrypted with
+   * safeStorage (base64). Saved when the user turns remote control on; empty before.
+   */
+  remoteControlPipeSecret?: string;
   /**
    * Settings → About → Remote Debugging: open the Chromium DevTools protocol port on every
    * launch, even in packaged builds, so agents can evaluate code, read store
@@ -100,6 +124,13 @@ export interface ElectronMainStore {
    */
   remoteDebuggingEnabled: boolean;
   shortcuts: Record<string, string>;
+  /**
+   * Accounts (`<serverKey>#<userId>`) that keep this computer's skill folders in step with their
+   * library. Per account, so signing in as someone else never uploads or downloads on its own.
+   */
+  skillAutoSyncAccounts: string[];
+  /** What this computer synced for each of those accounts, newest first. */
+  skillSyncRecords: Record<string, { history: SkillSyncRecord[]; lastSyncedAt?: number }>;
   storagePath: string;
   /**
    * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without
@@ -118,3 +149,17 @@ export interface ElectronMainStore {
 }
 
 export type StoreKey = keyof ElectronMainStore;
+
+export interface StoredDeviceSecretPairedClientInfo {
+  /** The name the client gave when it asked to pair, as the confirmation showed it. */
+  name?: string;
+  pairedAt: number;
+}
+
+export interface StoredDeviceSecretIdentity {
+  createdAt: number;
+  /** Raw 32-byte Ed25519 public key, base64url. */
+  publicKey: string;
+  /** base64 `safeStorage` ciphertext of the base64url Ed25519 seed. */
+  wrappedSeed: string;
+}

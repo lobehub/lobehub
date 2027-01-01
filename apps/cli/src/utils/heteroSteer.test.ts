@@ -71,6 +71,47 @@ const createClient = (messages: Array<HeteroSteerMessage | null>) => {
 };
 
 describe('withHeteroSteer', () => {
+  it('waits for runtime negotiation and never drains the queue when unsupported', async () => {
+    const { client, wait } = createClient([]);
+    const stream = createStream();
+    const ready = Promise.withResolvers<false>();
+    const out = collect(
+      withHeteroSteer(
+        {
+          events: stream.events,
+          sendUserMessage: async () => true,
+          steerCapabilities: ready.promise,
+        },
+        { getTrpcClient: async () => client, operationId: 'op-1' },
+      ),
+    );
+    await flush();
+    ready.resolve(false);
+    stream.push({ type: 'stream_start' });
+    stream.end();
+    expect(await out).toEqual([{ data: { liveSteer: false }, type: 'stream_start' }]);
+    expect(wait).not.toHaveBeenCalled();
+  });
+
+  it('leaves images in the queue when the negotiated session only accepts text', async () => {
+    const { client, wait } = createClient([]);
+    const stream = createStream();
+    const out = collect(
+      withHeteroSteer(
+        {
+          events: stream.events,
+          sendUserMessage: async () => true,
+          steerCapabilities: Promise.resolve({ acceptsImages: false }),
+        },
+        { getTrpcClient: async () => client, operationId: 'op-1' },
+      ),
+    );
+    await vi.waitFor(() => expect(wait).toHaveBeenCalled());
+    expect(wait.mock.calls[0][0]).toMatchObject({ acceptsImages: false });
+    stream.end();
+    await out;
+  });
+
   it('types a queued follow-up into the session and forwards only its replay', async () => {
     const { client, wait } = createClient([null, { content: 'use pnpm', messageId: 'msg-1' }]);
     const sendUserMessage = vi.fn(async () => true);
@@ -95,6 +136,38 @@ describe('withHeteroSteer', () => {
       { data: { liveSteer: true, newStep: true }, type: 'stream_start' },
       replay('msg-1'),
     ]);
+  });
+
+  it('waits for the initial steer probe before forwarding the first main stream_start', async () => {
+    const firstPoll = Promise.withResolvers<{ message: null }>();
+    const wait = vi.fn(async (_input: unknown, options?: { signal?: AbortSignal }) => {
+      if (wait.mock.calls.length === 1) return firstPoll.promise;
+      await new Promise((_resolve, reject) =>
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+      );
+      return { message: null };
+    });
+    const client: HeteroSteerClient = {
+      aiAgent: {
+        returnHeteroSteer: { mutate: vi.fn(async () => ({ success: true })) },
+        waitHeteroSteer: { mutate: wait },
+      },
+    };
+    const stream = createStream();
+    // Push the first main stream_start immediately before the initial poll answers.
+    stream.push({ data: {}, type: 'stream_start' });
+    stream.end();
+
+    const out = collect(
+      withHeteroSteer(
+        { events: stream.events, sendUserMessage: async () => true },
+        { getTrpcClient: async () => client, operationId: 'op-1' },
+      ),
+    );
+    await vi.waitFor(() => expect(wait).toHaveBeenCalledTimes(1));
+    firstPoll.resolve({ message: null });
+
+    expect(await out).toEqual([{ data: { liveSteer: true }, type: 'stream_start' }]);
   });
 
   it('holds follow-ups while the session waits for the user, and gives back one handed out then', async () => {

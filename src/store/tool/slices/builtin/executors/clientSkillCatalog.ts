@@ -25,11 +25,10 @@ export const clientSkillCatalog = (ctx: BuiltinToolContext) => {
   const profileAgentId = subAgentId ?? agentId;
   const profile = profileAgentId ? getAgentStoreState().agentMap[profileAgentId] : undefined;
   const plugins = profile?.plugins;
-  const implicitBuiltins = installedImplicitBuiltinSkillIds(
-    getToolStoreState(),
-    profile?.createdAt,
-    profile?.chatConfig,
-  );
+  // Without the profile its switches are unknown, so nothing is on by default.
+  const implicitBuiltins = profile
+    ? installedImplicitBuiltinSkillIds(getToolStoreState(), profile.chatConfig)
+    : [];
   const messages = agentId
     ? (getChatStoreState().dbMessagesMap[
         messageMapKey({

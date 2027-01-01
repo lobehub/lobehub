@@ -1,17 +1,8 @@
 'use client';
 
-import {
-  ActionIcon,
-  Button,
-  Collapsible,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Icon,
-  Spin,
-  Text,
-  Tooltip,
-} from '@lobehub/ui';
+import { ActionIcon, Button, Collapsible, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import {
   BadgeCheck,
@@ -26,6 +17,7 @@ import {
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import {
   type AcceptanceCheck,
   checkDisplayTitle,
@@ -43,6 +35,7 @@ import {
 } from '@/features/Acceptance/Viewer/AcceptanceScope';
 import AcceptanceCheckInventory from '@/features/Acceptance/Viewer/Checks/AcceptanceCheckInventory';
 import AcceptanceDecision from '@/features/Acceptance/Viewer/Review/AcceptanceDecision';
+import { ChecksSketch } from '@/features/Acceptance/Viewer/Skeleton/Report';
 import { openAcceptanceDeleteConfirm } from '@/features/Acceptance/Workspace/AcceptanceDeleteConfirm';
 import { usePermission } from '@/hooks/usePermission';
 import { verifyService } from '@/services/verify';
@@ -51,32 +44,34 @@ import { useGlobalStore } from '@/store/global';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 import { useVerifyStore } from '@/store/verify';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { resolveTaskAcceptanceRequirement } from './resolveTaskAcceptanceProjection';
 import TaskAcceptanceRounds from './TaskAcceptanceRounds';
 import TaskSectionHeader from './TaskSectionHeader';
 import TaskVerifyConfig from './TaskVerifyConfig';
 
-const styles = createStaticStyles(({ css }) => ({
-  error: css`
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorErrorBg};
-  `,
-  group: css`
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  groupHeader: css`
-    cursor: pointer;
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    font-size: 12px;
-  `,
-}));
+const styles = stylex.create({
+  error: {
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorErrorBg,
+    backgroundImage: 'none',
+  },
+  // Every group after the first: the groups are always contiguous siblings.
+  groupDivided: {
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  groupHeader: {
+    cursor: 'pointer',
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    fontSize: '12px',
+  },
+});
 
 interface AcceptanceErrorProps {
   onRetry: () => void;
@@ -86,7 +81,7 @@ const AcceptanceError = memo<AcceptanceErrorProps>(({ onRetry }) => {
   const { t } = useTranslation('chat');
 
   return (
-    <Flexbox horizontal align={'center'} className={styles.error} gap={8}>
+    <Flexbox horizontal align={'center'} className={stylex.props(styles.error).className} gap={8}>
       <Text fontSize={12} style={{ flex: 1 }} type={'danger'}>
         {t('taskDetail.acceptance.loadError')}
       </Text>
@@ -194,7 +189,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
   // acceptance section here would advertise a contract that never runs.
   if (automationMode) return null;
 
-  if (subjectLoading) return <Spin size="middle" />;
+  if (subjectLoading) return <RowsSketch rows={2} />;
   // Before the first Acceptance round exists, the configured criteria ARE the
   // delivery acceptance. Keep them in this single slot; once a round exists,
   // replace the definitions with their live/result projection below.
@@ -285,7 +280,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
     );
     return (
       <AcceptanceScope embedded acceptanceId={acceptanceSubject.id}>
-        <AcceptanceBundleGate height={160}>
+        <AcceptanceBundleGate height={160} loading={<ChecksSketch height={160} />}>
           <Flexbox gap={16}>
             <AcceptanceCheckInventory titleExtra={acceptedBadge} toolbar={reportButton} />
             {!accepted && <AcceptanceDecision />}
@@ -325,7 +320,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
       {header}
       <Collapsible open={sectionExpanded}>
         <Flexbox gap={12}>
-          {bundleLoading && <Spin size="middle" />}
+          {bundleLoading && <RowsSketch rows={3} />}
           {bundleError ? <AcceptanceError onRetry={() => void mutateBundle()} /> : null}
           {bundle && (
             <>
@@ -371,15 +366,18 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
               >
                 <CriterionList>
                   {grouped
-                    ? groups.map((group) => {
+                    ? groups.map((group, index) => {
                         const collapsed = collapsedGroups.has(group.key);
 
                         return (
-                          <Flexbox className={styles.group} key={group.key}>
+                          <Flexbox
+                            className={stylex.props(index > 0 && styles.groupDivided).className}
+                            key={group.key}
+                          >
                             <Flexbox
                               horizontal
                               align={'center'}
-                              className={styles.groupHeader}
+                              className={stylex.props(styles.groupHeader).className}
                               gap={8}
                               onClick={() =>
                                 setCollapsedGroups((previous) => {

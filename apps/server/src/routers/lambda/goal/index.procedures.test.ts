@@ -80,6 +80,7 @@ function expected(): Array<
     ['setTaskAgent', 'mutation', 13],
     ['setTaskModel', 'mutation', 13],
     ['setVisibility', 'mutation', 13],
+    ['sourceTopic', 'query', 12],
     ['start', 'mutation', 13],
     ['startOperation', 'mutation', 8],
     ['submitOperationPlan', 'mutation', 8],

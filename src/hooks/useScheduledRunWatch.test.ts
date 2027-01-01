@@ -54,6 +54,10 @@ describe('useScheduledRunWatch', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mocks.status = 'off';
+    mocks.topic = {
+      metadata: { scheduledRun: { runAt: new Date(0).toISOString() } },
+      status: 'scheduled',
+    };
     mocks.sync.mockClear();
   });
   afterEach(() => {
@@ -83,6 +87,31 @@ describe('useScheduledRunWatch', () => {
     await act(async () => {
       await mocks.handler?.();
     });
+    expect(mocks.sync.mock.calls.length).toBe(afterMount + 1);
+  });
+
+  it('polls briskly while a waiting_run_slot topic is claimed or carrying runningOperation', async () => {
+    mocks.status = 'live';
+    mocks.topic = {
+      metadata: {
+        runningOperation: { assistantMessageId: 'a1', operationId: 'op-1' },
+        scheduledRun: {
+          claim: {
+            claimedAt: new Date(0).toISOString(),
+            expiresAt: new Date(60_000).toISOString(),
+            id: 'c1',
+          },
+          kind: 'waiting_run_slot',
+          runAt: new Date(0).toISOString(),
+        },
+      },
+      status: 'scheduled',
+    } as any;
+
+    renderHook(() => useScheduledRunWatch('t1'), { wrapper });
+    await tick(0);
+    const afterMount = mocks.sync.mock.calls.length;
+    await tick(1500);
     expect(mocks.sync.mock.calls.length).toBe(afterMount + 1);
   });
 });

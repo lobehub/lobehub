@@ -1,20 +1,24 @@
-import type {
-  ArtboardBoardView,
-  ArtboardCommentThreadView,
-  ArtboardCommentView,
-  ArtboardContent,
-  BuiltinServerRuntimeOutput,
-  WorkRegistrationIntent,
+import {
+  type ArtboardBoardView,
+  type ArtboardCommentThreadView,
+  type ArtboardCommentView,
+  type ArtboardContent,
+  type BuiltinServerRuntimeOutput,
+  checkArtboard,
+  formatArtboardCheck,
+  type WorkRegistrationIntent,
 } from '@lobechat/types';
 
 import {
   ArtboardApiName,
+  type ArtboardCheckState,
   type ArtboardToolFailure,
   type ArtboardToolFile,
   type ArtboardToolService,
   type ArtboardToolSnapshot,
   type ArtboardToolState,
   type AskArtboardQuestionParams,
+  type CheckArtboardParams,
   type CreateArtboardParams,
   type ListArtboardCommentsParams,
   type ReadArtboardFileParams,
@@ -101,6 +105,21 @@ const formatBoard = (artboard: ArtboardToolSnapshot) => {
   ].join('\n');
 };
 
+/**
+ * A write is never refused for an unfinished journey: it is built over several writes. What still
+ * keeps it from being finalized rides along with the result, the way `adeck canvas patch` returns
+ * its warnings; checkArtboard is the gate before the board is handed over.
+ */
+const checkNote = (artboard: ArtboardToolSnapshot) => {
+  const report = checkArtboard(artboard.content);
+  if (report.status !== 'issues') return '';
+  return [
+    '',
+    ...formatArtboardCheck(artboard.content, report),
+    `The write is saved. Fix these before you tell the user the artboard is ready, then call ${ArtboardApiName.checkArtboard} again.`,
+  ].join('\n');
+};
+
 const formatAuthor = (comment: ArtboardCommentView) => (comment.authorAgentId ? 'agent' : 'user');
 
 const formatThread = (thread: ArtboardCommentThreadView) =>
@@ -111,6 +130,30 @@ const formatThread = (thread: ArtboardCommentThreadView) =>
 
 export class ArtboardExecutionRuntime {
   constructor(private service: ArtboardToolService) {}
+
+  /**
+   * New file content changes what the boards show, so the reply gets the card. Files are written
+   * one call at a time: together they are one version per run, not one per file.
+   */
+  private registerFileChange(
+    artboard: Pick<ArtboardToolSnapshot, 'description' | 'id' | 'projectId' | 'title'>,
+    toolName: string,
+    context?: ArtboardRuntimeContext,
+  ) {
+    context?.onWorkRegistration?.({
+      action: 'register',
+      artboard: {
+        artboardId: artboard.id,
+        changeType: 'updated',
+        description: artboard.description,
+        oncePerRun: true,
+        projectId: artboard.projectId,
+        title: artboard.title,
+        toolName,
+      },
+      type: 'artboard',
+    });
+  }
 
   async createArtboard(
     params: CreateArtboardParams,
@@ -135,7 +178,7 @@ export class ArtboardExecutionRuntime {
 
     const taskNote = task ? ` for task ${task.identifier}` : '';
     return {
-      content: `Created artboard ${artboard.id} "${artboard.title}"${taskNote} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. The user sees it as a card under your reply; use ${ArtboardApiName.updateArtboard} with this id and revision for changes.`,
+      content: `Created artboard ${artboard.id} "${artboard.title}"${taskNote} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. The user sees it as a card under your reply; use ${ArtboardApiName.updateArtboard} with this id and revision for changes.${checkNote(artboard)}`,
       state: toState(artboard, changedIds),
       success: true,
     };
@@ -148,7 +191,7 @@ export class ArtboardExecutionRuntime {
     const outcome = await this.service.update(params);
     if (!outcome.ok) return failure(outcome);
 
-    const { artboard, changedIds } = outcome;
+    const { artboard, changedIds, changedPaths } = outcome;
 
     // A real edit is a new Work version: it moves the card under this reply and
     // the version history to vN. A no-op edit (every op compared equal) stays
@@ -166,10 +209,12 @@ export class ArtboardExecutionRuntime {
         },
         type: 'artboard',
       });
+    } else if (changedPaths.length > 0) {
+      this.registerFileChange(artboard, ArtboardApiName.updateArtboard, context);
     }
 
     return {
-      content: `Updated artboard ${artboard.id} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. Changed: ${changedIds.join(', ') || 'nothing'}.`,
+      content: `Updated artboard ${artboard.id} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. Changed: ${[...changedIds, ...changedPaths].join(', ') || 'nothing'}.${checkNote(artboard)}`,
       state: toState(artboard, changedIds),
       success: true,
     };
@@ -191,10 +236,35 @@ export class ArtboardExecutionRuntime {
     };
   }
 
-  async writeArtboardFiles(params: WriteArtboardFilesParams): Promise<BuiltinServerRuntimeOutput> {
+  async checkArtboard(params: CheckArtboardParams): Promise<BuiltinServerRuntimeOutput> {
+    const outcome = await this.service.read(params);
+    if (!outcome.ok) return failure(outcome);
+
+    const { artboard } = outcome;
+    const report = checkArtboard(artboard.content);
+    const state: ArtboardCheckState = {
+      artboardId: artboard.id,
+      errors: report.errors.length,
+      pending: report.pending.length,
+      status: report.status,
+      warnings: report.warnings.length,
+    };
+    return {
+      content: formatArtboardCheck(artboard.content, report).join('\n'),
+      state,
+      success: true,
+    };
+  }
+
+  async writeArtboardFiles(
+    params: WriteArtboardFilesParams,
+    context?: ArtboardRuntimeContext,
+  ): Promise<BuiltinServerRuntimeOutput> {
     const outcome = await this.service.writeFiles(params);
     if (!outcome.ok) return failure(outcome);
-    const { paths } = outcome;
+    const { artboard, paths } = outcome;
+    if (paths.length > 0)
+      this.registerFileChange(artboard, ArtboardApiName.writeArtboardFiles, context);
     const count = `${paths.length} file${paths.length === 1 ? '' : 's'}`;
     return {
       content: paths.length
@@ -208,9 +278,19 @@ export class ArtboardExecutionRuntime {
   async readArtboardFile(params: ReadArtboardFileParams): Promise<BuiltinServerRuntimeOutput> {
     const outcome = await this.service.readFile(params);
     if (!outcome.ok) return failure(outcome);
+    const { content, contentType, image, path, size } = outcome;
+    if (content !== null) return { content, state: { path }, success: true };
+
+    const file = `${path} (${contentType}, ${size} B)`;
+    if (!image)
+      return {
+        content: `${file} is binary and has no text to show. Where you can run commands, \`lh artboard file read ${params.id} ${path} --output <file>\` saves it.`,
+        state: { path },
+        success: true,
+      };
     return {
-      content: outcome.content ?? `${outcome.path} is binary; it has no text to show.`,
-      state: { path: outcome.path },
+      content: `${file} is an image, stored as file ${image.fileId}. Use that id wherever a tool takes a file id or fileRef, or download it from ${image.url}`,
+      state: { images: [image], path },
       success: true,
     };
   }
@@ -220,7 +300,7 @@ export class ArtboardExecutionRuntime {
     if (!outcome.ok) return failure(outcome);
     if (!outcome.artboards.length)
       return {
-        content: 'No artboards in this project yet.',
+        content: 'No artboards here yet.',
         state: { artboards: [] },
         success: true,
       };
@@ -261,9 +341,15 @@ export class ArtboardExecutionRuntime {
   ): Promise<BuiltinServerRuntimeOutput> {
     const outcome = await this.service.replyComment(params);
     if (!outcome.ok) return failure(outcome);
+    const resolved = outcome.resolvedThread
+      ? ' The user had answered your question, so the thread is now resolved.'
+      : '';
     return {
-      content: `Replied in thread ${params.commentId} as comment ${outcome.commentId}.`,
-      state: { commentId: outcome.commentId },
+      content: `Replied in thread ${params.commentId} as comment ${outcome.commentId}.${resolved}`,
+      state: {
+        commentId: outcome.commentId,
+        ...(outcome.resolvedThread && { resolvedThread: true }),
+      },
       success: true,
     };
   }
@@ -286,7 +372,7 @@ export class ArtboardExecutionRuntime {
     const outcome = await this.service.askQuestion(params);
     if (!outcome.ok) return failure(outcome);
     return {
-      content: `Asked as thread ${outcome.commentId} on artboard ${params.id}. The user answers on the board; the board cannot finalize until you resolve this thread with ${ArtboardApiName.resolveArtboardComment}.`,
+      content: `Asked as thread ${outcome.commentId} on artboard ${params.id}. The user answers on the board, and the board cannot finalize while the question is open; once the user has answered, your ${ArtboardApiName.replyArtboardComment} in this thread closes it.`,
       state: { artboardId: params.id, commentId: outcome.commentId },
       success: true,
     };

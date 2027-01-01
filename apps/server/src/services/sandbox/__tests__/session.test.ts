@@ -166,6 +166,27 @@ describe('resolveSandboxSessionConfig', () => {
     },
   );
 
+  it('falls back to a temporary sandbox without blocking once a retired drive has no quota', async () => {
+    mocks.getSandboxStorageAccess.mockReturnValue({
+      quotaBytes: null,
+      readOnly: true,
+      startsAt: '2026-01-10T00:00:00Z',
+    });
+    findById.mockResolvedValue({
+      createdAt: new Date('2026-01-01'),
+      metadata: { sandboxWorkingDirectory: '.' },
+    });
+    const placement = await resolve({ forExecution: true });
+    expect(placement).toEqual({
+      claim: null,
+      drive: 'personal',
+      mode: 'ephemeral',
+    });
+    expect(placement.executionBlocked).toBeUndefined();
+    expect(resolveSandboxStorageClaim).not.toHaveBeenCalled();
+    expect(mocks.driveFolderExists).not.toHaveBeenCalled();
+  });
+
   it('drops a stale drive binding on a newly created topic during the grace period', async () => {
     mocks.getSandboxStorageAccess.mockReturnValue({
       quotaBytes: 5,
@@ -759,6 +780,31 @@ describe('resolveSandboxSessionConfig', () => {
       expect(config.initialization).toMatchObject({ environmentId: 'env-1' });
       expect(config.initialization).not.toHaveProperty('cloneCredential');
     });
+
+    it.each([
+      ['granted', { header: 'Authorization: Basic eA==', urlPrefix: 'https://github.com/' }],
+      ['not granted or refused by GitHub', null],
+    ])(
+      'describes the same sandbox without asking for a credential that is %s',
+      async (_, credential) => {
+        resolveSandboxStorageClaim.mockResolvedValue(CLAIM);
+        findById.mockResolvedValue({
+          projectId: 'project-1',
+          metadata: { sandboxEnvironmentId: 'env-1', sandboxWorkingDirectory: 'app' },
+        });
+        mocks.resolveScmCloneCredential.mockResolvedValue(credential);
+
+        const { initialization, ...placement } = await resolve();
+        const { cloneCredential: _credential, ...described } = initialization!;
+        mocks.resolveScmCloneCredential.mockClear();
+
+        await expect(resolve({ omitCloneCredentials: true })).resolves.toEqual({
+          ...placement,
+          initialization: described,
+        });
+        expect(mocks.resolveScmCloneCredential).not.toHaveBeenCalled();
+      },
+    );
 
     it('initializes a temporary sandbox too, which has no drive at all', async () => {
       resolveSandboxStorageClaim.mockResolvedValue(null);

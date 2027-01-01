@@ -74,4 +74,15 @@ describe('resolveAnchors', () => {
     expect(second.cache.results.size).toBe(0);
     expect(second.matches.size).toBe(0);
   });
+
+  it('scans again once the body turns out to be a Markdown file shown in two forms', () => {
+    const entries = [{ id: 'a', selectionAnchor: anchor('an **important** word', 0) }];
+    const body = flat('an important word');
+
+    const first = resolveAnchors(body, entries);
+    expect([...first.orphaned]).toEqual(['a']);
+
+    const second = resolveAnchors(body, entries, first.cache, { ignoreMarkup: true });
+    expect(second.matches.get('a')).toEqual({ end: 17, start: 0 });
+  });
 });

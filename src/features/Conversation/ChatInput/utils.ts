@@ -1,3 +1,4 @@
+import { SWITCH_TO_PREVIOUS_HINT } from '@lobechat/const/harness';
 import type { InputTokenRatioAnchor } from '@lobechat/context-engine';
 import { getSlicedMessages } from '@lobechat/context-engine';
 import type { FollowUpBehavior, OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
@@ -16,48 +17,6 @@ interface ChatInputMessage {
   content: string;
   role: SupportedChatInputRole;
 }
-
-/** Coordinates mutually exclusive “Send now” attempts within one conversation tray. */
-export interface QueueSendNowGate {
-  /**
-   * Runs one send-now task when the gate is idle.
-   *
-   * @returns `true` when the task ran, or `false` when another task already owns the gate.
-   */
-  run: (task: () => Promise<void>) => Promise<boolean>;
-}
-
-/**
- * Creates a conversation-scoped gate for queued “Send now” actions.
- *
- * Use when:
- * - Multiple queued rows can request replacement of the same running agent turn.
- * - A second click must remain queued while the first cancellation is settling.
- *
- * Expects:
- * - The caller keeps one gate instance for the lifetime of a conversation tray.
- * - Each task owns cancellation and dispatch from start through completion.
- *
- * Returns:
- * - A gate that executes at most one task at a time and rejects overlapping attempts.
- */
-export const createQueueSendNowGate = (): QueueSendNowGate => {
-  let active = false;
-
-  return {
-    run: async (task) => {
-      if (active) return false;
-      active = true;
-
-      try {
-        await task();
-        return true;
-      } finally {
-        active = false;
-      }
-    },
-  };
-};
 
 /**
  * Resolves the locale key that tells a queued follow-up when it will be sent.
@@ -79,6 +38,7 @@ export const getQueuedHintKey = ({
   count,
   mode,
   restartsRun,
+  steerUnsupported,
   waitsForRunEnd,
 }: {
   count: number;
@@ -89,6 +49,13 @@ export const getQueuedHintKey = ({
    * the queue stops it and starts the next turn instead of waiting.
    */
   restartsRun?: boolean;
+  /**
+   * Whether the running agent is confirmed unable to take a steer mid-run.
+   * When `waitsForRunEnd` is true but this is false (capability still unknown,
+   * e.g. a deferred Codex/Devin first turn before its first `stream_start`),
+   * omit the hint instead of falsely claiming steer is unsupported.
+   */
+  steerUnsupported?: boolean;
   waitsForRunEnd: boolean;
 }) => {
   const merged = count > 1;
@@ -99,8 +66,10 @@ export const getQueuedHintKey = ({
   // Steer: joins the running turn, unless this run cannot take one mid-run.
   if (restartsRun)
     return merged ? 'inputQueue.steerRestartMergeHint' : 'inputQueue.steerRestartHint';
-  if (waitsForRunEnd)
+  if (waitsForRunEnd) {
+    if (steerUnsupported === false) return undefined;
     return merged ? 'inputQueue.steerUnsupportedMergeHint' : 'inputQueue.steerUnsupportedHint';
+  }
   return merged ? 'inputQueue.steerMergeHint' : 'inputQueue.steerHint';
 };
 
@@ -360,4 +329,15 @@ export const putQueuedMessageInEditor = (
 ) => {
   if (msg.editorData) editor.setDocument('json', msg.editorData);
   else editor.setDocument('markdown', msg.content);
+};
+
+/** Splits off the hint of a send the Go engine cannot take: a button says it instead. */
+export const readSwitchHint = (errorMessage = '') => {
+  const canSwitchEngine = errorMessage.endsWith(SWITCH_TO_PREVIOUS_HINT);
+  return {
+    canSwitchEngine,
+    reason: canSwitchEngine
+      ? errorMessage.slice(0, -SWITCH_TO_PREVIOUS_HINT.length).trim()
+      : errorMessage,
+  };
 };

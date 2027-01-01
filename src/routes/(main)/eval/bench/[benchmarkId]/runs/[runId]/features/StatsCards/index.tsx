@@ -2,99 +2,105 @@
 
 import type { EvalRunMetrics } from '@lobechat/types';
 import { formatCost, formatShortenNumber } from '@lobechat/utils';
-import { createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CheckCircle2, Clock, DollarSign, Hash } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { formatDuration } from '../../../../../../utils';
 import { attemptRates } from './attemptRates';
 
-const styles = createStaticStyles(({ css }) => ({
-  card: css`
-    padding: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-  `,
-  grid: css`
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: ${densityVars.sectionGap};
-  `,
+const styles = stylex.create({
+  card: {
+    padding: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+  },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+    gap: densityTokens['--lobe-density-section-gap'],
+  },
   // Pass rate hero — the run's headline outcome, given the most visual weight.
-  hero: css`
-    padding: ${densityVars.space2xl};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  heroValue: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${cssVar.fontSizeHeading1};
-    font-weight: 600;
-    line-height: 1;
-    color: ${cssVar.colorText};
-  `,
-  iconBox: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 36px;
-    height: 36px;
-    border-radius: ${cssVar.borderRadius};
-  `,
-  label: css`
-    font-size: ${cssVar.fontSizeSM};
-    color: ${cssVar.colorTextTertiary};
-  `,
-  progressFill: css`
-    height: 100%;
-    border-radius: 999px;
-    background: ${cssVar.colorSuccess};
-    transition: width 0.3s ease;
-
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
-  `,
-  progressTrack: css`
-    overflow: hidden;
-
-    width: 100%;
-    height: 8px;
-    border-radius: 999px;
-
-    background: ${cssVar.colorFillSecondary};
-  `,
-  attemptRates: css`
-    padding-block-start: ${densityVars.contentGap};
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  attemptValue: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${cssVar.fontSizeLG};
-    font-weight: 600;
-    color: ${cssVar.colorText};
-  `,
-  subtitle: css`
-    font-size: ${cssVar.fontSize};
-    color: ${cssVar.colorTextSecondary};
-  `,
-  subtitleUnit: css`
-    font-size: ${cssVar.fontSizeSM};
-    color: ${cssVar.colorTextTertiary};
-  `,
-  value: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${cssVar.fontSizeHeading3};
-    font-weight: 600;
-    color: ${cssVar.colorText};
-  `,
-}));
+  hero: {
+    padding: densityTokens['--lobe-density-space2xl'],
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  heroValue: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: cssVar.fontSizeHeading1,
+    fontWeight: 600,
+    lineHeight: 1,
+    color: cssVar.colorText,
+  },
+  iconBox: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '36px',
+    height: '36px',
+    borderRadius: cssVar.borderRadius,
+  },
+  label: {
+    fontSize: cssVar.fontSizeSM,
+    color: cssVar.colorTextTertiary,
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: '999px',
+    backgroundColor: cssVar.colorSuccess,
+    backgroundImage: 'none',
+    transition: {
+      'default': 'width 0.3s ease',
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+  },
+  progressTrack: {
+    overflow: 'hidden',
+    width: '100%',
+    height: '8px',
+    borderRadius: '999px',
+    backgroundColor: cssVar.colorFillSecondary,
+    backgroundImage: 'none',
+  },
+  attemptRates: {
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  attemptValue: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: cssVar.fontSizeLG,
+    fontWeight: 600,
+    color: cssVar.colorText,
+  },
+  subtitle: {
+    fontSize: cssVar.fontSize,
+    color: cssVar.colorTextSecondary,
+  },
+  subtitleUnit: {
+    fontSize: cssVar.fontSizeSM,
+    color: cssVar.colorTextTertiary,
+  },
+  value: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: cssVar.fontSizeHeading3,
+    fontWeight: 600,
+    color: cssVar.colorText,
+  },
+});
 
 interface StatsCardsProps {
   /** Attempts per case; above 1 the pass rate is pass@k and pass^k is shown beside it. */
@@ -133,7 +139,7 @@ const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
         metrics?.totalDuration !== undefined && totalCases > 0 ? (
           <>
             ~{formatDuration(metrics.totalDuration / totalCases)}{' '}
-            <span className={styles.subtitleUnit}>{t('run.metrics.perCase')}</span>
+            <span {...stylex.props(styles.subtitleUnit)}>{t('run.metrics.perCase')}</span>
           </>
         ) : undefined,
       value: metrics?.duration !== undefined ? formatDuration(metrics.duration) : '-',
@@ -147,7 +153,7 @@ const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
         metrics?.perCaseCost !== undefined ? (
           <>
             ~${formatCost(metrics.perCaseCost)}{' '}
-            <span className={styles.subtitleUnit}>{t('run.metrics.perCase')}</span>
+            <span {...stylex.props(styles.subtitleUnit)}>{t('run.metrics.perCase')}</span>
           </>
         ) : undefined,
       value: metrics?.totalCost !== undefined ? `$${formatCost(metrics.totalCost)}` : '-',
@@ -161,7 +167,7 @@ const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
         metrics?.perCaseTokens !== undefined ? (
           <>
             ~{formatShortenNumber(Math.round(metrics.perCaseTokens))}{' '}
-            <span className={styles.subtitleUnit}>{t('run.metrics.perCase')}</span>
+            <span {...stylex.props(styles.subtitleUnit)}>{t('run.metrics.perCase')}</span>
           </>
         ) : undefined,
       value: metrics?.totalTokens !== undefined ? formatShortenNumber(metrics.totalTokens) : '-',
@@ -171,46 +177,51 @@ const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
   return (
     <Flexbox gap={16}>
       {/* Pass rate hero */}
-      <Flexbox className={styles.hero} gap={16}>
+      <Flexbox className={stylex.props(styles.hero).className} gap={16}>
         <Flexbox horizontal align={'flex-end'} gap={16} justify={'space-between'}>
           <Flexbox gap={6}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <div className={styles.iconBox} style={{ background: cssVar.colorSuccessBg }}>
+              <div {...sx(styles.iconBox, { background: cssVar.colorSuccessBg })}>
                 <Icon
                   icon={CheckCircle2}
                   size={ICON_SIZE.md}
                   style={{ color: cssVar.colorSuccess }}
                 />
               </div>
-              <span className={styles.label}>
+              <span {...stylex.props(styles.label)}>
                 {rates ? t('run.metrics.passRate.anyK', { k }) : t('run.metrics.passRate')}
               </span>
             </Flexbox>
-            <span className={styles.heroValue}>{hasPassRate ? `${passPct}%` : '-'}</span>
+            <span {...stylex.props(styles.heroValue)}>{hasPassRate ? `${passPct}%` : '-'}</span>
           </Flexbox>
           {totalCases > 0 && (
-            <Text className={styles.subtitle}>
+            <Text className={stylex.props(styles.subtitle).className}>
               {passedCount}/{totalCases}{' '}
-              <span className={styles.subtitleUnit}>{t('table.filter.passed')}</span>
+              <span {...stylex.props(styles.subtitleUnit)}>{t('table.filter.passed')}</span>
             </Text>
           )}
         </Flexbox>
         {hasPassRate && totalCases > 0 && (
-          <div className={styles.progressTrack}>
-            <div className={styles.progressFill} style={{ width: `${passPct}%` }} />
+          <div {...stylex.props(styles.progressTrack)}>
+            <div {...sx(styles.progressFill, { width: `${passPct}%` })} />
           </div>
         )}
         {attemptItems.length > 0 && (
-          <Flexbox horizontal className={styles.attemptRates} gap={32} wrap={'wrap'}>
+          <Flexbox
+            horizontal
+            className={stylex.props(styles.attemptRates).className}
+            gap={32}
+            wrap={'wrap'}
+          >
             {attemptItems.map((item) => (
               <Flexbox gap={2} key={item.label}>
-                <span className={styles.label}>{item.label}</span>
+                <span {...stylex.props(styles.label)}>{item.label}</span>
                 <Flexbox horizontal align={'baseline'} gap={8}>
-                  <span className={styles.attemptValue}>
+                  <span {...stylex.props(styles.attemptValue)}>
                     {item.rate === undefined ? '-' : percent(item.rate)}
                   </span>
                   {item.count !== undefined && totalCases > 0 && (
-                    <span className={styles.subtitleUnit}>
+                    <span {...stylex.props(styles.subtitleUnit)}>
                       {item.count}/{totalCases}
                     </span>
                   )}
@@ -222,16 +233,22 @@ const StatsCards = memo<StatsCardsProps>(({ k = 1, metrics }) => {
       </Flexbox>
 
       {/* Secondary metrics */}
-      <div className={styles.grid}>
+      <div {...stylex.props(styles.grid)}>
         {cards.map((card) => (
-          <Flexbox horizontal align={'center'} className={styles.card} gap={12} key={card.label}>
-            <div className={styles.iconBox} style={{ background: card.bgColor }}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={stylex.props(styles.card).className}
+            gap={12}
+            key={card.label}
+          >
+            <div {...sx(styles.iconBox, { background: card.bgColor })}>
               <Icon icon={card.icon} size={ICON_SIZE.md} style={{ color: card.color }} />
             </div>
             <Flexbox gap={2}>
-              <span className={styles.label}>{card.label}</span>
-              <span className={styles.value}>{card.value}</span>
-              {card.subtitle && <span className={styles.subtitle}>{card.subtitle}</span>}
+              <span {...stylex.props(styles.label)}>{card.label}</span>
+              <span {...stylex.props(styles.value)}>{card.value}</span>
+              {card.subtitle && <span {...stylex.props(styles.subtitle)}>{card.subtitle}</span>}
             </Flexbox>
           </Flexbox>
         ))}

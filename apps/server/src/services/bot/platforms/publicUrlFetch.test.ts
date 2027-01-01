@@ -9,7 +9,11 @@ const mocks = vi.hoisted(() => ({ lookup: vi.fn() }));
 
 vi.mock('node:dns', () => ({ promises: { lookup: mocks.lookup } }));
 vi.mock('@/envs/app', () => ({
-  appEnv: { APP_URL: 'https://app.example.com', LOBEHUB_URL: 'http://files.internal:8080' },
+  appEnv: {
+    APP_URL: 'https://app.example.com',
+    EDGE_URL: 'http://edge.internal:8081',
+    LOBEHUB_URL: 'http://files.internal:8080',
+  },
 }));
 vi.mock('@/envs/file', () => ({
   fileEnv: { S3_ENDPOINT: 'http://minio.internal:9000', S3_PUBLIC_DOMAIN: undefined },
@@ -144,10 +148,13 @@ describe('fetchPublicUrl', () => {
     await result!.dispose();
   });
 
-  it('trusts the LOBEHUB_URL origin that file links are built on', async () => {
+  it.each([
+    ['EDGE_URL', 'http://edge.internal:8081/f/file_1'],
+    ['LOBEHUB_URL', 'http://files.internal:8080/f/file_1'],
+  ])('trusts the %s origin that file links are built on', async (_name, url) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok()));
 
-    const result = await fetchPublicUrl('http://files.internal:8080/f/file_1', 1000, {
+    const result = await fetchPublicUrl(url, 1000, {
       allowConfiguredOrigins: true,
     });
 

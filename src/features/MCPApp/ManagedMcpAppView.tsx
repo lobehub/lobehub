@@ -27,18 +27,17 @@ export const ManagedMcpAppView = ({
   icon,
   ...props
 }: ManagedMcpAppViewProps) => {
-  const { enabled, view, panelAvailable, placed, mode, supported, presentation } =
-    useMcpAppPresentation({
-      ...props,
-      agentId: props.host.agentId,
-      location,
-      preferred,
-      scope,
-      title,
-      icon,
-    });
+  const { view, panelAvailable, placed, mode, supported, presentation } = useMcpAppPresentation({
+    ...props,
+    agentId: props.host.agentId,
+    location,
+    preferred,
+    scope,
+    title,
+    icon,
+  });
   const { t } = useTranslation('plugin');
-  if (!enabled || view?.dismissed) return props.fallback;
+  if (view?.dismissed) return props.fallback;
   // No frame until the declared location is known, so it never mounts in the wrong one
   if (!placed) return <Skeleton height={location === 'inline' ? 320 : '100%'} width={'100%'} />;
   if (mode !== location)

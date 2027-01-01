@@ -7,8 +7,8 @@ const api = (name: string) => WebhookManifest.api.find((entry) => entry.name ===
 
 describe('webhook tool manifest', () => {
   it('declares every API once, under the stable identifier', () => {
-    expect(WebhookManifest.identifier).toBe('lobe-webhook');
-    expect(WebhookIdentifier).toBe('lobe-webhook');
+    expect(WebhookManifest.identifier).toBe('builtin-webhook');
+    expect(WebhookIdentifier).toBe('builtin-webhook');
     expect(WebhookManifest.api.map((entry) => entry.name).sort()).toEqual(
       Object.values(WebhookApiName).sort(),
     );
@@ -60,6 +60,12 @@ describe('webhook tool manifest', () => {
 
   it('points the model to the MCP Events tool for subscriptions', () => {
     expect(WebhookManifest.systemRole).toContain('MCP Events tool');
+  });
+
+  it('tells the model what the count of hidden routes means', () => {
+    expect(WebhookManifest.systemRole).toContain(
+      'hiddenRouteCount is how many more active Channels',
+    );
   });
 
   it('tells the model the name is for people and the identifier is fixed', () => {

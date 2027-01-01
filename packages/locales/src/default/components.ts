@@ -15,13 +15,33 @@ export default {
     'Drag and drop images and files here to upload multiple images and files.',
   'DragUpload.dragFileTitle': 'Upload files',
   'DragUpload.dragFolderDesc': 'Drop the folder to reference it in the chat input.',
+  'DragUpload.dragFolderRemoteTargetDesc':
+    "This conversation isn't running on this computer. Switch the execution device to this computer to reference local folders.",
+  'DragUpload.dragFolderRemoteTargetTitle': 'Local folders unavailable on this device',
   'DragUpload.dragFolderTitle': 'Reference folder',
+  'DragUpload.dragFolderUnsupportedDesc': 'Drop individual files instead.',
+  'DragUpload.dragFolderUnsupportedTitle': "Folders can't be uploaded here",
+  'DragUpload.dragFolderUploadDesc': 'Drop the folder to upload all files inside it.',
+  'DragUpload.dragFolderUploadTitle': 'Upload folder',
   'DragUpload.dragLocalPathDesc':
     'Drop files or folders to reference their local paths in the chat input.',
   'DragUpload.dragLocalPathTitle': 'Reference local paths',
   'DragUpload.dragMixedDesc': 'Folders are inserted as references; files are uploaded.',
+  'DragUpload.dragMixedSkipFolderDesc':
+    'Folders will be skipped; only individual files will be uploaded.',
+  'DragUpload.dragMixedSkipFolderRemoteTargetDesc':
+    "This conversation isn't running on this computer, so folders will be skipped and only files will be uploaded.",
+  'DragUpload.dragMixedSkipFolderTitle': 'Upload files only',
   'DragUpload.dragMixedTitle': 'Reference folder & upload files',
+  'DragUpload.dragMixedUploadDesc': 'Drop to upload files and all contents inside folders.',
+  'DragUpload.dragMixedUploadTitle': 'Upload files & folders',
   'DragUpload.dragTitle': 'Upload images',
+  'DragUpload.folderSkippedMixedToast': 'Skipped folders; uploading the remaining files.',
+  'DragUpload.folderSkippedRemoteTargetMixedToast':
+    "Skipped local folders because this conversation isn't running on this computer; uploading the remaining files.",
+  'DragUpload.folderSkippedRemoteTargetToast':
+    "Local folders can't be referenced because this conversation isn't running on this computer. Switch to this computer to reference them.",
+  'DragUpload.folderSkippedToast': "Folders can't be uploaded here. Drop individual files instead.",
   'FileManager.actions.addToLibrary': 'Add to knowledge base',
   'FileManager.actions.batchChunking': 'Batch chunking',
   'FileManager.actions.chunking': 'Chunking',
@@ -42,6 +62,14 @@ export default {
     'You are about to delete every result in the current workspace view, including items uploaded by other members. This action cannot be undone.',
   'FileManager.actions.confirmDeleteMultiFiles':
     'You are about to delete the selected {{count}} files. Once deleted, they cannot be recovered. Please confirm your action.',
+  'FileManager.actions.confirmDeleteMultiFilesUsed':
+    'You are about to delete {{count}} items. Files still in use elsewhere: {{used}}. Deleting removes them from those places too. This cannot be undone.',
+  'FileManager.actions.confirmDeleteUsed_one':
+    'This file is still used in {{count}} place. Deleting it removes it from there too. This cannot be undone.',
+  'FileManager.actions.confirmDeleteUsed_other':
+    'This file is still used in {{count}} places. Deleting it removes it from all of them. This cannot be undone.',
+  'FileManager.actions.deleteAndRemove_one': 'Delete and remove from {{count}} place',
+  'FileManager.actions.deleteAndRemove_other': 'Delete and remove from {{count}} places',
   'FileManager.actions.confirmRemoveFromLibrary':
     "You're about to remove {{count}} selected file(s) from the knowledge base. They'll still be available in All files. Confirm to continue.",
   'FileManager.actions.copyUrl': 'Copy link',
@@ -87,6 +115,7 @@ export default {
   'FileManager.emptyStatus.filteredTitle': 'Nothing from this source yet',
   'FileManager.emptyStatus.or': 'or',
   'FileManager.emptyStatus.title': 'Drag files or folders here',
+  'FileManager.emptyStatus.titleTouch': 'No files yet',
   'FileManager.image.loadFailed': 'Preview unavailable',
   'FileManager.noFolders': 'No folders available',
   'FileManager.search.noResults': 'No files found',
@@ -107,7 +136,6 @@ export default {
   'FileManager.title.createdAt': 'Created at',
   'FileManager.title.size': 'Size',
   'FileManager.title.title': 'File',
-  'FileManager.title.uploader': 'Uploader',
   'FileManager.total.allSelectedCount': 'All {{count}} items are selected.',
   'FileManager.total.allSelectedFallback': 'All results are selected.',
   'FileManager.total.fileCount': 'Total {{count}} items',
@@ -308,6 +336,7 @@ export default {
   'ModelSwitchPanel.providerRail': 'Model providers',
   'ModelSwitchPanel.removeFavorite': 'Remove from Favorites',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
+  'ModelSwitchPanel.settings': 'Model settings',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',
   'MultiImagesUpload.actions.uploadMore': 'Click or drag to upload more',

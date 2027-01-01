@@ -69,6 +69,13 @@ const USAGE_NOTES = [
   'A sender that can only take a URL (such as Zoho Mail) can add ?key=<key> to it instead of the header. When both are sent, only the header counts.',
 ];
 
+const routeRule = (route: InboundWebhookRouteItem, width: number) =>
+  route.fallback
+    ? pc.dim('(otherwise)')
+    : route.instructions.trim()
+      ? truncate(route.instructions, width)
+      : pc.dim('(every call)');
+
 /** `source` is the item's own, already narrowed to a custom webhook by `requireGeneric`. */
 export function printWebhookDetails(item: InboundWebhookItem, source: GenericWebhookSource) {
   console.log(pc.bold(titleOf(item)));
@@ -82,19 +89,26 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
     line('Shared topic', item.topic?.title || source.topicId || '(made on the first call)');
   line('Auto-approve', source.autoApprove ? 'on: tools run without waiting for approval' : 'off');
   const delivery = singleChannelTargetOf(item);
-  if (delivery) {
-    line(item.routes?.some((route) => route.enabled) ? 'Fallback' : 'Posts to', delivery);
-    if (!item.channel) line('', pc.dim('(you cannot see this Channel)'));
-  }
+  const hiddenRoutes =
+    item.hiddenRouteCount && pc.dim(`${item.hiddenRouteCount} active in Channels you cannot see`);
   if (item.routes?.length) {
-    line('Routes', `${item.routes.length} Layer 2 Channel route(s)`);
+    line('Channels', `${item.routes.length} Channel target(s)`);
     for (const route of item.routes) {
-      const target = route.threadId
-        ? `${route.channelTitle || route.channelId} · ${route.threadTitle || route.threadId}`
+      const channelLabel = route.isDirect
+        ? 'Direct channel'
         : route.channelTitle || route.channelId;
+      const target = route.threadId
+        ? `${channelLabel} · ${route.threadTitle || route.threadId}`
+        : channelLabel;
       const state = route.enabled ? pc.green('active') : pc.yellow('paused');
-      line('', `${route.id} [${state}] → ${target}: ${truncate(route.instructions, 60)}`);
+      line('', `${route.id} [${state}] → ${target}: ${routeRule(route, 60)}`);
     }
+    if (hiddenRoutes) line('', hiddenRoutes);
+  } else if (delivery) {
+    line('Posts to', delivery);
+    if (!item.channel) line('', pc.dim('(you cannot see this Channel)'));
+  } else if (hiddenRoutes) {
+    line('Channels', hiddenRoutes);
   }
   if (item.instructions) line('Instructions', item.instructions);
   line('Last call', item.lastDeliveryAt ? formatTimestamp(item.lastDeliveryAt) : 'never');
@@ -126,13 +140,29 @@ export function printRouteTable(routes: InboundWebhookRouteItem[]) {
     routes.map((route) => [
       route.id,
       route.enabled ? pc.green('active') : pc.yellow('paused'),
-      truncate(route.channelTitle || route.channelId, 28),
+      truncate(route.isDirect ? 'Direct channel' : route.channelTitle || route.channelId, 28),
       truncate(route.threadId ? route.threadTitle || route.threadId : '(main)', 24),
-      truncate(route.instructions, 56),
+      routeRule(route, 56),
     ]),
     ['ROUTE ID', 'STATE', 'CHANNEL', 'THREAD', 'INSTRUCTIONS'],
   );
 }
+
+const deliveredSummaryOf = (call: InboundWebhookDeliveryItem) => {
+  if (call.deliveredTo?.length) {
+    return call.deliveredTo
+      .map((post) => {
+        if (!post.channelId || (!post.isDirect && post.channelTitle === null))
+          return '(hidden channel)';
+        const base = post.isDirect ? 'Direct channel' : post.channelTitle || post.channelId;
+        return post.threadId ? `${base} › ${post.threadTitle || post.threadId}` : base;
+      })
+      .join(', ');
+  }
+  if (call.deliveryOutcome === 'silent') return pc.dim('(no rule matched)');
+  if (call.deliveryOutcome === 'topic_only') return pc.dim('(topic only)');
+  return '-';
+};
 
 export function printDeliveryTable(items: InboundWebhookDeliveryItem[]) {
   printTable(
@@ -143,11 +173,12 @@ export function printDeliveryTable(items: InboundWebhookDeliveryItem[]) {
       return [
         formatTimestamp(call.receivedAt),
         call.test ? `${result} ${pc.dim('(test)')}` : result,
-        truncate(reason, 40),
+        truncate(deliveredSummaryOf(call), 32),
+        truncate(reason, 36),
         truncate(call.topic ? call.topic.title || call.topic.id : '-', 28),
         truncate(call.threadKey ? `[${call.threadKey}] ${request}` : request, 60),
       ];
     }),
-    ['RECEIVED', 'RESULT', 'REASON', 'TOPIC', 'REQUEST'],
+    ['RECEIVED', 'RESULT', 'DELIVERED', 'REASON', 'TOPIC', 'REQUEST'],
   );
 }

@@ -127,7 +127,7 @@ it('dispatches the tool a builtin agent declares in code, not in its stored plug
     visibility: 'private',
     workspaceId: 'workspace-1',
   });
-  const verify = { ...call, apiName: 'submitVerifyResult', identifier: 'lobe-verify' };
+  const verify = { ...call, apiName: 'submitVerifyResult', identifier: 'builtin-verify' };
   delete (verify as Partial<typeof call>).expectedBinding;
   delete (verify as Partial<typeof call>).expectedDeviceId;
 

@@ -1,5 +1,6 @@
 import { agentDisplayName } from '@lobechat/types';
 import { Breadcrumb as BaseBreadcrumb, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronRight } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,9 +9,10 @@ import { useShallow } from 'zustand/react/shallow';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useTaskStore } from '@/store/task';
+import { sx } from '@/styles/sx';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
-import { styles } from './style';
+import { breadcrumbFallback, styles } from './style';
 import type { TaskCollection } from './taskCollection';
 import { taskDetailPath } from './taskDetailPath';
 import {
@@ -163,8 +165,12 @@ const Breadcrumb = memo<BreadcrumbProps>(({ taskId }) => {
 
   return (
     <BaseBreadcrumb
-      className={styles.breadcrumb}
+      {...sx(styles.breadcrumb, breadcrumbFallback.breadcrumb)}
       separator={<Icon icon={ChevronRight} />}
+      classNames={{
+        item: stylex.props(styles.breadcrumbItem).className,
+        separator: stylex.props(styles.breadcrumbSeparator).className,
+      }}
       items={[
         // On a phone the header's back button already leads up, and there is
         // no room for the root crumb beside the task title.

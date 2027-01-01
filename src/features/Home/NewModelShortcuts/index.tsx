@@ -1,13 +1,6 @@
-import {
-  Avatar,
-  Button,
-  createStaticStyles,
-  cx,
-  Flexbox,
-  Skeleton,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { Avatar, Button, Flexbox, Skeleton, Text, toast } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -27,44 +20,46 @@ import { useStarterModelDefaults } from './useStarterModelDefaults';
 
 export const HOME_NEW_MODELS_BANNER_ID = 'home-new-models-v1';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  active: css`
-    color: ${cssVar.colorText};
-    background: ${cssVar.colorFillSecondary};
-  `,
-  button: css`
-    height: 24px;
-    padding-inline: 8px;
-    border: 0;
-    border-radius: ${cssVar.borderRadius};
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
+const styles = stylex.create({
+  active: {
+    color: { 'default': cssVar.colorText, ':hover': `${cssVar.colorText} !important` },
+    backgroundColor: {
+      'default': cssVar.colorFillSecondary,
+      ':hover': `${cssVar.colorFillTertiary} !important`,
+    },
+  },
+  button: {
+    height: '24px',
+    paddingInline: '8px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: cssVar.borderRadius,
 
-    background: transparent;
-    box-shadow: none !important;
+    fontSize: { default: '13px', [COMPACT]: '12px' },
+    color: { 'default': cssVar.colorTextSecondary, ':hover': `${cssVar.colorText} !important` },
 
-    html[data-density='compact'] & {
-      font-size: 12px;
-    }
-
-    &:hover {
-      color: ${cssVar.colorText} !important;
-      background: ${cssVar.colorFillTertiary} !important;
-    }
-  `,
-  container: css`
-    overflow: hidden;
-    flex: 1;
-    min-width: 0;
-    height: 24px;
-  `,
-  label: css`
-    flex: none;
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
+    backgroundColor: {
+      'default': 'transparent',
+      ':hover': `${cssVar.colorFillTertiary} !important`,
+    },
+    backgroundImage: { 'default': 'none', ':hover': 'none !important' },
+    boxShadow: 'none !important',
+  },
+  container: {
+    overflow: 'hidden',
+    flex: '1',
+    minWidth: 0,
+    height: '24px',
+  },
+  label: {
+    flex: 'none',
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
+});
 
 const getShortcutKey = (item: HomeNewModelItem) => `${item.type}:${item.model}`;
 const getShortcutProvider = (item: HomeNewModelItem, fallbackProvider: string) =>
@@ -77,6 +72,8 @@ export const NewModelShortcuts = () => {
   const { agentId: activeAgentId } = useResolvedHomeAgentId();
   const { allowed: canCreateContent } = usePermission('create_content');
   const {
+    getDisabledReason,
+    isModelRestricted,
     isReady,
     lockTip,
     model: currentModel,
@@ -109,10 +106,11 @@ export const NewModelShortcuts = () => {
 
     setSwitchingKey(key);
     try {
-      const result = await switchModel({
+      const target = {
         model: item.model,
         provider: getShortcutProvider(item, fallbackChatProvider),
-      });
+      };
+      const result = await switchModel(target);
       if (result === 'inUse') toast.info(t('starter.modelInUse', { name: item.title }));
       if (result === 'switched') toast.success(t('starter.modelSwitched', { name: item.title }));
       if (result === 'locked' && lockTip) toast.info(lockTip);
@@ -130,8 +128,13 @@ export const NewModelShortcuts = () => {
       dismissTitle={t('homePromoBanner.dismiss')}
       testId={'home-new-model-banner'}
     >
-      <Flexbox horizontal align={'center'} className={styles.container} gap={4}>
-        <Text className={styles.label}>{t('starter.newLabel')}</Text>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.container).className}
+        gap={4}
+      >
+        <Text className={stylex.props(styles.label).className}>{t('starter.newLabel')}</Text>
         {isLoading
           ? defaultHomeNewModels.map((item, index) => (
               <Skeleton
@@ -145,14 +148,21 @@ export const NewModelShortcuts = () => {
               const key = getShortcutKey(item);
               const provider =
                 item.type === 'chat' ? getShortcutProvider(item, fallbackChatProvider) : undefined;
+              const target = provider ? { model: item.model, provider } : undefined;
+              const restricted = target ? isModelRestricted(target) : false;
+              const disabledReason = target ? getDisabledReason(target) : undefined;
               const isCurrent =
-                item.type === 'chat' && item.model === currentModel && provider === currentProvider;
+                item.type === 'chat' &&
+                !restricted &&
+                !disabledReason &&
+                item.model === currentModel &&
+                provider === currentProvider;
               const isSwitching = switchingKey === key;
-              const button = (
+              return (
                 <Button
                   aria-pressed={item.type === 'chat' ? isCurrent : undefined}
-                  className={cx(styles.button, isCurrent && styles.active)}
-                  // Chat shortcuts wait for the Agent's model selection to load.
+                  className={stylex.props(styles.button, isCurrent && styles.active).className}
+                  // Chat shortcuts wait for the Agent's model selection and guard to load.
                   disabled={(!!switchingKey && !isSwitching) || (item.type === 'chat' && !isReady)}
                   key={key}
                   loading={isSwitching}
@@ -169,8 +179,6 @@ export const NewModelShortcuts = () => {
                   {item.title}
                 </Button>
               );
-
-              return button;
             })}
       </Flexbox>
     </InputBanner>

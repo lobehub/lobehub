@@ -2,6 +2,7 @@ import type { ChatTopicMetadata, ChatTopicStatus, TopicQuerySortBy } from '@lobe
 import type { TimingSink } from '@lobechat/utils';
 
 import { type TopicItem } from '../../schemas';
+import type { FollowAgentEngine } from '../../utils/agentEngine';
 
 export type OnboardingSessionMetadataPatch = Partial<
   NonNullable<ChatTopicMetadata['onboardingSession']>
@@ -100,6 +101,13 @@ export interface VisitorTopicItem {
 export interface CreateTopicParams {
   agentId?: string | null;
   favorite?: boolean;
+  /**
+   * Bind the topic to the engine its agent is set to. Only for callers whose turns can run
+   * there; for any other the topic stays on the previous engine. A caller that has chosen
+   * the engine of its turn passes `metadata.harness` instead. With the shares of the rollout,
+   * topics of agents nobody chose for take part in it.
+   */
+  followAgentEngine?: FollowAgentEngine;
   groupId?: string | null;
   messages?: string[];
   metadata?: ChatTopicMetadata;
@@ -167,6 +175,12 @@ export interface QueryTopicParams {
    * Group ID to filter topics by
    */
   groupId?: string | null;
+  /**
+   * With `agentId`: also list the Agent's Channel run topics the caller may read
+   * (`readableChannelTopic`), paged, ordered and counted with the rest. Left out
+   * by default, since they hold other members' Channel content.
+   */
+  includeChannelTopics?: boolean;
   /**
    * Include only topics whose trigger matches one of these values.
    * Takes precedence over excludeTriggers when provided.

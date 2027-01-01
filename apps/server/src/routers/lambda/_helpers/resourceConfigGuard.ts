@@ -140,6 +140,7 @@ const AGENT_PROFILE_KEYS = [
   'openingQuestions',
   'provider',
   'slug',
+  'steerCapability',
   'title',
   'updatedAt',
   'userId',
@@ -167,6 +168,7 @@ export const redactAgentConfig = <T extends Record<string, any>>(agent: T): T =>
       'executionTargetSelectionPolicy',
       'modelSelectionPolicy',
       'topicSharePolicy',
+      'workingDirectorySelectionPolicy',
     ]);
     // The hetero marker is identity, not executable config: without it,
     // use/view members render an external-CLI agent as a plain runtime agent

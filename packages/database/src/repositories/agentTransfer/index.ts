@@ -154,7 +154,7 @@ const transferAgents = async (
 
     // 1d. Keep the share owner and tenancy stable. Check paused shares too:
     // disabling a link retains its grants and visitor history. The Agent row
-    // lock also serializes this guard with AgentShareModel.create.
+    // lock also serializes this guard with creating a share.
     const [existingShare] = await trx
       .select({ id: agentShares.id })
       .from(agentShares)

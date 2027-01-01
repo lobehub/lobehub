@@ -381,10 +381,14 @@ describe('StaleOperationReaper', () => {
   it('passes the caller stall window through to the claim', async () => {
     const before = Date.now();
     await buildReaper([candidate()], runningState()).sweep({ staleAfterMs: 60_000 });
+    const after = Date.now();
 
     const [, staleBefore, maxAttempts] = claimStaleRedriveMock.mock.calls[0];
     expect(maxAttempts).toBe(3);
-    expect(staleBefore.getTime()).toBeLessThanOrEqual(before - 60_000 + 5);
+    // `sweep` reads the clock itself, so bound it by the clock on both sides
+    // rather than allowing a fixed few ms of drift a slow CI runner exceeds.
+    expect(staleBefore.getTime()).toBeGreaterThanOrEqual(before - 60_000);
+    expect(staleBefore.getTime()).toBeLessThanOrEqual(after - 60_000);
   });
 
   it('reports topics with more than one foreground run live', async () => {

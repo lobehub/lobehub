@@ -141,6 +141,260 @@ export const updateToolCallBudget = (state: AgentState, toolsCalling: ChatToolPa
   };
 };
 
+/**
+ * Unchanged repeats a call may make before it is answered with a rejected tool
+ * result instead of being run. Matches {@link TOOL_CALL_REPEAT_LIMIT}: a call
+ * that has come back with the same result this many times while nothing else
+ * changed has nothing left to tell the model.
+ */
+export const TOOL_CALL_STALE_LIMIT = TOOL_CALL_REPEAT_LIMIT;
+
+/** Different results remembered per call, the latest ones; the state is saved every step. */
+const MAX_SEEN_RESULTS = 20;
+
+/** cyrb53: a fast 53-bit string hash, so state keeps short keys, not arguments. */
+const hashString = (value: string) => {
+  let h1 = 0xde_ad_be_ef;
+  let h2 = 0x41_c6_ce_57;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2_654_435_761);
+    h2 = Math.imul(h2 ^ code, 1_597_334_677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2_246_822_507) ^ Math.imul(h2 ^ (h2 >>> 13), 3_266_489_909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2_246_822_507) ^ Math.imul(h1 ^ (h1 >>> 13), 3_266_489_909);
+
+  return (4_294_967_296 * (2_097_151 & h2) + (h1 >>> 0)).toString(36);
+};
+
+/** Arguments that say what a call runs, next to which a label only describes it. */
+const EXECUTED_ARGUMENTS = ['argv', 'code', 'command'];
+/** What the model writes for the user to read; it never changes what runs. */
+const LABEL_ARGUMENTS = ['description', 'reasoning'];
+
+/**
+ * Leaves the label out of a command's arguments: a model that numbered its
+ * description ("re-measure (36)", "(37)", …) ran one command 1,087 times, each
+ * of them a new call to a check on the raw arguments. Without a command,
+ * `description` may well be the content (a task, a skill), so it stays.
+ */
+const dropLabelArguments = (argumentsValue: string) => {
+  try {
+    const parsed = JSON.parse(argumentsValue);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return argumentsValue;
+    if (!EXECUTED_ARGUMENTS.some((key) => key in parsed)) return argumentsValue;
+
+    return JSON.stringify(
+      Object.fromEntries(Object.entries(parsed).filter(([key]) => !LABEL_ARGUMENTS.includes(key))),
+    );
+  } catch {
+    return argumentsValue;
+  }
+};
+
+const hashCallSignature = (
+  toolCalling: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>,
+) =>
+  hashString(
+    getToolCallSignature({
+      ...toolCalling,
+      arguments: dropLabelArguments(toolCalling.arguments),
+    } as ChatToolPayload),
+  );
+
+/**
+ * Image URLs attached to a result (`pluginState.images`). The context engine
+ * sends them to the model as image parts, so they are part of what it reads:
+ * a browser screenshot returns fixed text with a new image every time.
+ */
+const getResultImageUrls = (state: unknown): string[] => {
+  const images = (state as { images?: unknown } | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((image) => (typeof image?.url === 'string' ? [image.url] : []));
+};
+
+/**
+ * Rounds decimals to one place, so a measurement that wobbles (`0.1625`,
+ * `0.1712`) reads as one value. Whole numbers stay as they are: they carry the
+ * progress of a job (`epoch 4/100`), which must keep counting as new.
+ */
+const roundDecimals = (text: string) =>
+  text.replaceAll(/(?<![\d.])\d+\.\d{2,}(?![\d.])/g, (value) =>
+    String(Math.round(Number(value) * 10) / 10),
+  );
+
+const hashResultContent = (content: unknown, imageUrls: string[]) => {
+  const text = roundDecimals(
+    typeof content === 'string' ? content : JSON.stringify(content ?? null),
+  );
+  return hashString(imageUrls.length > 0 ? JSON.stringify([text, imageUrls]) : text);
+};
+
+/**
+ * What the model reads back for a call that kept returning the same result.
+ * Like the budget rejection it names the way out, so it is not read as a
+ * transient failure worth retrying.
+ */
+export const buildStaleToolCallContent = (toolCalling: ChatToolPayload, limit: number) =>
+  `Tool call not executed: ${toolCalling.apiName} was already called with these same arguments ${limit} times in a row without returning anything new, and nothing else changed in between. Its results are in the conversation above. Do not call it again with these arguments: use those results, try a different approach, or answer now with what you have.`;
+
+interface VisibleToolResult {
+  content: unknown;
+  /** Image URLs the model also receives with this result. */
+  imageUrls: string[];
+  /**
+   * The result's own identity: its tool message id when the shape carries one,
+   * else the call id. Call ids alone are not unique — Kimi stores `<tool>:0`
+   * on every step — so they cannot tell one turn's result from another's.
+   */
+  key: string;
+  plugin: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>;
+  toolCallId: string;
+}
+
+/**
+ * Tool results the model can still read, in conversation order.
+ *
+ * Two shapes reach the runtime: flat `role: 'tool'` rows (client runtime, and
+ * results pushed within a step), and the server's step-entry rehydration
+ * through conversation-flow `parse()`, which folds an assistant and its tool
+ * rows into one `assistantGroup` / `supervisor` node with each result on
+ * `children[].tools[].result`. `compressedGroup` members are not read: the
+ * model only sees their summary. A body the read left in the database
+ * (`contentLength` set, content empty) is skipped rather than hashed as empty.
+ */
+const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleToolResult[] => {
+  const results: VisibleToolResult[] = [];
+  for (const message of (messages ?? []) as any[]) {
+    if (message?.role === 'tool') {
+      if (!message.tool_call_id || !message.plugin) continue;
+      if (typeof message.contentLength === 'number' && !message.content) continue;
+      results.push({
+        content: message.content,
+        imageUrls: getResultImageUrls(message.pluginState),
+        key: message.id ?? message.tool_call_id,
+        plugin: message.plugin,
+        toolCallId: message.tool_call_id,
+      });
+      continue;
+    }
+
+    if (message?.role !== 'assistantGroup' && message?.role !== 'supervisor') continue;
+    for (const child of Array.isArray(message.children) ? message.children : []) {
+      for (const tool of Array.isArray(child?.tools) ? child.tools : []) {
+        const result = tool?.result;
+        if (!tool?.id || !result) continue;
+        if (typeof result.contentLength === 'number' && !result.content) continue;
+        results.push({
+          content: result.content,
+          imageUrls: getResultImageUrls(result.state ?? result.pluginState),
+          key: tool.result_msg_id ?? result.id ?? tool.id,
+          plugin: { apiName: tool.apiName, arguments: tool.arguments, identifier: tool.identifier },
+          toolCallId: tool.id,
+        });
+      }
+    }
+  }
+  return results;
+};
+
+/**
+ * Catch a call the model keeps repeating although it learns nothing new.
+ *
+ * `updateToolCallRepeatGuard` only counts a call in consecutive turns, so a
+ * model alternating between two reads (A, B, A, B…) resets it every turn and
+ * runs for hundreds of steps. This check spans the operation and keys on
+ * results instead: a repeat is stale only when it returned a result it had
+ * returned before and no other call brought anything new since. Any earlier
+ * result counts, not just the last one, or a value flipping between two
+ * readings would look new every time. Re-running tests
+ * after an edit, or polling a job whose output changes, keeps resetting it;
+ * reading the same two unchanged documents in turn does not.
+ *
+ * Results of the previous turn's calls are read back from `state.messages`
+ * (see {@link collectVisibleToolResults}); a call whose result is gone, e.g.
+ * folded by compression, is just not counted.
+ */
+export const updateStaleToolCallGuard = (
+  state: Pick<AgentState, 'messages' | 'toolCallRepeatGuard'>,
+  toolsCalling: ChatToolPayload[],
+  rejectedCallIds: ReadonlySet<string> = new Set(),
+) => {
+  const previousGuard = state.toolCallRepeatGuard;
+  const staleResults = { ...previousGuard?.staleResults };
+  let novelResults = previousGuard?.novelResults ?? 0;
+
+  // Results the model can still read. Compression folds tool rows into a
+  // summary, so a result that left the context must not count: re-reading it
+  // is how the model gets the exact content back.
+  const visibleResults = collectVisibleToolResults(state.messages);
+  const visibleKeys = new Set(visibleResults.map(({ key }) => key));
+  const isVisible = (entry: { resultKey?: string } | undefined) =>
+    !!entry?.resultKey && visibleKeys.has(entry.resultKey);
+
+  const pending = new Set(previousGuard?.pendingCallIds ?? []);
+  if (pending.size > 0) {
+    // The previous turn's results are the latest ones carrying its call ids.
+    // Older results with a reused id (an earlier reply in the topic, or an
+    // earlier turn of this one) must not be counted again, so take only the
+    // newest per id, and never one already recorded.
+    const recorded = new Set(Object.values(staleResults).map(({ resultKey }) => resultKey));
+    const latest: VisibleToolResult[] = [];
+    for (let index = visibleResults.length - 1; index >= 0 && pending.size > 0; index--) {
+      const result = visibleResults[index];
+      if (!pending.has(result.toolCallId)) continue;
+      pending.delete(result.toolCallId);
+      if (!recorded.has(result.key)) latest.unshift(result);
+    }
+
+    for (const { content, imageUrls, key, plugin } of latest) {
+      const signature = hashCallSignature(plugin);
+      const hash = hashResultContent(content, imageUrls);
+      const previous = staleResults[signature];
+      // A repeat only adds nothing when the earlier result is still in view.
+      const seen = previous?.seen ?? (previous ? [previous.hash] : []);
+      const known = seen.includes(hash);
+      const unchanged = known && isVisible(previous);
+      const stale = unchanged && previous!.novel === novelResults ? previous!.stale + 1 : 0;
+      if (!known) novelResults += 1;
+
+      const distinct = [...seen.filter((item) => item !== hash), hash].slice(-MAX_SEEN_RESULTS);
+      staleResults[signature] = {
+        hash,
+        novel: novelResults,
+        resultKey: key,
+        ...(distinct.length > 1 && { seen: distinct }),
+        stale,
+      };
+    }
+  }
+
+  const staleCalls: Array<{ limit: number; toolCalling: ChatToolPayload }> = [];
+  for (const toolCalling of toolsCalling) {
+    if (rejectedCallIds.has(toolCalling.id)) continue;
+
+    const entry = staleResults[hashCallSignature(toolCalling)];
+    if (
+      entry &&
+      isVisible(entry) &&
+      entry.novel === novelResults &&
+      entry.stale + 1 >= TOOL_CALL_STALE_LIMIT
+    )
+      staleCalls.push({ limit: entry.stale + 1, toolCalling });
+  }
+
+  const staleCallIds = new Set(staleCalls.map(({ toolCalling }) => toolCalling.id));
+
+  return {
+    novelResults,
+    pendingCallIds: toolsCalling
+      .map(({ id }) => id)
+      .filter((id) => !rejectedCallIds.has(id) && !staleCallIds.has(id)),
+    staleCalls,
+    staleResults,
+  };
+};
+
 export const hasIgnoredToolCallBudget = (overBudgetRounds: number) =>
   overBudgetRounds > TOOL_CALL_BUDGET_FEEDBACK_LIMIT;
 

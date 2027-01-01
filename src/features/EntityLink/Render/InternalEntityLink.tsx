@@ -2,7 +2,10 @@
 
 import { isDesktop } from '@lobechat/const';
 import { RENDERER_HANDLED_LINK_ATTR } from '@lobechat/desktop-bridge';
-import { ActionIcon, createStaticStyles, Icon } from '@lobehub/ui';
+import { ActionIcon, Icon } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   BadgeCheckIcon,
   BotIcon,
@@ -35,58 +38,48 @@ import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 import { useEntityLinkHostDismiss, useEntityLinkPortal } from '../host';
 import { type InternalLinkReference, isBareLinkLabel, isEntityIdLabel } from '../internalLink';
 import { InternalEntityPreview } from './InternalEntityPreview';
+import { skillChipProps } from './skillChip';
 import { useAcceptanceBrowserUrl } from './useAcceptanceBrowserUrl';
 import { useEntityPreview } from './useEntityPreview';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  browser: css`
-    color: ${cssVar.colorTextTertiary};
-    transition: color 0.15s;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-  `,
-  icon: css`
-    margin-inline-end: 4px;
-    color: ${cssVar.colorTextSecondary};
-    vertical-align: -0.15em;
-  `,
-  link: css`
-    /* Keep the label on the surrounding text baseline instead of the icon's flex baseline. */
-    display: inline;
-
-    color: ${cssVar.colorText} !important;
-
-    /* Tertiary, not colorBorder: on a dark background colorBorder sits so
-       close to the bubble that the underline vanishes and the link reads as
-       plain text — findability is the underline's whole job here. */
-    text-decoration-color: ${cssVar.colorTextTertiary};
-    text-decoration-line: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
-
-    transition:
-      color 0.15s,
-      text-decoration-color 0.15s;
-
-    &:hover {
-      color: ${cssVar.colorText} !important;
-      text-decoration-color: ${cssVar.colorTextSecondary};
-    }
-
-    &:focus-visible {
-      border-radius: 2px;
-      outline: 2px solid ${cssVar.colorPrimaryBorder};
-      outline-offset: 2px;
-    }
-  `,
-  wrapper: css`
-    display: inline-flex;
-    gap: 2px;
-    align-items: center;
-  `,
-}));
+const styles = stylex.create({
+  browser: {
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorText },
+    transition: 'color 0.15s',
+  },
+  icon: {
+    marginInlineEnd: '4px',
+    color: cssVar.colorTextSecondary,
+    verticalAlign: '-0.15em',
+  },
+  link: {
+    // Keep the label on the surrounding text baseline instead of the icon's flex baseline.
+    display: 'inline',
+    color: {
+      'default': `${cssVar.colorText} !important`,
+      ':hover': `${cssVar.colorText} !important`,
+    },
+    // Tertiary, not colorBorder: on a dark background colorBorder sits so
+    // close to the bubble that the underline vanishes and the link reads as
+    // plain text — findability is the underline's whole job here.
+    textDecorationColor: {
+      'default': cssVar.colorTextTertiary,
+      ':hover': cssVar.colorTextSecondary,
+    },
+    textDecorationLine: 'underline',
+    textDecorationThickness: '1px',
+    textUnderlineOffset: '3px',
+    transition: 'color 0.15s, text-decoration-color 0.15s',
+    borderRadius: { 'default': null, ':focus-visible': '2px' },
+    outline: { 'default': null, ':focus-visible': `2px solid ${cssVar.colorPrimaryBorder}` },
+    outlineOffset: { 'default': null, ':focus-visible': '2px' },
+  },
+  wrapper: {
+    display: 'inline-flex',
+    gap: '2px',
+    alignItems: 'center',
+  },
+});
 
 const ENTITY_ICONS = {
   acceptance: BadgeCheckIcon,
@@ -94,6 +87,7 @@ const ENTITY_ICONS = {
   artboard: DraftingCompassIcon,
   document: FileTextIcon,
   goal: TargetIcon,
+  skill: SkillsIcon,
   task: CheckSquareIcon,
   verify: CheckCircleIcon,
 } as const;
@@ -116,6 +110,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     openAgentDetail,
     openDocument,
     openGoal,
+    openSkillDetail,
     openTaskDetail,
     openVerifyReport,
   ] = useChatStore((s) => [
@@ -123,6 +118,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     s.openAgentDetail,
     s.openDocument,
     s.openGoal,
+    s.openSkillDetail,
     s.openTaskDetail,
     s.openVerifyReport,
   ]);
@@ -222,10 +218,12 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       }
 
       // The mobile portal is a modal over the chat, too cramped to read or edit
-      // a page or a board in — open the standalone route instead, so back
-      // returns here.
+      // a page, a board or a skill's files in — open the standalone route
+      // instead, so back returns here.
       if (
-        (reference.type === 'document' || reference.type === 'artboard') &&
+        (reference.type === 'document' ||
+          reference.type === 'artboard' ||
+          reference.type === 'skill') &&
         typeof __MOBILE__ !== 'undefined' &&
         __MOBILE__
       ) {
@@ -265,7 +263,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
         case 'artboard': {
           // Its own conversation docks it in the working sidebar; anywhere else
           // with a side panel shows it there instead of leaving the chat.
-          void openArtboard(reference.artboardId, { portal: true });
+          void openArtboard(reference.artboardId, { boardId: reference.boardId, portal: true });
           break;
         }
         case 'goal': {
@@ -282,6 +280,10 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
           )?.id;
 
           openDocument(reference.documentId, agentDocumentId);
+          break;
+        }
+        case 'skill': {
+          openSkillDetail(reference.skillId, reference.agentId);
           break;
         }
         case 'task': {
@@ -307,6 +309,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       openAgentDetail,
       openDocument,
       openGoal,
+      openSkillDetail,
       openTaskDetail,
       openVerifyReport,
       portalAvailable,
@@ -317,19 +320,25 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     ],
   );
 
+  const isSkill = reference.type === 'skill';
   const icon = reference.type === 'route' ? undefined : ENTITY_ICONS[reference.type];
 
   const link = (
     <a
       {...{ [RENDERER_HANDLED_LINK_ATTR]: 'true' }}
-      className={styles.link}
+      className={isSkill ? skillChipProps.root.className : stylex.props(styles.link).className}
       href={href}
       rel="noopener noreferrer"
       target="_blank"
       onClick={handleClick}
     >
-      {icon && <Icon className={styles.icon} icon={icon} />}
-      {displayLabel}
+      {icon && (
+        <Icon
+          className={isSkill ? skillChipProps.icon.className : stylex.props(styles.icon).className}
+          icon={icon}
+        />
+      )}
+      {isSkill ? <span {...skillChipProps.label}>{displayLabel}</span> : displayLabel}
     </a>
   );
 
@@ -345,14 +354,14 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
   if (!browserUrl) return preview;
 
   return (
-    <span className={styles.wrapper}>
+    <span {...stylex.props(styles.wrapper)}>
       {preview}
       {/* Outside the anchor, like the side-browser action: the desktop preload
           claims clicks via `closest('a')`, so a nested button would never fire. */}
       <ActionIcon
         data-acceptance-browser
         aria-label={tVerify('report.actions.openInBrowser')}
-        className={styles.browser}
+        className={stylex.props(styles.browser).className}
         icon={ExternalLinkIcon}
         size={'small'}
         title={tVerify('report.actions.openInBrowser')}

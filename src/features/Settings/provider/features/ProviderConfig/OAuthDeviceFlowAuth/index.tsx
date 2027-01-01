@@ -238,7 +238,7 @@ const OAuthDeviceFlowAuth = memo<OAuthDeviceFlowAuthProps>(
       if (state === 'requesting' || !deviceCodeInfo)
         return (
           <div {...stylex.props(styles.content)}>
-            <Spin size="middle" />
+            <Spin size="middle" variant="network" />
             <Text as={'span'} type={'secondary'}>
               {t('providerModels.config.oauth.connecting')}
             </Text>

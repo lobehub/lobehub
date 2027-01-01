@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte, or, type SQL, sql } from 'drizzle-orm';
 
 import { tasks } from '../../schemas/task';
 import type { LobeChatDatabase } from '../../type';
@@ -7,8 +7,12 @@ import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { FtsSearchTaskResult } from '../ftsSearch/types';
 
 export interface TaskSearchOptions {
+  /** Only tasks updated at or before this instant. */
+  endDate?: Date;
   limit?: number;
   query: string;
+  /** Only tasks updated at or after this instant. */
+  startDate?: Date;
 }
 
 /** A bare task number (`827` or `#827`) — longer runs cannot be a valid `seq`. */
@@ -69,7 +73,12 @@ export class TaskSearchRepo {
     private readonly workspaceId?: string,
   ) {}
 
-  search = async ({ limit = 5, query }: TaskSearchOptions): Promise<FtsSearchTaskResult[]> => {
+  search = async ({
+    endDate,
+    limit = 5,
+    query,
+    startDate,
+  }: TaskSearchOptions): Promise<FtsSearchTaskResult[]> => {
     const text = query.trim();
     if (!text || limit <= 0) return [];
 
@@ -124,6 +133,8 @@ export class TaskSearchRepo {
             ilikeContains(tasks.description, text),
             ilikeContains(tasks.instruction, text),
           ),
+          startDate ? gte(tasks.updatedAt, startDate) : undefined,
+          endDate ? lte(tasks.updatedAt, endDate) : undefined,
         ),
       )
       .orderBy(asc(relevance), desc(tasks.updatedAt), desc(tasks.seq))

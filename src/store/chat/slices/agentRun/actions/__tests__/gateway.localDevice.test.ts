@@ -14,15 +14,6 @@ vi.mock('@/services/aiAgent', () => ({
   },
 }));
 
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: {
-    execAgentTask: vi.fn(),
-    getTopics: vi.fn().mockResolvedValue([]),
-    interruptTask: vi.fn(),
-    refreshGatewayToken: vi.fn(),
-  },
-}));
-
 vi.mock('@/services/message', () => ({
   messageService: {
     getMessages: vi.fn().mockResolvedValue([]),

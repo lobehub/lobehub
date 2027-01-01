@@ -21,12 +21,8 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
 }));
 vi.mock('@/store/serverConfig/store', () => ({
   getServerConfigStoreState: () => ({
-    featureFlags: { enableMcpApps: true },
     serverConfig: { deviceGatewayConfigured: true },
   }),
-}));
-vi.mock('@/store/serverConfig/selectors', () => ({
-  serverConfigSelectors: { enableMcpApps: () => true },
 }));
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {

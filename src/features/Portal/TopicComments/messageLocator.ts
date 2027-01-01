@@ -4,6 +4,9 @@ interface LocatableMessage {
   threadId?: string | null;
 }
 
+export const CONVERSATION_SCROLL_CLAIM_EVENT = 'lobe:conversation-scroll-claim';
+export const MESSAGE_LOCATE_POSITION_EVENT = 'lobe:message-locate-position';
+export const MESSAGE_LOCATE_SETTLED_EVENT = 'lobe:message-locate-settled';
 const MESSAGE_HIGHLIGHT_ATTRIBUTE = 'data-message-locate-highlight';
 const MESSAGE_HIGHLIGHT_DURATION_MS = 1400;
 const MESSAGE_HIGHLIGHT_MAX_FRAMES = 240;
@@ -28,6 +31,20 @@ export const resolveTopicCommentMessageLocation = (
   return { elementId: messages[index].id, index };
 };
 
+export const findLocateTargetElement = (messageId: string): HTMLElement | undefined => {
+  const rowElement = Array.from(document.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+    (element) => element.dataset.messageId === messageId,
+  );
+  if (rowElement) return rowElement;
+
+  for (const id of [messageId, `${messageId}__answer`, `${messageId}__workflow`]) {
+    const element = document.getElementById(id);
+    if (element) return element;
+  }
+
+  return undefined;
+};
+
 export const highlightMessageWhenScrollSettles = (messageId: string) => {
   const sequence = ++messageHighlightSequence;
   let remainingFrames = MESSAGE_HIGHLIGHT_MAX_FRAMES;
@@ -42,9 +59,7 @@ export const highlightMessageWhenScrollSettles = (messageId: string) => {
   const waitForScrollEnd = (timestamp: number) => {
     if (sequence !== messageHighlightSequence) return;
 
-    const messageElement = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-message-id]'),
-    ).find((element) => element.dataset.messageId === messageId);
+    const messageElement = findLocateTargetElement(messageId);
 
     if (!messageElement) {
       if (remainingFrames-- > 0) requestAnimationFrame(waitForScrollEnd);
@@ -68,6 +83,13 @@ export const highlightMessageWhenScrollSettles = (messageId: string) => {
       if (remainingFrames-- > 0) requestAnimationFrame(waitForScrollEnd);
       return;
     }
+
+    const settledEvent = new CustomEvent(MESSAGE_LOCATE_SETTLED_EVENT, {
+      cancelable: true,
+      detail: { messageId },
+    });
+    window.dispatchEvent(settledEvent);
+    if (settledEvent.defaultPrevented) return;
 
     const sequenceValue = String(sequence);
     messageElement.removeAttribute(MESSAGE_HIGHLIGHT_ATTRIBUTE);

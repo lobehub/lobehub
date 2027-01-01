@@ -501,7 +501,7 @@ describe('Tray', () => {
     });
 
     it('should handle case when main window is null', () => {
-      vi.mocked(mockApp.browserManager.getMainWindow).mockReturnValue(null);
+      vi.mocked(mockApp.browserManager.getMainWindow).mockReturnValue(null as never);
 
       expect(() => tray.broadcast('test-channel' as any)).not.toThrow();
     });

@@ -2,6 +2,8 @@ import type { Span } from '@lobechat/observability-otel/api';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
 import { tracer as agentRuntimeTracer } from '@lobechat/observability-otel/modules/agent-runtime';
 
+import { timePart } from '@/server/utils/workTimings';
+
 export type StageTracer = <T>(stage: string, fn: (span: Span) => Promise<T>) => Promise<T>;
 
 /**
@@ -16,16 +18,18 @@ export type StageTracer = <T>(stage: string, fn: (span: Span) => Promise<T>) => 
 export const createStageTracer =
   (family: string): StageTracer =>
   (stage, fn) =>
-    agentRuntimeTracer.startActiveSpan(`${family} ${stage}`, async (span) => {
-      try {
-        return await fn(span);
-      } catch (error) {
-        span.setStatus({ code: SpanStatusCode.ERROR, message: (error as Error)?.message });
-        throw error;
-      } finally {
-        span.end();
-      }
-    });
+    timePart(`${family} ${stage}`, () =>
+      agentRuntimeTracer.startActiveSpan(`${family} ${stage}`, async (span) => {
+        try {
+          return await fn(span);
+        } catch (error) {
+          span.setStatus({ code: SpanStatusCode.ERROR, message: (error as Error)?.message });
+          throw error;
+        } finally {
+          span.end();
+        }
+      }),
+    );
 
 export interface StageMark {
   /** Close the span. Call from `finally` so every exit path reaches it. */

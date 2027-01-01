@@ -1,6 +1,9 @@
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render as renderWithoutStore, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ServerConfigStoreProvider } from '@/store/serverConfig/Provider';
 
 import DeviceStatusSection from '../DeviceStatusSection';
 
@@ -27,6 +30,8 @@ vi.mock('@/features/DeviceManager/useDeviceActivityText', () => ({
   useDeviceActivityText: () => 'activity-text',
 }));
 
+const render = (ui: ReactElement) => renderWithoutStore(ui, { wrapper: ServerConfigStoreProvider });
+
 const connected = { channels: [{ connectedAt: new Date().toISOString() }] };
 
 describe('DeviceStatusSection', () => {
@@ -43,11 +48,12 @@ describe('DeviceStatusSection', () => {
     expect(navigate).toHaveBeenCalledWith('/settings/devices/dev%2F1');
   });
 
-  it('names the machine instead of repeating "online" once it is connected and settled', () => {
+  it('says nothing beside the name once the device is connected and settled', () => {
     device = { ...device, ...connected, architecture: 'x86_64' };
     render(<DeviceStatusSection active deviceId={'dev'} />);
 
-    expect(screen.getByTestId('overview-device-sub').textContent).toBe('Linux · x86_64');
+    expect(screen.queryByTestId('overview-device-sub')).toBeNull();
+    expect(screen.getByTestId('overview-device-tile').getAttribute('title')).toBe('Linux · x86_64');
   });
 
   it('keeps the presence line while the device is offline', () => {
@@ -69,11 +75,11 @@ describe('DeviceStatusSection', () => {
     expect(screen.getByTestId('overview-device-tile').querySelector('svg')).toBeTruthy();
   });
 
-  it('labels a settled cloud device as cloud plus its OS', () => {
+  it('labels a settled cloud device as cloud plus its OS on the tile', () => {
     device = { ...device, ...connected, identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE };
     render(<DeviceStatusSection active deviceId={'dev'} />);
 
-    expect(screen.getByTestId('overview-device-sub').textContent).toBe(
+    expect(screen.getByTestId('overview-device-tile').getAttribute('title')).toBe(
       'devices.managed.badge · Linux',
     );
   });

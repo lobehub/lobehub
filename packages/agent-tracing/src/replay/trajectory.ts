@@ -1,6 +1,12 @@
 import { resolvePayloads } from '../analysis/contextLint';
 import type { ExecutionSnapshot } from '../types';
-import { type FrozenCall, resolveStepParams, resolveStepTools } from './payload';
+import {
+  type FrozenCall,
+  recordedByGo,
+  requireFrozenRequest,
+  resolveStepParams,
+  resolveStepTools,
+} from './payload';
 
 /** Tool identifiers are exposed to the model as `identifier____apiName`. */
 const TOOL_NAME_SEPARATOR = '____';
@@ -17,13 +23,17 @@ export interface RecordedOutcome {
 }
 
 /** Every `call_llm` step of a snapshot, in order, with the payload it saw. */
-export const listFrozenCalls = (snapshot: ExecutionSnapshot): FrozenCall[] =>
-  resolvePayloads(snapshot).payloads.map(({ messages, stepIndex }) => ({
+export const listFrozenCalls = (snapshot: ExecutionSnapshot): FrozenCall[] => {
+  // Validate the entire selection before the first billable model request.
+  for (const step of snapshot.steps) requireFrozenRequest(step);
+  return resolvePayloads(snapshot).payloads.map(({ messages, stepIndex }) => ({
+    ...recordedByGo(snapshot, stepIndex),
     messages,
     params: resolveStepParams(snapshot, stepIndex),
     stepIndex,
     tools: resolveStepTools(snapshot, stepIndex),
   }));
+};
 
 export const recordedOutcome = (
   snapshot: ExecutionSnapshot,

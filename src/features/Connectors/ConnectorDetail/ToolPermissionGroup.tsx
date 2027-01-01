@@ -1,52 +1,65 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the header hover recolours the spans lobe-ui Button renders inside itself, which no slot reaches
 import { Button, createStaticStyles, DropdownMenu } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConnectorToolPermission } from '@/database/schemas';
 import type { ConnectorTool } from '@/store/tool/slices/connector';
+import { sx } from '@/styles/sx';
 
+import { toolPermissionGroupHeaderMarker } from './markers.stylex';
 import ToolPermissionRow from './ToolPermissionRow';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  badge: css`
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+const styles = stylex.create({
+  badge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
 
-    padding-block: 1px;
-    padding-inline: 6px;
-    border-radius: 4px;
+    paddingBlock: '1px',
+    paddingInline: '6px',
+    borderRadius: '4px',
 
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
+    fontSize: '12px',
+    color: {
+      default: cssVar.colorTextSecondary,
+      // The header's `&:hover span` rule below loses to this class, so the badge carries it.
+      [stylex.when.ancestor(':hover', toolPermissionGroupHeaderMarker)]: cssVar.colorText,
+    },
 
-    background: ${cssVar.colorFillSecondary};
-  `,
+    backgroundColor: cssVar.colorFillSecondary,
+  },
+  groupHeader: {
+    cursor: 'pointer',
+    userSelect: 'none',
+
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+
+    paddingBlock: '10px',
+    paddingInline: 0,
+  },
+  groupLabel: {
+    display: 'flex',
+    flex: '1',
+    gap: '6px',
+    alignItems: 'center',
+
+    fontSize: '13px',
+    fontWeight: 500,
+    color: cssVar.colorText,
+  },
+});
+
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   groupHeader: css`
-    cursor: pointer;
-    user-select: none;
-
-    display: flex;
-    gap: 8px;
-    align-items: center;
-
-    padding-block: 10px;
-    padding-inline: 0;
-
     &:hover span {
       color: ${cssVar.colorText};
     }
-  `,
-  groupLabel: css`
-    display: flex;
-    flex: 1;
-    gap: 6px;
-    align-items: center;
-
-    font-size: 13px;
-    font-weight: 500;
-    color: ${cssVar.colorText};
   `,
 }));
 
@@ -88,11 +101,14 @@ const ToolPermissionGroup = memo<ToolPermissionGroupProps>(
 
     return (
       <div>
-        <div className={styles.groupHeader} onClick={() => setExpanded((e) => !e)}>
-          <div className={styles.groupLabel}>
+        <div
+          {...sx(toolPermissionGroupHeaderMarker, styles.groupHeader, fallback.groupHeader)}
+          onClick={() => setExpanded((e) => !e)}
+        >
+          <div {...stylex.props(styles.groupLabel)}>
             {expanded ? <ChevronDownIcon size="1em" /> : <ChevronRightIcon size="1em" />}
             {label}
-            <span className={styles.badge}>{tools.length}</span>
+            <span {...stylex.props(styles.badge)}>{tools.length}</span>
           </div>
 
           {!disabled && (

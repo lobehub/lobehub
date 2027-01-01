@@ -1,171 +1,104 @@
-import {
-  Center,
-  Checkbox,
-  ContextMenuTrigger,
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Tooltip,
-} from '@lobehub/ui';
+import { Center, Checkbox, ContextMenuTrigger, Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { isEqual } from 'es-toolkit';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { shallow } from 'zustand/shallow';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import UserAvatar from '@/components/UserAvatar';
+import CreatorCell, { getCreatorColumns } from '@/features/ResourceCreator/CreatorCell';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { isExplorerItemSelected } from '@/features/ResourceManager/store/selectors';
 import { fileManagerSelectors, getChunkTargetId, useFileStore } from '@/store/file';
 import { useDensityTokens } from '@/styles/density';
+import { sx } from '@/styles/sx';
 import type { FileListItem as FileListItemType } from '@/types/files';
 import { formatSize } from '@/utils/format';
 
 import { useFileItemClick, useFileItemDoubleClick } from '../../hooks/useFileItemClick';
-import { getListViewMinWidth } from './constants';
+import { CREATOR_WIDTH_KEYS, getListViewMinWidth, type ListColumnWidths } from './constants';
 import FileListItemActions from './FileListItemActions';
 import FileListItemMenu, { type FileListItemMenuGetter } from './FileListItemMenu';
 import FileListItemName from './FileListItemName';
+import { fileListItemMarker } from './markers.stylex';
 import { useFileListItemDrag } from './useFileListItemDrag';
 import { useFileListItemMeta } from './useFileListItemMeta';
 import { useFileListItemRename } from './useFileListItemRename';
 
-export const FILE_DATE_WIDTH = 160;
-export const FILE_SIZE_WIDTH = 140;
+const styles = stylex.create({
+  container: {
+    cursor: 'pointer',
+    minWidth: '1040px',
+    transition: `background ${cssVar.motionDurationMid} ${cssVar.motionEaseInOut}`,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+  },
 
-const styles = createStaticStyles(({ css }) => {
-  return {
-    container: css`
-      cursor: pointer;
-      min-width: 1040px;
-      transition: background ${cssVar.motionDurationMid} ${cssVar.motionEaseInOut};
+  dragOver: {
+    outlineWidth: '1px',
+    outlineStyle: 'dashed',
+    outlineColor: cssVar.colorPrimaryBorder,
+    outlineOffset: '-2px',
+    backgroundColor: cssVar.colorPrimaryBg,
+  },
 
-      &:hover {
-        background: ${cssVar.colorFillTertiary};
-      }
-    `,
+  dropAfter: {
+    boxShadow: `inset 0 -2px 0 0 ${cssVar.colorPrimary}`,
+  },
 
-    dragOver: css`
-      outline: 1px dashed ${cssVar.colorPrimaryBorder};
-      outline-offset: -2px;
+  dropBefore: {
+    boxShadow: `inset 0 2px 0 0 ${cssVar.colorPrimary}`,
+  },
 
-      &,
-      &:hover {
-        background: ${cssVar.colorPrimaryBg};
-      }
-    `,
+  dragging: {
+    willChange: 'transform',
+    opacity: 0.5,
+  },
 
-    dropAfter: css`
-      &,
-      &:hover {
-        box-shadow: inset 0 -2px 0 0 ${cssVar.colorPrimary};
-      }
-    `,
+  // The hover fill still wins over the zebra stripe on the hovered row.
+  evenRow: {
+    backgroundColor: { 'default': cssVar.colorFillQuaternary, ':hover': cssVar.colorFillTertiary },
+  },
 
-    dropBefore: css`
-      &,
-      &:hover {
-        box-shadow: inset 0 2px 0 0 ${cssVar.colorPrimary};
-      }
-    `,
-
-    dragging: css`
-      will-change: transform;
-      opacity: 0.5;
-    `,
-
-    evenRow: css`
-      background: ${cssVar.colorFillQuaternary};
-
-      /* Hover effect overrides zebra striping on the hovered row only */
-      &:hover {
-        background: ${cssVar.colorFillTertiary};
-      }
-
-      /* Hide zebra striping when any row is hovered */
-      .any-row-hovered & {
-        background: transparent;
-      }
-
-      /* But keep hover effect on the actual hovered row */
-      .any-row-hovered &:hover {
-        background: ${cssVar.colorFillTertiary};
-      }
-    `,
-
-    hover: css`
-      opacity: 0;
-
-      &[data-popup-open],
-      .file-list-item-group:hover & {
-        opacity: 1;
-      }
-    `,
-    item: css`
-      padding-block: 0;
-      padding-inline: 0 24px;
-      color: ${cssVar.colorTextSecondary};
-    `,
-    name: css`
-      overflow: hidden;
-      flex: 1;
-
-      min-width: 0;
-      margin-inline-start: 12px;
-
-      color: ${cssVar.colorText};
-      white-space: nowrap;
-    `,
-    menuPlaceholder: css`
-      cursor: pointer;
-
-      flex-shrink: 0;
-
-      width: 24px;
-      height: 24px;
-      padding: 0;
-      border: none;
-
-      background: transparent;
-    `,
-    nameContainer: css`
-      overflow: hidden;
-      flex: 1;
-      min-width: 0;
-    `,
-    selected: css`
-      background: ${cssVar.colorFillTertiary};
-
-      &:hover {
-        background: ${cssVar.colorFillSecondary};
-      }
-    `,
-    uploaderName: css`
-      overflow: hidden;
-      flex: 1;
-
-      min-width: 0;
-
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    `,
-  };
+  hover: {
+    opacity: {
+      'default': 0,
+      ':is([data-popup-open])': 1,
+      [stylex.when.ancestor(':hover', fileListItemMarker)]: 1,
+    },
+  },
+  item: {
+    paddingBlock: 0,
+    paddingInlineStart: 0,
+    paddingInlineEnd: '24px',
+    color: cssVar.colorTextSecondary,
+  },
+  menuPlaceholder: {
+    cursor: 'pointer',
+    flexShrink: 0,
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  selected: {
+    backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillSecondary },
+  },
 });
 
 interface FileListItemProps extends FileListItemType {
   allowReorder?: boolean;
-  columnWidths: {
-    date: number;
-    name: number;
-    size: number;
-    uploader: number;
-  };
+  columnWidths: ListColumnWidths;
   index: number;
+  isWorkspace?: boolean;
   onSelectedChange: (id: string, selected: boolean, shiftKey: boolean, index: number) => void;
   selectable?: boolean;
   selected?: boolean;
-  showUploader?: boolean;
   slug?: string | null;
 }
 
@@ -176,6 +109,7 @@ const FileListItem = ({
   chunkingStatus,
   columnWidths,
   createdAt,
+  creatorAgent,
   embeddingError,
   embeddingStatus,
   fileId,
@@ -190,7 +124,7 @@ const FileListItem = ({
   parentId,
   selectable = true,
   selected,
-  showUploader = true,
+  isWorkspace = false,
   size,
   sourceType,
   uploader,
@@ -307,7 +241,7 @@ const FileListItem = ({
 
   const rowMenu = menuActivated ? (
     <FileListItemMenu
-      className={styles.hover}
+      className={stylex.props(styles.hover).className}
       fileId={fileId}
       fileType={fileType}
       filename={name}
@@ -329,8 +263,8 @@ const FileListItem = ({
     <button
       aria-haspopup="menu"
       aria-label={t('more', { ns: 'common' })}
-      className={cx(styles.menuPlaceholder, styles.hover)}
       type="button"
+      {...stylex.props(styles.menuPlaceholder, styles.hover)}
       onClick={activateMenuFromClick}
       onFocus={activateMenuFromFocus}
     />
@@ -366,8 +300,9 @@ const FileListItem = ({
         draggable={!!resourceManagerState.libraryId}
         height={listRowHeight}
         paddingInline={8}
-        className={cx(
+        {...sx(
           styles.container,
+          fileListItemMarker,
           'file-list-item-group',
           index % 2 === 0 && styles.evenRow,
           isSelected && styles.selected,
@@ -375,12 +310,12 @@ const FileListItem = ({
           dropPosition === 'inside' && styles.dragOver,
           dropPosition === 'before' && styles.dropBefore,
           dropPosition === 'after' && styles.dropAfter,
+          {
+            borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
+            minWidth: getListViewMinWidth(isWorkspace),
+            userSelect: 'none',
+          },
         )}
-        style={{
-          borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
-          minWidth: getListViewMinWidth(showUploader),
-          userSelect: 'none',
-        }}
         onClick={handleItemClick}
         onDoubleClick={handleItemDoubleClick}
         onDragEnd={handleDragEnd}
@@ -403,7 +338,7 @@ const FileListItem = ({
         <Flexbox
           horizontal
           align={'center'}
-          className={styles.item}
+          className={stylex.props(styles.item).className}
           distribution={'space-between'}
           style={{
             flexShrink: 0,
@@ -453,41 +388,32 @@ const FileListItem = ({
             <Flexbox
               horizontal
               align={'center'}
-              className={styles.item}
+              className={stylex.props(styles.item).className}
               gap={8}
               style={{ flexShrink: 0 }}
               width={columnWidths.date}
             >
               <span>{displayTime}</span>
             </Flexbox>
-            {showUploader && (
-              <Flexbox
-                horizontal
-                align={'center'}
-                className={styles.item}
-                gap={8}
-                style={{ flexShrink: 0 }}
-                width={columnWidths.uploader}
+            {getCreatorColumns(isWorkspace).map((column) => (
+              <div
+                className={stylex.props(styles.item).className}
+                key={column}
+                style={{ flexShrink: 0, width: columnWidths[CREATOR_WIDTH_KEYS[column]] }}
               >
-                {uploaderName ? (
-                  <Tooltip title={t('file:listView.uploadedBy', { name: uploaderName })}>
-                    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-                      <UserAvatar
-                        avatar={uploader?.avatar}
-                        name={uploaderName}
-                        shape={'circle'}
-                        size={20}
-                        style={{ flexShrink: 0 }}
-                      />
-                      <span className={styles.uploaderName}>{uploaderName}</span>
-                    </Flexbox>
-                  </Tooltip>
-                ) : (
-                  '-'
-                )}
-              </Flexbox>
-            )}
-            <Flexbox className={styles.item} style={{ flexShrink: 0 }} width={columnWidths.size}>
+                <CreatorCell
+                  agent={creatorAgent}
+                  column={column}
+                  isWorkspace={isWorkspace}
+                  member={{ avatar: uploader?.avatar, name: uploaderName }}
+                />
+              </div>
+            ))}
+            <Flexbox
+              className={stylex.props(styles.item).className}
+              style={{ flexShrink: 0 }}
+              width={columnWidths.size}
+            >
               {isFolder || isPage ? '-' : formatSize(size)}
             </Flexbox>
           </>

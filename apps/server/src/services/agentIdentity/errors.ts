@@ -5,6 +5,12 @@
  * - `identifier_taken`: another live account already routes on this handle, so
  *   mounting it again would make inbound delivery ambiguous.
  *
+ * Limits — the request was valid, an allowance is used up:
+ * - `account_limit_reached`: the person already owns as many accounts as the
+ *   provider allows one person.
+ * - `send_limit_reached`: the person, the account or the deployment has sent as
+ *   much as the provider allows for now.
+ *
  * Invalid requests — no state would make them succeed:
  * - `capabilities_required`: a mounted account's provider is not registered,
  *   so only the caller can state what the account can do.
@@ -16,12 +22,14 @@
  *   another account's inbox, so answering it would send as that account.
  */
 export type AgentAccountErrorCode =
+  | 'account_limit_reached'
   | 'capabilities_required'
   | 'identifier_taken'
   | 'invalid_settings'
   | 'provider_managed'
   | 'provider_owned_field'
-  | 'reply_target_not_owned';
+  | 'reply_target_not_owned'
+  | 'send_limit_reached';
 
 const INVALID_REQUEST_CODES = new Set<AgentAccountErrorCode>([
   'capabilities_required',
@@ -31,17 +39,24 @@ const INVALID_REQUEST_CODES = new Set<AgentAccountErrorCode>([
   'reply_target_not_owned',
 ]);
 
-/** A refusal the transport layer maps to a 409 or a 400, never to a 500. */
+const LIMIT_CODES = new Set<AgentAccountErrorCode>(['account_limit_reached', 'send_limit_reached']);
+
+const reasonOf = (code: AgentAccountErrorCode): AgentAccountError['reason'] => {
+  if (INVALID_REQUEST_CODES.has(code)) return 'invalid';
+  return LIMIT_CODES.has(code) ? 'limit' : 'conflict';
+};
+
+/** A refusal the transport layer maps to a 409, a 429 or a 400, never to a 500. */
 export class AgentAccountError extends Error {
   readonly code: AgentAccountErrorCode;
-  /** How a transport should answer: a state conflict (409) or a bad request (400). */
-  readonly reason: 'conflict' | 'invalid';
+  /** How a transport should answer: state conflict (409), used-up limit (429), bad request (400). */
+  readonly reason: 'conflict' | 'invalid' | 'limit';
 
   constructor(code: AgentAccountErrorCode, message: string) {
     super(message);
     this.code = code;
     this.name = 'AgentAccountError';
-    this.reason = INVALID_REQUEST_CODES.has(code) ? 'invalid' : 'conflict';
+    this.reason = reasonOf(code);
   }
 }
 

@@ -1,5 +1,6 @@
 import { type TFunction } from 'i18next';
 
+import { getSkillAccountErrorCode, SkillAccountErrorCode } from '@/types/skillConnectionError';
 import { getConnectorActionErrorCode } from '@/utils/connectorActionError';
 import { ConnectorOAuthError } from '@/utils/connectorOAuth';
 
@@ -14,6 +15,12 @@ export const isDismissedAuthorization = (error: unknown): boolean =>
  */
 export const isPermissionRejection = (error: unknown): boolean =>
   (error as { data?: { httpStatus?: number } } | undefined)?.data?.httpStatus === 403;
+
+const REFUSALS = {
+  [SkillAccountErrorCode.Borrowed]: 'connector.account.error.borrowed',
+  [SkillAccountErrorCode.NotFound]: 'connector.account.error.notFound',
+  [SkillAccountErrorCode.NotSupported]: 'connector.account.error.notSupported',
+} as const;
 
 /**
  * Why an account action failed, as one sentence that ends with what to do
@@ -33,6 +40,9 @@ export const formatAccountErrorReason = (t: TFunction<'tool'>, error: unknown): 
       }
     }
   }
+
+  const refusal = getSkillAccountErrorCode(error);
+  if (refusal) return t(REFUSALS[refusal]);
 
   const code = getConnectorActionErrorCode(error);
   if (code === 'NETWORK') return t('connector.error.network');
