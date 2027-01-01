@@ -94,7 +94,10 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
     };
   },
   signalSource: 'webhook',
-  source: ({ config: { routes: _routes, ...source } }) => ({ ...source, kind: 'generic' }),
+  source: ({ config: { branches: _branches, routes: _routes, ...source } }) => ({
+    ...source,
+    kind: 'generic',
+  }),
   /** The agent itself is checked by the waker; a generic webhook needs nothing else. */
   targetExists: async () => true,
   trigger: RequestTrigger.Webhook,

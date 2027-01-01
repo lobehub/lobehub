@@ -2,10 +2,10 @@
 
 import type {
   GenericWebhookTopicMode,
+  InboundWebhookBranchItem,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
   InboundWebhookPlanLimit,
-  InboundWebhookRouteItem,
 } from '@lobechat/types';
 import {
   Button,
@@ -39,7 +39,7 @@ import FormField from './FormField';
 import { KeyReveal } from './KeyReveal';
 import { planLimitTitle, readPlanLimit } from './planLimit';
 import RouteList from './RouteList';
-import { defaultDraftRoutes } from './routeTarget';
+import { defaultDraftBranches } from './routeTarget';
 import type { WebhookTopicOption } from './useWebhookTopics';
 
 const styles = stylex.create({
@@ -57,7 +57,7 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
   const { t } = useTranslation('agent');
   const { close } = useModalContext();
   // `null` before the user modifies the draft list: resolves to the default direct Channel once targets load.
-  const [editedDraftRoutes, setEditedDraftRoutes] = useState<InboundWebhookRouteItem[] | null>(
+  const [editedDraftBranches, setEditedDraftBranches] = useState<InboundWebhookBranchItem[] | null>(
     null,
   );
   const [name, setName] = useState('');
@@ -66,8 +66,9 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
   const [autoApprove, setAutoApprove] = useState(false);
   const { channelsEnabled, targets } = useWebhookDeliveryTargets(agentId);
 
-  const draftRoutes = editedDraftRoutes ?? defaultDraftRoutes(targets.data);
-  const deliversToChannel = channelsEnabled && draftRoutes.some((route) => route.enabled);
+  const draftBranches = editedDraftBranches ?? defaultDraftBranches(targets.data);
+  const deliversToChannel =
+    channelsEnabled && draftBranches.some((branch) => branch.enabled && branch.targets.length > 0);
 
   const [topic, setTopic] = useState<WebhookTopicOption | undefined>();
   const [saving, setSaving] = useState(false);
@@ -82,20 +83,26 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
     setError(null);
     setPlanLimit(undefined);
     try {
-      const initialRoutes = channelsEnabled
-        ? draftRoutes.map((draft) => ({
-            channelId: draft.channelId,
+      const initialBranches = channelsEnabled
+        ? draftBranches.map((draft) => ({
+            ...(!draft.fallback && draft.condition.trim()
+              ? { condition: draft.condition.trim() }
+              : {}),
             enabled: draft.enabled,
-            ...(draft.fallback && { fallback: true }),
-            ...(draft.instructions.trim() && { instructions: draft.instructions.trim() }),
-            ...(draft.threadId && { threadId: draft.threadId }),
+            ...(draft.fallback ? { fallback: true } : {}),
+            targets: draft.targets.map((target) => ({
+              channelId: target.channelId,
+              ...(target.enabled === false ? { enabled: false } : {}),
+              ...(target.instructions.trim() ? { instructions: target.instructions.trim() } : {}),
+              ...(target.threadId ? { threadId: target.threadId } : {}),
+            })),
           }))
         : undefined;
       const next = await inboundWebhookService.create(agentId, {
         autoApprove,
+        ...(initialBranches !== undefined && { branches: initialBranches }),
         instructions,
         name,
-        ...(initialRoutes !== undefined && { routes: initialRoutes }),
         topicId: topicMode === 'reuse' ? (topic?.id ?? null) : null,
         topicMode,
       });
@@ -162,10 +169,10 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
               }}
             />
             <Button
-              disabled={editedDraftRoutes !== null && editedDraftRoutes.length === 0}
+              disabled={editedDraftBranches !== null && editedDraftBranches.length === 0}
               size={'small'}
               variant={'ghost'}
-              onClick={() => setEditedDraftRoutes([])}
+              onClick={() => setEditedDraftBranches([])}
             >
               {t('webhook.delivery.topic')}
             </Button>
@@ -173,14 +180,14 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
         ) : (
           <Skeleton height={48} width={'100%'} />
         ))}
-      {channelsEnabled && (targets.data?.available || draftRoutes.length > 0) && (
+      {channelsEnabled && (targets.data?.available || draftBranches.length > 0) && (
         <CloseOnNavigate>
           <RouteList
             canAdd
             showEmpty
             agentId={agentId}
-            draftRoutes={draftRoutes}
-            onDraftChange={setEditedDraftRoutes}
+            draftBranches={draftBranches}
+            onDraftChange={setEditedDraftBranches}
           />
         </CloseOnNavigate>
       )}
@@ -203,7 +210,7 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
       )}
       <Button
         block
-        disabled={channelsEnabled && !targets.data && editedDraftRoutes === null}
+        disabled={channelsEnabled && !targets.data && editedDraftBranches === null}
         loading={saving}
         variant={'primary'}
         onClick={submit}

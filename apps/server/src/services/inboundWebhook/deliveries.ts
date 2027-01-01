@@ -135,12 +135,19 @@ export async function listInboundWebhookDeliveries(
     const opStatus = operationId ? opStatusOf.get(operationId) : undefined;
     const recordedPlan = deliveryPlanOf.get(signal.id);
     const runPosts = operationId ? (postsByOp.get(operationId) ?? []) : [];
+    const recordedIds = signal.metadata.extra?.webhookPostIds;
+    const hasPerEventReceipts =
+      Array.isArray(recordedIds) ||
+      recordedPlan === 'routes_fallback' ||
+      Boolean(signal.metadata.extra?.webhookBranchId) ||
+      Boolean(signal.metadata.extra?.webhookBranch);
     let posts = runPosts;
-    if (recordedPlan === 'routes_fallback') {
-      // A batch can include both matches and misses. Only this event's confirmed posts count.
-      // Private Channels have opaque keys in runPosts, so never expose a stored id on a miss.
-      const ids = signal.metadata.extra?.webhookPostIds;
-      posts = [...new Set(Array.isArray(ids) ? ids : [])].map(
+    if (hasPerEventReceipts) {
+      // A batch can include matches across different branches and misses. Only this event's
+      // confirmed posts count. Private Channels have opaque keys in runPosts, so never expose a
+      // stored id on a miss.
+      const ids = Array.isArray(recordedIds) ? recordedIds : [];
+      posts = [...new Set(ids)].map(
         (id, index) =>
           runPosts.find((post) => post.messageId === id) ?? {
             channelId: null,
@@ -158,7 +165,8 @@ export async function listInboundWebhookDeliveries(
         deliveryOutcome = 'posted';
       } else if (opStatus === 'done') {
         if (recordedPlan === 'topic') deliveryOutcome = 'topic_only';
-        else if (recordedPlan === 'routes_conditional') deliveryOutcome = 'silent';
+        else if (recordedPlan === 'routes_conditional' || recordedPlan === 'routes_fallback')
+          deliveryOutcome = 'silent';
       }
     }
     return {

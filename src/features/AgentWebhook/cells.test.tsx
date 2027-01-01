@@ -1,7 +1,11 @@
 /**
  * @vitest-environment happy-dom
  */
-import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
+import type {
+  InboundWebhookBranchItem,
+  InboundWebhookBranchTargetItem,
+  InboundWebhookItem,
+} from '@lobechat/types';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,16 +20,28 @@ vi.mock('@/hooks/useChannelsEnabled', () => ({ useChannelsEnabled: () => true })
 const HIDDEN = 'webhook.route.target.hidden';
 const TOPIC_ONLY = 'webhook.delivery.topic';
 
-const route = (patch: Partial<InboundWebhookRouteItem> = {}): InboundWebhookRouteItem => ({
+const target = (
+  patch: Partial<InboundWebhookBranchTargetItem> = {},
+): InboundWebhookBranchTargetItem => ({
   channelId: 'chn_1',
   channelTitle: 'Builds',
-  enabled: true,
-  id: 'rt_1',
+  id: 'tg_1',
   instructions: '',
   projectId: null,
   threadId: null,
   threadTitle: null,
   ...patch,
+});
+
+const elseBranch = (
+  targets: InboundWebhookBranchTargetItem[],
+  enabled = true,
+): InboundWebhookBranchItem => ({
+  condition: '',
+  enabled,
+  fallback: true,
+  id: 'br_else',
+  targets,
 });
 
 const renderCell = (patch: Partial<InboundWebhookItem>) =>
@@ -47,7 +63,7 @@ afterEach(cleanup);
 
 describe('WebhookDeliveryCell', () => {
   it('links the creator to their direct Channel', () => {
-    renderCell({ routes: [route({ isDirect: true })] });
+    renderCell({ branches: [elseBranch([target({ isDirect: true })])] });
     expect(screen.getByRole('link', { name: 'webhook.route.target.direct' })).toBeInTheDocument();
     expect(screen.queryByText(HIDDEN)).toBeNull();
   });
@@ -66,21 +82,83 @@ describe('WebhookDeliveryCell', () => {
     expect(screen.getByText('+2')).toBeInTheDocument();
   });
 
-  it('adds the Channels the member is not in to the ones after the first', () => {
-    renderCell({ hiddenRouteCount: 2, routes: [route(), route({ enabled: false, id: 'rt_2' })] });
+  it('adds the Channels the member is not in to the ones after the first and skips paused targets', () => {
+    renderCell({
+      branches: [
+        elseBranch([target(), target({ channelId: 'chn_2', enabled: false, id: 'tg_2' })]),
+      ],
+      hiddenRouteCount: 2,
+    });
     expect(screen.getByRole('link')).toHaveAttribute('href', '/channels/chn_1');
     expect(screen.getByText('+2')).toBeInTheDocument();
     expect(screen.queryByText(HIDDEN)).toBeNull();
   });
 
-  it('names the hidden Channel when the only visible route is paused', () => {
-    renderCell({ hiddenRouteCount: 1, routes: [route({ enabled: false })] });
+  it('names the hidden Channel when the only visible branch is paused', () => {
+    renderCell({ branches: [elseBranch([target()], false)], hiddenRouteCount: 1 });
     expect(screen.getByText(HIDDEN)).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it('says results stay in the Topic when every route is paused', () => {
-    renderCell({ routes: [route({ enabled: false })] });
+  it('says results stay in the Topic when every branch or target is paused', () => {
+    renderCell({ branches: [elseBranch([target({ enabled: false })])] });
     expect(screen.getByText(TOPIC_ONLY)).toBeInTheDocument();
+  });
+
+  it('deduplicates the same Channel reused across multiple piecewise branches', () => {
+    renderCell({
+      branches: [
+        {
+          condition: 'Urgent paid user ticket',
+          enabled: true,
+          id: 'br_1',
+          targets: [
+            {
+              channelId: 'chn_support',
+              channelTitle: 'Support',
+              id: 'tg_1',
+              instructions: 'Urgent card',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+            {
+              channelId: 'chn_oncall',
+              channelTitle: 'Oncall',
+              id: 'tg_2',
+              instructions: '',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        },
+        {
+          condition: 'Regular feedback',
+          enabled: true,
+          id: 'br_2',
+          targets: [
+            {
+              channelId: 'chn_support',
+              channelTitle: 'Support',
+              id: 'tg_3',
+              instructions: 'Normal summary',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        },
+        {
+          condition: '',
+          enabled: true,
+          fallback: true,
+          id: 'br_else',
+          targets: [],
+        },
+      ],
+    });
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/channels/chn_support');
+    expect(screen.getByText('+1')).toBeInTheDocument();
   });
 });
