@@ -19,7 +19,7 @@ MCP Events subscriptions are automations, not webhooks: manage them with \`lh au
 - \`lh webhook rotate-key <id> [--yes]\` - Issue a new key; the old key stops working at once, the URL stays (a caller with \`?key=\` in its URL needs the new key there)
 - \`lh webhook test <id>\` - Send a sample call; the agent runs as it would for a real caller
 - \`lh webhook calls <id> [-L <n>] [--all] [--json [fields]]\` - Calls received, newest first: result, delivered Channels, skip reason, topic, request preview (20 by default)
-- \`lh webhook route list <id>\` / \`set <id> --channel <chn_...|direct> [--thread <cht_...>] [--instructions <text>|--no-instructions]\` / \`remove <id> (--route <rt_...> | --channel <chn_...|direct>)\` - Manage which Channels a webhook posts to (direct Channel and group Channels are equal targets; omit instructions to post on every call)
+- \`lh webhook branch list <id>\` / \`lh webhook branch set <id> [--branch <br_...>] [--condition <text>|--otherwise] [--channel <chn_...|direct>|--silent] [--thread <cht_...>] [--format <text>|--no-format] [--disabled|--enabled]\` / \`lh webhook branch remove <id> [--branch <br_...>] [--channel <chn_...|direct>] [--thread <cht_...>]\` / \`lh webhook branch reorder <id> <branchId...>\` - Manage ordered \`if / else-if / else\` delivery branches and parallel Channel targets on a webhook
 - \`lh webhook delete <id> [--yes]\` - Delete; the URL stops working at once
 
 \`<id>\` is the webhook's uuid from \`lh webhook list\`.
