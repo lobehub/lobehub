@@ -18,8 +18,4 @@ export const bubbleStyles = stylex.create({
     paddingBlock: '6px',
     paddingInline: '14px',
   },
-  singleLine: {
-    borderRadius: '999px',
-    borderStartEndRadius: '999px',
-  },
 });

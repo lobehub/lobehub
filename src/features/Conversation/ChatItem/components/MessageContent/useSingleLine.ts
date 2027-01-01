@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useState } from 'react';
+import { type RefObject, useLayoutEffect } from 'react';
 
 import { isSingleLineContent } from './singleLine';
 
@@ -8,8 +8,6 @@ import { isSingleLineContent } from './singleLine';
  * new width could rewrap the line and flip the shape back.
  */
 export const useSingleLine = (ref: RefObject<HTMLElement | null>, enabled: boolean) => {
-  const [singleLine, setSingleLine] = useState(false);
-
   useLayoutEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
@@ -18,15 +16,21 @@ export const useSingleLine = (ref: RefObject<HTMLElement | null>, enabled: boole
       const style = getComputedStyle(element);
       const contentHeight =
         element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      setSingleLine(isSingleLineContent({ contentHeight, fontSize: parseFloat(style.fontSize) }));
+      const singleLine = isSingleLineContent({
+        contentHeight,
+        fontSize: parseFloat(style.fontSize),
+      });
+      // Only the corners change. Keep measurement out of React's message render cycle.
+      element.style.borderRadius = singleLine ? '999px' : '';
     };
 
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+      element.style.removeProperty('border-radius');
+    };
   }, [enabled, ref]);
-
-  return enabled && singleLine;
 };

@@ -10,17 +10,15 @@ import { useSingleLine } from './useSingleLine';
 const UserBubble = ({ children }: { children: ReactNode }) => {
   const { compact } = useDensity();
   const ref = useRef<HTMLDivElement>(null);
-  const singleLine = useSingleLine(ref, true);
+  useSingleLine(ref, true);
 
   return (
     <div
       ref={ref}
-      {...sx(
-        bubbleStyles.bubble,
-        compact && bubbleStyles.compact,
-        singleLine && bubbleStyles.singleLine,
-        { maxWidth: '100%', minWidth: 0 },
-      )}
+      {...sx(bubbleStyles.bubble, compact && bubbleStyles.compact, {
+        maxWidth: '100%',
+        minWidth: 0,
+      })}
     >
       {children}
     </div>

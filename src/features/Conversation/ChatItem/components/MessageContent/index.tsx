@@ -60,7 +60,7 @@ const MessageContent = memo<MessageContentProps>(
     const { compact } = useDensity();
     const isBubble = variant === 'bubble';
     const contentRef = useRef<HTMLDivElement>(null);
-    const singleLine = useSingleLine(contentRef, isBubble);
+    useSingleLine(contentRef, isBubble);
 
     const editorData = useConversationStore(
       (s) => dataSelectors.getDisplayMessageById(id)(s)?.editorData,
@@ -116,7 +116,6 @@ const MessageContent = memo<MessageContentProps>(
           styles.message,
           isBubble && bubbleStyles.bubble,
           isBubble && compact && bubbleStyles.compact,
-          singleLine && bubbleStyles.singleLine,
           disabled && styles.disabled,
           [MSG_CONTENT_CLASSNAME, className].filter(Boolean).join(' '),
         )}
