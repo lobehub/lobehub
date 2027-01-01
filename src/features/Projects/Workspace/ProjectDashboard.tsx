@@ -154,7 +154,7 @@ const SectionTitle = memo<{
         {count !== undefined && <Tag>{count}</Tag>}
       </Flexbox>
       {action && (
-        <Button size={'small'} variant={'ghost'} onClick={onAction}>
+        <Button size={'small'} variant={'text'} onClick={onAction}>
           {action}
         </Button>
       )}

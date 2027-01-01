@@ -444,7 +444,7 @@ const RouteList = (props: RouteListProps) => {
           <Button
             aria-expanded={expanded}
             size={'small'}
-            variant={'ghost'}
+            variant={'text'}
             onClick={() => setExpanded((current) => !current)}
           >
             {expanded
