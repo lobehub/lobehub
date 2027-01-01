@@ -7,6 +7,8 @@ import {
   GatewayHttpClient,
 } from '@lobechat/device-gateway-client';
 
+import { patientFetch } from '@/server/modules/ModelRuntime/connectionLimits';
+
 /** The machine an evaluation's task runs on. `scripts/evalEntry/run.ts` names it as well. */
 export const EVAL_DEVICE_ID = 'eval-local-system';
 
@@ -73,7 +75,7 @@ export class EvalLocalSystemClient extends GatewayHttpClient {
   }
 
   private async call<T>(path: string, body: unknown, timeout: number): Promise<T> {
-    const response = await fetch(`${this.url}${path}`, {
+    const response = await patientFetch(`${this.url}${path}`, {
       body: JSON.stringify(body),
       method: 'POST',
       signal: AbortSignal.timeout(timeout),

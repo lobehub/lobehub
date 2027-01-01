@@ -11,6 +11,7 @@ import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
 import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
+import { patientFetch } from '@/server/modules/ModelRuntime/connectionLimits';
 import { redisService } from '@/server/services/redis';
 import { gatewayCallerHeaders } from '@/server/utils/gatewayHeaders';
 
@@ -704,6 +705,7 @@ export class DeviceGateway {
 
     if (!this.client) {
       this.client = new GatewayHttpClient({
+        fetch: patientFetch,
         gatewayUrl: url,
         headers: gatewayCallerHeaders(),
         resolveClientKinds: resolveDeviceClientKinds,
