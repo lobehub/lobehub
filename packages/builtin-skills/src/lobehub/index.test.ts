@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { LobeHubSkill } from './index';
 
 const referencedPaths = (text: string) =>
-  [...new Set(text.match(/references\/[\w/-]+/g) ?? [])].map((path) => path.replace(/\/$/, ''));
+  [...new Set(text.match(/references\/[\w/-]+(?:\.[\w-]+)?/g) ?? [])].map((path) =>
+    path.replace(/\/$/, ''),
+  );
 
 describe('LobeHubSkill', () => {
   it('registers every reference the guide points to', () => {
@@ -18,28 +20,38 @@ describe('LobeHubSkill', () => {
     }
   });
 
+  it('registers all reference resources with a .md extension', () => {
+    const resources = Object.keys(LobeHubSkill.resources ?? {});
+    expect(resources.length).toBeGreaterThan(0);
+    for (const path of resources) {
+      expect(path).toMatch(/\.md$/);
+    }
+  });
+
   it('activates for MCP connector requests and documents them', () => {
     expect(LobeHubSkill.description).toContain('MCP servers / connectors');
-    expect(LobeHubSkill.content).toContain('references/connector');
+    expect(LobeHubSkill.content).toContain('references/connector.md');
   });
 
   it('provides task commands as a platform reference', () => {
-    expect(LobeHubSkill.content).toContain('references/task');
-    expect(LobeHubSkill.resources?.['references/task']?.content).toContain('lh task complete <id>');
+    expect(LobeHubSkill.content).toContain('references/task.md');
+    expect(LobeHubSkill.resources?.['references/task.md']?.content).toContain(
+      'lh task complete <id>',
+    );
   });
 
   it('documents the agent character card and how to generate it', () => {
-    const characterCard = LobeHubSkill.resources?.['references/character-card']?.content;
+    const characterCard = LobeHubSkill.resources?.['references/character-card.md']?.content;
 
     expect(characterCard).toContain('personaTraits');
     expect(characterCard).toContain('characterSheet');
-    expect(LobeHubSkill.resources?.['references/agent']?.content).toContain(
-      'references/character-card',
+    expect(LobeHubSkill.resources?.['references/agent.md']?.content).toContain(
+      'references/character-card.md',
     );
   });
 
   describe('accepting the whole character card page', () => {
-    const card = LobeHubSkill.resources?.['references/character-card']?.content ?? '';
+    const card = LobeHubSkill.resources?.['references/character-card.md']?.content ?? '';
     const acceptance = card.split('## Accepting the whole page')[1] ?? '';
     const [checklist, example = ''] = acceptance.split('### Example');
 
@@ -89,6 +101,6 @@ describe('LobeHubSkill', () => {
 
   it('documents workspace scope in the guide', () => {
     expect(LobeHubSkill.content).toContain('`lh workspace`');
-    expect(LobeHubSkill.content).toContain('references/workspace');
+    expect(LobeHubSkill.content).toContain('references/workspace.md');
   });
 });
