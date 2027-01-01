@@ -195,6 +195,12 @@ export async function cloneMiniMaxVoice(
     const cloneRequestBody: Record<string, unknown> = {
       file_id: fileId,
       voice_id: voiceId,
+      ...(payload.removeBackgroundNoise !== undefined
+        ? { need_noise_reduction: payload.removeBackgroundNoise }
+        : {}),
+      ...(payload.normalizeVolume !== undefined
+        ? { need_volume_normalization: payload.normalizeVolume }
+        : {}),
       ...(previewText ? { model: requestModel, text: previewText } : {}),
     };
 

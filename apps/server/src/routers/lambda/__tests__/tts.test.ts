@@ -465,7 +465,9 @@ describe('ttsRouter.cloneVoice', () => {
       fileName: 'clip.mp3',
       mimeType: 'audio/mpeg',
       name: 'My Character',
+      normalizeVolume: true,
       provider: 'minimax',
+      removeBackgroundNoise: true,
       text: '试听一句',
     });
 
@@ -480,6 +482,8 @@ describe('ttsRouter.cloneVoice', () => {
         fileName: 'clip.mp3',
         mimeType: 'audio/mpeg',
         name: 'My Character',
+        normalizeVolume: true,
+        removeBackgroundNoise: true,
         text: '试听一句',
       }),
       { metadata: { trigger: 'tts' }, user: 'u1' },

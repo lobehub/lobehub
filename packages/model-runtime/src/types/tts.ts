@@ -67,6 +67,10 @@ export interface CloneVoicePayload {
   model?: string;
   /** Human-readable name for the cloned voice. */
   name: string;
+  /** Request upstream loudness normalization when supported (e.g. MiniMax `need_volume_normalization`). */
+  normalizeVolume?: boolean;
+  /** Request upstream noise reduction when supported (e.g. MiniMax `need_noise_reduction`, ElevenLabs `remove_background_noise`). */
+  removeBackgroundNoise?: boolean;
   /** Optional transcript or preview text for providers that support it. */
   text?: string;
   /** Optional caller-chosen voice id for providers that accept one (e.g. MiniMax). */

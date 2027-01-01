@@ -66,8 +66,12 @@ const cloneVoiceInput = z.object({
   model: z.string().min(1).optional(),
   /** Human-readable name for the cloned voice. */
   name: z.string().trim().min(1).max(100),
+  /** Request upstream loudness normalization when supported (e.g. MiniMax). */
+  normalizeVolume: z.boolean().optional(),
   /** Target provider (e.g. `minimax`, `fishaudio`, `elevenlabs`). */
   provider: z.string().min(1).optional(),
+  /** Request upstream noise reduction when supported (MiniMax / ElevenLabs). */
+  removeBackgroundNoise: z.boolean().optional(),
   /** Optional transcript or preview text for providers that support it. */
   text: z.string().max(1000).optional(),
   /** Optional custom voice id for providers that accept one (e.g. MiniMax). */
@@ -93,8 +97,7 @@ const rethrowTTSError = (error: unknown, provider?: string): never => {
         data: { errorType: error.errorType, provider },
         detail: error.detail,
       },
-      code:
-        error.errorType === 'RateLimitExceeded' ? 'TOO_MANY_REQUESTS' : 'INTERNAL_SERVER_ERROR',
+      code: error.errorType === 'RateLimitExceeded' ? 'TOO_MANY_REQUESTS' : 'INTERNAL_SERVER_ERROR',
       message: error.message,
     });
   }
@@ -141,7 +144,9 @@ export const ttsRouter = router({
           mimeType: input.mimeType,
           model: target.model,
           name: input.name,
+          normalizeVolume: input.normalizeVolume,
           provider: target.provider,
+          removeBackgroundNoise: input.removeBackgroundNoise,
           text: input.text,
           voiceId: input.voiceId,
         });
