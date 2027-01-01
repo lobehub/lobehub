@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderMainShell } from './shells';
 
-vi.mock('@/libs/i18n/serverTranslation', () => ({
-  translation: async () => ({ t: (key: string) => key }),
-}));
 vi.mock('@/server/globalConfig/getServerAuthConfig', () => ({ getServerAuthConfig: vi.fn() }));
 vi.mock('./serverConfig', () => ({ buildMainSpaConfig: async () => ({ featureFlags: {} }) }));
 afterEach(() => {
@@ -25,13 +22,13 @@ describe('main SPA document', () => {
             '<html><head><!--SEO_META--><script>window.__SERVER_CONFIG__ = undefined; /* SERVER_CONFIG */</script></head><body></body></html>',
           ),
       );
-      const render = async (userId: string) => {
+      const render = async (userId: string, locale = 'en-US') => {
         const legacyOptions = {
           bootstrap: Promise.resolve({
             userState: { userId, settings: { keyVaults: 'test-vault' } },
           }),
           isMobile,
-          locale: 'en-US',
+          locale,
         };
         const response = await renderMainShell(legacyOptions);
         expect(response.headers.get('cache-control')).toBe('private, no-store');
@@ -39,6 +36,10 @@ describe('main SPA document', () => {
       };
       const page = await render('alice');
       expect(page).toBe(await render('bob'));
+      if (!isMobile) {
+        expect(page).toContain('How can I help?');
+        expect(await render('alice', 'zh-CN')).toContain('重新加载将清空草稿，继续吗？');
+      }
       expect(page).not.toMatch(/alice|test-vault|__SPA_BOOTSTRAP__/);
       expect(page).toContain('"isMobile":' + isMobile);
     },

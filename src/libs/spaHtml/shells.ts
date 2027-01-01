@@ -46,6 +46,7 @@ const brandCardMeta = async (locale: string, ogType: 'article' | 'website') => {
       `<meta name="twitter:image" content="${OG_URL}" />`,
       `<meta name="twitter:site" content="${twitterSite()}" />`,
     ],
+    t,
     title,
   };
 };
@@ -65,7 +66,7 @@ export const renderMainShell = async ({
           : requireTemplate(templates.desktopHtmlTemplate, 'desktopHtmlTemplate'),
       );
 
-  const { description, metas, title } = await brandCardMeta(locale, 'website');
+  const { description, metas, t, title } = await brandCardMeta(locale, 'website');
   const seoMeta = [
     `<title>${title}</title>`,
     `<meta name="description" content="${description}" />`,
@@ -77,7 +78,21 @@ export const renderMainShell = async ({
 
   const serverConfig: SPAServerConfig = { ...(await buildMainSpaConfig()), isMobile };
 
-  const response = renderSpaHtml(template, { seoMeta, serverConfig });
+  // Resolve public copy with the shell's locale before scripts or styles load.
+  const homeDraft = isMobile
+    ? undefined
+    : {
+        connecting: t('homeDraft.connecting'),
+        discard: t('homeDraft.discard'),
+        failed: t('homeDraft.failed'),
+        placeholder: t('homeDraft.placeholder'),
+        retry: t('homeDraft.retry'),
+        slow: t('homeDraft.slow'),
+      };
+  const response = renderSpaHtml(template, {
+    seoMeta,
+    serverConfig: { ...serverConfig, homeDraft },
+  });
   response.headers.set('Cache-Control', 'private, no-store');
   return response;
 };

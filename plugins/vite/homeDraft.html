@@ -87,23 +87,28 @@
     var input = document.getElementById('home-draft');
     var status = shell.querySelector('[role=status]');
     var retry = shell.querySelector('button');
-    var zh = root.lang.startsWith('zh');
-    input.placeholder = zh ? '有什么可以帮你的？' : 'How can I help?';
+    var copy = (window.__SERVER_CONFIG__ && window.__SERVER_CONFIG__.homeDraft) || __HOME_COPY__;
+    input.placeholder = copy.placeholder;
     input.setAttribute('aria-label', input.placeholder);
     input.addEventListener('compositionstart', function () { input.dataset.composing = 'true'; });
     input.addEventListener('compositionend', function () { delete input.dataset.composing; });
     input.focus({ preventScroll: true });
-    status.textContent = zh ? '正在连接' : 'Connecting';
-    retry.textContent = zh ? '重试' : 'Retry';
+    status.textContent = copy.connecting;
+    retry.textContent = copy.retry;
     retry.onclick = function () {
       if (!shell.dispatchEvent(new Event('retry', { cancelable: true }))) return;
-      if (!input.value || confirm(zh ? '重新加载将清空草稿，继续吗？' : 'Reload and discard this draft?')) location.reload();
+      if (!input.value || confirm(copy.discard)) location.reload();
     };
     var deadline = setTimeout(function () {
       if (!shell.isConnected) return;
-      status.textContent = zh ? '连接较慢，可以继续输入' : 'Slow connection. You can keep typing.';
+      status.textContent = copy.slow;
       retry.hidden = false;
     }, 10000);
+    shell.addEventListener('loaderror', function () {
+      clearTimeout(deadline);
+      status.textContent = copy.failed;
+      retry.hidden = false;
+    });
     shell.addEventListener('dismiss', function () { clearTimeout(deadline); }, { once: true });
   })();
 </script>

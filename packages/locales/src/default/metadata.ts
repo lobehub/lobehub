@@ -22,6 +22,12 @@ export default {
   'discover.providers.title': 'Provider Marketplace',
   'discover.search': 'Search',
   'discover.title': 'Marketplace',
+  'homeDraft.connecting': 'Connecting',
+  'homeDraft.discard': 'Reload and discard this draft?',
+  'homeDraft.failed': 'Home couldn’t load. Copy your draft before reloading.',
+  'homeDraft.placeholder': 'How can I help?',
+  'homeDraft.retry': 'Retry',
+  'homeDraft.slow': 'Slow connection. You can keep typing.',
   'image.description':
     '{{appName}} brings you the best experience with GPT Image, Flux, Midjourney, and Stable Diffusion',
   'image.title': 'AI art',

@@ -6,6 +6,7 @@ import {
   closeHomeDraft,
   followHomeRedirect,
   matchesHomeDraft,
+  recoverHomeDraft,
   releaseHomeDraft,
 } from '@/spa/homeDraft';
 
@@ -53,6 +54,23 @@ describe('Web Home composer handoff', () => {
     expect(input.value).toBe('');
     expect(input.isConnected).toBe(false);
     expect(document.getElementById('root')!.inert).toBe(false);
+    detach?.();
+  });
+
+  it('keeps unsent text available for recovery when a loader fails during handoff', () => {
+    const { detach, input, text } = mountEditor();
+    const recover = vi.fn();
+    document.getElementById('home-start')!.addEventListener('loaderror', recover);
+    releaseHomeDraft();
+    recoverHomeDraft();
+    releaseHomeDraft();
+    vi.advanceTimersByTime(40);
+    expect(recover).toHaveBeenCalledOnce();
+    expect(input.isConnected).toBe(true);
+    expect(input.value).toBe('unfinished');
+    expect(text()).toBe('');
+    closeHomeDraft();
+    expect(input.value).toBe('');
     detach?.();
   });
 

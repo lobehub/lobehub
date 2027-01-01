@@ -9,7 +9,7 @@ import { createAppRouter } from '@/utils/router';
 
 import BootShell from './BootShell';
 import { isMainLayoutLocation } from './BootShell/routeScope';
-import { closeHomeDraft, matchesHomeDraft } from './homeDraft';
+import { closeHomeDraft, matchesHomeDraft, recoverHomeDraft } from './homeDraft';
 import { startAppInitialization } from './initialize/bootstrap';
 import { desktopRoutes } from './router/desktopRouter.config';
 import { createSPARoot } from './runtime';
@@ -29,11 +29,12 @@ if (homeStart) {
   const unsubscribe = router.subscribe(({ location, errors }) => {
     if (
       !homeStart.isConnected ||
-      errors ||
       !matchesHomeDraft(homeStart, location.pathname) ||
       new URLSearchParams(location.search).get('view') === 'team'
     ) {
       closeHomeDraft();
+    } else if (errors) {
+      recoverHomeDraft();
     }
   });
   homeStart.addEventListener('dismiss', unsubscribe, { once: true });
@@ -45,7 +46,7 @@ if (homeStart) {
 const showBootShell = isMainLayoutLocation(desktopRoutes, window.location.pathname, basename);
 
 createSPARoot(document.getElementById('root')!).render(
-  <BootErrorBoundary onError={closeHomeDraft}>
+  <BootErrorBoundary maxBootReloads={homeStart ? 0 : undefined} onError={recoverHomeDraft}>
     <NextThemeProvider>
       {showBootShell && <BootShell />}
       <RouterProvider router={router} />

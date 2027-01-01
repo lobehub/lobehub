@@ -11,6 +11,16 @@ export const closeHomeDraft = () => {
   if (root) root.inert = false;
 };
 
+// Keep the only copy available for selection and guarded reload. A pending
+// editor must not claim it after the route has failed.
+export const recoverHomeDraft = () => {
+  const shell = document.getElementById('home-start');
+  if (!shell) return;
+  delete shell.dataset.ready;
+  shell.dataset.failed = 'true';
+  shell.dispatchEvent(new Event('loaderror'));
+};
+
 export const releaseHomeDraft = () => {
   const shell = document.getElementById('home-start');
   if (!shell) return;
@@ -18,6 +28,7 @@ export const releaseHomeDraft = () => {
     closeHomeDraft();
     return;
   }
+  if (shell.dataset.failed) return;
   shell.dataset.ready = 'true';
   shell.dispatchEvent(new Event('ready'));
   return () => {
