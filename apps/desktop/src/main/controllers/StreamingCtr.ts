@@ -355,6 +355,52 @@ export default class StreamingCtr extends ControllerModule {
     return { revoked: this.streaming.unattendedViewers.revoke(params.deviceId) };
   }
 
+  /**
+   * Pairing for unattended access (see streaming/sessions/pairing): which devices may view this
+   * computer without asking (`viewers`), and which computers this device may view that way
+   * (`hosts`), by device id.
+   */
+  @IpcMethod()
+  async getPairingStatus(): Promise<{ hosts: string[]; viewers: string[] }> {
+    return {
+      hosts: Object.keys(this.streaming.allViewerCredentials()),
+      viewers: this.streaming.unattendedViewers.list().map((viewer) => viewer.deviceId),
+    };
+  }
+
+  /** Pairs this device with `deviceId`, so it may view that computer later with nobody there. */
+  @IpcMethod()
+  async pairDevice(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    return this.streaming.pairing.pairWith(params.deviceId);
+  }
+
+  /** Asks `deviceId` to pair with this computer; the answer is asked in this window. */
+  @IpcMethod()
+  async invitePairing(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    return this.streaming.pairing.invite(params.deviceId);
+  }
+
+  @IpcMethod()
+  async answerPairing(params: { choice: 'allow' | 'deny'; requestId: number }) {
+    this.streaming.pairing.answer(params.requestId, params.choice);
+  }
+
+  @IpcMethod()
+  async cancelPairing(params: { sessionId: string }) {
+    this.streaming.pairing.cancel(params.sessionId);
+  }
+
+  /** Whether the account's devices open this Mac's Simulators without asking (default on). */
+  @IpcMethod()
+  async getSimulatorTrust(): Promise<boolean> {
+    return this.app.storeManager.get('streamingSimulatorsTrustAccount', true);
+  }
+
+  @IpcMethod()
+  async setSimulatorTrust(params: { enabled: boolean }) {
+    this.app.storeManager.set('streamingSimulatorsTrustAccount', params.enabled);
+  }
+
   /** M0 harness: stream a local Simulator to a viewer window over localhost. */
   @IpcMethod()
   async openLoopbackViewer(params: { probe?: boolean; udid: string }): Promise<void> {

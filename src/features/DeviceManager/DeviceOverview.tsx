@@ -45,9 +45,9 @@ import { useTranslation } from 'react-i18next';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
 import HostPermissionsButton from '@/features/DeviceStreaming/HostPermissionsButton';
+import UnattendedAccess from '@/features/DeviceStreaming/Pairing/UnattendedAccess';
 import RemoteControlRow from '@/features/DeviceStreaming/RemoteControl/RemoteControlRow';
 import { useRemoteControlStatus } from '@/features/DeviceStreaming/RemoteControl/useRemoteControlStatus';
-import UnattendedViewers from '@/features/DeviceStreaming/UnattendedViewers';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
 import { useUserStore } from '@/store/user';
@@ -293,14 +293,14 @@ const KeepAwakeCard = () => {
   );
 };
 
-/** This PC's "Always allow" viewers, while Windows remote control is on. */
+/** This PC's unattended access, while Windows remote control is on. */
 const WindowsUnattendedViewersCard = ({ rowClassName }: { rowClassName: string }) => {
   const { t } = useTranslation('device');
   const { data } = useRemoteControlStatus();
   if (!data?.supported || data.state !== 'running') return null;
   return (
-    <DetailCard icon={ScreenShareIcon} padded={false} title={t('streaming.unattended.titlePc')}>
-      <UnattendedViewers rowClassName={rowClassName} />
+    <DetailCard icon={ScreenShareIcon} padded={false} title={t('streaming.access.title')}>
+      <UnattendedAccess rowClassName={rowClassName} />
     </DetailCard>
   );
 };
@@ -547,15 +547,15 @@ const DeviceOverview = ({
 
       {isDesktop && isCurrent && <KeepAwakeCard />}
 
-      {/* This Mac's "Always allow" viewers for desktop streaming; only a Mac publishes. */}
+      {/* This Mac's unattended access: paired devices view it without asking. */}
       {isDesktop && isCurrent && isMacOS() && (
         <DetailCard
           extra={<HostPermissionsButton />}
           icon={ScreenShareIcon}
           padded={false}
-          title={tDevice('streaming.unattended.title')}
+          title={tDevice('streaming.access.title')}
         >
-          <UnattendedViewers rowClassName={styles.row} />
+          <UnattendedAccess rowClassName={styles.row} />
         </DetailCard>
       )}
       {isDesktop && isCurrent && !isMacOS() && (

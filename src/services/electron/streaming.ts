@@ -100,6 +100,37 @@ class ElectronStreamingService {
     return this.ipc.streaming.revokeUnattendedViewer({ deviceId });
   }
 
+  /** `viewers`: devices that may view this computer unattended; `hosts`: computers this one may. */
+  getPairingStatus(): Promise<{ hosts: string[]; viewers: string[] }> {
+    return this.ipc.streaming.getPairingStatus();
+  }
+
+  /** Pairs this device with `deviceId`; the steps arrive as `streamPairingChanged`. */
+  pairDevice(deviceId: string): Promise<{ sessionId: string }> {
+    return this.ipc.streaming.pairDevice({ deviceId });
+  }
+
+  /** Asks `deviceId` to pair with this computer; the steps arrive as `streamPairingChanged`. */
+  invitePairing(deviceId: string): Promise<{ sessionId: string }> {
+    return this.ipc.streaming.invitePairing({ deviceId });
+  }
+
+  answerPairing(requestId: number, choice: 'allow' | 'deny') {
+    return this.ipc.streaming.answerPairing({ choice, requestId });
+  }
+
+  cancelPairing(sessionId: string) {
+    return this.ipc.streaming.cancelPairing({ sessionId });
+  }
+
+  getSimulatorTrust(): Promise<boolean> {
+    return this.ipc.streaming.getSimulatorTrust();
+  }
+
+  setSimulatorTrust(enabled: boolean) {
+    return this.ipc.streaming.setSimulatorTrust({ enabled });
+  }
+
   getRemoteControlStatus(): Promise<RemoteControlStatus> {
     return this.ipc.streaming.getRemoteControlStatus();
   }

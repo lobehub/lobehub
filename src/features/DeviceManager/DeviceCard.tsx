@@ -37,6 +37,7 @@ import type { WorkspaceAdminCloudDeviceGovernance } from '@/business/client/hook
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
+import PairingTag from '@/features/DeviceStreaming/Pairing/PairingTag';
 import { useRemoteView } from '@/features/DeviceStreaming/useRemoteView';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { deviceService } from '@/services/device';
@@ -572,6 +573,7 @@ const DeviceCard = memo<DeviceCardProps>(
                     {t('devices.currentBadge')}
                   </Tag>
                 )}
+                <PairingTag device={device} isCurrent={isCurrent} />
                 {device.scope === 'workspace' && device.sharedFromPersonal && (
                   // Member-shared machine (vs directly enrolled infra) — mirrors the
                   // "Shared by {name}" tag on workspace connectors/credentials.
