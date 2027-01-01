@@ -8,7 +8,7 @@ import { defineConfig } from '@lobehub/oxlint-config';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { readLegacyFiles, readPlainCssImporters } from '.';
-import { stylexMigrationOverrides } from './oxlint.mjs';
+import { escapeGlob, stylexMigrationOverrides } from './oxlint.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const oxlintBin = path.join(repoRoot, 'node_modules/.bin/oxlint');
@@ -48,13 +48,15 @@ describe('stylex-migration/no-emotion-styles config', () => {
     rmSync(dir, { force: true, recursive: true });
   });
 
-  it('exempts every legacy file, including route segments read as glob syntax', () => {
-    const legacy = readLegacyFiles();
-    const globLike = legacy.filter((file) => /[()[\]]/.test(file));
-    expect(globLike.length).toBeGreaterThan(0);
-
-    expect([...lintFiles(legacy)]).toEqual([]);
+  it('exempts every legacy file', () => {
+    expect([...lintFiles(readLegacyFiles())]).toEqual([]);
   }, 120_000);
+
+  it('escapes route segments so a listed route file is matched literally', () => {
+    expect(escapeGlob('src/routes/(main)/eval/bench/[benchmarkId]/index.tsx')).toBe(
+      String.raw`src/routes/\(main\)/eval/bench/\[benchmarkId\]/index.tsx`,
+    );
+  });
 
   it('applies to new source files and skips tests', () => {
     const reported = lintFiles([
