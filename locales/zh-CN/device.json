@@ -284,6 +284,7 @@
   "streaming.menu.hide": "隐藏 {{name}}",
   "streaming.menu.hideOthers": "隐藏其他",
   "streaming.menu.hideToolbar": "隐藏工具栏",
+  "streaming.menu.keepDock": "始终显示程序坞",
   "streaming.menu.minimize": "最小化",
   "streaming.menu.missionControl": "调度中心",
   "streaming.menu.nextSpace": "右侧空间",

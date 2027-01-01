@@ -178,7 +178,9 @@ describe('HeterogeneousAgentService.heteroIngest — credentials in output', () 
     expect(mocks.onAgentOutputSecretsDetected).toHaveBeenCalledWith({
       agentType: 'antigravity',
       operationId: 'op-2',
-      secrets: [{ fingerprint: fingerprintSecret(googleRefresh), kind: 'google-oauth-refresh-token' }],
+      secrets: [
+        { fingerprint: fingerprintSecret(googleRefresh), kind: 'google-oauth-refresh-token' },
+      ],
       topicId: 'tpc-1',
       userId: 'user-1',
       workspaceId: 'ws-1',

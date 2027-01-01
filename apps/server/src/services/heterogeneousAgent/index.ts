@@ -297,9 +297,7 @@ export class HeterogeneousAgentService {
   }
 
   /** Hand high-risk behavior / upstream account-risk signals to the deployment, after the response. */
-  private reportRunAnomalies(
-    detection: Omit<AgentRunAnomalyDetection, 'userId' | 'workspaceId'>,
-  ) {
+  private reportRunAnomalies(detection: Omit<AgentRunAnomalyDetection, 'userId' | 'workspaceId'>) {
     log(
       'heteroIngest: detected %d anomaly signal(s) op=%s',
       detection.anomalies.length,

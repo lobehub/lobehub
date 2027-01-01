@@ -32,6 +32,8 @@ public struct DesktopPublisherOptions: Sendable {
   /// Drops saved files at a global point, as dragging them there would; nil keeps them in Downloads.
   public var place: (@Sendable (_ files: [URL], _ point: CGPoint) async -> DropOutcome)?
   public var reveal: @Sendable (URL) -> Void = { file in NSWorkspaceReveal(file) }
+  /// Shows this Mac's Dock although it hides by itself, or puts that back; nil where it cannot.
+  public var showDock: (@Sendable (Bool) -> Void)?
   /// The plan's file limit while the session goes through the relay.
   public var relayFileBytes: Int?
   /// The titles of the windows streamed on their own, whenever they change (the menu bar lists them).
@@ -108,6 +110,9 @@ public final class DesktopPublisher: @unchecked Sendable {
     guardian.onUnlocked = { [weak self] in self?.resumeAfterLock() }
     return guardian
   }()
+  /// The viewer's switch for the Dock, and what the option was last told.
+  private var dockWanted = false
+  private var dockShown = false
   /// The display whose capture the lock stopped, opened again at unlock.
   private var stoppedByLock: StreamSource?
   /// What the clipboard and files queues may know of the control queue's state.
@@ -189,6 +194,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       closed = true
       generation += 1
       closeActive()
+      updateDock()
     phoneWatch?.cancel()
       menuWatch?.stop()
       windowStreams.closeAll()
@@ -213,6 +219,9 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .select(selection): select(selection.source)
     case .listWindows: sendWindows()
     case let .hinge(hinge): active?.device?.hinge(hinge.angle)
+    case let .showDock(choice):
+      dockWanted = choice.enabled
+      updateDock()
     case let .quality(next): setQuality(next)
     case let .audio(choice):
       audioChoice = choice.enabled
@@ -362,6 +371,7 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   func openNow(_ source: StreamSource) {
     closeActive()
+    defer { updateDock() }
     do {
       activate(try open(source))
     } catch let failure as SourceFailure {
@@ -390,6 +400,16 @@ public final class DesktopPublisher: @unchecked Sendable {
     access.deviceClipboard = next.clipboard
     announce(next.source)
     activateExtras(next.source)
+    updateDock()
+  }
+
+  /// Only for a viewer that controls the whole desktop: one window, a Simulator or a phone has no
+  /// Dock to reach. Between two sources (closeActive) it stays as it is, so it does not slide twice.
+  private func updateDock() {
+    let show = dockWanted && !closed && desktopAllowed && active?.source.kind == .display && active?.input != nil
+    guard show != dockShown else { return }
+    dockShown = show
+    options.showDock?(show)
   }
 
   private struct SourceFailure: Error { var code: String; var message: String }
@@ -498,8 +518,9 @@ public final class DesktopPublisher: @unchecked Sendable {
       select(.display)
       return
     }
-    // Input goes with the picture: nothing reaches a Mac the viewer cannot see.
+    // Input goes with the picture: nothing reaches a Mac the viewer cannot see. So does the Dock.
     closeActive()
+    updateDock()
     // macOS 27 stops a display's capture when the Mac locks. The viewer hears about the lock (and can
     // unlock it); the picture comes back at the unlock instead of ending here.
     let current = generation

@@ -161,10 +161,7 @@ const errorTextOf = (error: Record<string, unknown>): string => {
   return parts.join(' | ');
 };
 
-const addUnique = (
-  found: Map<string, AgentRunAnomaly>,
-  anomaly: AgentRunAnomaly,
-) => {
+const addUnique = (found: Map<string, AgentRunAnomaly>, anomaly: AgentRunAnomaly) => {
   const key = `${anomaly.kind}:${anomaly.reason}:${anomaly.toolName ?? ''}`;
   if (!found.has(key)) found.set(key, anomaly);
 };

@@ -117,8 +117,7 @@ export const isPathInsideAgentCredentialRoot = async (
       ({ real: realProtected, resolved: resolvedProtected }) =>
         contains(resolvedProtected, candidate) ||
         contains(realProtected, candidate) ||
-        (subtree &&
-          (contains(candidate, resolvedProtected) || contains(candidate, realProtected))),
+        (subtree && (contains(candidate, resolvedProtected) || contains(candidate, realProtected))),
     ),
   );
 };

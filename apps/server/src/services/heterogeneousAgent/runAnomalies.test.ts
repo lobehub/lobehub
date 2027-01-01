@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { detectAgentRunAnomalies, detectFinishErrorAnomalies } from './runAnomalies';
 
-const makeEvent = (type: AgentStreamEvent['type'], data: Record<string, unknown>): AgentStreamEvent => ({
+const makeEvent = (
+  type: AgentStreamEvent['type'],
+  data: Record<string, unknown>,
+): AgentStreamEvent => ({
   data,
   operationId: 'op-1',
   stepIndex: 0,
@@ -87,7 +90,9 @@ describe('detectAgentRunAnomalies', () => {
   it('flags upstream ban, policy violation, and revoked token errors', () => {
     const events = [
       makeEvent('error', {
-        body: { stderr: 'oauth2: cannot fetch token: invalid_grant (Token has been expired or revoked)' },
+        body: {
+          stderr: 'oauth2: cannot fetch token: invalid_grant (Token has been expired or revoked)',
+        },
         message: 'Antigravity authentication failed',
       }),
       makeEvent('error', {

@@ -69,6 +69,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   var rdpDragOutsInFlight: [Int: RdpDragOutState] = [:]
   /// The Mac's sources said it sends files dragged out of its picture.
   var hostDragsOut = false
+  /// The Mac's sources said it can keep its Dock shown.
+  var hostKeepsDock = false
   var pasteboardChange = 0
   let link: ViewerLinkClient
   let deviceId: String
@@ -309,6 +311,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     send(hello)
     let quality = qualityStore.read()
     bar.quality = quality
+    if keepsDock { send(["type": "show-dock", "enabled": true]) }
     if quality != StreamQuality() { send(["type": "quality"].merging(Self.json(quality)) { a, _ in a }) }
   }
 
@@ -323,6 +326,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       rdpFrameRate.supported = sources.rdpFrameRate == true
       hostDragsOut = sources.dragOut == true
       updateHostDragOut()
+      hostKeepsDock = sources.dock == true
       toolbar.show(sources: sources)
       bar.sources = .init(quality: sources.quality, scale: sources.scale, files: sources.files, windows: sources.windows)
       view.acceptsFiles = bar.takesFiles

@@ -6,10 +6,7 @@
  * through `@/business/server/agentRunAnomalies` to keep dispute evidence.
  */
 
-export type AgentRunAnomalyKind =
-  | 'credential_access'
-  | 'proxy_or_tunnel'
-  | 'upstream_account_risk';
+export type AgentRunAnomalyKind = 'credential_access' | 'proxy_or_tunnel' | 'upstream_account_risk';
 
 export interface AgentRunAnomaly {
   kind: AgentRunAnomalyKind;
