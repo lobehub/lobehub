@@ -43,11 +43,12 @@ private func file() -> String { NSTemporaryDirectory() + "dock-" + UUID().uuidSt
   #expect(dock.sets.isEmpty)
 }
 
+// Taking a lock just let go waits: a process another test is starting holds its copy until exec.
 @Test func aLoanItsProcessNeverEndedIsSettledByTheNextOne() throws {
   let dock = FakeDock(hides: true), path = file()
   do { #expect(try #require(DockLoan(file: path, dock: dock.calls, wait: false)).begin()) } // killed here
   #expect(!dock.hides)
-  try #require(DockLoan(file: path, dock: dock.calls, wait: false)).end()
+  try #require(DockLoan(file: path, dock: dock.calls, wait: true)).end()
   #expect(dock.hides)
 }
 
@@ -55,7 +56,7 @@ private func file() -> String { NSTemporaryDirectory() + "dock-" + UUID().uuidSt
   let dock = FakeDock(hides: true), path = file()
   do { #expect(try #require(DockLoan(file: path, dock: dock.calls, wait: false)).begin()) }
   // The Dock is shown now, which is not the person's setting.
-  let next = try #require(DockLoan(file: path, dock: dock.calls, wait: false))
+  let next = try #require(DockLoan(file: path, dock: dock.calls, wait: true))
   #expect(next.begin())
   next.end()
   #expect(dock.hides)
