@@ -1,4 +1,7 @@
-import { type PropsWithChildren, type ReactNode } from 'react';
+import { type PropsWithChildren, type ReactNode, useLayoutEffect } from 'react';
+
+import { releaseHomeDraft } from '@/spa/homeDraft';
+import { useUserStore } from '@/store/user';
 
 export interface WorkspaceContextSlotProps extends PropsWithChildren {
   /**
@@ -10,5 +13,9 @@ export interface WorkspaceContextSlotProps extends PropsWithChildren {
 }
 
 export default function WorkspaceContextSlot({ children }: WorkspaceContextSlotProps) {
+  const ready = useUserStore((s) => s.isLoaded && s.isSignedIn && s.isUserStateInit);
+  useLayoutEffect(() => {
+    if (ready) return releaseHomeDraft();
+  }, [ready]);
   return children;
 }

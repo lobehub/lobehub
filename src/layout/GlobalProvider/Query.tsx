@@ -5,6 +5,7 @@ import type { PropsWithChildren } from 'react';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
 import { mutate } from '@/libs/swr';
+import { isCurrentAccountKey } from '@/libs/swr/accountKey';
 import { useCacheScope } from '@/libs/swr/useCacheScope';
 import { lambdaQuery, lambdaQueryClient } from '@/libs/trpc/client';
 
@@ -20,18 +21,20 @@ const QueryProvider = ({ children }: PropsWithChildren) => {
   // No SWR cache provider: SWR keeps request state in its default in-memory
   // cache and persists nothing (server data the UI paints lives in replicas,
   // `@/libs/replica`). Keys embed the workspace (`augmentKey`) but never the
-  // user, so on a scope change (sign-in, account or workspace switch) drop
-  // every cached value and revalidate the mounted consumers: none keeps
-  // rendering the previous scope's data.
+  // user, so invalidate them across either boundary. The workspace list
+  // itself is keyed by account and drives this transition. Revalidating it
+  // again on activation can hold up an unrelated batch of startup queries.
   const scope = useCacheScope();
   const lastScope = useRef(scope);
   useLayoutEffect(() => {
     if (lastScope.current === scope) return;
 
     lastScope.current = scope;
-    void mutate(() => true, undefined, { revalidate: true }).catch((error) => {
-      console.error('[SWR] failed to reset the cache on scope change', error);
-    });
+    void mutate((key) => !isCurrentAccountKey(key, scope), undefined, { revalidate: true }).catch(
+      (error) => {
+        console.error('[SWR] failed to reset the cache on scope change', error);
+      },
+    );
   }, [scope]);
 
   return (

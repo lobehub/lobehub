@@ -39,11 +39,19 @@ function isAlreadyNotified(error: unknown): boolean {
   return false;
 }
 
+// The Home composer is usable before its editor chunk arrives. An automatic
+// reload here would erase the only copy of a draft, even on a handled import.
+const hasHomeDraft = () =>
+  !!(
+    document.querySelector<HTMLTextAreaElement>('#home-draft')?.value ||
+    document.querySelector<HTMLTextAreaElement>('textarea[data-home-draft]')?.value
+  );
+
 /**
  * Reload immediately on the first chunk error, then delay subsequent attempts.
  */
 export function notifyChunkError(error?: unknown): void {
-  if (isAlreadyNotified(error)) return;
+  if (isAlreadyNotified(error) || hasHomeDraft()) return;
 
   // Persist the first attempt so subsequent failures show the update toast
   // for five seconds before retrying the reload.
@@ -54,7 +62,10 @@ export function notifyChunkError(error?: unknown): void {
     });
     if (!reloadScheduled) {
       reloadScheduled = true;
-      window.setTimeout(() => window.location.reload(), 5000);
+      window.setTimeout(() => {
+        reloadScheduled = false;
+        if (!hasHomeDraft()) window.location.reload();
+      }, 5000);
     }
     return;
   }

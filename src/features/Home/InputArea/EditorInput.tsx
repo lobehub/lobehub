@@ -32,6 +32,7 @@ import { densityVars } from '@/styles/densityVars';
 import { useFocusHomeComposer } from '../composerFocus';
 import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
+import { attachHomeDraft } from './homeDraft';
 import { resolveHomeWorkingDirectoryState } from './resolveHomeWorkingDirectoryState';
 
 // Home starts a new conversation, so its `+` carries only the rows that act on
@@ -173,6 +174,10 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
     const editorRef = useRef<ChatInputEditor | null>(null);
     const [mountedEditor, setMountedEditor] = useState<ChatInputEditor | null>(null);
     useFocusHomeComposer(editorRef);
+    useEffect(() => {
+      const editor = mountedEditor?.instance?.getLexicalEditor();
+      if (editor) return attachHomeDraft(editor);
+    }, [mountedEditor]);
 
     const inputActiveMode = useHomeStore((s) => s.inputActiveMode);
     const {

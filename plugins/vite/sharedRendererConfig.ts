@@ -4,6 +4,7 @@ import type { BuildOptions, ModulePreloadOptions, Plugin } from 'vite';
 import { canvasRuntime } from './canvasRuntime';
 import { viteCompletionSounds } from './completionSounds';
 import { highlighterFallback } from './highlighterFallback';
+import { addHomeDraft } from './homeDraft';
 import { lobeIconImports } from './lobeIconImports';
 import { lobeUiImports } from './lobeUiImports';
 import { viteMarkdownImport } from './markdownImport';
@@ -512,10 +513,18 @@ interface SharedRendererOptions {
   platform: Platform;
   stylexOverlaySrcDirs?: string[];
   tsconfigPaths?: boolean;
+  workspaceHome?: boolean;
 }
 
 export function sharedRendererPlugins(options: SharedRendererOptions) {
   return [
+    options.platform === 'web' && {
+      name: 'lobe-home-draft',
+      transformIndexHtml: {
+        order: 'post' as const,
+        handler: (html: string) => addHomeDraft(html, options.workspaceHome),
+      },
+    },
     canvasRuntime(),
     viteCompletionSounds(),
     highlighterFallback(),

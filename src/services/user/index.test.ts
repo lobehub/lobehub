@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SPABootstrap } from '@/types/spaServerConfig';
 import { testService } from '~test-utils';
 
 import { UserService, userService } from './index';
@@ -153,30 +152,16 @@ describe('UserService', () => {
       expect(query).toHaveBeenCalledTimes(2);
     });
 
-    it('answers the first call from the server-rendered bootstrap', async () => {
-      const bootState = {
-        preference: {},
-        settings: {},
-        userId: 'user-1',
-      } as SPABootstrap['userState'];
-      window.__SPA_BOOTSTRAP__ = {
-        globalConfig: {} as SPABootstrap['globalConfig'],
-        userState: bootState,
-      };
-      // The page bootstrap is read once per module instance: load a fresh one after setting it.
-      vi.resetModules();
-      const { userService: freshService } = await import('./index');
-      const query = mockLambdaClient.user.getUserState.query;
-      query.mockClear();
-
-      await expect(freshService.getUserState()).resolves.toBe(bootState);
-      expect(query).not.toHaveBeenCalled();
-
-      query.mockResolvedValueOnce({ preference: {}, settings: {} });
-      await freshService.getUserState();
-      expect(query).toHaveBeenCalledTimes(1);
-
-      delete window.__SPA_BOOTSTRAP__;
+    it('reads the current session even when stale HTML contains a different user', async () => {
+      vi.stubGlobal('__SPA_BOOTSTRAP__', { userState: { userId: 'other-user' } });
+      try {
+        vi.resetModules();
+        const { userService: freshService } = await import('./index');
+        mockLambdaClient.user.getUserState.query.mockResolvedValueOnce({ userId: 'current-user' });
+        await expect(freshService.getUserState()).resolves.toEqual({ userId: 'current-user' });
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 

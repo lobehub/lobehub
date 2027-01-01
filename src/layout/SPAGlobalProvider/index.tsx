@@ -38,11 +38,6 @@ import Locale from './Locale';
 
 registerNativeContextMenuInterceptor();
 
-// Read before the first render: the server already verified this session, so
-// the user-state request starts on mount instead of after the session check.
-const spaBootstrap = typeof window === 'undefined' ? undefined : window.__SPA_BOOTSTRAP__;
-if (spaBootstrap) useUserStore.getState().adoptBootstrapIdentity(spaBootstrap.userState.userId);
-
 const DevDock = lazy(() => import('@/features/DevDock'));
 const ImperativeMountHost = lazy(() => import('@/components/ImperativeMount'));
 const DynamicFavicon = lazy(() => import('@/layout/GlobalProvider/DynamicFavicon'));
@@ -92,12 +87,8 @@ DevDockLayout.displayName = 'DevDockLayout';
 const SPAGlobalProvider = memo<PropsWithChildren>(({ children }) => {
   const postRenderReady = usePostRenderReady();
   const serverConfig: SPAServerConfig | undefined = window.__SERVER_CONFIG__;
-  // The web renders the config into the page; desktop restores the one its last
-  // launch fetched for this user (identity comes from preload before render).
-  const [runtimeConfig] = useState(
-    () =>
-      spaBootstrap?.globalConfig ??
-      (isDesktop ? readCachedRuntimeConfig(useUserStore.getState().user?.id) : undefined),
+  const [runtimeConfig] = useState(() =>
+    isDesktop ? readCachedRuntimeConfig(useUserStore.getState().user?.id) : undefined,
   );
 
   const locale = document.documentElement.lang || 'en-US';

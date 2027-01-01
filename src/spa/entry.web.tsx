@@ -9,6 +9,7 @@ import { createAppRouter } from '@/utils/router';
 
 import BootShell from './BootShell';
 import { isMainLayoutLocation } from './BootShell/routeScope';
+import { closeHomeDraft, matchesHomeDraft } from './homeDraft';
 import { startAppInitialization } from './initialize/bootstrap';
 import { desktopRoutes } from './router/desktopRouter.config';
 import { createSPARoot } from './runtime';
@@ -23,6 +24,20 @@ const basename =
     : undefined;
 
 const router = createAppRouter(desktopRoutes, { basename });
+const homeStart = document.getElementById('home-start');
+if (homeStart) {
+  const unsubscribe = router.subscribe(({ location, errors }) => {
+    if (
+      !homeStart.isConnected ||
+      errors ||
+      !matchesHomeDraft(homeStart, location.pathname) ||
+      new URLSearchParams(location.search).get('view') === 'team'
+    ) {
+      closeHomeDraft();
+    }
+  });
+  homeStart.addEventListener('dismiss', unsubscribe, { once: true });
+}
 
 // Mounting is conditional rather than an early return inside the shell: the hook
 // also strips the static logo, and a standalone route needs that logo to stay up
@@ -30,7 +45,7 @@ const router = createAppRouter(desktopRoutes, { basename });
 const showBootShell = isMainLayoutLocation(desktopRoutes, window.location.pathname, basename);
 
 createSPARoot(document.getElementById('root')!).render(
-  <BootErrorBoundary>
+  <BootErrorBoundary onError={closeHomeDraft}>
     <NextThemeProvider>
       {showBootShell && <BootShell />}
       <RouterProvider router={router} />

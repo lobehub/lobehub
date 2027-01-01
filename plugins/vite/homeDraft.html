@@ -1,0 +1,109 @@
+<template id="home-draft-template">
+  <style>
+    #home-start {
+      position: fixed;
+      inset: 0;
+      z-index: 100001;
+      display: flex;
+      gap: 0;
+      align-items: stretch;
+      background: inherit;
+      font: 14px/1.5 system-ui, sans-serif;
+      color: #202020;
+    }
+    #home-start #loading-card {
+      align-items: center;
+      padding: 0 24px 24px;
+    }
+    #home-draft-box {
+      box-sizing: border-box;
+      width: min(100%, 880px);
+      border: 1px solid #dedede;
+      border-radius: 16px;
+      box-shadow: 0 1px 2px #00000008, 0 12px 32px #0000000a;
+      padding: 10px 8px;
+    }
+    #home-draft-box:focus-within { border-color: #969696; }
+    #home-draft {
+      display: block;
+      width: 100%;
+      height: 72px;
+      resize: none;
+      border: none;
+      padding: 0;
+      background: transparent;
+      outline: none;
+      font: inherit;
+      color: inherit;
+    }
+    #home-draft-box footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      font-size: 12px;
+      color: #707070;
+    }
+    #home-draft-box button { color: inherit; cursor: pointer; border: 0; background: transparent; text-decoration: underline; }
+    #home-draft-box svg { border-radius: 50%; background: #eee; padding: 6px; box-sizing: content-box; }
+    html[data-theme='dark'] #home-start { color: #eee; color-scheme: dark; }
+    html[data-theme='dark'] #home-draft-box { border-color: #444; }
+    html[data-theme='dark'] #home-draft-box footer { color: #aaa; }
+    html[data-theme='dark'] #home-draft-box svg { background: #333; }
+    @media (max-width: 720px) {
+      #home-start #loading-nav { display: none; }
+    }
+  </style>
+  <div id="home-draft-box">
+    <textarea id="home-draft" autocomplete="off" spellcheck="false" data-private></textarea>
+    <footer>
+      <span role="status"></span>
+      <button type="button" hidden></button>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 14V2m-5 5 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </footer>
+  </div>
+</template>
+<script>
+  (function () {
+    if (window.__SERVER_CONFIG__ && window.__SERVER_CONFIG__.isMobile) return;
+    var path = location.pathname;
+    var slug = path.replace(/^\//, '').replace(/\/$/, '');
+    if (new URLSearchParams(location.search).get('view') === 'team') return;
+    if (path !== '/' && (
+      !__WORKSPACE_HOME__ ||
+      !/^\/[a-z0-9][a-z0-9-]{1,30}[a-z0-9]\/?$/.test(path) ||
+      '__RESERVED_ROOTS__'.split(',').includes(slug)
+    )) return;
+    var root = document.documentElement;
+    var shell = document.getElementById('loading-screen');
+    if (!shell || !document.getElementById('loading-card')) return;
+    if (!root.hasAttribute('data-boot-shell')) root.setAttribute('data-boot-shell', 'expanded');
+    shell.id = 'home-start';
+    shell.dataset.path = path;
+    document.getElementById('loading-card').replaceChildren(document.getElementById('home-draft-template').content);
+    document.getElementById('root').inert = true;
+    var input = document.getElementById('home-draft');
+    var status = shell.querySelector('[role=status]');
+    var retry = shell.querySelector('button');
+    var zh = root.lang.startsWith('zh');
+    input.placeholder = zh ? '有什么可以帮你的？' : 'How can I help?';
+    input.setAttribute('aria-label', input.placeholder);
+    input.addEventListener('compositionstart', function () { input.dataset.composing = 'true'; });
+    input.addEventListener('compositionend', function () { delete input.dataset.composing; });
+    input.focus({ preventScroll: true });
+    status.textContent = zh ? '正在连接' : 'Connecting';
+    retry.textContent = zh ? '重试' : 'Retry';
+    retry.onclick = function () {
+      if (!shell.dispatchEvent(new Event('retry', { cancelable: true }))) return;
+      if (!input.value || confirm(zh ? '重新加载将清空草稿，继续吗？' : 'Reload and discard this draft?')) location.reload();
+    };
+    var deadline = setTimeout(function () {
+      if (!shell.isConnected) return;
+      status.textContent = zh ? '连接较慢，可以继续输入' : 'Slow connection. You can keep typing.';
+      retry.hidden = false;
+    }, 10000);
+    shell.addEventListener('dismiss', function () { clearTimeout(deadline); }, { once: true });
+  })();
+</script>

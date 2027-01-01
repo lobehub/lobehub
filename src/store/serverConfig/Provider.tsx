@@ -14,10 +14,7 @@ interface GlobalStoreProviderProps {
   children: ReactNode;
   featureFlags?: Partial<IFeatureFlags>;
   isMobile?: boolean;
-  /**
-   * The signed-in user's runtime config rendered into the page: the store
-   * starts initialized with it instead of waiting for `getGlobalConfig()`.
-   */
+  /** Desktop can supply its account-scoped runtime config from the previous launch. */
   runtimeConfig?: GlobalRuntimeConfig;
   segmentVariants?: string;
   serverConfig?: GlobalServerConfig;

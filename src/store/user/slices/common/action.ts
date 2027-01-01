@@ -167,25 +167,6 @@ export class CommonActionImpl {
   };
 
   /**
-   * Resolve the identity from the server-rendered bootstrap, whose session the
-   * server already verified, so the cache scope and the user-state sync do not
-   * wait for the client's session check. The bootstrap payload itself still
-   * arrives through the sync (`userService.getUserState`).
-   */
-  adoptBootstrapIdentity = (userId: string): void => {
-    const { user } = this.#get();
-    this.#set(
-      {
-        isLoaded: true,
-        isSignedIn: true,
-        user: user?.id === userId ? user : ({ id: userId } as LobeUser),
-      },
-      false,
-      n('adoptBootstrapIdentity'),
-    );
-  };
-
-  /**
    * Re-run the bootstrap fetch for the active identity. The replica owns the
    * request, so `revalidate` only matches the current scope's entry — a switch
    * that is still in flight is never answered with another identity's payload.
