@@ -1,4 +1,5 @@
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
+import { encodeToBase64 } from '@lobechat/utils/base64';
 
 import { extractCommandFileTargets } from './commandFileTargets';
 import { ComputerRuntime } from './ComputerRuntime';
@@ -634,7 +635,7 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
     if (code.length > MAX_CODE_LENGTH)
       return failed(codeTooLong(code.length, `executeCode takes up to ${MAX_CODE_LENGTH}`));
 
-    const program = spec.program(Buffer.from(code, 'utf8').toString('base64'));
+    const program = spec.program(encodeToBase64(code));
     let lastState: RunCommandState | undefined;
 
     for (const interpreter of spec.interpreters) {

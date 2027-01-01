@@ -349,4 +349,25 @@ describe('LocalSystemExecutionRuntime.executeCode', () => {
     expect(output.content).toContain('getCommandOutput');
     expect(output.state).toMatchObject({ commandId: 'shell-7', running: true });
   });
+
+  it('encodes UTF-8 snippets without relying on Node global Buffer (Electron renderer)', async () => {
+    const runCommand = vi.fn().mockResolvedValue(shellResult({ stdout: '你好 🚀\n' }));
+    const runtime = new LocalSystemExecutionRuntime(createService({ runCommand }));
+    const snippet = 'print("你好 🚀")';
+
+    vi.stubGlobal('Buffer', undefined);
+    try {
+      const output = await runtime.executeCode({
+        code: snippet,
+        description: 'Print UTF-8 text',
+      });
+
+      expect(output.success).toBe(true);
+      expect(output.content).toBe('你好 🚀');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(codeIn(runCommand.mock.calls[0][0].command)).toBe(snippet);
+  });
 });
