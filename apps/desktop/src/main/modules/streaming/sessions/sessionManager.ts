@@ -265,20 +265,12 @@ export class StreamingSessionManager {
           this.deps.viewerCredentials?.save(session.peer, event.credential);
           return;
         }
-        // Pairing: issued once the person there compared the digits, also with a key that changed.
-        if (session.purpose === 'pair') {
-          const identity = session.identity;
-          if (identity?.status === 'unsigned' || !identity?.peerKey) return;
-          this.deps.identity.peers.pin(session.peer, identity.peerKey, Date.now(), 'code');
-          session.identity = { peerKey: identity.peerKey, status: 'verified' };
-          this.deps.viewerCredentials?.save(session.peer, event.credential);
-          this.deps.onPairCredential?.(session.id);
-          return;
-        }
         // Issued only after both screens showed the same digits: keep it, and the key as compared.
+        // A pairing never trusts a changed key: it ended before it got here.
         if (session.identity?.status !== 'verified') return;
         this.deps.identity.peers.upgrade(session.peer, session.identity.peerKey);
         this.deps.viewerCredentials?.save(session.peer, event.credential);
+        if (session.purpose === 'pair') this.deps.onPairCredential?.(session.id);
         return;
       }
       case 'permission-needed': {
@@ -367,13 +359,7 @@ export class StreamingSessionManager {
       this.end(session, result.reason, true);
       return false;
     }
-    // Pairing compares the digits there, which settles a changed key as retrusting does.
-    if (
-      result.identity.status === 'changed' &&
-      session.role === 'viewer' &&
-      !session.retrust &&
-      session.purpose !== 'pair'
-    ) {
+    if (result.identity.status === 'changed' && session.role === 'viewer' && !session.retrust) {
       this.log(session, 'peer identity: changed');
       this.end(session, 'identity_changed', true);
       return false;

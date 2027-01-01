@@ -287,16 +287,13 @@ describe('StreamingSessionManager device identity', () => {
       expect(paired).toEqual([sessionId]);
     });
 
-    it('goes on with a publisher whose key changed: the digits are compared there', () => {
+    it('ends like any viewer session when the publisher key changed: nobody here compared it', () => {
       peers.pin(PUBLISHER, vectors.publisher.publicKey, 1);
       const sessionId = pair();
       gateway.deliver(description('publisher', sessionId, { seedHex: OTHER_SEED }));
-      expect(ended).toEqual([]);
-      hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
-      expect(saved).toEqual([[PUBLISHER, 'fresh']]);
-      expect(peers.get(PUBLISHER)?.publicKey).not.toBe(vectors.publisher.publicKey);
-      expect(peers.get(PUBLISHER)?.verified).toBe('code');
-      expect(paired).toEqual([sessionId]);
+      expect(ended).toEqual([{ reason: 'identity_changed', sessionId }]);
+      expect(peers.get(PUBLISHER)?.publicKey).toBe(vectors.publisher.publicKey);
+      expect(paired).toEqual([]);
     });
 
     it('keeps nothing from a publisher that did not sign', () => {
