@@ -3,12 +3,18 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+	"weak"
 
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -177,6 +183,174 @@ func TestATurnThatDidNothingHereStays(t *testing.T) {
 	if got := e.heaviest(); got != nil {
 		t.Fatalf("%s is the last one that stays", got.id)
 	}
+}
+
+// closing records nothing, and does something when this worker is done with a turn.
+type closing func()
+
+func (c closing) Open(*agentruntimev1.StartRequest) Record { return c }
+func (c closing) Close()                                   { c() }
+func (closing) Path() string                               { return "" }
+func (closing) Add(Part)                                   {}
+func (closing) Sent(int, string, []byte)                   {}
+func (closing) Pending(...Part) *state.Trace               { return nil }
+func (closing) Saved(bool)                                 {}
+
+// There can be room again before a turn that left is cleaned up here.
+func TestAWorkerTakesATurnBackThatItPassedOn(t *testing.T) {
+	w := newWorld(t)
+	var used atomic.Int64
+	used.Store(300 << 20)
+	w.memory = Memory{Limit: 3400 << 20, Used: used.Load, Collect: func() {}}
+	left, clean := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	w.recorder = closing(func() {
+		once.Do(func() {
+			used.Store(300 << 20)
+			close(left)
+			<-clean
+		})
+	})
+	started, leave, finish := make(chan struct{}, 4), make(chan struct{}), make(chan struct{})
+	waits := func(until chan struct{}, then reply) reply {
+		return func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
+			started <- struct{}{}
+			select {
+			case <-until:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return then(ctx, r)
+		}
+	}
+	// Both did a step. One leaves after its second, the other one goes on.
+	w.replies = []reply{
+		says("", `write {}`), says("", `write {}`),
+		waits(leave, says("", `write {}`)), waits(leave, says("", `write {}`)),
+		waits(finish, says("done")), waits(finish, says("done")),
+	}
+	w.tools["write"] = gives("written")
+	w.start(w.request())
+	w.startAnother()
+	w.engine()
+	<-started
+	<-started
+	used.Store(3300 << 20)
+	w.until("a turn that leaves", func() bool {
+		w.latest.mu.Lock()
+		defer w.latest.mu.Unlock()
+		for _, t := range w.latest.running {
+			if t.moving.Load() != stays {
+				return true
+			}
+		}
+		return false
+	})
+	close(leave)
+	<-left
+	// It is here again, in the middle of its next step.
+	<-started
+	<-started
+	close(clean)
+	time.Sleep(50 * time.Millisecond)
+	w.equal(w.latest.Running(), 2)
+	w.mu.Lock()
+	for _, u := range w.shown {
+		if u.Kind == "left" {
+			t.Error("those who watch the turn hear nothing more of it")
+		}
+	}
+	w.mu.Unlock()
+	close(finish)
+	w.until("the end of both", func() bool {
+		return w.read(`SELECT count(*) FROM agent_operations WHERE status = 'done'`) == "2"
+	})
+}
+
+// shedding is a worker that takes too much, with turns of these sizes.
+func shedding(t *testing.T, used *atomic.Int64, ids ...string) *Engine {
+	e := &Engine{worker: newWorker(), Config: Config{
+		Log: slog.New(slog.DiscardHandler), Memory: Memory{Limit: 3400 << 20, Used: used.Load, Collect: func() {}},
+	}}
+	for _, id := range ids {
+		one := &turn{id: id, claim: &state.Claim{}}
+		one.advanced.Store(true)
+		e.running[id] = one
+	}
+	used.Store(3300 << 20)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		e.relieve(ctx)
+		close(done)
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	return e
+}
+
+func (e *Engine) told() (out []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, t := range e.running {
+		if t.moving.Load() != stays {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// A turn leaves for the memory it takes, so nothing may hold on to it.
+func TestATurnThatLeftTakesNoMemory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var used atomic.Int64
+		e := shedding(t, &used, "a", "b", "c")
+		time.Sleep(2 * relieveTime)
+		told := e.told()
+		if len(told) != 1 {
+			t.Fatalf("%v leave", told)
+		}
+		left := weak.Make(e.running[told[0]])
+		e.mu.Lock()
+		delete(e.running, told[0])
+		e.mu.Unlock()
+		// Not enough to take back what was asked, and not so much that another one leaves.
+		used.Store(3000 << 20)
+		time.Sleep(2 * relieveTime)
+		synctest.Wait()
+		runtime.GC()
+		if left.Value() != nil {
+			t.Error("the worker holds on to a turn that left")
+		}
+	})
+}
+
+func TestEveryTurnStaysOnceThereIsRoom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var used atomic.Int64
+		e := shedding(t, &used, "a", "b", "c", "d")
+		time.Sleep(2 * relieveTime)
+		first := e.told()
+		// It is in the middle of a long step, so another one is asked too.
+		time.Sleep(moveTime + collectTime)
+		both := e.told()
+		if len(first) != 1 || len(both) != 2 {
+			t.Fatalf("%v and then %v leave", first, both)
+		}
+		e.mu.Lock()
+		for _, id := range both {
+			if id != first[0] {
+				delete(e.running, id)
+			}
+		}
+		e.mu.Unlock()
+		used.Store(3000 << 20)
+		time.Sleep(2 * relieveTime)
+		used.Store(300 << 20)
+		time.Sleep(2 * relieveTime)
+		if told := e.told(); len(told) != 0 {
+			t.Errorf("%v leave a worker with room", told)
+		}
+	})
 }
 
 // What a turn may take is set aside until it shows in what is used.

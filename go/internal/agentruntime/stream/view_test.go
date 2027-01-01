@@ -191,6 +191,23 @@ func TestTextFromADeviceNamesItsCall(t *testing.T) {
 	same(t, got, `["op:0:x:1"]`, `["op:0:x:1"]`, `["op:0:x:1"]`, `[null]`)
 }
 
+// A worker can have a turn again before it let go of it.
+func TestATurnThatComesBackReplacesItsView(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route, Pause: time.Millisecond})
+	h.Show("op", claimed(scope()))
+	h.Show("op", piece("text", "a"))
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "left"})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	h.Close(ctx)
+	if ctx.Err() != nil {
+		t.Error("the view before is never closed")
+	}
+}
+
 // Clients order the news by it. Text that had to queue is no newer for that.
 func TestTextIsOfTheMomentItCame(t *testing.T) {
 	t.Parallel()

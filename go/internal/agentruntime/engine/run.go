@@ -186,16 +186,19 @@ func (e *Engine) begin(ctx context.Context, claim *state.Claim, group string) {
 	e.work.Go(func() {
 		defer func() {
 			e.mu.Lock()
-			delete(e.running, t.id)
+			// The turn can be here again by now, as another one.
+			if e.running[t.id] == t {
+				delete(e.running, t.id)
+				if e.Viewer != nil {
+					e.Viewer.Show(t.id, Update{Kind: "left"})
+				}
+			}
 			if e.groups[group]--; e.groups[group] == 0 {
 				delete(e.groups, group)
 			}
 			e.mu.Unlock()
 			nudge(e.due)
 			nudge(e.outbox)
-			if e.Viewer != nil {
-				e.Viewer.Show(t.id, Update{Kind: "left"})
-			}
 		}()
 		_ = t.live(ctx)
 	})

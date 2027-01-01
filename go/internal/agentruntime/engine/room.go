@@ -151,8 +151,12 @@ func (e *Engine) relieve(ctx context.Context) {
 		case <-tick.C:
 		}
 		used := e.Memory.Used()
-		if moved != nil && (used < e.Memory.admits() || e.Running() < 2) {
+		if used < e.Memory.admits() || e.Running() < 2 {
 			e.stay()
+			moved = nil
+		}
+		if moved != nil && !e.runs(moved) {
+			// It would keep all that the turn took.
 			moved = nil
 		}
 		// Below that, a turn of any size fits in.
@@ -166,7 +170,7 @@ func (e *Engine) relieve(ctx context.Context) {
 			nudge(e.due)
 			continue
 		}
-		if moved != nil && e.runs(moved) && time.Since(since) < moveTime {
+		if moved != nil && time.Since(since) < moveTime {
 			continue
 		}
 		next := e.heaviest()
