@@ -113,6 +113,8 @@ export type ViewerToHostMessage =
   /** What this window can decode, forwarded to the publisher once the connection is up. */
   | {
       decoders: { h264: boolean; hevc: boolean };
+      /** Only pairs with the publisher: nothing is streamed (the main process's pair sessions). */
+      purpose?: 'pair';
       type: 'hello';
       viewerName: string;
       /** This window's screen in pixels, the largest picture worth sending. */

@@ -249,6 +249,12 @@ const controlSchema = z.discriminatedUnion('type', [
     confirmCode: z.boolean().optional(),
     decoders: z.object({ h264: z.boolean(), hevc: z.boolean() }),
     protocol: z.number().int(),
+    /**
+     * `pair`: the viewer only pairs. The publisher asks the person there to compare the six digits
+     * and allow this device from now on, streams nothing, and lists no sources; a publisher that
+     * lists them predates pairing.
+     */
+    purpose: z.literal('pair').optional(),
     type: z.literal('hello'),
     unattendedCredential: z.string().max(128).optional(),
     viewerName: z.string().max(200),

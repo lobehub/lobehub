@@ -236,7 +236,8 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
     identity: consentIdentitySchema.optional(),
     requestId: z.number().int(),
     /** What the viewer wants to see: the desktop (absent) or this Mac's Simulators. */
-    scope: z.literal('simulator').optional(),
+    /** Absent: the desktop. `pair`: allow this viewer from now on, streaming nothing. */
+    scope: z.enum(['pair', 'simulator']).optional(),
     type: z.literal('consent-request'),
     viewerDeviceId: z.string(),
     viewerName: z.string(),

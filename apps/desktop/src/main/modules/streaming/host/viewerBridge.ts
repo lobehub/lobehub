@@ -260,6 +260,7 @@ export class ViewerBridge {
       ...(this.options.confirmCode && { confirmCode: true }),
       decoders: this.hello.decoders,
       protocol: STREAM_PROTOCOL_VERSION,
+      ...(this.hello.purpose && { purpose: this.hello.purpose }),
       type: 'hello',
       viewerName: this.hello.viewerName,
       viewport: this.hello.viewport,
