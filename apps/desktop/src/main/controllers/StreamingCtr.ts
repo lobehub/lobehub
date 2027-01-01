@@ -30,6 +30,7 @@ import {
   remoteControlShipped,
 } from '@/modules/streaming/native/remoteControlSetup';
 import {
+  bundledRemoteApp,
   openNativeViewer,
   prepareHelperLog,
   spawnNativeHelper,
@@ -340,6 +341,21 @@ export default class StreamingCtr extends ControllerModule {
   @IpcMethod()
   async openStreamHostPermissions(params: { locale?: string }): Promise<boolean> {
     return this.native?.supervisor.showPermissions(params.locale) ?? false;
+  }
+
+  /** Whether this build ships LobeHub Remote, the native app of this account's computers (macOS). */
+  @IpcMethod()
+  async getRemoteAppStatus(): Promise<{ available: boolean }> {
+    return { available: !!bundledRemoteApp(process.resourcesPath) };
+  }
+
+  /** Opens LobeHub Remote, as the app menu does; false where this build does not ship it. */
+  @IpcMethod()
+  async openRemoteApp(): Promise<boolean> {
+    const remoteApp = bundledRemoteApp(process.resourcesPath);
+    if (!remoteApp) return false;
+    openNativeViewer([remoteApp], (message) => logger.warn(message));
+    return true;
   }
 
   @IpcMethod()
