@@ -126,6 +126,8 @@ const urlFor = (url: string, { theme, variant }: PageCondition) => {
 export const conditionLabel = ({ state, theme, variant, width }: PageCondition) =>
   [theme, width, state, variant].filter((part) => part !== undefined).join('/');
 
+const ANIMATION_SETTLE_LIMIT_MS = 2000;
+
 const openPage = async (
   browser: Browser,
   url: string,
@@ -141,6 +143,23 @@ const openPage = async (
     await page.goto(urlFor(url, options));
     await page.waitForSelector('[data-synthetic-ready]', { state: 'attached', timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
+    // An entry animation still running at ready would be captured at its first frame or
+    // after its end depending on timing. Let every finite one end first.
+    await page.evaluate(
+      (limit) =>
+        Promise.race([
+          Promise.all(
+            document
+              .getAnimations()
+              .filter((animation) =>
+                Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)),
+              )
+              .map((animation) => animation.finished.catch(() => undefined)),
+          ),
+          new Promise((resolve) => setTimeout(resolve, limit)),
+        ]),
+      ANIMATION_SETTLE_LIMIT_MS,
+    );
     await applyState(page, options.state);
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),

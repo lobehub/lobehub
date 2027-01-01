@@ -63,6 +63,13 @@ export const stylexMigrationOverrides = [
     },
   },
   {
+    files: ['**/*.{ts,tsx}'],
+    jsPlugins: [pluginEntry],
+    rules: {
+      'stylex-migration/no-stylex-object-classname': 'error',
+    },
+  },
+  {
     // The other StyleX rules come from the preset's `stylex` option; sort-keys is
     // left to perfectionist/sort-objects, which already orders keys.
     files: ['**/*.{ts,tsx}'],
