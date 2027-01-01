@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type ILocalSystemService,
   LocalSystemExecutionRuntime,
-} from '../LocalSystemExecutionRuntime';
+} from './LocalSystemExecutionRuntime';
 
 const createService = (overrides: Partial<ILocalSystemService> = {}): ILocalSystemService => ({
   editLocalFile: vi.fn(),

@@ -1,6 +1,6 @@
 import { LocalSystemApiName } from '../..';
 import EditLocalFile from './EditLocalFile';
-import ExecuteCode from './ExecuteCode';
+import { ExecuteCode } from './ExecuteCode';
 import GlobLocalFiles from './GlobLocalFiles';
 import GrepContent from './GrepContent';
 import ListLocalFiles from './ListLocalFiles';

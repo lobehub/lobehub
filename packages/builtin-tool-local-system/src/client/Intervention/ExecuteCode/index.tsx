@@ -18,7 +18,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
  * it is shown in full rather than summarized — this runs on the user's own
  * machine with the same reach as a shell command.
  */
-const ExecuteCode = memo<BuiltinInterventionProps<ExecuteCodeParams>>(({ args }) => {
+export const ExecuteCode = memo<BuiltinInterventionProps<ExecuteCodeParams>>(({ args }) => {
   const { code, description, language = 'python' } = args;
 
   return (
@@ -45,5 +45,3 @@ const ExecuteCode = memo<BuiltinInterventionProps<ExecuteCodeParams>>(({ args })
 });
 
 ExecuteCode.displayName = 'ExecuteCodeIntervention';
-
-export default ExecuteCode;

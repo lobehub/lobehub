@@ -16,7 +16,7 @@ interface ExecuteCodeParams {
   language?: 'javascript' | 'python';
 }
 
-const ExecuteCode = memo<BuiltinRenderProps<ExecuteCodeParams, ExecuteCodeState>>(
+export const ExecuteCode = memo<BuiltinRenderProps<ExecuteCodeParams, ExecuteCodeState>>(
   ({ args, content, pluginError, pluginState }) => {
     if (!args?.code) return null;
 
@@ -41,5 +41,3 @@ const ExecuteCode = memo<BuiltinRenderProps<ExecuteCodeParams, ExecuteCodeState>
 );
 
 ExecuteCode.displayName = 'ExecuteCode';
-
-export default ExecuteCode;

@@ -2,7 +2,7 @@ import { RunCommandRender } from '@lobechat/shared-tool-ui/renders';
 
 import { LocalSystemApiName } from '../..';
 import EditLocalFile from './EditLocalFile';
-import ExecuteCode from './ExecuteCode';
+import { ExecuteCode } from './ExecuteCode';
 import ListFiles from './ListFiles';
 import MoveLocalFiles from './MoveLocalFiles';
 import ReadLocalFile from './ReadLocalFile';
