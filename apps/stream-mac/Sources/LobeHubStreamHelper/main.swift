@@ -106,6 +106,10 @@ sessions.requestSimulatorConsent = { viewerDeviceId, viewerName, identity, showC
   await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: nil, identity: identity,
                                scope: "simulator", onCode: showCode).granted
 }
+sessions.requestPairConsent = { viewerDeviceId, viewerName, identity, showCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: nil, identity: identity,
+                               scope: "pair", onCode: showCode)
+}
 // The app signs this Mac's descriptions for both roles; the runtime keeps the peers' keys.
 sessions.identity = runtime
 viewers.identity = runtime

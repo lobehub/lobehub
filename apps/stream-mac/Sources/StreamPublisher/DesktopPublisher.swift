@@ -34,6 +34,9 @@ public struct DesktopPublisherOptions: Sendable {
   /// (a viewer allowed the desktop sees them anyway). Nil: no one is asked.
   /// `showCode`: the person here compares the six digits, so the viewer shows its own.
   public var requestSimulatorConsent: (@Sendable (_ viewerName: String, _ showCode: @escaping @Sendable () -> Void) async -> Bool)?
+  /// Whether this viewer, which only pairs, is allowed from now on: asked with the six digits
+  /// (`showCode`), it gets the credential the answer carries. Nil: a pairing is refused.
+  public var requestPairConsent: (@Sendable (_ viewerName: String, _ showCode: @escaping @Sendable () -> Void) async -> ConsentAnswer)?
   /// The input a source drives; nil leaves it view-only. `globalPoints` for a window's input.
   public var openInput: @Sendable (_ globalPoints: Bool) -> PointerKeyboard?
   /// The plan's relay bitrate, applied while the session goes through the relay.
@@ -216,7 +219,12 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   private func onControl(_ message: ControlMessage) {
     guard !closed else { return }
+    // A viewer that only pairs gets its answer and nothing else: no sources, no capture, no input.
+    guard hello?.purpose != "pair" else { return }
     switch message {
+    case let .hello(next) where next.purpose == "pair":
+      hello = next
+      pair()
     case let .hello(next):
       hello = next
       watchActivity()
@@ -268,6 +276,28 @@ public final class DesktopPublisher: @unchecked Sendable {
       withConsent { [self] in resolveLaunch(app.bundleId) }
     default: break
     }
+  }
+
+  /// The viewer only pairs: the person here compares the digits and allows it from now on. It gets
+  /// the answer and its credential; the viewer then closes the session.
+  private func pair() {
+    session.sendControl(.consent(.init(state: .pending)))
+    let viewerName = hello?.viewerName ?? ""
+    let ask = options.requestPairConsent
+    let showCode: @Sendable () -> Void = { [weak self] in
+      self?.queue.async {
+        guard let self, !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: .confirmCode)))
+      }
+    }
+    consentAsks.append(Task {
+      let answer = await ask?(viewerName, showCode) ?? ConsentAnswer(granted: false)
+      self.queue.async {
+        guard !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: answer.granted ? .granted : .denied)))
+        if let issued = answer.credential { self.session.sendControl(.unattendedCredential(.init(credential: issued))) }
+      }
+    })
   }
 
   /// Streams one more window on its own SSRC, after the same consent as selecting a source.

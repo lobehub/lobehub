@@ -52,6 +52,10 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   /// one is asked, as before Simulator consent.
   public var requestSimulatorConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ identity: ConsentIdentity,
                                                   _ showCode: @escaping @Sendable () -> Void) async -> Bool)?
+  /// Whether this viewer, which only pairs, is allowed from now on (the app asks with the digits);
+  /// nil: pairing is refused.
+  public var requestPairConsent: (@Sendable (_ viewerDeviceId: String, _ viewerName: String, _ identity: ConsentIdentity,
+                                             _ showCode: @escaping @Sendable () -> Void) async -> ConsentResult)?
   /// Signs this Mac's offers and keeps the viewers' keys; nil streams unsigned, as before identities.
   public weak var identity: (any StreamIdentityAuthority)?
   public var log: (@Sendable (String) -> Void)?
@@ -201,6 +205,13 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
       let identity = queue.sync { gate.consentIdentity(confirmCode: request.confirmCode) }
       let result = await ask(peer, request.viewerName, request.credential, identity, request.showCode)
       return ConsentAnswer(granted: result.granted, credential: result.credential)
+    }
+    if let askPair = requestPairConsent {
+      options.requestPairConsent = { [queue] viewerName, showCode in
+        let identity = queue.sync { gate.consentIdentity(confirmCode: false) }
+        let result = await askPair(peer, viewerName, identity, showCode)
+        return ConsentAnswer(granted: result.granted, credential: result.credential)
+      }
     }
     if let askSimulators = requestSimulatorConsent {
       options.requestSimulatorConsent = { [queue] viewerName, showCode in

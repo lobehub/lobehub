@@ -174,7 +174,8 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
   /// Whether `viewerDeviceId` may stream this Mac: the app asks its user (or knows the viewer);
   /// without the app only a viewer holding a credential the app issued earlier, in a session it
   /// signed with the key it was allowed with, gets in. `onCode`: the app compares the six digits.
-  /// `scope`: "simulator" asks about this Mac's Simulators instead. Cancelling the calling task (its
+  /// `scope`: "simulator" asks about this Mac's Simulators instead, "pair" about a viewer that only
+  /// pairs, which needs the app: nobody can compare the digits without it. Cancelling the calling task (its
   /// session ended) answers no and tells the app to close its dialog.
   public func requestConsent(viewerDeviceId: String, viewerName: String, credential: String?,
                              identity: ConsentIdentity = ConsentIdentity(status: "unsigned"), scope: String? = nil,
@@ -190,7 +191,8 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
         queue.async {
           guard !asked.cancelled else { return continuation.resume(returning: .init(granted: false, credential: nil)) }
           guard let app = self.app else {
-            let known = scope == "simulator" ? self.knowsSimulators(viewerDeviceId, identity)
+            let known = scope == "pair" ? false
+              : scope == "simulator" ? self.knowsSimulators(viewerDeviceId, identity)
               : self.knows(viewerDeviceId, credential, identity)
             continuation.resume(returning: .init(granted: known, credential: nil))
             return
@@ -199,7 +201,7 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
           self.nextRequestId += 1
           asked.id = id
           self.pending[id] = continuation
-          self.pendingViewers[id] = (viewerDeviceId, scope == "simulator" ? nil : credential, identity)
+          self.pendingViewers[id] = (viewerDeviceId, scope == nil ? credential : nil, identity)
           self.pendingCodes[id] = onCode
           let signs = self.identityLock.withLock { self.identityAppSigns }
           self.send(.consentRequest(requestId: id, viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
