@@ -1,7 +1,7 @@
 'use client';
 
 import { agentDisplayName, type UIChatMessage } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,6 +11,7 @@ import { useUserAvatar } from '@/hooks/useUserAvatar';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
+import UserBubble from '../../ChatItem/components/MessageContent/UserBubble';
 import { useAgentMeta } from '../../hooks';
 import { contextSelectors, useConversationStore } from '../../store';
 import ContentBlock from '../AssistantGroup/components/ContentBlock';
@@ -43,19 +44,28 @@ const CompressedMessageItem = memo<CompressedMessageItemProps>(({ message }) => 
     // resolver reads the server-written blocks off the row itself, so this path
     // cannot drop one of them (an agent → agent turn used to revert to the human
     // owner here).
-    const { avatar, title } = resolveSenderIdentity({
+    const { avatar, isOwn, title } = resolveSenderIdentity({
       currentUserId,
       message,
       selfAvatar: userAvatar,
       sender,
       unknownLabel: t('sender.unknownMember'),
     });
+    // The same right-aligned bubble as the live conversation. Only someone else's
+    // row names its sender; the viewer's own rows need no label.
     return (
-      <Flexbox horizontal gap={8} paddingBlock={4}>
-        <Avatar avatar={avatar} name={title} size={28} title={title || undefined} />
-        <Flexbox flex={1} style={{ overflow: 'hidden' }}>
+      <Flexbox align={'flex-end'} gap={4} paddingBlock={4} style={{ paddingInlineStart: 36 }}>
+        {!isOwn && (
+          <Flexbox horizontal align={'center'} gap={6} style={{ maxWidth: '100%', minWidth: 0 }}>
+            <Text ellipsis fontSize={12} type={'secondary'}>
+              {title}
+            </Text>
+            <Avatar avatar={avatar} name={title} size={20} title={title || undefined} />
+          </Flexbox>
+        )}
+        <UserBubble>
           <UserMessageContent {...message} />
-        </Flexbox>
+        </UserBubble>
       </Flexbox>
     );
   }
