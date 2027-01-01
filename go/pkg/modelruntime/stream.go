@@ -248,6 +248,13 @@ func (e *ModelError) parsePosition() any {
 	return js.Undefined
 }
 
+// upstreamDisconnect is isUpstreamDisconnect: the connection was lost while the
+// response was read.
+func (e *ModelError) upstreamDisconnect() bool {
+	return e.Message == "terminated" || disconnected.MatchString(e.Message) ||
+		e.Cause != nil && disconnected.MatchString(e.Cause.Message)
+}
+
 // streamFailure is buildStreamErrorPayload and firstErrorStage: the chunk that
 // stands for an error thrown while the response was read.
 func (s *modelStream) streamFailure(e *ModelError, classify func(*js.Object) string) *js.Object {
@@ -280,8 +287,7 @@ func (s *modelStream) streamFailure(e *ModelError, classify func(*js.Object) str
 	}
 	if kind == "" {
 		kind = "ProviderBizError"
-		if e.Message == "terminated" || disconnected.MatchString(e.Message) ||
-			e.Cause != nil && disconnected.MatchString(e.Cause.Message) {
+		if e.upstreamDisconnect() {
 			kind = "ProviderStreamInterrupted"
 		}
 	}

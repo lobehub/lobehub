@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import { CURRENT_VERSION } from '@lobechat/const';
 import { HostService } from '@lobechat/proto/agent-runtime/host';
@@ -30,6 +31,20 @@ const freePort = () =>
     });
   });
 
+/** What the error hooks of a deployment tell the reader of an error. */
+export const SHOWN = { traceId: 'log-1' };
+
+/** The answer of a vendor, and after it what the engine asks a model gateway to say at the end. */
+async function* toldToTheEnd(answer: Response) {
+  try {
+    if (answer.body) yield* answer.body;
+  } catch {
+    const mark = (name: string) => `\0agent-runtime-gateway:${name}\0`;
+    const said = mark('error-body') + JSON.stringify(SHOWN) + mark('interrupted');
+    yield new TextEncoder().encode(said);
+  }
+}
+
 /** The model gateway of a deployment that pays for a model: it only sends the request on. */
 const passOn = async (request: Request) => {
   const beta = request.headers.get('anthropic-beta');
@@ -38,8 +53,13 @@ const passOn = async (request: Request) => {
     headers: { 'content-type': 'application/json', ...(beta && { 'anthropic-beta': beta }) },
     method: 'POST',
   });
-  return new Response(answer.body, {
-    headers: { 'content-type': answer.headers.get('content-type')! },
+  return new Response(Readable.toWeb(Readable.from(toldToTheEnd(answer))) as ReadableStream, {
+    headers: {
+      'agent-runtime-channel-id': request.headers.get('agent-runtime-channel-id') ?? '',
+      'agent-runtime-error-body': 'marked',
+      'agent-runtime-interruption': 'marked',
+      'content-type': answer.headers.get('content-type')!,
+    },
     status: answer.status,
   });
 };

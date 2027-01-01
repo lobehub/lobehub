@@ -1923,6 +1923,185 @@
       }
     },
     {
+      "name": "a lost connection after text of Gemini, that a deployment logged",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash",
+        "events": [
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hel\"}]},\"index\":0}]}"
+        ],
+        "broken": true,
+        "shown": {
+          "traceId": "log-1"
+        }
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "google"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "traceId": "log-1",
+              "error": {
+                "cause": {
+                  "body": {
+                    "message": "terminated",
+                    "provider": "lobehub"
+                  },
+                  "message": "terminated",
+                  "name": "Stream parsing error",
+                  "type": "ProviderStreamInterrupted"
+                },
+                "message": "terminated",
+                "name": "StreamChunkError"
+              },
+              "provider": "lobehub",
+              "message": "terminated"
+            }
+          },
+          "waits": [1000, 2000]
+        }
+      }
+    },
+    {
+      "name": "a lost connection after thinking of Gemini",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash",
+        "events": [
+          "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hmm\",\"thought\":true}]},\"index\":0}]}"
+        ],
+        "broken": true
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "google"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "cause": {
+                "body": {
+                  "message": "terminated",
+                  "provider": "lobehub"
+                },
+                "message": "terminated",
+                "name": "Stream parsing error",
+                "type": "ProviderStreamInterrupted"
+              },
+              "message": "terminated",
+              "name": "StreamChunkError",
+              "provider": "lobehub"
+            }
+          },
+          "waits": [1000, 2000]
+        }
+      }
+    },
+    {
+      "name": "a lost connection of Gemini before anything can be seen",
+      "input": {
+        "apiType": "google",
+        "model": "gemini-2.5-flash",
+        "events": [],
+        "broken": true
+      },
+      "output": {
+        "ownChannel": {
+          "stored": {
+            "message": "LLM stream error: terminated",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "google"
+            }
+          },
+          "waits": [1000, 2000, 4000, 8000, 16000]
+        },
+        "platform": {
+          "stored": {
+            "message": "terminated",
+            "name": "Stream parsing error",
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
+            "body": {
+              "message": "terminated",
+              "provider": "lobehub"
+            }
+          },
+          "waits": [1000, 2000]
+        }
+      }
+    },
+    {
       "name": "a lost connection before anything can be seen that a deployment logged",
       "input": {
         "apiType": "anthropic",
