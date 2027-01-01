@@ -18,7 +18,8 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { DashboardItemLayout } from '@lobechat/types';
-import { ActionIcon, Button, cx, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { GripVerticalIcon, MoveDiagonal2Icon, PencilIcon } from 'lucide-react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -34,6 +35,7 @@ import type { DashboardBoardItem } from '@/services/dashboard';
 import { dashboardSelectors, useDashboardStore } from '@/store/dashboard';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { sx } from '@/styles/sx';
 
 import {
   DASHBOARD_MIN_H,
@@ -44,6 +46,7 @@ import {
 } from '../utils/layout';
 import WidgetCard from '../WidgetCard';
 import { openWidgetEditModal } from '../WidgetEditModal';
+import { editCellMarker } from './markers.stylex';
 import { cellStyle, gridStyles } from './style';
 
 type Size = { h: number; w: number };
@@ -110,7 +113,7 @@ const ResizeHandle = ({ layout, onResize }: ResizeHandleProps) => {
     <button
       data-resize-handle
       aria-label={t('layout.resize')}
-      className={gridStyles.resizeHandle}
+      {...stylex.props(gridStyles.resizeHandle)}
       data-active={active}
       title={t('layout.resize')}
       type={'button'}
@@ -138,22 +141,27 @@ const EditableCell = memo<EditableCellProps>(({ entry, layout, onResize, editabl
 
   return (
     <div
-      className={cx(gridStyles.cell, gridStyles.editCell, isDragging && gridStyles.cellDragging)}
       data-layout-cell={entry.item.id}
       ref={setNodeRef}
-      style={{
-        ...cellStyle(layout),
-        transform: CSS.Translate.toString(transform),
-        transition,
-      }}
+      {...sx(
+        gridStyles.cell,
+        gridStyles.editCell,
+        editCellMarker,
+        isDragging && gridStyles.cellDragging,
+        {
+          ...cellStyle(layout),
+          transform: CSS.Translate.toString(transform),
+          transition,
+        },
+      )}
     >
       <WidgetCard
-        className={gridStyles.editCard}
         view={entry.view}
         widget={entry.widget}
+        xstyle={gridStyles.editCard}
         handle={
           <span
-            className={gridStyles.handle}
+            {...stylex.props(gridStyles.handle)}
             {...attributes}
             {...listeners}
             aria-label={t('layout.drag')}
@@ -265,7 +273,7 @@ const LayoutEditor = memo<LayoutEditorProps>(({ dashboardId, items, initialLayou
       </Flexbox>
       <DndContext collisionDetection={closestCenter} sensors={sensors} onDragEnd={handleDragEnd}>
         <SortableContext items={order} strategy={rectSortingStrategy}>
-          <div className={gridStyles.grid} data-dashboard-grid={'editing'}>
+          <div {...stylex.props(gridStyles.grid)} data-dashboard-grid={'editing'}>
             {order.map((id) => {
               const entry = byId.get(id);
               const layout = draftLayouts[id];
