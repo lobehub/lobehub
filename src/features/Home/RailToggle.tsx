@@ -1,3 +1,4 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the glyph's svg sits inside ActionIcon's icon span; no slot reaches it
 import { ActionIcon, createStaticStyles } from '@lobehub/ui';
 import { PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
 import { memo } from 'react';
