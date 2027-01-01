@@ -33,7 +33,7 @@ each process with only its own secrets. Never expose them in client config.
 | `AGENT_RUNTIME_HOST_URL`                                     | Worker, local device gateway             | The host's application port, e.g. `http://127.0.0.1:3010`: the model gateway, and the receipts of devices. A worker with a certificate does not need it: it finds the model gateway at `AGENT_RUNTIME_HOST_RPC_URL`                                                                        |
 | `AGENT_RUNTIME_GATEWAY_INTERNAL_URL`                         | Worker                                   | Private gateway HTTP(S) base, e.g. `http://127.0.0.1:8081`. The worker sends its output there and calls devices. The host makes the calls of devices when that gateway serves none                                                                                                         |
 | `AGENT_RUNTIME_WORKER_ADDR`                                  | Worker                                   | Listen address for callers with a token, defaults to `:8080`. Closed in a worker that has a certificate and no `AGENT_RUNTIME_SERVICE_TOKEN`                                                                                                                                               |
-| `GOMEMLIMIT`                                                 | Worker                                   | Memory the process should stay below, 2 GiB without it. Decides how many turns run at once, see [How many turns a worker runs](#how-many-turns-a-worker-runs)                                                                                                                              |
+| `GOMEMLIMIT`                                                 | Worker                                   | Memory the process should stay below. Without it, five sixths of the limit of the container, or 2 GiB when that has none. Decides how many turns run at once, see [How many turns a worker runs](#how-many-turns-a-worker-runs)                                                            |
 | `AGENT_RUNTIME_METRICS_ADDR`                                 | Worker, watchdog, gateway                | Listen address of `GET /metrics`, `GET /healthz` and `GET /readyz`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                               |
 | `AGENT_RUNTIME_LOG_SAMPLE_RATE`                              | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                             |
 | `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql). Apply that file again after an update: a new version can need more                                                                                                                        |
@@ -220,9 +220,11 @@ A turn leaves at its next step, not before it did one here, and the last one
 never does. One that was just taken counts with an estimate until its history is
 loaded. No worker runs more than 512 turns.
 
-- Set `GOMEMLIMIT` to about five sixths of the memory limit of the container.
-  The rest is for what Go does not count and for the time between two
-  measurements.
+- Give the container a memory limit, and set `GOMEMLIMIT` to about five sixths of
+  it. The rest is for what Go does not count and for the time between two
+  measurements. A worker never goes by more than that, also when `GOMEMLIMIT` is
+  higher or missing. Without either it goes by 2 GiB, so a machine with less
+  memory needs one of them.
 - Add workers on the average of their memory, at most 2000 MiB for a
   `GOMEMLIMIT` of 3400 MiB. NOTICE: a target above that lets turns
   wait while no worker is added, because Kubernetes ignores the last 10 %.

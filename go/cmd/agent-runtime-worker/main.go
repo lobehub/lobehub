@@ -54,6 +54,7 @@ func announce(open ports) {
 // run works until the stop, and until the turns in hand are done. It calls listening
 // once its ports are open.
 func run(stop *shutdown.Stop, registry *observe.Registry, listening func(ports)) error {
+	memory := procmem.Bound()
 	version := settings.Version()
 	if version == settings.UnknownVersion {
 		slog.Warn("this build does not know its version, and providers are told that")
@@ -121,7 +122,7 @@ func run(stop *shutdown.Stop, registry *observe.Registry, listening func(ports))
 		slog.Info("the worker leaves when its turns are done")
 		n.Drain()
 	})
-	slog.Info("starting worker", "memoryLimit", procmem.Limit())
+	slog.Info("starting worker", "memoryLimit", memory)
 	listening(open)
 	// Signals and views of long turns keep coming until the last one is done, and
 	// calls for any turn until everybody knows that this process leaves.
