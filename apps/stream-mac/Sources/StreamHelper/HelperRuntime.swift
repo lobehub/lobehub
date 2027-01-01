@@ -67,6 +67,9 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
   private let credentialLock = NSLock()
   /// What other Macs issued this device (the app keeps them; the viewer apps' sessions use them).
   private var credentials: [String: String] = [:]
+  /// The Macs whose credentials other Macs issued while this helper ran: only those are newer than
+  /// what the app keeps. Ones the app handed over and then forgot (revoke-all) are not handed back.
+  private var issuedHere: Set<String> = []
   private var pending: [Int: CheckedContinuation<ConsentResult, Never>] = [:]
   private var pendingViewers: [Int: (deviceId: String, credential: String?, identity: ConsentIdentity)] = [:]
   /// Consent requests whose viewer is told to show the six digits once the app compares them.
@@ -149,7 +152,10 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
 
   /// That Mac issued this device a credential: used from now on, and handed to the app to keep.
   public func saveViewerCredential(deviceId: String, credential: String) {
-    credentialLock.withLock { credentials[deviceId] = credential }
+    credentialLock.withLock {
+      credentials[deviceId] = credential
+      issuedHere.insert(deviceId)
+    }
     queue.async { if let app = self.app { self.send(.viewerCredential(deviceId: deviceId, credential: credential), to: app) } }
   }
 
@@ -158,23 +164,46 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
   /// Whether `viewerDeviceId` may stream this Mac: the app asks its user (or knows the viewer);
   /// without the app only a viewer holding a credential the app issued earlier, in a session it
   /// signed with the key it was allowed with, gets in. `onCode`: the app compares the six digits.
+  /// `scope`: "simulator" asks about this Mac's Simulators instead. Cancelling the calling task (its
+  /// session ended) answers no and tells the app to close its dialog.
   public func requestConsent(viewerDeviceId: String, viewerName: String, credential: String?,
-                             identity: ConsentIdentity = ConsentIdentity(status: "unsigned"),
+                             identity: ConsentIdentity = ConsentIdentity(status: "unsigned"), scope: String? = nil,
                              onCode: @escaping @Sendable () -> Void = {}) async -> ConsentResult {
-    await withCheckedContinuation { continuation in
-      queue.async {
-        guard let app = self.app else {
-          continuation.resume(returning: .init(granted: self.knows(viewerDeviceId, credential, identity), credential: nil))
-          return
+    final class Asked: @unchecked Sendable {
+      // Both only on the runtime's queue.
+      var id: Int?
+      var cancelled = false
+    }
+    let asked = Asked()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        queue.async {
+          guard !asked.cancelled else { return continuation.resume(returning: .init(granted: false, credential: nil)) }
+          guard let app = self.app else {
+            let known = scope == "simulator" ? self.knowsSimulators(viewerDeviceId, identity)
+              : self.knows(viewerDeviceId, credential, identity)
+            continuation.resume(returning: .init(granted: known, credential: nil))
+            return
+          }
+          let id = self.nextRequestId
+          self.nextRequestId += 1
+          asked.id = id
+          self.pending[id] = continuation
+          self.pendingViewers[id] = (viewerDeviceId, scope == "simulator" ? nil : credential, identity)
+          self.pendingCodes[id] = onCode
+          let signs = self.identityLock.withLock { self.identityAppSigns }
+          self.send(.consentRequest(requestId: id, viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
+                                    identity: signs ? identity : nil, scope: scope), to: app)
         }
-        let id = self.nextRequestId
-        self.nextRequestId += 1
-        self.pending[id] = continuation
-        self.pendingViewers[id] = (viewerDeviceId, credential, identity)
-        self.pendingCodes[id] = onCode
-        let signs = self.identityLock.withLock { self.identityAppSigns }
-        self.send(.consentRequest(requestId: id, viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
-                                  identity: signs ? identity : nil), to: app)
+      }
+    } onCancel: {
+      queue.async {
+        asked.cancelled = true
+        guard let id = asked.id, let continuation = self.pending.removeValue(forKey: id) else { return }
+        self.pendingViewers[id] = nil
+        self.pendingCodes[id] = nil
+        continuation.resume(returning: .init(granted: false, credential: nil))
+        if let app = self.app { self.send(.consentCancel(requestId: id), to: app) }
       }
     }
   }
@@ -212,6 +241,15 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
     }
     guard pinned else { return }
     queue.async { if let app = self.app, self.signs { self.send(.peerIdentity(deviceId: peer, publicKey: key), to: app) } }
+  }
+
+  public func trustAgain(peer: String, key: String) {
+    identityLock.withLock {
+      peerRecords[peer] = PeerIdentityRecord(pinnedAt: (Date().timeIntervalSince1970 * 1000).rounded(), publicKey: key, verified: "code")
+    }
+    queue.async {
+      if let app = self.app, self.signs { self.send(.peerIdentity(deviceId: peer, publicKey: key, verified: "code"), to: app) }
+    }
   }
 
   /// A permission arrived that only a new process gets: the viewers are told to open again, and this
@@ -274,7 +312,7 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
     case let .viewerCredentials(next):
       // Issued while the app was away: newer than what it kept, and it has yet to hear of them.
       let unsent = credentialLock.withLock {
-        let unsent = credentials.filter { next[$0.key] != $0.value }
+        let unsent = credentials.filter { issuedHere.contains($0.key) && next[$0.key] != $0.value }
         credentials = next.merging(unsent) { _, issued in issued }
         return unsent
       }
@@ -374,6 +412,13 @@ public final class HelperRuntime: StreamIdentityAuthority, @unchecked Sendable {
 
   /// A viewer the app allowed from now on, presenting its credential in a session it signed with the
   /// key it was allowed with.
+  /// A viewer the app allowed this Mac's Simulators from now on, in a session it signed with that key.
+  private func knowsSimulators(_ deviceId: String, _ identity: ConsentIdentity) -> Bool {
+    guard identity.status == "verified", let key = identity.peerKey,
+          let record = identityLock.withLock({ peerRecords[deviceId] }) else { return false }
+    return record.publicKey == key && record.simulatorAllowed == true
+  }
+
   private func knows(_ deviceId: String, _ credential: String?, _ identity: ConsentIdentity) -> Bool {
     guard let credential, let viewer = viewers[deviceId], identity.status == "verified",
           let key = viewer.publicKey, key == identity.peerKey else { return false }

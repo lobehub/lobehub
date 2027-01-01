@@ -75,7 +75,10 @@ export type HostEvent =
   | { permission: 'accessibility' | 'screen'; type: 'permission-needed' }
   /** Viewer role: the publisher allowed this device unattended access; keep the credential. */
   | { credential: string; type: 'unattended-credential' }
-  /** Viewer role: the person at the publisher allowed this session. */
-  | { type: 'consent-granted' }
+  /**
+   * Viewer role: the person at the publisher allowed this session right after comparing the six
+   * digits (the consent went confirm-code, then granted).
+   */
+  | { type: 'code-confirmed' }
   /** Synthesized by the main process when the utility process exits (crash or `stop`). */
   | { code: number; type: 'exited' };

@@ -433,7 +433,7 @@ describe('StreamingSessionManager device identity', () => {
           publicKey: string;
         }
       ).publicKey;
-      hosts[0].emit({ type: 'consent-granted' });
+      hosts[0].emit({ type: 'code-confirmed' });
       expect(peers.get(PUBLISHER)).toMatchObject({ publicKey: newKey, verified: 'code' });
       expect(identityOf(hosts[0])).toMatchObject({ identity: { status: 'verified' } });
       hosts[0].emit({ credential: 'fresh', type: 'unattended-credential' });
@@ -444,7 +444,7 @@ describe('StreamingSessionManager device identity', () => {
       peers.pin(PUBLISHER, vectors.publisher.publicKey, 1);
       const sessionId = viewerOpen();
       gateway.deliver(description('publisher', sessionId));
-      hosts[0].emit({ type: 'consent-granted' });
+      hosts[0].emit({ type: 'code-confirmed' });
       expect(peers.get(PUBLISHER)).toMatchObject({
         publicKey: vectors.publisher.publicKey,
         verified: 'tofu',

@@ -320,3 +320,66 @@ private final class IndicatorRecorder: @unchecked Sendable {
   try await eventually { shown.last?.sessions.map(\.id) == ["s2"] }
   #expect(h.sessions.ended == ["s1"])
 }
+
+private func signingApp(_ h: Harness) async throws -> AppClient {
+  let app = try #require(AppClient(path: h.path))
+  app.send(#"{"type":"hello","appVersion":"2.4.0","protocol":\#(HelperProtocol.version),"features":["stream-identity"]}"#)
+  try await eventually { !app.received("welcome").isEmpty }
+  return app
+}
+
+@Test func cancelsTheAppsDialogWhenTheSessionItAskedForEnds() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let app = try await signingApp(h)
+  let asking = Task { await h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: nil) }
+  try await eventually { !app.received("consent-request").isEmpty }
+  let id = try #require(app.received("consent-request").first?["requestId"] as? Int)
+  asking.cancel()
+  #expect(await asking.value == .init(granted: false, credential: nil))
+  try await eventually { app.received("consent-cancel").first?["requestId"] as? Int == id }
+  // An answer arriving now is for nobody.
+  app.send(#"{"type":"consent-result","requestId":\#(id),"granted":true}"#)
+}
+
+@Test func asksTheAppAboutSimulatorsApartFromTheDesktop() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let app = try await signingApp(h)
+  async let answer = h.runtime.requestConsent(viewerDeviceId: "air", viewerName: "Air", credential: nil, scope: "simulator")
+  try await eventually { !app.received("consent-request").isEmpty }
+  let request = try #require(app.received("consent-request").first)
+  #expect(request["scope"] as? String == "simulator")
+  app.send(#"{"type":"consent-result","requestId":\#(request["requestId"] as! Int),"granted":true}"#)
+  #expect(await answer == .init(granted: true, credential: nil))
+}
+
+@Test func tellsTheAppOfAKeyItsViewerTrustedAgain() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let app = try await signingApp(h)
+  let old = String(repeating: "A", count: 43), new = String(repeating: "C", count: 43)
+  app.send(#"{"type":"peer-identities","identities":{"mini":{"pinnedAt":1,"publicKey":"\#(old)","verified":"tofu"}}}"#)
+  try await eventually { h.runtime.check(peer: "mini", key: old) == .match }
+  h.runtime.trustAgain(peer: "mini", key: new)
+  #expect(h.runtime.check(peer: "mini", key: new) == .match)
+  try await eventually { app.received("peer-identity").first?["verified"] as? String == "code" }
+  #expect(app.received("peer-identity").first?["publicKey"] as? String == new)
+}
+
+@Test func handsBackOnlyCredentialsIssuedWhileTheAppWasAway() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let first = try await h.attach()
+  // What an older app kept, from before identities: the helper only holds it for the viewer apps.
+  first.send(#"{"type":"viewer-credentials","credentials":{"air":"old-one"}}"#)
+  try await eventually { h.runtime.viewerCredential(for: "air") == "old-one" }
+  first.close()
+  try await eventually { !h.runtime.hasApp }
+  // The updated app forgot it (revoke-all): the helper must not hand it back as new.
+  let second = try await h.attach()
+  second.send(#"{"type":"viewer-credentials","credentials":{}}"#)
+  try await Task.sleep(for: .milliseconds(200))
+  #expect(second.received("viewer-credential").isEmpty)
+  #expect(h.runtime.viewerCredential(for: "air") == nil)
+}

@@ -102,6 +102,29 @@ extension DesktopPublisher {
     }
   }
 
+  /// Runs `then` once the person at this Mac allowed the viewer this Mac's Simulators, asked once per
+  /// session apart from the desktop; a viewer allowed the desktop sees them anyway. A newer selection
+  /// made meanwhile (`generation`) cancels it.
+  func withSimulatorConsent(generation current: Int, then: @escaping @Sendable () -> Void) {
+    guard let ask = options.requestSimulatorConsent, !desktopAllowed, !simulatorsAllowed else { return then() }
+    session.sendControl(.consent(.init(state: .pending)))
+    let viewerName = hello?.viewerName ?? ""
+    consentAsks.append(Task {
+      let granted = await ask(viewerName)
+      self.queue.async {
+        guard !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: granted ? .granted : .denied)))
+        self.simulatorsAllowed = granted
+        guard current == self.generation else { return }
+        if granted {
+          then()
+        } else {
+          self.sendError("consent_denied", "The person at the streamed Mac did not allow this.")
+        }
+      }
+    })
+  }
+
   /// Boots it first when it is not running, telling the viewer; a newer selection made meanwhile wins.
   func selectSimulator(_ udid: String, generation current: Int) {
     Task.detached { [weak self] in

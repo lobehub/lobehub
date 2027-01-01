@@ -15,6 +15,7 @@ import type { IceServerInput } from '../transport/iceServers';
 import type { SignalingChannel } from '../transport/signaling';
 import { ViewerSession } from '../transport/viewerSession';
 import { codecStringOf, ownBuffer, toAnnexB } from './annexB';
+import { codeConfirmation } from './codeConfirmed';
 
 /**
  * The viewing end inside the stream host: runs the ViewerSession and relays between it and the
@@ -73,6 +74,8 @@ export class ViewerBridge {
   /** Presented in the hello; the main process hands it over once the publisher proved who it is. */
   private unattendedCredential?: string;
 
+  private readonly codeConfirmed = codeConfirmation();
+
   private readonly files = new FileSender({
     available: () => this.session.filesOpen,
     onUpdate: (update) => this.post({ type: 'file', update }),
@@ -85,8 +88,11 @@ export class ViewerBridge {
       /** Asks the publisher to compare digits: trusting its changed key again. */
       confirmCode?: boolean;
       iceServers: IceServerInput[];
-      /** The person at the publisher allowed this session (a retrust session keeps its key then). */
-      onConsentGranted?: () => void;
+      /**
+       * The person at the publisher allowed this session right after comparing the six digits (a
+       * session trusting a changed key again keeps that key then).
+       */
+      onCodeConfirmed?: () => void;
       onPeerState?: (state: string) => void;
       /** The publisher allowed this device unattended desktop access; keep this credential. */
       onUnattendedCredential?: (credential: string) => void;
@@ -119,8 +125,8 @@ export class ViewerBridge {
         if (message.type === 'unattended-credential')
           options.onUnattendedCredential?.(message.credential);
         else {
-          if (message.type === 'consent' && message.state === 'granted')
-            options.onConsentGranted?.();
+          if (message.type === 'consent' && this.codeConfirmed(message.state))
+            options.onCodeConfirmed?.();
           // A PC pastes with Ctrl+V: the paste hold waits for the clipboard behind that instead.
           if (message.type === 'sources') this.input.setRemotePlatform(message.platform);
           this.post({ message, type: 'control' });

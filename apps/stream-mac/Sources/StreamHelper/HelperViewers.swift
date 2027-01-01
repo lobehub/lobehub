@@ -360,6 +360,17 @@ public final class HelperViewers: @unchecked Sendable {
           if let session = self.sessions[id], session.identity.trusted { self.onCredential?(session.peer, issued.credential) }
           return
         }
+        // Opened to trust a Mac's changed key again, and the person there allowed it right after
+        // comparing the digits (confirm-code, then granted): that key is kept from now on. A grant
+        // without the comparison (a Simulator) trusts nothing.
+        if case let .consent(consent) = control, let session = self.sessions[id] {
+          let compared = session.codeCompared
+          session.codeCompared = consent.state == .confirmCode
+          if consent.state == .granted, compared, session.retrust, let key = session.identity.trustAgain() {
+            self.identity?.trustAgain(peer: session.peer, key: key)
+            if let frame = self.identityFrame(session) { for link in session.links.values { link.send(frame) } }
+          }
+        }
         self.windowControl(id, control)
         // Keep the mask on the same links as the video. Late metadata after
         // window-closed has no subscribers and cannot recreate the route.

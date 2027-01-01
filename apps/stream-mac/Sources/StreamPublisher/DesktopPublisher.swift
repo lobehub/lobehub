@@ -30,6 +30,9 @@ public struct DesktopPublisherOptions: Sendable {
   public var requestConsent: @Sendable (_ viewerName: String, _ credential: String?) async -> ConsentAnswer
   /// Asks in place of `requestConsent` when set, with what the viewer's hello says about the digits.
   public var requestConsentWith: (@Sendable (ConsentRequest) async -> ConsentAnswer)?
+  /// Whether this viewer may see this Mac's Simulators, asked apart from the desktop once per session
+  /// (a viewer allowed the desktop sees them anyway). Nil: no one is asked.
+  public var requestSimulatorConsent: (@Sendable (_ viewerName: String) async -> Bool)?
   /// The input a source drives; nil leaves it view-only. `globalPoints` for a window's input.
   public var openInput: @Sendable (_ globalPoints: Bool) -> PointerKeyboard?
   /// The plan's relay bitrate, applied while the session goes through the relay.
@@ -91,7 +94,10 @@ public final class DesktopPublisher: @unchecked Sendable {
   // Only on `queue`.
   var hello: ControlMessage.Hello?
   private var quality = StreamQuality()
-  private var desktopAllowed = false
+  var desktopAllowed = false
+  var simulatorsAllowed = false
+  /// Consent questions still open; closing cancels them, which closes their dialogs.
+  var consentAsks: [Task<Void, Never>] = []
   var generation = 0
   var active: Active?
   /// The names of Simulators selected, for the streaming indicator.
@@ -188,6 +194,8 @@ public final class DesktopPublisher: @unchecked Sendable {
   public func close() {
     queue.sync {
       closed = true
+      for ask in consentAsks { ask.cancel() }
+      consentAsks = []
       generation += 1
       closeActive()
       activityTimer?.cancel()
@@ -304,7 +312,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     generation += 1
     let current = generation
     if case let .simulator(udid) = source {
-      selectSimulator(udid, generation: current)
+      withSimulatorConsent(generation: current) { [self] in selectSimulator(udid, generation: current) }
       return
     }
     if case let .android(serial) = source {
@@ -337,7 +345,7 @@ public final class DesktopPublisher: @unchecked Sendable {
         self.session.sendControl(.consent(.init(state: .confirmCode)))
       }
     }
-    Task {
+    consentAsks.append(Task {
       let answer = if let askWith {
         await askWith(ConsentRequest(viewerName: viewerName, credential: credential, confirmCode: confirmCode, showCode: showCode))
       } else {
@@ -357,7 +365,7 @@ public final class DesktopPublisher: @unchecked Sendable {
           self.sendError("consent_denied", "The person at the streamed Mac did not allow this.")
         }
       }
-    }
+    })
   }
 
   private func openSelected(_ source: StreamSource) {

@@ -65,14 +65,14 @@ public struct StreamIdentityFields: Equatable, Sendable {
   /// The DTLS fingerprint an SDP announces, as `<hash> <HEX:PAIRS>` with the hash name in lower case
   /// and the value in upper case; nil when there is none, when two lines disagree, or when the hash
   /// is weaker than SHA-256.
+  /// A line reads as a fingerprint only in exactly the app's shape (identity.ts FINGERPRINT_LINE); any
+  /// other line is skipped, as the app and the Windows publisher skip it (vectors.json fingerprintCases).
   public static func sdpFingerprint(_ sdp: String) -> String? {
     var found: String?
     for raw in sdp.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
       let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard line.lowercased().hasPrefix("a=fingerprint:") else { continue }
-      let parts = line.dropFirst("a=fingerprint:".count).split(separator: " ", omittingEmptySubsequences: true)
-      guard parts.count == 2 else { continue }
-      let hash = parts[0].lowercased(), value = parts[1].uppercased()
+      guard let match = line.wholeMatch(of: /a=fingerprint:(\S+) (\S+)\s*/.ignoresCase()) else { continue }
+      let hash = match.1.lowercased(), value = match.2.uppercased()
       guard ["sha-256", "sha-384", "sha-512"].contains(hash), value.wholeMatch(of: /[0-9A-F]{2}(:[0-9A-F]{2})+/) != nil else { return nil }
       let fingerprint = "\(hash) \(value)"
       if let found, found != fingerprint { return nil }
@@ -91,11 +91,14 @@ public struct StreamIdentityFields: Equatable, Sendable {
     return String(format: "%06d", number)
   }
 
+  /// The bytes of base64url text written the one way an encoder writes them: keys are compared as
+  /// text, so one written with its spare bits set must not pass for the same key.
   static func base64url(_ text: String) -> Data? {
     guard text.wholeMatch(of: /[A-Za-z0-9_-]*/) != nil else { return nil }
     var base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
     while base64.count % 4 != 0 { base64 += "=" }
-    return Data(base64Encoded: base64)
+    guard let data = Data(base64Encoded: base64), base64urlString(data) == text else { return nil }
+    return data
   }
 
   public static func base64urlString(_ data: Data) -> String {

@@ -249,7 +249,7 @@ export class StreamingSessionManager {
         this.publishingChanged();
         return;
       }
-      case 'consent-granted': {
+      case 'code-confirmed': {
         this.retrusted(session);
         return;
       }
@@ -319,8 +319,8 @@ export class StreamingSessionManager {
   }
 
   /**
-   * Viewer role: the publisher allowed a session opened to trust its changed key again, after the
-   * person there compared the six digits. Its new key is kept from now on, as compared.
+   * Viewer role: the publisher allowed a session opened to trust its changed key again, right after
+   * the person there compared the six digits. Its new key is kept from now on, as compared.
    */
   private retrusted(session: Session) {
     const identity = session.identity;

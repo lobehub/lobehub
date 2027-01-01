@@ -24,6 +24,7 @@ final class FakeAuthority: StreamIdentityAuthority, @unchecked Sendable {
   var pins: [String] { lock.withLock { pinned } }
 
   func sign(_ fields: HelperSignFields) async -> StreamIdentity? {
+    counted()
     guard signs else { return nil }
     let full = StreamIdentityFields(fingerprint: fields.fingerprint, ownDeviceId: own, peerDeviceId: fields.peerDeviceId,
                                     role: fields.role, sessionId: fields.sessionId)
@@ -38,6 +39,13 @@ final class FakeAuthority: StreamIdentityAuthority, @unchecked Sendable {
   }
 
   func pin(peer: String, key: String) { lock.withLock { records[peer] = key; pinned.append(peer) } }
+
+  private(set) var trustedAgain: [String] = []
+  private(set) var signCount = 0
+  func trustAgain(peer: String, key: String) { lock.withLock { records[peer] = key; trustedAgain.append(peer) } }
+  var retrusts: [String] { lock.withLock { trustedAgain } }
+  var signs_: Int { lock.withLock { signCount } }
+  func counted() { lock.withLock { signCount += 1 } }
 }
 
 private let sdp = "v=0\r\na=fingerprint:sha-256 AB:CD:EF\r\n"
@@ -122,7 +130,7 @@ private func publishing(_ authority: FakeAuthority) -> (HelperSessions, Sent) {
   #expect(authority.pins.isEmpty)
 }
 
-@Test func endsASessionWhoseViewerStoppedSigningAndPinsOneMetForTheFirstTime() async throws {
+@Test func endsASessionWhoseViewerStoppedSigningAndPinsNoViewerBeforeItWasAllowed() async throws {
   let authority = FakeAuthority()
   let viewer = Curve25519.Signing.PrivateKey()
   let (sessions, sent) = publishing(authority)
@@ -130,7 +138,9 @@ private func publishing(_ authority: FakeAuthority) -> (HelperSessions, Sent) {
   sessions.handle(open("s1"))
   try await eventually { !sent.of("offer", "s1").isEmpty }
   sessions.handle(description("answer", session: "s1", from: "air", to: "studio", role: .viewer, key: viewer))
-  try await eventually { authority.pins == ["air"] }
+  try await Task.sleep(for: .milliseconds(200))
+  // The app pins it once the person here allows it; a session nobody allowed leaves nothing behind.
+  #expect(authority.pins.isEmpty)
   #expect(sent.of("close", "s1").isEmpty)
 
   // A later answer of the same session without the signature the first one had: stripped on the way.
@@ -187,4 +197,31 @@ private func publishing(_ authority: FakeAuthority) -> (HelperSessions, Sent) {
   #expect(fresh.trusted)
   // Without identities at all, as before them.
   #expect(SessionIdentityGate(sessionId: "s3", peer: "mini", role: .viewer, authority: nil, queue: queue, send: { _ in }).trusted)
+}
+
+@Test func signsARenegotiatedOfferWithoutAskingTheAppAgain() async throws {
+  let authority = FakeAuthority()
+  let queue = DispatchQueue(label: "test")
+  let sent = Sent()
+  let gate = SessionIdentityGate(sessionId: "s1", peer: "air", role: .publisher, authority: authority, queue: queue, send: { sent.add($0) })
+  queue.sync { gate.sendDescription(sdp: sdp, type: "offer") }
+  try await eventually { sent.of("offer", "s1").count == 1 }
+  // The app went away meanwhile: the same DTLS fingerprint is signed as before, so the offer still is.
+  authority.leave()
+  queue.sync { gate.sendDescription(sdp: sdp + "a=mid:1\r\n", type: "offer") }
+  try await eventually { sent.of("offer", "s1").count == 2 }
+  #expect(authority.signs_ == 1)
+  #expect(SessionIdentityGate.identity(in: sent.of("offer", "s1")[1].payload) == SessionIdentityGate.identity(in: sent.of("offer", "s1")[0].payload))
+}
+
+@Test func aViewerTrustsAChangedKeyAgainOnlyInASessionOpenedForIt() {
+  let authority = FakeAuthority()
+  let old = Curve25519.Signing.PrivateKey(), new = Curve25519.Signing.PrivateKey()
+  let newKey = StreamIdentityFields.base64urlString(new.publicKey.rawRepresentation)
+  authority.remember("mini", StreamIdentityFields.base64urlString(old.publicKey.rawRepresentation))
+  let gate = SessionIdentityGate(sessionId: "s1", peer: "mini", role: .viewer, authority: authority, queue: DispatchQueue(label: "t"), send: { _ in })
+  _ = gate.check(description("offer", session: "s1", from: "mini", to: "studio", role: .publisher, key: new).payload)
+  #expect(gate.trustAgain() == newKey)
+  #expect(gate.trusted)
+  #expect(gate.trustAgain() == nil)
 }

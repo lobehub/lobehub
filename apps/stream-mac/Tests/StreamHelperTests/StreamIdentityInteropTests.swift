@@ -47,13 +47,14 @@ private struct Pair {
   }
 }
 
-@Test func twoMacsThatSignConnectPinEachOtherAndShowTheSameDigits() async throws {
+@Test func twoMacsThatSignConnectAndShowTheSameDigits() async throws {
   let pair = try Pair()
   defer { pair.close() }
   pair.app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
   try await eventually(15) { pair.received.messages.contains { $0.type == "control-open" } }
   #expect(pair.viewing.pins == ["air"])
-  #expect(pair.publishing.pins == ["studio"])
+  // The viewer's key is pinned by the app once the person at the Mac allowed it, not by its answer.
+  #expect(pair.publishing.pins.isEmpty)
   try await eventually { pair.received.messages.contains { $0.type == "identity" && $0.pairingCode != nil } }
   let identity = try #require(pair.received.messages.last { $0.type == "identity" })
   #expect(identity.state == "verified")

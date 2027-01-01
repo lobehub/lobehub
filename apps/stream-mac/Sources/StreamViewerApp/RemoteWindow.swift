@@ -192,11 +192,12 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     return CGPoint(x: onScreen.minX, y: onScreen.maxY)
   }
 
-  public func start() {
+  /// `retrust`: opened from LobeHub's "compare digits and trust again" for this Mac.
+  public func start(retrust: Bool = false) {
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(view)
     setStatus(T("streaming.status.connecting", ["name": window.title]))
-    link.open(deviceId: deviceId, relayOnly: relayOnly)
+    link.open(deviceId: deviceId, relayOnly: relayOnly, retrust: retrust)
     // AppKit sends no key up for a key pressed with ⌘ held; without it the key would stay down there.
     keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
       guard let self, event.window === self.window, self.window.firstResponder === self.view,
@@ -560,7 +561,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   /// Opens the session again (Send request again, Try again), to show what was shown; `retrust`:
   /// trusting the Mac's changed identity key once both screens showed the same digits.
-  func openAgain(retrust: Bool = false) {
+  public func openAgain(retrust: Bool = false) {
     framesShown = 0
     selectedOnce = false
     first = showing

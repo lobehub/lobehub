@@ -45,6 +45,9 @@ public protocol StreamIdentityAuthority: AnyObject, Sendable {
   func check(peer: String, key: String?) -> PeerKeyCheck
   /// Pins the key a device signed with the first time; the app keeps it too.
   func pin(peer: String, key: String)
+  /// A viewer trusted a Mac's changed key again once the person there compared the digits and
+  /// allowed it: this key replaces the pinned one, as compared, and the app keeps it too.
+  func trustAgain(peer: String, key: String)
 }
 
 /// The outcome of checking a description the peer sent.
@@ -72,6 +75,9 @@ final class SessionIdentityGate: @unchecked Sendable {
   private(set) var ownKey: String?
   private var signing = false
   private var held: [StreamSignal] = []
+  /// This end's identity for the fingerprint it signed: a renegotiated description with the same
+  /// DTLS fingerprint signs the same fields, so it goes out signed without asking the app again.
+  private var signed: (fingerprint: String, identity: StreamIdentity)?
   /// This end's description went out signed (its key is known now).
   var onSigned: (() -> Void)?
 
@@ -96,7 +102,12 @@ final class SessionIdentityGate: @unchecked Sendable {
   func sendDescription(sdp: String, type: String) {
     let kind = type == "offer" ? "offer" : "answer"
     let plain: [String: JSONValue] = ["sdp": .string(sdp), "type": .string(type)]
-    guard let authority, authority.signs, let fingerprint = StreamIdentityFields.sdpFingerprint(sdp) else {
+    let fingerprint = StreamIdentityFields.sdpFingerprint(sdp)
+    if let signed, signed.fingerprint == fingerprint {
+      send(StreamSignal(kind: kind, payload: .object(Self.payload(plain, signed.identity)), sessionId: sessionId, targetDeviceId: peer))
+      return
+    }
+    guard let authority, authority.signs, let fingerprint else {
       send(StreamSignal(kind: kind, payload: .object(plain), sessionId: sessionId, targetDeviceId: peer))
       return
     }
@@ -109,9 +120,8 @@ final class SessionIdentityGate: @unchecked Sendable {
         var payload = plain
         if let signed {
           self.ownKey = signed.publicKey
-          payload["identity"] = .object([
-            "publicKey": .string(signed.publicKey), "sig": .string(signed.sig), "v": .number(Double(signed.v)),
-          ])
+          self.signed = (fingerprint, signed)
+          payload = Self.payload(plain, signed)
         }
         self.send(StreamSignal(kind: kind, payload: .object(payload), sessionId: self.sessionId, targetDeviceId: self.peer))
         self.signing = false
@@ -120,6 +130,22 @@ final class SessionIdentityGate: @unchecked Sendable {
         if signed != nil { self.onSigned?() }
       }
     }
+  }
+
+  private static func payload(_ plain: [String: JSONValue], _ identity: StreamIdentity) -> [String: JSONValue] {
+    var payload = plain
+    payload["identity"] = .object([
+      "publicKey": .string(identity.publicKey), "sig": .string(identity.sig), "v": .number(Double(identity.v)),
+    ])
+    return payload
+  }
+
+  /// Viewer role: the publisher allowed a session opened to trust its changed key again. Its key
+  /// counts as verified from now on; the key, for the authority to keep, or nil when nothing changed.
+  func trustAgain() -> String? {
+    guard role == .viewer, case let .changed(key?) = identity else { return nil }
+    identity = .verified(peerKey: key)
+    return key
   }
 
   /// Sends one of this end's candidates, after the description it belongs to.
@@ -146,7 +172,9 @@ final class SessionIdentityGate: @unchecked Sendable {
     let next: SessionIdentity
     switch authority.check(peer: peer, key: identity?.publicKey) {
     case .new:
-      authority.pin(peer: peer, key: identity!.publicKey)
+      // A viewer pins a publisher met for the first time; a publisher leaves a viewer's key to the
+      // app, which pins it once the person here allowed it.
+      if role == .viewer { authority.pin(peer: peer, key: identity!.publicKey) }
       next = .verified(peerKey: identity!.publicKey)
     case .match: next = .verified(peerKey: identity!.publicKey)
     case .unsigned: next = .unsigned

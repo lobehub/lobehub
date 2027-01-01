@@ -112,6 +112,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 first: setting("--udid", "LHRemoteUdid").map { .simulator(udid: $0) })
       self.remote = remote
       if CommandLine.arguments.contains("--rdp") { remote.requestRdp() }
+      // LobeHub's "compare digits and trust again" for this Mac: open again, asking for the digits.
+      DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.retrust"),
+                                                          object: Bundle.main.bundleIdentifier, queue: .main) { _ in
+        remote.openAgain(retrust: true)
+        NSApp.activate()
+      }
       DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.rdp"),
                                                           object: Bundle.main.bundleIdentifier, queue: .main) { _ in
         remote.requestRdp()
@@ -132,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         remote.click(atScreen: NSPoint(x: x, y: top - y))
       }
       #endif
-      remote.start()
+      remote.start(retrust: CommandLine.arguments.contains("--retrust"))
     }
     NSApp.activate()
   }

@@ -19,7 +19,14 @@ private struct Side: Decodable {
   var signature: String
 }
 
+private struct FingerprintCase: Decodable {
+  var fingerprint: String?
+  var sdp: String
+}
+
 private struct Vectors: Decodable {
+  var fingerprintCases: [FingerprintCase]
+  var nonCanonicalPublisherKey: String
   var pairingCode: String
   var publisher: Side
   var publisherDeviceId: String
@@ -93,4 +100,15 @@ func buildsTheSameBytesAndAcceptsTheSameSignatureAsTheApp(role: StreamIdentityRo
 @Test func showsTheSameSixDigitsAsTheApp() {
   #expect(StreamIdentityFields.pairingCode(publisherKey: vectors.publisher.publicKey, sessionId: vectors.sessionId,
                                            viewerKey: vectors.viewer.publicKey) == vectors.pairingCode)
+}
+
+@Test func readsUnusualFingerprintLinesAsEveryEngineDoes() {
+  for (index, item) in vectors.fingerprintCases.enumerated() {
+    #expect(StreamIdentityFields.sdpFingerprint(item.sdp) == item.fingerprint, "case \(index): \(item.sdp.debugDescription)")
+  }
+}
+
+@Test func refusesAKeyWrittenWithItsSpareBitsSet() {
+  #expect(StreamIdentityFields.base64url(vectors.nonCanonicalPublisherKey) == nil)
+  #expect(!fields(.publisher).verify(StreamIdentity(publicKey: vectors.nonCanonicalPublisherKey, sig: vectors.publisher.signature)))
 }

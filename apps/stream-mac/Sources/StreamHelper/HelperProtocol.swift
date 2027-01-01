@@ -182,11 +182,16 @@ public enum AppToHelper: Codable, Equatable, Sendable {
 public enum HelperToApp: Codable, Equatable, Sendable {
   case welcome(helperVersion: String, pid: Int32, protocol: Int, features: [String]? = nil)
   case gatewayStatus(ready: Bool)
-  case consentRequest(requestId: Int, viewerDeviceId: String, viewerName: String, credential: String?, identity: ConsentIdentity? = nil)
+  /// `scope`: "simulator" asks about this Mac's Simulators; nil, the desktop.
+  case consentRequest(requestId: Int, viewerDeviceId: String, viewerName: String, credential: String?, identity: ConsentIdentity? = nil,
+                      scope: String? = nil)
+  /// The session a consent request was for ended: the app closes its dialog and trusts nothing it answers.
+  case consentCancel(requestId: Int)
   /// Sign this end of a stream session with the app's device identity.
   case signRequest(requestId: Int, fields: HelperSignFields)
-  /// The helper met a device's key for the first time and pinned it.
-  case peerIdentity(deviceId: String, publicKey: String)
+  /// The helper met a device's key for the first time and pinned it; `verified: "code"`: its viewer
+  /// trusted a Mac's changed key again after the digits were compared, replacing the one kept.
+  case peerIdentity(deviceId: String, publicKey: String, verified: String? = nil)
   case publishing([PublishingSession])
   case localNetworkDenied
   /// `accessibility`, `inputMonitoring`, `screen` or `localNetwork`: the app guides the person at this Mac there.
@@ -196,7 +201,7 @@ public enum HelperToApp: Codable, Equatable, Sendable {
 
   private enum Keys: String, CodingKey {
     case type, helperVersion, pid, `protocol`, ready, requestId, viewerDeviceId, viewerName, credential, sessions, permission, deviceId
-    case features, identity, fields, publicKey
+    case features, identity, fields, publicKey, scope, verified
   }
 
   public init(from decoder: Decoder) throws {
@@ -209,11 +214,14 @@ public enum HelperToApp: Codable, Equatable, Sendable {
     case "consent-request":
       self = .consentRequest(requestId: try c.decode(Int.self, forKey: .requestId), viewerDeviceId: try c.decode(String.self, forKey: .viewerDeviceId),
                              viewerName: try c.decode(String.self, forKey: .viewerName), credential: try c.decodeIfPresent(String.self, forKey: .credential),
-                             identity: try c.decodeIfPresent(ConsentIdentity.self, forKey: .identity))
+                             identity: try c.decodeIfPresent(ConsentIdentity.self, forKey: .identity),
+                             scope: try c.decodeIfPresent(String.self, forKey: .scope))
+    case "consent-cancel": self = .consentCancel(requestId: try c.decode(Int.self, forKey: .requestId))
     case "sign-request":
       self = .signRequest(requestId: try c.decode(Int.self, forKey: .requestId), fields: try c.decode(HelperSignFields.self, forKey: .fields))
     case "peer-identity":
-      self = .peerIdentity(deviceId: try c.decode(String.self, forKey: .deviceId), publicKey: try c.decode(String.self, forKey: .publicKey))
+      self = .peerIdentity(deviceId: try c.decode(String.self, forKey: .deviceId), publicKey: try c.decode(String.self, forKey: .publicKey),
+                           verified: try c.decodeIfPresent(String.self, forKey: .verified))
     case "publishing": self = .publishing(try c.decode([PublishingSession].self, forKey: .sessions))
     case "local-network-denied": self = .localNetworkDenied
     case "permission-needed": self = .permissionNeeded(try c.decode(String.self, forKey: .permission))
@@ -230,14 +238,17 @@ public enum HelperToApp: Codable, Equatable, Sendable {
       try c.encode("welcome", forKey: .type); try c.encode(version, forKey: .helperVersion)
       try c.encode(pid, forKey: .pid); try c.encode(proto, forKey: .protocol); try c.encodeIfPresent(features, forKey: .features)
     case let .gatewayStatus(ready): try c.encode("gateway-status", forKey: .type); try c.encode(ready, forKey: .ready)
-    case let .consentRequest(requestId, viewerDeviceId, viewerName, credential, identity):
+    case let .consentRequest(requestId, viewerDeviceId, viewerName, credential, identity, scope):
       try c.encode("consent-request", forKey: .type); try c.encode(requestId, forKey: .requestId)
       try c.encode(viewerDeviceId, forKey: .viewerDeviceId); try c.encode(viewerName, forKey: .viewerName)
       try c.encodeIfPresent(credential, forKey: .credential); try c.encodeIfPresent(identity, forKey: .identity)
+      try c.encodeIfPresent(scope, forKey: .scope)
+    case let .consentCancel(requestId): try c.encode("consent-cancel", forKey: .type); try c.encode(requestId, forKey: .requestId)
     case let .signRequest(requestId, fields):
       try c.encode("sign-request", forKey: .type); try c.encode(requestId, forKey: .requestId); try c.encode(fields, forKey: .fields)
-    case let .peerIdentity(deviceId, publicKey):
+    case let .peerIdentity(deviceId, publicKey, verified):
       try c.encode("peer-identity", forKey: .type); try c.encode(deviceId, forKey: .deviceId); try c.encode(publicKey, forKey: .publicKey)
+      try c.encodeIfPresent(verified, forKey: .verified)
     case let .publishing(sessions): try c.encode("publishing", forKey: .type); try c.encode(sessions, forKey: .sessions)
     case .localNetworkDenied: try c.encode("local-network-denied", forKey: .type)
     case let .permissionNeeded(permission): try c.encode("permission-needed", forKey: .type); try c.encode(permission, forKey: .permission)
