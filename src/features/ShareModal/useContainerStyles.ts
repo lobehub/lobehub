@@ -1,3 +1,4 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- react-pdf renders its document and page DOM without slots
 import { createStaticStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';

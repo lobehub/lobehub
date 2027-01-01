@@ -1,3 +1,4 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- cmdk renders its list, group and item parts without a className slot
 import { createStaticStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';

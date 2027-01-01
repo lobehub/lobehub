@@ -13,6 +13,7 @@ import { Editor, useEditor } from '@lobehub/editor/react';
 import {
   ActionIcon,
   Button,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the instruction editor's content DOM takes no className
   createStaticStyles,
   Flexbox,
   Icon,
