@@ -41,7 +41,7 @@ export const DEFAULT_LOCAL_PROXY_MAX_CONCURRENCY = 2;
 const MAX_LOCAL_PROXY_CONCURRENCY = 16;
 const DEFAULT_QUEUE_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_QUEUED_PER_ACCOUNT = 8;
-const DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS = 60_000;
+export const DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS = 15_000;
 const URGENT_RATE_LIMIT_REPORT_INTERVAL_MS = 10_000;
 const RATE_LIMIT_REPORT_TIMEOUT_MS = 10_000;
 const MAX_RATE_LIMIT_THROTTLE_ENTRIES = 1024;
@@ -391,7 +391,7 @@ export interface StartLocalCredentialProxyOptions {
   proactiveRenewWindowMs?: number;
   /** Maximum ms a queued `/v1/messages` request waits for a concurrency slot. Defaults to 30s. */
   queueTimeoutMs?: number;
-  /** Minimum ms between non-urgent rate-limit reports per account. Defaults to 60s. */
+  /** Minimum ms between non-urgent rate-limit reports per account. Defaults to 15s. */
   rateLimitReportIntervalMs?: number;
   /** Minimum ms between reactive upstream-401 renewal attempts (defaults to 15s). */
   reactiveRenewCooldownMs?: number;
