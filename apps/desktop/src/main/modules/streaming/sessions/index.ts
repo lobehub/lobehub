@@ -1,24 +1,18 @@
 import { existsSync } from 'node:fs';
-import path from 'node:path';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
 import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
 import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
 import {
-  app,
   BrowserWindow,
-  dialog,
   Menu,
   MessageChannelMain,
-  nativeImage,
   powerSaveBlocker,
   safeStorage,
   shell,
-  Tray as ElectronTray,
   type WebContents,
 } from 'electron';
 
-import { resourcesDir } from '@/const/dir';
 import type { App } from '@/core/App';
 import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
 import DeviceSecretSrv from '@/services/deviceSecretSrv';
@@ -26,12 +20,8 @@ import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
 import { createDesktopAuthorizer } from '../consent/desktopConsent';
-import { createPairAuthorizer } from '../consent/pairConsent';
-import {
-  type PresenceTray,
-  PublishingPresence,
-  type PublishingSessionInfo,
-} from '../consent/publishingPresence';
+import type { createPairAuthorizer } from '../consent/pairConsent';
+import { PublishingPresence, type PublishingSessionInfo } from '../consent/publishingPresence';
 import { createSimulatorAuthorizer } from '../consent/simulatorConsent';
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
@@ -47,9 +37,14 @@ import {
   type ShowNativeConsent,
   showRemoteControlPrompt,
 } from './consentDialogs';
+import { showConsentWindow } from './consentWindow';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
+import type { StreamPairing } from './pairing';
+import { createPairing } from './pairingRuntime';
+import type { PairSessions } from './pairSessions';
 import { PortalViewers } from './portalViewers';
+import { buildViewerMenu, createPresenceTray } from './runtimeChrome';
 import { StreamingSessionManager } from './sessionManager';
 import { createSystemKeys, missingSystemKeysPermission, systemKeysSupported } from './systemKeys';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
@@ -81,72 +76,6 @@ export const streamingCapabilities = (): DeviceCapabilities => {
 };
 
 /**
- * The app menu while a viewer window is focused. Its shortcuts are shown but not registered, so
- * the keys reach the stream; the items stay reachable with the mouse.
- */
-const buildViewerMenu = (t: Translate) =>
-  Menu.buildFromTemplate([
-    ...(process.platform === 'darwin'
-      ? [
-          {
-            label: app.name,
-            submenu: [
-              { role: 'about' as const },
-              { type: 'separator' as const },
-              {
-                accelerator: 'Command+Q',
-                click: () => app.quit(),
-                label: t('file.quit'),
-                registerAccelerator: false,
-              },
-            ],
-          },
-        ]
-      : []),
-    {
-      label: t('window.title'),
-      submenu: [
-        {
-          accelerator: 'CommandOrControl+W',
-          click: (_item, window) => window?.close(),
-          label: t('window.close'),
-          registerAccelerator: false,
-        },
-      ],
-    },
-  ]);
-
-/**
- * A menubar item of its own: it must show while streaming even when the app tray is hidden. macOS
- * shows its title in the menu bar; Windows has no tray titles, so it gets the app's icon in the
- * notification area with the title as its tooltip.
- */
-const createPresenceTray = (): PresenceTray => {
-  const mac = process.platform === 'darwin';
-  const tray = new ElectronTray(
-    mac
-      ? nativeImage.createEmpty()
-      : nativeImage.createFromPath(path.join(resourcesDir, 'tray.png')),
-  );
-  return {
-    destroy: () => tray.destroy(),
-    setMenu: (items) =>
-      tray.setContextMenu(
-        Menu.buildFromTemplate(
-          items.map((item) =>
-            item.type === 'separator'
-              ? { type: 'separator' }
-              : item.type === 'info'
-                ? { enabled: false, label: item.label }
-                : { click: item.onClick, label: item.label },
-          ),
-        ),
-      ),
-    setTitle: (title) => (mac ? tray.setTitle(title) : tray.setToolTip(title)),
-  };
-};
-
-/**
  * Device streaming in the main process: the sessions over the personal gateway connection, and
  * what they need from Electron — the desktop consent dialog, unattended credentials kept in the
  * settings store (hashes) and the keychain (the viewer's own), the menubar indicator and keeping
@@ -165,6 +94,9 @@ export class StreamingRuntime {
   readonly authorizeSimulator: ReturnType<typeof createSimulatorAuthorizer>;
   /** Publisher role: a viewer that only pairs, asked with the digits (see consent/pairConsent). */
   readonly authorizePair: ReturnType<typeof createPairAuthorizer>;
+  /** Pairing with the account's other devices, both ways (see pairingRuntime). */
+  readonly pairing: StreamPairing;
+  private readonly pairSessions: PairSessions;
   private readonly viewerCredentials: ViewerCredentials;
   private readonly portalViewers: PortalViewers;
   private readonly presence: PublishingPresence;
@@ -258,11 +190,6 @@ export class StreamingRuntime {
       trustAccountDevices: () => store.get('streamingSimulatorsTrustAccount', true),
     });
     this.authorizeSimulator = authorizeSimulator;
-    this.authorizePair = createPairAuthorizer({
-      ask: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
-      peers: this.peerIdentities,
-      viewers: this.unattendedViewers,
-    });
     // A viewer the person at this PC just turned remote control on for is not asked a second time.
     this.authorizeDesktop = async (
       viewerDeviceId,
@@ -283,7 +210,7 @@ export class StreamingRuntime {
     const deviceSecret = () => app.getService(DeviceSecretSrv);
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
-      authorizePair: this.authorizePair,
+      authorizePair: (...args) => this.authorizePair(...args),
       authorizeSimulator,
       canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,
@@ -302,6 +229,8 @@ export class StreamingRuntime {
       },
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
+      onInvite: (from, sessionId, payload) => this.pairing.onInvite(from, sessionId, payload),
+      onPairCredential: (sessionId) => this.pairSessions.credentialKept(sessionId),
       refusal: (viewerDeviceId) => {
         const base = publishRefusal();
         const reason = this.remoteControlPrompt?.refuse(viewerDeviceId, base) ?? base;
@@ -330,6 +259,21 @@ export class StreamingRuntime {
         },
       },
     });
+
+    ({
+      authorizePair: this.authorizePair,
+      pairSessions: this.pairSessions,
+      pairing: this.pairing,
+    } = createPairing({
+      askPanel: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
+      broadcast: (state) => app.browserManager.broadcastToAllWindows('streamPairingChanged', state),
+      peers: this.peerIdentities,
+      sessions: this.sessions,
+      showPanel: (content, signal) =>
+        showNativeConsent(content, signal) ?? showConsentWindow(content, signal),
+      t: dialogT,
+      viewers: this.unattendedViewers,
+    }));
 
     this.viewerKeyboard = createViewerKeyboard<Menu>({
       buildViewerMenu: () => {

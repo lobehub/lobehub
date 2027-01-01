@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { StreamIceServer, StreamSignalDeliveryMessage } from '@lobechat/device-gateway-client';
 
 import type { HostCommand, HostEvent } from '../host/hostCommands';
+import type { InviteSignal } from './pairInvites';
 import { answerConsent } from './sessionConsent';
 import {
   checkDescription,
@@ -69,6 +70,12 @@ export class StreamingSessionManager {
     this.gatewayConnected();
     this.log(session, options.relayOnly ? 'opened, relay only' : 'opened');
     return { host: session.host, sessionId: session.id };
+  }
+
+  /** Asks another device to open a pairing session to this one (see pairInvites). */
+  sendInvite(signal: InviteSignal) {
+    if (!this.gateway?.connected) throw new Error('Device Gateway is not connected');
+    this.gateway.sendStreamSignal(signal);
   }
 
   /** Flush only unsent opens. Replaying an active open would replace the publisher. */
@@ -141,6 +148,11 @@ export class StreamingSessionManager {
   }
 
   private onSignal(message: StreamSignalDeliveryMessage) {
+    // Another device asks this one to open a pairing session to it: the app decides (pairInvites).
+    if (message.kind === 'invite') {
+      this.deps.onInvite?.(message.fromDeviceId, message.sessionId, message.payload);
+      return;
+    }
     if (message.kind === 'open') {
       if (this.deps.canPublish && !this.deps.canPublish()) {
         const reason = this.deps.refusal?.(message.fromDeviceId) ?? 'publishing_unavailable';

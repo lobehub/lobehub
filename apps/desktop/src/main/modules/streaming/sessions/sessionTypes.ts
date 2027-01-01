@@ -109,6 +109,8 @@ export interface StreamingSessionDeps {
   log?: (message: string) => void;
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
+  /** Another device invites this one to open a pairing session to it (see pairInvites). */
+  onInvite?: (fromDeviceId: string, sessionId: string, payload: unknown) => void;
   onLocalNetworkDenied?: (role: Session['role']) => void;
   /** Viewer role: a pairing session kept the credential its publisher issued (see pairSessions). */
   onPairCredential?: (sessionId: string) => void;

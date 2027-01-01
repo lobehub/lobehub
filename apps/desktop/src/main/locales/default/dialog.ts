@@ -112,6 +112,22 @@ const dialog = {
   'streamingLocalNetwork.openSettings': 'Open System Settings',
   'streamingLocalNetwork.restart': 'Restart LobeHub',
   'streamingLocalNetwork.title': 'Remote view couldn’t connect',
+  'streamingPair.cancel': 'Cancel',
+  'streamingPair.failedDenied': 'It was declined on {{host}}.',
+  'streamingPair.failedIdentity':
+    '{{host}} proves a different identity than before. Compare the digits again from remote view first, then pair.',
+  'streamingPair.failedOther': 'The connection didn’t complete. Try again.',
+  'streamingPair.failedOutdated':
+    'LobeHub on {{host}} is too old to pair. Update it, then try again.',
+  'streamingPair.failedTitle': 'Not paired with {{host}}',
+  'streamingPair.invitedDetail':
+    'Check these digits on {{host}}. Once paired, this device can connect to it with nobody there.',
+  'streamingPair.invitedMessage': '{{host}} is pairing with this device',
+  'streamingPair.invitedQuestion': '{{host}} shows these digits too',
+  'streamingPair.pairedBody':
+    'This device can now connect to {{host}} with nobody there to allow it.',
+  'streamingPair.pairedTitle': 'Paired with {{host}}',
+  'streamingPair.timer': 'Cancelled in {{seconds}} s',
   'update.downloadAndInstall': 'Download and Install',
   'update.downloadComplete': 'Download Complete',
   'update.downloadCompleteMessage': 'Update downloaded. Install now?',

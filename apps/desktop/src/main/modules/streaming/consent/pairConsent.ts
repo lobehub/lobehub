@@ -16,7 +16,12 @@ import type { UnattendedViewers } from './unattendedViewers';
  */
 export const createPairAuthorizer =
   (deps: {
-    ask: (prompt: ConsentPrompt, ended?: AbortSignal) => Promise<ConsentChoice>;
+    /** `viewerDeviceId`: a pairing this computer invited is asked in the app's window instead. */
+    ask: (
+      prompt: ConsentPrompt,
+      ended: AbortSignal | undefined,
+      viewerDeviceId: string,
+    ) => Promise<ConsentChoice>;
     peers: Pick<PeerIdentities, 'pin'>;
     viewers: Pick<UnattendedViewers, 'issue'>;
   }) =>
@@ -41,6 +46,7 @@ export const createPairAuthorizer =
         viewerName,
       },
       ended,
+      viewerDeviceId,
     );
     if (choice === 'deny' || ended?.aborted) return { granted: false };
     deps.peers.pin(viewerDeviceId, key, Date.now(), 'code');

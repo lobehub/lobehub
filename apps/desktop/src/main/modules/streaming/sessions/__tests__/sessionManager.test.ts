@@ -661,4 +661,29 @@ describe('StreamingSessionManager', () => {
     ]);
     expect(lines).toEqual(['stream session s1: open from viewer turned down: remote_control_off']);
   });
+
+  it('hands an invite to pair to the app, starting nothing itself, even on a desktop that does not publish', () => {
+    const quiet = new FakeGateway();
+    const started: FakeHost[] = [];
+    const invites: unknown[][] = [];
+    const off = new StreamingSessionManager({
+      canPublish: () => false,
+      createHost: () => {
+        const host = new FakeHost();
+        started.push(host);
+        return host;
+      },
+      onInvite: (...args) => invites.push(args),
+    });
+    off.attachGateway(quiet);
+    quiet.deliver({
+      fromDeviceId: 'studio',
+      kind: 'invite',
+      payload: { purpose: 'pair' },
+      sessionId: 'invite-1',
+    });
+    expect(invites).toEqual([['studio', 'invite-1', { purpose: 'pair' }]]);
+    expect(started).toEqual([]);
+    expect(quiet.sent).toEqual([]);
+  });
 });

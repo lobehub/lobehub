@@ -16,7 +16,9 @@ const setup = (choice: ConsentChoice) => {
     read: () => allowed,
     write: (value) => (allowed = value),
   });
-  const ask = vi.fn(async (_prompt: ConsentPrompt, _ended?: AbortSignal) => choice);
+  const ask = vi.fn(
+    async (_prompt: ConsentPrompt, _ended: AbortSignal | undefined, _viewer: string) => choice,
+  );
   return { ask, authorize: createPairAuthorizer({ ask, peers, viewers }), peers, viewers };
 };
 
@@ -40,6 +42,7 @@ describe('createPairAuthorizer', () => {
         viewerName: 'Air',
       },
       undefined,
+      'laptop',
     );
     expect(onCode).toHaveBeenCalledOnce();
     expect(result.granted).toBe(true);
@@ -58,6 +61,7 @@ describe('createPairAuthorizer', () => {
     expect(ask).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'changed', scope: 'pair' }),
       undefined,
+      'laptop',
     );
     expect(peers.get('laptop')).toMatchObject({ publicKey: OTHER_KEY, verified: 'code' });
     expect(viewers.verify('laptop', result.credential, OTHER_KEY)).toBe(true);
