@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { appToHelperSchema, helperToAppSchema, parseHelperMessage } from '../protocol';
 
 // Shared with apps/stream-mac (StreamHelperTests) and LobeHub Cloud's native/remote-control-win (helper_protocol_test):
-// a change on one side fails the other. helper-protocol-win holds what only Windows sends.
+// a change on one side fails the other. helper-protocol-win holds what only Windows sends,
+// helper-protocol-mac what only the Mac helper speaks (its consent panel).
 const fixtureRoot = path.join(__dirname, '../__fixtures__');
 const fixtures = (dir: string, set = 'helper-protocol') => {
   const root = path.join(fixtureRoot, set);
@@ -23,6 +24,20 @@ describe('native helper protocol fixtures', () => {
   it.each(fixtures('helper-to-app'))('helper → app %s parses unchanged', (_name, value) => {
     expect(parseHelperMessage(value)).toEqual(value);
   });
+
+  it.each(fixtures('app-to-helper', 'helper-protocol-mac'))(
+    'app → Mac helper %s parses unchanged',
+    (_name, value) => {
+      expect(appToHelperSchema.parse(value)).toEqual(value);
+    },
+  );
+
+  it.each(fixtures('helper-to-app', 'helper-protocol-mac'))(
+    'Mac helper → app %s parses unchanged',
+    (_name, value) => {
+      expect(parseHelperMessage(value)).toEqual(value);
+    },
+  );
 
   it.each(fixtures('app-to-helper', 'helper-protocol-win'))(
     'app → Windows publisher %s parses unchanged',
