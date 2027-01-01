@@ -32,19 +32,26 @@ const mocks = vi.hoisted(() => ({
     | undefined
     | {
         onContentChange?: () => void;
+        onInit?: (instance: unknown) => void;
         onPressEnter?: (args: { event: { key: string } }) => boolean | void;
       },
+  composerExpanded: true,
   doc: { json: undefined as unknown, markdown: '' },
   editor: undefined as any,
+  insertFilesIntoEditor: vi.fn(),
+  lexicalEditor: {} as any,
   sendMessage: vi.fn(),
 }));
 
 mocks.editor = {
   cleanDocument: vi.fn(),
   getDocument: (format: string) => (format === 'markdown' ? mocks.doc.markdown : mocks.doc.json),
-  getLexicalEditor: () => ({
-    getEditorState: () => ({ read: (fn: () => void) => fn() }),
-  }),
+  getLexicalEditor: () =>
+    mocks.lexicalEditor
+      ? {
+          getEditorState: () => ({ read: (fn: () => void) => fn() }),
+        }
+      : null,
 };
 
 vi.mock('lexical', async (importOriginal) => ({
@@ -71,6 +78,10 @@ vi.mock('@/features/EditorCanvas', () => ({
     mocks.canvasProps = props;
     return null;
   },
+}));
+vi.mock('@/features/EditorCanvas/editorAttachments', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  insertFilesIntoEditor: (...args: unknown[]) => mocks.insertFilesIntoEditor(...args),
 }));
 
 vi.mock('@/features/AttachmentInput', () => ({ AttachmentUploadButton: () => null }));
@@ -105,7 +116,10 @@ vi.mock('./useComposerFocus', () => ({
   }),
 }));
 vi.mock('./useFollowUpQueue', () => ({
-  useFollowUpQueue: () => ({ composerExpanded: true, hasQueuedMessages: false }),
+  useFollowUpQueue: () => ({
+    composerExpanded: mocks.composerExpanded,
+    hasQueuedMessages: false,
+  }),
 }));
 
 const setDoc = (json: unknown) => {
@@ -116,8 +130,11 @@ const setDoc = (json: unknown) => {
 
 describe('FeedbackInput', () => {
   beforeEach(() => {
+    mocks.composerExpanded = true;
+    mocks.lexicalEditor = {};
     mocks.sendMessage.mockReset();
     mocks.editor.cleanDocument.mockReset();
+    mocks.insertFilesIntoEditor.mockReset();
     mocks.doc = { json: undefined, markdown: '' };
   });
 
@@ -159,7 +176,7 @@ describe('FeedbackInput', () => {
     expect(screen.getByTestId('run-slot-queue-activity')).toBeTruthy();
   });
 
-  it('renders external element contextSelections, forwards hover/remove, and attaches them on send', async () => {
+  it('renders external element contextSelections, forwards hover/remove, and consumes them only on message acceptance', async () => {
     const onHover = vi.fn();
     const onRemove = vi.fn();
     const onConsumed = vi.fn();
@@ -199,17 +216,65 @@ describe('FeedbackInput', () => {
     fireEvent.mouseLeave(chipWrapper);
     expect(onHover).toHaveBeenCalledWith(null);
 
+    // Preflight rejection: sendMessage resolves without calling onMessageAccepted.
+    mocks.sendMessage.mockResolvedValueOnce(undefined);
+    setDoc(UPLOADED_DOC);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send'));
+    });
+
+    expect(onConsumed).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).toHaveBeenCalledWith({
+      contextSelections: selections,
+      editorData: UPLOADED_DOC,
+      forceRuntime: 'gateway',
+      message: 'why so slow',
+      onMessageAccepted: onConsumed,
+    });
+
+    // Accepted send: conversation lifecycle fires onMessageAccepted.
+    mocks.sendMessage.mockImplementationOnce(async (params: { onMessageAccepted?: () => void }) => {
+      params.onMessageAccepted?.();
+    });
     setDoc(UPLOADED_DOC);
     await act(async () => {
       fireEvent.click(screen.getByTestId('send'));
     });
 
     expect(onConsumed).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith({
-      contextSelections: selections,
-      editorData: UPLOADED_DOC,
-      forceRuntime: 'gateway',
-      message: 'why so slow',
+  });
+
+  it('retains pendingFiles until the composer is expanded and the editor finishes initializing', () => {
+    const onPendingFilesConsumed = vi.fn();
+    const pendingFiles = [new File(['img'], 'pick-1.jpg', { type: 'image/jpeg' })];
+
+    mocks.composerExpanded = false;
+    const { rerender } = render(
+      <FeedbackInput pendingFiles={pendingFiles} onPendingFilesConsumed={onPendingFilesConsumed} />,
+    );
+
+    expect(mocks.insertFilesIntoEditor).not.toHaveBeenCalled();
+    expect(onPendingFilesConsumed).not.toHaveBeenCalled();
+
+    // Expanded, but EditorCanvas has not called onInit yet.
+    mocks.composerExpanded = true;
+    rerender(
+      <FeedbackInput
+        defaultExpanded
+        pendingFiles={pendingFiles}
+        onPendingFilesConsumed={onPendingFilesConsumed}
+      />,
+    );
+
+    expect(mocks.insertFilesIntoEditor).not.toHaveBeenCalled();
+    expect(onPendingFilesConsumed).not.toHaveBeenCalled();
+
+    // Once EditorCanvas initializes with a live lexical editor, files are inserted and consumed.
+    act(() => {
+      mocks.canvasProps?.onInit?.(mocks.editor);
     });
+
+    expect(mocks.insertFilesIntoEditor).toHaveBeenCalledWith(mocks.editor, pendingFiles);
+    expect(onPendingFilesConsumed).toHaveBeenCalledTimes(1);
   });
 });

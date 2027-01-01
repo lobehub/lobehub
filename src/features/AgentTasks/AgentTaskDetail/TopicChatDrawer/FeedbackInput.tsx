@@ -135,6 +135,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
     const isWaitingRunSlot = useChatStore((s) => Boolean(selectWaitingRunSlot(context)(s)));
     const pendingRestoreRef = useRef<RestoredInput | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [editorReady, setEditorReady] = useState(false);
     const [hasContent, setHasContent] = useState(false);
     const [hasAttachments, setHasAttachments] = useState(false);
     const [uploadingAttachments, setUploadingAttachments] = useState(false);
@@ -190,10 +191,21 @@ const FeedbackInput = memo<FeedbackInputProps>(
     );
 
     useEffect(() => {
-      if (!pendingFiles?.length || !editor) return;
+      if (!composerExpanded) setEditorReady(false);
+    }, [composerExpanded]);
+
+    useEffect(() => {
+      if (
+        !pendingFiles?.length ||
+        !composerExpanded ||
+        !editorReady ||
+        !editor?.getLexicalEditor?.()
+      ) {
+        return;
+      }
       insertFilesIntoEditor(editor, pendingFiles);
       onPendingFilesConsumed?.();
-    }, [editor, onPendingFilesConsumed, pendingFiles]);
+    }, [composerExpanded, editor, editorReady, onPendingFilesConsumed, pendingFiles]);
 
     const handleFeedbackEditorInit = useCallback(
       (instance: any) => {
@@ -207,6 +219,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
           }
           handleContentChange();
         }
+        setEditorReady(true);
         handleEditorInit(instance);
       },
       [handleContentChange, handleEditorInit],
@@ -241,7 +254,6 @@ const FeedbackInput = memo<FeedbackInputProps>(
       editor?.cleanDocument?.();
       setHasContent(false);
       setHasAttachments(false);
-      if (activeSelections) onContextSelectionsConsumed?.();
 
       setSubmitting(true);
       try {
@@ -252,8 +264,17 @@ const FeedbackInput = memo<FeedbackInputProps>(
         // Force the gateway runtime so the follow-up runs on the same
         // server-side path as the original `runTask` that spawned this topic,
         // regardless of the user's global local/cloud preference.
+        // Release external contextSelections only via `onMessageAccepted` so a
+        // preflight failure that restores the editor snapshot keeps the picks.
         await sendMessage({
-          ...(activeSelections ? { contextSelections: activeSelections } : {}),
+          ...(activeSelections
+            ? {
+                contextSelections: activeSelections,
+                ...(onContextSelectionsConsumed
+                  ? { onMessageAccepted: onContextSelectionsConsumed }
+                  : {}),
+              }
+            : {}),
           editorData,
           forceRuntime: 'gateway',
           message: markdown,
