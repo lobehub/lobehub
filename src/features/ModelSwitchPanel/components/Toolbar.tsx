@@ -1,4 +1,5 @@
 import { Flexbox, SearchBar, stopPropagation } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,7 +21,7 @@ export const Toolbar = memo<ToolbarProps>(({ searchKeyword, onSearchKeywordChang
     <Flexbox
       horizontal
       align="center"
-      className={styles.toolbar}
+      className={stylex.props(styles.toolbar).className}
       gap={4}
       height={toolbarHeight}
       paddingBlock={compact ? 4 : 8}

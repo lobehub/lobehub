@@ -1,46 +1,34 @@
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useId, useState } from 'react';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  header: css`
-    cursor: pointer;
-
-    display: flex;
-    align-items: center;
-
-    width: 100%;
-    /* Same block padding as a Form.Field, so the row sits one field-gap from its neighbours */
-    padding-block: var(--lobe-form-item-padding-block, ${cssVar.padding});
-    padding-inline: 0;
-    border: none;
-    border-radius: ${cssVar.borderRadius};
-
-    font: inherit;
-    color: ${cssVar.colorTextTertiary};
-    text-align: start;
-
-    background: transparent;
-
-    transition: all ${cssVar.motionDurationMid} ease;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimaryBorder};
-      outline-offset: 1px;
-    }
-  `,
-
-  title: css`
-    margin-inline-start: 4px;
-    font-weight: ${cssVar.fontWeightStrong};
-    color: ${cssVar.colorText};
-  `,
-}));
+const styles = stylex.create({
+  header: {
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    width: '100%',
+    paddingBlock: `var(--lobe-form-item-padding-block, ${cssVar.padding})`,
+    paddingInline: '0',
+    borderWidth: 'medium',
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: cssVar.borderRadius,
+    font: 'inherit',
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorText },
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    transition: `all ${cssVar.motionDurationMid} ease`,
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimaryBorder },
+    outlineOffset: { 'default': null, ':focus-visible': '1px' },
+  },
+  title: { marginInlineStart: '4px', fontWeight: cssVar.fontWeightStrong, color: cssVar.colorText },
+});
 
 interface CollapsibleSectionProps {
   /** Child component content */
@@ -77,7 +65,7 @@ const CollapsibleSection = ({
       <button
         aria-controls={isExpanded ? panelId : undefined}
         aria-expanded={isExpanded}
-        className={cx(styles.header)}
+        {...stylex.props(styles.header)}
         id={triggerId}
         type="button"
         onClick={toggle}
@@ -87,7 +75,7 @@ const CollapsibleSection = ({
         ) : (
           <ChevronRight aria-hidden size="1em" />
         )}
-        <span className={styles.title}>{title}</span>
+        <span {...stylex.props(styles.title)}>{title}</span>
       </button>
       {isExpanded && (
         <div aria-labelledby={triggerId} id={panelId} role="region">

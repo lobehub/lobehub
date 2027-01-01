@@ -1,4 +1,5 @@
 import { RadarChart } from '@lobehub/charts';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- recharts draws the polar grid lines/paths/circles inside RadarChart; no prop reaches them
 import { createStaticStyles, cssVar } from '@lobehub/ui';
 import type { ModelRating, ModelRatingSource } from 'model-bank';
 import type { FC } from 'react';
