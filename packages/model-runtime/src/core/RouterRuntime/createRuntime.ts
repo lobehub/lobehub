@@ -1,5 +1,5 @@
 /** @see https://github.com/lobehub/lobe-chat/discussions/6563 */
-import type { ModelPricingContext } from '@lobechat/types';
+import { AgentRuntimeErrorType, type ModelPricingContext } from '@lobechat/types';
 import debug from 'debug';
 
 import type {
@@ -30,6 +30,7 @@ import type {
   TextToSpeechPayload,
   VideoPollingRoute,
 } from '../../types';
+import { AgentRuntimeError } from '../../utils/createError';
 import { postProcessModelList } from '../../utils/postProcessModelList';
 import { getDurationMs } from '../../utils/timing';
 import { createVideoWithCompletionMode } from '../../utils/videoCompletionMode';
@@ -51,6 +52,7 @@ import type {
 } from './routerOptions';
 import { createRouteRun } from './routeRun';
 import {
+  CLONE_VOICE_API_TYPES,
   createChatRouteContext,
   normalizeRouterOptions,
   resolveMatchedRouter,
@@ -719,10 +721,23 @@ export const createRouterRuntime = ({
     async cloneVoice(payload: CloneVoicePayload, options?: CloneVoiceOptions) {
       return this.runWithFallback(
         payload.model ?? '',
-        (runtime) => runtime.cloneVoice!(payload, options),
+        (runtime, attempt) => {
+          if (!runtime.cloneVoice) {
+            throw AgentRuntimeError.chat({
+              error: new Error(
+                `Provider route does not support voice cloning for model ${payload.model ?? ''}`,
+              ),
+              errorType: AgentRuntimeErrorType.CapabilityNotSupported,
+              provider: this._id,
+            });
+          }
+          return runtime.cloneVoice(payload, withAttemptUsage(options, attempt));
+        },
         {
+          allowedApiTypes: CLONE_VOICE_API_TYPES,
           metadata: options?.metadata,
           method: 'cloneVoice',
+          pricingContext: options?.pricingContext,
           user: options?.user,
         },
         options?.signal,

@@ -1,15 +1,16 @@
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import createDebug from 'debug';
 
+import {
+  convertTextToSpeechUsage,
+  countMiniMaxSpeechCharacters,
+} from '../../core/usageConverters/tts';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
-import type {
-  CloneVoiceOptions,
-  CloneVoicePayload,
-  CloneVoiceResponse,
-} from '../../types/tts';
+import type { CloneVoiceOptions, CloneVoicePayload, CloneVoiceResponse } from '../../types/tts';
 import { toCloneVoiceAudioBlob } from '../../types/tts';
 import type { ChatCompletionErrorPayload } from '../../types/type';
 import { AgentRuntimeError } from '../../utils/createError';
+import { getModelPricing } from '../../utils/getModelPricing';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
 
@@ -215,10 +216,20 @@ export async function cloneMiniMaxVoice(
 
     log('voice clone ready: voiceId=%s trace_id=%s', voiceId, cloneBody?.trace_id);
 
+    let usage: CloneVoiceResponse['usage'];
+    if (previewText) {
+      const pricing = await getModelPricing(logicalModel, provider, options.pricingContext);
+      usage = convertTextToSpeechUsage(previewText, pricing, {
+        inputCharacters: countMiniMaxSpeechCharacters(previewText),
+      });
+      await options.onUsage?.(usage);
+    }
+
     return {
       ...(cloneBody?.demo_audio ? { demoAudio: cloneBody.demo_audio } : {}),
       model: logicalModel,
       name: payload.name.trim(),
+      ...(usage ? { usage } : {}),
       voiceId,
     };
   } catch (error) {

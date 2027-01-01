@@ -88,6 +88,7 @@ export interface TTSCloneVoiceResult {
   model?: string;
   name: string;
   provider: string;
+  usage?: ModelUsage;
   voiceId: string;
 }
 
@@ -221,7 +222,8 @@ export const resolveVoiceCloneTarget = (
   const cleanProvider = provider?.trim();
   const cleanModel = model?.trim();
 
-  if (cleanProvider) return { ...(cleanModel ? { model: cleanModel } : {}), provider: cleanProvider };
+  if (cleanProvider)
+    return { ...(cleanModel ? { model: cleanModel } : {}), provider: cleanProvider };
   if (cleanModel) return resolveTTSModelRef(cleanModel);
 
   return { provider: ModelProvider.Minimax };
@@ -327,8 +329,15 @@ export class TTSService {
   async cloneVoice(request: TTSCloneVoiceRequest): Promise<TTSCloneVoiceResult> {
     const provider = request.provider.trim();
     const name = request.name.trim();
+    const model = request.model?.trim() || undefined;
     if (!name) {
       throw new TTSRequestError('Voice name is required.', 'invalid_params');
+    }
+    if (provider === ModelProvider.LobeHub && !model) {
+      throw new TTSRequestError(
+        'model is required when cloning a voice with the LobeHub provider.',
+        'invalid_params',
+      );
     }
 
     const byteLength = request.audio.byteLength;
@@ -360,7 +369,7 @@ export class TTSService {
           description: request.description,
           fileName: request.fileName,
           mimeType: request.mimeType,
-          model: request.model,
+          model,
           name,
           text: request.text,
           voiceId: request.voiceId,

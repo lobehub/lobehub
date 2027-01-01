@@ -40,6 +40,7 @@ export interface RouteAttemptContext {
 }
 
 const RAW_AUDIO_API_TYPES = new Set<ApiType>(['google', 'openai', 'vertexai', 'xiaomimimo']);
+export const CLONE_VOICE_API_TYPES = new Set<ApiType>(['elevenlabs', 'fishaudio', 'minimax']);
 
 const hasRawAudioInput = (payload: ChatStreamPayload) =>
   payload.messages.some(
@@ -289,10 +290,28 @@ export const selectRouteOptions = async (
   const pinned = await resolvePinnedRoute(deps, model, pinnedRoute);
   const matchedRouter =
     pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext, metadata, method));
-  const eligibleByApiType = normalizeRouterOptions(deps, matchedRouter).filter(
-    (option) => !allowedApiTypes || allowedApiTypes.has(option.apiType ?? matchedRouter.apiType),
-  );
+  const eligibleByApiType = normalizeRouterOptions(deps, matchedRouter).filter((option) => {
+    if (!allowedApiTypes) return true;
+    const resolvedApiType = option.apiType ?? matchedRouter.apiType;
+    // A router carrying an explicit runtime class (e.g. MiniMax's speech router with
+    // `apiType: 'openai'` and `runtime: LobeMinimaxSpeechAI`) checks cloneVoice on the runtime.
+    if (
+      method === 'cloneVoice' &&
+      matchedRouter.runtime &&
+      resolvedApiType === matchedRouter.apiType
+    ) {
+      return true;
+    }
+    return allowedApiTypes.has(resolvedApiType);
+  });
   if (eligibleByApiType.length === 0) {
+    if (method === 'cloneVoice') {
+      throw AgentRuntimeError.chat({
+        error: new Error(`No provider route supports ${method} for model ${model}`),
+        errorType: AgentRuntimeErrorType.CapabilityNotSupported,
+        provider: deps.id,
+      });
+    }
     throw new TypeError(`No provider route supports raw audio input for model ${model}`);
   }
   const eligibleRouterOptions = pinned
