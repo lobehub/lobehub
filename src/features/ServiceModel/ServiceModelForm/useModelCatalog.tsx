@@ -81,14 +81,25 @@ export const useModelName = () => {
   const asr = useAiInfraStore(aiProviderSelectors.enabledAsrModelList);
   const builtin = useAiInfraStore((s) => s.builtinAiModelList);
 
+  // Looked up by provider + model first: two providers can serve the same model
+  // id under different display names. Kept apart from the id-only map because
+  // namespaced ids (`qwen/qwen3.6-27b`) look like option values.
   const names = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const model of builtin) if (model.displayName) map.set(model.id, model.displayName);
+    const byId = new Map<string, string>();
+    const byRef = new Map<string, string>();
+    for (const model of builtin) if (model.displayName) byId.set(model.id, model.displayName);
     for (const provider of [...(chat || []), ...embedding, ...asr])
       for (const model of provider.children)
-        if (model.displayName) map.set(model.id, model.displayName);
-    return map;
+        if (model.displayName) {
+          byId.set(model.id, model.displayName);
+          byRef.set(toOptionValue({ model: model.id, provider: provider.id }), model.displayName);
+        }
+    return { byId, byRef };
   }, [asr, builtin, chat, embedding]);
 
-  return useCallback((ref?: ModelRef) => (ref ? names.get(ref.model) || ref.model : ''), [names]);
+  return useCallback(
+    (ref?: ModelRef) =>
+      ref ? names.byRef.get(toOptionValue(ref)) || names.byId.get(ref.model) || ref.model : '',
+    [names],
+  );
 };
