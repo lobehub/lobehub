@@ -341,3 +341,38 @@ func TestWhatIsNotAccepted(t *testing.T) {
 	_, err := s.RemoveDeviceKey(as(t, "ada"), &apiv1.RemoveDeviceKeyRequest{})
 	refused(t, "remove nothing", err, connect.CodeInvalidArgument)
 }
+
+func TestQuantumTagStyle(t *testing.T) {
+	s, server := open(t)
+	style := func(user string) string {
+		t.Helper()
+		answer, err := s.GetQuantumTagStyle(as(t, user), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer.Style
+	}
+	if got := style("ada"); got != "" {
+		t.Errorf("before a choice: got %q", got)
+	}
+	for _, one := range []string{"titanium", "black-gold"} {
+		if _, err := s.SetQuantumTagStyle(as(t, "ada"), &apiv1.SetQuantumTagStyleRequest{Style: one}); err != nil {
+			t.Fatal(err)
+		}
+		if got := style("ada"); got != one {
+			t.Errorf("got %q, not %q", got, one)
+		}
+	}
+	if got := style("bob"); got != "" {
+		t.Errorf("another user has %q", got)
+	}
+	for _, bad := range []string{"", "Black Gold", strings.Repeat("a", 33)} {
+		_, err := s.SetQuantumTagStyle(as(t, "ada"), &apiv1.SetQuantumTagStyleRequest{Style: bad})
+		refused(t, bad, err, connect.CodeInvalidArgument)
+	}
+	for _, key := range server.Keys() {
+		if !strings.HasPrefix(key, prefix) {
+			t.Errorf("%q is not below %q", key, prefix)
+		}
+	}
+}

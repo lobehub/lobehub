@@ -46,6 +46,12 @@ class DeviceKeyService {
     return challenge;
   };
 
+  /** How the user wants the tag of a quantum-resistant key to look. Empty before a choice. */
+  getTagStyle = async (): Promise<string> => {
+    const { style } = await call((client, options) => client.getQuantumTagStyle({}, options));
+    return style;
+  };
+
   /** Every registered device of the account, the oldest first. */
   list = async (): Promise<RegisteredDevice[]> => {
     const { keys } = await call((client, options) => client.listDeviceKeys({}, options));
@@ -67,6 +73,10 @@ class DeviceKeyService {
   /** Also succeeds when the key is not registered. */
   remove = async (publicKey: string): Promise<void> => {
     await call((client, options) => client.removeDeviceKey({ publicKey }, options));
+  };
+
+  setTagStyle = async (style: string): Promise<void> => {
+    await call((client, options) => client.setQuantumTagStyle({ style }, options));
   };
 }
 

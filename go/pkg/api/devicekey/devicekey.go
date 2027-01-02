@@ -44,6 +44,8 @@ var (
 	// A new platform or reason needs no new version of this service.
 	platform = regexp.MustCompile(`^[a-z0-9-]{1,20}$`)
 	reason   = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+	// The apps know the styles; a new one needs no new version of this service.
+	tagStyle = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 	// A hash or a UUID, in a column of 64 characters.
 	deviceID = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
 )
@@ -142,6 +144,24 @@ func (s *Service) RemoveDeviceKey(ctx context.Context, r *apiv1.RemoveDeviceKeyR
 		return nil, err
 	}
 	return &apiv1.RemoveDeviceKeyResponse{}, nil
+}
+
+func (s *Service) GetQuantumTagStyle(ctx context.Context, _ *apiv1.GetQuantumTagStyleRequest) (*apiv1.GetQuantumTagStyleResponse, error) {
+	style, err := s.store.tagStyle(ctx, identity.Of(ctx).UserID)
+	if err != nil {
+		return nil, err
+	}
+	return &apiv1.GetQuantumTagStyleResponse{Style: style}, nil
+}
+
+func (s *Service) SetQuantumTagStyle(ctx context.Context, r *apiv1.SetQuantumTagStyleRequest) (*apiv1.SetQuantumTagStyleResponse, error) {
+	if !tagStyle.MatchString(r.Style) {
+		return nil, invalid("style is not a name such as black-gold")
+	}
+	if err := s.store.setTagStyle(ctx, identity.Of(ctx).UserID, r.Style); err != nil {
+		return nil, err
+	}
+	return &apiv1.SetQuantumTagStyleResponse{}, nil
 }
 
 // describe checks what the device says about itself, as far as that is possible.

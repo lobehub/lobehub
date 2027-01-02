@@ -45,6 +45,12 @@ const (
 	// DeviceKeyServiceRemoveDeviceKeyProcedure is the fully-qualified name of the DeviceKeyService's
 	// RemoveDeviceKey RPC.
 	DeviceKeyServiceRemoveDeviceKeyProcedure = "/lobehub.api.v1.DeviceKeyService/RemoveDeviceKey"
+	// DeviceKeyServiceGetQuantumTagStyleProcedure is the fully-qualified name of the DeviceKeyService's
+	// GetQuantumTagStyle RPC.
+	DeviceKeyServiceGetQuantumTagStyleProcedure = "/lobehub.api.v1.DeviceKeyService/GetQuantumTagStyle"
+	// DeviceKeyServiceSetQuantumTagStyleProcedure is the fully-qualified name of the DeviceKeyService's
+	// SetQuantumTagStyle RPC.
+	DeviceKeyServiceSetQuantumTagStyleProcedure = "/lobehub.api.v1.DeviceKeyService/SetQuantumTagStyle"
 )
 
 // DeviceKeyServiceClient is a client for the lobehub.api.v1.DeviceKeyService service.
@@ -60,6 +66,10 @@ type DeviceKeyServiceClient interface {
 	ListDeviceKeys(context.Context, *v1.ListDeviceKeysRequest) (*v1.ListDeviceKeysResponse, error)
 	// Removes a key. Succeeds too when there is none, so it can be repeated.
 	RemoveDeviceKey(context.Context, *v1.RemoveDeviceKeyRequest) (*v1.RemoveDeviceKeyResponse, error)
+	// Returns how the user wants the tag of a quantum-resistant key to look.
+	GetQuantumTagStyle(context.Context, *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error)
+	// Keeps that choice, for every app of the user.
+	SetQuantumTagStyle(context.Context, *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error)
 }
 
 // NewDeviceKeyServiceClient constructs a client for the lobehub.api.v1.DeviceKeyService service. By
@@ -97,6 +107,18 @@ func NewDeviceKeyServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveDeviceKey")),
 			connect.WithClientOptions(opts...),
 		),
+		getQuantumTagStyle: connect.NewClient[v1.GetQuantumTagStyleRequest, v1.GetQuantumTagStyleResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceGetQuantumTagStyleProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("GetQuantumTagStyle")),
+			connect.WithClientOptions(opts...),
+		),
+		setQuantumTagStyle: connect.NewClient[v1.SetQuantumTagStyleRequest, v1.SetQuantumTagStyleResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceSetQuantumTagStyleProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("SetQuantumTagStyle")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -106,6 +128,8 @@ type deviceKeyServiceClient struct {
 	registerDeviceKey        *connect.Client[v1.RegisterDeviceKeyRequest, v1.RegisterDeviceKeyResponse]
 	listDeviceKeys           *connect.Client[v1.ListDeviceKeysRequest, v1.ListDeviceKeysResponse]
 	removeDeviceKey          *connect.Client[v1.RemoveDeviceKeyRequest, v1.RemoveDeviceKeyResponse]
+	getQuantumTagStyle       *connect.Client[v1.GetQuantumTagStyleRequest, v1.GetQuantumTagStyleResponse]
+	setQuantumTagStyle       *connect.Client[v1.SetQuantumTagStyleRequest, v1.SetQuantumTagStyleResponse]
 }
 
 // CreateDeviceKeyChallenge calls lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge.
@@ -144,6 +168,24 @@ func (c *deviceKeyServiceClient) RemoveDeviceKey(ctx context.Context, req *v1.Re
 	return nil, err
 }
 
+// GetQuantumTagStyle calls lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle.
+func (c *deviceKeyServiceClient) GetQuantumTagStyle(ctx context.Context, req *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error) {
+	response, err := c.getQuantumTagStyle.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetQuantumTagStyle calls lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle.
+func (c *deviceKeyServiceClient) SetQuantumTagStyle(ctx context.Context, req *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error) {
+	response, err := c.setQuantumTagStyle.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // DeviceKeyServiceHandler is an implementation of the lobehub.api.v1.DeviceKeyService service.
 type DeviceKeyServiceHandler interface {
 	// Returns what a device has to sign to register its key. It is valid once, for
@@ -157,6 +199,10 @@ type DeviceKeyServiceHandler interface {
 	ListDeviceKeys(context.Context, *v1.ListDeviceKeysRequest) (*v1.ListDeviceKeysResponse, error)
 	// Removes a key. Succeeds too when there is none, so it can be repeated.
 	RemoveDeviceKey(context.Context, *v1.RemoveDeviceKeyRequest) (*v1.RemoveDeviceKeyResponse, error)
+	// Returns how the user wants the tag of a quantum-resistant key to look.
+	GetQuantumTagStyle(context.Context, *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error)
+	// Keeps that choice, for every app of the user.
+	SetQuantumTagStyle(context.Context, *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error)
 }
 
 // NewDeviceKeyServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -190,6 +236,18 @@ func NewDeviceKeyServiceHandler(svc DeviceKeyServiceHandler, opts ...connect.Han
 		connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveDeviceKey")),
 		connect.WithHandlerOptions(opts...),
 	)
+	deviceKeyServiceGetQuantumTagStyleHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceGetQuantumTagStyleProcedure,
+		svc.GetQuantumTagStyle,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("GetQuantumTagStyle")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceSetQuantumTagStyleHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceSetQuantumTagStyleProcedure,
+		svc.SetQuantumTagStyle,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("SetQuantumTagStyle")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lobehub.api.v1.DeviceKeyService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DeviceKeyServiceCreateDeviceKeyChallengeProcedure:
@@ -200,6 +258,10 @@ func NewDeviceKeyServiceHandler(svc DeviceKeyServiceHandler, opts ...connect.Han
 			deviceKeyServiceListDeviceKeysHandler.ServeHTTP(w, r)
 		case DeviceKeyServiceRemoveDeviceKeyProcedure:
 			deviceKeyServiceRemoveDeviceKeyHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceGetQuantumTagStyleProcedure:
+			deviceKeyServiceGetQuantumTagStyleHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceSetQuantumTagStyleProcedure:
+			deviceKeyServiceSetQuantumTagStyleHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -223,4 +285,12 @@ func (UnimplementedDeviceKeyServiceHandler) ListDeviceKeys(context.Context, *v1.
 
 func (UnimplementedDeviceKeyServiceHandler) RemoveDeviceKey(context.Context, *v1.RemoveDeviceKeyRequest) (*v1.RemoveDeviceKeyResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.RemoveDeviceKey is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) GetQuantumTagStyle(context.Context, *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) SetQuantumTagStyle(context.Context, *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle is not implemented"))
 }

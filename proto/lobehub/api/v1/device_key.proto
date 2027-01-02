@@ -24,6 +24,10 @@ service DeviceKeyService {
   rpc ListDeviceKeys(ListDeviceKeysRequest) returns (ListDeviceKeysResponse);
   // Removes a key. Succeeds too when there is none, so it can be repeated.
   rpc RemoveDeviceKey(RemoveDeviceKeyRequest) returns (RemoveDeviceKeyResponse);
+  // Returns how the user wants the tag of a quantum-resistant key to look.
+  rpc GetQuantumTagStyle(GetQuantumTagStyleRequest) returns (GetQuantumTagStyleResponse);
+  // Keeps that choice, for every app of the user.
+  rpc SetQuantumTagStyle(SetQuantumTagStyleRequest) returns (SetQuantumTagStyleResponse);
 }
 
 message CreateDeviceKeyChallengeRequest {}
@@ -71,6 +75,21 @@ message RemoveDeviceKeyRequest {
 }
 
 message RemoveDeviceKeyResponse {}
+
+message GetQuantumTagStyleRequest {}
+
+message GetQuantumTagStyleResponse {
+  // Empty when the user has not chosen one. An app that does not know it shows
+  // its default.
+  string style = 1;
+}
+
+message SetQuantumTagStyleRequest {
+  // A name such as black-gold. The apps decide which there are.
+  string style = 1;
+}
+
+message SetQuantumTagStyleResponse {}
 
 message DeviceKey {
   string public_key = 1;

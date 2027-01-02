@@ -8,7 +8,9 @@ import { useUserStore } from '@/store/user';
 import RegisteredDevices from './RegisteredDevices';
 
 const list = vi.hoisted(() => vi.fn());
-vi.mock('@/services/deviceKey', () => ({ deviceKeyService: { list } }));
+vi.mock('@/services/deviceKey', () => ({
+  deviceKeyService: { getTagStyle: async () => '', list },
+}));
 vi.mock('react-i18next', async (original) => ({
   ...(await original<object>()),
   useTranslation: () => ({ t: (key: string) => key }),

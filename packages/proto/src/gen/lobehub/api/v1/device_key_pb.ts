@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/api/v1/device_key.proto.
  */
 export const file_lobehub_api_v1_device_key: GenFile = /*@__PURE__*/
-  fileDesc("Ch9sb2JlaHViL2FwaS92MS9kZXZpY2Vfa2V5LnByb3RvEg5sb2JlaHViLmFwaS52MSIhCh9DcmVhdGVEZXZpY2VLZXlDaGFsbGVuZ2VSZXF1ZXN0IjUKIENyZWF0ZURldmljZUtleUNoYWxsZW5nZVJlc3BvbnNlEhEKCWNoYWxsZW5nZRgBIAEoCSKvAQoYUmVnaXN0ZXJEZXZpY2VLZXlSZXF1ZXN0EhEKCWNoYWxsZW5nZRgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEhEKCXNpZ25hdHVyZRgDIAEoCRIMCgRuYW1lGAQgASgJEhAKCHBsYXRmb3JtGAUgASgJEg0KBWxldmVsGAYgASgJEhcKD2RlZ3JhZGVkX3JlYXNvbhgHIAEoCRIRCglkZXZpY2VfaWQYCCABKAkiQwoZUmVnaXN0ZXJEZXZpY2VLZXlSZXNwb25zZRImCgNrZXkYASABKAsyGS5sb2JlaHViLmFwaS52MS5EZXZpY2VLZXkiFwoVTGlzdERldmljZUtleXNSZXF1ZXN0IkEKFkxpc3REZXZpY2VLZXlzUmVzcG9uc2USJwoEa2V5cxgBIAMoCzIZLmxvYmVodWIuYXBpLnYxLkRldmljZUtleSIsChZSZW1vdmVEZXZpY2VLZXlSZXF1ZXN0EhIKCnB1YmxpY19rZXkYASABKAkiGQoXUmVtb3ZlRGV2aWNlS2V5UmVzcG9uc2UirQEKCURldmljZUtleRISCgpwdWJsaWNfa2V5GAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcGxhdGZvcm0YAyABKAkSDQoFbGV2ZWwYBCABKAkSFwoPZGVncmFkZWRfcmVhc29uGAUgASgJEjEKDXJlZ2lzdGVyZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCWRldmljZV9pZBgHIAEoCTLAAwoQRGV2aWNlS2V5U2VydmljZRJ9ChhDcmVhdGVEZXZpY2VLZXlDaGFsbGVuZ2USLy5sb2JlaHViLmFwaS52MS5DcmVhdGVEZXZpY2VLZXlDaGFsbGVuZ2VSZXF1ZXN0GjAubG9iZWh1Yi5hcGkudjEuQ3JlYXRlRGV2aWNlS2V5Q2hhbGxlbmdlUmVzcG9uc2USaAoRUmVnaXN0ZXJEZXZpY2VLZXkSKC5sb2JlaHViLmFwaS52MS5SZWdpc3RlckRldmljZUtleVJlcXVlc3QaKS5sb2JlaHViLmFwaS52MS5SZWdpc3RlckRldmljZUtleVJlc3BvbnNlEl8KDkxpc3REZXZpY2VLZXlzEiUubG9iZWh1Yi5hcGkudjEuTGlzdERldmljZUtleXNSZXF1ZXN0GiYubG9iZWh1Yi5hcGkudjEuTGlzdERldmljZUtleXNSZXNwb25zZRJiCg9SZW1vdmVEZXZpY2VLZXkSJi5sb2JlaHViLmFwaS52MS5SZW1vdmVEZXZpY2VLZXlSZXF1ZXN0GicubG9iZWh1Yi5hcGkudjEuUmVtb3ZlRGV2aWNlS2V5UmVzcG9uc2VCtgEKEmNvbS5sb2JlaHViLmFwaS52MUIORGV2aWNlS2V5UHJvdG9QAVo2Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvYXBpL3YxO2FwaXYxogIDTEFYqgIOTG9iZWh1Yi5BcGkuVjHKAg5Mb2JlaHViXEFwaVxWMeICGkxvYmVodWJcQXBpXFYxXEdQQk1ldGFkYXRh6gIQTG9iZWh1Yjo6QXBpOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Ch9sb2JlaHViL2FwaS92MS9kZXZpY2Vfa2V5LnByb3RvEg5sb2JlaHViLmFwaS52MSIhCh9DcmVhdGVEZXZpY2VLZXlDaGFsbGVuZ2VSZXF1ZXN0IjUKIENyZWF0ZURldmljZUtleUNoYWxsZW5nZVJlc3BvbnNlEhEKCWNoYWxsZW5nZRgBIAEoCSKvAQoYUmVnaXN0ZXJEZXZpY2VLZXlSZXF1ZXN0EhEKCWNoYWxsZW5nZRgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEhEKCXNpZ25hdHVyZRgDIAEoCRIMCgRuYW1lGAQgASgJEhAKCHBsYXRmb3JtGAUgASgJEg0KBWxldmVsGAYgASgJEhcKD2RlZ3JhZGVkX3JlYXNvbhgHIAEoCRIRCglkZXZpY2VfaWQYCCABKAkiQwoZUmVnaXN0ZXJEZXZpY2VLZXlSZXNwb25zZRImCgNrZXkYASABKAsyGS5sb2JlaHViLmFwaS52MS5EZXZpY2VLZXkiFwoVTGlzdERldmljZUtleXNSZXF1ZXN0IkEKFkxpc3REZXZpY2VLZXlzUmVzcG9uc2USJwoEa2V5cxgBIAMoCzIZLmxvYmVodWIuYXBpLnYxLkRldmljZUtleSIsChZSZW1vdmVEZXZpY2VLZXlSZXF1ZXN0EhIKCnB1YmxpY19rZXkYASABKAkiGQoXUmVtb3ZlRGV2aWNlS2V5UmVzcG9uc2UiGwoZR2V0UXVhbnR1bVRhZ1N0eWxlUmVxdWVzdCIrChpHZXRRdWFudHVtVGFnU3R5bGVSZXNwb25zZRINCgVzdHlsZRgBIAEoCSIqChlTZXRRdWFudHVtVGFnU3R5bGVSZXF1ZXN0Eg0KBXN0eWxlGAEgASgJIhwKGlNldFF1YW50dW1UYWdTdHlsZVJlc3BvbnNlIq0BCglEZXZpY2VLZXkSEgoKcHVibGljX2tleRgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCHBsYXRmb3JtGAMgASgJEg0KBWxldmVsGAQgASgJEhcKD2RlZ3JhZGVkX3JlYXNvbhgFIAEoCRIxCg1yZWdpc3RlcmVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglkZXZpY2VfaWQYByABKAkymgUKEERldmljZUtleVNlcnZpY2USfQoYQ3JlYXRlRGV2aWNlS2V5Q2hhbGxlbmdlEi8ubG9iZWh1Yi5hcGkudjEuQ3JlYXRlRGV2aWNlS2V5Q2hhbGxlbmdlUmVxdWVzdBowLmxvYmVodWIuYXBpLnYxLkNyZWF0ZURldmljZUtleUNoYWxsZW5nZVJlc3BvbnNlEmgKEVJlZ2lzdGVyRGV2aWNlS2V5EigubG9iZWh1Yi5hcGkudjEuUmVnaXN0ZXJEZXZpY2VLZXlSZXF1ZXN0GikubG9iZWh1Yi5hcGkudjEuUmVnaXN0ZXJEZXZpY2VLZXlSZXNwb25zZRJfCg5MaXN0RGV2aWNlS2V5cxIlLmxvYmVodWIuYXBpLnYxLkxpc3REZXZpY2VLZXlzUmVxdWVzdBomLmxvYmVodWIuYXBpLnYxLkxpc3REZXZpY2VLZXlzUmVzcG9uc2USYgoPUmVtb3ZlRGV2aWNlS2V5EiYubG9iZWh1Yi5hcGkudjEuUmVtb3ZlRGV2aWNlS2V5UmVxdWVzdBonLmxvYmVodWIuYXBpLnYxLlJlbW92ZURldmljZUtleVJlc3BvbnNlEmsKEkdldFF1YW50dW1UYWdTdHlsZRIpLmxvYmVodWIuYXBpLnYxLkdldFF1YW50dW1UYWdTdHlsZVJlcXVlc3QaKi5sb2JlaHViLmFwaS52MS5HZXRRdWFudHVtVGFnU3R5bGVSZXNwb25zZRJrChJTZXRRdWFudHVtVGFnU3R5bGUSKS5sb2JlaHViLmFwaS52MS5TZXRRdWFudHVtVGFnU3R5bGVSZXF1ZXN0GioubG9iZWh1Yi5hcGkudjEuU2V0UXVhbnR1bVRhZ1N0eWxlUmVzcG9uc2VCtgEKEmNvbS5sb2JlaHViLmFwaS52MUIORGV2aWNlS2V5UHJvdG9QAVo2Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvYXBpL3YxO2FwaXYxogIDTEFYqgIOTG9iZWh1Yi5BcGkuVjHKAg5Mb2JlaHViXEFwaVxWMeICGkxvYmVodWJcQXBpXFYxXEdQQk1ldGFkYXRh6gIQTG9iZWh1Yjo6QXBpOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message lobehub.api.v1.CreateDeviceKeyChallengeRequest
@@ -194,6 +194,71 @@ export const RemoveDeviceKeyResponseSchema: GenMessage<RemoveDeviceKeyResponse> 
   messageDesc(file_lobehub_api_v1_device_key, 7);
 
 /**
+ * @generated from message lobehub.api.v1.GetQuantumTagStyleRequest
+ */
+export type GetQuantumTagStyleRequest = Message<"lobehub.api.v1.GetQuantumTagStyleRequest"> & {
+};
+
+/**
+ * Describes the message lobehub.api.v1.GetQuantumTagStyleRequest.
+ * Use `create(GetQuantumTagStyleRequestSchema)` to create a new message.
+ */
+export const GetQuantumTagStyleRequestSchema: GenMessage<GetQuantumTagStyleRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 8);
+
+/**
+ * @generated from message lobehub.api.v1.GetQuantumTagStyleResponse
+ */
+export type GetQuantumTagStyleResponse = Message<"lobehub.api.v1.GetQuantumTagStyleResponse"> & {
+  /**
+   * Empty when the user has not chosen one. An app that does not know it shows
+   * its default.
+   *
+   * @generated from field: string style = 1;
+   */
+  style: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.GetQuantumTagStyleResponse.
+ * Use `create(GetQuantumTagStyleResponseSchema)` to create a new message.
+ */
+export const GetQuantumTagStyleResponseSchema: GenMessage<GetQuantumTagStyleResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 9);
+
+/**
+ * @generated from message lobehub.api.v1.SetQuantumTagStyleRequest
+ */
+export type SetQuantumTagStyleRequest = Message<"lobehub.api.v1.SetQuantumTagStyleRequest"> & {
+  /**
+   * A name such as black-gold. The apps decide which there are.
+   *
+   * @generated from field: string style = 1;
+   */
+  style: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.SetQuantumTagStyleRequest.
+ * Use `create(SetQuantumTagStyleRequestSchema)` to create a new message.
+ */
+export const SetQuantumTagStyleRequestSchema: GenMessage<SetQuantumTagStyleRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 10);
+
+/**
+ * @generated from message lobehub.api.v1.SetQuantumTagStyleResponse
+ */
+export type SetQuantumTagStyleResponse = Message<"lobehub.api.v1.SetQuantumTagStyleResponse"> & {
+};
+
+/**
+ * Describes the message lobehub.api.v1.SetQuantumTagStyleResponse.
+ * Use `create(SetQuantumTagStyleResponseSchema)` to create a new message.
+ */
+export const SetQuantumTagStyleResponseSchema: GenMessage<SetQuantumTagStyleResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 11);
+
+/**
  * @generated from message lobehub.api.v1.DeviceKey
  */
 export type DeviceKey = Message<"lobehub.api.v1.DeviceKey"> & {
@@ -240,7 +305,7 @@ export type DeviceKey = Message<"lobehub.api.v1.DeviceKey"> & {
  * Use `create(DeviceKeySchema)` to create a new message.
  */
 export const DeviceKeySchema: GenMessage<DeviceKey> = /*@__PURE__*/
-  messageDesc(file_lobehub_api_v1_device_key, 8);
+  messageDesc(file_lobehub_api_v1_device_key, 12);
 
 /**
  * DeviceKeyService keeps the public keys of the devices that were added
@@ -297,6 +362,26 @@ export const DeviceKeyService: GenService<{
     methodKind: "unary";
     input: typeof RemoveDeviceKeyRequestSchema;
     output: typeof RemoveDeviceKeyResponseSchema;
+  },
+  /**
+   * Returns how the user wants the tag of a quantum-resistant key to look.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle
+   */
+  getQuantumTagStyle: {
+    methodKind: "unary";
+    input: typeof GetQuantumTagStyleRequestSchema;
+    output: typeof GetQuantumTagStyleResponseSchema;
+  },
+  /**
+   * Keeps that choice, for every app of the user.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle
+   */
+  setQuantumTagStyle: {
+    methodKind: "unary";
+    input: typeof SetQuantumTagStyleRequestSchema;
+    output: typeof SetQuantumTagStyleResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_lobehub_api_v1_device_key, 0);

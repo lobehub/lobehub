@@ -18,6 +18,8 @@ const (
 	challenges = prefix + "challenge:"
 	// A hash for each user: from the public key to its registration.
 	registered = prefix + "registered:"
+	// A string for each user who chose how the tag of a quantum-resistant key looks.
+	tagStyles = prefix + "tag-style:"
 )
 
 type store struct {
@@ -83,4 +85,17 @@ func (s store) put(ctx context.Context, user, publicKey string, it registration)
 
 func (s store) remove(ctx context.Context, user, publicKey string) error {
 	return s.redis.HDel(ctx, registered+user, publicKey).Err()
+}
+
+// tagStyle is empty when the user has not chosen one.
+func (s store) tagStyle(ctx context.Context, user string) (string, error) {
+	style, err := s.redis.Get(ctx, tagStyles+user).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	return style, err
+}
+
+func (s store) setTagStyle(ctx context.Context, user, style string) error {
+	return s.redis.Set(ctx, tagStyles+user, style, 0).Err()
 }
