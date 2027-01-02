@@ -131,6 +131,9 @@ export const getLLMConfig = () => {
       ENABLED_NOVITA: z.boolean(),
       NOVITA_API_KEY: z.string().optional(),
 
+      ENABLED_PROTOFACE: z.boolean(),
+      PROTOFACE_API_KEY: z.string().optional(),
+
       ENABLED_NVIDIA: z.boolean(),
       NVIDIA_API_KEY: z.string().optional(),
 
@@ -409,6 +412,9 @@ export const getLLMConfig = () => {
 
       ENABLED_NOVITA: !!process.env.NOVITA_API_KEY,
       NOVITA_API_KEY: process.env.NOVITA_API_KEY,
+
+      ENABLED_PROTOFACE: !!process.env.PROTOFACE_API_KEY,
+      PROTOFACE_API_KEY: process.env.PROTOFACE_API_KEY,
 
       ENABLED_NVIDIA: !!process.env.NVIDIA_API_KEY,
       NVIDIA_API_KEY: process.env.NVIDIA_API_KEY,

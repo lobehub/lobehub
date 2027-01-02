@@ -60,6 +60,7 @@ export enum ModelProvider {
   OpenRouter = 'openrouter',
   Perplexity = 'perplexity',
   PPIO = 'ppio',
+  Protoface = 'protoface',
   Qiniu = 'qiniu',
   Qwen = 'qwen',
   Replicate = 'replicate',

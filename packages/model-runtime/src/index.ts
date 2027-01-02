@@ -84,6 +84,7 @@ export { LobeOpenAI } from './providers/openai';
 export * from './providers/openai/modelId';
 export { LobeOpenRouterAI } from './providers/openrouter';
 export { LobePerplexityAI } from './providers/perplexity';
+export { LobeProtofaceAI } from './providers/protoface';
 export { LobeQwenAI } from './providers/qwen';
 export { LobeStepfunAI } from './providers/stepfun';
 export { LobeStraicoAI } from './providers/straico';

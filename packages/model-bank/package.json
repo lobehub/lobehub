@@ -63,6 +63,7 @@
     "./nebius": "./src/aiModels/nebius.ts",
     "./newapi": "./src/aiModels/newapi.ts",
     "./novita": "./src/aiModels/novita.ts",
+    "./protoface": "./src/aiModels/protoface.ts",
     "./nvidia": "./src/aiModels/nvidia.ts",
     "./ollama": "./src/aiModels/ollama.ts",
     "./ollamacloud": "./src/aiModels/ollamacloud.ts",
