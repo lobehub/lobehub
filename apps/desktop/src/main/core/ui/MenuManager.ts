@@ -19,6 +19,7 @@ const logger = createLogger('core:MenuManager');
 
 export class MenuManager {
   app: App;
+  private initialized = false;
   private platformImpl: IMenuPlatform;
 
   constructor(app: App) {
@@ -33,6 +34,7 @@ export class MenuManager {
   initialize(options?: MenuOptions) {
     logger.info('Initializing application menu');
     this.platformImpl.buildAndSetAppMenu(options);
+    this.initialized = true;
   }
 
   /**
@@ -93,9 +95,16 @@ export class MenuManager {
   }
 
   /**
-   * Refresh menus
+   * Refresh menus. Does nothing before `initialize`, which builds them from the current state:
+   * i18n can be ready (and ask for a refresh) before the updater the app menu reads is loaded,
+   * as when a streaming helper kept across a relaunch reports in during startup.
    */
   refreshMenus(options?: MenuOptions) {
+    if (!this.initialized) {
+      logger.debug('Menus are not initialized yet, skipping refresh');
+      return { success: true };
+    }
+
     logger.debug('Refreshing all menus');
     this.platformImpl.refresh(options);
     return { success: true };
