@@ -91,9 +91,10 @@ it('answers as the engine in Go does', { timeout: 120_000 }, async () => {
     for (const [at, asker] of askers.entries()) {
       const asked = sources.filter((_, index) => index % PARTS === at % PARTS);
       const { readable, ...rest } = recorded.answers[at];
+      const open = new Set(readable);
       expect(await answer(asker, asked)).toEqual({
         ...rest,
-        readable: readable.filter((source) => asked.includes(source)),
+        readable: [...new Set(asked)].filter((source) => open.has(source)),
       });
     }
     cases = recorded;
