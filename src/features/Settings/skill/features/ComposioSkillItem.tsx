@@ -39,7 +39,7 @@ import { styles } from './style';
 import { useDisconnectAccountsNote } from './useDisconnectAccountsNote';
 
 const POLL_INTERVAL_MS = 1000;
-const POLL_TIMEOUT_MS = 15_000;
+const POLL_TIMEOUT_MS = 60_000;
 
 interface ComposioSkillItemProps {
   catalogRow?: CatalogConnectRow;
