@@ -1,0 +1,40 @@
+---
+title: Using Eden AI API Key in LobeHub
+description: >-
+  Learn how to configure and use Eden AI in LobeHub, obtain your API key, and
+  start chatting with OpenAI-compatible models from many vendors through one API.
+tags:
+  - LobeHub
+  - Eden AI
+  - OpenAI Compatible
+  - API Key
+  - Web UI
+---
+
+# Using Eden AI in LobeHub
+
+[Eden AI](https://www.edenai.co) provides unified, OpenAI-compatible access to models from many vendors (OpenAI, Anthropic, Google, Mistral, DeepSeek, and more) behind a single API key. A model id is the `id` that `GET https://api.edenai.run/v3/models` returns, for example `claude-sonnet-4.5` or `codestral-latest`.
+
+This guide will walk you through how to use Eden AI in LobeHub:
+
+<Steps>
+  ### Step 1: Get Your Eden AI API Key
+
+  - Sign up and log in to the [Eden AI platform](https://app.edenai.run).
+  - Open your account settings and create an API key.
+
+  ### Step 2: Configure Eden AI in LobeHub
+
+  - Go to `Settings` -> `AI Service Provider` and find `Eden AI`.
+  - Paste your API key into the input.
+  - Pick an Eden AI model and start chatting.
+
+  <Callout type={'info'}>
+    The default endpoint is `https://api.edenai.run/v3`. Eden AI documents a
+    second one that keeps inference inside the EU: point the proxy URL at
+    `https://api.eu.edenai.run/v3` and pick an id from that endpoint's own
+    listing.
+  </Callout>
+</Steps>
+
+You can now use the models provided by Eden AI in LobeHub.
