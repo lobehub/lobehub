@@ -39,6 +39,8 @@ import {
 } from '@/server/services/memory/userMemory/extract';
 import { PersonaDocumentService } from '@/server/services/memory/userMemory/persona/document';
 
+import { userMemoryEntityRouter } from './userMemoryEntity';
+
 const userMemoryProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const wsId = ctx.workspaceId ?? undefined;
@@ -96,6 +98,9 @@ const getUserMemoryExtractionTimeoutMs = (metadata: UserMemoryExtractionMetadata
 };
 
 export const userMemoryRouter = router({
+  // ============ Entity & Glossary Management ============
+  entity: userMemoryEntityRouter,
+
   // ============ Identity CRUD ============
   createIdentity: userMemoryWriteProcedure
     .input(CreateUserMemoryIdentitySchema)

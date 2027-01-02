@@ -62,6 +62,10 @@ vi.mock('@/database/models/userMemory', () => ({
   UserMemoryContextStoryModel: vi.fn(function () {
     return { getStory: mockGetStory, listStories: mockListStories };
   }),
+  UserMemoryEntityError: class UserMemoryEntityError extends Error {},
+  UserMemoryEntityModel: vi.fn(function () {
+    return {};
+  }),
   UserMemoryIdentityModel: vi.fn(function () {
     return {};
   }),
