@@ -265,6 +265,17 @@ describe('which server scans', () => {
     expect(restart).toHaveBeenCalledTimes(2);
   });
 
+  it('is one a minute as well when both are the same Redis', async () => {
+    await add('lost', 5, waiting);
+    const main = memoryStore();
+    for (let scans = 1; scans <= 3; scans++) {
+      const servers = [setup(hostStores(main, main)), setup(hostStores(main, main))];
+      await Promise.all(servers.map(({ scan }) => scan()));
+      expect(servers.map(({ restart }) => restart.mock.calls.length).sort()).toEqual([0, 1]);
+      vi.advanceTimersByTime(minute);
+    }
+  });
+
   it('is still one when the Redis of the engine does not answer', async () => {
     await add('lost', 5, waiting);
     const away = { ...memoryStore(), setNew: () => Promise.reject(new Error('away')) };

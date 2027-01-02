@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 import { getServerDB } from '@/database/core/db-adaptor';
@@ -157,10 +159,18 @@ async function keepAlive(db: LobeChatDatabase, deploymentId: string) {
  * outlasts the first would leave the next minute to nobody. The first is enough without an answer.
  */
 async function takeScan([first, ...others]: HostStore[]) {
-  const claim = (store: HostStore, ms: number) => store.setNew('turn:scan', String(Date.now()), ms);
-  if (!(await claim(first, scanEveryMs))) return false;
+  const own = randomUUID();
+  if (!(await first.setNew('turn:scan', own, scanEveryMs))) return false;
   const taken = await Promise.all(
-    others.map((store) => claim(store, scanEveryMs - scanMarginMs).catch(() => true)),
+    others.map(async (store) => {
+      try {
+        if (await store.setNew('turn:scan', own, scanEveryMs - scanMarginMs)) return true;
+        // Both addresses can be the same Redis, which has the first claim then.
+        return (await store.get('turn:scan')) === own;
+      } catch {
+        return true;
+      }
+    }),
   );
   return taken.every(Boolean);
 }

@@ -159,10 +159,12 @@ export async function nameTurn(
   let name = { at: Date.now(), topicId: topicId ?? idGenerator('topics') };
   for (const store of command.id ? stores : [])
     try {
-      const kept = (await store.setNew(nameKey(command), JSON.stringify(name), nameKeptMs))
+      const given = JSON.stringify(name);
+      const kept = (await store.setNew(nameKey(command), given, nameKeptMs))
         ? null
         : await store.get(nameKey(command));
-      if (kept) {
+      // Both addresses can be the same Redis, which has the name of the first then.
+      if (kept && kept !== given) {
         name = { ...(JSON.parse(kept) as typeof name), ...(topicId && { topicId }) };
         isOwn = false;
       }

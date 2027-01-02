@@ -58,6 +58,13 @@ describe('the name of a turn among servers of two versions', () => {
     }
   });
 
+  it('is an own one as well when both are the same Redis', async () => {
+    const ask = () => nameTurn([main, main], command, { agentId: 'agt_a' });
+    const given = await ask();
+    expect(given.isOwn).toBe(true);
+    expect(await ask()).toEqual({ ...given, isOwn: false });
+  });
+
   it('is given up in both', async () => {
     const given = await name('now');
     await forgetName(versions.now(), command);
